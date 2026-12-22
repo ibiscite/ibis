@@ -1,7 +1,10 @@
 //! Inputs for the shell bindings, produced by `node scripts/gen.mjs`.
 use ibis_core::contract::Language;
+use ibis_core::contract::picker::PickerIntent;
+use ibis_core::destination::{OBSIDIAN_FLATPAK, OBSIDIAN_LINUX, OBSIDIAN_MACOS, OBSIDIAN_WINDOWS};
+use ibis_engine::actions::ActionId;
 use ibis_engine::settings::declaration::Platform;
-use ibis_engine::{ShellMethod, picker, settings::declaration};
+use ibis_engine::{Method, ShellMethod, catalogue, picker, settings::declaration};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
 #[test]
@@ -31,7 +34,51 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
         directory.join("picker-schema.json"),
         serde_json::to_vec(&ShellMethod::schemas())?,
     )?;
+    fs::write(
+        directory.join("picker-inputs.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "adjacent": PickerIntent::ADJACENT_REPLACEMENTS,
+            "passive": PickerIntent::PASSIVE_INPUTS,
+        }))?,
+    )?;
     fs::write(directory.join("picker-words.json"), serde_json::to_vec(&picker_words)?)?;
+    fs::write(directory.join("action-ids.json"), serde_json::to_vec(ActionId::ALL)?)?;
+    let mut handlers = BTreeMap::new();
+    let mut public = BTreeMap::new();
+    for method in Method::ALL {
+        let name = method.as_str();
+        if let Some(other) = handlers.insert(method.handler_id(), name) {
+            panic!("duplicate handler for {other} and {name}");
+        }
+        assert!(ShellMethod::parse(name).is_none(), "shell method shadows {name}");
+        assert!(
+            public.insert(name, method.deadline().millis()).is_none(),
+            "duplicate method {name}"
+        );
+    }
+    fs::write(directory.join("public-deadlines.json"), serde_json::to_vec(&public)?)?;
+    // GTK reads Fluent directly. Export the lookup results with the same
+    // per-message English fallback GTK uses at runtime.
+    let source = fluent_bundle::FluentResource::try_new(catalogue::SOURCE.to_owned())
+        .map_err(|_| "the English catalogue must parse")?;
+    let ids: Vec<_> = source
+        .entries()
+        .filter_map(|entry| match entry {
+            fluent_syntax::ast::Entry::Message(message) => Some(message.id.name),
+            _ => None,
+        })
+        .collect();
+    let gtk_words: BTreeMap<_, _> = Language::ALL
+        .into_iter()
+        .map(|language| {
+            let words: BTreeMap<_, _> = ids
+                .iter()
+                .filter_map(|&id| catalogue::text_in(language, id, None, &[]).map(|text| (id, text)))
+                .collect();
+            (language.tag(), words)
+        })
+        .collect();
+    fs::write(directory.join("gtk-words.json"), serde_json::to_vec(&gtk_words)?)?;
     let directions: BTreeMap<_, _> = Language::ALL
         .into_iter()
         .map(|language| (language.tag(), language.direction()))
@@ -42,7 +89,7 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
         .map(|language| (language.tag(), picker::system_words(language)))
         .collect();
     fs::write(directory.join("system-words.json"), serde_json::to_vec(&system_words)?)?;
-    let word_errors: BTreeMap<_, _> = picker::word_pane_words(Language::English)
+    let mut word_errors: BTreeMap<_, _> = picker::word_pane_words(Language::English)
         .words
         .into_iter()
         .filter_map(|(id, word)| match word {
@@ -52,10 +99,24 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
             _ => None,
         })
         .collect();
+    word_errors.extend(ibis_engine::libreoffice::writer_errors());
     fs::write(directory.join("word-errors.json"), serde_json::to_vec(&word_errors)?)?;
     let obsidian_words: BTreeMap<_, _> = Language::ALL
         .into_iter()
-        .map(|language| (language.tag(), picker::obsidian_words(language)))
+        .map(|language| {
+            let mut words = picker::obsidian_words(language);
+            for key in ["moveEarlier", "moveLater"] {
+                words.insert(
+                    key.into(),
+                    picker::PluginWord::Text(picker_words[language.tag()][key].clone()),
+                );
+            }
+            (language.tag(), words)
+        })
+        .collect();
+    let terms: BTreeMap<_, _> = Language::ALL
+        .into_iter()
+        .map(|language| (language.tag(), picker::word_pane_words(language).terms))
         .collect();
     // Obsidian's own language codes, matched here by the engine's negotiation,
     // so the plugin never negotiates on its own. A code that matches nothing
@@ -68,12 +129,31 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     fs::write(
         directory.join("obsidian-words.json"),
-        serde_json::to_vec(&serde_json::json!({ "languages": obsidian_languages, "words": obsidian_words }))?,
+        serde_json::to_vec(
+            &serde_json::json!({ "languages": obsidian_languages, "words": obsidian_words, "terms": terms }),
+        )?,
+    )?;
+    fs::write(
+        directory.join("obsidian-apps.json"),
+        serde_json::to_vec(&BTreeMap::from([
+            ("darwin", OBSIDIAN_MACOS.id),
+            ("linux", OBSIDIAN_LINUX.id),
+            ("flatpak", OBSIDIAN_FLATPAK.id),
+            ("win32", OBSIDIAN_WINDOWS.id),
+        ]))?,
     )?;
     fs::write(
         directory.join("layout.json"),
-        serde_json::to_vec(ibis_engine::picker::layout::TOKENS)?,
+        serde_json::to_vec(&serde_json::json!({
+            "tokens": ibis_engine::picker::layout::TOKENS,
+            "collapse": ibis_engine::picker::layout::COLLAPSE_ORDER,
+        }))?,
     )?;
+    let design: BTreeMap<_, _> = Platform::ALL
+        .into_iter()
+        .map(|platform| (platform.id(), ibis_engine::picker::design::Scale::of(platform).roles()))
+        .collect();
+    fs::write(directory.join("design.json"), serde_json::to_vec(&design)?)?;
     fs::write(
         directory.join("settings-schema.json"),
         serde_json::to_vec(&declaration::schema())?,

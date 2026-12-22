@@ -9,6 +9,18 @@ import UniformTypeIdentifiers
 struct IbisApplication {
     @MainActor
     static func main() {
+        if Bundle.main.bundleURL.path.hasPrefix("/Volumes/") {
+            let install = Process()
+            install.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/ibis")
+            install.arguments = ["__install_image"]
+            do {
+                try install.run()
+                install.waitUntilExit()
+                if install.terminationStatus == 0 { return }
+            } catch {
+                // Finder can still copy the app from the image.
+            }
+        }
         PickerWords.useDirection()
         let application = NSApplication.shared
         let delegate = PickerApp()
@@ -43,6 +55,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private let launch = Launch()
     private let engineBinary = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/ibis")
     private lazy var engine = EngineClient(binary: engineBinary)
+    private lazy var previewEngine = engine.separateConnection()
     private lazy var systemActions = MacSystemActions(engine: engine.separateConnection(),
                                                        libraryFile: { [weak self] in self?.store.file },
                                                        open: { [weak self] in self?.openFromSystem($0) == true })
@@ -61,6 +74,17 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         panel.openCited = { [weak self] in self?.showHome(section: .cited) }
         panel.addReference = { [weak self] in self?.addReference() }
         panel.openHome = { [weak self] references in self?.showHome(references: references) }
+        panel.openHomeDraft = { [weak self] references in self?.showHome(references: references, shareDraft: true) }
+        panel.openPreview = { [weak self] request in
+            guard let self else { return }
+            let title: String
+            if case .item(_, .id(let item)) = request.target {
+                title = self.store.rows.first(where: { $0.id == item })?.title ?? ""
+            } else {
+                title = ""
+            }
+            self.showPreview(request, title: title, fromPicker: true)
+        }
         panel.checkDocument = { [weak self] file in
             self?.showHome(section: .thisDocument)
             self?.homeWindow?.store.openAndCheck(file)
@@ -78,24 +102,15 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             }
         }
         store.birdLooksUp = { [weak self] in self?.statusMenu.lookUp() }
-        store.didReceiveDelivery = { [weak store] text, effect, copied in
-            let kind: NoticeHUD.Kind = switch effect {
-            case .copied: .copy
-            case .pasteSent: .confirmation
-            case .unknown, .writeFailed: .info
-            }
-            if kind == .copy {
-                guard store?.showCopyReceipt != false else { return }
-                NoticeHUD.shared.showCopy(text, copied: store?.showCopiedText == false ? nil : copied,
-                                          animate: store?.smallSurprises == true)
-            } else {
-                NoticeHUD.shared.show(text, kind: kind, animate: store?.smallSurprises == true)
-            }
+        store.didReceiveDelivery = { text, _, _ in
+            // A closed picker has no notice line. Announce the outcome without
+            // opening another panel or putting the copied citation on screen.
+            NoticeHUD.announce(text)
         }
         store.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
         store.didSaveSettings = { [weak self] saved in
             guard let self else { return }
-            libraries.read(saved.libraries.first)
+            libraries.read(saved)
             settingsWindow?.didSave(saved)
             menuState.appliedSettings(saved)
             statusMenu.update()
@@ -109,6 +124,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return panel
     }()
     private var settingsWindow: NativeSettingsWindow?
+    private var previewWindows: [UUID: PreviewWindow] = [:]
+    private var previewKeys: [UUID: PreviewOpenRequest] = [:]
+    private var recentPreviews: [(id: UUID, identity: String, request: PreviewOpenRequest, title: String)] = []
     private lazy var editorRequests = EditorRequests(engine: engine.separateConnection(), open: { [weak self] request in
         guard let self, !updates.restarting else { return false }
         return panel.summonForEditor(request)
@@ -185,6 +203,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             engine: engine, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
             chooseLibrary: { [weak self] window, missing in self?.chooseLibraryFile(missing: missing, in: window) },
+            zoteroWeb: { [weak self] in self?.showZoteroWeb() },
             tryPractice: { [weak self] in
                 guard let self, !updates.restarting, !panel.pickerIsOpen else { return }
                 panel.summonPractice()
@@ -221,6 +240,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private var homeWindow: HomeWindow?
     private lazy var aiAdditions = AiAdditions(engine: engine.separateConnection())
     private lazy var aiSettingsEngine = engine.separateConnection()
+    private var settingsUpdates: Task<Void, Never>?
     private var statusUpdates: Task<Void, Never>?
     private var lastAiRequest: Date?
     private var pdfIndexStatus: String?
@@ -235,7 +255,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private var reloadingLibrary = false
     private lazy var statusMenu = StatusItemMenu(snapshot: { [unowned self] in
         .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: PermissionHelper.shared.secureInputEnabled,
-              library: menuState.library(selection: store.librarySelection), pasteEnabled: menuState.pasteEnabled,
+              library: menuState.library, paste: menuState.paste,
               pasteGranted: PermissionHelper.shared.isGranted, aiPaused: menuState.aiPaused,
               aiConnected: connectedAssistant, monochrome: menuState.monochrome, lastAiRequest: lastAiRequest,
               pdfIndexStatus: pdfIndexStatus, recent: menuState.recent, newerSettings: menuState.newerSettings)
@@ -253,6 +273,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private var windowObserver: NSObjectProtocol?
     // AppKit may send a file-open event before the app finishes launching.
     private var launchToggleRequests: [OpeningToggle]? = []
+    private var launchPreviewRequests: [PreviewReceipt] = []
 
     func installSystemActions() {
         MacSystemActions.current = systemActions
@@ -264,22 +285,29 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let loginItem = PickerOpening.launchedAsLoginItem(NSAppleEventManager.shared().currentAppleEvent)
         let afterUpdate = UpdateRelaunch.consume()
         // Packs copied in an earlier session are no longer on the clipboard as files.
-        DispatchQueue.global(qos: .utility).async { HomeStore.clearShareStaging() }
         statusMenu.attach(to: status)
         NSApp.servicesProvider = systemIngress
         if let button = status.button {
             _ = StatusItemDrop(button: button) { [weak self] in self?.dropOnBird($0) == true }
         }
         if ReviewState.requested == nil {
-            aiAdditions.start(updateMenu: { [weak self] label, count in
-                self?.statusMenu.updateAiAdditions(label: label, count: count)
-            }, confirm: { [weak self] request in
-                await self?.confirmAiAddition(request)
-            })
-            statusUpdates = Task { [weak self] in
+            settingsUpdates = Task { [weak self, engine] in
                 while !Task.isCancelled {
-                    await self?.refreshStatus()
-                    do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                    do {
+                        for try await _ in try await engine.settingsChanges() {
+                            await self?.refreshChangedSettings()
+                        }
+                    } catch {
+                        do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    }
+                }
+            }
+            editorRequests.start { [weak self] state in
+                self?.statusUpdates?.cancel()
+                self?.statusUpdates = Task { [weak self] in await self?.refreshStatus() }
+                self?.statusMenu.updateAiAdditions(label: state.label, count: Int(state.count))
+                self?.aiAdditions.changed(state) { [weak self] request in
+                    await self?.confirmAiAddition(request)
                 }
             }
         }
@@ -315,7 +343,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
         if let appearance = launch.appearance { NSApp.appearance = NSAppearance(named: appearance) }
         let requests = launchToggleRequests ?? []
+        let previews = launchPreviewRequests
         launchToggleRequests = nil
+        launchPreviewRequests = []
         if let state = ReviewState.requested {
             Task {
                 await state.run(panel: panel, engine: engine, settings: settings, welcome: { [unowned self] in welcome },
@@ -328,6 +358,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                     return homeWindow
                 }, status: status)
             }
+        } else if !previews.isEmpty {
+            previews.forEach { _ = answerPreview($0) }
         } else if let launchDocument {
             self.launchDocument = nil
             openDroppedDocument(launchDocument)
@@ -341,11 +373,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         requests.forEach { _ = answerToggle($0) }
         updates.status?.changed = { [weak self] in self?.updateChanged() }
         if ReviewState.requested == nil {
-            updates.start()
+            updates.start(engine: engine) { [weak self] in self?.showSettings() }
+            IntegrationPane.start(engine: engine.separateConnection())
             WordPane.shared.start(binary: engineBinary)
-            ObsidianPane.shared.start(binary: engineBinary)
-            LibreOfficeAddOn.shared.start(binary: engineBinary)
-            editorRequests.start()
+            GoogleDocs.start(binary: engineBinary)
             store.offerCrashReport(CrashReports.latest())
         }
     }
@@ -495,6 +526,14 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     func application(_ application: NSApplication, openFile filename: String) -> Bool {
+        if URL(fileURLWithPath: filename).pathExtension == PreviewReceipt.fileExtension {
+            guard let receipt = PreviewReceipt(file: filename), !updates.restarting else { return false }
+            if launchToggleRequests != nil {
+                launchPreviewRequests.append(receipt)
+                return true
+            }
+            return answerPreview(receipt)
+        }
         guard let receipt = OpeningToggle(file: filename) else {
             guard !updates.restarting else { return false }
             let document = URL(fileURLWithPath: filename)
@@ -514,11 +553,16 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         receipt.answer(when: !updates.restarting, toggle: toggle)
     }
 
+    private func answerPreview(_ receipt: PreviewReceipt) -> Bool {
+        receipt.answer { [weak self] request, find in self?.showPreview(request, find: find) }
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         updates.canTerminate ? .terminateNow : .terminateCancel
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        settingsUpdates?.cancel()
         statusUpdates?.cancel()
         if ReviewState.requested == nil { aiAdditions.stop() }
         homeWindow?.store.close()
@@ -577,6 +621,80 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         activateTitledWindow()
     }
 
+    private func showPreview(_ requested: PreviewOpenRequest, title: String = "", find: String? = nil,
+                             fromPicker: Bool = false) {
+        guard !updates.restarting else { return }
+        var key = requested
+        if case .file = key.target {
+            key.libraryFile = nil
+        } else if key.libraryFile == nil {
+            key.libraryFile = store.file?.path
+        }
+        if requested.handoff == nil, let identifier = previewKeys.first(where: {
+            $0.value.target == key.target && $0.value.libraryFile == key.libraryFile
+        })?.key, let existing = previewWindows[identifier] {
+            activateTitledWindow()
+            existing.showWindow(nil)
+            existing.reader.applyOpen(printed: requested.printed, find: find)
+            if let document = existing.reader.document {
+                recordPreview(key, document: document)
+            }
+            return
+        }
+
+        let request = fromPicker ? requested : key
+        let identifier = UUID()
+        let client = fromPicker ? store.previewClient : PreviewClient(engine: previewEngine)
+        let reader = PreviewReader(client: client, request: request, title: title, find: find,
+            connectedPicker: { [weak self] in fromPicker && self?.panel.pickerIsOpen == true },
+            citeAdded: { [weak store] in store?.refreshAfterPreviewCitation() })
+        let preview = PreviewWindow(reader: reader) { [weak self] in
+            self?.previewWindows.removeValue(forKey: identifier)
+            self?.previewKeys.removeValue(forKey: identifier)
+            self?.restoreAccessoryWhenPossible()
+        }
+        reader.didOpen = { [weak self, weak preview] document in
+            guard let self else { return }
+            if request.handoff == nil, !document.identity.isEmpty, let existing = self.previewWindows.first(where: {
+                $0.key != identifier && $0.value.reader.document?.identity == document.identity
+            })?.value {
+                existing.showWindow(nil)
+                existing.reader.applyOpen(printed: request.printed, find: find)
+                preview?.close()
+            }
+            self.recordPreview(key, document: document)
+        }
+        previewWindows[identifier] = preview
+        previewKeys[identifier] = key
+        activateTitledWindow()
+        preview.showWindow(nil)
+    }
+
+    private func recordPreview(_ requested: PreviewOpenRequest, document: PreviewDocumentInfo) {
+        let existing = recentPreviews.first {
+            $0.identity == document.identity || ($0.request.target == requested.target && $0.request.libraryFile == requested.libraryFile)
+        }
+        var request = requested
+        request.printed = nil
+        request.peek = nil
+        request.handoff = nil
+        recentPreviews.removeAll { $0.id == existing?.id }
+        recentPreviews.insert((existing?.id ?? UUID(), document.identity, request, document.title), at: 0)
+        recentPreviews = Array(recentPreviews.prefix(8))
+        statusMenu.recentPreviews = recentPreviews.map { ($0.id, $0.title) }
+        statusMenu.update()
+    }
+
+    private func choosePreview() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.pdf]
+        activateTitledWindow()
+        panel.begin { [weak self] result in
+            if result == .OK, let url = panel.url { self?.showPreview(PreviewOpenRequest(target: .file(url))) }
+            else { self?.restoreAccessoryWhenPossible() }
+        }
+    }
+
     private func activateTitledWindow() {
         if NSApp.activationPolicy() != .regular {
             previousApp = NSWorkspace.shared.frontmostApplication
@@ -616,15 +734,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
     }
 
-    private func openSavedSource() {
-        let source = libraries.opened?.libraries.first
-        if let path = source?.file ?? libraries.saved?.file {
-            NSWorkspace.shared.open(URL(fileURLWithPath: path))
-        } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "org.zotero.zotero") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
     private func reloadLibrary() {
         guard !reloadingLibrary, !libraries.isReplacing else { return }
         if panel.pickerIsOpen {
@@ -653,6 +762,18 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     @objc private func openHomeWindow() { showHome() }
 
+    private func refreshChangedSettings() async {
+        guard let saved = try? await aiSettingsEngine.readSettings(), !Task.isCancelled else { return }
+        if !shortcuts.recording { shortcuts.restore(saved.shortcut) }
+        libraries.read(saved)
+        store.applySettings(saved)
+        menuState.appliedSettings(saved)
+        statusMenu.update()
+        settingsWindow?.settingsChanged(saved)
+        welcomeWindow?.settingsChanged(saved)
+        systemActions.spotlight.refresh(using: systemActions, settingsChanged: true)
+    }
+
     private func refreshStatus() async {
         systemActions.spotlight.refresh(using: systemActions)
         if case let .aiStatus(historyEnabled, lastRequest, paused, progress)? = try? await systemActions.call(.aiStatus) {
@@ -667,10 +788,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         if let apps = try? await aiSettingsEngine.readAiSettings(), !Task.isCancelled {
             let connected = apps.apps.contains(where: \.connected)
             if connectedAssistant != connected { connectedAssistant = connected; statusMenu.update() }
-        }
-        // A shortcut changed by hand in the settings file applies without a restart.
-        if let saved = try? await aiSettingsEngine.readSettings(), !Task.isCancelled, !shortcuts.recording {
-            shortcuts.restore(saved.shortcut)
         }
     }
 
@@ -692,7 +809,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return response == .alertSecondButtonReturn
     }
 
-    private func showHome(document: URL? = nil, references: [HomeReference] = [], section: HomeSection? = nil) {
+    private func showHome(document: URL? = nil, references: [HomeReference] = [], section: HomeSection? = nil,
+                          shareDraft: Bool = false) {
         guard !updates.restarting else { return }
         let draft = store.citation.filter(\.added).map { $0.row.id }
         activateAppWindow()
@@ -703,18 +821,18 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 self?.useLibrary(.file(file), fromSettings: true)
             }, dropPDF: { [weak self] in _ = self?.openDroppedDocument($0) }, lookup: { [weak self] text in
                 _ = self?.lookUpReference(text)
-            }, openZenodoSettings: { [weak self] in
-                self?.activateAppWindow()
-                self?.settings.show(.libraries)
             })
             home.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
+            home.openPreview = { [weak self] item in
+                self?.showPreview(PreviewOpenRequest(target: .item(item)))
+            }
             homeWindow = HomeWindow(store: home, additions: aiAdditions) { [weak self] in self?.homeWindow = nil }
         }
         guard let window = homeWindow else { return }
         window.store.setDraft(draft)
         if section == .cited { window.store.showCited(sinceOpening: true) }
         else if let section { window.store.select(section) }
-        if !references.isEmpty { window.store.share(references) }
+        if shareDraft || !references.isEmpty { window.store.share(references, asDraft: shareDraft) }
         if let document { window.store.open(document) }
         window.showWindow(nil)
     }
@@ -758,6 +876,13 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         settings.showWindow(nil)
     }
 
+    /// Settings at the zotero.org page: the key, its libraries and sync.
+    private func showZoteroWeb() {
+        guard !updates.restarting else { return }
+        activateAppWindow()
+        settings.show(.libraries, detail: .zoteroWeb)
+    }
+
     private func runStatusAction(_ action: StatusItemMenu.Action) {
         switch action {
         case .open: toggle()
@@ -766,35 +891,48 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             panel.searchFromScreen()
         case .addReference: addReference()
         case .openHome: showHome()
+        case .openPreview: choosePreview()
+        case let .recentPreview(id):
+            if let recent = recentPreviews.first(where: { $0.id == id }) {
+                showPreview(recent.request, title: recent.title)
+            }
         case .verifyCitations: checkClipboardCitations()
         case .reviewAiAdditions: showHome(section: .addedByAi)
-        case .resetPosition: panel.resetPosition()
         case .shortcuts:
             activateAppWindow()
             settings.show(.general)
-        case .openLibrary, .openSource: openSavedSource()
-        case .reloadLibrary: reloadLibrary()
-        case .recover(.choose): chooseLibrary(missing: nil)
-        case let .recover(.locate(_, file)): chooseLibrary(missing: file)
-        case let .copyRecent(id, bibliography):
+        case let .library(command, library):
+            switch command {
+            case .open:
+                if let path = library.file {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "org.zotero.zotero") {
+                    NSWorkspace.shared.open(url)
+                }
+            case .reload: reloadLibrary()
+            case .choose: chooseLibrary(missing: nil)
+            case .locate:
+                if let file = library.file { chooseLibrary(missing: URL(fileURLWithPath: file)) }
+            case .allowFileAccess: PickerStore.openPrivacy("Privacy_FilesAndFolders")
+            }
+        case let .copyRecent(copy):
             let token = ibis_native_begin()
             Task {
                 do {
-                    let content = try await systemActions.citation(.recent(bibliography: bibliography, id: id))
+                    let content = try await systemActions.citation(.recent(copy: copy))
                     if content.copy(using: token) { NoticeHUD.shared.show(content.text) }
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }
-        case .undoProjectAppend:
-            guard let append = statusMenu.projectAppend else { return }
+        case let .undoProjectAppend(append):
             Task {
                 do {
                     let result = try await engine.undoProjectAppend(append, language: PickerWords.language)
                     NoticeHUD.shared.show(result.message)
-                    if result.undone, statusMenu.projectAppend?.token == append.token { statusMenu.projectAppend = nil }
+                    if statusMenu.projectAppend == append { statusMenu.projectAppend = nil }
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }
         case .allowPaste:
-            PermissionHelper.shared.show(ifEnabled: menuState.pasteEnabled)
+            PermissionHelper.shared.show(ifEnabled: menuState.paste?.enabled == true)
         case let .pausePaste(paused):
             Task {
                 do {
@@ -815,7 +953,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }
         case .settings: showSettings()
-        case .about: showAbout()
         case let .help(item): runHelp(item)
         case let .update(action): updates.status?.performMenuEntry(action)
         case .quit: quit()
@@ -845,11 +982,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         case .keyboardShortcuts:
             activateAppWindow()
             settings.show(.shortcuts)
-        case .whatsNew: open(help.link)
-        case .reportProblem, .suggestIdea:
-            // The form filled with the version and system; the empty form when no engine answers.
-            let kind: FeedbackKind = help.command == .reportProblem ? .problem : .idea
-            Task { [engine] in open(await engine.feedback(kind) ?? help.link) }
+        case let .whatsNew(url): open(url)
+        case let .feedback(fallback, form):
+            Task { [engine] in open(await engine.feedback(form) ?? fallback) }
         case .copyDiagnostics: copyDiagnostics()
         case .about: showAbout()
         }
@@ -905,7 +1040,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 panel.choosingLibrary = false
                 return
             }
-            if let sources, sources.previousNightlyZotero != nil || sources.zoteroPresence != .absent {
+            // Without the Zotero app, zotero.org is still on offer beside a file.
+            if let sources {
                 offerLibrarySources(sources, in: window)
             } else {
                 chooseLibraryFile(missing: nil, in: window, extensions: sources?.libraryExtensions)
@@ -913,36 +1049,32 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
     }
 
+    /// The engine's Choose Library sheet, the same on every system.
     private func offerLibrarySources(_ sources: SettingsResult, in window: NSWindow?) {
+        guard let sheet = sources.librarySources else {
+            chooseLibraryFile(missing: nil, in: window, extensions: sources.libraryExtensions)
+            return
+        }
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = PickerWords.text(.chooseTitle)
-        let hint: PickerWord = switch (sources.previousNightlyZotero, sources.zoteroPresence) {
-        case (.unreadable, _): .previousZoteroUnreadable
-        case (_, nil): .zoteroPresenceUnknown
-        default: .zoteroLibraryHint
-        }
-        alert.informativeText = PickerWords.text(hint)
-        var zoteroChoices: [LibrarySources.Choice] = []
-        if sources.previousNightlyZotero == .available {
-            alert.addButton(withTitle: PickerWords.text(.usePreviousZotero))
-            zoteroChoices.append(.zotero(restoreNightly: true))
-        }
-        if sources.zoteroPresence != .absent {
-            alert.addButton(withTitle: PickerWords.text(.useZotero))
-            zoteroChoices.append(.zotero(restoreNightly: false))
-        }
-        alert.addButton(withTitle: PickerWords.text(.chooseLibraryFile))
-        alert.addButton(withTitle: PickerWords.text(.cancel)).keyEquivalent = "\u{1b}"
+        alert.messageText = sheet.title
+        alert.informativeText = sheet.hint
+        for source in sheet.sources { alert.addButton(withTitle: source.label) }
+        alert.addButton(withTitle: sheet.cancel).keyEquivalent = "\u{1b}"
         let finished: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard let self else { return }
             let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
-            if zoteroChoices.indices.contains(index) {
-                self.useLibrary(zoteroChoices[index], fromSettings: window != nil)
-            } else if index == zoteroChoices.count {
-                self.chooseLibraryFile(missing: nil, in: window, extensions: sources.libraryExtensions)
-            } else {
+            guard sheet.sources.indices.contains(index) else {
                 self.cancelLibraryChoice(in: window)
+                return
+            }
+            switch sheet.sources[index].id {
+            case .previousZotero: self.useLibrary(.zotero(restoreNightly: true), fromSettings: window != nil)
+            case .zotero: self.useLibrary(.zotero(restoreNightly: false), fromSettings: window != nil)
+            case .zoteroWeb:
+                self.panel.choosingLibrary = false
+                self.showZoteroWeb()
+            case .file: self.chooseLibraryFile(missing: nil, in: window, extensions: sources.libraryExtensions)
             }
         }
         if let window {

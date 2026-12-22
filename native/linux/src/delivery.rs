@@ -1,7 +1,8 @@
 //! Device permission lives in the shell. The engine's saved Paste preference
 //! gates each held delivery; the portal's token only restores OS consent.
 use crate::{
-    desktop_focus::{self, Focus},
+    Compositor,
+    desktop_focus::Focus,
     portal::Keyboard,
     shortcut::Parent,
 };
@@ -23,7 +24,7 @@ pub struct Delivery {
 }
 
 impl Delivery {
-    pub fn configured(&self, saved: &ibis_core::contract::settings::SettingsResult, display: &gtk::gdk::Display) {
+    pub fn configured(&self, saved: &ibis_core::contract::settings::SettingsResult) {
         self.profile.replace(
             PathBuf::from(&saved.file.path)
                 .parent()
@@ -36,19 +37,14 @@ impl Delivery {
                 let _ = std::fs::remove_file(path);
             }
         }
-        // The app in front picks formats, recent citations and Zotero's
-        // suggestion, so it is followed with Paste off too.
-        if desktop_focus::is_wayland(display) {
-            self.focus.watch_wayland();
-        }
     }
 
-    pub fn ready(&self, display: &gtk::gdk::Display) -> bool {
-        self.enabled.get() && self.available(display)
+    pub fn ready(&self) -> bool {
+        self.enabled.get() && self.available()
     }
 
-    pub fn available(&self, display: &gtk::gdk::Display) -> bool {
-        desktop_focus::is_x11(display) || self.keyboard.borrow().is_some() || crate::hyprland::running()
+    pub fn available(&self) -> bool {
+        !Compositor::current().uses_keyboard_portal() || self.keyboard.borrow().is_some()
     }
 
     /// A grant an earlier run saved, which the portal honours without asking.
@@ -60,15 +56,10 @@ impl Delivery {
     /// a saved grant comes back without a dialog.
     pub fn ask(
         &self,
-        display: &gtk::gdk::Display,
         window: Option<&gtk::Window>,
         finished: impl FnOnce(Option<Rc<Keyboard>>) + 'static,
     ) {
-        if !desktop_focus::is_wayland(display)
-            || !self.enabled.get()
-            || self.ready(display)
-            || self.request.borrow().is_some()
-        {
+        if !self.enabled.get() || self.available() || self.request.borrow().is_some() {
             return;
         }
         let surface = match window {

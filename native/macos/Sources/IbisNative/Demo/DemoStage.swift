@@ -13,12 +13,12 @@ struct DemoPaper: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(Color(nsColor: .textBackgroundColor))
-            .clipShape(.rect(cornerRadius: MacLayout.columnGap))
+            .clipShape(.rect(cornerRadius: DesignTokens.gapGroup))
             .overlay {
-                RoundedRectangle(cornerRadius: MacLayout.columnGap).strokeBorder(.separator)
+                RoundedRectangle(cornerRadius: DesignTokens.gapGroup).strokeBorder(.separator)
                     .allowsHitTesting(false)
             }
-            .shadow(color: .black.opacity(0.08), radius: MacLayout.columnGap, y: MacLayout.tightSpacing / 2)
+            .shadow(color: .black.opacity(0.08), radius: DesignTokens.gapGroup, y: DesignTokens.gapTight / 2)
     }
 }
 
@@ -31,17 +31,17 @@ struct DemoCardHeader<Mark: View, Trailing: View>: View {
     @ViewBuilder let trailing: Trailing
 
     var body: some View {
-        HStack(spacing: MacLayout.columnGap) {
+        HStack(spacing: DesignTokens.gapGroup) {
             mark
                 .frame(width: MacLayout.iconWidth * scale, height: MacLayout.iconWidth * scale)
                 .foregroundStyle(supportingInk)
                 .accessibilityHidden(true)
             Text(title).fontWeight(.semibold).lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: MacLayout.spacing)
+            Spacer(minLength: DesignTokens.gapRelated)
             trailing
         }
-        .padding(.horizontal, MacLayout.windowInset)
+        .padding(.horizontal, DesignTokens.gapPage)
         .frame(minHeight: MacLayout.settingsRowHeight * scale)
         .background(Color(nsColor: .windowBackgroundColor))
     }

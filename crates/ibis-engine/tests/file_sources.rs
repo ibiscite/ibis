@@ -169,7 +169,12 @@ fn watcher_refreshes_search_and_notifies_without_mutating_prior_snapshots() {
     let engine = Engine::new().unwrap();
     open(&engine, &path);
     let old = engine.snapshot().unwrap();
-    let subscription = engine.subscribe().unwrap();
+    let (wake, ready) = std::sync::mpsc::sync_channel(1);
+    let subscription = engine
+        .subscribe(move || {
+            let _ = wake.try_send(());
+        })
+        .unwrap();
     write("تجربة multilingual replacement");
     wait_for(|| engine.snapshot().unwrap().fingerprints() != old.fingerprints());
     let result = engine
@@ -193,7 +198,8 @@ fn watcher_refreshes_search_and_notifies_without_mutating_prior_snapshots() {
             .unwrap()
             .contains("Original synthetic")
     );
-    subscription.recv_timeout(std::time::Duration::from_secs(1)).unwrap();
+    ready.recv_timeout(std::time::Duration::from_secs(1)).unwrap();
+    assert!(!subscription.drain().is_empty());
     assert_eq!(&result.snapshot, engine.snapshot().unwrap().fingerprints());
     assert_eq!(engine.libraries().unwrap().libraries[0].refresh_error, None);
 }
@@ -302,4 +308,66 @@ fn clients_can_identify_available_missing_and_unchecked_attachments() {
         };
         assert_eq!(attachment.availability, expected);
     }
+}
+
+#[test]
+fn jabref_groups_are_searchable_collections_even_after_a_membership_only_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("jabref.bib");
+    let bib = include_str!("../../../fixtures/bibtex/jabref.bib");
+    std::fs::write(&path, bib).unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    let library = open(&engine, &path);
+    let cancel = Cancellation::default();
+    let search = |query: &str| {
+        engine
+            .search(&serde_json::from_value(json!({"query":query})).unwrap(), &cancel)
+            .unwrap()
+            .hits
+    };
+    let results = search(r#"in:"Estuary maps""#);
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].item.object.id().key, "record:reed2026");
+    assert_eq!(search(r#"in:"To read""#).len(), 2);
+    let snapshot = engine.snapshot().unwrap();
+    let group = |name: &str| {
+        snapshot
+            .objects()
+            .iter()
+            .find_map(|item| match &item.object {
+                LibraryObject::Collection(group) if group.name == name => Some(group),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(group("Estuary maps").parent.as_ref(), Some(&group("Fieldwork").id));
+
+    std::fs::write(&path, bib.replace("Estuary maps, To read", "Estuary maps")).unwrap();
+    engine
+        .dispatch(
+            Method::Libraries,
+            &json!({"action":"reload","library":library}),
+            &cancel,
+        )
+        .unwrap();
+    let results = search(r#"in:"To read""#);
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].item.object.id().key, "record:loam2025");
+}
+
+#[test]
+fn an_endnote_xml_export_opens_and_searches_as_a_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("My EndNote Library.xml");
+    std::fs::write(&path, include_str!("../../../fixtures/endnote/library.xml")).unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    open(&engine, &path);
+    let request = serde_json::from_value(json!({"query":"lanterns"})).unwrap();
+    let results = engine.search(&request, &Cancellation::default()).unwrap();
+    assert_eq!(results.hits.len(), 1);
+    let LibraryObject::Record(book) = &results.hits[0].item.object else {
+        panic!("a book")
+    };
+    assert_eq!(book.csl["title"], "Lanterns of the invented coast");
+    assert_eq!(book.csl["publisher"], "Imaginary Press");
 }

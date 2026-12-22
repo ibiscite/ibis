@@ -58,9 +58,9 @@ size_t ibis_native_capture_identity(int32_t expected_pid, uint8_t *out, size_t c
 uint32_t ibis_native_opening_focus(int32_t expected_pid);
 IbisUtf8 ibis_native_capture(intptr_t window_number, int32_t expected_pid, uint32_t opening,
                             IbisUtf8 app_id, IbisUtf8 identity, IbisCaptureChoice choice);
-// Main thread, once after a capture: the short selection in the app in front,
+// Main thread, once after a capture: the selection (0) or browser identifier (1),
 // copied into out as UTF-8. Returns its length, or 0 when none or too long.
-size_t ibis_native_take_selection(uint8_t *out, size_t capacity);
+size_t ibis_native_take_text(uint8_t browser, uint8_t *out, size_t capacity);
 void ibis_native_cancel(void);
 uint32_t ibis_native_begin(void);
 // Main thread, once at launch: a paste never saves what Ibis's text fields copied.

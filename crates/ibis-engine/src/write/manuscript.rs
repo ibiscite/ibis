@@ -82,11 +82,15 @@ pub(crate) fn rename_key(
     line: usize,
     from: &str,
     to: &str,
+    original: &Fingerprint,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
     let target = target(path)?;
     let _lock = store.lock()?;
     let before = bib::read(path)?;
+    if Fingerprint::of_bytes(before.as_bytes()) != *original {
+        return Err(WriteProblem::Changed.into());
+    }
     let after = renamed(&before, line, from, to).ok_or(WriteProblem::Changed)?;
     bib::replace(store, &target, &before, &after, cancel)
 }

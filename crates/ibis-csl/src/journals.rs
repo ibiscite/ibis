@@ -49,7 +49,7 @@ fn blocks(data: &'static [u8]) -> Option<Vec<Block>> {
 
 /// A title as the list keys it: lowercase, "&" as "and", only letters and
 /// digits, without a leading "the". `scripts/nlm-journals.mjs` agrees.
-pub fn key(title: &str) -> String {
+fn key(title: &str) -> String {
     let lower = title.trim().trim_end_matches('.').to_lowercase().replace('&', " and ");
     let words: Vec<&str> = lower
         .split(|c: char| !(c.is_alphabetic() || c.is_numeric()))
@@ -91,7 +91,7 @@ fn find(key: &str) -> Option<String> {
 
 /// The MEDLINE abbreviation of the journal with one of `issns`, or else
 /// titled `title`.
-pub fn medline_abbreviation(title: &str, issns: &str) -> Option<String> {
+pub(super) fn medline_abbreviation(title: &str, issns: &str) -> Option<String> {
     issns
         .split(|c: char| !(c.is_ascii_digit() || matches!(c, '-' | 'X' | 'x')))
         .filter_map(|issn| {

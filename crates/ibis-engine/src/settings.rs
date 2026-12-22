@@ -27,7 +27,7 @@ mod owner;
 pub use owner::{Owner, Pending, Waited, Watching};
 pub mod writings;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -595,10 +595,10 @@ pub struct Portable {
     pub paste: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub online_actions: Option<bool>,
-    /// The online services switched on; each also needs Online actions. Like
-    /// Online actions, they stay out of backups.
-    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
-    pub online_services: std::collections::BTreeSet<ibis_core::contract::settings::OnlineService>,
+    /// The online services switched on. A fresh profile uses the basic
+    /// lookups. An empty selection disables every service.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub online_services: Option<BTreeSet<ibis_core::contract::settings::OnlineService>>,
     /// The email Unpaywall asks for. It is sent only to Unpaywall, and never
     /// leaves in a backup or in diagnostics.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -708,8 +708,8 @@ pub struct Device {
     pub computer: Option<String>,
     /// The folder copy from another computer that this one last applied or
     /// kept its own settings over, so it is offered once.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub backup_seen: Option<backup::Origin>,
+    #[serde(rename = "backup_seen_fingerprint", skip_serializing_if = "Option::is_none")]
+    pub backup_seen: Option<ibis_core::contract::Fingerprint>,
 }
 
 /// The most libraries `attachment_text` may name.
@@ -778,23 +778,36 @@ impl Portable {
         self.online_actions.unwrap_or_else(online_default)
     }
 
-    /// The online services switched on. Until Online actions is first set,
-    /// the basic lookups are on, as Online actions is.
-    pub fn online_services(&self) -> std::collections::BTreeSet<ibis_core::contract::settings::OnlineService> {
-        if self.online_actions.is_none() && self.online_services.is_empty() {
+    /// The selected services, independent of the Online actions switch.
+    pub fn online_services(&self) -> BTreeSet<ibis_core::contract::settings::OnlineService> {
+        self.online_services
+            .clone()
+            .unwrap_or_else(|| Self::implicit_online_services(self.online_actions))
+    }
+
+    fn implicit_online_services(master: Option<bool>) -> BTreeSet<ibis_core::contract::settings::OnlineService> {
+        // Older settings omitted an empty service list even when the master switch was saved.
+        if master.is_some() {
+            BTreeSet::new()
+        } else {
             ibis_core::contract::settings::OnlineService::LOOKUP
                 .into_iter()
                 .collect()
-        } else {
-            self.online_services.clone()
         }
+    }
+
+    pub fn set_online_actions(&mut self, on: bool) {
+        self.edit_online_services();
+        self.online_actions = Some(on);
     }
 
     /// Writes down the online defaults in force, so a change to one service
     /// keeps the others as they were.
-    pub fn settle_online(&mut self) {
-        self.online_services = self.online_services();
+    pub fn edit_online_services(&mut self) -> &mut BTreeSet<ibis_core::contract::settings::OnlineService> {
+        let master = self.online_actions;
         self.online_actions = Some(self.online_actions());
+        self.online_services
+            .get_or_insert_with(|| Self::implicit_online_services(master))
     }
 
     /// Whether `service` may be reached: Online actions and its own switch are
@@ -819,6 +832,7 @@ impl Portable {
         crate::picker::PickerChoices {
             keys: crate::keys::picker_keys(crate::SYSTEM, self.shortcut.here(), &self.keys_here()),
             text_size: self.text_size(),
+            picker_size: self.picker_size(),
             commands_in_search: self.commands_in_search(),
             remember_search: self.remember_search(),
             citation_locale: self.citation_locale.clone(),
@@ -886,7 +900,7 @@ impl Default for Portable {
             recent_citations: None,
             learn_search: None,
             online_actions: None,
-            online_services: std::collections::BTreeSet::new(),
+            online_services: None,
             unpaywall_email: None,
         }
     }
@@ -2095,6 +2109,21 @@ mod tests {
             Err(SettingsError::Invalid(_))
         ));
         assert_eq!(fs::read_to_string(&path).unwrap_or_default(), "{ not json");
+    }
+
+    #[test]
+    fn settings_with_an_old_backup_origin_still_load() {
+        let directory = dir("backup-origin");
+        let path = directory.path().join("settings.json");
+        fs::write(
+            &path,
+            r#"{"schema_version":2,"output":"apa","backup_seen":{"computer":"invented","saved_at":100}}"#,
+        )
+        .unwrap();
+        let loaded = load(&path);
+        let saved = loaded.cites().unwrap();
+        assert_eq!(saved.portable.output.as_deref(), Some("apa"));
+        assert!(saved.device.backup_seen.is_none());
     }
 
     #[test]

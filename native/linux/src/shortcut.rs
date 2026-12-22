@@ -1,8 +1,8 @@
 //! Run the desktop's shortcut session off the GTK main context and label it on arrival.
-use gtk::{gdk, glib::translate::IntoGlib, prelude::*};
-use ibis_native::shortcut_portal::{Event, Failure, Portal};
+use gtk::{gdk, gio, glib::translate::IntoGlib, prelude::*};
+use ibis_native::shortcut_portal::{Configure, Event, Failure, Portal};
 use std::cell::Cell;
-use std::{io, thread};
+use std::{io, sync::Mutex, thread};
 use tokio::{
     runtime,
     sync::{mpsc, oneshot},
@@ -51,6 +51,32 @@ impl Drop for Parent {
     }
 }
 
+// The app has one shortcut session. ConfigureShortcuts must use that
+// session's connection, and its timeouts run on the portal thread.
+static CONFIGURE: Mutex<Option<(runtime::Handle, Configure)>> = Mutex::new(None);
+
+pub async fn change(surface: Option<gdk::Surface>) -> bool {
+    let session = CONFIGURE.lock().ok().and_then(|session| session.clone());
+    if let Some((runtime, configure)) = session {
+        let parent = match surface {
+            Some(surface) => Parent::export(surface).await,
+            None => None,
+        };
+        let id = parent.as_ref().map_or_else(String::new, Parent::identifier);
+        if matches!(
+            runtime.spawn(async move { configure.open(&id).await }).await,
+            Ok(Ok(()))
+        ) {
+            return true;
+        }
+    }
+    gio::Subprocess::newv(
+        &["systemsettings".as_ref(), "kcm_keys".as_ref()],
+        gio::SubprocessFlags::NONE,
+    )
+    .is_ok()
+}
+
 pub struct Updates(mpsc::UnboundedReceiver<Result<Event, Failure>>);
 
 impl Updates {
@@ -79,24 +105,43 @@ fn display_label(label: String) -> String {
 
 pub fn start(app_id: &'static str, parent: &Parent) -> io::Result<Updates> {
     let parent = parent.identifier();
+    let description = crate::word("app-tray-open");
     let (send, receive) = mpsc::unbounded_channel();
     thread::Builder::new()
         .name("ibis-shortcut-portal".into())
         .spawn(move || {
-            let result = runtime::Builder::new_current_thread()
-                .enable_time()
-                .build()
-                .map_err(|_| Failure::Unavailable)
-                .and_then(|runtime| {
-                    runtime.block_on(async {
-                        Portal::connect(Some(app_id))
-                            .await?
-                            .run(&parent, |event| {
+            let result =
+                runtime::Builder::new_current_thread()
+                    .enable_time()
+                    .build()
+                    .map_err(|_| Failure::Unavailable)
+                    .and_then(|runtime| {
+                        runtime.block_on(async {
+                            let portal = Portal::connect(Some(app_id)).await?;
+                            let configure = portal.configure();
+                            if configure.supported()
+                                && let Ok(mut session) = CONFIGURE.lock()
+                            {
+                                *session = Some((runtime.handle().clone(), configure));
+                            }
+                            // Dropping the GTK listener releases the session even
+                            // while the desktop is waiting for consent.
+                            let run = portal.run(&parent, &description, |event| {
                                 let _ = send.send(Ok(event));
-                            })
-                            .await
-                    })
-                });
+                            });
+                            let result =
+                                match futures_util::future::select(std::pin::pin!(run), std::pin::pin!(send.closed()))
+                                    .await
+                                {
+                                    futures_util::future::Either::Left((result, _)) => result,
+                                    futures_util::future::Either::Right(_) => Ok(()),
+                                };
+                            if let Ok(mut session) = CONFIGURE.lock() {
+                                session.take();
+                            }
+                            result
+                        })
+                    });
             if let Err(failure) = result {
                 let _ = send.send(Err(failure));
             }
@@ -107,6 +152,11 @@ pub fn start(app_id: &'static str, parent: &Parent) -> io::Result<Updates> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plasma_labels_are_literal() {
+        assert_eq!(display_label("Meta+Shift+Y".into()), "Meta+Shift+Y");
+    }
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display and LC_ALL=C.UTF-8"]
@@ -125,7 +175,6 @@ mod tests {
         assert_eq!(display_label("<Control>plus".into()), "Ctrl++");
         assert_eq!(display_label("<Alt>Tab".into()), "Alt+Tab");
         for literal in [
-            "Meta+Shift+Y",
             "Strg+Umschalt+Y",
             "F12",
             "<Control>",

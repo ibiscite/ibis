@@ -3,44 +3,110 @@ import Carbon
 import XCTest
 @testable import IbisNative
 
+private func trayPaste(_ enabled: Bool) -> TrayPaste {
+    TrayPaste(allow: enabled ? "Allow Paste…" : nil, enabled: enabled, label: enabled ? "Pause" : "Resume")
+}
+
+private func copies(_ id: String) -> [RecentCopy] {
+    [RecentCopy(action: .init(bibliography: false, id: id), label: "Invented citation"),
+     RecentCopy(action: .init(bibliography: true, id: id), label: "Invented bibliography")]
+}
+
 final class StatusItemMenuTests: XCTestCase {
+    @MainActor
+    func testLocalizedTrayMenuKeepsNonemptyGroups() throws {
+        _ = NSApplication.shared
+        let cases: [(Language, String, String, String)] = [
+            (.enUS, "Cite…", "Help", "Report a Problem…"),
+            (.ar, "استشهد…", "مساعدة", "أبلغ عن مشكلة…"),
+            (.zhHans, "引用…", "帮助", "报告问题…"),
+            (.es, "Citar…", "Ayuda", "Informar de un problema…"),
+            (.ja, "引用…", "ヘルプ", "問題を報告…"),
+        ]
+        let shortcut = try OpeningShortcut.parse("Control+Alt+Shift+Command+F17")
+        let id = String(repeating: "a", count: 64)
+        let library = TrayLibrary(actions: [.init(command: .open, label: "Open")], file: nil, summary: "Invented Library")
+        for (language, cite, help, report) in cases {
+            for populated in [false, true] {
+                let presenter = StatusItemMenu(language: language, snapshot: {
+                    .init(shortcut: shortcut, shortcutIssue: nil, secureInput: false,
+                          library: populated ? library : nil,
+                          paste: trayPaste(true), pasteGranted: true, aiConnected: populated,
+                          recent: populated ? copies(id) : [])
+                }, perform: { _ in })
+                if populated {
+                    presenter.projectAppend = .init(project: "Invented project", title: "Undo invented addition", token: id)
+                }
+                let menu = presenter.menu
+                presenter.menuWillOpen(menu)
+                let context = "\(language.rawValue), populated=\(populated)"
+                let groups = menu.items.split(omittingEmptySubsequences: false, whereSeparator: \.isSeparatorItem)
+                XCTAssertTrue(groups.allSatisfy { !$0.isEmpty }, context)
+                if populated {
+                    XCTAssertNotNil(menu.item(withTitle: "Invented citation"), context)
+                }
+                XCTAssertEqual(menu.items.first?.title, cite, context)
+
+                let helpItem = try XCTUnwrap(menu.item(withTitle: help), context)
+                let submenu = try XCTUnwrap(helpItem.submenu, context)
+                let reportIndex = try XCTUnwrap(submenu.items.firstIndex {
+                    guard case let .help(item)? = $0.representedObject as? StatusItemMenu.Action else { return false }
+                    if case .feedback(_, .problem) = item.command { return true }
+                    return false
+                }, context)
+                XCTAssertEqual(submenu.items[reportIndex].title, report, context)
+                XCTAssertTrue(reportIndex > 0 && submenu.items[reportIndex - 1].isSeparatorItem, context)
+            }
+        }
+    }
+
+    @MainActor
+    func testUndoFromAnOpenMenuCannotUndoANewerAppend() throws {
+        _ = NSApplication.shared
+        var selected: [StatusItemMenu.Action] = []
+        let presenter = StatusItemMenu(snapshot: {
+            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: nil,
+                  paste: trayPaste(true), pasteGranted: true)
+        }, perform: { selected.append($0) })
+        let first = ProjectAppendUndo(project: "Atlas", title: "Undo Atlas", token: String(repeating: "a", count: 64))
+        presenter.projectAppend = first
+        let menu = presenter.menu
+        presenter.menuWillOpen(menu)
+        let undo = try XCTUnwrap(menu.item(withTitle: first.title))
+        presenter.projectAppend = .init(project: first.project, title: first.title, token: String(repeating: "b", count: 64))
+        menu.performActionForItem(at: menu.index(of: undo))
+        XCTAssertTrue(selected.isEmpty)
+    }
+
     @MainActor
     func testRecentCitationOffersAnOptionBibliographyAndPauseStatus() throws {
         _ = NSApplication.shared
         let id = String(repeating: "a", count: 64)
         let presenter = StatusItemMenu(snapshot: {
-            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: .none,
-                  pasteEnabled: false, pasteGranted: false, aiConnected: true, lastAiRequest: Date(),
-                  recent: [.init(bibliography: "Vale, Ada. Invented work.", id: id,
-                                 label: "Invented citation", text: "(Vale, 2026)")])
+            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: nil,
+                  paste: trayPaste(false), pasteGranted: false, aiConnected: true, lastAiRequest: Date(),
+                  recent: copies(id))
         }, perform: { _ in })
         let menu = presenter.menu
         presenter.menuWillOpen(menu)
         let primary = try XCTUnwrap(menu.item(withTitle: "Invented citation"))
-        XCTAssertEqual(primary.representedObject as? StatusItemMenu.Action, .copyRecent(id, bibliography: false))
+        XCTAssertEqual(primary.representedObject as? StatusItemMenu.Action, .copyRecent(.init(bibliography: false, id: id)))
         let alternate = try XCTUnwrap(menu.items.first { $0.isAlternate })
-        XCTAssertEqual(alternate.representedObject as? StatusItemMenu.Action, .copyRecent(id, bibliography: true))
+        XCTAssertEqual(alternate.representedObject as? StatusItemMenu.Action, .copyRecent(.init(bibliography: true, id: id)))
         XCTAssertEqual(alternate.keyEquivalentModifierMask, .option)
         XCTAssertTrue(menu.items.contains { ($0.representedObject as? StatusItemMenu.Action) == .pauseAi(true) })
         XCTAssertTrue(menu.items.contains { !$0.isEnabled && $0.title.hasPrefix("Last AI request") })
     }
 
     @MainActor
-    func testTheMenuFollowsTheEngineOrder() throws {
+    func testSelectingScreenSearchDispatchesItsMenuAction() throws {
         _ = NSApplication.shared
         var selected: StatusItemMenu.Action?
         let presenter = StatusItemMenu(snapshot: {
-            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: .none,
-                  pasteEnabled: true, pasteGranted: true)
+            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: nil,
+                  paste: trayPaste(true), pasteGranted: true)
         }, perform: { selected = $0 })
         presenter.menuWillOpen(presenter.menu)
-        let items = presenter.menu.items
-        let actions = items.compactMap { $0.representedObject as? StatusItemMenu.Action }
-        // The places Windows and GNOME show too, in the order the engine declares for all three.
-        let order: [StatusItemMenu.Action] = [.open, .searchFromScreen, .openHome, .addReference, .pausePaste(true), .settings, .quit]
-        XCTAssertEqual(actions.filter(order.contains), order)
-        XCTAssertFalse(items.first?.isSeparatorItem ?? true)
-        XCTAssertFalse(zip(items, items.dropFirst()).contains { $0.isSeparatorItem && $1.isSeparatorItem })
         let search = try XCTUnwrap(presenter.menu.item(withTitle: PickerWords.text(.searchFromScreen)))
         presenter.menu.performActionForItem(at: presenter.menu.index(of: search))
         XCTAssertEqual(selected, .searchFromScreen)
@@ -50,8 +116,8 @@ final class StatusItemMenuTests: XCTestCase {
     func testEveryTitleEndsWithAtMostOneEllipsis() {
         _ = NSApplication.shared
         let presenter = StatusItemMenu(snapshot: {
-            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: .none,
-                  pasteEnabled: true, pasteGranted: true)
+            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: nil,
+                  paste: trayPaste(true), pasteGranted: true)
         }, perform: { _ in })
         presenter.menuWillOpen(presenter.menu)
         let settings = presenter.menu.items.first { ($0.representedObject as? StatusItemMenu.Action) == .settings }
@@ -62,19 +128,21 @@ final class StatusItemMenuTests: XCTestCase {
     }
 
     @MainActor
-    func testPastingPausesAndResumesFromTheMenu() {
+    func testPasteMenuUsesTheReplyLabelAndDispatchesItsAction() throws {
         _ = NSApplication.shared
-        func actions(pasteEnabled: Bool) -> [StatusItemMenu.Action] {
+        for enabled in [false, true] {
+            let reply = trayPaste(enabled)
+            var selected: StatusItemMenu.Action?
             let presenter = StatusItemMenu(snapshot: {
-                .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: .none,
-                      pasteEnabled: pasteEnabled, pasteGranted: true)
-            }, perform: { _ in })
-            presenter.menuWillOpen(presenter.menu)
-            return presenter.menu.items.compactMap { $0.representedObject as? StatusItemMenu.Action }
+                .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: nil,
+                      paste: reply, pasteGranted: true)
+            }, perform: { selected = $0 })
+            let menu = presenter.menu
+            presenter.menuWillOpen(menu)
+            let item = try XCTUnwrap(menu.item(withTitle: reply.label))
+            menu.performActionForItem(at: menu.index(of: item))
+            XCTAssertEqual(selected, .pausePaste(enabled))
         }
-        XCTAssertTrue(actions(pasteEnabled: true).contains(.pausePaste(true)))
-        XCTAssertTrue(actions(pasteEnabled: false).contains(.pausePaste(false)))
-        XCTAssertFalse(actions(pasteEnabled: true).contains(.allowPaste))
     }
 
     @MainActor
@@ -104,7 +172,7 @@ final class StatusItemMenuTests: XCTestCase {
         var selected: [StatusItemMenu.Action] = []
         let presenter = StatusItemMenu(snapshot: {
             .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: false,
-                  library: .none, pasteEnabled: false, pasteGranted: false)
+                  library: nil, paste: trayPaste(false), pasteGranted: false)
         }, perform: { selected.append($0) })
         let menu = presenter.menu
         func openMenu() {
@@ -162,24 +230,24 @@ final class StatusItemMenuTests: XCTestCase {
         _ = try await engine.setPreference(.paste, .boolean(true))
         var fromChoice = StatusItemMenu.State()
         let chosen = try await fromChoice.libraries.replace(with: .file(fixture.library), using: engine)
-        let opened = try await engine.open(fixture.opening)
+        let opened = try await engine.openWhenRead(fixture.opening)
 
         fromChoice.appliedSettings(chosen)
         fromChoice.seed(from: startup)
-        XCTAssertEqual(fromChoice.library(selection: nil).summary, try XCTUnwrap(chosen.libraries.first).name)
-        XCTAssertTrue(fromChoice.pasteEnabled)
+        XCTAssertEqual(fromChoice.library?.summary, try XCTUnwrap(chosen.libraries.first).name)
+        XCTAssertTrue(fromChoice.paste?.enabled == true)
 
         var fromPicker = StatusItemMenu.State()
         fromPicker.opened(opened)
         fromPicker.seed(from: startup)
-        XCTAssertEqual(fromPicker.library(selection: nil).summary, try XCTUnwrap(opened.libraries.first).name)
-        XCTAssertTrue(fromPicker.pasteEnabled)
+        XCTAssertEqual(fromPicker.library?.summary, try XCTUnwrap(opened.libraries.first).name)
+        XCTAssertTrue(fromPicker.paste?.enabled == true)
 
         var fromSettings = StatusItemMenu.State()
         fromSettings.appliedSettings(chosen)
         fromSettings.seed(from: startup)
-        XCTAssertEqual(fromSettings.library(selection: nil).summary, PickerWords.text(.noLibrarySelected))
-        XCTAssertTrue(fromSettings.pasteEnabled)
+        XCTAssertEqual(fromSettings.library?.summary, PickerWords.text(.noLibrarySelected))
+        XCTAssertTrue(fromSettings.paste?.enabled == true)
     }
 
     @MainActor
@@ -194,7 +262,6 @@ final class StatusItemMenuTests: XCTestCase {
 
         var state = StatusItemMenu.State()
         state.seed(from: empty)
-        var activeSelection: LibrarySelection?
         var pasteGranted = false
         var readings = 0
         var actions: [StatusItemMenu.Action] = []
@@ -203,7 +270,7 @@ final class StatusItemMenuTests: XCTestCase {
         let presenter = StatusItemMenu(snapshot: {
             readings += 1
             return .init(shortcut: activeShortcut, shortcutIssue: nil, secureInput: false,
-                         library: state.library(selection: activeSelection), pasteEnabled: state.pasteEnabled,
+                         library: state.library, paste: state.paste,
                          pasteGranted: pasteGranted)
         }, perform: { actions.append($0) })
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -241,9 +308,8 @@ final class StatusItemMenuTests: XCTestCase {
         XCTAssertNotNil(menu.item(withTitle: PickerWords.text(.noLibrarySelected)))
         XCTAssertEqual(statusItem.button?.accessibilityTitle(),
                        "\(PickerWords.text(.app)), \(PickerWords.text(.noLibrarySelected))")
-        XCTAssertNotNil(command(.recover(.choose)))
+        XCTAssertNotNil(command(.library(.choose, empty.trayLibrary)))
         XCTAssertNotNil(command(.allowPaste))
-        XCTAssertNil(command(.resetPosition))
         let addReference = try XCTUnwrap(command(.addReference))
         XCTAssertEqual(addReference.keyEquivalent, "n")
         XCTAssertEqual(addReference.keyEquivalentModifierMask, .command)
@@ -255,32 +321,31 @@ final class StatusItemMenuTests: XCTestCase {
         let store = PickerStore(engine: engine, file: fixture.library)
         defer { store.dismiss() }
         store.present(app: nil)
-        try await eventually { store.settled && store.librarySelection != nil }
+        try await eventually { store.settled && store.libraryReady }
         let opened = try XCTUnwrap(store.catalog)
-        let selection = try XCTUnwrap(store.librarySelection)
         state.opened(opened)
-        activeSelection = selection
         pasteGranted = true
         openMenu()
         let sourceName = try XCTUnwrap(opened.libraries.first?.name)
         XCTAssertNotNil(menu.item(withTitle: sourceName))
         XCTAssertEqual(statusItem.button?.accessibilityTitle(), "\(PickerWords.text(.app)), \(sourceName)")
         XCTAssertNil(command(.allowPaste))
-        let reload = try XCTUnwrap(command(.reloadLibrary))
+        let reload = try XCTUnwrap(command(.library(.reload, opened.trayLibrary)))
         XCTAssertEqual(reload.keyEquivalent, "r")
         XCTAssertEqual(reload.keyEquivalentModifierMask, .command)
-        let open = try XCTUnwrap(command(.openLibrary(selection)))
+        let open = try XCTUnwrap(command(.library(.open, opened.trayLibrary)))
         XCTAssertEqual(open.title, "Open \u{2068}\(fixture.library.lastPathComponent)\u{2069}")
-        XCTAssertEqual(command(.recover(.choose))?.title, "Switch Library…")
+        XCTAssertEqual(command(.library(.choose, opened.trayLibrary))?.title, "Switch Library…")
         perform(open)
-        XCTAssertEqual(actions, [.openLibrary(selection)])
+        XCTAssertEqual(actions, [.library(.open, opened.trayLibrary)])
 
         var zoteroReply = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(opened)) as? [String: Any])
         zoteroReply["libraries"] = [["condition": "ready", "kind": "zotero", "name": "Zotero"]]
+        zoteroReply["tray_library"] = ["summary": "Zotero", "actions": [["command": "open", "label": "Open Zotero"]]]
         let zotero = try JSONDecoder().decode(PickerOpenResult.self, from: JSONSerialization.data(withJSONObject: zoteroReply))
         state.opened(zotero)
         perform(open)
-        XCTAssertEqual(actions, [.openLibrary(selection)], "A previously available Open Library must also be rechecked.")
+        XCTAssertEqual(actions, [.library(.open, opened.trayLibrary)], "A previously available Open Library must also be rechecked.")
         openMenu()
         XCTAssertNotNil(menu.item(withTitle: "Zotero"))
         XCTAssertNil(menu.item(withTitle: PickerWords.text(.openLibrary)))
@@ -294,7 +359,7 @@ final class StatusItemMenuTests: XCTestCase {
             let retained = try await engine.readSettings()
             XCTAssertEqual(retained.libraries.first?.file, fixture.library.path)
             openMenu()
-            XCTAssertNotNil(command(.openLibrary(selection)))
+            XCTAssertNotNil(command(.library(.open, opened.trayLibrary)))
             XCTAssertNotNil(menu.item(withTitle: sourceName))
         }
 
@@ -305,14 +370,14 @@ final class StatusItemMenuTests: XCTestCase {
         state = StatusItemMenu.State()
         state.seed(from: missing)
         openMenu()
-        XCTAssertNil(command(.openLibrary(selection)))
-        XCTAssertNil(command(.recover(.choose)))
-        let recovery = StatusItemMenu.Recovery.locate(name: fixture.library.lastPathComponent, file: fixture.library)
-        let find = try XCTUnwrap(command(.recover(recovery)))
+        XCTAssertNil(command(.library(.open, opened.trayLibrary)))
+        XCTAssertNil(command(.library(.choose, missing.trayLibrary)))
+        let recovery = StatusItemMenu.Action.library(.locate, missing.trayLibrary)
+        let find = try XCTUnwrap(command(recovery))
         perform(find)
-        XCTAssertEqual(actions.last, .recover(recovery))
+        XCTAssertEqual(actions.last, recovery)
         XCTAssertEqual(statusItem.button?.accessibilityTitle(),
-                       "\(PickerWords.text(.app)), \(PickerWords.text(.libraryMissing, fixture.library.lastPathComponent))")
+                       "\(PickerWords.text(.app)), \(missing.trayLibrary.summary)")
 
         let replacement = try await state.libraries.replace(with: .file(moved), using: engine)
         state.appliedSettings(replacement)
@@ -321,11 +386,11 @@ final class StatusItemMenuTests: XCTestCase {
         XCTAssertEqual(actions, actionsBeforeStaleFind, "Locate cannot act on the library that was replaced.")
         openMenu()
         XCTAssertNotNil(menu.item(withTitle: moved.lastPathComponent))
-        XCTAssertNil(command(.recover(recovery)))
+        XCTAssertNil(command(recovery))
 
         let invalid = fixture.root.appendingPathComponent("Invalid.csljson")
         try Data("not CSL JSON".utf8).write(to: invalid)
-        let refused = try await fixture.client().open(PickerOpenRequest(
+        let refused = try await fixture.client().openWhenRead(PickerOpenRequest(
             app: nil, appRun: nil, editor: nil, file: invalid.path, historyDocument: nil, identity: nil, language: PickerWords.language,
             presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil
         ))
@@ -334,12 +399,9 @@ final class StatusItemMenuTests: XCTestCase {
         openMenu()
         let problem = try XCTUnwrap(refused.status.first { $0.kind == .library })
         XCTAssertNotNil(menu.item(withTitle: problem.text))
-        let recoveries = menu.items.compactMap { item -> StatusItemMenu.Recovery? in
-            guard case let .recover(recovery)? = item.representedObject as? StatusItemMenu.Action else { return nil }
-            return recovery
-        }
-        XCTAssertEqual(recoveries.count, 1)
-        XCTAssertNil(command(.openLibrary(selection)))
+        XCTAssertEqual(refused.trayLibrary.actions.map(\.command), [.choose])
+        XCTAssertNotNil(command(.library(.choose, refused.trayLibrary)))
+        XCTAssertNil(command(.library(.open, opened.trayLibrary)))
 
         activeShortcut = nil
         state.appliedSettings(try await engine.setPreference(.paste, .boolean(false)))

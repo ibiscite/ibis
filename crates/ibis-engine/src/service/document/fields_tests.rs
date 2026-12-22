@@ -7,7 +7,7 @@ const LIBRARY: &str = "\
 ";
 
 fn open(library: Option<&str>) -> (Engine, tempfile::TempDir) {
-    let folder = tempfile::tempdir().unwrap();
+    let folder = crate::test_support::scratch();
     let engine = Engine::new().unwrap().without_file_watches();
     if let Some(library) = library {
         let path = folder.path().canonicalize().unwrap().join("refs.bib");
@@ -105,6 +105,7 @@ fn a_new_document_gets_zotero_fields_and_preferences() {
     };
     let first = answer(&engine, &request);
     assert!(!first.notes);
+    assert!(first.prefs.contains(r#"zotero-version="10.0""#));
     assert!(first.prefs.contains(r#"<style id="http://www.zotero.org/styles/apa""#));
     assert!(first.prefs.contains(r#"<pref name="fieldType" value="Field"/>"#));
     assert_eq!(first.edits.len(), 3);
@@ -130,7 +131,13 @@ fn a_new_document_gets_zotero_fields_and_preferences() {
         r#" ADDIN ZOTERO_BIBL {"uncited":[],"omitted":[],"custom":[]} CSL_BIBLIOGRAPHY "#
     );
     assert_eq!(bibliography.paragraphs.len(), 2);
-    assert!(bibliography.hanging_indent);
+    assert_eq!(
+        bibliography.indent,
+        Some(FieldIndent {
+            left_points: 36,
+            first_line_points: -36
+        })
+    );
     assert!(bibliography.text.starts_with("Fen, R. (2023)."));
 
     // Written back, the document is settled: a second refresh, with no
@@ -660,4 +667,117 @@ fn a_record_the_style_leaves_out_of_its_bibliography_is_still_cited() {
         "{}",
         bibliography.text
     );
+}
+
+#[test]
+fn google_docs_named_ranges_refresh_without_word_or_reference_mark_wrappers() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = FieldsRequest {
+        app: FieldsApp::GoogleDocs,
+        prefs: None,
+        style: Some("apa".into()),
+        fields: vec![
+            field("one", 0, Some(FieldSet::Citation(vec![cite("vale2024", Some("7"))]))),
+            field("bibl", 0, Some(FieldSet::Bibliography)),
+        ],
+    };
+    let first = answer(&engine, &request);
+    assert!(first.prefs.contains(r#"name="fieldType" value="NamedRange""#));
+    assert_eq!(first.edits.len(), 2);
+    let code = first.edits[0].code.strip_prefix(CITATION).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(code).unwrap()["citationItems"][0]["locator"],
+        "7"
+    );
+    assert!(first.edits[1].code.starts_with(BIBLIOGRAPHY));
+    assert!(first.edits[1].code.ends_with(BIBLIOGRAPHY_END));
+    apply(&mut request, &first);
+    assert!(answer(&engine, &request).edits.is_empty());
+    request.style = Some("chicago-author-date".into());
+    let restyled = answer(&engine, &request);
+    assert!(restyled.prefs.contains("chicago-author-date"));
+    assert_eq!(restyled.edits[0].id, "one");
+    apply(&mut request, &restyled);
+    assert!(answer(&engine, &request).edits.is_empty());
+}
+
+#[test]
+fn google_docs_refuses_note_styles_before_insertion() {
+    let (engine, _folder) = open(None);
+    let request = FieldsRequest {
+        app: FieldsApp::GoogleDocs,
+        prefs: None,
+        style: Some("chicago-notes-bibliography".into()),
+        fields: vec![],
+    };
+    assert_eq!(refused(&engine, &request), FieldsRefusal::StyleCannotWrite);
+}
+
+#[test]
+fn local_fields_follow_restores_and_merges_preserving_manual_text() {
+    use crate::library::store::{self, Item};
+    let (source, dir) = open(Some(LIBRARY));
+    let settings = dir.path().join("settings.json");
+    let mut db = store::open(&settings).unwrap();
+    let library = store::read(&db).unwrap();
+    let mut items: Vec<_> = source
+        .snapshot()
+        .unwrap()
+        .objects()
+        .iter()
+        .filter_map(|o| o.object.as_record())
+        .map(|r| {
+            let mut record = r.clone();
+            record.id = library.new_id().unwrap();
+            Item {
+                record,
+                collection: String::new(),
+                origin: None,
+                trash: false,
+                redirect: None,
+                revision: 0,
+            }
+        })
+        .collect();
+    items.sort_by_key(|i| !i.record.answers_to("vale2024"));
+    store::commit(&mut db, &mut items).unwrap();
+    let reopen = || Engine::new().unwrap().with_online_settings(settings.clone());
+    let mut request = FieldsRequest {
+        app: FieldsApp::Word,
+        prefs: None,
+        style: Some("apa".into()),
+        fields: vec![field(
+            "one",
+            0,
+            Some(FieldSet::Citation(vec![cite("vale2024", Some("42"))])),
+        )],
+    };
+    let first = answer(&reopen(), &request);
+    apply(&mut request, &first);
+    request.fields[0].text = "My wording".into();
+    let original = code_json(&request.fields[0].code)["citationItems"][0]["uris"].clone();
+    items[0].record.aliases.push("vale2024".into());
+    items[0].record.citation_keys[0].value = "renamed".into();
+    items[0].record.csl.insert("title".into(), json!("New lanterns"));
+    items[0].trash = true;
+    store::commit(&mut db, &mut items[..1]).unwrap();
+    assert!(answer(&reopen(), &request).edits.is_empty());
+    items[0].trash = false;
+    store::commit(&mut db, &mut items[..1]).unwrap();
+    let restored = answer(&reopen(), &request);
+    assert!(restored.edits[0].code_only);
+    apply(&mut request, &restored);
+    let item = &code_json(&request.fields[0].code)["citationItems"][0];
+    assert_eq!(item["uris"], original);
+    assert_eq!(item["itemData"]["title"], "New lanterns");
+    items[0].redirect = Some(items[1].record.id.key.clone());
+    store::commit(&mut db, &mut items).unwrap();
+    let merged = answer(&reopen(), &request);
+    apply(&mut request, &merged);
+    let item = &code_json(&request.fields[0].code)["citationItems"][0];
+    assert_ne!(item["uris"], original);
+    assert_eq!(item["itemData"]["title"], "Clouds over invented hills");
+    assert_eq!(item["locator"], "42");
+    assert_eq!(request.fields[0].text, "My wording");
+    assert!(answer(&reopen(), &request).edits.is_empty());
 }

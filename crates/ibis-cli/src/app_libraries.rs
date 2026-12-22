@@ -7,8 +7,9 @@
 
 use crate::{Failure, human::cli};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
-use ibis_engine::request::ZoteroLibrary;
-use ibis_engine::settings::{self, LibrarySetting, PrimaryRead, SettingsError};
+use ibis_engine::request::{LibrariesRequest, ZoteroLibrary};
+use ibis_engine::settings::{self, LibrarySetting, PrimaryRead, SettingsError, WebLibrary};
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -18,10 +19,89 @@ use std::time::SystemTime;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct AppLibraries {
     pub app: &'static str,
+    pub selection: Selection,
+}
+
+/// Source choices from a single settings read, an explicit request, or both.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Selection {
     pub files: Vec<PathBuf>,
+    pub adapters: Vec<String>,
+    pub adapter_directory: Option<PathBuf>,
     pub zotero: Vec<ZoteroLibrary>,
     pub zotero_profile: Option<String>,
-    pub zotero_web: Vec<ibis_engine::settings::WebLibrary>,
+    pub zotero_web: Vec<WebLibrary>,
+    pub better_bibtex: Option<bool>,
+}
+
+impl Selection {
+    /// Explicit inputs come first. Extend them with the app's ordered choice.
+    pub fn with_app(mut self, app: Option<&AppLibraries>) -> Self {
+        if let Some(app) = app {
+            let chosen = &app.selection;
+            append(&mut self.files, &chosen.files);
+            append(&mut self.zotero, &chosen.zotero);
+            append(&mut self.zotero_web, &chosen.zotero_web);
+            self.zotero_profile = self.zotero_profile.or_else(|| chosen.zotero_profile.clone());
+            self.better_bibtex = chosen.better_bibtex;
+        }
+        self
+    }
+
+    pub fn configure(&self, engine: ibis_engine::Engine) -> ibis_engine::Engine {
+        match self.better_bibtex {
+            Some(enabled) => engine.with_zotero_better_bibtex(enabled),
+            None => engine,
+        }
+    }
+
+    pub fn zotero_request(&self) -> Option<LibrariesRequest> {
+        (!self.zotero.is_empty()).then(|| LibrariesRequest::OpenZotero {
+            libraries: Some(self.zotero.clone()),
+            profile: self.zotero_profile.clone(),
+            reload: false,
+        })
+    }
+
+    pub fn web_request(&self) -> Option<LibrariesRequest> {
+        (!self.zotero_web.is_empty()).then(|| LibrariesRequest::OpenZoteroWeb {
+            libraries: Some(self.zotero_web.clone()),
+            reload: false,
+        })
+    }
+}
+
+fn append<T: Clone + Eq>(selected: &mut Vec<T>, additional: &[T]) {
+    for entry in additional {
+        if !selected.contains(entry) {
+            selected.push(entry.clone());
+        }
+    }
+}
+
+/// An explicit RPC opening to carry over when an app choice changes. A sync,
+/// reload, or credential change should only run in the original request.
+pub(crate) fn explicit_open(params: &serde_json::Value) -> Option<LibrariesRequest> {
+    let mut open = serde_json::from_value::<LibrariesRequest>(params.clone()).ok()?;
+    match &mut open {
+        LibrariesRequest::OpenFile { .. } | LibrariesRequest::OpenSource { .. } => {}
+        LibrariesRequest::OpenZotero {
+            libraries: Some(_),
+            reload,
+            ..
+        }
+        | LibrariesRequest::OpenZotero {
+            profile: Some(_),
+            reload,
+            ..
+        }
+        | LibrariesRequest::OpenZoteroWeb {
+            libraries: Some(_),
+            reload,
+        } => *reload = false,
+        _ => return None,
+    }
+    Some(open)
 }
 
 /// Nothing to read: an agent learns this, not that its call was wrong.
@@ -143,6 +223,14 @@ pub(crate) fn format_settings() -> Result<settings::Settings, Failure> {
     }
 }
 
+/// Explicit local Zotero opens can proceed when app settings cannot be read.
+pub(crate) fn better_bibtex() -> bool {
+    crate::bounded(format_settings)
+        .and_then(Result::ok)
+        .and_then(|settings| settings.device.zotero_better_bibtex)
+        .unwrap_or(true)
+}
+
 /// `None` when this app has no settings file at all.
 fn read(app: &'static str, path: &Path) -> Result<Option<AppLibraries>, Failure> {
     let loaded = settings::load(path);
@@ -193,10 +281,14 @@ fn read(app: &'static str, path: &Path) -> Result<Option<AppLibraries>, Failure>
     };
     Ok(Some(AppLibraries {
         app,
-        files,
-        zotero,
-        zotero_profile: settings.device.zotero_profile.clone(),
-        zotero_web,
+        selection: Selection {
+            files,
+            zotero,
+            zotero_profile: settings.device.zotero_profile.clone(),
+            zotero_web,
+            better_bibtex: Some(settings.device.zotero_better_bibtex.unwrap_or(true)),
+            ..Selection::default()
+        },
     }))
 }
 

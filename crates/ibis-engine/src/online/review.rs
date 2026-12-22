@@ -3,8 +3,9 @@
 //! open-access status. A suggestion names a reference's new field values,
 //! before and after, so a person or agent applies it the usual way.
 use super::{
-    Answer, CheckOnlineRequest, CheckScope, JSON, Kind, Limited, OpenAccess, answer, doi_path, input, inputs, lines,
-    status,
+    Answer, CheckOnlineRequest, CheckScope, Kind, Limited, OpenAccess, answer, input, inputs, lines,
+    lookup_crossref::{missing_doi, resolves},
+    lookup_orcid, lookup_unpaywall, plain, status,
 };
 use crate::{Cancellation, Engine};
 use ibis_core::contract::change::{EntryChange, EntryChangeKind, FieldChange};
@@ -139,24 +140,20 @@ fn suggest(record: &Record, fields: Map<String, Value>, reason: String) -> Optio
     let shown = |value: Option<&Value>| value.filter(|value| !value.is_null()).map(shown_value);
     let changed: Vec<FieldChange> = fields
         .iter()
-        .map(|(name, value)| FieldChange {
-            field: name.clone(),
-            before: shown(now.get(name)),
-            after: shown(Some(value)),
-        })
+        .map(|(name, value)| FieldChange::new(name.clone(), shown(now.get(name)), shown(Some(value))))
         .filter(|change| change.before != change.after)
         .collect();
     (!changed.is_empty()).then(|| SuggestedChange {
         item: record.id.clone(),
         label: text(&now, "title").unwrap_or_default().to_owned(),
         fields,
-        entry: EntryChange {
-            change: EntryChangeKind::Changed,
-            key: key(record),
-            new_key: None,
-            title: text(&now, "title").map(str::to_owned),
-            fields: changed,
-        },
+        entry: EntryChange::new(
+            EntryChangeKind::Changed,
+            key(record),
+            None,
+            text(&now, "title").map(str::to_owned),
+            changed,
+        ),
         reason,
     })
 }
@@ -397,69 +394,6 @@ fn year(fields: &Map<String, Value>) -> Option<i64> {
     })
 }
 
-/// Whether doi.org knows `doi`. Only a 429 stops the batch.
-fn resolves(http: &Http, doi: &str) -> Result<bool, Limited> {
-    let Ok(mut endpoint) = http.endpoint("https://doi.org/api/handles/") else {
-        return Ok(true);
-    };
-    if doi_path(&mut endpoint, doi).is_err() {
-        return Ok(true);
-    }
-    match http.get(&endpoint, JSON).map(|response| response.status().as_u16()) {
-        Ok(429) => Err(Limited),
-        Ok(404) => Ok(false),
-        // A transport error is not evidence that the DOI is wrong.
-        _ => Ok(true),
-    }
-}
-
-/// Crossref's DOI for a work with exactly this title and year, if just one has it.
-fn missing_doi(http: &Http, title: &str, year: i64) -> Result<Option<String>, Limited> {
-    let Ok(mut endpoint) = http.endpoint("https://api.crossref.org/works") else {
-        return Ok(None);
-    };
-    endpoint
-        .query_pairs_mut()
-        .append_pair("query.bibliographic", title)
-        .append_pair("rows", "5")
-        .append_pair("select", "DOI,title,issued");
-    let response = match http.get(&endpoint, JSON) {
-        Ok(response) if response.status().as_u16() == 429 => return Err(Limited),
-        Ok(response) => response,
-        Err(_) => return Ok(None),
-    };
-    let Ok(body) = super::metadata_response(response) else {
-        return Ok(None);
-    };
-    let wanted = plain(title);
-    let found: Vec<String> = super::array(&body["message"]["items"])
-        .filter(|item| {
-            super::array(&item["title"])
-                .filter_map(Value::as_str)
-                .any(|candidate| plain(candidate) == wanted)
-                && year_of(item) == Some(year)
-        })
-        .filter_map(|item| item["DOI"].as_str().and_then(public_doi))
-        .collect();
-    Ok(match found.as_slice() {
-        [doi] => Some(doi.clone()),
-        _ => None,
-    })
-}
-
-fn year_of(item: &Value) -> Option<i64> {
-    item.pointer("/issued/date-parts/0/0").and_then(Value::as_i64)
-}
-
-/// Lowercase letters and digits, one space between words.
-fn plain(text: &str) -> String {
-    text.split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(str::to_lowercase)
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 /// Suggest fuller author names from ORCID: for each work with a DOI, the
 /// people ORCID lists for that DOI, matched on family name, whose given
 /// names the record holds only as initials or not at all.
@@ -478,7 +412,7 @@ pub(crate) fn names(engine: &Engine, request: CheckOnlineRequest, cancel: &Cance
     let mut not_checked = with_authors.len().saturating_sub(MAX_ONLINE);
     for (record, doi, authors) in with_authors.into_iter().take(MAX_ONLINE) {
         cancel.check()?;
-        let Ok(people) = orcid(&http, &doi) else {
+        let Ok(people) = lookup_orcid::names(&http, &doi) else {
             not_checked += 1;
             continue;
         };
@@ -529,25 +463,6 @@ fn initials_of(short: &str, full: &str) -> bool {
             .all(|(short, full)| short == full || (short.chars().count() == 1 && full.starts_with(short.as_str())))
 }
 
-/// ORCID's people for a DOI, as (given names, family name).
-fn orcid(http: &Http, doi: &str) -> Result<Vec<(String, String)>, EngineError> {
-    let mut endpoint = http.endpoint("https://pub.orcid.org/v3.0/expanded-search/")?;
-    endpoint
-        .query_pairs_mut()
-        .append_pair("q", &format!("doi-self:\"{doi}\""))
-        .append_pair("rows", "50");
-    let body = super::metadata(http, &endpoint, JSON)?;
-    Ok(super::array(&body["expanded-result"])
-        .filter_map(|person| {
-            Some((
-                person["given-names"].as_str()?.trim().to_owned(),
-                person["family-names"].as_str()?.trim().to_owned(),
-            ))
-        })
-        .filter(|(given, family)| !given.is_empty() && !family.is_empty())
-        .collect())
-}
-
 /// Ask Unpaywall where a free copy of each DOI is. Needs an email address,
 /// which Unpaywall asks every caller to send.
 pub(crate) fn open_access(
@@ -588,7 +503,7 @@ pub(crate) fn unpaywall_ready(engine: &Engine, cancel: &Cancellation) -> Result<
     let no_email = || EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::UnpaywallEmailMissing);
     // Switched on without an email, Unpaywall is unusable for that reason, not because it is off.
     if crate::settings::load(settings).cites().is_ok_and(|saved| {
-        saved.portable.online_services.contains(&OnlineService::Unpaywall) && saved.portable.unpaywall_email.is_none()
+        saved.portable.online_services().contains(&OnlineService::Unpaywall) && saved.portable.unpaywall_email.is_none()
     }) {
         return Err(no_email());
     }
@@ -624,7 +539,7 @@ pub(crate) fn open_access_checks(
                 open_access: entry.open_access.clone(),
                 doi,
             },
-            None => unpaywall(&ready.http, &ready.email, doi),
+            None => lookup_unpaywall::check(&ready.http, &ready.email, doi),
         };
         checks.push(check);
     }
@@ -640,46 +555,6 @@ pub(crate) fn open_access_checks(
         }
     });
     Ok(checks)
-}
-
-fn unpaywall(http: &Http, email: &str, doi: String) -> OpenAccessCheck {
-    let mut check = OpenAccessCheck {
-        doi,
-        status: OpenAccessStatus::CouldNotCheck,
-        open_access: None,
-    };
-    let Ok(mut endpoint) = http.endpoint("https://api.unpaywall.org/v2/") else {
-        return check;
-    };
-    if doi_path(&mut endpoint, &check.doi).is_err() {
-        return check;
-    }
-    endpoint.query_pairs_mut().append_pair("email", email);
-    match super::metadata(http, &endpoint, JSON) {
-        Ok(body) => {
-            let best = &body["best_oa_location"];
-            let location = if best["url_for_pdf"].is_string() {
-                best
-            } else {
-                super::array(&body["oa_locations"])
-                    .find(|location| location["url_for_pdf"].is_string())
-                    .unwrap_or(best)
-            };
-            let text = |value: &Value| value.as_str().map(str::to_owned);
-            check.status = OpenAccessStatus::Found;
-            check.open_access = Some(OpenAccess {
-                is_oa: body["is_oa"].as_bool().unwrap_or_default(),
-                status: text(&body["oa_status"]),
-                url: text(&location["url"]),
-                pdf_url: text(&location["url_for_pdf"]),
-                license: text(&location["license"]),
-                version: text(&location["version"]),
-            });
-        }
-        Err(error) if error.code == ErrorCode::NotFound => check.status = OpenAccessStatus::NotFound,
-        Err(_) => {}
-    }
-    check
 }
 
 fn open_access_line(check: &OpenAccessCheck) -> String {

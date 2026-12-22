@@ -1,19 +1,12 @@
 use super::*;
 
-pub(super) fn fixture(version: u8) -> tempfile::TempDir {
+pub(super) fn fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap_or_else(|_| panic!("synthetic database directory"));
     let db =
         rusqlite::Connection::open(dir.path().join("zotero.sqlite")).unwrap_or_else(|_| panic!("synthetic database"));
     db.execute_batch(include_str!("../../../fixtures/zotero/closed/schema.sql"))
         .unwrap_or_else(|_| panic!("synthetic schema"));
-    let sql = match version {
-        7 => include_str!("../../../fixtures/zotero/closed/zotero7.sql"),
-        8 => include_str!("../../../fixtures/zotero/closed/zotero8.sql"),
-        9 => include_str!("../../../fixtures/zotero/closed/zotero9.sql"),
-        10 => include_str!("../../../fixtures/zotero/closed/zotero10.sql"),
-        _ => panic!("synthetic version"),
-    };
-    db.execute_batch(sql)
+    db.execute_batch(include_str!("../../../fixtures/zotero/closed/zotero10.sql"))
         .unwrap_or_else(|_| panic!("synthetic version schema"));
     drop(db);
     dir
@@ -32,25 +25,103 @@ pub(super) fn read_fixture(dir: &Path) -> Result<ClosedSnapshot, ClosedError> {
     let scratch = tempfile::tempdir().unwrap_or_else(|_| panic!("synthetic scratch"));
     let control = control();
     let store = private_copy::Store::open(scratch.path(), &control)?;
-    store.read_with(dir, &control, &mut || Ok(()), &mut || Ok(()))
+    store.read_with(dir, &control, None, &mut || Ok(()), &mut || Ok(()))
 }
 
 #[test]
 fn closed_reader_copies_and_reads_synthetic_database() {
-    let source = fixture(7);
-    assert_eq!(read_fixture(source.path()).map(|s| s.schema_version), Ok(123));
+    let source = fixture();
+    edit(source.path(), "UPDATE version SET version=129");
+    assert_eq!(read_fixture(source.path()).map(|s| s.schema_version), Ok(129));
+}
+
+/// Only this test can open the invented database. A real Zotero process on
+/// the machine has no bearing on it. Keep the deadline and cancellation checks.
+fn fixture_reader(cache: &Path) -> ClosedReader {
+    ClosedReader {
+        check_closed: Control::check,
+        ..ClosedReader::new(cache)
+    }
+}
+
+#[test]
+fn closed_and_committed_reads_only_load_selected_library_payloads() {
+    let source = fixture();
+    edit(
+        source.path(),
+        "
+        INSERT INTO libraries VALUES(4,'group');
+        INSERT INTO groups VALUES(1234,4,'Invented Unselected Group');
+        INSERT INTO items VALUES(17,4,'',1,1,'2020-01-01','2020-01-01');
+        INSERT INTO items VALUES(18,2,'NOTE0002',1,3,'2020-01-01','2020-01-01');
+        INSERT INTO items VALUES(19,2,'FILE0002',1,4,'2020-01-01','2020-01-01');
+        INSERT INTO collections VALUES(1,1,'PERSONAL','Invented Personal Collection',NULL);
+        INSERT INTO collections VALUES(2,2,'GROUP','Invented Group Collection',NULL);
+        INSERT INTO itemNotes VALUES(13,10,'Invented personal note','');
+        INSERT INTO itemNotes VALUES(18,11,'Invented group note','');
+        INSERT INTO itemAttachments VALUES(14,10,0,'application/pdf','storage:personal.pdf',NULL);
+        INSERT INTO itemAttachments VALUES(19,11,0,'application/pdf','storage:group.pdf',NULL);
+        CREATE TABLE retractedItems(itemID INTEGER PRIMARY KEY);
+        INSERT INTO retractedItems VALUES(10),(11);
+        ",
+    );
+    let cache = tempfile::tempdir().unwrap();
+    let reader = fixture_reader(cache.path());
+    let personal = reader
+        .read_selected(source.path(), vec![Library::User], Arc::new(|| false))
+        .unwrap();
+    let saved = reader
+        .read_committed(source.path(), vec![Library::Group(4321)], Arc::new(|| false))
+        .unwrap()
+        .snapshot;
+    for (snapshot, selected) in [(personal, 1), (saved, 2)] {
+        assert_eq!(snapshot.libraries.len(), 3);
+        assert_eq!(snapshot.libraries[1].name, "Invented Reading Group");
+        assert_eq!(snapshot.libraries[2].name, "Invented Unselected Group");
+        for library in snapshot.libraries {
+            let expected = usize::from(library.library_id == selected);
+            assert_eq!(library.items.len(), expected);
+            assert_eq!(library.collections.len(), expected);
+        }
+        let attachments = snapshot.attachments.unwrap();
+        assert_eq!(attachments.len(), 1);
+        assert_eq!(attachments[0].library_id, selected);
+        assert_eq!(snapshot.notes.len(), 1);
+        assert_eq!(snapshot.notes[0].library_id, selected);
+        assert_eq!(snapshot.retracted, vec![(selected, "SYNTH001".to_owned())]);
+    }
+}
+
+#[test]
+fn annotations_are_refused_if_zotero_starts_during_the_source_check() {
+    let source = fixture();
+    let cache = tempfile::tempdir().unwrap();
+    fixture_reader(cache.path()).read(source.path()).unwrap();
+    let mut checks = 0;
+    let result = private_copy::Store::query_annotations(
+        cache.path(),
+        source.path(),
+        &control(),
+        |_| {
+            checks += 1;
+            if checks == 1 { Ok(()) } else { Err(ClosedError::Running) }
+        },
+        |_| Ok(()),
+    );
+    assert_eq!(result, Err(ClosedError::Running));
+    assert_eq!(checks, 2);
 }
 
 #[test]
 fn newest_highlight_uses_the_closed_copy_and_stays_in_the_selected_libraries() {
-    let source = fixture(10);
+    let source = fixture();
     edit(
         source.path(),
         "
         CREATE TABLE itemAnnotations(itemID INTEGER PRIMARY KEY,parentItemID INT,type INT,text TEXT,pageLabel TEXT);
-        INSERT INTO itemAttachments VALUES(14,10,0,'application/pdf','storage:invented.pdf');
-        INSERT INTO itemAttachments VALUES(21,11,0,'application/pdf','storage:group.pdf');
-        INSERT INTO itemAttachments VALUES(23,10,0,'application/pdf','storage:misfiled.pdf');
+        INSERT INTO itemAttachments VALUES(14,10,0,'application/pdf','storage:invented.pdf',NULL);
+        INSERT INTO itemAttachments VALUES(21,11,0,'application/pdf','storage:group.pdf',NULL);
+        INSERT INTO itemAttachments VALUES(23,10,0,'application/pdf','storage:misfiled.pdf',NULL);
         INSERT INTO items VALUES
           (19,1,'ANNO0002',1,5,'2020-01-01 00:00:00','2020-02-01 00:00:00'),
           (20,1,'ANNO0003',1,5,'2020-01-01 00:00:00','2020-03-01 00:00:00'),
@@ -67,13 +138,9 @@ fn newest_highlight_uses_the_closed_copy_and_stays_in_the_selected_libraries() {
     ",
     );
     let cache = tempfile::tempdir().unwrap();
-    let control = control();
-    private_copy::Store::open(cache.path(), &control)
-        .unwrap()
-        .read_with(source.path(), &control, &mut || Ok(()), &mut || Ok(()))
-        .unwrap();
+    let reader = fixture_reader(cache.path());
+    reader.read(source.path()).unwrap();
     use ibis_core::zotero::Library;
-    let reader = ClosedReader::new(cache.path());
     let read = |libraries| {
         reader
             .newest_highlight(source.path(), libraries, Arc::new(|| false))
@@ -92,15 +159,15 @@ fn newest_highlight_uses_the_closed_copy_and_stays_in_the_selected_libraries() {
 
 #[test]
 fn an_items_annotations_come_in_reading_order_from_its_own_library_only() {
-    let source = fixture(10);
+    let source = fixture();
     edit(
         source.path(),
         "
         CREATE TABLE itemAnnotations(itemID INTEGER PRIMARY KEY,parentItemID INT NOT NULL,type INTEGER NOT NULL,
           authorName TEXT,text TEXT,comment TEXT,color TEXT,pageLabel TEXT,sortIndex TEXT NOT NULL,
           position TEXT NOT NULL,isExternal INT NOT NULL);
-        INSERT INTO itemAttachments VALUES(14,10,0,'application/pdf','storage:invented.pdf');
-        INSERT INTO itemAttachments VALUES(21,11,0,'application/pdf','storage:group.pdf');
+        INSERT INTO itemAttachments VALUES(14,10,0,'application/pdf','storage:invented.pdf',NULL);
+        INSERT INTO itemAttachments VALUES(21,11,0,'application/pdf','storage:group.pdf',NULL);
         INSERT INTO items VALUES
           (19,1,'ANNO0002',1,5,'2020-01-01 00:00:00','2020-02-01 00:00:00'),
           (20,1,'ANNO0003',1,5,'2020-01-01 00:00:00','2020-03-01 00:00:00'),
@@ -119,14 +186,10 @@ fn an_items_annotations_come_in_reading_order_from_its_own_library_only() {
     ",
     );
     let cache = tempfile::tempdir().unwrap();
-    let control = control();
-    private_copy::Store::open(cache.path(), &control)
-        .unwrap()
-        .read_with(source.path(), &control, &mut || Ok(()), &mut || Ok(()))
-        .unwrap();
+    let reader = fixture_reader(cache.path());
+    reader.read(source.path()).unwrap();
     use crate::zotero_local::AnnotationKind;
     use ibis_core::zotero::Library;
-    let reader = ClosedReader::new(cache.path());
     let found = reader
         .annotations(source.path(), Library::User, "SYNTH001", Arc::new(|| false))
         .unwrap();
@@ -163,54 +226,45 @@ fn an_items_annotations_come_in_reading_order_from_its_own_library_only() {
 }
 
 #[test]
-fn all_four_versions_return_neutral_fields_groups_and_ordered_creators() {
-    for version in 7..=10 {
-        let dir = fixture(version);
-        let original = std::fs::read(dir.path().join("zotero.sqlite")).unwrap_or_default();
-        let snapshot = read_fixture(dir.path()).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(
-            snapshot.schema_version,
-            match version {
-                7 | 8 => 123,
-                9 => 125,
-                _ => 131,
-            }
-        );
-        assert_eq!(snapshot.libraries.len(), 2);
-        let personal = &snapshot.libraries[0];
-        assert_eq!(personal.items.len(), 1);
-        let item = &personal.items[0];
-        assert_eq!(item.data.key, "SYNTH001");
-        assert_eq!(item.data.item_type, "book");
-        assert_eq!(item.data.fields.get("date").map(String::as_str), Some("Spring 2020"));
-        assert_eq!(
-            item.data.fields.get("accessDate").map(String::as_str),
-            Some("2020-02-03 04:05:06")
-        );
-        assert_eq!(
-            item.metadata.stored_fields.get("date").map(String::as_str),
-            Some("2020-00-00 Spring 2020")
-        );
-        assert_eq!(item.data.creators.len(), 2);
-        assert_eq!(item.data.creators[0].creator_type, "author");
-        assert_eq!(item.data.creators[0].last_name, "Example");
-        assert_eq!(item.data.creators[1].name, "Synthetic Institute");
-        assert_eq!(item.data.creators[1].field_mode, 1);
-        assert_eq!(snapshot.libraries[1].group_id, Some(4321));
-        assert_eq!(snapshot.libraries[1].name, "Invented Reading Group");
-        assert_eq!(snapshot.libraries[1].items.len(), 1);
-        assert_eq!(
-            std::fs::read(dir.path().join("zotero.sqlite")).unwrap_or_default(),
-            original
-        );
-        assert!(!dir.path().join("zotero.sqlite-shm").exists());
-    }
+fn zotero_10_returns_neutral_fields_groups_and_ordered_creators() {
+    let dir = fixture();
+    let original = std::fs::read(dir.path().join("zotero.sqlite")).unwrap_or_default();
+    let snapshot = read_fixture(dir.path()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(snapshot.schema_version, 131);
+    assert_eq!(snapshot.libraries.len(), 2);
+    let personal = &snapshot.libraries[0];
+    assert_eq!(personal.items.len(), 1);
+    let item = &personal.items[0];
+    assert_eq!(item.data.key, "SYNTH001");
+    assert_eq!(item.data.item_type, "book");
+    assert_eq!(item.data.fields.get("date").map(String::as_str), Some("Spring 2020"));
+    assert_eq!(
+        item.data.fields.get("accessDate").map(String::as_str),
+        Some("2020-02-03 04:05:06")
+    );
+    assert_eq!(
+        item.metadata.stored_fields.get("date").map(String::as_str),
+        Some("2020-00-00 Spring 2020")
+    );
+    assert_eq!(item.data.creators.len(), 2);
+    assert_eq!(item.data.creators[0].creator_type, "author");
+    assert_eq!(item.data.creators[0].last_name, "Example");
+    assert_eq!(item.data.creators[1].name, "Synthetic Institute");
+    assert_eq!(item.data.creators[1].field_mode, 1);
+    assert_eq!(snapshot.libraries[1].group_id, Some(4321));
+    assert_eq!(snapshot.libraries[1].name, "Invented Reading Group");
+    assert_eq!(snapshot.libraries[1].items.len(), 1);
+    assert_eq!(
+        std::fs::read(dir.path().join("zotero.sqlite")).unwrap_or_default(),
+        original
+    );
+    assert!(!dir.path().join("zotero.sqlite-shm").exists());
 }
 
 #[test]
 fn rejects_old_damaged_and_missing_databases() {
-    let old = fixture(10);
-    edit(old.path(), "UPDATE version SET version=122");
+    let old = fixture();
+    edit(old.path(), "UPDATE version SET version=128");
     assert_eq!(read_fixture(old.path()).err(), Some(ClosedError::TooOld));
     let dir = tempfile::tempdir().unwrap_or_else(|_| panic!("synthetic dir"));
     assert_eq!(read_fixture(dir.path()).err(), Some(ClosedError::NotFound));
@@ -221,7 +275,7 @@ fn rejects_old_damaged_and_missing_databases() {
 
 #[test]
 fn cloud_synced_synthetic_directory_returns_a_fixed_warning() {
-    let source = fixture(10);
+    let source = fixture();
     let root = tempfile::tempdir().unwrap_or_else(|_| panic!("synthetic cloud root"));
     let data = root.path().join("Dropbox").join("Zotero");
     std::fs::create_dir_all(&data).unwrap_or_else(|_| panic!("synthetic cloud dir"));
@@ -235,7 +289,7 @@ fn cloud_synced_synthetic_directory_returns_a_fixed_warning() {
 
 #[test]
 fn newer_compatible_schema_reads_with_one_source_warning_and_leaves_source_untouched() {
-    let dir = fixture(10);
+    let dir = fixture();
     edit(dir.path(), "UPDATE version SET version=132");
     let before = std::fs::read(dir.path().join("zotero.sqlite")).unwrap_or_else(|_| panic!("synthetic source bytes"));
     let snapshot = read_fixture(dir.path()).unwrap_or_else(|e| panic!("{e}"));
@@ -276,7 +330,7 @@ fn newer_schema_refuses_missing_columns_and_changed_lookup_shapes() {
             ZoteroTable::Items,
         ),
     ] {
-        let dir = fixture(10);
+        let dir = fixture();
         edit(dir.path(), "UPDATE version SET version=132");
         edit(dir.path(), change);
         let error = read_fixture(dir.path())
@@ -375,18 +429,14 @@ fn stopped_cache_read(cancel: bool) {
     };
     let cancelled = Arc::new(AtomicBool::new(false));
     let token = cancelled.clone();
-    let control = Control::within(
-        Arc::new(move || token.load(Ordering::SeqCst)),
-        if cancel {
-            Duration::from_secs(5)
-        } else {
-            Duration::from_millis(50)
-        },
-    );
+    // Give the I/O worker time to start on a busy machine. The read itself
+    // cannot complete until the test releases it.
+    let budget = Duration::from_secs(if cancel { 5 } else { 1 });
     let (started, ready) = mpsc::channel();
     let (release, released) = mpsc::channel();
     let (finished, result) = mpsc::channel();
     let caller = std::thread::spawn(move || {
+        let control = Control::within(Arc::new(move || token.load(Ordering::SeqCst)), budget);
         // A read that stalls in the kernel until released.
         let answer = control.io(move |_| {
             started.send(()).unwrap();
@@ -400,7 +450,8 @@ fn stopped_cache_read(cancel: bool) {
         cancelled.store(true, Ordering::SeqCst);
     }
     // The caller must be released while the injected read is still stalled.
-    let answer = result.recv_timeout(Duration::from_millis(500));
+    let grace = Duration::from_millis(500);
+    let answer = result.recv_timeout(if cancel { grace } else { budget + grace });
     release.send(()).unwrap();
     caller.join().unwrap();
     assert_eq!(

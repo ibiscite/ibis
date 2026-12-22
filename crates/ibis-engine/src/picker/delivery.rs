@@ -4,21 +4,25 @@ use crate::citations::{SessionError, SessionId};
 use crate::grants::Grants;
 use crate::{Engine, settings};
 use ibis_core::contract::picker::{
-    DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, PickerDeliverRequest,
-    PickerDeliverResult, PickerDeliveryReceiptRequest, PickerEditorDelivery, PickerFix,
+    DeliveryAck, DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, DestinationSend,
+    PasteUncertainty, PickerDeliverRequest, PickerDeliverResult, PickerDeliveryReceiptRequest, PickerEditorDelivery,
+    PickerFix,
 };
 use ibis_core::contract::{ClipboardContent, ErrorCode, ItemRef, Language};
 use ibis_core::destination::{
-    AppId, AppPaste, CopyReason, Decision, PastePermission, System, Target, decide, lookup, paste_hazard,
+    AppId, AppPaste, CitationHost, CopyReason, Decision, PastePermission, System, Target, citation_host, decide,
+    finds_in_app, lookup, paste_hazard,
 };
 use std::io;
 use std::path::Path;
+use std::time::Instant;
 
 type Destination<'a> = Option<(&'a AppId, Option<&'a str>)>;
 
 /// The target and native proofs for this opening. Policy is checked again
 /// under both writer leases before an effect can paste.
 pub(super) struct Context<'a> {
+    pub until: Instant,
     pub system: System,
     pub destination: Destination<'a>,
     pub target_label: Option<&'a str>,
@@ -28,7 +32,6 @@ pub(super) struct Context<'a> {
     pub editor: Option<PickerEditorDelivery>,
     pub bibliography: Option<&'a Bibliography>,
     pub project: Option<&'a str>,
-    pub bound_word_document: bool,
     pub word_pane: bool,
 }
 
@@ -36,6 +39,7 @@ pub(super) struct Context<'a> {
 impl Default for Context<'_> {
     fn default() -> Self {
         Self {
+            until: Instant::now() + crate::Deadline::Delivery.duration(),
             system: crate::SYSTEM,
             destination: None,
             target_label: None,
@@ -45,7 +49,6 @@ impl Default for Context<'_> {
             editor: None,
             bibliography: None,
             project: None,
-            bound_word_document: false,
             word_pane: false,
         }
     }
@@ -83,9 +86,11 @@ fn policy(
         // On the GTK relay the desktop proves focus and permission, and its
         // paste choice is desktop-wide. A terminal or remote screen in front
         // still only gets a copy: Ctrl+V would run as typed input there.
-        return match app.filter(|app| app.system == System::Linux).and_then(paste_hazard) {
-            Some(reason) => Err(reason),
-            None => Ok(()),
+        return match app {
+            Some(app) if app.system != system => Err(CopyReason::NoTarget),
+            Some(app) if finds_in_app(app) => Err(CopyReason::CopyOnly),
+            Some(app) => paste_hazard(app).map_or(Ok(()), Err),
+            None => Ok(()), // GTK can prove the window even without an application ID.
         };
     }
     let Some(app) = app.filter(|app| app.system == system && app.system != System::Web) else {
@@ -199,8 +204,9 @@ fn citation_keys(engine: &Engine, items: &[ItemRef]) -> Option<Vec<String>> {
         .collect()
 }
 
-pub(super) fn can_write_word(app: &AppId, bound_word_document: bool) -> bool {
-    ibis_core::destination::takes_word_fields(app) && (app.system != System::Macos || bound_word_document)
+/// The footer and the held grant offer the same field on every desktop.
+pub(super) fn word_paste(plan: &DeliveryPlan, app: Option<&AppId>, enabled: bool) -> bool {
+    enabled && plan.action == DeliveryAction::Paste && app.is_some_and(ibis_core::destination::takes_word_fields)
 }
 
 pub(super) fn editor_plan(language: Language) -> DeliveryPlan {
@@ -235,13 +241,71 @@ pub(super) fn permission_fix(system: System, reason: Option<CopyReason>) -> Opti
     .then_some(PickerFix::AllowPaste)
 }
 
-pub(super) fn receipt(system: System, request: PickerDeliveryReceiptRequest) -> DeliveryReceipt {
+/// The pane can insert either a field or plain text. Only the former can
+/// report a confirmed field insertion. Both can lose their host reply.
+pub fn held_effect(field: bool, effect: DeliveryEffect) -> bool {
+    match effect {
+        DeliveryEffect::WordInserted {} => field,
+        DeliveryEffect::PasteSent {} => !field,
+        DeliveryEffect::WriteFailed {}
+        | DeliveryEffect::Unknown {
+            uncertainty: PasteUncertainty::WordField,
+        } => true,
+        _ => false,
+    }
+}
+
+/// Keep the facts of the grant until its one matching receipt. The desktop
+/// can report its clipboard result, but cannot upgrade an unconfirmed send.
+pub(super) enum Expected {
+    Held(bool),
+    Sent(DestinationSend, bool),
+    Clipboard(DeliveryAction),
+    Failed,
+}
+
+impl Expected {
+    pub(super) fn from_grant(grant: &PickerDeliverResult, ack: DeliveryAck) -> Self {
+        if let Some(send) = grant.destination_send {
+            return Self::Sent(send, ack == DeliveryAck::Written);
+        }
+        match ack {
+            DeliveryAck::Held => Self::Held(grant.word.is_some()),
+            DeliveryAck::Written => Self::Clipboard(grant.plan.action),
+            DeliveryAck::Declined => Self::Failed,
+        }
+    }
+
+    pub(super) fn accepts(&self, effect: DeliveryEffect) -> bool {
+        match *self {
+            Self::Held(field) => held_effect(field, effect),
+            Self::Sent(send, copied) => effect == DeliveryEffect::DestinationSent { send, copied },
+            Self::Failed => effect == DeliveryEffect::WriteFailed {},
+            Self::Clipboard(action) => match effect {
+                DeliveryEffect::Copied { .. } => true,
+                DeliveryEffect::PasteSent {} => action == DeliveryAction::Paste,
+                DeliveryEffect::Unknown { uncertainty } => {
+                    action == DeliveryAction::Paste && uncertainty != PasteUncertainty::WordField
+                }
+                _ => false,
+            },
+        }
+    }
+}
+
+pub(super) fn receipt(
+    system: System,
+    request: PickerDeliveryReceiptRequest,
+    preferences: &settings::Portable,
+    delivered_text: Option<String>,
+) -> DeliveryReceipt {
     let PickerDeliveryReceiptRequest {
+        delivery: _,
         effect,
         target_label,
         attempted_paste,
         language,
-        word_fallback,
+        word_refused,
         word_automation_denied,
     } = request;
     let target = target_label.as_deref();
@@ -266,6 +330,20 @@ pub(super) fn receipt(system: System, request: PickerDeliveryReceiptRequest) -> 
                 code.trim_start_matches('-'),
             )
         }
+        DeliveryEffect::WordInserted {} => {
+            counts_for_login = true;
+            crate::catalogue::say(language, "picker-word-inserted", &[])
+        }
+        DeliveryEffect::DestinationSent { send, copied } => {
+            counts_for_login = send == DestinationSend::Confirmed;
+            let id = match (send, copied) {
+                (DestinationSend::Confirmed, true) => "picker-delivery-sent-to-app",
+                (DestinationSend::Confirmed, false) => "picker-delivery-sent-copy-failed",
+                (DestinationSend::Unconfirmed, true) => "picker-delivery-app-unconfirmed",
+                (DestinationSend::Unconfirmed, false) => "picker-delivery-app-unconfirmed-copy-failed",
+            };
+            delivery_words(language, system, target, id, "")
+        }
         DeliveryEffect::PasteSent {} => {
             counts_for_login = true;
             delivery_words(language, system, target, "picker-delivery-paste-sent", "")
@@ -282,31 +360,73 @@ pub(super) fn receipt(system: System, request: PickerDeliveryReceiptRequest) -> 
         }
         DeliveryEffect::WriteFailed {} => crate::catalogue::say(language, "picker-delivery-write-failed", &[]),
     };
-    if word_fallback
-        && word_automation_denied
-        && system == System::Macos
-        && !matches!(effect, DeliveryEffect::WriteFailed {})
-    {
-        // macOS keeps Ibis from controlling Word until the person allows it.
-        fix = Some(PickerFix::AllowAutomation);
-        text = crate::catalogue::say(language, "picker-word-automation-denied", &[]);
-    } else if word_fallback {
-        text = crate::catalogue::say(
-            language,
-            match effect {
-                DeliveryEffect::PasteSent {} => "picker-word-pasted-text",
-                DeliveryEffect::Copied { .. } => "picker-word-copied-text",
-                DeliveryEffect::Unknown { .. } => "picker-word-paste-uncertain",
-                DeliveryEffect::WriteFailed {} => "picker-word-insert-failed",
-            },
-            &[],
-        );
+    if word_refused && matches!(effect, DeliveryEffect::WriteFailed {}) {
+        if word_automation_denied && system == System::Macos {
+            fix = Some(PickerFix::AllowAutomation);
+            text = crate::catalogue::say(language, "picker-word-automation-denied", &[]);
+        } else {
+            text = crate::catalogue::say(language, "picker-word-insert-failed", &[]);
+        }
     }
+    // The switches govern ordinary copies. Refusals and write failures always surface.
+    let confirmation = !attempted_paste
+        && !word_refused
+        && matches!(
+            effect,
+            DeliveryEffect::Copied {
+                reason: None | Some(CopyReason::PasteOff | CopyReason::NoTarget | CopyReason::CopyOnly)
+            }
+        );
+    let show = !confirmation || preferences.show_copy_receipt();
+    let copied_text = delivered_text.filter(|_| confirmation && show && preferences.show_copied_text());
     DeliveryReceipt {
         effect,
         text,
+        show,
+        copied_text,
         fix,
         counts_for_login,
+    }
+}
+
+/// Resolve the endpoint before claiming a write. The host panel owns its
+/// document, while a desktop endpoint needs all the normal paste proofs.
+#[derive(Debug, PartialEq, Eq)]
+enum Write<'a> {
+    Editor,
+    Clipboard,
+    Pane { fields: bool },
+    Word,
+    Writer,
+    Lyx(&'a str),
+}
+
+impl<'a> Context<'a> {
+    fn write_plan(&self, action: DeliveryAction, intent: DeliveryIntent, fields: bool) -> Write<'a> {
+        if matches!(intent, DeliveryIntent::Copy {} | DeliveryIntent::CopyBibliography {}) {
+            return Write::Clipboard;
+        }
+        if self.editor.is_some() {
+            return Write::Editor;
+        }
+        if self.word_pane {
+            // Docs always needs fields, even if desktop Word uses plain text.
+            return Write::Pane {
+                fields: self.destination.is_none() || fields,
+            };
+        }
+        if action != DeliveryAction::Paste || intent.bibliography() {
+            return Write::Clipboard;
+        }
+        let Some((app, _)) = self.destination else {
+            return Write::Clipboard;
+        };
+        match citation_host(app) {
+            Some(CitationHost::Word) if fields => Write::Word,
+            Some(CitationHost::Writer) if fields => Write::Writer,
+            Some(CitationHost::Lyx) => Write::Lyx(&app.id),
+            _ => Write::Clipboard,
+        }
     }
 }
 
@@ -318,8 +438,15 @@ pub(super) fn deliver(
     request: PickerDeliverRequest,
     context: Context<'_>,
     format_is_current: impl FnOnce(Option<&settings::Settings>) -> bool,
-    write: impl FnOnce(PickerDeliverResult) -> io::Result<bool>,
-) -> Result<(io::Result<bool>, Vec<ItemRef>), SessionError> {
+    write: impl FnOnce(PickerDeliverResult) -> io::Result<DeliveryAck>,
+) -> Result<(io::Result<DeliveryAck>, Vec<ItemRef>), SessionError> {
+    let check_time = move || {
+        if Instant::now() >= context.until {
+            Err(ErrorCode::TimedOut)
+        } else {
+            Ok(())
+        }
+    };
     let bibliography = if request.intent.bibliography() {
         Some(context.bibliography.ok_or(ErrorCode::BadInput)?)
     } else {
@@ -333,8 +460,12 @@ pub(super) fn deliver(
         if !format_is_current(saved) {
             return Err(SessionError::SnapshotChanged);
         }
+        // A browser sidebar has no native Office target. It always receives
+        // live fields and can only edit its document, never a project file.
+        let sidebar = context.word_pane && context.destination.is_none();
         let writing = context
             .project
+            .filter(|_| !sidebar)
             .and_then(|name| saved.and_then(|saved| settings::writings::find(saved, name).ok()));
         if checked.citation().uses_citation_keys()
             && let Some(path) = writing.and_then(|project| project.bibliography.as_deref())
@@ -378,30 +509,20 @@ pub(super) fn deliver(
                 (true, reason)
             }
             DeliveryIntent::Return { refusal, .. } | DeliveryIntent::ReturnBibliography { refusal, .. } => {
-                let reason = refusal
-                    .or(context.refusal)
-                    .or_else(|| {
-                        policy(
-                            context.system,
-                            context.destination.map(|(app, _)| app),
-                            enabled,
-                            true,
-                            || {
-                                let (app, identity) = context.destination.ok_or(CopyReason::NoTarget)?;
-                                let locked = Grants::beside(settings_path).paste_lease(app, identity)?;
-                                Ok(lease.insert(locked).preference)
-                            },
-                        )
-                        .err()
-                    })
-                    .or_else(|| {
-                        // Claim before the grant leaves the engine. A repeat may
-                        // copy the checked citation, but cannot send paste again.
-                        (!crate::delivered::Deliveries::beside(settings_path)
-                            .claim(&request.delivery)
-                            .unwrap_or(false))
-                        .then_some(CopyReason::PriorPaste)
-                    });
+                let reason = refusal.or(context.refusal).or_else(|| {
+                    policy(
+                        context.system,
+                        context.destination.map(|(app, _)| app),
+                        enabled,
+                        true,
+                        || {
+                            let (app, identity) = context.destination.ok_or(CopyReason::NoTarget)?;
+                            let locked = Grants::beside(settings_path).paste_lease(app, identity)?;
+                            Ok(lease.insert(locked).preference)
+                        },
+                    )
+                    .err()
+                });
                 (false, reason)
             }
         };
@@ -417,68 +538,24 @@ pub(super) fn deliver(
                 context.shares_references,
             )
         };
-        // LyX makes a real citation from its server pipe; when that is on,
-        // the keys go there and the text is only copied.
-        if plan.action == DeliveryAction::Paste
-            && bibliography.is_none()
-            && let Some((app, _)) = context
-                .destination
-                .filter(|(app, _)| ibis_core::destination::is_lyx(app))
-            && let Some(keys) = citation_keys(engine, &items)
-            && crate::lyx::cite(&keys, &app.id)
-        {
-            plan = self::plan(
-                context.language,
-                context.system,
-                context.target_label.map(str::to_owned),
-                Some(CopyReason::SentToApp),
-                true,
-                false,
-            );
-        }
-        // A Writer window with the Ibis add-on takes a live citation, sent
-        // through LibreOffice; the text is only copied.
+        // Claim before even an engine-side effect (LyX, Writer, project append).
         let word_fields = saved.is_none_or(|settings| settings.portable.word_fields());
-        if plan.action == DeliveryAction::Paste
-            && bibliography.is_none()
-            && word_fields
-            && context
-                .destination
-                .is_some_and(|(app, _)| ibis_core::destination::is_libreoffice(app))
-            && let Some(citation) = checked.citation().word_citation()
-            && crate::libreoffice::cite(&citation)
-        {
-            plan = self::plan(
-                context.language,
-                context.system,
-                context.target_label.map(str::to_owned),
-                Some(CopyReason::SentToApp),
-                true,
-                false,
-            );
-        }
-        let give_back = plan.action == DeliveryAction::Paste
-            && context.system == System::Macos
-            && saved.is_some_and(|settings| settings.portable.give_back_clipboard());
-        // A paste into Word, or the Office pane's own write, carries the
-        // citation for a live field, unless the person turned editable Word
-        // citations off.
-        let into_word = context.word_pane
-            || (plan.action == DeliveryAction::Paste
-                && context
-                    .destination
-                    .is_some_and(|(app, _)| can_write_word(app, context.bound_word_document)));
-        let word = (bibliography.is_none() && word_fields && into_word)
+        let route = context.write_plan(plan.action, request.intent, word_fields);
+        let word = (bibliography.is_none() && matches!(route, Write::Word | Write::Pane { fields: true }))
             .then(|| checked.citation().word_citation())
             .flatten();
-        if word.is_some() {
-            label_word_field(&mut plan, context.language);
+        let held_for_word = word.is_some() || matches!(route, Write::Pane { .. });
+        let claims = crate::delivered::Deliveries::beside(settings_path);
+        check_time()?;
+        if !claims
+            .claim(&request.delivery, held_for_word)
+            .map_err(|_| ErrorCode::SourceUnavailable)?
+        {
+            return Err(ErrorCode::AlreadyDelivered.into());
         }
-        let plain_bibliography = (bibliography.is_some()
-            || checked.citation().request_form() == ibis_core::contract::CitationForm::BibliographyOnly)
-            && saved.is_some_and(|saved| {
-                saved.portable.bibliography_format() == ibis_core::contract::settings::BibliographyFormat::PlainText
-            });
+        // The durable claim can itself wait for another process. It remains
+        // spent even when the deadline passes while taking that lock.
+        check_time()?;
         let mut project_append = None;
         let mut project_notice = None;
         let cancel = crate::Cancellation::default();
@@ -503,22 +580,61 @@ pub(super) fn deliver(
                 _ => {}
             }
         }
+        check_time()?;
+        // Both bridges return None only while a guarded paste is still
+        // possible. Even an unconfirmed claim consumes the insertion.
+        let destination_send = match route {
+            Write::Lyx(id) => citation_keys(engine, &items).and_then(|keys| crate::lyx::cite(&keys, id)),
+            Write::Writer => checked
+                .citation()
+                .word_citation()
+                .and_then(|citation| crate::libreoffice::cite(&citation)),
+            Write::Word | Write::Pane { .. } | Write::Clipboard | Write::Editor => None,
+        };
+        if destination_send.is_some() {
+            plan = self::plan(
+                context.language,
+                context.system,
+                context.target_label.map(str::to_owned),
+                None,
+                true,
+                false,
+            );
+        }
+        let give_back = plan.action == DeliveryAction::Paste
+            && context.system == System::Macos
+            && saved.is_some_and(|settings| settings.portable.give_back_clipboard());
+        if word.is_some() {
+            label_word_field(&mut plan, context.language);
+        }
+        let plain_bibliography = (bibliography.is_some()
+            || checked.citation().request_form() == ibis_core::contract::CitationForm::BibliographyOnly)
+            && saved.is_some_and(|saved| {
+                saved.portable.bibliography_format() == ibis_core::contract::settings::BibliographyFormat::PlainText
+            });
         let undo = project_append.as_ref().map(|notice| notice.token.clone());
-        let result = write(PickerDeliverResult {
+        let grant = PickerDeliverResult {
             text: content.text.to_owned(),
             html: content.html.filter(|_| !plain_bibliography).map(str::to_owned),
             rtf: content.rtf.filter(|_| !plain_bibliography).map(str::to_owned),
             plan,
             give_back,
             editor: context.editor,
+            destination_send,
             word,
             project_append,
             project_notice,
-        });
+        };
+        let result = if Instant::now() < context.until {
+            write(grant)
+        } else {
+            Err(io::ErrorKind::TimedOut.into())
+        };
         drop(guard);
         // A missing acknowledgement is ambiguous. Roll back only a declined
         // native effect, and only while this exact append is still current.
-        if matches!(result, Ok(false))
+        if destination_send.is_none()
+            && matches!(result, Ok(DeliveryAck::Declined))
             && let Some(token) = undo
             && let Some(path) = writing.and_then(|project| project.bibliography.as_deref())
             && let Ok(store) = engine.project_store()
@@ -526,7 +642,20 @@ pub(super) fn deliver(
             let _ = crate::write::bib::undo(&store, path, &token, &cancel);
         }
         engine.citations().invalidate(SessionId::PICKER);
-        Ok((result, items))
+        if held_for_word && matches!(result, Ok(DeliveryAck::Declined)) {
+            claims
+                .finish(&request.delivery, DeliveryEffect::WriteFailed {})
+                .map_err(|_| ErrorCode::SourceUnavailable)?;
+        }
+        // The optional clipboard write cannot undo a send already handed off.
+        let completed = result.map(|ack| {
+            if destination_send.is_some() && ack == DeliveryAck::Declined {
+                DeliveryAck::Written
+            } else {
+                ack
+            }
+        });
+        Ok((completed, items))
     })
     .map_err(|_| SessionError::from(ErrorCode::SourceUnavailable))?
 }
@@ -544,56 +673,161 @@ mod tests {
         }
     }
 
+    fn desktop_grant(
+        system: System,
+        id: &str,
+        format: &str,
+        fields: Option<bool>,
+        give_back: Option<bool>,
+        intent: DeliveryIntent,
+    ) -> PickerDeliverResult {
+        let (dir, engine) = tests::two_books();
+        let settings_path = dir.path().join("settings.json");
+        std::fs::write(
+            &settings_path,
+            serde_json::json!({"paste":true, "word_fields":fields, "give_back_clipboard":give_back}).to_string(),
+        )
+        .unwrap();
+        let app = AppId { system, id: id.into() };
+        let mut session = tests::session(&engine, format);
+        let preview = tests::act(
+            &mut session,
+            &engine,
+            serde_json::json!({"intent":"type","query":"lanterns"}),
+        )
+        .screen
+        .preview
+        .unwrap();
+        let request = PickerDeliverRequest {
+            ticket: preview.ticket,
+            content_hash: preview.content_hash,
+            intent,
+            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+        };
+        let mut received = None;
+        deliver(
+            &engine,
+            &settings_path,
+            request,
+            Context {
+                system,
+                destination: Some((&app, None)),
+                ..Context::default()
+            },
+            |_| true,
+            |grant| {
+                received = Some(grant);
+                Ok(DeliveryAck::Written)
+            },
+        )
+        .unwrap()
+        .0
+        .unwrap();
+        received.unwrap()
+    }
+
+    #[test]
+    fn ending_a_refused_editor_request_keeps_the_draft_but_retires_its_ticket() {
+        let (_dir, engine) = tests::two_books();
+        let mut session = super::super::PickerSession::default();
+        let mut opening = tests::ready_library();
+        opening.editor_form = Some(ibis_core::contract::CitationForm::Normal);
+        session.open(
+            &engine,
+            opening,
+            tests::scope("pandoc"),
+            Vec::new(),
+            Language::English,
+            None,
+        );
+        tests::act(
+            &mut session,
+            &engine,
+            serde_json::json!({"intent":"type","query":"vale p12"}),
+        );
+        let before = tests::act(&mut session, &engine, serde_json::json!({"intent":"add"}));
+        assert_eq!(before.citation.len(), 1);
+        assert!(before.citation[0].added && before.citation[0].details.locator.is_some());
+        session.end_editor(tests::scope("apa"));
+        let after = session.refresh(&engine);
+        assert!(!session.is_editor() && !session.keeps_draft());
+        assert_eq!(after.citation.len(), 1);
+        assert_eq!(after.citation[0].note, before.citation[0].note);
+        assert_ne!(
+            after.screen.preview.unwrap().ticket,
+            before.screen.preview.unwrap().ticket
+        );
+    }
+
+    #[test]
+    fn editor_ownership_and_explicit_copy_precede_desktop_writes() {
+        let app = AppId::named("soffice.exe", System::Windows);
+        let mut context = Context {
+            system: app.system,
+            destination: Some((&app, None)),
+            ..Context::default()
+        };
+        use DeliveryAction::{Copy, Paste, SendToEditor};
+        let paste = return_to(Paste);
+        assert_eq!(context.write_plan(Paste, paste, true), Write::Writer);
+        assert_eq!(context.write_plan(Paste, paste, false), Write::Clipboard);
+        assert_eq!(context.write_plan(Copy, paste, true), Write::Clipboard);
+        context.editor = Some(PickerEditorDelivery { copy: false });
+        assert_eq!(
+            context.write_plan(SendToEditor, return_to(SendToEditor), true),
+            Write::Editor
+        );
+        assert_eq!(
+            context.write_plan(Copy, DeliveryIntent::Copy {}, true),
+            Write::Clipboard
+        );
+    }
+
+    #[test]
+    fn only_the_granted_destination_can_confirm_an_insertion() {
+        let sent = |send, copied| DeliveryEffect::DestinationSent { send, copied };
+        for send in [DestinationSend::Confirmed, DestinationSend::Unconfirmed] {
+            for copied in [false, true] {
+                let grant = Expected::Sent(send, copied);
+                assert!(grant.accepts(sent(send, copied)));
+                assert!(!grant.accepts(sent(send, !copied)));
+                assert_eq!(
+                    grant.accepts(sent(DestinationSend::Confirmed, copied)),
+                    send == DestinationSend::Confirmed
+                );
+                assert!(!grant.accepts(DeliveryEffect::PasteSent {}));
+            }
+        }
+        for field in [false, true] {
+            let held = Expected::Held(field);
+            assert_eq!(held.accepts(DeliveryEffect::WordInserted {}), field);
+            assert_eq!(held.accepts(DeliveryEffect::PasteSent {}), !field);
+            assert!(held.accepts(DeliveryEffect::Unknown {
+                uncertainty: PasteUncertainty::WordField
+            }));
+            assert!(!held.accepts(DeliveryEffect::Unknown {
+                uncertainty: PasteUncertainty::PartialInput
+            }));
+            assert!(held.accepts(DeliveryEffect::WriteFailed {}));
+        }
+    }
+
     #[test]
     fn delivery_uses_the_destination_platform() {
-        use serde_json::json;
-
         for (system, id, expected_paste) in [
             (System::Macos, "com.apple.TextEdit", true),
-            (System::Windows, "winword.exe", true),
+            (System::Windows, "WINWORD.EXE", true),
             (System::Windows, "cmd.exe", false),
             (System::Linux, "org.example.InventedEditor", true),
             // Ctrl+V in a Linux terminal runs as typed input: copy only.
+            (System::Linux, "org.zotero.Zotero", false),
             (System::Linux, "ptyxis", false),
             (System::Linux, "gnome-terminal-server", false),
             (System::Web, "docs.google.com", false),
         ] {
-            let (dir, engine) = tests::two_books();
-            let settings_path = dir.path().join("settings.json");
-            std::fs::write(&settings_path, r#"{"paste":true}"#).unwrap();
-            let app = AppId { system, id: id.into() };
-            let mut session = tests::session(&engine, "apa");
-            let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
-                .screen
-                .preview
-                .unwrap();
-            let request = PickerDeliverRequest {
-                ticket: preview.ticket,
-                content_hash: preview.content_hash,
-                intent: return_to(DeliveryAction::Paste),
-                delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
-            };
-            let mut received = None;
-            deliver(
-                &engine,
-                &settings_path,
-                request,
-                Context {
-                    system,
-                    destination: Some((&app, None)),
-                    ..Context::default()
-                },
-                |_| true,
-                |grant| {
-                    received = Some(grant);
-                    Ok(true)
-                },
-            )
-            .unwrap()
-            .0
-            .unwrap();
-            let grant = received.unwrap();
+            let grant = desktop_grant(system, id, "apa", None, None, return_to(DeliveryAction::Paste));
             assert_eq!(grant.text, "(Vale, 2024)");
+            assert_eq!(grant.word.is_some(), id == "WINWORD.EXE", "{id}");
             assert_eq!(
                 grant.plan.action == DeliveryAction::Paste,
                 expected_paste,
@@ -603,131 +837,62 @@ mod tests {
     }
 
     #[test]
-    fn a_paste_into_word_carries_the_citation_for_a_live_field() {
-        use serde_json::json;
+    fn a_foreign_app_id_cannot_authorize_a_linux_paste() {
+        let app = AppId::named("winword.exe", System::Windows);
+        assert_eq!(
+            policy(System::Linux, Some(&app), true, true, || Ok(None)),
+            Err(CopyReason::NoTarget)
+        );
+    }
 
-        for (system, id, paste, fields, bound_word_document, live) in [
-            (System::Macos, "com.microsoft.Word", true, None, false, false),
-            (System::Macos, "com.microsoft.Word", true, None, true, true),
-            (System::Windows, "WINWORD.EXE", true, None, false, true),
-            (System::Windows, "WINWORD.EXE", true, Some(false), false, false),
-            (System::Macos, "com.microsoft.Word", false, None, true, false),
-            (System::Macos, "com.apple.TextEdit", true, None, true, false),
-        ] {
-            let (dir, engine) = tests::two_books();
-            let settings_path = dir.path().join("settings.json");
-            std::fs::write(
-                &settings_path,
-                json!({ "paste": true, "word_fields": fields }).to_string(),
-            )
-            .unwrap();
-            let app = AppId { system, id: id.into() };
-            let mut session = tests::session(&engine, "apa");
-            let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
-                .screen
-                .preview
-                .unwrap();
-            let request = PickerDeliverRequest {
-                ticket: preview.ticket,
-                content_hash: preview.content_hash,
-                intent: if paste {
-                    return_to(DeliveryAction::Paste)
-                } else {
-                    DeliveryIntent::Copy {}
-                },
-                delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
-            };
-            let mut received = None;
-            deliver(
-                &engine,
-                &settings_path,
-                request,
-                Context {
-                    system,
-                    destination: Some((&app, None)),
-                    bound_word_document,
-                    ..Context::default()
-                },
-                |_| true,
-                |grant| {
-                    received = Some(grant);
-                    Ok(true)
-                },
-            )
-            .unwrap()
-            .0
-            .unwrap();
-            let grant = received.unwrap();
-            assert_eq!(
-                grant.word.is_some(),
-                live,
-                "{system:?}: {id}, paste {paste}, fields {fields:?}, bound {bound_word_document}"
-            );
-            assert_eq!(grant.plan.title == "Insert Editable Citation", live);
-            if let Some(word) = grant.word {
-                assert_eq!(word.style, "apa");
-                assert_eq!(word.references.len(), 1);
-                assert!(!word.references[0].suppress_author);
+    #[test]
+    fn word_delivery_capabilities_match_on_mac_and_windows() {
+        let paste = return_to(DeliveryAction::Paste);
+        let moved = DeliveryIntent::Return {
+            shown: DeliveryAction::Paste,
+            shown_reason: None,
+            refusal: Some(CopyReason::TargetChanged),
+        };
+        for (system, id) in [(System::Macos, "com.microsoft.Word"), (System::Windows, "WINWORD.EXE")] {
+            for (intent, fields, format, live) in [
+                (paste, None, "apa", true),
+                (paste, Some(true), "apa", true),
+                (paste, Some(false), "apa", false),
+                (DeliveryIntent::Copy {}, None, "apa", false),
+                (return_to(DeliveryAction::Copy), None, "apa", false),
+                (moved, None, "apa", false),
+                (paste, None, "pandoc", false),
+            ] {
+                let grant = desktop_grant(system, id, format, fields, None, intent);
+                assert_eq!(
+                    grant.word.is_some(),
+                    live,
+                    "{system:?}: {intent:?}, fields {fields:?}, format {format}"
+                );
+                assert_eq!(grant.plan.title == "Insert Editable Citation", live);
+                if let Some(word) = grant.word {
+                    assert_eq!(word.style, "apa");
+                    assert_eq!(word.references.len(), 1);
+                    assert!(!word.references[0].suppress_author);
+                }
             }
         }
     }
 
     #[test]
     fn a_granted_paste_gives_the_clipboard_back_unless_turned_off() {
-        use serde_json::json;
-
         for (setting, paste, expected) in [
             (None, true, true),
             (Some(true), true, true),
             (Some(true), false, false),
             (Some(false), true, false),
         ] {
-            let (dir, engine) = tests::two_books();
-            let settings_path = dir.path().join("settings.json");
-            std::fs::write(
-                &settings_path,
-                json!({ "paste": true, "give_back_clipboard": setting }).to_string(),
-            )
-            .unwrap();
-            let app = AppId {
-                system: System::Macos,
-                id: "com.apple.TextEdit".into(),
+            let intent = if paste {
+                return_to(DeliveryAction::Paste)
+            } else {
+                DeliveryIntent::Copy {}
             };
-            let mut session = tests::session(&engine, "apa");
-            let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
-                .screen
-                .preview
-                .unwrap();
-            let request = PickerDeliverRequest {
-                ticket: preview.ticket,
-                content_hash: preview.content_hash,
-                intent: if paste {
-                    return_to(DeliveryAction::Paste)
-                } else {
-                    DeliveryIntent::Copy {}
-                },
-                delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
-            };
-            let mut received = None;
-            deliver(
-                &engine,
-                &settings_path,
-                request,
-                Context {
-                    system: app.system,
-                    destination: Some((&app, None)),
-                    ..Context::default()
-                },
-                |_| true,
-                |grant| {
-                    received = Some(grant);
-                    Ok(true)
-                },
-            )
-            .unwrap()
-            .0
-            .unwrap();
-            let grant = received.unwrap();
+            let grant = desktop_grant(System::Macos, "com.apple.TextEdit", "apa", None, setting, intent);
             assert_eq!(grant.plan.action == DeliveryAction::Paste, paste, "{setting:?}");
             assert_eq!(grant.give_back, expected, "{setting:?}, paste {paste}");
         }
@@ -739,7 +904,7 @@ mod tests {
 
         let (dir, engine) = tests::two_books();
         let settings_path = dir.path().join("settings.json");
-        let deliver_linux = || {
+        let deliver_linux = |id: &str, until| {
             let mut session = tests::session(&engine, "apa");
             let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
                 .screen
@@ -753,29 +918,36 @@ mod tests {
                     ticket: preview.ticket,
                     content_hash: preview.content_hash,
                     intent: return_to(DeliveryAction::Paste),
-                    delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+                    delivery: id.repeat(32).try_into().unwrap(),
                 },
                 Context {
                     system: System::Linux,
+                    until,
                     ..Context::default()
                 },
                 |_| true,
                 |grant| {
                     received = Some(grant);
-                    Ok(true)
+                    Ok(DeliveryAck::Written)
                 },
             )
-            .unwrap()
-            .0
-            .unwrap();
-            received.unwrap()
+            .map(|_| received.unwrap())
         };
         std::fs::write(&settings_path, r#"{"paste":false}"#).unwrap();
-        assert_eq!(deliver_linux().plan.reason, Some(CopyReason::PasteOff));
+        assert!(
+            matches!(deliver_linux("a", Instant::now()), Err(SessionError::Engine(error)) if error.code == ErrorCode::TimedOut)
+        );
+        let until = || Instant::now() + crate::Deadline::Delivery.duration();
+        assert_eq!(
+            deliver_linux("a", until()).unwrap().plan.reason,
+            Some(CopyReason::PasteOff)
+        );
         std::fs::write(&settings_path, r#"{"paste":true,"give_back_clipboard":true}"#).unwrap();
-        let grant = deliver_linux();
+        let grant = deliver_linux("b", until()).unwrap();
         assert!(grant.plan.action == DeliveryAction::Paste);
         assert!(!grant.give_back);
-        assert_eq!(deliver_linux().plan.reason, Some(CopyReason::PriorPaste));
+        assert!(
+            matches!(deliver_linux("b", until()), Err(SessionError::Engine(error)) if error.code == ErrorCode::AlreadyDelivered)
+        );
     }
 }

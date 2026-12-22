@@ -7,7 +7,7 @@ use ibis_engine::picker::assistant;
 use ibis_engine::write::{AddReference, Proposal, Proposals};
 use serde::Deserialize;
 
-pub(in crate::mcp) const ADD_TOOLS: [Tool; 3] = [
+pub(super) const TOOLS: &[Tool] = &[
     Tool {
         name: "add_reference",
         title: "Add a reference",
@@ -25,7 +25,6 @@ pub(in crate::mcp) const ADD_TOOLS: [Tool; 3] = [
             })
         },
         output: addition_schema,
-        reads_library: |_| true,
         answer: Answer::Adds(add_reference),
     },
     Tool {
@@ -41,7 +40,6 @@ pub(in crate::mcp) const ADD_TOOLS: [Tool; 3] = [
             })
         },
         output: addition_schema,
-        reads_library: |_| true,
         answer: Answer::Adds(append_to_project),
     },
     Tool {
@@ -60,19 +58,14 @@ pub(in crate::mcp) const ADD_TOOLS: [Tool; 3] = [
                 "required":["additions","libraries","provenance"]
             })
         },
-        reads_library: |_| false,
         answer: Answer::Lists(additions),
     },
-];
-
-pub(in crate::mcp) const OUTPUT_TOOLS: [Tool; 2] = [
     Tool {
         name: "propose_insert",
         title: "Propose a citation to insert",
         description: "Send selected references to the Ibis picker for review. The person chooses when and where to insert the citation.",
         input: output_input,
         output: output_reply,
-        reads_library: |_| true,
         answer: Answer::ProposesOutput(propose_insert),
     },
     Tool {
@@ -81,7 +74,6 @@ pub(in crate::mcp) const OUTPUT_TOOLS: [Tool; 2] = [
         description: "Propose a reference pack from selected references. The user confirms and chooses a file in the Ibis picker.",
         input: output_input,
         output: output_reply,
-        reads_library: |_| true,
         answer: Answer::ProposesOutput(propose_export),
     },
 ];
@@ -158,21 +150,6 @@ fn propose_output(
         "proposal": proposal,
         "message": ibis_engine::catalogue::text("mcp-proposed-output", None, &[])
     }))
-}
-
-/// Every tool, as `fixtures/mcp-tools.json` documents them.
-#[cfg(test)]
-pub(super) fn full_list() -> Value {
-    Value::Array(
-        TOOLS
-            .iter()
-            .chain(reading::READING_TOOLS.iter())
-            .chain(ADD_TOOLS.iter())
-            .chain(OUTPUT_TOOLS.iter())
-            .chain(online::TOOLS.iter())
-            .map(|tool| entry(tool, true))
-            .collect(),
-    )
 }
 
 #[derive(Deserialize)]

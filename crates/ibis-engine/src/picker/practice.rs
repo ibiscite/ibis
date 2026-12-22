@@ -25,7 +25,7 @@ impl PickerPractice {
             .map_err(|_| ErrorCode::Internal)?;
         let engine = Engine::from_snapshot(Arc::new(snapshot));
         let (session, state) = PickerSession::open_practice(&engine, language, choices);
-        let practice = Self { engine, session };
+        let mut practice = Self { engine, session };
         let result = practice.result(state, false)?;
         Ok((practice, result))
     }
@@ -44,7 +44,7 @@ impl PickerPractice {
         self.result(state, false)
     }
 
-    fn result(&self, mut state: PickerState, complete: bool) -> Result<PickerPracticeResult, EngineError> {
+    fn result(&mut self, mut state: PickerState, complete: bool) -> Result<PickerPracticeResult, EngineError> {
         // Practice returns one highlighted reference. Shorthand can help find
         // it, but the exercise does not add locators or build citation groups.
         state.citation.clear();
@@ -68,6 +68,11 @@ impl PickerPractice {
         } else {
             None
         };
+        self.session.announcements.update(
+            &mut state,
+            super::announcements::Change::Refresh,
+            self.session.language(),
+        );
         Ok(PickerPracticeResult {
             state,
             preview,

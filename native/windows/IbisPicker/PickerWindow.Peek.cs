@@ -11,22 +11,28 @@ namespace IbisPicker;
 public sealed partial class PickerWindow
 {
     private const double PeekWidth = 300;
-    private const double PeekGap = 8;
+    private const double PeekGap = DesignTokens.GapRelated;
 
     // Peek, as the Mac's Quick Look shows a file: a panel beside the picker that
     // never takes the keyboard, so typing goes on.
     private readonly Popup peekPopup = new() { ShouldConstrainToRootBounds = false };
-    private ItemRef? peekItem;
     private PickerPeekRequest? peekRequest;
     private bool previewPanel;
     private bool? peekOverride;
+    private CancellationTokenSource? peekPreview;
+    private ImageSource? peekImage;
+    private string? peekError, peekRecovery;
+    private WinPreviewPage? peekPage;
+    private Button? peekShowButton;
+    private PickerPeek? peekDetails;
+    private WinPreviewDoc? peekDocument;
+    private PreviewEngine? peekEngine;
+    private bool peekRetry;
+    private long peekSource, peekInput;
 
     private void TogglePeek()
     {
-        if (shownState is not { } state)
-            return;
-        ItemRef? reference = palette is null ? state.Highlight : state.Citation.LastOrDefault()?.Row.Id;
-        if (reference is null)
+        if (shownState?.Screen.PeekTarget is null)
             return;
         peekOverride = !(peekOverride ?? previewPanel);
         UpdatePeek();
@@ -40,7 +46,7 @@ public sealed partial class PickerWindow
 
     private void HidePeek()
     {
-        peekItem = null;
+        ResetPeekPreview();
         peekRequest = null;
         peekPopup.IsOpen = false;
         peekPopup.Child = null;
@@ -49,15 +55,13 @@ public sealed partial class PickerWindow
     /// <summary>Peek follows the highlight, as Quick Look follows the selection.</summary>
     private void UpdatePeek()
     {
-        if (!(peekOverride ?? previewPanel) || Practicing || shownState is not { } state || !AppWindow.IsVisible)
+        if (!(peekOverride ?? previewPanel) || detailsOpen || formatOpen || shownState is not { } state ||
+            !AppWindow.IsVisible)
         {
             HidePeek();
             return;
         }
-        peekItem = palette is null ? state.Highlight : state.Citation.LastOrDefault()?.Row.Id;
-        var row = resultGroups.SelectMany(group => group).Select(result => result.Row).FirstOrDefault(row => row.Id == peekItem)
-            ?? state.Citation.Select(entry => entry.Row).FirstOrDefault(row => row.Id == peekItem);
-        if (row is null)
+        if (state.Screen.PeekTarget is not { } row)
         {
             HidePeek();
             return;
@@ -66,30 +70,155 @@ public sealed partial class PickerWindow
         var request = new PickerPeekRequest(row.Id, state.Revision);
         if (request == peekRequest)
             return;
+        ResetPeekPreview();
         peekRequest = request;
         ShowPeek(row, null);
-        long source = libraryRevision;
-        long input = inputRevision;
-        bool Current() => ReferenceEquals(peekRequest, request) && IsCurrent(source, input) && AppWindow.IsVisible;
-        void Poll() => Enqueue(async engine =>
+        peekSource = libraryRevision;
+        peekInput = inputRevision;
+        if (!EnsureEngine() || engine is not { } origin)
+            return;
+        Enqueue(async client =>
         {
-            if (!Current())
+            if (!ReferenceEquals(client, origin) || !CurrentPeek(request))
                 return;
-            var rendered = await engine.PeekAsync(request, closing.Token);
-            if (!Current())
-                return;
-            if (rendered.Pending)
-                _ = PollAfterDelay();
-            else
+            var rendered = await client.PeekAsync(request, closing.Token);
+            if (CurrentPeek(request) && !rendered.Pending)
+            {
+                peekDetails = rendered;
                 ShowPeek(row, rendered);
+            }
         });
-        async Task PollAfterDelay()
+        _ = ReadPeekTile(row, request, origin);
+    }
+
+    private bool CurrentPeek(PickerPeekRequest request) =>
+        ReferenceEquals(peekRequest, request) && IsCurrent(peekSource, peekInput) && AppWindow.IsVisible &&
+        shownState?.Revision == request.Revision && shownState.Screen.PeekTarget?.Id == request.Item;
+
+    private void ResetPeekPreview()
+    {
+        peekPreview?.Cancel();
+        peekPreview = null;
+        if (peekEngine is { } preview && peekDocument is { } opened)
+            _ = ClosePeekDocument(preview, opened.Doc);
+        peekEngine = null;
+        peekDocument = null;
+        peekImage = null;
+        peekPage = null;
+        peekError = null;
+        peekRecovery = null;
+        peekRetry = false;
+        peekShowButton = null;
+        peekDetails = null;
+    }
+
+    private static async Task ClosePeekDocument(PreviewEngine preview, ulong document)
+    {
+        try { await preview.Close(document, CancellationToken.None); }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (IsEngineError(error)) { }
+    }
+
+    private async Task ReadPeekTile(PickerRow row, PickerPeekRequest request, PickerEngine origin)
+    {
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+        peekPreview = operation;
+        var token = operation.Token;
+        var preview = new PreviewEngine(work => PreviewTurn(origin, work));
+        WinPreviewDoc? opened = null;
+        try
         {
-            await Task.Delay(35);
-            if (Current())
-                Poll();
+            await Task.Delay(300, token);
+            if (!CurrentPeek(request))
+                return;
+            opened = await preview.Open(WinPreviewTarget.Reference(row.Id), null, openedLibrary?.File,
+                token, peek: request.Revision);
+            if (!CurrentPeek(request))
+                return;
+            uint physical = opened.OpenAt.Page;
+            var info = physical == 1 && opened.First is { } first ? first
+                : await preview.Page(opened.Doc, physical, token);
+            var scale = PreviewWindow.ThumbnailScale(info, 250, 310, Layout.XamlRoot?.RasterizationScale ?? 1);
+            var image = await preview.Tile(opened.Doc, info.Page, scale, null, token);
+            if (!CurrentPeek(request) || token.IsCancellationRequested)
+                return;
+            peekDocument = opened;
+            peekEngine = preview;
+            peekPage = info;
+            peekImage = image;
+            ShowPeek(row, peekDetails);
+            opened = null;
         }
-        Poll();
+        catch (OperationCanceledException) { }
+        catch (PreviewFailure error)
+        {
+            if (!CurrentPeek(request) || token.IsCancellationRequested)
+                return;
+            peekError = SettingsDeclaration.Text(error.Failure.Error);
+            peekRecovery = error.Failure.RecoveryUri;
+            peekRetry = error.Failure.Retry;
+            ShowPeek(row, peekDetails);
+        }
+        catch (Exception error) when (IsEngineError(error) || error is System.Runtime.InteropServices.COMException)
+        {
+            if (!CurrentPeek(request) || token.IsCancellationRequested)
+                return;
+            peekError = SettingsDeclaration.Text("requestFailed");
+            ShowPeek(row, peekDetails);
+        }
+        finally
+        {
+            if (opened is not null)
+                await ClosePeekDocument(preview, opened.Doc);
+            if (ReferenceEquals(peekPreview, operation))
+                peekPreview = null;
+        }
+    }
+
+    private async Task ActOnPeek(ItemRef item, PickerPeekRequest? shown, uint physical, string action)
+    {
+        if (shown is null || !CurrentPeek(shown) || engine is not { } origin ||
+            peekEngine is not { } preview || peekDocument is not { } opened)
+            return;
+        try
+        {
+            var effect = await preview.Act(opened.Doc, action, physical, null, null, closing.Token);
+            if (!CurrentPeek(shown))
+                return;
+            switch (effect)
+            {
+                case PreviewWireEffectNone when action == "zotero":
+                    peekDocument = opened with { Zotero = false };
+                    if (shownState?.Screen.PeekTarget is { } row)
+                        ShowPeek(row, peekDetails);
+                    SetStatus(SettingsDeclaration.Text("preview-error-unavailable"));
+                    break;
+                case PreviewWireEffectAdded:
+                    RefreshPreviewCitation(origin);
+                    break;
+                case PreviewWireEffectAsk:
+                    OpenPreviewFor(item, cite: true, handoff: opened.Anchor, peek: shown.Revision);
+                    break;
+                case PreviewWireEffectUri link:
+                    if (!await LaunchAsync(link.Uri, action == "open" ? physical : null))
+                        SetStatus(SettingsDeclaration.Text("requestFailed"));
+                    break;
+                case PreviewWireEffectCopy copy:
+                    CopyText(copy.Text);
+                    break;
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (IsEngineError(error) || error is System.Runtime.InteropServices.COMException)
+        {
+            SetStatus(SettingsDeclaration.Text("requestFailed"));
+        }
+    }
+
+    private void OpenPreviewFromPeek(ItemRef item, PickerPeekRequest? request, PreviewWireAnchor? anchor)
+    {
+        if (request is not null && CurrentPeek(request))
+            OpenPreviewFor(item, handoff: anchor, peek: request.Revision);
     }
 
     private void ShowPeek(PickerRow row, PickerPeek? rendered)
@@ -97,19 +226,19 @@ public sealed partial class PickerWindow
         var panel = PeekPanel(row, rendered);
         panel.RequestedTheme = Layout.ActualTheme;
         peekPopup.XamlRoot = Layout.XamlRoot;
-        // Peek grows with the picker's text size, as everything does on the Mac.
-        double zoom = Zoom;
-        panel.Measure(new Windows.Foundation.Size(PeekWidth, double.PositiveInfinity));
-        double height = panel.DesiredSize.Height;
-        peekPopup.Child = zoom == 1 ? panel : new Viewbox
-        {
-            Child = panel,
-            Width = PeekWidth * zoom,
-            Height = height * zoom,
-            Stretch = Stretch.Uniform,
-        };
-        PlacePeek(PeekWidth * zoom, height * zoom);
+        peekPopup.Child = panel;
+        FitPeek(panel);
         peekPopup.IsOpen = true;
+    }
+
+    private void FitPeek(Border panel)
+    {
+        double scale = Layout.XamlRoot?.RasterizationScale ?? 1;
+        var work = WorkArea();
+        panel.Width = Math.Min(PeekWidth * TextFactor, work.Width / scale);
+        panel.MaxHeight = work.Height / scale;
+        panel.Measure(new Windows.Foundation.Size(panel.Width, panel.MaxHeight));
+        PlacePeek(panel.Width, panel.DesiredSize.Height);
     }
 
     // Beside the picker on the side with room, as the Mac places it.
@@ -121,25 +250,18 @@ public sealed partial class PickerWindow
         double width = AppWindow.Size.Width / scale;
         double right = (work.X + work.Width - picker.X) / scale;
         double left = (picker.X - work.X) / scale;
-        peekPopup.HorizontalOffset = right >= width + PeekGap + peekWidth || right - width >= left
+        peekPopup.HorizontalOffset = right >= width + PeekGap + peekWidth
             ? width + PeekGap
-            : -(peekWidth + PeekGap);
+            : left >= peekWidth + PeekGap ? -(peekWidth + PeekGap) : right - peekWidth;
         double below = (work.Y + work.Height - picker.Y) / scale;
         peekPopup.VerticalOffset = Math.Min(0, below - height);
     }
 
     private const double SecondaryOpacity = 0.72;
 
-    private const string PeekMarkup = """
-        <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                Padding="16" CornerRadius="8" BorderThickness="1"
-                BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}"
-                Background="{ThemeResource SolidBackgroundFillColorQuarternaryBrush}" />
-        """;
-
-    private static Border PeekPanel(PickerRow row, PickerPeek? rendered)
+    private Border PeekPanel(PickerRow row, PickerPeek? rendered)
     {
-        var stack = new StackPanel { Spacing = 6 };
+        var stack = new StackPanel { Spacing = DesignTokens.GapRelated };
         if (rendered?.Entry is null)
             AddPeekMetadata(stack, row);
         if (rendered is not null)
@@ -161,11 +283,89 @@ public sealed partial class PickerWindow
                 AddText(note, "CaptionTextBlockStyle");
         }
 
+        uint? physical = peekPage?.Page;
+        var shown = peekRequest;
+        var anchor = peekDocument?.Anchor;
+        var show = new Button
+        {
+            Content = SettingsDeclaration.Text("preview-open-window"),
+            IsEnabled = peekError is null,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        show.Click += (_, _) => OpenPreviewFromPeek(row.Id, shown, anchor);
+        peekShowButton = show;
+        if (peekImage is not null && peekPage is { } info)
+        {
+            var image = PreviewWindow.PeekImage(peekImage, info, anchor?.Hit);
+            AutomationProperties.SetAccessibilityView(image, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+            var thumbnail = new Button
+            {
+                Content = image, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            thumbnail.Click += (_, _) => OpenPreviewFromPeek(row.Id, shown, anchor);
+            AutomationProperties.SetName(thumbnail, SettingsDeclaration.Text("preview-open"));
+            stack.Children.Add(thumbnail);
+            stack.Children.Add(new TextBlock { Text = info.Indicator, FlowDirection = FlowDirection.LeftToRight });
+            if (anchor?.Quote is { Length: > 0 } quote)
+                AddText(quote, "CaptionTextBlockStyle");
+        }
+        var actions = new Grid { ColumnSpacing = DesignTokens.GapRelated, RowSpacing = DesignTokens.GapRelated };
+        actions.ColumnDefinitions.Add(new ColumnDefinition());
+        actions.ColumnDefinitions.Add(new ColumnDefinition());
+        actions.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        actions.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        actions.Children.Add(show);
+        Grid.SetColumnSpan(show, physical is null ? 2 : 1);
+        if (physical is { } number)
+        {
+            AddAction("preview-cite-page", "cite", 1, 0);
+            AddAction("preview-open-in", "open", 0, 1);
+            if (peekDocument?.Zotero == true)
+                AddAction("preview-open-zotero", "zotero", 1, 1);
+
+            void AddAction(string label, string action, int column, int line)
+            {
+                var button = new Button
+                {
+                    Content = SettingsDeclaration.Text(label),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                };
+                button.Click += async (_, _) => await ActOnPeek(row.Id, shown, number, action);
+                Grid.SetColumn(button, column);
+                Grid.SetRow(button, line);
+                actions.Children.Add(button);
+            }
+        }
+        stack.Children.Add(actions);
+        if (peekError is { } problem)
+            AddText(problem, "CaptionTextBlockStyle");
+        if (peekRetry && shown is not null)
+        {
+            var retry = new Button { Content = SettingsDeclaration.Text("preview-retry") };
+            retry.Click += (_, _) =>
+            {
+                if (CurrentPeek(shown))
+                {
+                    peekRequest = null;
+                    UpdatePeek();
+                }
+            };
+            stack.Children.Add(retry);
+        }
+        if (peekRecovery is { } recovery)
+        {
+            var fix = new Button { Content = SettingsDeclaration.Text(recovery.StartsWith("zotero:", StringComparison.OrdinalIgnoreCase)
+                ? "reader-open-in-zotero" : "openLibrary") };
+            fix.Click += async (_, _) => await LaunchAsync(recovery);
+            stack.Children.Add(fix);
+        }
+
         // Brushes bound in markup follow the panel's RequestedTheme (the picker's own light or dark); one read from
         // the application's resources keeps the system's theme and left white text on a light panel in dark mode.
         // The panel sits in its own popup window, where in-app acrylic has nothing to blur, so it is solid like a menu.
-        var panel = (Border)Microsoft.UI.Xaml.Markup.XamlReader.Load(PeekMarkup);
-        panel.Width = PeekWidth;
+        var panel = new Border { Style = (Style)Layout.Resources["PeekSurface"] };
+        foreach (var text in stack.Children.OfType<TextBlock>())
+            TrackPickerText(text);
         panel.Child = new ScrollViewer { Content = stack, MaxHeight = 360 };
         AutomationProperties.SetName(panel, row.Title);
         AutomationProperties.SetLiveSetting(panel, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
@@ -220,7 +420,6 @@ public sealed partial class PickerWindow
                 FontFamily = new FontFamily("Cascadia Mono, Consolas"),
                 IsTextSelectionEnabled = true,
                 Opacity = SecondaryOpacity,
-                Margin = new Thickness(0, 2, 0, 0),
             });
 
     }

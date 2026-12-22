@@ -1,7 +1,12 @@
 use super::*;
-use crate::{application_id, portal, shortcut::Parent};
+use crate::{Compositor, application_id, portal, shortcut::Parent};
 
-pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw::Window) -> adw::ActionRow {
+pub fn row(
+    declared: &Row,
+    words: &BTreeMap<&'static str, String>,
+    window: &adw::Window,
+    report: Rc<dyn Fn(Option<bool>)>,
+) -> adw::ActionRow {
     let row = action_row(declared, words);
     let switch = gtk::Switch::builder().valign(gtk::Align::Center).build();
     row.add_suffix(&switch);
@@ -10,6 +15,8 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
     let pending = Rc::new(Cell::new(false));
     let help = words[declared.help_line].clone();
     window.connect_map(glib::clone!(
+        #[strong]
+        report,
         #[weak]
         switch,
         #[strong]
@@ -32,6 +39,7 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
             state.set(on);
             switch.set_active(on);
             switch.set_state(on);
+            report(Some(on));
         }
     ));
     switch.connect_state_set(glib::clone!(
@@ -59,18 +67,9 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
                 help.clone(),
             );
             let surface = window.surface();
+            let report = report.clone();
             glib::spawn_future_local(async move {
-                let parent = match surface {
-                    Some(surface) => Parent::export(surface).await,
-                    None => None,
-                };
-                let parent_id = parent.as_ref().map_or_else(String::new, Parent::identifier);
-                let answer = match portal::request_login(&parent_id, enabled, &help).await {
-                    // Hyprland, Sway and other desktops without a Background
-                    // portal start the XDG autostart entries at login.
-                    Err(portal::Failure::Unavailable) => own_entry(enabled).ok_or(portal::Failure::Unavailable),
-                    answer => answer,
-                };
+                let answer = request(surface, enabled, &help).await;
                 let message = match answer {
                     Ok(actual) if actual == enabled => None,
                     Ok(_) | Err(portal::Failure::Refused) => Some("general-login-refused"),
@@ -86,11 +85,32 @@ pub fn row(declared: &Row, words: &BTreeMap<&'static str, String>, window: &adw:
                 switch.set_state(state.get());
                 pending.set(false);
                 switch.set_sensitive(true);
+                report(message.is_none().then_some(state.get()));
             });
             glib::Propagation::Stop
         }
     ));
     row
+}
+
+pub(super) async fn request(
+    surface: Option<gdk::Surface>,
+    enabled: bool,
+    help: &str,
+) -> Result<bool, portal::Failure> {
+    if Compositor::current() != Compositor::Hyprland {
+        let parent = match surface {
+            Some(surface) => Parent::export(surface).await,
+            None => None,
+        };
+        let parent_id = parent.as_ref().map_or_else(String::new, Parent::identifier);
+        match portal::request_login(&parent_id, enabled, help).await {
+            Err(portal::Failure::Unavailable) => {}
+            answer => return answer,
+        }
+    }
+    // Only where there is no Background portal. Never override a refusal.
+    own_entry(enabled).ok_or(portal::Failure::Unavailable)
 }
 
 /// Ibis's own XDG autostart entry, where the Background portal also keeps it.
@@ -112,7 +132,7 @@ fn own_entry(enabled: bool) -> Option<bool> {
         };
     }
     let text = format!(
-        "[Desktop Entry]\nType=Application\nName=Ibis\nExec={}\nIcon={}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nType=Application\nName=Ibis\nExec=\"{}\"\nIcon={}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
         crate::launcher(),
         application_id()
     );

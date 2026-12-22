@@ -298,6 +298,9 @@ pub enum BibRequest {
         path: PathBuf,
         #[schemars(length(min = 1))]
         entries: Vec<CitedAs>,
+        /// The Home report proposing this addition, for shell requests.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        revision: Option<u64>,
         #[serde(default)]
         apply: Option<Fingerprint>,
     },
@@ -356,8 +359,7 @@ pub struct OutlineRequest {
     pub item: ItemSelector,
 }
 
-/// The highlights, underlines and notes the person made on a Zotero
-/// reference's attachments in Zotero's reader, read only when asked.
+/// Ibis and Zotero highlights and notes on a reference's attachments.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HighlightsRequest {

@@ -9,18 +9,18 @@ use ibis_core::contract::diagnostics::{
 use ibis_core::contract::home::*;
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::{
-    SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest, SettingsBackupResult,
-    SettingsCatalogueRequest, SettingsCatalogueResult, SettingsChangeRequest, SettingsDetailRequest, SettingsFile,
-    SettingsFileRequest, SettingsLicencesRequest, SettingsLicencesResult, SettingsReadRequest, SettingsResult,
-    WelcomeLookupRequest, WelcomeLookupResult,
+    LibraryWatchResult, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest,
+    SettingsBackupResult, SettingsCatalogueRequest, SettingsCatalogueResult, SettingsChangeRequest,
+    SettingsDetailRequest, SettingsFile, SettingsFileRequest, SettingsLicencesRequest, SettingsLicencesResult,
+    SettingsReadRequest, SettingsResult, SettingsWatchResult, WelcomeLookupRequest, WelcomeLookupResult,
 };
 use ibis_core::contract::system_actions::{
-    MaintenanceRequest, MaintenanceResult, SpotlightChangeRequest, SpotlightChangeResult, SystemActionRequest,
-    SystemActionResult, SystemReferenceChange, SystemReferenceChanged,
+    IntegrationRequest, IntegrationResult, MaintenanceRequest, MaintenanceResult, SpotlightChangeRequest,
+    SpotlightChangeResult, SystemActionRequest, SystemActionResult, SystemReferenceChange, SystemReferenceChanged,
 };
 use ibis_core::contract::{ErrorCode, FormDetails};
 use ibis_engine::settings::declaration::{SearchRequest, SearchResult};
-use ibis_engine::{ShellMethod, protocol::MAX_RESPONSE_BYTES, wire::encode};
+use ibis_engine::{ShellMethod, ShellRow, protocol::MAX_RESPONSE_BYTES, shell_methods, wire::encode};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,7 +41,7 @@ struct Turn {
 
 /// A transcript is shell frames and engine frames in the order they cross the
 /// wire. Every request is answered by the next frame, with its id; a granted
-/// delivery is held until the shell acknowledges it with a boolean.
+/// delivery is held until the shell acknowledges it with a DeliveryAck.
 fn turns(name: &str, frames: &[Value]) -> Vec<Turn> {
     let mut frames = frames.iter().enumerate();
     let mut turns = Vec::new();
@@ -57,7 +57,7 @@ fn turns(name: &str, frames: &[Value]) -> Vec<Turn> {
         if held && reply.get("result").is_some() {
             let acknowledgement = frames.next().map(|(_, frame)| &frame["shell"]);
             assert!(
-                acknowledgement.is_some_and(Value::is_boolean),
+                acknowledgement.is_some_and(|ack| serde_json::from_value::<DeliveryAck>(ack.clone()).is_ok()),
                 "{at}: a grant is acknowledged"
             );
         }
@@ -115,7 +115,11 @@ fn cover_every_method(fixtures: &[(&str, Vec<Turn>)]) {
         .collect();
     for method in schemas().keys() {
         // The capture runs offline. Welcome lookup exercises the no-consent refusal.
-        let covered = if method == "welcome/lookup" {
+        // PDFium is optional on the test host. The preview transcript
+        // exercises a missing document and refuses work on its closed handle.
+        let covered = if method.starts_with("preview/") {
+            turns().any(|turn| turn.method == *method)
+        } else if method == "welcome/lookup" {
             turns().any(|turn| turn.method == *method && turn.reply.get("error").is_some())
         } else {
             replied.contains(method.as_str())
@@ -155,6 +159,8 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                     ErrorCode::ResourceLimit => -32000,
                     ErrorCode::NewerFormat => -32006,
                     ErrorCode::Internal => -32603,
+                    ErrorCode::TimedOut => -32007,
+                    ErrorCode::AlreadyDelivered => -32008,
                     ErrorCode::Cancelled => -32800,
                 };
                 assert_eq!(error["code"], code, "{at}");
@@ -164,11 +170,13 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
             check(result, reply, &format!("{at} result"));
             let method = ShellMethod::parse(&turn.method).unwrap();
             let decoded = match method {
+                ShellMethod::ChangesSubscribe => {
+                    decode::<ibis_core::contract::events::Subscribe, ibis_core::contract::events::ChangeSnapshot>(turn)
+                }
                 ShellMethod::Hello => decode::<PickerHelloRequest, PickerHelloResult>(turn),
                 ShellMethod::CapturePolicy => decode::<PickerCapturePolicyRequest, PasteChoice>(turn),
                 ShellMethod::Open => decode::<PickerOpenRequest, PickerOpenResult>(turn),
-                ShellMethod::EditorWait => decode::<PickerEditorWaitRequest, PickerEditorWaitResult>(turn),
-                ShellMethod::WaitLibrary => decode::<PickerWaitLibraryRequest, PickerOpenResult>(turn),
+                ShellMethod::LibraryWatch => decode::<WatchRequest, LibraryWatchResult>(turn),
                 ShellMethod::PracticeOpen => decode::<PickerPracticeOpenRequest, PickerPracticeResult>(turn),
                 ShellMethod::Practice => decode::<PickerPracticeRequest, PickerPracticeResult>(turn),
                 ShellMethod::Act => decode::<PickerIntent, PickerState>(turn),
@@ -176,8 +184,22 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::FormatPreview => decode::<PickerFormatPreviewRequest, PickerFormatPreviewResult>(turn),
                 ShellMethod::FormatMenu => decode::<PickerFormatMenuRequest, PickerFormatMenu>(turn),
                 ShellMethod::WhyFormat => decode::<PickerWhyFormatRequest, PickerWhyFormat>(turn),
+                ShellMethod::Drag => decode::<PickerDragRequest, PickerDragResult>(turn),
                 ShellMethod::Peek => decode::<PickerPeekRequest, PickerPeek>(turn),
-                ShellMethod::PdfPlace => decode::<PickerPdfPlaceRequest, PickerPdfPlace>(turn),
+                ShellMethod::PreviewOpen => decode_preview::<shell_methods::PreviewOpen>(turn),
+                ShellMethod::PreviewPage => decode_preview::<shell_methods::PreviewPage>(turn),
+                ShellMethod::PreviewOutline => decode_preview::<shell_methods::PreviewOutline>(turn),
+                ShellMethod::PreviewTile => decode_preview::<shell_methods::PreviewTile>(turn),
+                ShellMethod::PreviewRelease => decode_preview::<shell_methods::PreviewRelease>(turn),
+                ShellMethod::PreviewText => decode_preview::<shell_methods::PreviewText>(turn),
+                ShellMethod::PreviewFind => decode_preview::<shell_methods::PreviewFind>(turn),
+                ShellMethod::PreviewSelect => decode_preview::<shell_methods::PreviewSelect>(turn),
+                ShellMethod::PreviewAct => decode_preview::<shell_methods::PreviewAct>(turn),
+                ShellMethod::PreviewPlace => decode_preview::<shell_methods::PreviewPlace>(turn),
+                ShellMethod::PreviewClose => decode_preview::<shell_methods::PreviewClose>(turn),
+                ShellMethod::PreviewCancel => decode_preview::<shell_methods::PreviewCancel>(turn),
+                ShellMethod::PreviewKeys => decode_preview::<shell_methods::PreviewKeys>(turn),
+                ShellMethod::PreviewWords => decode_preview::<shell_methods::PreviewWords>(turn),
                 ShellMethod::ChangeFormat => decode::<PickerChangeFormatRequest, PickerState>(turn),
                 ShellMethod::Forms => decode::<PickerFormsRequest, FormDetails>(turn),
                 ShellMethod::Deliver => decode::<PickerDeliverRequest, PickerDeliverResult>(turn),
@@ -187,12 +209,14 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                     decode::<ibis_engine::request::BibRequest, ibis_engine::write::bibtools::BibResult>(turn)
                 }
                 ShellMethod::SettingsRead => decode::<SettingsReadRequest, SettingsResult>(turn),
+                ShellMethod::SettingsWatch => decode::<WatchRequest, SettingsWatchResult>(turn),
                 ShellMethod::SettingsChange => decode::<SettingsChangeRequest, SettingsResult>(turn),
                 ShellMethod::SettingsAi => decode::<SettingsAiRequest, SettingsAiResult>(turn),
                 ShellMethod::SettingsAiChange => decode::<SettingsAiChangeRequest, SettingsAiResult>(turn),
                 ShellMethod::SystemAction => decode::<SystemActionRequest, SystemActionResult>(turn),
                 ShellMethod::SystemReferenceChange => decode::<SystemReferenceChange, SystemReferenceChanged>(turn),
                 ShellMethod::SpotlightChange => decode::<SpotlightChangeRequest, SpotlightChangeResult>(turn),
+                ShellMethod::Integration => decode::<IntegrationRequest, IntegrationResult>(turn),
                 ShellMethod::Maintenance => decode::<MaintenanceRequest, MaintenanceResult>(turn),
                 ShellMethod::SettingsSearch => decode::<SearchRequest, SearchResult>(turn),
                 ShellMethod::SettingsDetail => {
@@ -212,12 +236,16 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::Diagnostics => decode::<DiagnosticsRequest, DiagnosticsReport>(turn),
                 ShellMethod::Feedback => decode::<FeedbackRequest, FeedbackLink>(turn),
                 ShellMethod::HomeModel => decode::<HomeReadRequest, HomeModel>(turn),
+                ShellMethod::HomeLibrary => decode::<
+                    ibis_core::contract::home::HomeLibraryRequest,
+                    ibis_core::contract::home::HomeLibraryPage,
+                >(turn),
                 ShellMethod::HomeOverview => decode::<
                     ibis_core::contract::home::HomeOverviewRequest,
                     ibis_core::contract::home::HomeLibraryOverview,
                 >(turn),
                 ShellMethod::HomeStart => decode::<HomeStartRequest, HomeJobState>(turn),
-                ShellMethod::HomePoll | ShellMethod::HomeCancel => decode::<HomeJobRequest, HomeJobState>(turn),
+                ShellMethod::HomeCancel => decode::<HomeJobRequest, HomeJobState>(turn),
             };
             // Every field survives decoding: the engine type writes the same bytes back.
             assert_eq!(
@@ -264,7 +292,7 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     );
     assert_eq!(settings.version, ibis_core::VERSION);
     assert_eq!(settings.build_commit.as_deref(), ibis_engine::about::BUILD_COMMIT);
-    let opened: PickerOpenResult = serde_json::from_value(reply("picker-open")).unwrap();
+    let opened: PickerOpenResult = serde_json::from_value(reply("library-open")).unwrap();
     assert!(matches!(opened.libraries[0].condition, PickerLibraryCondition::Ready));
     // An unlisted app takes keys, except on Linux, which lists no apps yet.
     let (one, two) = if cfg!(target_os = "linux") {
@@ -371,6 +399,10 @@ fn decode<P: DeserializeOwned, R: DeserializeOwned + Serialize>(turn: &Turn) -> 
         Ok(reply) => serde_json::to_value(reply).unwrap(),
         Err(error) => panic!("{} result: {error}", turn.at),
     }
+}
+
+fn decode_preview<M: ShellRow>(turn: &Turn) -> Value {
+    decode::<M::Params, M::Result>(turn)
 }
 
 /// The part of JSON Schema 2020-12 the method schemas use. Any other keyword

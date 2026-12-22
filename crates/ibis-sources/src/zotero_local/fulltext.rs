@@ -7,13 +7,12 @@
 //!
 //! Zotero's PDF worker (`getFulltext` in zotero/pdf-worker `src/pdf/index.js`)
 //! ends every page with a blank line and puts a form feed between pages, then
-//! trims the whole text. Older Zotero, through pdftotext, ended each page with
-//! a form feed. Neither is proof on its own: a trimmed empty first or last page
+//! trims the whole text. A trimmed empty first or last page
 //! moves every break. So page breaks are trusted only when they separate exactly
 //! the number of pages Zotero recorded; otherwise the text has no pages.
 
-use super::valid_key;
-use crate::zotero_local::api::{Transport, TransportError};
+use super::{api, valid_key};
+use crate::zotero_local::api::{LiveError, Transport};
 use ibis_core::contract::Fingerprint;
 use ibis_core::zotero::Library;
 use serde_json::Value;
@@ -63,7 +62,7 @@ impl std::fmt::Debug for Attachment {
 /// Fixed reasons only: no text, key or path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextError {
-    Transport(TransportError),
+    Live(LiveError),
     /// Zotero answered, but not as its local API does.
     Malformed,
     TooLarge,
@@ -73,8 +72,6 @@ pub enum TextError {
 /// the `indexed` pages Zotero recorded.
 pub fn pages(text: &str, indexed: Option<u32>) -> Option<Vec<&str>> {
     let indexed = usize::try_from(indexed?).ok().filter(|count| *count > 0)?;
-    // pdftotext ended the last page with a form feed too.
-    let text = text.strip_suffix('\u{c}').unwrap_or(text);
     let pages: Vec<&str> = text.split('\u{c}').collect();
     (pages.len() == indexed).then_some(pages)
 }
@@ -93,51 +90,81 @@ pub enum ChildKind {
     Note,
 }
 
-/// A bounded inventory read with the library, before a search can use it.
+/// A bounded inventory for one published library. A failed kind is unknown.
 #[derive(Default, PartialEq, Eq)]
 pub(crate) struct SearchChildren {
-    pub pdfs: BTreeSet<String>,
-    pub notes: BTreeSet<String>,
+    pub pdfs: Option<BTreeSet<String>>,
+    pub notes: Option<BTreeSet<String>>,
     pub note_text: Vec<(String, String)>,
     pub attachments: Vec<(String, String, u64)>,
-    /// Each parent's newest reader time among its attachments (Zotero 9 and
-    /// later), in seconds since 1970.
+    /// Each parent's newest reader time among its attachments, in seconds since 1970.
     pub read: BTreeMap<String, i64>,
 }
 
 pub(crate) fn search_children(
     transport: &mut impl Transport,
     library: Library,
+    revision: (&str, u64),
     cancelled: &dyn Fn() -> bool,
 ) -> SearchChildren {
     let mut found = SearchChildren::default();
-    let _ = visit_children(transport, library, ChildKind::Pdf, cancelled, |parent, data| {
-        if pdf(data) {
-            found.pdfs.insert(parent.to_owned());
-        }
-        if let Some(time) = last_read(data) {
-            let newest = found.read.entry(parent.to_owned()).or_default();
-            *newest = (*newest).max(time);
-        }
-        if matches!(
-            data.get("linkMode").and_then(Value::as_str),
-            Some("imported_file" | "imported_url" | "linked_file")
-        ) && let Some(key) = data.get("key").and_then(Value::as_str).filter(|key| valid_key(key))
-        {
-            let version = data.get("version").and_then(Value::as_u64).unwrap_or_default();
-            found.attachments.push((parent.to_owned(), key.to_owned(), version));
-        }
-    });
-    let _ = visit_children(transport, library, ChildKind::Note, cancelled, |parent, data| {
-        found.notes.insert(parent.to_owned());
-        if let Some(note) = data
-            .get("note")
-            .and_then(Value::as_str)
-            .filter(|note| note.len() <= 64 * 1024)
-        {
-            found.note_text.push((parent.to_owned(), note.to_owned()));
-        }
-    });
+    let mut pdfs = BTreeSet::new();
+    let mut attachments = Vec::new();
+    let mut read = BTreeMap::new();
+    if visit_children(
+        transport,
+        library,
+        revision,
+        ChildKind::Pdf,
+        cancelled,
+        |parent, data| {
+            if pdf(data) {
+                pdfs.insert(parent.to_owned());
+            }
+            if let Some(time) = last_read(data) {
+                let newest = read.entry(parent.to_owned()).or_insert(0);
+                *newest = (*newest).max(time);
+            }
+            if matches!(
+                data.get("linkMode").and_then(Value::as_str),
+                Some("imported_file" | "imported_url" | "linked_file")
+            ) && let Some(key) = data.get("key").and_then(Value::as_str).filter(|key| valid_key(key))
+            {
+                let version = data.get("version").and_then(Value::as_u64).unwrap_or_default();
+                attachments.push((parent.to_owned(), key.to_owned(), version));
+            }
+        },
+    )
+    .is_ok()
+    {
+        found.pdfs = Some(pdfs);
+        found.attachments = attachments;
+        found.read = read;
+    }
+    let mut notes = BTreeSet::new();
+    let mut note_text = Vec::new();
+    if visit_children(
+        transport,
+        library,
+        revision,
+        ChildKind::Note,
+        cancelled,
+        |parent, data| {
+            notes.insert(parent.to_owned());
+            if let Some(note) = data
+                .get("note")
+                .and_then(Value::as_str)
+                .filter(|note| note.len() <= 64 * 1024)
+            {
+                note_text.push((parent.to_owned(), note.to_owned()));
+            }
+        },
+    )
+    .is_ok()
+    {
+        found.notes = Some(notes);
+        found.note_text = note_text;
+    }
     found
 }
 
@@ -160,11 +187,11 @@ fn pdf(data: &Value) -> bool {
 fn visit_children(
     transport: &mut impl Transport,
     library: Library,
+    revision: (&str, u64),
     kind: ChildKind,
     cancelled: &dyn Fn() -> bool,
     mut visit: impl FnMut(&str, &Value),
-) -> Result<(), super::live::LiveError> {
-    use super::live::LiveError;
+) -> Result<(), LiveError> {
     let item_type = match kind {
         ChildKind::Pdf => "attachment",
         ChildKind::Note => "note",
@@ -173,6 +200,7 @@ fn visit_children(
     let mut bytes = 0usize;
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut expected = None;
+    let mut keys = BTreeSet::new();
     loop {
         if cancelled() {
             return Err(LiveError::Cancelled);
@@ -180,14 +208,16 @@ fn visit_children(
         if start >= 100_000 || bytes > 32 * 1024 * 1024 || Instant::now() >= deadline {
             return Err(LiveError::Limit);
         }
-        let response = transport
-            .get(&format!(
+        let response = api::request(
+            transport,
+            library,
+            &format!(
                 "{}/items?itemType={item_type}&format=json&include=data&limit=100&start={start}",
                 prefix(library)
-            ))
-            .map_err(LiveError::Transport)?;
-        if response.status != 200 || response.header("Zotero-API-Version") != Some("3") {
-            return Err(LiveError::Status(response.status));
+            ),
+        )?;
+        if cancelled() {
+            return Err(LiveError::Cancelled);
         }
         bytes += response.body.len();
         if bytes > 32 * 1024 * 1024 {
@@ -197,27 +227,41 @@ fn visit_children(
             .header("Total-Results")
             .and_then(|value| value.parse::<usize>().ok())
             .ok_or(LiveError::Incomplete)?;
-        let version = response.header("Last-Modified-Version").unwrap_or_default();
-        let revision = (total, version.to_owned());
-        if expected.as_ref().is_some_and(|expected| expected != &revision) {
+        if total > 100_000 {
+            return Err(LiveError::Limit);
+        }
+        if super::live::metadata(&response)? != revision || expected.is_some_and(|count| count != total) {
             return Err(LiveError::Changing);
         }
-        expected = Some(revision);
+        expected = Some(total);
         let rows: Vec<Value> = serde_json::from_slice(&response.body).map_err(|_| LiveError::Incomplete)?;
         if rows.len() > 100 || start + rows.len() > total || rows.is_empty() && start != total {
             return Err(LiveError::Incomplete);
         }
         for row in &rows {
-            if let Some(data) = row.get("data")
-                && data.get("itemType").and_then(Value::as_str) == Some(item_type)
-                && data
-                    .get("deleted")
-                    .is_none_or(|deleted| deleted != 1 && deleted != true)
-                && let Some(parent) = data
-                    .get("parentItem")
-                    .and_then(Value::as_str)
-                    .filter(|key| valid_key(key))
+            let key = row
+                .get("key")
+                .and_then(Value::as_str)
+                .filter(|key| valid_key(key))
+                .ok_or(LiveError::Incomplete)?;
+            let data = row.get("data").ok_or(LiveError::Incomplete)?;
+            if data.get("itemType").and_then(Value::as_str) != Some(item_type)
+                || data.get("key").is_some_and(|value| value.as_str() != Some(key))
+                || !keys.insert(key.to_owned())
             {
+                return Err(LiveError::Incomplete);
+            }
+            if data
+                .get("deleted")
+                .is_some_and(|deleted| deleted == 1 || deleted == true)
+            {
+                continue;
+            }
+            if let Some(parent) = data.get("parentItem") {
+                let parent = parent
+                    .as_str()
+                    .filter(|key| valid_key(key))
+                    .ok_or(LiveError::Incomplete)?;
                 visit(parent, data);
             }
         }
@@ -237,15 +281,15 @@ pub fn attachments(
     if !valid_key(parent) {
         return Err(TextError::Malformed);
     }
-    let response = transport
-        .get(&format!(
+    let response = api::request(
+        transport,
+        library,
+        &format!(
             "{}/items/{parent}/children?itemType=attachment&limit={MAX_ATTACHMENTS}",
             prefix(library)
-        ))
-        .map_err(TextError::Transport)?;
-    if response.status != 200 || response.header("Zotero-API-Version") != Some("3") {
-        return Err(TextError::Malformed);
-    }
+        ),
+    )
+    .map_err(TextError::Live)?;
     let rows: Vec<Value> = serde_json::from_slice(&response.body).map_err(|_| TextError::Malformed)?;
     Ok(rows
         .iter()
@@ -294,10 +338,13 @@ pub(crate) fn attachment_file(
     library: Library,
     key: &str,
 ) -> Option<std::path::PathBuf> {
-    let response = transport
-        .get(&format!("{}/items/{key}/file/view/url", prefix(library)))
-        .ok()?;
-    if response.status != 200 || response.header("Zotero-API-Version") != Some("3") || response.body.len() > 8192 {
+    let response = api::request(
+        transport,
+        library,
+        &format!("{}/items/{key}/file/view/url", prefix(library)),
+    )
+    .ok()?;
+    if response.body.len() > 8192 {
         return None;
     }
     let location = std::str::from_utf8(&response.body).ok()?.trim();
@@ -309,20 +356,15 @@ pub(crate) fn attachment_file(
 }
 
 /// What Zotero indexed for the attachment `key`, or `None` when it holds no
-/// text for it. Zotero releases without this endpoint also answer 404.
+/// text for it. Zotero answers 404 for missing text.
 pub fn indexed(transport: &mut impl Transport, library: Library, key: &str) -> Result<Option<Indexed>, TextError> {
     if !valid_key(key) {
         return Err(TextError::Malformed);
     }
-    let response = transport
-        .get(&format!("{}/items/{key}/fulltext", prefix(library)))
-        .map_err(TextError::Transport)?;
-    if response.status == 404 {
-        return Ok(None);
-    }
-    if response.status != 200 || response.header("Zotero-API-Version") != Some("3") {
-        return Err(TextError::Malformed);
-    }
+    let response = match api::request(transport, library, &format!("{}/items/{key}/fulltext", prefix(library))) {
+        Err(LiveError::Status(404) | LiveError::GroupNotFound) => return Ok(None),
+        result => result.map_err(TextError::Live)?,
+    };
     let answer: Value = serde_json::from_slice(&response.body).map_err(|_| TextError::Malformed)?;
     let text = answer
         .get("content")
@@ -350,7 +392,7 @@ pub fn indexed(transport: &mut impl Transport, library: Library, key: &str) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::zotero_local::api::Response;
+    use crate::zotero_local::api::{Response, TransportError};
 
     struct Fake(Vec<(&'static str, u16, String)>);
     impl Transport for Fake {
@@ -359,7 +401,10 @@ mod tests {
             assert_eq!(path, wanted);
             Ok(Response {
                 status,
-                headers: vec![("Zotero-API-Version".into(), "3".into())],
+                headers: vec![
+                    ("Zotero-API-Version".into(), "3".into()),
+                    ("X-Zotero-Version".into(), "10.0".into()),
+                ],
                 body: body.into_bytes(),
             })
         }
@@ -384,6 +429,52 @@ mod tests {
             assert_eq!(last_read(&serde_json::json!({"lastRead": value})), None);
         }
         assert_eq!(last_read(&serde_json::json!({})), None);
+    }
+
+    #[test]
+    fn a_failed_page_leaves_its_kind_unknown_but_keeps_the_other_kind() {
+        struct Inventory(usize);
+        impl Transport for Inventory {
+            fn get(&mut self, path: &str) -> Result<Response, TransportError> {
+                let (suffix, version, total, body) = [
+                    (
+                        "itemType=attachment&format=json&include=data&limit=100&start=0",
+                        "4",
+                        "2",
+                        r#"[{"key":"PDF00001","data":{"itemType":"attachment","parentItem":"SYNTH001","contentType":"application/pdf"}}]"#,
+                    ),
+                    (
+                        "itemType=attachment&format=json&include=data&limit=100&start=1",
+                        "5",
+                        "2",
+                        r#"[{"key":"PDF00002","data":{"itemType":"attachment","parentItem":"SYNTH002","contentType":"application/pdf"}}]"#,
+                    ),
+                    (
+                        "itemType=note&format=json&include=data&limit=100&start=0",
+                        "4",
+                        "0",
+                        "[]",
+                    ),
+                ][self.0];
+                self.0 += 1;
+                assert_eq!(path, format!("users/0/items?{suffix}"));
+                Ok(Response {
+                    status: 200,
+                    headers: vec![
+                        ("Zotero-API-Version".into(), "3".into()),
+                        ("X-Zotero-Version".into(), "10.0".into()),
+                        ("Zotero-Server-ID".into(), "invented".into()),
+                        ("Last-Modified-Version".into(), version.into()),
+                        ("Total-Results".into(), total.into()),
+                    ],
+                    body: body.as_bytes().to_vec(),
+                })
+            }
+        }
+        let children = search_children(&mut Inventory(0), Library::User, ("invented", 4), &|| false);
+        assert_eq!(children.pdfs, None);
+        assert_eq!(children.notes, Some(BTreeSet::new()));
+        assert!(children.attachments.is_empty());
     }
 
     #[test]

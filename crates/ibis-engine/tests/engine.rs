@@ -8,6 +8,7 @@ mod cayw_clients;
 mod citation_correctness;
 mod citation_validation;
 mod citations;
+mod design_scale;
 mod export_bib;
 mod file_sources;
 mod latex_postnotes;
@@ -33,6 +34,7 @@ mod writings;
 mod writings_settings;
 mod zotero_sources;
 mod support {
+    pub mod properties;
     pub mod settings;
     pub mod zotero;
 }

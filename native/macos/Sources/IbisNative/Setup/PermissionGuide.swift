@@ -10,7 +10,7 @@ final class PermissionGuide: NSObject, NSWindowDelegate {
     /// Where System Settings sits, seen from the guide: the arrow points that way.
     enum Side { case leading, trailing, above }
 
-    static let settingsBundle = "com.apple.systempreferences"
+    nonisolated static let settingsBundle = "com.apple.systempreferences"
 
     private var panel: NSPanel?
     private var side: Side?
@@ -172,11 +172,11 @@ private struct PermissionGuideView: View {
                           isActive: !reduceMotion)
             .accessibilityHidden(true)
         // The arrow points at a place on screen, so the row never mirrors; the words still do.
-        let content = HStack(spacing: MacLayout.columnGap) {
+        let content = HStack(spacing: DesignTokens.gapGroup) {
             if side == .leading { arrow }
             IconDrag(appURL: appURL)
                 .frame(width: MacLayout.dragIconWidth, height: MacLayout.dragIconWidth)
-            VStack(alignment: .leading, spacing: MacLayout.tightSpacing) {
+            VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                 Text(PickerWords.text(.accessTurnOn, AppIconDrag.appName)).macTextStyle(.headline)
                 Text(PickerWords.text(.accessDrag)).macTextStyle(.subheadline).foregroundStyle(.secondary)
             }
@@ -184,12 +184,12 @@ private struct PermissionGuideView: View {
             .environment(\.layoutDirection, direction)
             if side == .trailing { arrow }
         }
-        VStack(spacing: MacLayout.spacing) {
+        VStack(spacing: DesignTokens.gapRelated) {
             if side == .above { arrow }
             content
         }
         .environment(\.layoutDirection, .leftToRight)
-        .padding(MacLayout.inset + MacLayout.tightSpacing)
+        .padding(DesignTokens.gapPage)
     }
 
     private var wiggle: WiggleSymbolEffect {

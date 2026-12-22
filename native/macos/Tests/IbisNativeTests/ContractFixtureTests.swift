@@ -52,7 +52,7 @@ final class ContractFixtureTests: XCTestCase {
                 if method == PickerDeliverMethod.name, reply["result"] != nil {
                     // The shell acknowledges a grant once its write is done, as `deliver` sends it.
                     let acknowledgement = try XCTUnwrap(frames.popFirst()?["shell"])
-                    XCTAssertEqual(acknowledgement as? Bool, true, file.lastPathComponent)
+                    XCTAssertEqual(acknowledgement as? String, DeliveryAck.written.rawValue, file.lastPathComponent)
                 }
                 turns.append(Turn(file: file.lastPathComponent, index: turns.count, method: method,
                                   id: try XCTUnwrap(request["id"] as? NSNumber).uint64Value,
@@ -113,7 +113,7 @@ final class ContractFixtureTests: XCTestCase {
         XCTAssertEqual(settings.libraries.first?.name, "invented.bib")
         XCTAssertTrue(settings.libraries.first?.file?.hasSuffix("invented.bib") == true)
         XCTAssertFalse(settings.version.isEmpty)
-        let opened = try reply(PickerOpenMethod.self, "picker-open.json")
+        let opened = try reply(LibraryOpenMethod.self, "library-open.json")
         XCTAssertEqual(opened.libraries.first?.condition, .ready)
         let both = try reply(PickerActMethod.self, "picker-act.type-more.json")
         XCTAssertEqual(both.citation.count, 2)
@@ -123,8 +123,7 @@ final class ContractFixtureTests: XCTestCase {
         XCTAssertTrue(["[@lantern; @bridge]", "(Fen & Oro, 2024; Vale, 2026)"].contains(delivered.text), delivered.text)
         XCTAssertEqual(delivered.plan.action, .copy)
         let receipt = try reply(PickerDeliveryReceiptMethod.self, "picker-delivery-receipt.json")
-        XCTAssertEqual(receipt.effect, .pasteSent)
-        XCTAssertEqual(receipt.text, "Paste sent to \u{2068}Invented Writer\u{2069}.")
+        XCTAssertEqual(receipt.effect, .copied(reason: nil))
         let after = try reply(PickerActMethod.self, "picker-deliver.json", turn: 1)
         XCTAssertEqual(after.citation.count, 1)
         let practice = try reply(PickerPracticeMethod.self, "picker-practice.complete.json")

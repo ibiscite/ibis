@@ -39,12 +39,49 @@ struct IndexBatch {
     revision: Fingerprint,
 }
 
+/// Cold launches and second-instance opens share this exact, read-only grammar.
+/// Decode once, preserving literal + (including C++), and reject malformed escapes.
+pub fn picker_link(url: &str) -> Option<String> {
+    const MAX: usize = 16 * 1024;
+    let (address, query) = url.split_once("?q=")?;
+    if !address.eq_ignore_ascii_case("ibis://cite")
+        || query.len() > MAX * 3
+        || query.contains(['&', '#'])
+        || query.split('%').skip(1).any(|part| {
+            !part
+                .as_bytes()
+                .get(..2)
+                .is_some_and(|pair| pair.iter().all(u8::is_ascii_hexdigit))
+        })
+    {
+        return None;
+    }
+    let decoded = percent_encoding::percent_decode_str(query).decode_utf8().ok()?;
+    let text = decoded.trim();
+    (!text.is_empty()
+        && text.len() <= MAX
+        && !decoded
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')))
+    .then(|| text.to_owned())
+}
+
 pub(crate) fn perform(
     request: SystemActionRequest,
     settings: &Path,
     engine: impl FnOnce() -> Result<Engine, EngineError>,
     spotlight: &mut Spotlight,
 ) -> Result<SystemActionResult, EngineError> {
+    if let SystemAction::PickerLink { url } = request.action {
+        return Ok(SystemActionResult::Text {
+            text: picker_link(&url).ok_or(ErrorCode::BadInput)?,
+        });
+    }
+    if let SystemAction::FixCitation { text, review, index } = request.action {
+        return Ok(SystemActionResult::CitationReview {
+            review: fix_citation(request.language, &text, *review, index)?,
+        });
+    }
     let loaded = settings::load(settings);
     let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
     let cancel = Cancellation::default();
@@ -87,53 +124,68 @@ pub(crate) fn perform(
                 .ok_or_else(crate::online::input)?;
             return Ok(SystemActionResult::Text { text });
         }
+        SystemAction::DesktopSearch { ref query }
+            if query.trim().chars().nth(1).is_none() || !desktop_enabled(saved) =>
+        {
+            return Ok(SystemActionResult::References { references: Vec::new() });
+        }
         SystemAction::SpotlightPage { offset, revision } => {
             return spotlight.page(saved, engine, offset, revision, &cancel);
         }
-        SystemAction::SpotlightOpen { .. } if saved.device.spotlight_libraries.is_empty() => {
+        SystemAction::SpotlightOpen { .. } if !desktop_enabled(saved) => {
             return Err(ErrorCode::NotFound.into());
         }
         _ => {}
     }
-    let indexing = matches!(
-        action,
-        SystemAction::SpotlightLibraries {} | SystemAction::SpotlightOpen { .. }
-    );
+    let desktop_search = matches!(action, SystemAction::DesktopSearch { .. });
+    let indexing = desktop_search
+        || matches!(
+            action,
+            SystemAction::SpotlightLibraries {} | SystemAction::SpotlightOpen { .. }
+        );
     let engine = engine()?;
     open(&engine, saved, if indexing { None } else { request.file }, &cancel)?;
     let snapshot = engine.snapshot()?;
     let citation = match action {
         SystemAction::VerifyCitations { text } => {
             if text.trim().is_empty() {
-                let text = crate::catalogue::text_in(request.language, "verify-empty-clipboard", None, &[])
-                    .unwrap_or_default();
+                let message = crate::catalogue::say(request.language, "verify-empty-clipboard", &[]);
                 return Ok(SystemActionResult::CitationReview {
                     review: CitationReview {
                         rows: Vec::new(),
-                        message: Some(text.clone()),
-                        report: text,
+                        copy: citation_copy(request.language, text, 0),
+                        message: Some(message.clone()),
+                        report: message,
                         library: None,
                     },
                 });
             }
             let engine = engine.with_online_settings(settings.to_path_buf());
-            let result = engine.verify(
-                &crate::VerifyRequest {
-                    text,
-                    online: engine.online_actions_enabled(),
-                    // A person asked to check this text, so titles are searched too.
-                    search: engine.online_actions_enabled(),
-                },
-                &cancel,
-            )?;
+            let input = crate::VerifyRequest {
+                text,
+                online: engine.online_actions_enabled(),
+                // A person asked to check this text, so titles are searched too.
+                search: engine.online_actions_enabled(),
+                related: None,
+            };
+            let result = engine.verify(&input, &cancel)?;
             return Ok(SystemActionResult::CitationReview {
                 review: result
                     .value
-                    .picker_review(request.language, engine.default_add_library()),
+                    .picker_review(request.language, engine.default_add_library(), input.text),
             });
         }
-        SystemAction::Search { query } => {
-            let hits = engine.search(&search_request(query, SEARCH_LIMIT), &cancel)?.hits;
+        SystemAction::Search { query } | SystemAction::DesktopSearch { query } => {
+            let mut search = search_request(query, SEARCH_LIMIT);
+            if desktop_search {
+                let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
+                if libraries.is_empty() {
+                    return Ok(SystemActionResult::References { references: Vec::new() });
+                }
+                search.libraries = Some(libraries.into_iter().collect());
+                search.limit = 10;
+            }
+            let hits = engine.search(&search, &cancel)?.hits;
             return Ok(SystemActionResult::References {
                 references: hits
                     .iter()
@@ -230,18 +282,14 @@ pub(crate) fn perform(
         }
         SystemAction::SpotlightOpen { id } => {
             let record = resolve(&snapshot, &id).ok_or(ErrorCode::NotFound)?;
-            let authorized = saved.device.spotlight_libraries.contains(&record.id.library)
-                && engine
-                    .libraries()?
-                    .libraries
-                    .iter()
-                    .any(|library| library.id == record.id.library && library.refresh_error.is_none());
-            if !authorized {
+            if !granted_libraries(&engine, &saved.device.spotlight_libraries)?.contains(&record.id.library) {
                 return Err(ErrorCode::NotFound.into());
             }
             return Ok(SystemActionResult::Text { text: id });
         }
-        SystemAction::Recent { .. }
+        SystemAction::PickerLink { .. }
+        | SystemAction::FixCitation { .. }
+        | SystemAction::Recent { .. }
         | SystemAction::McpSetup { .. }
         | SystemAction::McpClients {}
         | SystemAction::AiStatus {}
@@ -254,6 +302,83 @@ pub(crate) fn perform(
     Ok(SystemActionResult::Citation { citation })
 }
 
+pub(crate) fn citation_copy(language: Language, text: String, count: usize) -> CitationCopy {
+    let label = if count == 0 {
+        crate::catalogue::say(language, "verify-copy-original", &[])
+    } else {
+        crate::catalogue::say(language, "verify-copy-corrected", &[("count", &count.to_string())])
+    };
+    CitationCopy { text, label, count }
+}
+
+/// All spans address the original clipboard text. Only publish a new review
+/// after the entire selection has passed the bounds and overlap checks.
+pub(crate) fn fix_citation(
+    language: Language,
+    text: &str,
+    mut review: CitationReview,
+    index: usize,
+) -> Result<CitationReview, EngineError> {
+    if text.len() > crate::MAX_VERIFY_BYTES {
+        return Err(ErrorCode::ResourceLimit.into());
+    }
+    let row = review
+        .rows
+        .get_mut(index)
+        .filter(|row| !row.fix.is_empty())
+        .ok_or(ErrorCode::BadInput)?;
+    row.fixed = true;
+    fn span(edit: &CitationCorrection) -> (usize, usize, &str) {
+        (edit.start, edit.end, &edit.text)
+    }
+    let edits: BTreeSet<_> = review
+        .rows
+        .iter()
+        .filter(|row| row.fixed)
+        .flat_map(|row| row.fix.iter().map(span))
+        .collect();
+    let mut corrected = String::with_capacity(text.len());
+    let mut cursor = 0;
+    for &(start, end, replacement) in &edits {
+        if start >= end || text.get(start..end).is_none() {
+            return Err(ErrorCode::BadInput.into());
+        }
+        corrected.push_str(text.get(cursor..start).ok_or(ErrorCode::BadInput)?);
+        corrected.push_str(replacement);
+        cursor = end;
+    }
+    corrected.push_str(&text[cursor..]);
+    review.copy = citation_copy(language, corrected, edits.len());
+    // A numbered reference can be cited more than once. One fix can
+    // resolve every occurrence, or just the shared part of another row.
+    let fixed: Vec<_> = review
+        .rows
+        .iter()
+        .map(|row| !row.fix.is_empty() && row.fix.iter().all(|edit| edits.contains(&span(edit))))
+        .collect();
+    for (row, fixed) in review.rows.iter_mut().zip(fixed) {
+        if fixed {
+            row.fixed = true;
+            row.label = crate::catalogue::say(language, "verify-fixed", &[]);
+            row.detail.clear();
+        }
+    }
+    Ok(review)
+}
+
+fn mark_added(review: &mut CitationReview, identifier: &str, language: Language) {
+    for row in &mut review.rows {
+        if row.identifier.as_deref() == Some(identifier) {
+            row.identifier = None;
+            row.status = CitationReviewStatus::InLibrary;
+            if !row.fixed {
+                row.label = crate::catalogue::say(language, "verify-added", &[]);
+                row.detail.clear();
+            }
+        }
+    }
+}
+
 pub(crate) fn change_reference(
     request: SystemReferenceChange,
     path: &Path,
@@ -262,22 +387,37 @@ pub(crate) fn change_reference(
     let cancel = Cancellation::default();
     match request {
         SystemReferenceChange::AddVerifiedCitation {
-            identifier,
             file,
-            library,
+            index,
+            language,
+            mut review,
         } => {
+            let library = review.library.as_ref().ok_or(ErrorCode::BadInput)?;
+            let identifier = review
+                .rows
+                .get(index)
+                .and_then(|row| row.identifier.clone())
+                .ok_or(ErrorCode::BadInput)?;
             let loaded = settings::load(path);
             let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
             let engine = engine()?;
             open(&engine, saved, file, &cancel)?;
-            engine.add_verified_citation(path, &library, &identifier, &cancel)?;
+            engine.add_verified_citation(path, library, &identifier, &cancel)?;
+            mark_added(&mut review, &identifier, language);
+            return Ok(SystemReferenceChanged {
+                completed: true,
+                review: Some(*review),
+            });
         }
         SystemReferenceChange::ReviewAiAddition { decision } => {
             engine()?.review_ai_addition(path, decision, &cancel)?;
         }
         SystemReferenceChange::AuthorizeZoteroAdds {} => crate::write::authorize_zotero(path)?,
     }
-    Ok(SystemReferenceChanged { completed: true })
+    Ok(SystemReferenceChanged {
+        completed: true,
+        review: None,
+    })
 }
 
 pub(crate) fn open(
@@ -444,6 +584,20 @@ fn copy_content(result: CitationResult, count: usize) -> Result<SystemCitation, 
     })
 }
 
+fn desktop_enabled(saved: &settings::Settings) -> bool {
+    !saved.device.spotlight_libraries.is_empty() && saved.portable.search_library() && saved.portable.library.is_some()
+}
+
+fn granted_libraries(engine: &Engine, grants: &BTreeSet<LibraryId>) -> Result<BTreeSet<LibraryId>, EngineError> {
+    Ok(engine
+        .libraries()?
+        .libraries
+        .into_iter()
+        .filter(|library| grants.contains(&library.id) && library.refresh_error.is_none())
+        .map(|library| library.id)
+        .collect())
+}
+
 fn empty_page() -> SystemActionResult {
     SystemActionResult::SpotlightPage {
         page: SpotlightPage {
@@ -481,13 +635,7 @@ impl Spotlight {
             let engine = engine()?;
             open(&engine, saved, None, cancel)?;
             let snapshot = engine.snapshot()?;
-            let libraries: BTreeSet<_> = engine
-                .libraries()?
-                .libraries
-                .into_iter()
-                .filter(|library| scope.grants.contains(&library.id) && library.refresh_error.is_none())
-                .map(|library| library.id)
-                .collect();
+            let libraries = granted_libraries(&engine, &scope.grants)?;
             if libraries.is_empty() {
                 return Ok(empty_page());
             }
@@ -593,6 +741,85 @@ pub(crate) fn change_spotlight(
     Ok(result)
 }
 
+pub(crate) mod destinations {
+    //! Setup is a single explicit turn. Return localized controls bound to the
+    //! observed host, and recheck the control before acting on it.
+    use ibis_core::contract::system_actions::*;
+    use ibis_core::contract::{EngineError, ErrorCode, Language};
+    use std::path::{Path, PathBuf};
+
+    use crate::settings::declaration::{Row, RowId, WritingApp, integration_row};
+
+    include!(concat!(env!("OUT_DIR"), "/destinations.rs"));
+    pub use destinations_word::{WordReport, WordState, WordStatus};
+
+    trait Destination: Sync {
+        fn id(&self) -> &'static str;
+        fn row(&self) -> Row;
+        fn setup(&self, request: IntegrationRequest) -> Result<IntegrationResult, EngineError>;
+    }
+
+    pub(crate) fn rows() -> impl Iterator<Item = Row> {
+        DESTINATIONS.iter().rev().map(|module| module.row())
+    }
+
+    pub(crate) fn word_row() -> Row {
+        destinations_word::Module.row()
+    }
+
+    pub(crate) fn integration(request: IntegrationRequest) -> Result<IntegrationResult, EngineError> {
+        use IntegrationAction::*;
+        let id = match request.action {
+            WordStatus {} | SetUpWord {} | RemoveWord {} => "word",
+            LibreOfficeStatus {} | AddToLibreOffice {} => "libreoffice",
+            ObsidianStatus {} | SetUpVault { .. } | RemoveVault { .. } | UpdateVault { .. } => "obsidian",
+        };
+        DESTINATIONS
+            .iter()
+            .find(|module| module.id() == id)
+            .ok_or(ErrorCode::BadInput)?
+            .setup(request)
+    }
+
+    fn button(language: Language, label: &str, action: IntegrationAction) -> IntegrationButton {
+        IntegrationButton {
+            label: crate::catalogue::say(language, label, &[]),
+            action,
+            progress: None,
+            before: None,
+        }
+    }
+
+    /// Host profiles live under the OS configuration root, independently of
+    /// IBIS_CONFIG_DIR. Test processes use the supplied, isolated user home.
+    pub(crate) fn host_config() -> Option<PathBuf> {
+        #[cfg(windows)]
+        {
+            if crate::settings::test_profile() {
+                return absolute_env("APPDATA");
+            }
+            use winsafe::{SHGetKnownFolderPath, co};
+            SHGetKnownFolderPath(&co::KNOWNFOLDERID::RoamingAppData, co::KF::DEFAULT, None)
+                .ok()
+                .map(PathBuf::from)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            std::env::home_dir().map(|p| p.join("Library/Application Support"))
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            absolute_env("XDG_CONFIG_HOME").or_else(|| std::env::home_dir().map(|p| p.join(".config")))
+        }
+    }
+
+    pub(crate) fn absolute_env(name: &str) -> Option<PathBuf> {
+        std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute())
+    }
+}
+pub(crate) use destinations::integration;
+pub use destinations::{WordReport, WordState, WordStatus};
+
 /// Uninstall and repair, for Settings on every system: the plan, then the same
 /// plan carried out. The work is the `ibis` command's own, run from the
 /// executable serving this engine, so the terminal and Settings never differ.
@@ -649,7 +876,9 @@ fn maintenance_dialog(
     };
     for step in &mut steps {
         let kind = match step.kind {
+            MaintenanceKind::Installation => "installation",
             MaintenanceKind::Word => "word",
+            MaintenanceKind::LibreOffice => "libreoffice",
             MaintenanceKind::Obsidian => "obsidian",
             MaintenanceKind::AiApp => "ai",
             MaintenanceKind::Cache => "cache",
@@ -684,7 +913,9 @@ fn maintenance_dialog(
         }
     };
     let failed = steps.iter().any(|step| step.outcome == MaintenanceOutcome::Failed);
-    let system = if cfg!(target_os = "macos") {
+    let system = if steps.iter().any(|step| step.kind == MaintenanceKind::Installation) {
+        "user"
+    } else if cfg!(target_os = "macos") {
         "macos"
     } else if cfg!(windows) {
         "windows"
@@ -735,6 +966,50 @@ fn maintenance_dialog(
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn setup_picker_links_open_only_a_query_without_a_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = Spotlight::default();
+        let mut open = |url: &str| {
+            let request = serde_json::from_value(serde_json::json!({
+                "language": "en-US", "action": {"action":"picker-link","url":url}
+            }))
+            .ok()?;
+            match perform(
+                request,
+                &dir.path().join("none"),
+                || panic!("opened a library"),
+                &mut session,
+            )
+            .ok()?
+            {
+                SystemActionResult::Text { text } => Some(text),
+                _ => None,
+            }
+        };
+        for _ in 0..2 {
+            assert_eq!(
+                open("ibis://cite?q=Invented%20C++%20%26%20Book").as_deref(),
+                Some("Invented C++ & Book")
+            );
+            for url in [
+                "ibis://open?q=book",
+                "ibis://cite?file=%2Finvented.bib",
+                "ibis://cite?q=a&q=b",
+                "ibis://user@cite?q=a",
+                "ibis://cite?q=a#write",
+                "ibis://cite?q=hello%00world",
+                "ibis://cite?q=%20",
+                "ibis://cite?q=%FF",
+                "ibis://cite?q=%",
+                "ibis://cite?q=a&paste=1",
+                &format!("ibis://cite?q={}", "a".repeat(16385)),
+            ] {
+                assert!(open(url).is_none(), "{url}");
+            }
+        }
+    }
 
     const REFERENCES: &str = r#"
 @book{lantern, title={Invented Lanterns}, author={Vale, Ada}, year={2026}, doi={10.98765/invented}}
@@ -789,6 +1064,121 @@ mod tests {
 
     fn test_engine() -> Result<Engine, EngineError> {
         Ok(Engine::new()?.without_file_watches().with_documents_in_process())
+    }
+
+    #[test]
+    fn citation_review_fixes_use_the_original_snapshot_and_count_distinct_spans() {
+        let fixture = Library::new(REFERENCES);
+        let text =
+            "Café ☀\nVale, A. (2020). Invented Lanterns. doi:10.98765/invented\nFen, M. (2021). Invented Bridges.";
+        let Ok(SystemActionResult::CitationReview { mut review }) =
+            fixture.call(SystemAction::VerifyCitations { text: text.into() })
+        else {
+            panic!("expected a review")
+        };
+        assert_eq!(review.copy.text, text);
+        assert_eq!(review.copy.count, 0);
+        assert_eq!(review.copy.label, "Copy Original Text");
+        assert_eq!(review.rows.len(), 2);
+        // A second occurrence shares the same bibliography entry.
+        review.rows.push(review.rows[0].clone());
+        let fix = |review, index| {
+            let action = SystemAction::FixCitation {
+                text: text.into(),
+                review: Box::new(review),
+                index,
+            };
+            let Ok(SystemActionResult::CitationReview { review }) = fixture.call(action) else {
+                panic!("expected a corrected review")
+            };
+            review
+        };
+        let review = fix(review, 2);
+        assert!(review.rows[0].fixed && review.rows[2].fixed && !review.rows[1].fixed);
+        assert_eq!(review.rows[0].label, "Fixed");
+        assert_eq!(review.copy.text, text.replace("2020", "2026"));
+        assert_eq!(review.copy.label, "Copy Corrected Text (1)");
+        let review = fix(review, 1);
+        assert_eq!(review.copy.count, 2);
+        assert_eq!(review.copy.text, text.replace("2020", "2026").replace("2021", "2025"));
+        assert_eq!(review.copy.label, "Copy Corrected Text (2)");
+    }
+
+    #[test]
+    fn citation_review_marks_repeated_identifiers_only_after_add_succeeds() {
+        let fixture = Library::new(REFERENCES);
+        let id = "10.5555/beacon";
+        let Ok(SystemActionResult::CitationReview { mut review }) = fixture.call(SystemAction::VerifyCitations {
+            text: format!("{id}\n{id}"),
+        }) else {
+            panic!("expected a review")
+        };
+        assert!(review.library.is_some());
+        assert_eq!(review.rows.len(), 2);
+        // The lookup was offered while online, then Online actions were turned off.
+        for row in &mut review.rows {
+            row.identifier = Some(id.into());
+            row.status = CitationReviewStatus::FoundOnline;
+        }
+        let request = SystemReferenceChange::AddVerifiedCitation {
+            index: 0,
+            language: Language::English,
+            review: Box::new(review.clone()),
+            file: None,
+        };
+        assert!(change_reference(request, fixture.settings.path(), test_engine).is_err());
+        assert_eq!(fs::read_to_string(&fixture.library).unwrap(), REFERENCES);
+        mark_added(&mut review, id, Language::English);
+        assert!(review.rows.iter().all(|row| row.identifier.is_none()
+            && row.label == "Added"
+            && matches!(row.status, CitationReviewStatus::InLibrary)));
+    }
+
+    #[test]
+    fn citation_review_rejects_conflicting_or_invalid_utf8_spans() {
+        let language = Language::English;
+        let text = "é123";
+        let edit = |start, end| CitationCorrection {
+            start,
+            end,
+            text: "lantern".into(),
+        };
+        let row = CitationReviewRow {
+            citation: text.into(),
+            label: "Found online".into(),
+            detail: String::new(),
+            status: CitationReviewStatus::FoundOnline,
+            fix: vec![edit(2, 4)],
+            fixed: false,
+            identifier: Some("10.98765/invented".into()),
+        };
+        let review = CitationReview {
+            copy: citation_copy(language, text.into(), 0),
+            rows: vec![row],
+            message: None,
+            report: String::new(),
+            library: None,
+        };
+        assert!(fix_citation(language, text, review.clone(), 1).is_err());
+        for bad in [
+            edit(0, 1),
+            edit(3, 5),
+            edit(4, 3),
+            edit(4, 6),
+            CitationCorrection {
+                text: "conflict".into(),
+                ..edit(2, 4)
+            },
+        ] {
+            let mut attempt = review.clone();
+            attempt.rows[0].fix.push(bad);
+            assert!(fix_citation(language, text, attempt, 0).is_err());
+        }
+        let mut review = review;
+        review.rows[0].fix.extend([edit(2, 4), edit(0, 2)]);
+        let review = fix_citation(language, text, review, 0).unwrap();
+        assert_eq!(review.copy.text, "lanternlantern3");
+        assert_eq!(review.copy.count, 2);
     }
 
     #[test]
@@ -876,6 +1266,52 @@ mod tests {
                 .reason,
             Some(ErrorReason::OnlineActionsOff)
         );
+    }
+
+    #[test]
+    fn desktop_search_and_activation_follow_the_current_grant_and_library() {
+        let fixture = Library::new("@book{reef,title={Amber Reef},author={Vale, Ada},year={2026}}");
+        let search = |query: &str| {
+            let Ok(SystemActionResult::References { references }) =
+                fixture.call(SystemAction::DesktopSearch { query: query.into() })
+            else {
+                panic!("expected desktop results")
+            };
+            references
+        };
+        assert!(search("Amber").is_empty());
+        let Ok(SystemActionResult::SpotlightLibraries { libraries }) =
+            fixture.call(SystemAction::SpotlightLibraries {})
+        else {
+            panic!("expected libraries")
+        };
+        let grant = |enabled| {
+            change_spotlight(
+                SpotlightChangeRequest {
+                    library: libraries[0].id.clone(),
+                    enabled,
+                },
+                &fixture.settings,
+                test_engine,
+            )
+            .unwrap()
+        };
+        grant(true);
+        assert!(search(" A ").is_empty());
+        let hits = search("Amber");
+        let [hit] = hits.as_slice() else {
+            panic!("expected one hit")
+        };
+        assert_eq!(hit.title, "Amber Reef");
+        let open = || fixture.call(SystemAction::SpotlightOpen { id: hit.id.clone() });
+        assert!(matches!(open(), Ok(SystemActionResult::Text { text }) if text == hit.id));
+        grant(false);
+        assert!(search("Amber").is_empty());
+        assert_eq!(open().err().unwrap().code, ErrorCode::NotFound);
+        grant(true);
+        fs::write(&fixture.library, "@book{other,title={Amber Reef}}").unwrap();
+        assert_ne!(search("Amber")[0].id, hit.id);
+        assert_eq!(open().err().unwrap().code, ErrorCode::NotFound);
     }
 
     #[test]

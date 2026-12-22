@@ -95,6 +95,7 @@ final class UpdateStatusTests: XCTestCase {
         XCTAssertEqual(changes, 5)
 
         status.automatic = false
+        status.updatingPolicy = true
         status.automatic = false
         XCTAssertEqual(driver.automatic, [false])
     }
@@ -182,27 +183,35 @@ final class UpdateStatusTests: XCTestCase {
         XCTAssertEqual(installs, 1, "a requested restart applies within a second of the citation ending")
     }
 
-    func testEachBuildFollowsItsOwnChannelUntilThePersonPicksTheOther() {
+    func testSparkleUsesTheSelectedChannel() {
         let nightly = "https://ibiscite.org/updates/nightly/appcast-arm64.xml"
         let stable = "https://ibiscite.org/updates/stable/appcast-arm64.xml"
-        XCTAssertEqual(FeedChannel.chosen(stored: nil, feed: nightly), "nightly")
-        XCTAssertEqual(FeedChannel.chosen(stored: nil, feed: stable), "stable")
-        XCTAssertEqual(FeedChannel.chosen(stored: "beta", feed: stable), "stable")
-        XCTAssertEqual(FeedChannel.chosen(stored: "nightly", feed: stable), "nightly")
         XCTAssertEqual(FeedChannel.feed(nightly, for: "stable"), stable)
         XCTAssertEqual(FeedChannel.feed(stable, for: "nightly"), nightly)
         XCTAssertEqual(FeedChannel.feed(stable, for: "stable"), stable)
     }
 
     @MainActor
-    func testChoosingAChannelTellsTheUpdaterOnce() {
-        var chosen: [String] = []
-        let status = UpdateStatus(phase: .idle(lastChecked: nil), automatic: true, check: { true }, install: {},
-                                  restart: { true }, canRestart: { true }, setAutomatic: { _ in },
-                                  channel: "stable", setChannel: { chosen.append($0) })
-        status.channel = "stable"
+    func testGeneratedPolicyReplyReconcilesFailedChannelChangeWithoutWritingAgain() throws {
+        var requests: [String] = []
+        let status = UpdateStatus(phase: .idle(lastChecked: nil), automatic: true, check: { true },
+                                  install: {}, restart: { true }, canRestart: { true },
+                                  setAutomatic: { _ in XCTFail("Reconciliation must not write checks") },
+                                  channel: "stable", setChannel: { requests.append($0) })
         status.channel = "nightly"
-        XCTAssertEqual(chosen, ["nightly"])
+        XCTAssertEqual(status.channel, "stable")
+        let frame = Data("""
+            {"jsonrpc":"2.0","id":1,"result":{"available":false,"state":"never",
+            "text":"","restart":false,"checks":false,"channel":"stable","interval_seconds":86400}}
+            """.utf8)
+        let reply = try EngineClient.reply(AppUpdatesMethod.self, id: 1, from: frame)
+        status.applyPolicy(reply)
+        status.reportPolicyFailure(true)
+        XCTAssertEqual(requests, ["nightly"])
+        XCTAssertEqual(status.channel, "stable")
+        XCTAssertFalse(status.automatic)
+        XCTAssertTrue(status.policyFailed)
+        XCTAssertTrue(status.canPerform(.checkForUpdates))
     }
 
     @MainActor
@@ -225,7 +234,7 @@ final class UpdateStatusTests: XCTestCase {
         let status = driver.status(.ready(version: "0.5"))
         var performed: [StatusItemMenu.Action] = []
         let presenter = StatusItemMenu(snapshot: {
-            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: .none, pasteEnabled: false, pasteGranted: false)
+            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: nil, paste: nil, pasteGranted: false)
         }, updateEntry: { status.menuEntry }, perform: { performed.append($0) })
         presenter.update()
         let titles = presenter.menu.items.map(\.title)

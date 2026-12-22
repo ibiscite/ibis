@@ -3,8 +3,8 @@
 //! the person publishes it, on Zenodo, so nothing goes public from here. The
 //! token needs only Zenodo's `deposit:write` scope, which cannot publish.
 
-use super::http::{Http, json};
-use crate::Cancellation;
+use super::http::json;
+use crate::{Cancellation, Engine};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -18,14 +18,14 @@ pub(crate) const MAX_FILES: usize = 100;
 /// The draft Zenodo made, to open and publish there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Draft {
-    pub(crate) id: u64,
+    pub(crate) complete: bool,
     pub(crate) link: String,
 }
 
 /// Create a draft titled `title`, with `description` as its HTML summary,
 /// and upload `files` (name, local file) to it.
 pub(crate) fn draft(
-    http: &Http,
+    engine: &Engine,
     token: &str,
     sandbox: bool,
     title: &str,
@@ -33,10 +33,6 @@ pub(crate) fn draft(
     files: &[(String, PathBuf)],
     cancel: &Cancellation,
 ) -> Result<Draft, EngineError> {
-    let token = token.trim();
-    if token.is_empty() || token.len() > 1024 || !token.chars().all(|c| c.is_ascii_graphic()) {
-        return Err(sign_in());
-    }
     if files.len() > MAX_FILES {
         return Err(EngineError::new(ErrorCode::ResourceLimit));
     }
@@ -47,22 +43,29 @@ pub(crate) fn draft(
         "upload_type": "other",
         "description": description,
     }});
+    let http = engine.online_http(cancel)?;
     let created = answer(http.send("POST", &api, token, "application/json", metadata.to_string())?)?;
     let id = created.get("id").and_then(Value::as_u64).ok_or_else(refused)?;
-    let page = same_host(&api, created.pointer("/links/html"))?;
-    let bucket = same_host(&api, created.pointer("/links/bucket"))?;
-    for (name, path) in files {
-        cancel.check()?;
-        let mut target = bucket.clone();
-        target
-            .path_segments_mut()
-            .map_err(|_| refused())?
-            .pop_if_empty()
-            .push(name);
-        let file = std::fs::File::open(path).map_err(|_| EngineError::new(ErrorCode::Internal))?;
-        answer(http.send("PUT", &target, token, "application/octet-stream", file)?)?;
-    }
-    Ok(Draft { id, link: page.into() })
+    // Construct the page from the numeric receipt. Never surface response text,
+    // credentials, or a service-supplied query in an upload report.
+    let link = api.join(&format!("/uploads/{id}")).map_err(|_| refused())?.into();
+    let complete = (|| -> Result<(), EngineError> {
+        let bucket = same_host(&api, created.pointer("/links/bucket"))?;
+        for (name, path) in files {
+            let mut target = bucket.clone();
+            target
+                .path_segments_mut()
+                .map_err(|_| refused())?
+                .pop_if_empty()
+                .push(name);
+            let file = std::fs::File::open(path).map_err(|_| EngineError::new(ErrorCode::Internal))?;
+            engine.check_online_actions(cancel)?;
+            answer(http.send("PUT", &target, token, "application/octet-stream", file)?)?;
+        }
+        Ok(())
+    })()
+    .is_ok();
+    Ok(Draft { complete, link })
 }
 
 /// A link Zenodo returned, refused unless it is on the API's own host, so
@@ -72,7 +75,16 @@ fn same_host(api: &Url, value: Option<&Value>) -> Result<Url, EngineError> {
         .and_then(Value::as_str)
         .and_then(|value| Url::parse(value).ok())
         .ok_or_else(refused)?;
-    if url.scheme() == "https" && url.host_str() == api.host_str() && url.port() == api.port() {
+    if url.origin() == api.origin()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && url
+            .path()
+            .strip_prefix("/api/files/")
+            .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+    {
         Ok(url)
     } else {
         Err(refused())

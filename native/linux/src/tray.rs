@@ -1,5 +1,7 @@
 //! Export the desktop's standard tray item and its menu, laid out as the Mac's menu bar menu.
-use ibis_core::contract::system_actions::AiAdditionState;
+use ibis_core::contract::picker::{ProjectAppendUndo, RecentCopy, TrayLibrary, TrayLibraryCommand, TrayPaste};
+use ibis_core::contract::settings::SettingsResult;
+use ibis_core::contract::system_actions::{AiAdditionState, RecentAction};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::mpsc;
@@ -13,57 +15,61 @@ use crate::icons;
 use ibis_engine::settings::declaration::{self, HelpCommand, Platform, StatusCommand};
 
 /// The Help submenu's items take ids from here, after the top level's.
-const HELP_IDS: i32 = 1000;
+const HELP_IDS: i32 = i32::MAX - 1000;
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 const ITEM: &str = "/StatusNotifierItem";
 const MENU: &str = "/MenuBar";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Open,
-    ChooseLibrary,
-    /// Find a library file that moved, starting where it was.
-    LocateLibrary,
-    OpenLibrary,
+    Library(TrayLibraryCommand, Option<String>),
     /// The Ibis window, for jobs that take minutes.
     IbisWindow,
     /// Read words from the screen and search for them.
     SearchFromScreen,
     Settings,
     /// An item of the Help submenu, declared once for every system, with its link.
-    Help(HelpCommand, Option<&'static str>),
+    Help(HelpCommand),
     /// Pause or resume every AI app's access.
     PauseAi(bool),
+    AllowPaste,
+    PausePaste(bool),
+    UndoProjectAppend(ProjectAppendUndo),
     /// Copy one of the recent citations again.
-    CopyRecent(usize),
+    CopyRecent(RecentAction),
+    OpenPreview,
+    OpenRecentPreview(serde_json::Value, Option<String>),
     ReviewAiAdditions,
+    /// The Ibis window's Paste to Add.
+    AddReference,
     Quit,
 }
 
 /// What the menu shows that changes while Ibis runs.
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq, Eq)]
 struct State {
-    revision: u32,
+    // D-Bus sends only an integer. Carry an id across layouts only for the
+    // same delivery and rendering. Cleared items never regain their old ids.
+    recent_ids: Vec<(RecentAction, i32)>,
+    offset: i32,
     /// The live opening shortcut, as the desktop names it.
     shortcut: Option<String>,
     /// The library the picker opened, or none yet.
-    library: Option<Library>,
+    library: Option<TrayLibrary>,
     /// Whether AI access is paused, once Settings have been read.
     paused: Option<bool>,
+    /// Saved preference and the desktop grant, once Settings have arrived.
+    paste: Option<TrayPaste>,
+    granted: bool,
+    append: Option<ProjectAppendUndo>,
     /// The engine's latest delivered citations, newest first: what the menu shows and what it copies.
-    recent: Vec<(String, String)>,
+    recent: Vec<RecentCopy>,
+    preview: Vec<(String, serde_json::Value, Option<String>)>,
     ai_additions: Option<String>,
     /// The engine's words for the newer version that waits, if one does.
     update: Option<String>,
-}
-
-/// The library line and its way out, as the Mac's status menu shows them.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Library {
-    Ready { name: String, opens: bool },
-    /// What went wrong, and the name to find when the file moved.
-    Problem { text: String, missing: Option<String> },
 }
 
 enum Entry {
@@ -81,24 +87,52 @@ fn help_entries() -> Vec<Entry> {
         if item.group_start && !entries.is_empty() {
             entries.push(Entry::Separator);
         }
-        entries.push(Entry::Run(Action::Help(item.command, item.link), crate::word(item.label)));
+        entries.push(Entry::Run(Action::Help(item.command), crate::word(item.label)));
     }
     entries
 }
 
 impl State {
+    fn change(&mut self, edit: impl FnOnce(&mut Self)) -> Option<u32> {
+        let before = self.clone();
+        edit(self);
+        if *self == before {
+            return None;
+        }
+        let old = before.rows();
+        self.offset += old.entries.len() as i32;
+        self.recent_ids = old
+            .entries
+            .iter()
+            .enumerate()
+            .filter_map(|(index, entry)| {
+                let Entry::Run(Action::CopyRecent(action), _) = entry else {
+                    return None;
+                };
+                self.recent
+                    .iter()
+                    .any(|copy| &copy.action == action)
+                    .then(|| (action.clone(), old.ids[index]))
+            })
+            .collect();
+        Some(self.offset as u32)
+    }
+
     /// The menu as the engine declares it for every system: each place in its
     /// order, a separator before each group that shows anything.
     fn entries(&self) -> Vec<Entry> {
         let mut entries = Vec::new();
+        let mut separator = false;
         for item in declaration::status_menu(Platform::Linux) {
+            separator |= item.group_start;
             let place = self.place(item.command);
             if place.is_empty() {
                 continue;
             }
-            if item.group_start && !entries.is_empty() && !matches!(entries.last(), Some(Entry::Separator)) {
+            if separator && !entries.is_empty() {
                 entries.push(Entry::Separator);
             }
+            separator = false;
             entries.extend(place);
         }
         entries
@@ -110,47 +144,57 @@ impl State {
         match command {
             StatusCommand::Open => {
                 let open = match &self.shortcut {
-                    Some(shortcut) => {
-                        crate::catalogue::text("app-tray-open-shortcut", None, &[("shortcut", shortcut)])
-                            .unwrap_or_else(|| word("app-tray-open"))
-                    }
+                    Some(shortcut) => crate::catalogue::text("app-tray-open-shortcut", None, &[("shortcut", shortcut)])
+                        .unwrap_or_else(|| word("app-tray-open")),
                     None => word("app-tray-open"),
                 };
                 vec![Entry::Run(Action::Open, open)]
             }
             StatusCommand::SearchFromScreen => {
-                vec![Entry::Run(Action::SearchFromScreen, word("picker-native-search-from-screen"))]
+                vec![Entry::Run(
+                    Action::SearchFromScreen,
+                    word("picker-native-search-from-screen"),
+                )]
             }
             StatusCommand::IbisWindow => vec![Entry::Run(Action::IbisWindow, word("home-open"))],
+            StatusCommand::OpenPreview => {
+                let mut entries = vec![Entry::Run(Action::OpenPreview, word("preview-open-window"))];
+                entries.extend(self.preview.iter().map(|(title, target, library)| {
+                    Entry::Run(
+                        Action::OpenRecentPreview(target.clone(), library.clone()),
+                        title.chars().take(60).collect(),
+                    )
+                }));
+                entries
+            }
+            StatusCommand::AddReference => vec![Entry::Run(Action::AddReference, word("picker-add-reference"))],
             StatusCommand::RecentCitations if !self.recent.is_empty() => {
                 let mut entries = vec![Entry::Note(word("picker-tray-recent-citations"))];
-                for (index, (label, _)) in self.recent.iter().enumerate() {
-                    let shown: String = label.chars().take(RECENT_WIDTH).collect();
-                    let shown = if label.chars().count() > RECENT_WIDTH { format!("{shown}…") } else { shown };
-                    entries.push(Entry::Run(Action::CopyRecent(index), shown));
-                }
+                entries.extend(
+                    self.recent
+                        .iter()
+                        .map(|copy| Entry::Run(Action::CopyRecent(copy.action.clone()), copy.label.clone())),
+                );
                 entries
             }
             StatusCommand::Library => {
-                let mut entries = vec![Entry::Note(word("app-tray-library"))];
-                match &self.library {
-                    None => entries.push(Entry::Note(word("app-tray-no-library"))),
-                    Some(Library::Ready { name, opens }) => {
-                        entries.push(Entry::Note(name.clone()));
-                        if *opens {
-                            entries.push(Entry::Run(Action::OpenLibrary, word("picker-native-open-library")));
-                        }
+                let empty;
+                let library = match &self.library {
+                    Some(library) => library,
+                    None => {
+                        empty = declaration::tray_library(crate::catalogue::language(), None, None, None, None);
+                        &empty
                     }
-                    Some(Library::Problem { text, missing }) => {
-                        entries.push(Entry::Note(text.clone()));
-                        if let Some(name) = missing {
-                            let find = crate::catalogue::text("picker-native-find-library", None, &[("name", name)])
-                                .unwrap_or_else(|| word("picker-native-find-library"));
-                            entries.push(Entry::Run(Action::LocateLibrary, find));
-                        }
-                    }
-                }
-                entries.push(Entry::Run(Action::ChooseLibrary, word("app-tray-choose")));
+                };
+                let mut entries = vec![
+                    Entry::Note(word("app-tray-library")),
+                    Entry::Note(library.summary.clone()),
+                ];
+                entries.extend(
+                    library.actions.iter().map(|item| {
+                        Entry::Run(Action::Library(item.command, library.file.clone()), item.label.clone())
+                    }),
+                );
                 entries
             }
             StatusCommand::ReviewAiAdditions => self
@@ -158,11 +202,31 @@ impl State {
                 .iter()
                 .map(|label| Entry::Run(Action::ReviewAiAdditions, label.clone()))
                 .collect(),
+            StatusCommand::UndoProjectAppend => self
+                .append
+                .iter()
+                .map(|append| Entry::Run(Action::UndoProjectAppend(append.clone()), append.title.clone()))
+                .collect(),
+            StatusCommand::PasteAccess => {
+                let Some(paste) = &self.paste else { return Vec::new() };
+                let mut entries = Vec::new();
+                if !self.granted
+                    && let Some(label) = &paste.allow
+                {
+                    entries.push(Entry::Run(Action::AllowPaste, label.clone()));
+                }
+                entries.push(Entry::Run(Action::PausePaste(paste.enabled), paste.label.clone()));
+                entries
+            }
             StatusCommand::AiAccess => self
                 .paused
                 .iter()
                 .map(|&paused| {
-                    let label = word(if paused { "settings-resume-ai" } else { "settings-pause-ai" });
+                    let label = word(if paused {
+                        "settings-resume-ai"
+                    } else {
+                        "settings-pause-ai"
+                    });
                     Entry::Run(Action::PauseAi(!paused), label)
                 })
                 .collect(),
@@ -175,11 +239,7 @@ impl State {
                 .collect(),
             StatusCommand::Help => vec![Entry::Submenu(word("app-tray-help"), help_entries())],
             StatusCommand::Quit => vec![Entry::Run(Action::Quit, word("picker-native-quit"))],
-            // Nothing to show now, or not on GNOME yet (fixtures/parity-gaps.txt).
-            StatusCommand::RecentCitations
-            | StatusCommand::AddReference
-            | StatusCommand::UndoProjectAppend
-            | StatusCommand::PasteAccess => Vec::new(),
+            StatusCommand::RecentCitations => Vec::new(),
         }
     }
 }
@@ -191,9 +251,20 @@ pub fn set_shortcut(shortcut: Option<&str>) {
     change(|state| state.shortcut = shortcut.map(str::to_owned));
 }
 
-/// Show the library the picker opened.
-pub fn set_library(library: Option<Library>) {
-    change(|state| state.library = library);
+pub fn opened(library: TrayLibrary, paste: Option<TrayPaste>) {
+    change(|state| {
+        state.library = Some(library);
+        state.paste = paste;
+    });
+}
+
+pub fn settings(saved: &SettingsResult) {
+    change(|state| {
+        state.library.get_or_insert_with(|| saved.tray_library.clone());
+        state.paused = Some(saved.pause_ai);
+        state.recent.clone_from(&saved.recent_copies);
+        state.paste = Some(saved.tray_paste.clone());
+    });
 }
 
 /// Offer the newer version that waits, or nothing.
@@ -201,9 +272,21 @@ pub fn set_update(label: Option<String>) {
     change(|state| state.update = label);
 }
 
-/// Offer Pause or Resume as AI access now stands.
-pub fn set_paused(paused: bool) {
-    change(|state| state.paused = Some(paused));
+pub fn set_granted(granted: bool) {
+    change(|state| state.granted = granted);
+}
+
+pub fn set_append(append: ProjectAppendUndo) {
+    change(|state| state.append = Some(append));
+}
+
+/// A new delivery may have replaced the menu entry while Undo was in flight.
+pub fn clear_append(append: &ProjectAppendUndo) {
+    change(|state| {
+        if state.append.as_ref() == Some(append) {
+            state.append = None;
+        }
+    });
 }
 
 /// Show the additions that need review or confirmation.
@@ -218,19 +301,15 @@ pub fn set_ai_additions(additions: &AiAdditionState) {
     change(|state| state.ai_additions = label);
 }
 
-/// The engine's recent citations, as Settings last read them.
-pub fn set_recent(recent: &[ibis_core::contract::picker::PickerRecentCitation]) {
-    change(|state| state.recent = recent.iter().map(|citation| (citation.label.clone(), citation.text.clone())).collect());
+pub fn remember_preview(title: String, target: serde_json::Value, library: Option<String>) {
+    change(|state| {
+        state
+            .preview
+            .retain(|(_, old, file)| old != &target || file != &library);
+        state.preview.insert(0, (title, target, library));
+        state.preview.truncate(5);
+    });
 }
-
-/// The recent citation at that place, to copy again.
-pub fn recent(index: usize) -> Option<String> {
-    let (_, state) = SHOWN.get()?;
-    let state = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    state.recent.get(index).map(|(_, text)| text.clone())
-}
-
-const RECENT_WIDTH: usize = 60;
 
 fn change(edit: impl FnOnce(&mut State)) {
     let Some((connection, state)) = SHOWN.get() else {
@@ -238,23 +317,8 @@ fn change(edit: impl FnOnce(&mut State)) {
     };
     let revision = {
         let mut state = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let snapshot = |state: &State| {
-            (
-                state.shortcut.clone(),
-                state.library.clone(),
-                state.paused,
-                state.recent.clone(),
-                state.ai_additions.clone(),
-                state.update.clone(),
-            )
-        };
-        let before = snapshot(&state);
-        edit(&mut state);
-        if before == snapshot(&state) {
-            return;
-        }
-        state.revision += 1;
-        state.revision
+        let Some(revision) = state.change(edit) else { return };
+        revision
     };
     let connection = connection.clone();
     gtk::glib::spawn_future_local(async move {
@@ -341,25 +405,62 @@ struct Menu {
 type Properties = HashMap<String, OwnedValue>;
 type Layout = (i32, Properties, Vec<OwnedValue>);
 
+struct Rows {
+    offset: i32,
+    entries: Vec<Entry>,
+    ids: Vec<i32>,
+}
+
+impl State {
+    fn rows(&self) -> Rows {
+        let entries = self.entries();
+        let ids = entries
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                if let Entry::Run(Action::CopyRecent(action), _) = entry
+                    && let Some((_, id)) = self.recent_ids.iter().find(|(copy, _)| copy == action)
+                {
+                    return *id;
+                }
+                self.offset + index as i32 + 1
+            })
+            .collect();
+        Rows {
+            offset: self.offset,
+            entries,
+            ids,
+        }
+    }
+}
+
 impl Menu {
-    fn entries(&self) -> (u32, Vec<Entry>) {
-        let state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        (state.revision, state.entries())
+    fn rows(&self) -> Rows {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .rows()
     }
 
-    /// Item ids count from 1; 0 is the menu itself. The Help submenu's
-    /// items count from [`HELP_IDS`].
-    fn entry(entries: &[Entry], id: i32) -> Option<&Entry> {
-        let (entries, index) = if id >= HELP_IDS {
-            let help = entries.iter().find_map(|entry| match entry {
+    fn action(&self, id: i32) -> Option<Action> {
+        match self.rows().entry(id)? {
+            Entry::Run(action, _) => Some(action.clone()),
+            _ => None,
+        }
+    }
+}
+
+impl Rows {
+    fn entry(&self, id: i32) -> Option<&Entry> {
+        if id >= HELP_IDS {
+            let help = self.entries.iter().find_map(|entry| match entry {
                 Entry::Submenu(_, items) => Some(items.as_slice()),
                 _ => None,
             })?;
-            (help, id - HELP_IDS)
-        } else {
-            (entries, id.checked_sub(1)?)
-        };
-        entries.get(usize::try_from(index).ok()?)
+            return help.get((id - HELP_IDS) as usize);
+        }
+        self.entries
+            .get(self.ids.iter().position(|&candidate| candidate == id)?)
     }
 
     /// The Help submenu's item ids.
@@ -372,9 +473,8 @@ impl Menu {
     }
 
     fn properties(&self, id: i32, names: &[String]) -> Properties {
-        let (_, entries) = self.entries();
         let mut map = HashMap::new();
-        let Some(entry) = Self::entry(&entries, id) else {
+        let Some(entry) = self.entry(id) else {
             return map;
         };
         let values: Vec<(&str, OwnedValue)> = match entry {
@@ -403,14 +503,6 @@ impl Menu {
         }
         map
     }
-
-    fn action(&self, id: i32) -> Option<Action> {
-        let (_, entries) = self.entries();
-        match Self::entry(&entries, id)? {
-            Entry::Run(action, _) => Some(*action),
-            _ => None,
-        }
-    }
 }
 
 #[zbus::interface(name = "com.canonical.dbusmenu")]
@@ -437,39 +529,46 @@ impl Menu {
 
     #[zbus(out_args("revision", "layout"))]
     fn get_layout(&self, parent_id: i32, recursion_depth: i32, property_names: Vec<String>) -> (u32, Layout) {
-        let (revision, entries) = self.entries();
-        let mut props = self.properties(parent_id, &property_names);
+        let rows = self.rows();
+        let mut props = rows.properties(parent_id, &property_names);
         let layout = |id: i32, grandchildren: Vec<OwnedValue>| {
-            let child: Layout = (id, self.properties(id, &property_names), grandchildren);
+            let child: Layout = (id, rows.properties(id, &property_names), grandchildren);
             Value::new(child).try_to_owned().ok()
         };
-        let help = || Self::help_ids(&entries).into_iter().filter_map(|id| layout(id, Vec::new())).collect();
+        let help = || {
+            Rows::help_ids(&rows.entries)
+                .into_iter()
+                .filter_map(|id| layout(id, Vec::new()))
+                .collect()
+        };
         let mut children = Vec::new();
         if parent_id == 0 {
             props.insert("children-display".into(), Str::from("submenu").into());
             if recursion_depth != 0 {
-                for (index, entry) in entries.iter().enumerate() {
+                for (index, entry) in rows.entries.iter().enumerate() {
                     let grandchildren = match entry {
                         Entry::Submenu(..) if recursion_depth != 1 => help(),
                         _ => Vec::new(),
                     };
-                    children.extend(layout(index as i32 + 1, grandchildren));
+                    children.extend(layout(rows.ids[index], grandchildren));
                 }
             }
-        } else if recursion_depth != 0 && matches!(Self::entry(&entries, parent_id), Some(Entry::Submenu(..))) {
+        } else if recursion_depth != 0 && matches!(rows.entry(parent_id), Some(Entry::Submenu(..))) {
             children = help();
         }
-        (revision, (parent_id, props, children))
+        (rows.offset as u32, (parent_id, props, children))
     }
 
     fn get_group_properties(&self, ids: Vec<i32>, property_names: Vec<String>) -> Vec<(i32, Properties)> {
+        let rows = self.rows();
         ids.into_iter()
-            .map(|id| (id, self.properties(id, &property_names)))
+            .map(|id| (id, rows.properties(id, &property_names)))
             .collect()
     }
 
     fn get_property(&self, id: i32, name: String) -> zbus::fdo::Result<OwnedValue> {
-        self.properties(id, std::slice::from_ref(&name))
+        self.rows()
+            .properties(id, std::slice::from_ref(&name))
             .remove(&name)
             .ok_or_else(|| zbus::fdo::Error::InvalidArgs(name))
     }
@@ -535,6 +634,196 @@ pub async fn start() -> zbus::Result<Option<(Connection, mpsc::UnboundedReceiver
 #[cfg(test)]
 mod tests {
     use super::*;
+    use TrayLibraryCommand::{Choose, Locate};
+    use ibis_core::contract::Language::English;
+    use ibis_core::contract::diagnostics::FeedbackKind;
+
+    fn recent(bibliography: bool) -> RecentCopy {
+        RecentCopy {
+            action: RecentAction {
+                id: ibis_core::contract::Fingerprint::of_bytes(b"Vale"),
+                bibliography,
+            },
+            label: if bibliography {
+                "Bibliography entry"
+            } else {
+                "Invented citation"
+            }
+            .into(),
+        }
+    }
+
+    #[test]
+    fn tray_offers_only_the_current_grant_and_append() {
+        let mut state = State::default();
+        let actions = |state: &State| {
+            state
+                .entries()
+                .into_iter()
+                .filter_map(|entry| match entry {
+                    Entry::Run(
+                        action @ (Action::AllowPaste | Action::PausePaste(_) | Action::UndoProjectAppend(_)),
+                        _,
+                    ) => Some(action),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert!(actions(&state).is_empty());
+        state.paste = Some(declaration::tray_paste(English, false));
+        assert_eq!(actions(&state), [Action::PausePaste(false)]);
+        state.paste = Some(declaration::tray_paste(English, true));
+        assert_eq!(actions(&state), [Action::AllowPaste, Action::PausePaste(true)]);
+        state.granted = true;
+        let append = ProjectAppendUndo {
+            project: "Atlas".into(),
+            title: "Undo Atlas".into(),
+            token: ibis_core::contract::Fingerprint::of_bytes(b"Atlas"),
+        };
+        state.append = Some(append.clone());
+        assert_eq!(
+            actions(&state),
+            [Action::UndoProjectAppend(append), Action::PausePaste(true)]
+        );
+    }
+
+    #[test]
+    fn recent_menu_clicks_follow_the_same_delivery_until_cleared() {
+        let copies = vec![recent(false), recent(true)];
+        let menu = Menu {
+            actions: mpsc::unbounded_channel().0,
+            state: Arc::new(Mutex::new(State {
+                recent: copies.clone(),
+                ..State::default()
+            })),
+        };
+        let clicks: Vec<_> = copies
+            .iter()
+            .map(|copy| {
+                let action = Action::CopyRecent(copy.action.clone());
+                let id = (1..30).find(|&id| menu.action(id).as_ref() == Some(&action)).unwrap();
+                (id, action)
+            })
+            .collect();
+        menu.state.lock().unwrap().change(|state| {
+            let mut newer = copies.clone();
+            for copy in &mut newer {
+                copy.action.id = ibis_core::contract::Fingerprint::of_bytes(b"Bridge");
+            }
+            state.recent.splice(..0, newer);
+        });
+        for (id, action) in &clicks {
+            assert_eq!(menu.action(*id).as_ref(), Some(action));
+        }
+        menu.state.lock().unwrap().change(|state| state.recent.clear());
+        for (id, _) in clicks {
+            assert_eq!(menu.action(id), None);
+        }
+    }
+
+    #[test]
+    fn stale_dbus_click_cannot_undo_a_new_append_in_the_same_row() {
+        let append = |bytes: &[u8]| ProjectAppendUndo {
+            project: "Atlas".into(),
+            title: "Undo Atlas".into(),
+            token: ibis_core::contract::Fingerprint::of_bytes(bytes),
+        };
+        let menu = Menu {
+            actions: mpsc::unbounded_channel().0,
+            state: Arc::new(Mutex::new(State {
+                append: Some(append(b"first")),
+                ..State::default()
+            })),
+        };
+        let undo = |id| matches!(menu.action(id), Some(Action::UndoProjectAppend(_)));
+        let first = (1..30).find(|&id| undo(id)).unwrap();
+        let second = append(b"second");
+        menu.state
+            .lock()
+            .unwrap()
+            .change(|state| state.append = Some(second.clone()));
+        assert_eq!(menu.action(first), None);
+        assert_eq!(
+            menu.action(menu.rows().offset + first),
+            Some(Action::UndoProjectAppend(second))
+        );
+    }
+
+    #[test]
+    fn localized_tray_layout_keeps_nonempty_groups() {
+        use ibis_core::contract::Language;
+
+        let cases = [
+            (Language::English, "Open Ibis", "Help", "Report a Problem…"),
+            (Language::Arabic, "افتح Ibis", "المساعدة", "أبلغ عن مشكلة…"),
+            (Language::ChineseSimplified, "打开 Ibis", "帮助", "报告问题…"),
+            (Language::Spanish, "Abrir Ibis", "Ayuda", "Informar de un problema…"),
+            (Language::Japanese, "Ibisを開く", "ヘルプ", "問題を報告…"),
+        ];
+        fn label(props: &Properties) -> Option<&str> {
+            props.get("label").and_then(|value| <&str>::try_from(value).ok())
+        }
+        let is_separator =
+            |props: &Properties| props.get("type").and_then(|value| <&str>::try_from(value).ok()) == Some("separator");
+        for (language, open, help, report) in cases {
+            let _speaking = crate::catalogue::speak(language);
+            for populated in [false, true] {
+                let mut state = State::default();
+                if populated {
+                    state.recent = vec![recent(false), recent(true)];
+                    state.paused = Some(false);
+                    state.paste = Some(declaration::tray_paste(language, true));
+                    state.ai_additions = Some("Invented addition".into());
+                }
+                let (actions, _) = mpsc::unbounded_channel();
+                let menu = Menu {
+                    actions,
+                    state: Arc::new(Mutex::new(state)),
+                };
+                let (_, (_, _, rows)) = menu.get_layout(0, -1, Vec::new());
+                let rows = rows
+                    .into_iter()
+                    .map(|row| Layout::try_from(row).unwrap())
+                    .collect::<Vec<_>>();
+                assert!(
+                    rows.split(|(_, props, _)| is_separator(props))
+                        .all(|group| !group.is_empty()),
+                    "{language:?}, populated={populated}"
+                );
+                assert_eq!(label(&rows[0].1), Some(open));
+                if populated {
+                    for bibliography in [false, true] {
+                        let copy = recent(bibliography);
+                        let (id, _, _) = rows
+                            .iter()
+                            .find(|(_, props, _)| label(props) == Some(copy.label.as_str()))
+                            .unwrap();
+                        assert_eq!(menu.action(*id), Some(Action::CopyRecent(copy.action)));
+                    }
+                }
+
+                let (_, _, children) = rows.iter().find(|(_, props, _)| label(props) == Some(help)).unwrap();
+                let mut previous_was_separator = false;
+                let mut found_report = false;
+                for child in children {
+                    let (id, props, _) = Layout::try_from(child.try_clone().unwrap()).unwrap();
+                    if matches!(
+                        menu.action(id),
+                        Some(Action::Help(HelpCommand::Feedback {
+                            form: FeedbackKind::Problem,
+                            ..
+                        }))
+                    ) {
+                        assert!(previous_was_separator, "{language:?}: missing Help group separator");
+                        assert_eq!(label(&props), Some(report));
+                        found_report = true;
+                    }
+                    previous_was_separator = is_separator(&props);
+                }
+                assert!(found_report, "{language:?}: missing Report a Problem");
+            }
+        }
+    }
 
     struct Watcher;
 
@@ -593,12 +882,6 @@ mod tests {
             let menu_proxy = Proxy::new(&host, owner, menu.as_str(), "com.canonical.dbusmenu")
                 .await
                 .unwrap();
-            let (_, (id, _, children)): (u32, Layout) = menu_proxy
-                .call("GetLayout", &(0i32, -1i32, Vec::<String>::new()))
-                .await
-                .unwrap();
-            assert_eq!(id, 0);
-            assert_eq!(children.len(), 13);
             item_proxy.call::<_, _, ()>("Activate", &(0i32, 0i32)).await.unwrap();
             assert!(matches!(actions.try_recv(), Ok(Action::Open)));
             // The library line only reads; each command runs its action.
@@ -606,11 +889,13 @@ mod tests {
                 (1i32, Some(Action::Open)),
                 (2, Some(Action::SearchFromScreen)),
                 (3, Some(Action::IbisWindow)),
-                (6, None),
-                (7, Some(Action::ChooseLibrary)),
-                (9, Some(Action::Settings)),
-                (11, None),
-                (13, Some(Action::Quit)),
+                (4, Some(Action::OpenPreview)),
+                (5, Some(Action::AddReference)),
+                (8, None),
+                (9, Some(Action::Library(Choose, None))),
+                (11, Some(Action::Settings)),
+                (13, None),
+                (15, Some(Action::Quit)),
             ] {
                 menu_proxy
                     .call::<_, _, ()>("Event", &(id, "clicked", Value::new(0i32), 0u32))
@@ -620,19 +905,36 @@ mod tests {
             }
             // Help is one submenu, laid out as the engine declares it for every system.
             let (_, (_, _, help)): (u32, Layout) = menu_proxy
-                .call("GetLayout", &(11i32, -1i32, Vec::<String>::new()))
+                .call("GetLayout", &(13i32, -1i32, Vec::<String>::new()))
                 .await
                 .unwrap();
             assert_eq!(help.len(), help_entries().len());
             let report = help_entries()
                 .iter()
-                .position(|entry| matches!(entry, Entry::Run(Action::Help(HelpCommand::ReportProblem, _), _)))
+                .position(|entry| {
+                    matches!(
+                        entry,
+                        Entry::Run(
+                            Action::Help(HelpCommand::Feedback {
+                                form: FeedbackKind::Problem,
+                                ..
+                            }),
+                            _
+                        )
+                    )
+                })
                 .unwrap() as i32;
             menu_proxy
                 .call::<_, _, ()>("Event", &(HELP_IDS + report, "clicked", Value::new(0i32), 0u32))
                 .await
                 .unwrap();
-            assert!(matches!(actions.try_recv(), Ok(Action::Help(HelpCommand::ReportProblem, Some(_)))));
+            assert!(matches!(
+                actions.try_recv(),
+                Ok(Action::Help(HelpCommand::Feedback {
+                    form: FeedbackKind::Problem,
+                    ..
+                }))
+            ));
             let label = |id: i32| {
                 let menu_proxy = menu_proxy.clone();
                 async move {
@@ -640,27 +942,45 @@ mod tests {
                     String::try_from(value).unwrap()
                 }
             };
-            assert_eq!(label(6).await, crate::word("app-tray-no-library"));
+            assert_eq!(label(8).await, crate::word("library-none-chosen"));
             set_shortcut(Some("Shift+Ctrl+Y"));
-            set_library(Some(Library::Ready {
-                name: "Invented Library".into(),
-                opens: true,
-            }));
-            assert!(label(1).await.contains("Shift+Ctrl+Y"));
-            assert_eq!(label(6).await, "Invented Library");
-            assert_eq!(label(7).await, crate::word("picker-native-open-library"));
-            // A moved library offers to find it, as the Mac's status menu does.
-            set_library(Some(Library::Problem {
-                text: "invented.bib was moved".into(),
-                missing: Some("invented.bib".into()),
-            }));
-            assert_eq!(label(6).await, "invented.bib was moved");
-            assert!(label(7).await.contains("invented.bib"));
-            menu_proxy
-                .call::<_, _, ()>("Event", &(7i32, "clicked", Value::new(0i32), 0u32))
+            let ready = declaration::tray_library(English, Some("Invented Library"), Some("/invented.bib"), None, None);
+            let open = ready.actions[0].label.clone();
+            opened(ready, None);
+            let (offset, _): (u32, Layout) = menu_proxy
+                .call("GetLayout", &(0i32, -1i32, Vec::<String>::new()))
                 .await
                 .unwrap();
-            assert_eq!(actions.try_recv().ok(), Some(Action::LocateLibrary));
+            let offset = offset as i32;
+            assert!(label(offset + 1).await.contains("Shift+Ctrl+Y"));
+            assert_eq!(label(offset + 8).await, "Invented Library");
+            assert_eq!(label(offset + 9).await, open);
+            // A moved library offers to find it, as the Mac's status menu does.
+            opened(
+                declaration::tray_library(
+                    English,
+                    Some("invented.bib"),
+                    Some("/invented.bib"),
+                    Some("invented.bib was moved"),
+                    Some(ibis_core::contract::picker::PickerFix::LocateLibrary),
+                ),
+                None,
+            );
+            let (offset, _): (u32, Layout) = menu_proxy
+                .call("GetLayout", &(0i32, -1i32, Vec::<String>::new()))
+                .await
+                .unwrap();
+            let offset = offset as i32;
+            assert_eq!(label(offset + 8).await, "invented.bib was moved");
+            assert!(label(offset + 9).await.contains("invented.bib"));
+            menu_proxy
+                .call::<_, _, ()>("Event", &(offset + 9, "clicked", Value::new(0i32), 0u32))
+                .await
+                .unwrap();
+            assert_eq!(
+                actions.try_recv().ok(),
+                Some(Action::Library(Locate, Some("/invented.bib".into())))
+            );
         });
     }
 }

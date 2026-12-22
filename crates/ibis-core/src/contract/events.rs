@@ -1,0 +1,88 @@
+//! Snapshots and subsequent ID-less ibis/changed notifications.
+use super::home::HomeJobState;
+use super::picker::{DeliveryAck, DeliveryEffect, DeliveryId, PickerOpenResult};
+use super::settings::Preferences;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+#[derive(Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Subscribe {
+    /// Opaque capability from a previous native snapshot. Only completed
+    /// delivery statuses survive disconnect, never drafts or live handles.
+    pub resume: Option<String>,
+    /// Only the desktop application owns the local editor and unattended work.
+    #[serde(default)]
+    pub desktop: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct ChangeSnapshot {
+    pub epoch: u64,
+    pub sequence: u64,
+    pub session: Option<String>,
+    /// Current values through sequence, in publication order.
+    pub changes: Vec<Change>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Change {
+    pub epoch: u64,
+    pub sequence: u64,
+    pub session: Option<String>,
+    pub revision: u64,
+    pub event: Event,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Event {
+    /// Public library state contains no paths, identifiers or document data.
+    Library {
+        libraries: usize,
+        objects: usize,
+    },
+    Settings {
+        preferences: Preferences,
+        pause_ai: bool,
+        readable: bool,
+    },
+    Opened {
+        opening: Arc<PickerOpenResult>,
+    },
+    Editor {
+        request: Option<String>,
+    },
+    AiAdditions {
+        state: Arc<super::system_actions::AiAdditionState>,
+    },
+    Update {
+        result: Arc<super::settings::UpdatesResult>,
+    },
+    WordSuggestion {
+        opening: u64,
+    },
+    Job {
+        job: Arc<HomeJobState>,
+    },
+    Delivery {
+        delivery: DeliveryId,
+        ack: DeliveryAck,
+        effect: Option<DeliveryEffect>,
+    },
+    Preview {
+        job: u64,
+        reply: Arc<super::preview::PreviewReply>,
+    },
+    Peek {
+        item: super::ItemRef,
+        include_pdf: bool,
+        peek: Arc<super::picker::PickerPeek>,
+    },
+    Suggestion {
+        suggestion: Option<super::picker::PickerSuggestion>,
+    },
+    /// Call changes/subscribe again. Never replay an outstanding write.
+    Resync {},
+}

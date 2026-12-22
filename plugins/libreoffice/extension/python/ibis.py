@@ -8,51 +8,35 @@ one step in Edit › Undo."""
 
 import json
 import os
-import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 
 from com.sun.star.awt.MessageBoxButtons import BUTTONS_OK
 from com.sun.star.awt.MessageBoxType import INFOBOX
 from ibis_writer import Writer
-# Words shown in Writer, in the person's Ibis language: Ibis writes this module
-# from its catalogue when it builds the add-on. The rest come from `ibis`.
-from ibis_words import WORDS
+# Ibis writes this module when it builds the add-on: the words shown in Writer,
+# in the person's Ibis language (the rest come from `ibis`), and the `ibis`
+# that built it, the one program this add-on runs.
+from ibis_build import IBIS, WORDS
 
 # Ibis answers within this many seconds, or the command stops.
 DEADLINE = 120
 
 
-# Where the Ibis picker leaves the citation it sends, as Ibis names it.
-def request_path():
-    user = os.environ.get("USER") or os.environ.get("USERNAME") or "user"
-    folder = os.environ.get("XDG_RUNTIME_DIR") if sys.platform.startswith("linux") else None
-    return os.path.join(folder or tempfile.gettempdir(), f"ibis-libreoffice-{user}.json")
-
-
-# The `ibis` the picker named last, then the places Ibis installs it.
+# The Ibis that built this add-on, or a fixed install location if it moved.
 def ibis_command():
-    try:
-        with open(request_path(), encoding="utf-8") as file:
-            named = json.load(file).get("ibis")
-        if named and os.path.isfile(named):
-            return named
-    except (OSError, ValueError, AttributeError):
-        pass
     home = os.path.expanduser("~")
-    places = []
+    places = [IBIS] if IBIS else []
     if sys.platform == "darwin":
         places += ["/Applications/Ibis.app/Contents/MacOS/ibis",
                    os.path.join(home, "Applications", "Ibis.app", "Contents", "MacOS", "ibis")]
-    if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
-        places.append(os.path.join(os.environ["LOCALAPPDATA"], "Microsoft", "WindowsApps", "ibis.exe"))
-    found = shutil.which("ibis")
-    places += ([found] if found else []) + [
-        os.path.join(home, ".local", "bin", "ibis"), "/usr/bin/ibis", "/opt/homebrew/bin/ibis", "/usr/local/bin/ibis",
-    ]
-    return next((place for place in places if os.path.isfile(place)), None)
+    elif sys.platform == "win32":
+        if os.environ.get("LOCALAPPDATA"):
+            places.append(os.path.join(os.environ["LOCALAPPDATA"], "Microsoft", "WindowsApps", "ibis.exe"))
+    elif sys.platform.startswith("linux"):
+        places += ["/usr/bin/ibis", "/usr/local/bin/ibis"]
+    return next((place for place in places if os.path.isabs(place) and os.path.isfile(place)), None)
 
 
 # Keeps a console window from flashing up on Windows.
@@ -98,10 +82,13 @@ def writer_document():
 # Runs one `ibis libreoffice edit` command against the front document.
 def edit(command):
     document = writer_document()
+    ibis = ibis_command()
+    if command == "insert" and (document is None or ibis is None):
+        # The picker waits for this to claim its citation; unclaimed, it pastes it.
+        return
     if document is None:
         say(WORDS["not-writer"])
         return
-    ibis = ibis_command()
     if ibis is None:
         say(WORDS["no-ibis"])
         return
@@ -114,16 +101,14 @@ def edit(command):
         "after": writer.after,
     }
     failed = None
-    undo = document.getUndoManager()
-    # Writer's Undo list names the step as the Ibis menu does.
-    undo.enterUndoContext(WORDS["step-" + command])
+    undo = None
     try:
         process = subprocess.Popen(
             [ibis, "libreoffice", "edit", command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, encoding="utf-8", **hidden())
     except OSError:
-        undo.leaveUndoContext()
-        say(WORDS["no-ibis"])
+        if command != "insert":
+            say(WORDS["no-ibis"])
         return
     watchdog = threading.Timer(DEADLINE, process.kill)
     watchdog.start()
@@ -131,6 +116,11 @@ def edit(command):
         for line in process.stdout:
             message = json.loads(line)
             if "action" in message:
+                if undo is None:
+                    # A late insert gets no actions and leaves Undo alone.
+                    manager = document.getUndoManager()
+                    manager.enterUndoContext(WORDS["step-" + command])
+                    undo = manager
                 action = actions[message.pop("action")]
                 try:
                     reply = {"result": action(**message)}
@@ -142,7 +132,7 @@ def edit(command):
                 process.stdin.write(json.dumps(reply) + "\n")
                 process.stdin.flush()
             elif "failed" in message:
-                failed = WORDS.get(message["failed"], message["failed"])
+                failed = message["failed"]
     except (OSError, ValueError, KeyError):
         failed = failed or WORDS["failed"]
     finally:
@@ -153,12 +143,19 @@ def edit(command):
             pass
         if process.wait() != 0 and failed is None:
             failed = WORDS["failed"]
-        undo.leaveUndoContext()
+        if undo is not None:
+            undo.leaveUndoContext()
+    # Nothing waited from the picker: it took its citation back and pasted it.
+    if failed == "no-citation":
+        return
     if failed:
-        say(failed)
+        message = WORDS.get(failed, failed)
+        if command == "insert":
+            message += "\n\n" + WORDS["on-clipboard"]
+        say(message)
 
 
-# The Ibis picker sends a citation here: `ibis` holds what it chose.
+# The Ibis picker sends a citation here, and `ibis` holds what it chose.
 def insert(*_):
     edit("insert")
 

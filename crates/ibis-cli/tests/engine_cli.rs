@@ -2,11 +2,13 @@
 
 use crate::readiness;
 
+use ibis_engine::test_support::TestHome;
 use readiness::{READINESS_TIMEOUT, wait_for};
 use serde_json::{Value, json};
-use std::process::Command;
 fn ibis(args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_ibis"))
+    TestHome::new()
+        .unwrap()
+        .command(env!("CARGO_BIN_EXE_ibis"))
         .args(args)
         .output()
         .unwrap_or_else(|error| panic!("{error}"))
@@ -42,27 +44,24 @@ fn file_flags_accumulate_across_positions_and_ignore_duplicates() -> Result<(), 
 }
 
 #[test]
-fn every_method_is_listed_and_json_usage_errors_are_envelopes() {
-    // Records, fields and clues are accessed through `ibis call`; the exports and online checks
-    // are `bib export` and `check --online`.
-    use ibis_engine::Method::*;
-    for method in ibis_engine::Method::ALL.into_iter().filter(|method| {
-        !matches!(
-            method,
-            Records
-                | Fields
-                | Clues
-                | ExportBib
-                | RetractionCheck
-                | DeadLinkCheck
-                | OpenAccess
-                | CheckIdentifiers
-                | SuggestNames
-        )
-    }) {
-        let help = ibis(&[method.as_str(), "--help"]);
-        assert!(help.status.success(), "{}", method.as_str());
+fn call_offers_only_public_actions_including_those_without_a_top_level_command() {
+    use ibis_engine::actions::{ActionId, Route};
+    let mut root = ibis::command();
+    root.build();
+    let call = root.find_subcommand("call").unwrap();
+    let targets = call.get_positionals().next().unwrap().get_possible_values();
+    let expected = ActionId::ALL.iter().filter_map(|id| match id.spec().route {
+        Route::Public(method) => Some(method.as_str()),
+        Route::Shell(_) => None,
+    });
+    assert!(targets.iter().map(|value| value.get_name()).eq(expected));
+    for name in ["picker/hello", "home/open", "call", "schema"] {
+        assert!(root.clone().try_get_matches_from(["ibis", "call", name]).is_err());
     }
+}
+
+#[test]
+fn json_usage_errors_are_envelopes() {
     for args in [
         vec!["search", "--json"],
         vec!["--json", "unknown"],
@@ -109,7 +108,9 @@ fn request_input_is_bounded_and_rejects_ambiguous_json_without_echoing_it() {
         r#"{"items":[],"items":"synthetic private payload"}"#.to_owned(),
         "x".repeat(1024 * 1024 + 1),
     ] {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_ibis"))
+        let home = TestHome::new().unwrap();
+        let mut child = home
+            .command(env!("CARGO_BIN_EXE_ibis"))
             .args(["cite", "--request", "--json", "--file=../../fixtures/bibtex/empty.bib"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -187,7 +188,9 @@ fn native_stdio_framing_cancellation_and_transport_errors_use_the_engine() -> Re
         process::Stdio,
     };
     let run = |input: &[u8]| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_ibis"))
+        let home = TestHome::new().unwrap();
+        let mut child = home
+            .command(env!("CARGO_BIN_EXE_ibis"))
             .args(["serve", "--stdio", "--json"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -229,7 +232,9 @@ fn native_stdio_framing_cancellation_and_transport_errors_use_the_engine() -> Re
     assert_eq!(response["error"]["code"], -32700);
     assert_eq!(ibis_engine::protocol::read_frame(&mut frames)?, None);
     assert!(output.stderr.is_empty());
-    let output = Command::new(env!("CARGO_BIN_EXE_ibis"))
+    let home = TestHome::new().unwrap();
+    let output = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
         .args(["serve", "--stdio", "--json", "--file"])
         .arg(std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("missing-synthetic-library.bib"))
         .output()?;
@@ -278,7 +283,9 @@ fn stdio_server_exits_when_its_output_closes_while_input_is_open() -> Result<(),
 #[test]
 fn mcp_serves_agents_from_the_files_given() -> Result<(), Box<dyn std::error::Error>> {
     use std::io::Write;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ibis"))
+    let home = TestHome::new().unwrap();
+    let mut child = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
         .args(["mcp", "--file", "../../fixtures/bibtex/fidelity.bib"])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -317,7 +324,9 @@ fn mcp_serves_agents_from_the_files_given() -> Result<(), Box<dyn std::error::Er
 fn mcp_that_cannot_open_its_library_still_starts_and_says_why() -> Result<(), Box<dyn std::error::Error>> {
     use std::io::Write;
     let missing = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("private-folder-name.bib");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ibis"))
+    let home = TestHome::new().unwrap();
+    let mut child = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
         .arg("mcp")
         .arg("--file")
         .arg(&missing)

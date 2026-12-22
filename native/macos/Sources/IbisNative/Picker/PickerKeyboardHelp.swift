@@ -44,7 +44,7 @@ struct PickerKeyboardHelp: View {
                 Text(title).macTextStyle(.headline).accessibilityAddTraits(.isHeader)
                     .measured("help.title")
             } trailing: {
-                RowButton(symbol: "xmark", label: .dismissNotice, ink: .secondary, animatesSymbol: false, perform: close)
+                RowButton(symbol: "xmark", label: .shortcutCardClose, ink: .secondary, animatesSymbol: false, perform: close)
             }
             ScrollView {
                 // Two even halves. In each, a key group trails in its key column a short gap
@@ -85,7 +85,8 @@ struct PickerKeyboardHelp: View {
             .frame(height: lineHeight)
             .gridColumnAlignment(.trailing)
             .accessibilityHidden(true)
-            Text(key.label).macTextStyle(.subheadline).lineLimit(1)
+            Text(key.label).macTextStyle(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .help(key.label)
                 .accessibilityValue(key.keys.map(\.words).joined(separator: ", "))

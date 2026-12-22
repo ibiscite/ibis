@@ -340,7 +340,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -361,7 +363,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -483,6 +490,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -643,11 +655,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -1609,11 +1616,6 @@
                 "const": "value",
                 "description": "A value that could not be read as its field expects.",
                 "type": "string"
-              },
-              {
-                "const": "keys-not-moved",
-                "description": "Better BibTeX has not yet moved its keys into Zotero's own field.",
-                "type": "string"
               }
             ]
           },
@@ -2203,7 +2205,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -2224,7 +2228,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -2346,6 +2355,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -2506,11 +2520,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -4114,7 +4123,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -4135,7 +4146,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -4257,6 +4273,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -4417,11 +4438,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -5515,7 +5531,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -5536,7 +5554,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -5658,6 +5681,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -5818,11 +5846,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -7234,11 +7257,6 @@
                 "const": "prior-paste",
                 "description": "A durable claim could already have sent paste for this Return.",
                 "type": "string"
-              },
-              {
-                "const": "sent-to-app",
-                "description": "The citation went into the app another way, such as LyX's server\npipe or the LibreOffice add-on, which make a real citation; it is on\nthe clipboard too. The picker closes and gives that app the keyboard\nback, as after a paste.",
-                "type": "string"
               }
             ]
           },
@@ -7436,7 +7454,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -7457,7 +7477,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -7579,6 +7604,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -7739,11 +7769,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -8829,7 +8854,7 @@
         "properties": {
           "identifier": {
             "default": "",
-            "description": "Identifier, software package (`pypi:NAME`, `cran:NAME`, `npm:NAME`, `github:OWNER/REPO`, a Zenodo record\nor a `CITATION.cff` path), public URL, legal citation, pasted reference, title or search text.\nUse either this or a PDF.",
+            "description": "Identifier, software package (`pypi:NAME`, `cran:NAME`, `npm:NAME`, `github:OWNER/REPO`, a Zenodo record\nor a `CITATION.cff` path), Wikidata QID, public URL, legal citation, pasted reference, title or search text.\nUse either this or a PDF.",
             "type": "string"
           },
           "pdf": {
@@ -9068,6 +9093,31 @@
             ],
             "type": "object"
           },
+          "ChangePresentation": {
+            "description": "A single file is reviewed and confirmed as a unit. A diff without\nentry changes must still be visible before the file can be written.",
+            "oneOf": [
+              {
+                "const": "unchanged",
+                "description": "Show the summary only, without Apply.",
+                "type": "string"
+              },
+              {
+                "const": "inline",
+                "description": "Show the entry at the originating finding or tool.",
+                "type": "string"
+              },
+              {
+                "const": "batch",
+                "description": "Show all entries together in Review Changes.",
+                "type": "string"
+              },
+              {
+                "const": "diff",
+                "description": "Show only the unified diff at the originating tool.",
+                "type": "string"
+              }
+            ]
+          },
           "ChangeSet": {
             "properties": {
               "apply": {
@@ -9093,12 +9143,17 @@
                 "description": "The file's name, as the diff headers give it.",
                 "type": "string"
               },
+              "presentation": {
+                "$ref": "#/$defs/ChangePresentation",
+                "description": "Where the application shows this file's changes before Apply."
+              },
               "summary": {
                 "description": "One line, such as “3 entries changed, 1 entry removed”.",
                 "type": "string"
               }
             },
             "required": [
+              "presentation",
               "file",
               "summary",
               "apply",
@@ -9150,6 +9205,10 @@
               "change": {
                 "$ref": "#/$defs/EntryChangeKind"
               },
+              "display_key": {
+                "description": "The key, or both keys in review order for a rename.",
+                "type": "string"
+              },
               "fields": {
                 "description": "Each field that differs, as the file writes its value.",
                 "items": {
@@ -9178,6 +9237,7 @@
             },
             "required": [
               "change",
+              "display_key",
               "key",
               "fields"
             ],
@@ -9216,12 +9276,17 @@
                   "null"
                 ]
               },
+              "comparison": {
+                "description": "Plain text for the review, including the direction of a one-sided change.",
+                "type": "string"
+              },
               "field": {
                 "type": "string"
               }
             },
             "required": [
-              "field"
+              "field",
+              "comparison"
             ],
             "type": "object"
           },
@@ -10251,6 +10316,10 @@
               "change": {
                 "$ref": "#/$defs/EntryChangeKind"
               },
+              "display_key": {
+                "description": "The key, or both keys in review order for a rename.",
+                "type": "string"
+              },
               "fields": {
                 "description": "Each field that differs, as the file writes its value.",
                 "items": {
@@ -10279,6 +10348,7 @@
             },
             "required": [
               "change",
+              "display_key",
               "key",
               "fields"
             ],
@@ -10317,12 +10387,17 @@
                   "null"
                 ]
               },
+              "comparison": {
+                "description": "Plain text for the review, including the direction of a one-sided change.",
+                "type": "string"
+              },
               "field": {
                 "type": "string"
               }
             },
             "required": [
-              "field"
+              "field",
+              "comparison"
             ],
             "type": "object"
           },
@@ -10571,6 +10646,10 @@
               "change": {
                 "$ref": "#/$defs/EntryChangeKind"
               },
+              "display_key": {
+                "description": "The key, or both keys in review order for a rename.",
+                "type": "string"
+              },
               "fields": {
                 "description": "Each field that differs, as the file writes its value.",
                 "items": {
@@ -10599,6 +10678,7 @@
             },
             "required": [
               "change",
+              "display_key",
               "key",
               "fields"
             ],
@@ -10637,12 +10717,17 @@
                   "null"
                 ]
               },
+              "comparison": {
+                "description": "Plain text for the review, including the direction of a one-sided change.",
+                "type": "string"
+              },
               "field": {
                 "type": "string"
               }
             },
             "required": [
-              "field"
+              "field",
+              "comparison"
             ],
             "type": "object"
           },
@@ -11493,11 +11578,6 @@
                 "const": "prior-paste",
                 "description": "A durable claim could already have sent paste for this Return.",
                 "type": "string"
-              },
-              {
-                "const": "sent-to-app",
-                "description": "The citation went into the app another way, such as LyX's server\npipe or the LibreOffice add-on, which make a real citation; it is on\nthe clipboard too. The picker closes and gives that app the keyboard\nback, as after a paste.",
-                "type": "string"
               }
             ]
           },
@@ -11695,7 +11775,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -11716,7 +11798,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -11838,6 +11925,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -11998,11 +12090,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -13172,7 +13259,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -13193,7 +13282,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -13315,6 +13409,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -13475,11 +13574,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -14789,6 +14883,15 @@
               },
               "path": {
                 "type": "string"
+              },
+              "revision": {
+                "description": "The Home report proposing this addition, for shell requests.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -14939,6 +15042,31 @@
             ],
             "type": "object"
           },
+          "ChangePresentation": {
+            "description": "A single file is reviewed and confirmed as a unit. A diff without\nentry changes must still be visible before the file can be written.",
+            "oneOf": [
+              {
+                "const": "unchanged",
+                "description": "Show the summary only, without Apply.",
+                "type": "string"
+              },
+              {
+                "const": "inline",
+                "description": "Show the entry at the originating finding or tool.",
+                "type": "string"
+              },
+              {
+                "const": "batch",
+                "description": "Show all entries together in Review Changes.",
+                "type": "string"
+              },
+              {
+                "const": "diff",
+                "description": "Show only the unified diff at the originating tool.",
+                "type": "string"
+              }
+            ]
+          },
           "ChangeSet": {
             "properties": {
               "apply": {
@@ -14964,12 +15092,17 @@
                 "description": "The file's name, as the diff headers give it.",
                 "type": "string"
               },
+              "presentation": {
+                "$ref": "#/$defs/ChangePresentation",
+                "description": "Where the application shows this file's changes before Apply."
+              },
               "summary": {
                 "description": "One line, such as “3 entries changed, 1 entry removed”.",
                 "type": "string"
               }
             },
             "required": [
+              "presentation",
               "file",
               "summary",
               "apply",
@@ -15001,6 +15134,10 @@
               "change": {
                 "$ref": "#/$defs/EntryChangeKind"
               },
+              "display_key": {
+                "description": "The key, or both keys in review order for a rename.",
+                "type": "string"
+              },
               "fields": {
                 "description": "Each field that differs, as the file writes its value.",
                 "items": {
@@ -15029,6 +15166,7 @@
             },
             "required": [
               "change",
+              "display_key",
               "key",
               "fields"
             ],
@@ -15067,12 +15205,17 @@
                   "null"
                 ]
               },
+              "comparison": {
+                "description": "Plain text for the review, including the direction of a one-sided change.",
+                "type": "string"
+              },
               "field": {
                 "type": "string"
               }
             },
             "required": [
-              "field"
+              "field",
+              "comparison"
             ],
             "type": "object"
           },
@@ -16099,7 +16242,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -16120,7 +16265,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -16242,6 +16392,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -16402,11 +16557,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -17574,6 +17724,15 @@
       "network": "opt-in",
       "palette": [],
       "params": {
+        "$defs": {
+          "RelatedDirection": {
+            "enum": [
+              "references",
+              "cited-by"
+            ],
+            "type": "string"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
@@ -17581,6 +17740,17 @@
             "default": false,
             "description": "Resolve cited DOIs that are missing locally, and check every matched\nDOI for retractions, if Online actions are enabled.",
             "type": "boolean"
+          },
+          "related": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RelatedDirection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `online` and one explicit DOI, ask OpenAlex for up to 25 works it\nreferences or that cite it. Requires a separate choice for each lookup."
           },
           "search": {
             "default": false,
@@ -17626,7 +17796,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -17647,7 +17819,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -17769,6 +17946,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -17929,11 +18111,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -18437,6 +18614,43 @@
               }
             ]
           },
+          "RelatedDirection": {
+            "enum": [
+              "references",
+              "cited-by"
+            ],
+            "type": "string"
+          },
+          "RelatedWorks": {
+            "properties": {
+              "direction": {
+                "$ref": "#/$defs/RelatedDirection"
+              },
+              "doi": {
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/$defs/VerificationSource"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "works": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "doi",
+              "direction",
+              "works",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "RetractionStatus": {
             "enum": [
               "updates-listed",
@@ -18626,7 +18840,7 @@
               },
               {
                 "const": "ambiguous",
-                "description": "Several works fit; `candidates` lists those found online.",
+                "description": "Several works fit. Review the alternatives in `candidates`.",
                 "type": "string"
               },
               {
@@ -18644,7 +18858,7 @@
           "VerifiedCitation": {
             "properties": {
               "candidates": {
-                "description": "For an ambiguous title: the DOIs of the works that fit.",
+                "description": "Distinct DOIs, OpenAlex links or local keys to review for an ambiguous match.",
                 "items": {
                   "type": "string"
                 },
@@ -18779,6 +18993,16 @@
           "complete": {
             "description": "False when any citation could not be read or the citation limit was reached.",
             "type": "boolean"
+          },
+          "related": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RelatedWorks"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "source_health": {
             "$ref": "#/$defs/SourceHealth"
@@ -19028,11 +19252,6 @@
               {
                 "const": "value",
                 "description": "A value that could not be read as its field expects.",
-                "type": "string"
-              },
-              {
-                "const": "keys-not-moved",
-                "description": "Better BibTeX has not yet moved its keys into Zotero's own field.",
                 "type": "string"
               }
             ]
@@ -20105,7 +20324,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -20126,7 +20347,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -20248,6 +20474,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -20408,11 +20639,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -21232,7 +21458,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -21253,7 +21481,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -21375,6 +21608,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -21535,11 +21773,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -22319,7 +22552,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -22340,7 +22575,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -22462,6 +22702,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -22622,11 +22867,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -23368,7 +23608,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -23389,7 +23631,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -23511,6 +23758,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -23671,11 +23923,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -24684,7 +24931,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -24705,7 +24954,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -24827,6 +25081,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -24987,11 +25246,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -25715,7 +25969,7 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "The highlights, underlines and notes the person made on a Zotero\nreference's attachments in Zotero's reader, read only when asked.",
+        "description": "Ibis and Zotero highlights and notes on a reference's attachments.",
         "properties": {
           "from": {
             "default": null,
@@ -25763,7 +26017,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -25784,7 +26040,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -25906,6 +26167,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -26069,11 +26335,6 @@
                 "type": "string"
               },
               {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
-                "type": "string"
-              },
-              {
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
@@ -26145,7 +26406,7 @@
                 "$ref": "#/$defs/HighlightKind"
               },
               "page": {
-                "description": "The page as Zotero shows it, usually the printed page.",
+                "description": "The printed label, when known.",
                 "type": [
                   "string",
                   "null"
@@ -26842,7 +27103,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -26863,7 +27126,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -26985,6 +27253,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -27145,11 +27418,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -27987,7 +28255,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -28008,7 +28278,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -28130,6 +28405,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -28290,11 +28570,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -29210,7 +29485,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -29231,7 +29508,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -29353,6 +29635,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -29513,11 +29800,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -30288,6 +30570,22 @@
               },
               {
                 "additionalProperties": false,
+                "description": "Share-safe items held by a delivery grant. Never reread their source.",
+                "properties": {
+                  "resolved-citation": {
+                    "items": {
+                      "$ref": "#/$defs/PickerWordReference"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "resolved-citation"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
                 "description": "Rewrite one reference in an existing citation. A null locator removes it.",
                 "properties": {
                   "revise": {
@@ -30348,6 +30646,11 @@
               {
                 "const": "libreoffice",
                 "description": "Reference marks (LibreOffice).",
+                "type": "string"
+              },
+              {
+                "const": "google-docs",
+                "description": "Named ranges with codes in document properties (Google Docs).",
                 "type": "string"
               }
             ]
@@ -30463,6 +30766,48 @@
               "volume"
             ],
             "type": "string"
+          },
+          "PickerWordReference": {
+            "additionalProperties": false,
+            "properties": {
+              "identity": {
+                "description": "Stable Zotero field URI, shared by all citations of this record.",
+                "type": "string"
+              },
+              "item_data": {
+                "description": "Share-safe CSL-JSON captured from the preview’s immutable snapshot.",
+                "type": "string"
+              },
+              "locator": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Locator"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "prefix": {
+                "default": "",
+                "type": "string"
+              },
+              "suffix": {
+                "default": "",
+                "type": "string"
+              },
+              "suppress_author": {
+                "default": false,
+                "description": "Shows only the year, as the Year form does.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "identity",
+              "item_data"
+            ],
+            "type": "object"
           },
           "RecordId": {
             "type": "string",
@@ -30589,12 +30934,19 @@
                 "description": "The code the field had when read: write only if it still has it.",
                 "type": "string"
               },
-              "hanging_indent": {
-                "description": "Hang each bibliography paragraph's later lines.",
-                "type": "boolean"
-              },
               "id": {
                 "type": "string"
+              },
+              "indent": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FieldIndent"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Indentation to apply to the field's paragraphs."
               },
               "paragraphs": {
                 "description": "The text to show, as paragraphs of runs; a citation is one paragraph.",
@@ -30617,6 +30969,27 @@
               "code",
               "paragraphs",
               "text"
+            ],
+            "type": "object"
+          },
+          "FieldIndent": {
+            "properties": {
+              "first_line_points": {
+                "format": "int16",
+                "maximum": 32767,
+                "minimum": -32768,
+                "type": "integer"
+              },
+              "left_points": {
+                "format": "int16",
+                "maximum": 32767,
+                "minimum": -32768,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "left_points",
+              "first_line_points"
             ],
             "type": "object"
           },
@@ -32581,6 +32954,31 @@
               }
             ]
           },
+          "ChangePresentation": {
+            "description": "A single file is reviewed and confirmed as a unit. A diff without\nentry changes must still be visible before the file can be written.",
+            "oneOf": [
+              {
+                "const": "unchanged",
+                "description": "Show the summary only, without Apply.",
+                "type": "string"
+              },
+              {
+                "const": "inline",
+                "description": "Show the entry at the originating finding or tool.",
+                "type": "string"
+              },
+              {
+                "const": "batch",
+                "description": "Show all entries together in Review Changes.",
+                "type": "string"
+              },
+              {
+                "const": "diff",
+                "description": "Show only the unified diff at the originating tool.",
+                "type": "string"
+              }
+            ]
+          },
           "ChangeSet": {
             "properties": {
               "apply": {
@@ -32606,12 +33004,17 @@
                 "description": "The file's name, as the diff headers give it.",
                 "type": "string"
               },
+              "presentation": {
+                "$ref": "#/$defs/ChangePresentation",
+                "description": "Where the application shows this file's changes before Apply."
+              },
               "summary": {
                 "description": "One line, such as “3 entries changed, 1 entry removed”.",
                 "type": "string"
               }
             },
             "required": [
+              "presentation",
               "file",
               "summary",
               "apply",
@@ -33364,6 +33767,16 @@
               "complete": {
                 "description": "False when any citation could not be read or the citation limit was reached.",
                 "type": "boolean"
+              },
+              "related": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/RelatedWorks"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "source_health": {
                 "$ref": "#/$defs/SourceHealth"
@@ -34131,11 +34544,6 @@
                 "const": "prior-paste",
                 "description": "A durable claim could already have sent paste for this Return.",
                 "type": "string"
-              },
-              {
-                "const": "sent-to-app",
-                "description": "The citation went into the app another way, such as LyX's server\npipe or the LibreOffice add-on, which make a real citation; it is on\nthe clipboard too. The picker closes and gives that app the keyboard\nback, as after a paste.",
-                "type": "string"
               }
             ]
           },
@@ -34376,6 +34784,10 @@
               "change": {
                 "$ref": "#/$defs/EntryChangeKind"
               },
+              "display_key": {
+                "description": "The key, or both keys in review order for a rename.",
+                "type": "string"
+              },
               "fields": {
                 "description": "Each field that differs, as the file writes its value.",
                 "items": {
@@ -34404,6 +34816,7 @@
             },
             "required": [
               "change",
+              "display_key",
               "key",
               "fields"
             ],
@@ -34461,7 +34874,9 @@
               "resource-limit",
               "newer-format",
               "internal",
-              "cancelled"
+              "cancelled",
+              "timed-out",
+              "already-delivered"
             ],
             "type": "string"
           },
@@ -34482,7 +34897,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -34604,6 +35024,11 @@
               {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
+                "type": "string"
+              },
+              {
+                "const": "zotero-update-needed",
+                "description": "The local Zotero installation predates Zotero 10.",
                 "type": "string"
               },
               {
@@ -34767,11 +35192,6 @@
                 "type": "string"
               },
               {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
-                "type": "string"
-              },
-              {
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
@@ -34799,12 +35219,17 @@
                   "null"
                 ]
               },
+              "comparison": {
+                "description": "Plain text for the review, including the direction of a one-sided change.",
+                "type": "string"
+              },
               "field": {
                 "type": "string"
               }
             },
             "required": [
-              "field"
+              "field",
+              "comparison"
             ],
             "type": "object"
           },
@@ -34821,12 +35246,19 @@
                 "description": "The code the field had when read: write only if it still has it.",
                 "type": "string"
               },
-              "hanging_indent": {
-                "description": "Hang each bibliography paragraph's later lines.",
-                "type": "boolean"
-              },
               "id": {
                 "type": "string"
+              },
+              "indent": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FieldIndent"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Indentation to apply to the field's paragraphs."
               },
               "paragraphs": {
                 "description": "The text to show, as paragraphs of runs; a citation is one paragraph.",
@@ -34849,6 +35281,27 @@
               "code",
               "paragraphs",
               "text"
+            ],
+            "type": "object"
+          },
+          "FieldIndent": {
+            "properties": {
+              "first_line_points": {
+                "format": "int16",
+                "maximum": 32767,
+                "minimum": -32768,
+                "type": "integer"
+              },
+              "left_points": {
+                "format": "int16",
+                "maximum": 32767,
+                "minimum": -32768,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "left_points",
+              "first_line_points"
             ],
             "type": "object"
           },
@@ -35606,7 +36059,7 @@
                 "$ref": "#/$defs/HighlightKind"
               },
               "page": {
-                "description": "The page as Zotero shows it, usually the printed page.",
+                "description": "The printed label, when known.",
                 "type": [
                   "string",
                   "null"
@@ -38508,6 +38961,43 @@
               }
             ]
           },
+          "RelatedDirection": {
+            "enum": [
+              "references",
+              "cited-by"
+            ],
+            "type": "string"
+          },
+          "RelatedWorks": {
+            "properties": {
+              "direction": {
+                "$ref": "#/$defs/RelatedDirection"
+              },
+              "doi": {
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/$defs/VerificationSource"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "works": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "source",
+              "doi",
+              "direction",
+              "works",
+              "truncated"
+            ],
+            "type": "object"
+          },
           "RenamedFile": {
             "description": "One attached file renamed, as paths from the library's folder.",
             "properties": {
@@ -39665,7 +40155,7 @@
               },
               {
                 "const": "ambiguous",
-                "description": "Several works fit; `candidates` lists those found online.",
+                "description": "Several works fit. Review the alternatives in `candidates`.",
                 "type": "string"
               },
               {
@@ -39683,7 +40173,7 @@
           "VerifiedCitation": {
             "properties": {
               "candidates": {
-                "description": "For an ambiguous title: the DOIs of the works that fit.",
+                "description": "Distinct DOIs, OpenAlex links or local keys to review for an ambiguous match.",
                 "items": {
                   "type": "string"
                 },
@@ -39909,11 +40399,6 @@
               {
                 "const": "value",
                 "description": "A value that could not be read as its field expects.",
-                "type": "string"
-              },
-              {
-                "const": "keys-not-moved",
-                "description": "Better BibTeX has not yet moved its keys into Zotero's own field.",
                 "type": "string"
               }
             ]

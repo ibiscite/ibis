@@ -17,7 +17,7 @@ extension PickerStore {
 
     func matchingAction(_ character: String?, modifiers: NSEvent.ModifierFlags) -> PickerActionId? {
         screen?.actions.first { action in
-            (action.group != nil || action.id == .actions || action.id == .copy || action.id == .rowMenu)
+            (action.group != nil || action.id == .actions || action.id == .copy)
                 && action.keys.contains { PickerActionKey($0)?.matches(character, modifiers: modifiers) == true }
         }?.id
     }
@@ -71,20 +71,14 @@ extension PickerStore {
         case .searchFromScreen: searchFromScreen()
         case .respondToNotice: return false
         case .dismissNotice: if let notice = engineNotice { dismissNotice(notice) }
-        case .toggle: if let highlight { toggle(highlight) }
-        case .page: edit(highlight.flatMap { isAdded($0) ? $0 : nil })
+        case .toggle: toggleHighlighted()
+        case .page: edit(action(command)?.editItem)
         case .citationDetails: openCitationDetails()
         case .peek:
             togglePeek()
             panel?.focusPeekWhenReady()
-        case .quickLookPdf:
-            guard let highlight else { return false }
-            send(.rowAction(action: .quickLookPdf, item: highlight))
         case .format: openFormatMenu()
         case .whyFormat: openWhyFormat()
-        case .keepOrder: keepOrder(!(state?.keepOrder ?? false))
-        case .undo: undo()
-        case .redo: redo()
         case .startOver: startOver()
         case .reopenLast:
             send(.reopenLast)
@@ -95,15 +89,14 @@ extension PickerStore {
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { panel?.addReference?() }
             else { return beginLookup(.lookupText(text: query)) }
         case .citedSinceOpening: panel?.openCited?()
-        case .keepOpen: keepOpen.toggle()
+        case .keepOpen: toggleKeepOpen()
         case .resetPosition: panel?.resetPosition()
         case .openIbisWindow: panel?.openHome?([])
         case .verifyCitations: panel?.checkClipboardCitations?()
         case .shareReferences:
             guard settled else { return false }
-            panel?.openHome?(citation.map { HomeReference(item: $0.row.id, title: $0.row.title) })
+            panel?.openHomeDraft?(citation.map { HomeReference(item: $0.row.id, title: $0.row.title) })
         case .openSource: panel?.openSource()
-        case .openReference, .openAtPage, .revealInZotero: return false
         case .locateLibrary: panel?.chooseLibrary(locate: true)
         case .chooseLibrary: choosePickerLibrary()
         case .reload: reload()
@@ -115,15 +108,15 @@ extension PickerStore {
             if inPalette { send(.closePalette) }
             else { send(.openPalette) }
             focusSearch()
-        case .sortRelevance: send(.sort(sort: .relevance))
-        case .sortYear: send(.sort(sort: .year))
-        case .sortDateAdded: send(.sort(sort: .dateAdded))
         case .keyboardHelp: keyboardHelpOpen.toggle()
-        case .largerPicker: panel?.toggleLargerPicker()
         case .practice: startPractice()
-        case .lookupOnline, .enableOnlineLookup, .retractionCheck, .findFreeCopy, .deadLinkCheck, .archiveLink, .saveArchiveLink,
+        case .openReference, .openAtPage, .revealInZotero, .quickLookPdf,
+             .keepOrder, .undo, .redo, .sortRelevance, .sortYear, .sortDateAdded, .largerPicker,
+             .lookupOnline, .retractionCheck, .findFreeCopy, .deadLinkCheck, .archiveLink, .saveArchiveLink,
              .addLookupBibtex, .addLookupZotero, .undoLookup:
-            send(.online(command: command))
+            guard let intent = action(command)?.intent else { return false }
+            send(intent)
+        case .enableOnlineLookup: send(.online(command: command))
         case .copyOnlineResult:
             if let notice = engineNotice, notice.kind == .onlineResult {
                 return copyText(notice.text)
@@ -162,21 +155,21 @@ extension PickerStore {
 
     /// The one executor for what an engine reply asks: run a command as its key would,
     /// copy, open a link or file at its page, Quick Look, reveal, or save a copy.
-    func performEffect(_ effect: PickerEffect, item: ItemRef? = nil) {
+    func performEffect(_ effect: PickerEffect) {
         // A command reports its own outcome, as when its key runs it.
         if case .run(let action) = effect {
             run(action)
             return
         }
-        // Peek reports the outcome once the requested PDF is ready.
-        if case let .open(page?, uri) = effect, let url = URL(string: uri), url.isFileURL {
-            openPeek(url, page: page, item: item)
+        if case let .preview(reference, printed) = effect {
+            panel?.openPreview?(PreviewOpenRequest(target: .item(reference), printed: printed))
             return
         }
         let succeeded = switch effect {
-        case .run: true
+        case .run, .preview: true
         case .copy(let text): copyText(text)
-        case .open(_, let uri): URL(string: uri).map(openExternal) ?? false
+        case .copyCitation(let content): copyCitation(content)
+        case let .open(page, uri): openPickerLink(uri, at: page)
         case .quickLook(let uris): panel?.showQuickLook(uris) ?? false
         case .reveal(let uri):
             URL(string: uri).map { file in
@@ -187,6 +180,29 @@ extension PickerStore {
         case .saveCopy(let item, let name): saveCopy(of: item, suggesting: name)
         }
         if !succeeded { reportFailedAction() }
+    }
+
+    private func copyCitation(_ content: PickerDragResult) -> Bool {
+        let item = NSPasteboardItem()
+        item.setString(content.text, forType: .string)
+        if let html = content.html { item.setString(html, forType: .html) }
+        if let rtf = content.rtf { item.setData(Data(rtf.utf8), forType: .rtf) }
+        let board = NSPasteboard.general
+        board.clearContents()
+        guard board.writeObjects([item]) else { return false }
+        if showCopyReceipt {
+            didReceiveDelivery?(PickerWords.text(.copiedPaste), .copied(reason: nil), showCopiedText ? content.text : nil)
+        }
+        return true
+    }
+
+    private func openPickerLink(_ uri: String, at page: UInt64?) -> Bool {
+        guard let url = URL(string: uri) else { return false }
+        if url.isFileURL, let page, var target = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            target.fragment = "page=\(page)"
+            return target.url.map(openExternal) ?? false
+        }
+        return openExternal(url)
     }
 
     /// The save panel asks before replacing a file; the engine then copies.
@@ -203,25 +219,50 @@ extension PickerStore {
         return true
     }
 
-    func referenceMenu(for item: ItemRef) -> [(label: String, perform: () -> Void)] {
-        let added = isAdded(item)
-        var actions: [(label: String, perform: () -> Void)] = [
-            (PickerWords.text(added ? .remove : .add), { [weak self] in self?.toggle(item) }),
-            (PickerWords.text(.peek), { [weak self] in self?.togglePeek(item) })
-        ]
-        if entry(item) != nil { actions.insert((PickerWords.text(.editPage), { [weak self] in self?.edit(item) }), at: 1) }
-        for command in rowCommands(for: item) {
-            actions.append((command.label, { [weak self] in self?.send(.rowAction(action: command.id, item: item)) }))
-        }
-        if offersReferenceFile(item) {
-            actions.append((PickerWords.text(.copyFile), { [weak self] in self?.shareReferenceFile(item, copy: true) }))
-            actions.append((PickerWords.text(.windowShare), { [weak self] in self?.shareReferenceFile(item, copy: false) }))
-        }
-        return actions
-    }
+    typealias ReferenceAction = (label: String, perform: () -> Void)
+    typealias ReferenceGroup = (label: String?, actions: [ReferenceAction])
 
-    func rowCommands(for item: ItemRef) -> [PickerRowCommand] {
-        screen?.rowMenus.first(where: { $0.items.contains(item) })?.commands ?? []
+    func referenceMenu(for item: ItemRef) -> [ReferenceGroup] {
+        guard let menu = screen?.rowMenus.first(where: { $0.items.contains(item) }),
+              let revision = state?.revision else { return [] }
+        let current = { [weak self] in
+            guard let self, self.settled, !self.inPalette, self.state?.revision == revision else { return false }
+            return self.screen?.rowMenus.contains { $0.items.contains(item) } == true
+        }
+        let actions: [ReferenceAction] = menu.actions.compactMap { id in
+            guard let action = self.action(id), action.enabled else { return nil }
+            let label = id == .toggle && screen?.rowMenuTarget != item
+                ? PickerWords.text(isAdded(item) ? .remove : .add) : action.label
+            if id == .page && entry(item) == nil { return nil }
+            return (label, { [weak self] in
+                guard let self, current() else { return }
+                switch id {
+                case .toggle: self.toggle(item)
+                case .page: self.edit(item)
+                case .peek: self.togglePeek(item)
+                default: self.run(id)
+                }
+            })
+        }
+        var groups: [ReferenceGroup] = [(nil, actions)]
+        for group in menu.groups {
+            var commands: [ReferenceAction] = group.commands.map { command in
+                (command.label, { [weak self] in
+                    guard current() else { return }
+                    self?.send(.rowAction(action: command.id, item: item))
+                })
+            }
+            if group.commands.contains(where: { $0.id == .revealPdf }), offersReferenceFile(item) {
+                commands.append((PickerWords.text(.copyFile), { [weak self] in
+                    if current() { self?.shareReferenceFile(item, copy: true) }
+                }))
+                commands.append((PickerWords.text(.windowShare), { [weak self] in
+                    if current() { self?.shareReferenceFile(item, copy: false) }
+                }))
+            }
+            groups.append((group.label, commands))
+        }
+        return groups
     }
 
     private func shareReferenceFile(_ item: ItemRef, copy: Bool) {
@@ -246,12 +287,26 @@ extension PickerStore {
     }
 
     private func openRowMenu() {
-        guard !inPalette, !practicing, let item = highlight else { return }
-        let menu = NSMenu()
-        for action in referenceMenu(for: item) {
-            menu.addItem(PickerMenuItem(action.label, perform: action.perform))
+        guard !practicing, let item = screen?.rowMenuTarget else { return }
+        if inPalette {
+            closePaletteForRowMenu(item)
+            return
         }
-        panel?.popUp(menu, at: anchors[.selectedRow])
+        let menu = NSMenu()
+        for group in referenceMenu(for: item) {
+            let target: NSMenu
+            if let label = group.label {
+                let parent = menu.addItem(withTitle: label, action: nil, keyEquivalent: "")
+                target = NSMenu(title: label)
+                parent.submenu = target
+            } else {
+                target = menu
+            }
+            for action in group.actions {
+                target.addItem(PickerMenuItem(action.label, perform: action.perform))
+            }
+        }
+        panel?.popUp(menu, at: highlight == item ? anchors[.selectedRow] : anchors[.citation])
         restoreSearchFocus()
     }
 

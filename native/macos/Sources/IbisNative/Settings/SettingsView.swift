@@ -63,7 +63,7 @@ struct SettingsRoot: View {
                             .keyboardShortcut("z", modifiers: .command)
                         Spacer()
                     }
-                    .padding(MacLayout.columnGap)
+                    .padding(DesignTokens.gapGroup)
                     .accessibilityElement(children: .contain)
                     // The receipt waits while the pointer is on it, as docs/patterns.md asks on every system.
                     .onHover { model.holdUndo($0) }
@@ -93,11 +93,11 @@ struct SettingsRoot: View {
         .dynamicTypeSize((model.saved?.preferences.textSize ?? .default).dynamicTypeSize)
         .background {
             GeometryReader { geometry in
-                Color.clear.onChange(of: geometry.size.width, initial: true) { old, width in
-                    let breakpoint = CGFloat(LayoutTokens.settingsSidebarBreakpoint)
-                    narrow = width < breakpoint
-                    if narrow { columns = .detailOnly }
-                    else if old < breakpoint { columns = .all }
+                let scale = PickerScale(model.saved?.preferences.textSize ?? .default)
+                let breakpoint = CGFloat(LayoutTokens.settingsSidebarBreakpoint) * scale.bodyPoints / PickerScale().bodyPoints
+                Color.clear.onChange(of: geometry.size.width < breakpoint, initial: true) { _, compact in
+                    narrow = compact
+                    columns = compact ? .detailOnly : .all
                 }
             }
         }
@@ -121,10 +121,10 @@ struct SettingsRoot: View {
 
     private var sidebar: some View {
         let selection = Binding<SidebarRow?> {
-            searchingSettings ? model.highlighted.map(SidebarRow.match) : .pane(model.pane.root)
+            searchingSettings ? model.highlighted.map(SidebarRow.match) : .pane(model.pane)
         } set: { value in
             switch value {
-            case .pane(let pane): if model.pane.root != pane { model.choose(pane) }
+            case .pane(let pane): if model.pane != pane { model.choose(pane) }
             case .match(let id): model.highlighted = id
             case nil: break
             }
@@ -134,6 +134,9 @@ struct SettingsRoot: View {
                 Section {
                     ForEach(SettingsPane.allCases.filter { $0.parent == nil && $0 != .about }, id: \.self) { pane in
                         sidebarLabel(pane)
+                        ForEach(SettingsPane.allCases.filter { $0.parent == pane }, id: \.self) { child in
+                            sidebarLabel(child)
+                        }
                     }
                 }
                 Section {
@@ -179,7 +182,7 @@ struct SettingsRoot: View {
 
     private func matchRow(_ match: SettingsMatch) -> some View {
         Button { model.reveal(match) } label: {
-            VStack(alignment: .leading, spacing: MacLayout.hairline) {
+            VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                 Text(match.title).lineLimit(2)
                 // A setting on a page inside the pane names that page.
                 if match.pane != match.pane.root {
@@ -203,7 +206,8 @@ struct SettingsRoot: View {
             SettingsSidebarIcon(pane: pane)
                 .anchor(.sidebarIcon(pane.rawValue), if: ReviewState.requested != nil)
         }
-        .anchor(.systemSelection, if: ReviewState.requested != nil && model.pane.root == pane)
+        .padding(.leading, pane.parent == nil ? 0 : DesignTokens.gapSection)
+        .anchor(.systemSelection, if: ReviewState.requested != nil && model.pane == pane)
         .tag(SidebarRow.pane(pane))
     }
 
@@ -222,6 +226,7 @@ private struct SettingsPaneView: View {
     @State private var confirmingPageReset = false
     /// Closed groups the person opened, or a search opened, on this page.
     @State private var openGroups: Set<String> = []
+    @State private var previewKeys: [PreviewClient.Shortcut] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var pageChanged: Bool {
@@ -241,7 +246,7 @@ private struct SettingsPaneView: View {
         group.rows.filter {
             // The settings file opens for repair, and Language & Region for the language, even when Ibis cannot read it.
             model.capabilities.supports($0)
-                && (model.saved != nil || [.native(key: .loginItem), .action(key: .openSettingsFile), .action(key: .openLanguageSettings), .aiApps].contains($0.binding))
+                && (model.saved != nil || $0.id == .aiApps || [.native(key: .loginItem), .action(key: .openSettingsFile), .action(key: .openLanguageSettings)].contains($0.binding))
         }
     }
 
@@ -298,9 +303,13 @@ private struct SettingsPaneView: View {
                 if group.id == "appearance", let saved {
                     Section { AppearancePreview(preferences: saved.preferences) }
                 }
-                // Obsidian sits under the writing apps, once Obsidian lists a vault.
-                if group.id == "writing" { ObsidianSettings(pane: .shared) }
-                if group.id == "online" { ZenodoSettings(tokens: ZenodoKeychain()) }
+            }
+            if pane == .shortcuts, !previewKeys.isEmpty {
+                Section(PickerWords.text(.previewShortcuts)) {
+                    ForEach(previewKeys, id: \.id) { shortcut in
+                        LabeledContent(shortcut.title, value: shortcut.label)
+                    }
+                }
             }
             if pageChanged {
                 Section {
@@ -311,8 +320,11 @@ private struct SettingsPaneView: View {
         }
         .formStyle(.grouped)
         .environment(\.backgroundMaterial, nil)
-        // Obsidian's vaults are read only where they show, so no other pane makes macOS ask for a folder.
-        .onAppear { if pane == .citing { ObsidianPane.shared.refresh() } }
+        .task(id: pane) {
+            if pane == .shortcuts {
+                previewKeys = (try? await PreviewClient(engine: model.engine).shortcuts()) ?? []
+            }
+        }
         .alert(model.maintenance?.title ?? "", isPresented: Binding(
             get: { model.maintenance != nil },
             set: { if !$0 { model.maintenance = nil } }
@@ -364,8 +376,9 @@ private struct SettingsPaneView: View {
             SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
                             libraries: libraries, fixLibrary: fixLibrary, focus: $focused)
                 .frame(minHeight: MacLayout.settingsRowHeight)
-                .padding(.leading, follows(row, in: rows) ? MacLayout.settingsDependentIndent : 0)
+                .padding(.leading, follows(row, in: rows) ? DesignTokens.gapSection : 0)
                 .listRowBackground(flashed?.row == row.id ? Color.accentColor.opacity(MacLayout.flashOpacity) : nil)
+                .anchor(.measure("settings-search-reveal"), if: ReviewState.requested == .settingsSearch && flashed?.row == row.id)
                 .background {
                     if let landing {
                         let isCurrent = { model.revealed == landing }
@@ -464,8 +477,6 @@ struct SettingsRowView: View {
     @ObservedObject var shortcuts: OpeningShortcuts
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
-    @ObservedObject var word = WordPane.shared
-    @ObservedObject var libreOffice = LibreOfficeAddOn.shared
     let fixLibrary: (PickerFix) -> Void
     let focus: FocusState<SettingsRowId?>.Binding
     @State private var confirmingReset = false
@@ -493,17 +504,9 @@ struct SettingsRowView: View {
         SettingsControlFocus(focus: focus, id: row.id, revealing: model.revealed?.row == row.id, activate: activate)
     }
 
-    /// The declaration dims a row until the switch it depends on is on.
-    private var dependencyOff: Bool {
-        switch row.enabledWhen {
-        case nil: false
-        case let .on(key): model.preference(key)?.isOn != true
-        }
-    }
-
     var body: some View {
         content
-            .disabled(locked || dependencyOff)
+            .disabled(locked || !model.dependencyMet(for: row))
             .help(help)
             .contextMenu {
                 if let key = row.settingsKey {
@@ -570,9 +573,7 @@ struct SettingsRowView: View {
                     Button(SettingsDeclaration.text(button), action: pick)
                         .modifier(revealFocus(activate: pick))
                 } label: { label }
-            } else if button != nil || row.binding == .native(key: .aiPermission)
-                || row.binding == .native(key: .onlinePermission) || row.binding == .native(key: .editorPermission)
-                || row.id == .backupFolder {
+            } else if button != nil || row.binding == .detailLink {
                 let open = { model.details.append(target) }
                 // A row that sums up a page shows the engine's state word, as Windows and GNOME do.
                 let state = model.saved?.rowStates?.first { $0.row == row.id }?.text
@@ -587,20 +588,19 @@ struct SettingsRowView: View {
                 )
                 .focused(focus, equals: row.id)
             }
+        case let .integration(app):
+            IntegrationRow(row: row, pane: IntegrationPane.forApp(app))
+                .focused(focus, equals: row.id)
         case let .status(states):
-            if let state = statusState(states) {
-                status(state)
-                    .onAppear {
-                        if row.binding == .native(key: .wordPane) { word.refresh() }
-                        if row.binding == .native(key: .libreOffice) { libreOffice.refresh() }
-                    }
-                    // LibreOffice installs the add-on once the person confirms there, so coming back reads it again.
-                    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                        if row.binding == .native(key: .libreOffice) { libreOffice.refresh() }
-                    }
-            }
+            if let state = statusState(states) { status(state) }
         case let .action(button):
-            if case let .action(key) = row.binding {
+            if case let .openLink(address) = row.binding, let url = URL(string: address) {
+                let activate = { _ = NSWorkspace.shared.open(url) }
+                LabeledContent {
+                    Button(SettingsDeclaration.text(button), action: activate)
+                        .modifier(revealFocus(activate: activate))
+                } label: { label }
+            } else if case let .action(key) = row.binding {
                 actionRow(key, button: button)
                 .alert(PickerWords.text(.resetConfirm), isPresented: $confirmingReset) {
                     Button(PickerWords.text(.cancel), role: .cancel) {}
@@ -616,12 +616,11 @@ struct SettingsRowView: View {
         }
     }
 
-    @ViewBuilder private func actionRow(_ key: SettingsAction, button: String) -> some View {
+    @ViewBuilder private func actionRow(_ key: SettingsButtonCommand, button: String) -> some View {
         let activate = { perform(key) }
         if row.target != nil {
             SettingsDisclosure(action: activate, value: nil) {
-                Text(title).macTextStyle(.body)
-                if !helpLine.isEmpty { Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(.primary) }
+                label
             }
             .modifier(revealFocus(activate: activate))
         } else {
@@ -629,9 +628,7 @@ struct SettingsRowView: View {
                 Button(SettingsDeclaration.text(button), action: activate)
                     .modifier(revealFocus(activate: activate))
             } label: {
-                Text(title).macTextStyle(.body)
-                let line = row.id == .settingsFile ? model.file?.note ?? helpLine : helpLine
-                if !line.isEmpty { Text(line).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(.primary) }
+                label(row.id == .settingsFile ? model.file?.note ?? helpLine : helpLine)
             }
         }
     }
@@ -639,7 +636,7 @@ struct SettingsRowView: View {
     /// A changed row offers one click back to how Ibis came; an unchanged row shows nothing.
     private var resetToDefault: (() -> Void)? {
         if row.binding == .native(key: .loginItem) {
-            return loginItem.status.isOn && loginItem.status.canToggle ? { loginItem.setEnabled(false) } : nil
+            return loginItem.canResetToDefault ? { loginItem.resetToDefault() } : nil
         }
         guard model.saved?.changedRows.contains(row.id) == true else { return nil }
         return { model.apply(.resetRow(row: row.id)) }
@@ -648,16 +645,18 @@ struct SettingsRowView: View {
     /// The row's control with its reset arrow just before it, so the label keeps its place.
     private func resettable(activate: (() -> Void)? = nil, @ViewBuilder _ control: () -> some View) -> some View {
         LabeledContent {
-            HStack(spacing: MacLayout.tightSpacing) {
+            HStack(spacing: DesignTokens.gapTight) {
                 if let resetToDefault { SettingsResetButton(action: resetToDefault) }
                 control().labelsHidden().modifier(revealFocus(activate: activate))
             }
         } label: { label }
     }
 
-    @ViewBuilder private var label: some View {
+    private var label: some View { label(helpLine) }
+
+    @ViewBuilder private func label(_ line: String) -> some View {
         Text(title).macTextStyle(.body)
-        if !helpLine.isEmpty { Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(supportingInk) }
+        if !line.isEmpty { Text(line).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(supportingInk) }
     }
 
     private var isOn: Binding<Bool>? {
@@ -667,7 +666,7 @@ struct SettingsRowView: View {
                     set: { model.change(key, .boolean($0)) })
         case .native(.loginItem):
             Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
-        case .native, .action, .pickerKey, .aiApps:
+        case .native, .action, .openLink, .pickerKey, .control, .detailLink:
             nil
         }
     }
@@ -703,16 +702,15 @@ struct SettingsRowView: View {
     private func recorderRow(restore: (() -> Void)?, note: String?,
                              @ViewBuilder recorder: () -> some View) -> some View {
         LabeledContent {
-            HStack(spacing: MacLayout.spacing) {
+            HStack(spacing: DesignTokens.gapRelated) {
                 if let restore { SettingsResetButton(action: restore) }
                 recorder().focused(focus, equals: row.id)
             }
         } label: {
-            Text(title).macTextStyle(.body)
+            label(note == nil ? helpLine : "")
             if let note {
-                Text(note).macTextStyle(.subheadline).foregroundStyle(.primary)
-            } else if !helpLine.isEmpty {
-                Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(.primary)
+                SettingsWarning(message: note)
+                    .anchor(.measure("settings-shortcut-warning"), if: ReviewState.requested == .settingsShortcutConflict)
             }
         }
     }
@@ -726,7 +724,7 @@ struct SettingsRowView: View {
                 SpotlightSettings(library: saved).focused(focus, equals: row.id)
             }
         } label: {
-            SettingsLibrarySources(libraries: libraries)
+            SavedLibrarySummary(libraries: libraries)
         }
         FoundLibraryRows(model: model, libraries: libraries)
     }
@@ -736,8 +734,6 @@ struct SettingsRowView: View {
         let id: String? = switch row.binding {
         case .native(.pasteAccess):
             model.saved?.preferences.paste != true ? "copying" : model.pasteGranted ? "allowed" : "needed"
-        case .native(.wordPane): word.state
-        case .native(.libreOffice): libreOffice.state
         case .native(.screenReading): model.screenGranted ? "allowed" : "needed"
         default: nil
         }
@@ -745,66 +741,61 @@ struct SettingsRowView: View {
     }
 
     @ViewBuilder private func status(_ state: SettingsStatusState) -> some View {
-        if model.pane == .permissions, row.binding == .native(key: .pasteAccess), state.action?.id != .allowPaste {
-            SettingsDisclosure(action: {
-                model.choose(.citing)
-                model.revealed = SettingsReveal(row: .pasteAccess)
-            }) {
-                Text(title).macTextStyle(.body)
-                Label(SettingsDeclaration.text(state.text),
-                      systemImage: model.pasteGranted ? "checkmark.circle" : "lock.circle")
-                    .macTextStyle(.subheadline)
-                    .foregroundStyle(.primary)
-            }
-            .focused(focus, equals: row.id)
-        } else {
-            let systemPermission = row.binding == .native(key: .pasteAccess) || row.binding == .native(key: .screenReading)
-            SettingsStatusLine(title: title, state: state, focus: revealFocus(),
-                               symbol: systemPermission ? (state.id == "allowed" ? "checkmark.circle" : "lock.circle") : nil,
-                               perform: perform)
-        }
+        let systemPermission = row.binding == .native(key: .pasteAccess) || row.binding == .native(key: .screenReading)
+        SettingsStatusLine(title: title, state: state, focus: revealFocus(),
+                           symbol: systemPermission ? (state.id == "allowed" ? "checkmark.circle" : "lock.circle") : nil,
+                           perform: perform)
     }
 
     private func perform(_ action: SettingsAction) {
         switch action {
         case .allowPaste: model.openPasteAccess()
-        case .chooseLibrary: fixLibrary(.chooseLibrary)
-        case .openSettingsFile: model.openSettingsFile()
-        case .resetSettings: confirmingReset = true
-        case .repairIbis: model.maintain(.repair)
-        case .removeIbis: model.maintain(.uninstall)
-        case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
-        case .setEditorEndpoint: model.setEditorEndpoint(model.saved?.editorEndpoint.on != true)
-        case .setUpWord: word.setUp()
-        case .removeWord: word.remove()
-        case .addToLibreOffice: libreOffice.setUp()
-        case .revealWordAddIn: word.revealBlockedAddIn()
-        case .reloadLibrary: fixLibrary(.reloadLibrary)
-        case .openPage: if let target = row.target { model.choose(target) }
-        case .openIntegrations: model.choose(row.target ?? .ai)
-        case .openOnline: model.choose(.libraries)
         case .openShortcuts: model.choose(.shortcuts)
-        case .openCiting: model.choose(.citing)
+        case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
         case .showScreenAccess:
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
                 NSWorkspace.shared.open(url)
             }
+        }
+    }
+
+    private func perform(_ action: SettingsButtonCommand) {
+        switch action {
+        case .openSettingsFile: model.openSettingsFile()
+        case .copyDiagnostics:
+            model.copyDiagnostics(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil)
+        case .resetSettings: confirmingReset = true
+        case .repairIbis: model.maintain(.repair)
+        case .removeIbis: model.maintain(.uninstall)
+        case .reloadLibrary: fixLibrary(.reloadLibrary)
+        case .openPage: if let target = row.target { model.choose(target) }
         case .openLanguageSettings:
             // Language & Region, where Applications sets Ibis's own language.
             if let url = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension"),
                NSWorkspace.shared.open(url) { break }
             NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
-        case .chooseDefaultFormat, .chooseDefaultKeyFormat, .chooseCitationLocale, .chooseZoteroProfile, .managePinnedStyles,
-             .manageCustomStyles, .manageProjects, .editAppFormats, .openAboutLinks, .viewLicence, .openSourceLicences,
-             .importSettings, .exportSettings, .installCli, .copyDiagnostics, .copyVersion, .pauseAi,
-             .clearHistory, .clearSearchHistory, .resetPickerKeys, .setUnpaywallEmail,
-             .openPicker: break
         }
     }
     private func copy(_ text: String) {
         _ = withUtf8(text) { ibis_native_copy_text($0) }
     }
 
+}
+
+/// A warning beside a setting, shown in the same style across panes.
+struct SettingsWarning: View {
+    let message: String
+
+    var body: some View {
+        Label {
+            Text(message)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle")
+                .accessibilityHidden(true)
+        }
+        .macTextStyle(.subheadline)
+        .foregroundStyle(supportingInk)
+    }
 }
 
 /// The light arrow beside a changed setting that puts it back as it came.
@@ -874,22 +865,32 @@ private struct SettingsUpdatesRow: View {
         switch row.control {
         case .toggle:
             LabeledContent {
-                HStack(spacing: MacLayout.tightSpacing) {
+                HStack(spacing: DesignTokens.gapTight) {
                     if !updates.automatic { SettingsResetButton { updates.automatic = true } }
                     Toggle(title, isOn: $updates.automatic).toggleStyle(.switch).labelsHidden()
                         .focused(focus, equals: row.id)
                 }
+                .disabled(updates.updatingPolicy)
             } label: {
                 label
             }
-        case let .choice(_, options, _):
+        case let .choice(_, options, style):
             LabeledContent {
-                Picker(title, selection: $updates.channel) {
+                let picker = Picker(title, selection: $updates.channel) {
                     ForEach(options, id: \.id) { option in
                         Text(SettingsDeclaration.text(option.label)).tag(option.id)
                     }
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                Group {
+                    switch style {
+                    case .segmented: picker.pickerStyle(.segmented).fixedSize()
+                    case .menu: picker.pickerStyle(.menu)
+                    case .swatches, .thumbnails, .samples:
+                        SettingsLookPicker(options: options, selection: $updates.channel, style: style)
+                    }
+                }
+                .labelsHidden()
+                .disabled(updates.updatingPolicy)
                 .focused(focus, equals: row.id)
             } label: {
                 label
@@ -901,6 +902,10 @@ private struct SettingsUpdatesRow: View {
                     TimelineView(.periodic(from: .now, by: 1)) { _ in line(state) }
                 } else {
                     line(state)
+                }
+                if updates.policyFailed, updates.stateID != "failed",
+                   let failure = states.first(where: { $0.id == "failed" }) {
+                    Text(SettingsDeclaration.text(failure.text)).macTextStyle(.subheadline)
                 }
             }
         default:
@@ -935,8 +940,8 @@ struct SettingsSidebarIcon: View {
             .imageScale(.small)
             .fontWeight(.semibold)
             .foregroundStyle(.white)
-            .frame(width: MacLayout.sidebarIcon, height: MacLayout.sidebarIcon)
-            .background(tint.gradient, in: RoundedRectangle(cornerRadius: MacLayout.sidebarIconCorner, style: .continuous))
+            .frame(width: DesignTokens.iconLead, height: DesignTokens.iconLead)
+            .background(tint.gradient, in: RoundedRectangle(cornerRadius: DesignTokens.radiusSmall, style: .continuous))
             .accessibilityHidden(true)
     }
 

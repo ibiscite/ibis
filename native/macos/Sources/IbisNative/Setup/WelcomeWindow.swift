@@ -18,6 +18,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
 
     init(engine: EngineClient, shortcuts: OpeningShortcuts, loginItem: LoginItem, libraries: LibrarySources,
          updates: UpdateStatus?, chooseLibrary: @escaping (NSWindow, URL?) -> Void,
+         zoteroWeb: @escaping () -> Void,
          tryPractice: @escaping () -> Void,
          applied: @escaping (SettingsResult) -> Void) {
         let setup = WelcomeSetup()
@@ -34,9 +35,10 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
-        window.contentViewController = NSHostingController(rootView: WelcomeView(
+        let host = NSHostingController(rootView: WelcomeView(
             model: model, setup: setup, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             choose: { [weak window] in if let window { chooseLibrary(window, nil) } },
+            zoteroWeb: zoteroWeb,
             create: { [weak window, setup] in
                 guard let window else { return }
                 let panel = NSSavePanel()
@@ -55,6 +57,11 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
             },
             finish: { [weak self] in self?.close() }
         ))
+        host.sizingOptions = []
+        // Taking a controller shrinks the window to its empty view, so size it again.
+        let size = window.frame.size
+        window.contentViewController = host
+        window.setContentSize(size)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -100,9 +107,8 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         if step != .hello { setup.places = Self.reviewPlaces }
         setup.step = step
     }
-    /// LaTeX first, then Word: the page shows two chosen places and, when asked, the Office row.
-    func chooseWritingForReview(office: Bool = false) {
-        setup.reviewOffice = office
+    func chooseWritingForReview(integrations: Bool) {
+        setup.showsIntegrations = integrations
         showStepForReview(.writing)
     }
     /// The Try it page after the citation landed, with an invented sample citation.
@@ -116,8 +122,6 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
     private func refreshFacts() {
         loginItem.refresh()
         model.read()
-        // Obsidian's own list only: the vaults themselves are read on the writing page.
-        ObsidianPane.shared.look()
     }
 
     func windowDidBecomeKey(_ notification: Notification) { refreshFacts() }
@@ -125,6 +129,10 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
     override func cancelOperation(_ sender: Any?) { close() }
     func didSave(_ saved: SettingsResult) {
         model.confirmSaved(saved)
+        if !saved.libraries.isEmpty { setup.sample = false }
+    }
+    func settingsChanged(_ saved: SettingsResult) {
+        model.settingsChanged(saved)
         if !saved.libraries.isEmpty { setup.sample = false }
     }
 
@@ -143,8 +151,11 @@ private final class WelcomeHostWindow: NSWindow {
 
     init(shortcuts: OpeningShortcuts) {
         self.shortcuts = shortcuts
-        super.init(contentRect: NSRect(origin: .zero, size: MacLayout.welcomeSize),
-                   styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+        let preferred = MacLayout.welcomeSize
+        let visible = NSScreen.main?.visibleFrame.size ?? preferred
+        let size = CGSize(width: min(preferred.width, visible.width), height: min(preferred.height, visible.height))
+        super.init(contentRect: NSRect(origin: .zero, size: size),
+                   styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                    backing: .buffered, defer: false)
         titlebarAppearsTransparent = true
         titleVisibility = .hidden
@@ -173,8 +184,7 @@ private final class WelcomeSetup: ObservableObject {
     @Published var opened = false
     /// The practice citation, once it has landed on the first citation's page.
     @Published var landed: String?
-    /// A review capture of the writing page shows the Office row on a Mac without Office too.
-    @Published var reviewOffice = false
+    @Published var showsIntegrations = false
     var reviewAnchors: [PickerStore.Anchor: CGRect] = [:]
     var checks: CGRect?
 }
@@ -194,9 +204,8 @@ private struct WelcomeView: View {
     @ObservedObject var shortcuts: OpeningShortcuts
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
-    @ObservedObject private var word = WordPane.shared
-    @ObservedObject private var obsidian = ObsidianPane.shared
     let choose: () -> Void
+    let zoteroWeb: () -> Void
     let create: () -> Void
     let practice: () -> Void
     let finish: () -> Void
@@ -208,7 +217,7 @@ private struct WelcomeView: View {
     /// The engine is still opening Zotero after Use Zotero was pressed.
     private var openingZotero: Bool { setup.openingZotero && model.busy }
 
-    private var mayContinue: Bool { (setup.sample || libraries.saved != nil) && !model.busy && !libraries.isReplacing }
+    private var mayContinue: Bool { !model.busy && !libraries.isReplacing }
 
     /// The engine's pages, in its order.
     private var steps: [OnboardingStepId] { declaration.steps.map(\.id) }
@@ -217,30 +226,21 @@ private struct WelcomeView: View {
     private func words(_ step: OnboardingStepId) -> OnboardingStep? { declaration.steps.first { $0.id == step } }
     private var current: OnboardingStep? { words(setup.step) }
 
-    /// The Office row shows when a chosen place brings it and an Office app is installed.
-    private var showsOffice: Bool {
-        setup.reviewOffice
-            || (!Self.officeApps.isEmpty && declaration.writing.contains { $0.office && setup.places.contains($0.id) })
-    }
-
-    /// Every page is two columns in a fixed window over a soft wash of the
-    /// bird's colour: the left one teaches (illustration, title, one line and
-    /// what to know), the right one sets something up or lets the person try
-    /// it. The parts' names sit above, Back and Continue below. Pages trade
-    /// places with a short blur; nothing scrolls, and the window grows taller
-    /// only when larger text needs it.
     var body: some View {
-        VStack(spacing: 0) {
-            parts
-            page
-                .id(setup.step)
-                .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(BlurReplaceTransition(configuration: .downUp)))
-            navigation
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(spacing: DesignTokens.gapPage) {
+                    parts.id(0)
+                    page
+                        .id(setup.step)
+                        .transition(reduceMotion ? .identity : .opacity)
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .safeAreaBar(edge: .bottom, spacing: 0) { navigation }
+            .scrollEdgeEffectStyle(.hard, for: .bottom)
+            .onChange(of: setup.step) { _, _ in scroll.scrollTo(0, anchor: .top) }
         }
-        // The engine's size; larger text grows it taller rather than clip a page.
-        .frame(width: MacLayout.welcomeSize.width)
-        .frame(minHeight: MacLayout.welcomeSize.height)
-        .fixedSize(horizontal: false, vertical: true)
         .background(alignment: .top) {
             LinearGradient(colors: [MacLayout.welcomeWash, .clear], startPoint: .top, endPoint: .center)
                 .ignoresSafeArea()
@@ -262,32 +262,17 @@ private struct WelcomeView: View {
 
     // MARK: Parts
 
-    /// The three parts by name, each over one dot per page: the current page's
-    /// dot is a short bar, pages done are filled.
     private var parts: some View {
-        HStack(spacing: MacLayout.columnGap * 2) {
-            ForEach(declaration.parts, id: \.self) { part in
-                let pages = declaration.steps.indices.filter { declaration.steps[$0].part == part.id }
-                VStack(spacing: MacLayout.spacing / 2) {
-                    Text(text(part.title))
-                        .macTextStyle(.subheadline)
-                        .fontWeight(current?.part == part.id ? .semibold : .regular)
-                        .foregroundStyle(current?.part == part.id ? AnyShapeStyle(.primary) : AnyShapeStyle(supportingInk))
-                    HStack(spacing: 4) {
-                        ForEach(pages, id: \.self) { page in
-                            Capsule()
-                                .fill(page <= index ? AnyShapeStyle(MacLayout.welcomeInk) : AnyShapeStyle(.quaternary))
-                                .frame(width: page == index ? 16 : 6, height: 6)
-                        }
-                    }
-                }
+        let progress = SettingsDeclaration.text("onboarding-progress", "\(index + 1)")
+            .replacingOccurrences(of: "{IBIS_COUNT}", with: "\(steps.count)")
+        return VStack(spacing: DesignTokens.gapTight) {
+            if let part = declaration.parts.first(where: { $0.id == current?.part }) {
+                Text(text(part.title)).macTextStyle(.headline)
             }
+            Text(progress).macTextStyle(.subheadline).foregroundStyle(supportingInk)
         }
-        .animation(reduceMotion ? nil : .smooth, value: index)
-        .padding(.top, MacLayout.spacing)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(SettingsDeclaration.text("onboarding-progress", "\(index + 1)")
-            .replacingOccurrences(of: "{IBIS_COUNT}", with: "\(steps.count)"))
+        .padding(.top, DesignTokens.gapRelated)
+        .padding(.horizontal, DesignTokens.gapPage)
     }
 
     // MARK: Pages
@@ -308,7 +293,7 @@ private struct WelcomeView: View {
             WelcomePage(title: title, line: line) {
                 symbol("books.vertical.fill")
             } teach: {
-                note(text(declaration.helloNote))
+                EmptyView()
             } content: {
                 WelcomeForm { librarySetup }
             }
@@ -326,12 +311,12 @@ private struct WelcomeView: View {
             } teach: {
                 EmptyView()
             } content: {
-                VStack(alignment: .leading, spacing: MacLayout.spacing) {
+                VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
                     WelcomeForm { Section { ForEach(declaration.moves, id: \.self) { tipRow($0) } } }
                     Button(text(declaration.tryOpen), action: practice)
                         .buttonStyle(.glass)
                         .disabled(model.busy)
-                        .padding(.horizontal, MacLayout.formInset)
+                        .padding(.horizontal, DesignTokens.gapPage)
                 }
             }
         case .writing:
@@ -339,13 +324,35 @@ private struct WelcomeView: View {
                 symbol("square.and.pencil")
             } teach: {
                 note(text(declaration.writingFooter))
+                Button(text(declaration.integrationsTitle)) { setup.showsIntegrations = true }
+                    .sheet(isPresented: $setup.showsIntegrations) {
+                        VStack {
+                            Form {
+                                ForEach(declaration.integrations, id: \.id) { row in
+                                    if case let .integration(app) = row.control {
+                                        Section { IntegrationRow(row: row, pane: IntegrationPane.forApp(app)) }
+                                    } else if case let .action(button) = row.control,
+                                              case let .openLink(address) = row.binding, let url = URL(string: address) {
+                                        Section {
+                                            LabeledContent {
+                                                Link(text(button), destination: url)
+                                            } label: {
+                                                Text(text(row.label))
+                                                Text(text(row.helpLine)).foregroundStyle(supportingInk)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .formStyle(.grouped)
+                            Button(text(declaration.done)) { setup.showsIntegrations = false }
+                                .keyboardShortcut(.defaultAction)
+                        }
+                        .padding()
+                        .frame(idealWidth: MacLayout.welcomeSize.width, idealHeight: MacLayout.welcomeSize.height)
+                    }
             } content: {
-                WelcomeForm {
-                    writing
-                    if showsOffice { office }
-                    if obsidian.shows { obsidianSetup }
-                }
-                .onAppear { obsidian.refresh() }
+                WelcomeForm { writing }
             }
         case .settings:
             WelcomePage(title: title, line: line) {
@@ -380,17 +387,17 @@ private struct WelcomeView: View {
 
     /// What Ibis found, as a quiet glass line, then its three facts.
     private var hello: some View {
-        VStack(alignment: .leading, spacing: MacLayout.spacing) {
+        VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             if savedZotero || model.zoteroPresence.map({ $0 != .absent }) == true {
                 Label {
                     Text(text(declaration.helloFound))
                 } icon: {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                 }
-                .padding(.vertical, MacLayout.spacing)
-                .padding(.horizontal, MacLayout.inset)
+                .padding(.vertical, DesignTokens.gapRelated)
+                .padding(.horizontal, DesignTokens.gapSection)
                 .glassEffect(.regular, in: Capsule())
-                .padding(.horizontal, MacLayout.formInset)
+                .padding(.horizontal, DesignTokens.gapPage)
                 .transition(.opacity)
             }
             WelcomeForm {
@@ -426,7 +433,7 @@ private struct WelcomeView: View {
     /// The numbered steps: each number turns into a tick, with a bounce, as it happens.
     private var trySteps: some View {
         let done = [setup.opened || setup.landed != nil, setup.landed != nil, setup.landed != nil]
-        return VStack(alignment: .leading, spacing: MacLayout.spacing) {
+        return VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             ForEach(Array(declaration.trySteps.enumerated()), id: \.offset) { number, id in
                 let ticked = done.indices.contains(number) && done[number]
                 Label {
@@ -435,7 +442,6 @@ private struct WelcomeView: View {
                     Image(systemName: ticked ? "checkmark.circle.fill" : "\(number + 1).circle")
                         .foregroundStyle(ticked ? AnyShapeStyle(.green) : AnyShapeStyle(supportingInk))
                         .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-                        .symbolEffect(.bounce, options: .nonRepeating, value: ticked)
                 }
                 .accessibilityAddTraits(ticked ? .isSelected : [])
             }
@@ -449,27 +455,25 @@ private struct WelcomeView: View {
         return text(declaration.tryStepButton)
     }
 
-    /// A sentence in a glass field, as a document shows it; the practice
-    /// citation lands at the caret.
+    /// The sample sentence followed by the delivered citation.
     private var practiceBox: some View {
         let scale = PickerScale(.larger)
-        return HStack(spacing: scale.tightSpacing) {
+        return VStack(alignment: .leading, spacing: scale.tightSpacing) {
             Text(text(declaration.trySentence)).foregroundStyle(supportingInk)
             if let landed = setup.landed {
                 Text(landed)
                     .foregroundStyle(.primary)
                     .padding(.horizontal, scale.tightSpacing)
-                    .background(MacLayout.welcomeInk.opacity(0.12), in: RoundedRectangle(cornerRadius: scale.tightSpacing))
+                    .background(MacLayout.welcomeInk.opacity(0.12), in: RoundedRectangle(cornerRadius: DesignTokens.radiusSmall))
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
             }
-            WelcomeCaret(height: scale.iconWidth, still: reduceMotion)
         }
         .font(scale.font(.title3))
         .environment(\.pickerScale, scale)
         .padding(.vertical, scale.spacing)
         .padding(.horizontal, scale.inset)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: MacLayout.corner))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: DesignTokens.radiusCard))
         .animation(reduceMotion ? nil : .bouncy, value: setup.landed)
         .accessibilityElement(children: .combine)
     }
@@ -477,9 +481,9 @@ private struct WelcomeView: View {
     /// The practice page, then the shortcut (changeable in place) and a button for those who would rather click.
     private var practiceSetup: some View {
         let keys = shortcuts.active?.label
-        return VStack(alignment: .leading, spacing: MacLayout.spacing) {
+        return VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             practiceBox
-                .padding(.horizontal, MacLayout.formInset)
+                .padding(.horizontal, DesignTokens.gapPage)
             WelcomeForm {
                 Section {
                     LabeledContent {
@@ -542,9 +546,13 @@ private struct WelcomeView: View {
             let file = !setup.sample && libraries.saved?.file != nil ? libraries.saved : nil
             choice(declaration.file, icon: Image(systemName: "doc.text").imageScale(.large), selected: file != nil,
                    subtitle: file?.name ?? text("settings-welcome-file-line"), action: choose)
+            let online = !setup.sample && !(model.saved?.zoteroWeb ?? []).isEmpty
+            choice(declaration.zoteroWeb, icon: Image(systemName: "globe").imageScale(.large), selected: online,
+                   subtitle: text(declaration.zoteroWebLine), action: zoteroWeb)
             choice(declaration.create, icon: Image(systemName: "doc.badge.plus").imageScale(.large),
                    subtitle: text("settings-welcome-create-line"), action: create)
-            choice(declaration.sample, icon: Image(systemName: "sparkles").imageScale(.large), selected: setup.sample,
+            choice(declaration.sample, icon: Image(systemName: "sparkles").imageScale(.large),
+                   selected: setup.sample,
                    subtitle: text("settings-welcome-sample-line"), action: chooseSample)
             if model.previousNightlyZotero == .available, libraries.saved == nil {
                 choice(PickerWords.text(.usePreviousZotero), icon: Image(systemName: "clock.arrow.circlepath").imageScale(.large)) {
@@ -556,7 +564,6 @@ private struct WelcomeView: View {
                 .foregroundStyle(supportingInk)
         }
         .disabled(model.busy || libraries.isReplacing)
-        // The page never scrolls: other libraries found wait in Settings when the page is full.
         if model.foundLibraries.contains(where: { $0.file != libraries.saved?.file }),
            model.previousNightlyZotero != .available {
             Section(text("settings-found-title")) {
@@ -579,48 +586,6 @@ private struct WelcomeView: View {
         }
     }
 
-    /// Word, PowerPoint or Excel is installed: offer the add-in, which needs Ibis running.
-    private var office: some View {
-        Section {
-            Button(action: word.setUp) {
-                LabeledContent {
-                    if word.state == "ready" {
-                        Image(systemName: "checkmark")
-                            .foregroundStyle(Color.accentColor)
-                            .accessibilityLabel(text(declaration.done))
-                    } else if word.state == "working" {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
-                    }
-                } label: {
-                    Text(text(declaration.officeButton))
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(word.state == "ready" || word.state == "working")
-            .onAppear { word.refresh() }
-        }
-    }
-
-    /// Obsidian lists vaults: offer the plugin in each, the switches Settings shows.
-    /// The page never resizes, so only the newest fit: one beside Office, two alone;
-    /// the footer then says the others are in Settings.
-    private var obsidianSetup: some View {
-        let limit = showsOffice ? 1 : 2
-        return Section {
-            ObsidianVaultRows(pane: obsidian, limit: limit)
-        } header: {
-            // Beside Office, the vaults need their app's name; alone, the title says it.
-            if showsOffice { Text(PickerWords.text(.settingsObsidian)) }
-        } footer: {
-            if obsidian.vaults.count > limit {
-                Text(PickerWords.text(.settingsWelcomeObsidianMore)).foregroundStyle(supportingInk)
-            }
-        }
-    }
-
     // MARK: Ready
 
     /// Where Ibis waits and the opening shortcut, then the engine's keys to keep.
@@ -628,16 +593,17 @@ private struct WelcomeView: View {
     /// helps, then what most people never need, named and left off.
     @ViewBuilder private var recommendedSettings: some View {
         let bundle = declaration.recommended
-        let state = model.saved?.recommended
+        let outcomes = model.saved?.recommended
+        let state = loginItem.recommendedState(outcomes)
         Section {
-            Toggle(isOn: Binding(get: { state.map { $0.state != .off } ?? true },
+            Toggle(isOn: Binding(get: { state != .off },
                                  set: { on in
                                      model.apply(.useRecommended(on: on))
                                      // Open at Login is the system's, so the app flips it with the rest.
                                      if loginItem.status.canToggle { loginItem.setEnabled(on) }
                                  })) {
                 Text(text(bundle.title))
-                Text(state?.state == .customised ? state?.text ?? "" : text(bundle.line))
+                Text(state == .customised ? outcomes?.customisedText ?? "" : text(bundle.line))
             }
             .toggleStyle(.switch)
         }
@@ -671,13 +637,10 @@ private struct WelcomeView: View {
         }
     }
 
-    /// The installed Office apps, in their usual order.
-    private static let officeApps = ["com.microsoft.Word", "com.microsoft.Powerpoint", "com.microsoft.Excel"]
-        .compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
     private static let zoteroIcon = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "org.zotero.zotero")
         .map { NSWorkspace.shared.icon(forFile: $0.path) }
 
-    private var savedZotero: Bool { libraries.saved != nil && libraries.saved?.file == nil }
+    private var savedZotero: Bool { model.saved?.zoteroSelection != nil }
 
     /// A library choice: its icon, title and one line saying what it is,
     /// then an optional trailing note and its check or chevron.
@@ -688,7 +651,7 @@ private struct WelcomeView: View {
         Button(action: action) {
             LabeledContent {
                 if let detail { Pill(text: detail, tint: MacLayout.welcomeInk) }
-                if let value { Text(value).foregroundStyle(supportingInk).lineLimit(1) }
+                if let value { Text(value).foregroundStyle(supportingInk).fixedSize(horizontal: false, vertical: true) }
                 // Both marks reserve the column, so every row's value ends at one edge.
                 ZStack {
                     Image(systemName: "checkmark").hidden()
@@ -729,18 +692,18 @@ private struct WelcomeView: View {
     /// Back and Continue in the standard place; practice pages add Skip
     /// Practice, which goes on to Where you write, until the citation lands.
     private var navigation: some View {
-        HStack {
-            if index > 0 {
-                Button(text("onboarding-back")) { go(to: steps[index - 1]) }
-                    .buttonStyle(.glass)
-            }
-            Spacer()
+        HStack(spacing: DesignTokens.gapRelated) {
             if current?.skippable == true, setup.landed == nil,
                let after = steps.indices.last(where: { declaration.steps[$0].part == .practice }).map({ $0 + 1 }),
                after < steps.count {
                 Button(text(declaration.skipPractice)) { go(to: steps[after]) }
                     .buttonStyle(.plain)
                     .foregroundStyle(supportingInk)
+            }
+            Spacer()
+            if index > 0 {
+                Button(text("onboarding-back")) { go(to: steps[index - 1]) }
+                    .buttonStyle(.glass)
             }
             Button(continueTitle) {
                 if isLast { finish() } else { go(to: steps[index + 1]) }
@@ -751,7 +714,8 @@ private struct WelcomeView: View {
             .anchor(.systemButton, if: ReviewState.requested != nil)
         }
         .macTextStyle(.body)
-        .padding([.horizontal, .bottom], MacLayout.formInset)
+        .padding(.horizontal, DesignTokens.gapPage)
+        .padding(.vertical, DesignTokens.gapRelated)
     }
 
     private var continueTitle: String {
@@ -767,9 +731,7 @@ private struct WelcomeView: View {
     }
 }
 
-/// One Welcome page in two equal columns, centred together above the
-/// navigation: the illustration, title, line and what to know on the left;
-/// the page's own rows on the right.
+/// A step presents its introduction before its controls.
 private struct WelcomePage<Illustration: View, Teach: View, Content: View>: View {
     let title: String
     let line: String
@@ -778,10 +740,10 @@ private struct WelcomePage<Illustration: View, Teach: View, Content: View>: View
     @ViewBuilder let content: Content
 
     var body: some View {
-        HStack(alignment: .center, spacing: MacLayout.columnGap * 2) {
-            VStack(alignment: .leading, spacing: MacLayout.spacing) {
+        VStack(alignment: .leading, spacing: DesignTokens.gapPage) {
+            VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
                 illustration
-                    .padding(.bottom, MacLayout.spacing)
+                    .padding(.bottom, DesignTokens.gapRelated)
                     .accessibilityHidden(true)
                 Text(title).macTextStyle(.largeTitle)
                     .accessibilityAddTraits(.isHeader)
@@ -790,20 +752,19 @@ private struct WelcomePage<Illustration: View, Teach: View, Content: View>: View
                     .foregroundStyle(supportingInk)
                     .fixedSize(horizontal: false, vertical: true)
                 teach
-                    .padding(.top, MacLayout.spacing)
+                    .padding(.top, DesignTokens.gapRelated)
             }
-            .frame(width: CGFloat(LayoutTokens.welcomeColumn), alignment: .leading)
+            // Grouped rows bring this margin themselves.
+            .padding(.horizontal, DesignTokens.gapPage)
             content
                 .frame(maxWidth: .infinity)
         }
         .multilineTextAlignment(.leading)
-        .padding(.horizontal, MacLayout.formInset * 2)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// A step's grouped rows at their own height, so the page block centres
-/// instead of the form filling the window.
+/// A step's grouped rows participate in the page's scroll view.
 private struct WelcomeForm<Rows: View>: View {
     @ViewBuilder let rows: Rows
     @State private var height: CGFloat = 0
@@ -812,32 +773,11 @@ private struct WelcomeForm<Rows: View>: View {
         Form { rows }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
+            .scrollDisabled(true)
             .multilineTextAlignment(.leading)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, measured in
                 height = measured
             }
-            .frame(maxHeight: height)
-    }
-}
-
-/// A text caret that blinks as a document's does; still when motion is reduced.
-private struct WelcomeCaret: View {
-    let height: CGFloat
-    let still: Bool
-
-    var body: some View {
-        if still {
-            caret(visible: true)
-        } else {
-            TimelineView(.periodic(from: .now, by: 0.53)) { context in
-                caret(visible: Int(context.date.timeIntervalSinceReferenceDate / 0.53).isMultiple(of: 2))
-            }
-        }
-    }
-
-    private func caret(visible: Bool) -> some View {
-        Capsule().fill(Color.accentColor).frame(width: 2, height: height).opacity(visible ? 1 : 0)
-            .accessibilityHidden(true)
+            .frame(height: height > 0 ? height : nil)
     }
 }

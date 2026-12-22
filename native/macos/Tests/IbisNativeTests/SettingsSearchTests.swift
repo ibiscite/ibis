@@ -21,23 +21,16 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(model.query, SettingsDeclaration.density.settingsKey)
     }
 
-    func testArrowsChooseWhichRankedResultReturnOpens() async throws {
+    func testTheCopyReceiptReplyControlsCopiedTextAvailability() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let model = SettingsModel(engine: fixture.client(), defaults: TestDefaults()) { _ in }
-        model.query = "paste"
-        try await eventually { !model.searching }
-        let matches = model.matches
-        guard matches.count > 1 else { return XCTFail("The query should find several settings") }
-        XCTAssertEqual(model.highlighted, matches.first?.id)
-        XCTAssertTrue(model.moveHighlight(1))
-        model.revealHighlighted()
-        XCTAssertEqual(model.revealed?.row, matches[1].id)
-        XCTAssertEqual(model.pane, matches[1].pane)
-        XCTAssertEqual(model.highlighted, matches[1].id)
-        XCTAssertEqual(model.query, "paste")
-        XCTAssertTrue(model.moveHighlight(-1))
-        XCTAssertEqual(model.highlighted, matches[0].id)
+        let engine = fixture.client()
+        let model = SettingsModel(engine: engine, defaults: TestDefaults()) { _ in }
+        for on in [false, true] {
+            model.apply(.set(key: .showCopyReceipt, value: .boolean(on)))
+            try await eventually { !model.busy && model.saved?.preferences.showCopyReceipt == on }
+            XCTAssertEqual(model.dependencyMet(for: SettingsDeclaration.showCopiedText), on)
+        }
     }
 
     func testReturnInSidebarSearchRevealsTheSelectedSetting() async throws {

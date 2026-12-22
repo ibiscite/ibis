@@ -309,6 +309,7 @@ kbd {
 .document-shelf { display: grid; gap: 8px; }
 #bibliography { inline-size: 100%; }
 #preferences-toggle { justify-self: start; }
+.preferences [data-word="languagePreview"]:empty { display: none; }
 .preferences { display: grid; gap: 12px; padding-block-end: 4px; }
 .preferences[hidden], .unlink-area[hidden] { display: none; }
 /* Unlink sits apart, below a divider: it cannot be undone from the pane. */

@@ -8,13 +8,12 @@ fi
 
 mode=${1:-}
 case "$mode" in
-  build|test|run|dev|install|shots|package|package-app) shift ;;
+  build|test|run|dev|install|shots|package) shift ;;
   *)
     printf '%s\n' 'Usage: scripts/native-macos.sh build|run [--file LIBRARY] [--show]' \
       '       scripts/native-macos.sh test [--filter TEST]' \
       '       scripts/native-macos.sh test --skip-shell-replies|--replay-shell-replies' \
-      '       scripts/native-macos.sh package TARGET NOTICES [SPARKLE_ARCHIVE]  build the app and disk image' \
-      '       scripts/native-macos.sh package-app TARGET NOTICES SPARKLE_ARCHIVE VERSION  build only the Nightly app' \
+      '       scripts/dev.sh package [NOTICES [OUT]]  build the app and disk image' \
       '       scripts/native-macos.sh install  rebuild, replace /Applications/Ibis.app and open it' \
       '       scripts/native-macos.sh dev      install, then open the picker on the review library' \
       '       scripts/native-macos.sh shots [DIR] [--all | --only STATE ...] [--before REF] [--skip-contrast]  build the review gallery' >&2
@@ -86,20 +85,27 @@ if [[ "$mode" == shots ]]; then
   out=${out:-"$root/target/native-macos/shots"}
   if [[ -n "$before" ]]; then before=$(git rev-parse --verify --end-of-options "$before^{commit}"); fi
 fi
-export CARGO_TARGET_DIR="$root/target"
-# The app needs the macOS 26 SDK (Swift 6.2) or newer.
+if [[ "$mode" == package ]]; then
+  export CARGO_TARGET_DIR="$root/target"
+else
+  CARGO_TARGET_DIR=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c \
+    'import json, sys; print(json.load(sys.stdin)["target_directory"])')
+  export CARGO_TARGET_DIR
+fi
+# The app needs the macOS 27 SDK (Swift 6.4) or newer.
 # Hosted runners and older Macs may default to an older Xcode beside a newer one.
-if [[ -z "${DEVELOPER_DIR:-}" ]] && ! swift --version 2>/dev/null | grep -Eq 'Swift version (6\.[2-9]|[7-9])'; then
-  newest=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode-26*.app 2>/dev/null | sort -V | tail -1 || true)
+if [[ -z "${DEVELOPER_DIR:-}" ]] && ! swift --version 2>/dev/null | grep -Eq 'Swift version (6\.[4-9]|[7-9])'; then
+  newest=$(ls -d /Applications/Xcode_27*.app /Applications/Xcode-27*.app 2>/dev/null | sort -V | tail -1 || true)
   if [[ -n "$newest" ]]; then
     export DEVELOPER_DIR="$newest/Contents/Developer"
   else
-    printf '%s\n' 'The native app needs Xcode 26 or its Command Line Tools (Swift 6.2).' >&2
+    printf '%s\n' 'The native app needs Xcode 27 or its Command Line Tools (Swift 6.4).' >&2
     exit 1
   fi
 fi
 # The oldest macOS the app runs on (decision 0074).
-deployment=26.0
+deployment=27.0
+export MACOSX_DEPLOYMENT_TARGET=$deployment
 # SwiftPM records the deployment target as the SDK version. Record the SDK the
 # app is really built with, so macOS applies that SDK's behaviour.
 sdk_version=$(xcrun --sdk macosx --show-sdk-version)
@@ -111,54 +117,36 @@ swift_package=("${swift_build[@]}")
 scratch="$package/.build"
 rust_build=()
 rust_bin="$CARGO_TARGET_DIR/debug"
-product=Ibis
 sparkle_dir=
-commit=$(git rev-parse HEAD)
+commit=${IBIS_BUILD_COMMIT:-$(git rev-parse HEAD)}
 version=${IBIS_RELEASE_VERSION:-$(awk '/^\[workspace\.package\]$/{found=1; next} found && /^version = / {gsub(/"/,"",$3); print $3; exit}' Cargo.toml)}
 
-if [[ "$mode" == package || "$mode" == package-app ]]; then
-  if [[ "$mode" == package-app ]]; then
-    [[ $# == 4 ]] || { echo 'Expected TARGET NOTICES SPARKLE_ARCHIVE VERSION' >&2; exit 2; }
-    version=$4
-    set -- "$1" "$2" "$3"
-  fi
-  [[ $# == 2 || $# == 3 ]] || { echo 'Usage: native-macos.sh package TARGET NOTICES [SPARKLE_ARCHIVE]' >&2; exit 2; }
+if [[ "$mode" == package ]]; then
+  [[ $# == 2 && -n "${IBIS_VERSION:-}" ]] || { echo 'Use scripts/dev.sh package [NOTICES [OUT]]' >&2; exit 2; }
   target=$1 notices=$2
   case "$target" in
     aarch64-apple-darwin) arch=arm64 ;;
     x86_64-apple-darwin) arch=x86_64 ;;
     *) echo "Unknown native macOS target: $target" >&2; exit 2 ;;
   esac
-  # One Mac app on both channels: the same name, identifier and settings.
-  # The channel decides only the version and the update feed.
-  product=Ibis
-  identifier=com.ibiscite.ibis.native
-  if [[ "${IBIS_RELEASE_CHANNEL:-nightly}" == stable ]]; then
-    export IBIS_VERSION="$version"
-  else
-    export IBIS_VERSION="$version+${commit:0:7}"
-  fi
-  export MACOSX_DEPLOYMENT_TARGET=$deployment
   rust_build=(--release --target "$target")
   rust_bin="$CARGO_TARGET_DIR/$target/release"
   bundle="$rust_bin/bundle"
-  scratch="$CARGO_TARGET_DIR/native-macos/$target/swift"
-  if [[ $# == 3 ]]; then
-    # Use the same private snapshot for the pin and extraction.
-    mkdir -p "$(dirname "$scratch")"
-    sparkle_dir=$(mktemp -d "$(dirname "$scratch")/sparkle-inputs.XXXXXX")
-    trap 'rm -rf -- "$sparkle_dir"' EXIT
-    cp "$3" "$sparkle_dir/input.tar.xz"
+  scratch="$CARGO_TARGET_DIR/native-macos/$target/swift-sparkle"
+  mkdir -p "$(dirname "$scratch")"
+  sparkle_dir=$(mktemp -d "$(dirname "$scratch")/sparkle-inputs.XXXXXX")
+  trap 'rm -rf -- "$sparkle_dir"' EXIT
+  if [[ -n "${IBIS_SPARKLE_ARCHIVE:-}" ]]; then
+    cp "$IBIS_SPARKLE_ARCHIVE" "$sparkle_dir/input.tar.xz"
     bash scripts/sparkle.sh verify "$sparkle_dir/input.tar.xz"
-    tar -xJf "$sparkle_dir/input.tar.xz" -C "$sparkle_dir" ./Sparkle.framework ./LICENSE
-    # Separate link products and installers keep Sparkle out of an ordinary build.
-    scratch="$scratch-sparkle"
-    bundle="$bundle-sparkle"
-    link_sdk+=(-Xswiftc -F -Xswiftc "$sparkle_dir" -Xlinker -F -Xlinker "$sparkle_dir"
-               -Xlinker -framework -Xlinker Sparkle
-               -Xlinker -rpath -Xlinker '@executable_path/../Frameworks')
+  else
+    bash scripts/sparkle.sh download "$sparkle_dir/input.tar.xz"
   fi
-  app="$bundle/macos/$product.app"
+  tar -xJf "$sparkle_dir/input.tar.xz" -C "$sparkle_dir" ./Sparkle.framework ./LICENSE
+  link_sdk+=(-Xswiftc -F -Xswiftc "$sparkle_dir" -Xlinker -F -Xlinker "$sparkle_dir"
+             -Xlinker -framework -Xlinker Sparkle
+             -Xlinker -rpath -Xlinker '@executable_path/../Frameworks')
+  app="$bundle/macos/Ibis.app"
   swift_package+=(--scratch-path "$scratch")
   swift_build=("${swift_package[@]}" --configuration release --triple "$arch-apple-macosx$deployment")
   build_mark="$CARGO_TARGET_DIR/native-macos/$target/build"
@@ -173,7 +161,7 @@ if [[ "$replay_shell_replies" == false ]]; then
   # The optional arrays are empty for the repo build (including Bash 3.2).
   # The bundled licence inventory reads workspace metadata offline. A build
   # of just these two packages does not fetch all of that metadata on its own.
-  cargo fetch --locked
+  if [[ $mode != package ]]; then cargo fetch --locked; fi
   cargo build --locked -p ibis -p ibis-native-ffi ${rust_build[@]+"${rust_build[@]}"}
   # SwiftPM treats both files as linker flags, so it cannot see their contents
   # change. Remove only what links them, the app and the test bundle, so those
@@ -198,7 +186,7 @@ if [[ "$mode" == test ]]; then
     echo 'Capturing shell replies with the local engine.'
     cargo test --locked -p ibis --test daemon shell_replies
   fi
-  hang_log="$CARGO_TARGET_DIR/native-macos/test-hang.txt"
+  hang_log="$(dirname "$app")/test-hang.txt"
   # The native CI evidence step uploads this directory even on failure.
   if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     hang_log="$root/screenshots/native-macos-test-hang.txt"
@@ -270,42 +258,41 @@ system_words() {
   done
 }
 system_words "$app/Contents/Resources"
-if [[ "$mode" == package || "$mode" == package-app ]]; then
-  plutil -replace CFBundleIdentifier -string "$identifier" "$plist"
-  plutil -replace CFBundleName -string "$product" "$plist"
-  plutil -replace CFBundleDisplayName -string "$product" "$plist"
-  for service in 0 1; do
-    plutil -replace "NSServices.$service.NSPortName" -string "$product" "$plist"
-  done
+if [[ "$mode" == package ]]; then
   mkdir "$app/Contents/Resources/notices"
   for file in LICENSE NOTICE.md THIRD-PARTY-NOTICES.txt; do
     cp "$notices/$file" "$app/Contents/Resources/notices/"
   done
-  if [[ -n "$sparkle_dir" ]]; then
-    # Sparkle compares the release time, which rises across both channels.
-    plutil -replace CFBundleVersion -string "${IBIS_BUNDLE_VERSION:-${version##*.}}" "$plist"
-    rm -rf -- "$app/Contents/Frameworks"
-    mkdir "$app/Contents/Frameworks"
-    ditto "$sparkle_dir/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
-    cp "$sparkle_dir/LICENSE" "$app/Contents/Resources/notices/Sparkle-LICENSE"
-    python3 scripts/native-licences.py sparkle "$app/Contents/Resources/notices" "$(bash scripts/sparkle.sh version)"
-    if [[ "${IBIS_PUBLISHABLE_UPDATES:-0}" == 1 ]]; then
-      /usr/libexec/PlistBuddy -c "Merge \"$package/NightlyUpdate.plist\"" "$plist"
-      feed=$(plutil -extract SUFeedURL raw -o - "$plist")
-      feed=${feed/arm64.xml/$arch.xml}
-      # The build's own channel is the default; Settings can switch it.
-      if [[ "${IBIS_RELEASE_CHANNEL:-nightly}" == stable ]]; then feed=${feed/\/nightly\//\/stable\/}; fi
-      plutil -replace SUFeedURL -string "$feed" "$plist"
-      notes=$(git log --first-parent -2 --format=%s "$commit" | node --input-type=module -e '
-        import { readFileSync } from "node:fs";
-        console.log(JSON.stringify(readFileSync(0, "utf8").trimEnd().split("\n")));
-      ')
-      plutil -insert IbisReleaseNotes -json "$notes" "$plist"
-    fi
+  # Sparkle compares the release time, which rises across both channels.
+  plutil -replace CFBundleVersion -string "${IBIS_BUNDLE_VERSION:-${version##*.}}" "$plist"
+  rm -rf -- "$app/Contents/Frameworks"
+  mkdir "$app/Contents/Frameworks"
+  ditto "$sparkle_dir/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+  cp "$sparkle_dir/LICENSE" "$app/Contents/Resources/notices/Sparkle-LICENSE"
+  python3 scripts/native-licences.py sparkle "$app/Contents/Resources/notices" "$(bash scripts/sparkle.sh version)"
+  if [[ "${IBIS_PUBLISHABLE_UPDATES:-0}" == 1 ]]; then
+    /usr/libexec/PlistBuddy -c "Merge \"$package/NightlyUpdate.plist\"" "$plist"
+    feed=$(plutil -extract SUFeedURL raw -o - "$plist")
+    feed=${feed/arm64.xml/$arch.xml}
+    # The build's own channel is the default; Settings can switch it.
+    if [[ "${IBIS_RELEASE_CHANNEL:-nightly}" == stable ]]; then feed=${feed/\/nightly\//\/stable\/}; fi
+    plutil -replace SUFeedURL -string "$feed" "$plist"
+    notes=$(git log --first-parent -2 --format=%s "$commit" | node --input-type=module -e '
+      import { readFileSync } from "node:fs";
+      console.log(JSON.stringify(readFileSync(0, "utf8").trimEnd().split("\n")));
+    ')
+    plutil -insert IbisReleaseNotes -json "$notes" "$plist"
   fi
   codesign --force --sign "$identity" "$app/Contents/MacOS/ibis"
   codesign --force --sign "$identity" "$app/Contents/MacOS/IbisMacOCR"
 fi
+
+# Provision the same isolated renderer in local apps and exported packages.
+# The provisioning tool checks the pinned archive, architecture and build.
+pdfium_target="mac-${arch/x86_64/x64}"
+"${PYTHON:-python3}" scripts/pdfium.py "$pdfium_target" --output "$app/Contents/Frameworks" \
+  --notices "$app/Contents/Resources/notices"
+codesign --force --sign "$identity" "$app/Contents/Frameworks/libpdfium.dylib"
 
 # SwiftPM does not run Xcode's App Intents extraction step. Compile the
 # constant values of each module and put its metadata in the owning bundle.
@@ -364,10 +351,9 @@ codesign --force --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"
 printf 'Built %s\n' "$app"
 
-if [[ "$mode" == package-app ]]; then exit; fi
 if [[ "$mode" == package ]]; then
   mkdir -p "$bundle/dmg"
-  bash scripts/native-macos-dmg.sh "$app" "$bundle/dmg/$product.dmg"
+  bash scripts/native-macos-dmg.sh "$app" "$bundle/dmg/Ibis.dmg"
   exit
 fi
 
@@ -424,7 +410,7 @@ fi
 if [[ "$mode" == shots ]]; then
   mkdir -p "$out"
   out=$(cd "$out" && pwd)
-  config=$(mktemp -d "$CARGO_TARGET_DIR/native-macos/review.XXXXXX")
+  config=$(mktemp -d "$(dirname "$app")/review.XXXXXX")
   mkdir -p "$config/contrast-regions"
   pid='' baseline=''
   cleanup_shots() {

@@ -2,7 +2,8 @@
 Type=Application
 Name=Ibis Nightly
 Comment=Find and copy citations
-Exec=ibis-nightly %f
+Exec=ibis-nightly %u
+MimeType=x-scheme-handler/ibis;
 TryExec=ibis-nightly
 Icon=@APP_ID@
 StartupWMClass=ibis-gtk

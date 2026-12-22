@@ -910,11 +910,6 @@
           "description": "A durable claim could already have sent paste for this Return.",
           "type": "string",
           "const": "prior-paste"
-        },
-        {
-          "description": "The citation went into the app another way, such as LyX's server\npipe or the LibreOffice add-on, which make a real citation; it is on\nthe clipboard too. The picker closes and gives that app the keyboard\nback, as after a paste.",
-          "type": "string",
-          "const": "sent-to-app"
         }
       ]
     },
@@ -1200,7 +1195,9 @@
         "resource-limit",
         "newer-format",
         "internal",
-        "cancelled"
+        "cancelled",
+        "timed-out",
+        "already-delivered"
       ]
     },
     "ErrorDetail": {
@@ -1232,7 +1229,12 @@
             "addition-changed",
             "zotero-add-authorization",
             "pdf-indexing",
-            "import-format"
+            "import-format",
+            "store-locked",
+            "store-unavailable",
+            "store-denied",
+            "store-ambiguous",
+            "store-failed"
           ]
         },
         {
@@ -1354,6 +1356,11 @@
           "description": "Zotero is running but does not let other applications read it.",
           "type": "string",
           "const": "zotero-sharing-off"
+        },
+        {
+          "description": "The local Zotero installation predates Zotero 10.",
+          "type": "string",
+          "const": "zotero-update-needed"
         },
         {
           "description": "Zotero is closed and which profile to read is not settled; name one.",
@@ -1514,11 +1521,6 @@
           "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
           "type": "string",
           "const": "zotero-web-key-refused"
-        },
-        {
-          "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
-          "type": "string",
-          "const": "zotero-web-key-store"
         },
         {
           "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",

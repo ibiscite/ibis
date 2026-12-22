@@ -18,17 +18,16 @@ struct PickerAdditionView: View {
                 Text(review.target)
                     .macTextStyle(.headline)
                     .measured("addition.title")
-                ScrollView {
-                    Text(review.contents.trimmingCharacters(in: .newlines))
-                        .macTextStyle(.caption, monospaced: true)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(scale.tightSpacing)
+                GroupBox {
+                    ScrollView {
+                        Text(review.contents.trimmingCharacters(in: .newlines))
+                            .macTextStyle(.caption, monospaced: true)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
-                .frame(height: MacLayout.codePreviewHeight)
-                // Concentric with the card around it.
-                .background(Color(nsColor: .textBackgroundColor),
-                            in: scale.innerCardShape)
+                // Leave the provenance heading and its result together below the card.
+                .frame(height: MacLayout.codePreviewHeight - 2 * DesignTokens.gapRelated)
                 if let attachment = review.attachment {
                     Text("\(review.attachmentLabel) · \(attachment)")
                         .macTextStyle(.caption)
@@ -37,7 +36,9 @@ struct PickerAdditionView: View {
                 HStack {
                     Spacer()
                     button(review.cancelLabel, .cancel) { store.send(.cancelLookupPreview) }
-                    button(review.saveLabel, .save, prominent: true) { store.send(.confirmLookup(confirm: review.confirm)) }
+                    button(review.saveLabel, .save, prominent: store.screen?.enterAction == .confirmAddition) {
+                        store.send(.confirmLookup(confirm: review.confirm))
+                    }
                 }
                 .padding(.top, scale.tightSpacing)
             } else {

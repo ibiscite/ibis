@@ -61,6 +61,8 @@ try {
   python native/windows/package/package.py check $stage
   if ($LASTEXITCODE -ne 0) { throw 'The native package did not pass verification.' }
 
+  # This package owns its own registration. Leave the ZIP identity out.
+  Remove-Item -LiteralPath (Join-Path $stage 'IbisPalette.msix')
   $source = 'native/windows/package/msix'
   Copy-Item "$source/Assets" $stage -Recurse -Force
   $manifest = (Get-Content "$source/AppxManifest.xml" -Raw).

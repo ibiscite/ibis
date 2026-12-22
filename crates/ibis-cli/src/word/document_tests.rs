@@ -317,7 +317,10 @@ fn spans_count_word_positions_across_paragraphs() {
         code: "code".to_owned(),
         paragraphs: vec![vec![run("Øster, ", false), run("Maps", true)], vec![run("𝔐", true)]],
         text: String::new(),
-        hanging_indent: true,
+        indent: Some(FieldIndent {
+            left_points: 36,
+            first_line_points: -36,
+        }),
         code_only: false,
     };
     let edit = Edit::new(&edit, "old");

@@ -11,7 +11,7 @@ struct SettingsDisclosure<Label: View>: View {
     var body: some View {
         Button(action: action) {
             LabeledContent {
-                HStack(spacing: MacLayout.spacing) {
+                HStack(spacing: DesignTokens.gapRelated) {
                     if let value { Text(value).macTextStyle(.subheadline).foregroundStyle(.primary) }
                     Image(systemName: "chevron.forward").macTextStyle(.caption).foregroundStyle(.tertiary)
                         .accessibilityHidden(true)
@@ -102,7 +102,7 @@ struct SettingsDetailContents: View {
                 // A row that opens its own page, as System Settings draws one: the whole row
                 // opens it and ends in a chevron; its other buttons (Connect) stay before it.
                 LabeledContent {
-                    HStack(spacing: MacLayout.spacing) {
+                    HStack(spacing: DesignTokens.gapRelated) {
                         ForEach(Array(row.controls.dropFirst().enumerated()), id: \.offset) { _, control in
                             self.control(control, label: row.label)
                         }
@@ -136,9 +136,9 @@ struct SettingsDetailContents: View {
     /// About's first row, as a Mac app's About window lays it out: the bird,
     /// the name, the version, who made it, then its one button.
     private func aboutHero(_ row: SettingsDetailRow) -> some View {
-        VStack(spacing: MacLayout.spacing) {
+        VStack(spacing: DesignTokens.gapRelated) {
             AboutBird()
-            VStack(spacing: MacLayout.tightSpacing) {
+            VStack(spacing: DesignTokens.gapTight) {
                 Text(row.label).macTextStyle(.title2).fontWeight(.semibold)
                 if let value = row.value {
                     Text(verbatim: value).macTextStyle(.subheadline).foregroundStyle(supportingInk)
@@ -155,7 +155,7 @@ struct SettingsDetailContents: View {
                     self.control(control, label: row.label)
                 }
             }
-            .padding(.top, MacLayout.tightSpacing)
+            .padding(.top, DesignTokens.gapTight)
             // The Demo, for presenting Ibis: kept here, out of the way, and in the Help menu.
             Button(SettingsDeclaration.text(SettingsDeclaration.onboarding.demo.title)) {
                 NSApp.sendAction(Selector(("showDemo")), to: nil, from: nil)
@@ -165,7 +165,7 @@ struct SettingsDetailContents: View {
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, MacLayout.tightSpacing)
+        .padding(.vertical, DesignTokens.gapTight)
     }
 
     @ViewBuilder private func rowLabel(_ row: SettingsDetailRow) -> some View {
@@ -205,10 +205,11 @@ struct SettingsDetailContents: View {
                 }
             }
             .labelsHidden()
-        case let .entry(title, placeholder, purpose, secret):
-            SettingsDetailEntry(label: label, title: title, placeholder: placeholder, secret: secret) { text in
+        case let .secretEntry(title, placeholder, purpose):
+            SettingsDetailEntry(label: label, title: title, placeholder: placeholder) { text in
                 perform(.change(request: .enter(purpose: purpose, text: text), returnToParent: false))
             }
+            .id(purpose)
         }
     }
 
@@ -248,30 +249,20 @@ private extension SettingsDetailAction {
     }
 }
 
-/// A text field with its button, as the engine declares it: what is typed goes
-/// back with the entry's purpose and the field empties. A secret field hides
-/// what is typed and never shows a saved value.
 private struct SettingsDetailEntry: View {
     let label: String
     let title: String
     let placeholder: String
-    let secret: Bool
     let submit: (String) -> Void
     @State private var text = ""
 
     var body: some View {
         HStack {
-            Group {
-                if secret {
-                    SecureField(placeholder, text: $text)
-                } else {
-                    TextField(placeholder, text: $text)
-                }
-            }
-            .textFieldStyle(.roundedBorder)
-            .frame(minWidth: 220)
-            .accessibilityLabel(label)
-            .onSubmit(send)
+            SecureField(placeholder, text: $text)
+                .textFieldStyle(.roundedBorder)
+                .frame(minWidth: 220)
+                .accessibilityLabel(label)
+                .onSubmit(send)
             Button(title, action: send)
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
@@ -324,7 +315,7 @@ private struct AboutBird: View {
             Text(SettingsDeclaration.text(Self.facts[max(hops - 1, 0) % Self.facts.count]))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(width: MacLayout.popoverWidth)
-                .padding(MacLayout.columnGap)
+                .padding(DesignTokens.gapGroup)
         }
     }
 

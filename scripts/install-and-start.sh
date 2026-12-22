@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Exercise the exact signed disk image before it can be published.
+# Exercise the exact disk image before it can be published.
 scratch=$(mktemp -d "$RUNNER_TEMP/ibis-install.XXXXXX")
 mount="$scratch/dmg"
 cleanup() {

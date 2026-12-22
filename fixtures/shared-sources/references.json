@@ -1,0 +1,242 @@
+[
+  {
+    "id": "SFIX222A",
+    "citation-key": "SFIX222A",
+    "DOI": "10.0000/sfix.paper-clock",
+    "author": [
+      {
+        "family": "Marlowe",
+        "given": "Neri"
+      }
+    ],
+    "container-title": "Transactions of the Clockwork Shore",
+    "issue": "2",
+    "issued": {
+      "date-parts": [
+        [
+          2026
+        ]
+      ]
+    },
+    "page": "14-24",
+    "title": "Escapements for a paper tide clock",
+    "type": "article-journal",
+    "volume": "7"
+  },
+  {
+    "id": "SFIX222B",
+    "citation-key": "SFIX222B",
+    "author": [
+      {
+        "family": "Ternwick",
+        "given": "Sela"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2025
+        ]
+      ]
+    },
+    "publisher": "Paper Headland Press",
+    "title": "A gazetteer of folding islands",
+    "type": "book"
+  },
+  {
+    "id": "SFIX222C",
+    "citation-key": "SFIX222C",
+    "author": [
+      {
+        "family": "Nacre",
+        "given": "Venn"
+      }
+    ],
+    "container-title": "A gazetteer of folding islands",
+    "issued": {
+      "date-parts": [
+        [
+          2025
+        ]
+      ]
+    },
+    "page": "41-48",
+    "publisher": "Paper Headland Press",
+    "title": "Harbors that fit in a pocket",
+    "type": "chapter"
+  },
+  {
+    "id": "SFIX222D",
+    "citation-key": "SFIX222D",
+    "author": [
+      {
+        "family": "Finchwell",
+        "given": "Eda"
+      }
+    ],
+    "genre": "PhD thesis",
+    "issued": {
+      "date-parts": [
+        [
+          2024
+        ]
+      ]
+    },
+    "publisher": "Foldwick Institute of Measurement",
+    "title": "Calibration of a cardboard horizon",
+    "type": "thesis"
+  },
+  {
+    "id": "SFIX222E",
+    "citation-key": "SFIX222E",
+    "URL": "https://example.org/sfix/field-notes",
+    "accessed": {
+      "date-parts": [
+        [
+          2026,
+          4,
+          8
+        ]
+      ]
+    },
+    "author": [
+      {
+        "family": "Vellum",
+        "given": "Orin"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2026
+        ]
+      ]
+    },
+    "title": "Field notes from the paper headland",
+    "type": "webpage"
+  },
+  {
+    "id": "SFIX222F",
+    "citation-key": "SFIX222F",
+    "DOI": "10.0000/sfix.paper-beacons",
+    "author": [
+      {
+        "family": "Spindle",
+        "given": "Iona"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2025
+        ]
+      ]
+    },
+    "title": "سجل منارات المد الورقية",
+    "type": "dataset"
+  },
+  {
+    "id": "SFIX222G",
+    "citation-key": "SFIX222G",
+    "DOI": "10.0000/sfix.folding-fog",
+    "author": [
+      {
+        "family": "Kestrelane",
+        "given": "Imri"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2026
+        ]
+      ]
+    },
+    "title": "A draft theory of folding fog",
+    "type": "article"
+  },
+  {
+    "id": "SFIX222H",
+    "citation-key": "SFIX222H",
+    "authority": "Invented Paper Coast Court",
+    "issued": {
+      "date-parts": [
+        [
+          2023
+        ]
+      ]
+    },
+    "title": "Parchment Quay v. Foldwick Ferry Board",
+    "type": "legal_case"
+  },
+  {
+    "id": "SFIX222I",
+    "citation-key": "SFIX222I",
+    "URL": "https://example.org/sfix/trials/014",
+    "author": [
+      {
+        "family": "Reedmere",
+        "given": "Lio"
+      }
+    ],
+    "genre": "Clinical trial registration",
+    "issued": {
+      "date-parts": [
+        [
+          2026
+        ]
+      ]
+    },
+    "number": "SFIX-TRIAL-014",
+    "title": "Paper Headland wrist-rest trial",
+    "type": "report"
+  },
+  {
+    "id": "SFIX222J",
+    "citation-key": "SFIX222J",
+    "author": [
+      {
+        "family": "Moonfold",
+        "given": "Sumi"
+      }
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2024
+        ]
+      ]
+    },
+    "title": "月影の潮汐手帖",
+    "type": "book"
+  },
+  {
+    "id": "SFIX222K",
+    "citation-key": "SFIX222K",
+    "title": "The unlabelled folio",
+    "type": "book"
+  },
+  {
+    "id": "SFIX222L",
+    "citation-key": "SFIX222L",
+    "DOI": "10.0000/sfix.paper-clock",
+    "author": [
+      {
+        "family": "Marlowe",
+        "given": "Neri"
+      }
+    ],
+    "container-title": "Transactions of the Clockwork Shore",
+    "issued": {
+      "date-parts": [
+        [
+          2026
+        ]
+      ]
+    },
+    "page": "14-24",
+    "title": "Escapements for a paper tide clock",
+    "type": "article-journal",
+    "volume": "7"
+  }
+]

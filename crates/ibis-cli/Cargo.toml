@@ -10,6 +10,10 @@ publish = false
 autotests = false
 
 [dependencies]
+base64 = "=0.23.1"
+semver = "1.0.28"
+# Dynamic binding only in the isolated __render child.
+pdfium-render = { version = "=0.9.7", default-features = false, features = ["thread_safe", "pdfium_8179"] }
 clap = { version = "4.6.7", features = ["string"] }
 ibis-core = { path = "../ibis-core" }
 ibis-os = { path = "../ibis-os" }
@@ -30,6 +34,7 @@ rustls = { version = "0.23.46", default-features = false, features = ["ring", "s
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 rcgen = { version = "0.14.7", default-features = false, features = ["ring", "pem"] }
 tempfile = "3.27.0"
+x509-parser = { version = "=0.18.1", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 # Parser resource limits and the daemon's peer credentials and socket waits.
@@ -37,7 +42,7 @@ nix = { version = "0.32.0", default-features = false, features = ["fs", "poll", 
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWorkspace"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSRunningApplication", "NSWorkspace"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString"] }
 
 [target.'cfg(windows)'.dependencies]
@@ -45,9 +50,11 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 tokio = { version = "1.54.1", features = ["net", "rt-multi-thread", "sync", "time"] }
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Threading"] }
 # IbisOCR draws and reads PDF pages with Windows' own PDF and OCR.
-windows = { version = "0.62.2", default-features = false, features = ["std", "Data_Pdf", "Foundation", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Storage_Streams"] }
+windows = { version = "0.62.2", default-features = false, features = ["std", "ApplicationModel", "Data_Pdf", "Foundation", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Storage_Streams"] }
 
 [dev-dependencies]
+# Generates the invented preview documents in tests/preview.
+lopdf = { version = "0.47.0", default-features = false }
 rcgen = { version = "0.14.7", default-features = false, features = ["ring", "pem"] }
 ibis-engine = { path = "../ibis-engine", features = ["test-support"] }
 # Holds Zotero's port closed in the matrices, so no real Zotero can answer.
@@ -55,6 +62,8 @@ socket2 = "0.6.5"
 tempfile = "3.27.0"
 # Builds and reads invented office documents in the format tests.
 zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2"] }
+# Word certificate tests also run on Linux.
+x509-parser = { version = "=0.18.1", default-features = false }
 
 # Decision 0029 scopes Win32 calls to daemon/windows.rs.
 [lints.rust]
@@ -75,6 +84,10 @@ path = "tests/all.rs"
 [[test]]
 name = "daemon"
 path = "tests/daemon.rs"
+
+[[test]]
+name = "zotero_quick_copy"
+path = "tests/zotero_quick_copy.rs"
 
 [[test]]
 name = "source_adapters"

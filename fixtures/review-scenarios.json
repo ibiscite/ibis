@@ -11,6 +11,10 @@
     { "id": "missing-library", "library": "missing" },
     { "id": "no-matches", "library": "ready", "queries": ["shore", "zzqxv"] },
     { "id": "settings-general", "library": "ready" },
+    { "id": "settings-citing", "library": "ready" },
+    { "id": "settings-shortcuts", "library": "ready" },
+    { "id": "settings-ai", "library": "ready" },
+    { "id": "settings-about", "library": "ready" },
     { "id": "welcome", "library": "none" },
     { "id": "peek", "library": "ready", "query": "shore" }
   ]

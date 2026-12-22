@@ -49,6 +49,17 @@ page, page range or other place. Optional `require` lists fields that every
 rendered record must have. Choose `plain`, `markdown`, `html`, `wikitext`
 or `latex` escaping for inserted fields. Malformed files are skipped.
 
+## Preview a PDF
+
+```sh
+ibis preview fixture.pdf --page 17
+ibis preview fixture.pdf --find "fig 1"
+ibis preview atlas-study
+```
+
+The desktop app opens or focuses Preview. `--page` takes the printed label,
+such as `17` or `iv`. A citation key or DOI uses the app’s selected library.
+
 ## Install
 
 The Mac app includes the matching `ibis` command. Install a standalone copy
@@ -75,7 +86,7 @@ Bash, zsh, fish and PowerShell completions and an fzf recipe are in the
 | Option | Reads |
 | --- | --- |
 | `--file PATH` | A [supported file](compatibility.md#library-files); repeat for several. |
-| `--zotero` | Local Zotero personal library, open or closed. |
+| `--zotero` | Local Zotero 10 personal library, open or closed. |
 | `--zotero-group ID` | A group library; repeat for several. |
 | `--zotero-profile NAME` | A named closed profile when there are several. |
 | `--source NAME[=LIBRARY]` | A library read by a [source adapter](source-adapters.md), such as `endnote=Invented.enl`; repeat for several. |
@@ -178,9 +189,11 @@ PDFs, pass `--attachment` with the Zotero attachment key. Count pages from the
 start of the PDF when using `--page`.
 
 For a reference without a citation key, pass `--id` with its
-`item.object.data.id` from `ibis search --json`. Turn on **Allow other
-applications** in Zotero's Advanced settings to search a running Zotero.
-Better BibTeX is optional.
+`item.object.data.id` from `ibis search --json`.
+
+Local Zotero libraries require Zotero 10. After updating, open your library in
+Zotero once. To search while Zotero is running, turn on **Allow other
+applications** in Zotero’s Advanced settings. Better BibTeX is optional.
 
 At a terminal, search aligns the **key**, dim author/year and title. Titles
 end with `…` at the terminal width (80 columns if unavailable). Keys wider
@@ -264,6 +277,50 @@ limit; an unknown key or a refusal still withholds the whole citation.
 
 The options each command takes, as `ibis COMMAND --help` lists them.
 
+Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect them. The MCP column shows the restricted tool for each action. `tools/list` gives the tools and inputs permitted in the current session.
+
+| Action | MCP tool |
+| --- | --- |
+| `libraries` | `libraries` |
+| `search` | `search` |
+| `show` | `show` |
+| `zotero-link` | — |
+| `cite` | `cite` |
+| `lookup` | `lookup` |
+| `add` | — |
+| `undo` | — |
+| `retraction-check` | `retraction_check` |
+| `dead-link-check` | `dead_link_check` |
+| `archive-link` | `archive_link` |
+| `open-access` | `open_access` |
+| `check-identifiers` | `check_identifiers` |
+| `suggest-names` | `suggest_names` |
+| `records` | `cite` |
+| `project` | — |
+| `bib` | `bib_check` |
+| `authorities` | — |
+| `trials` | — |
+| `check` | `check` |
+| `verify` | `verify` |
+| `import-preview` | — |
+| `format` | — |
+| `reference-set` | — |
+| `entry` | — |
+| `attachments` | `attachments` |
+| `read` | `read` |
+| `find` | `find` |
+| `index` | `index_pdfs` |
+| `index-status` | `index_status` |
+| `quote` | `quote` |
+| `highlights` | `highlights` |
+| `page-image` | `page_image` |
+| `pack` | — |
+| `export-bib` | — |
+| `fields` | — |
+| `clues` | — |
+| `styles` | `styles` |
+| `outputs` | — |
+
 **Every command** also takes:
 
 | Option | Does |
@@ -272,7 +329,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--color WHEN` | Colour human output: auto, always or never; auto respects each terminal, NO_COLOR and TERM |
 | `--width N` | Use N columns for human terminal output instead of the detected width |
 | `--contract VERSION` | The JSON contract version your client expects; one this Ibis doesn’t speak is refused |
-| `--zotero` | Read the local Zotero personal library, open or closed |
+| `--zotero` | Read the local Zotero 10 personal library, open or closed |
 | `--zotero-web LIBRARY` | Read a zotero.org library, user/ID or group/ID, with the key `ibis zotero-web key` saved; repeat for several |
 | `--app-libraries` | Use the libraries chosen in the Ibis app. Search, show, cite, libraries and doctor use them when no library is named. |
 
@@ -285,8 +342,8 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--explain` | Print how the query was parsed to stderr |
 | `--keys` | Print only citation keys, one per line in rank order |
 | `QUERY` | Words, quoted phrases, or filters such as a:, #tag, in:, y: and sort: |
-| `--tag NAME` | Search references with this Zotero tag |
-| `--collection NAME_OR_KEY` | Search references in this Zotero collection |
+| `--tag NAME` | Match a Zotero tag by name. |
+| `--collection NAME_OR_KEY` | Match a Zotero collection by name, key, or library ID and key separated by a slash. |
 | `--limit N` | Return at most N results, from 1 to 1000 |
 | `--shorthand` | Read a signal before the words ("see") and a page after them ("417"), as the picker does |
 
@@ -337,8 +394,8 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | Option | Does |
 | --- | --- |
 | `REFERENCE` | An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title or search phrase |
-| `--pdf FILE` | Read the reference from this local PDF |
-| `--style STYLE` | CSL style ID, default APA |
+| `--pdf FILE` | Read this local PDF before looking up an identifier. |
+| `--style STYLE` | CSL style ID. Defaults to APA. |
 
 **`ibis add`**: Preview a reference for BibTeX or Zotero, and save it after confirmation
 
@@ -357,7 +414,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | Option | Does |
 | --- | --- |
 | `URL` | The link to find or save a snapshot of |
-| `--save` | Ask Wayback to make a public snapshot if none exists |
+| `--save` | Explicitly allow Wayback to take a public snapshot if none exists. |
 
 **`ibis project`**: Check keys, append missing references or undo an append in one project's own `.bib`
 
@@ -458,8 +515,8 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | Option | Does |
 | --- | --- |
 | `MANUSCRIPT` | The manuscript: Markdown, Quarto, R Markdown, LaTeX, Typst, Word or OpenDocument; it is never changed |
-| `--set SET_FILE` | A reference set (CSL-JSON) the cited records must still match |
-| `--quotes` | Look for each quotation on the cited page of its reference's PDF text |
+| `--set SET_FILE` | A reference set (a CSL-JSON file `export` wrote) the cited records must still match: a lock file for co-authors and builds. |
+| `--quotes` | Check each quotation just before a citation against the text of the cited reference's attachments, and on the cited page. |
 | `--online CHECK` | Ask an online service: identifiers, retractions, links, open-access or names |
 | `--library` | With --online: check every open library |
 | `--item DOI_OR_URL` | With --online: check this one DOI, or link for links |
@@ -469,8 +526,9 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | Option | Does |
 | --- | --- |
 | `TEXT` | Citations or a reference list, or a text file that holds one. Omit to read stdin. |
-| `--online` | Resolve DOIs and check retractions when Online actions is enabled; with no library chosen, check online only |
-| `--search` | With --online: also search Crossref, then OpenAlex, by title |
+| `--online` | Resolve cited DOIs that are missing locally, and check every matched DOI for retractions, if Online actions are enabled. |
+| `--search` | With `online`: also search Crossref, then OpenAlex, by title for references that have no identifier or whose DOI no registry knows. |
+| `--related DIRECTION` | With --online and one DOI, ask OpenAlex for up to 25 references or citing works |
 
 **`ibis import-preview`**: Preview which entries a BibTeX, RIS or EndNote XML file can supply
 
@@ -516,7 +574,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `ATTACHMENT` | The attachment's id, as ibis attachments prints it |
 | `--pages RANGE` | The pages to read, like 3 or 3-5; at most five are read at once |
-| `--offset N` | Start N bytes into the first page, or into the text when pages aren’t known |
+| `--offset N` | Where to start within the first page, or within the text when pages are not known: a byte offset a `next` gave. |
 
 **`ibis find`**: Find short passages of an attachment that hold some words
 
@@ -540,18 +598,18 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `ATTACHMENT` | The attachment's id, as ibis attachments prints it |
 | `WORDS` | The exact words to quote |
-| `--pdf-page N` | Choose a physical PDF page when the words appear on several pages |
-| `--page LABEL` | The printed page to cite when the PDF doesn’t give one |
-| `--style STYLE` | The CSL citation style (default: APA) |
+| `--pdf-page N` | The physical PDF page, from 1, to choose a match when it occurs more than once. |
+| `--page LABEL` | A printed page supplied by the reader when the PDF's label is unknown. |
+| `--style STYLE` | The CSL style for the citation. Omitted uses APA. |
 
-**`ibis highlights`**: Print the highlights and notes made on a reference in Zotero's reader
+**`ibis highlights`**: Print the highlights and notes made on a reference in Ibis and Zotero
 
 | Option | Does |
 | --- | --- |
 | `KEY` | The citation key of the reference |
 | `--id ID_JSON` | The reference's id, as the JSON that ibis search --json prints |
-| `--style STYLE` | The CSL citation style (default: APA) |
-| `--from N` | Start at the Nth, as the last answer's next gave it |
+| `--style STYLE` | The CSL style for each highlight's citation. Omitted uses APA. |
+| `--from N` | Where to start, as `next` in an earlier answer gave it. Omitted, the first. |
 
 **`ibis page-image`**: One page of a PDF attachment `attachments` listed, drawn as a PNG in base64
 
@@ -559,7 +617,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | --- | --- |
 | `ATTACHMENT` | The attachment's id, as ibis attachments prints it |
 | `PAGE` | The file's own page number, from 1 |
-| `--width PIXELS` | The image's width, from 200 to 1600 (default: 800) |
+| `--width PIXELS` | The image's width in pixels, brought within 200 to 1600. Omitted, 800. |
 
 **`ibis pack`**: Make a pack of references to send: a reading list, BibTeX, RIS, CSV and optional attached files
 
@@ -599,7 +657,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 | Option | Does |
 | --- | --- |
-| `METHOD` | The method, as ibis schema lists them |
+| `METHOD` | The public action to run, as listed by ibis doctor --json |
 | `--params JSON` | The method's parameters as one JSON object |
 | `--stdin` | Read method parameters from stdin |
 
@@ -610,6 +668,15 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `--stdio` | Use stdin and stdout, the only transport |
 
 **`ibis mcp`**: Serve Ibis to AI agents: search, cite, check, read attachments, look up and add references, over MCP on stdio
+
+**`ibis preview`**: Open a PDF or library reference in the desktop Preview window
+
+| Option | Does |
+| --- | --- |
+| `TARGET` | PDF path, citation key, or DOI |
+| `--page LABEL` | Go to a printed page |
+| `--find QUERY` | Find text or a caption in the PDF |
+| `--app PATH` | Use a specific Ibis app |
 
 **`ibis toggle`**: Show or hide the desktop picker
 
@@ -755,6 +822,14 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `LIBRARY` | A zotero.org library, user/ID or group/ID, as list shows it |
 | `--key` | With forget: remove the saved API key too |
 
+**`ibis gdocs`**: Serve the Google Docs sidebar on this computer
+
+**`ibis gdocs serve`**: Serve the Google Docs sidebar on this computer
+
+| Option | Does |
+| --- | --- |
+| `--origin HTTPS_ORIGIN` | Exact HTTPS origin of the deployed sidebar or bridge |
+
 **`ibis word`**: Cite in desktop Word with the Ibis pane
 
 **`ibis word setup`**: Set up the Ibis pane in Word: a localhost certificate this account trusts, and the add-in
@@ -768,6 +843,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | Option | Does |
 | --- | --- |
 | `KEY…` | Citation keys of the references to cite |
+| `--page PAGE` | Page locator for the cited references |
 | `--style STYLE` | CSL style ID or Ibis format for a document that has none yet, default APA |
 
 **`ibis word bibliography`**: Insert the bibliography at the cursor in the front Word document
@@ -808,7 +884,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 **`ibis libreoffice setup`**: Open the Ibis add-on in LibreOffice, which asks before installing it
 
-**`ibis uninstall`**: Take out what Ibis added to Word, Obsidian and AI apps, and clear its caches, before removing the app
+**`ibis uninstall`**: Take out what Ibis added to Word, LibreOffice Writer, Obsidian and AI apps, and clear its caches
 
 | Option | Does |
 | --- | --- |
@@ -912,6 +988,8 @@ a panic produces an internal error envelope if stdout is still empty.
 | 6 | `newer-format` |
 | 70 | `internal` |
 | 130 | `cancelled` |
+| 5 | `timed-out` |
+| 130 | `already-delivered` |
 
 <!-- /gen:errors -->
 
@@ -974,7 +1052,7 @@ Input is one UTF-8 JSON value, read to EOF with a 1 MiB limit. stdout holds
 the citation or `--json` envelope; reasons go to stderr. RPC cancellation
 answers `cancelled` without affecting the next request.
 
-### Citations in Word and LibreOffice
+### Citations in Word, LibreOffice and Google Docs
 
 Word and LibreOffice documents keep citations in Zotero's own format. Each
 citation is a Word field or a LibreOffice reference mark holding the CSL citation
@@ -1004,6 +1082,15 @@ embedded records or `set: {"revise":{"index":0,"item":null,"locator":{"term":"pa
 to change one reference's locator. The zero-based index names the reference
 within the field. Give an item selector to swap the reference, or null to
 keep it. A null locator clears it.
+
+The [Google Docs sidebar](../plugins/google-docs/README.md) uses the same
+`fields` method with `"app":"google-docs"`. Named ranges mark the text.
+Document properties hold the codes and preferences. This format uses
+`fieldType="NamedRange"` and supports in-text styles only. To test the
+local service, start `ibis gdocs serve --origin HTTPS_ORIGIN` with the
+exact origin printed by the test deployment. It listens only on
+`http://127.0.0.1:37478`. The app answers pairing notices on standard input.
+Closing the pipe ends the server and revokes the grant.
 
 ### Resolving typed citation clues
 

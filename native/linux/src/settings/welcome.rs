@@ -1,26 +1,45 @@
 use super::*;
-use crate::layout_tokens::{WELCOME_COLUMN, WELCOME_HEIGHT, WELCOME_WIDTH};
-use ibis_core::contract::settings::{WritingPlace, ZoteroPresence};
+use crate::layout_tokens::{WELCOME_HEIGHT, WELCOME_WIDTH};
+use ibis_core::contract::settings::{RecommendedState, SettingsRecommendedState, WritingPlace, ZoteroPresence};
 use ibis_engine::settings::declaration::{OnboardingFactId, OnboardingPart, OnboardingStepId, OnboardingTip};
 
-/// Welcome: the engine's seven pages in three parts, the same on every
-/// system. Set up (hello, library), practice (a first citation in the real
-/// picker over sample papers, then a few more moves) and make it yours
-/// (where you write, everyday settings, ready). Each page is two columns
-/// in a fixed window, so nothing scrolls: the left one teaches, the right
-/// one sets something up or lets the person try it. The header bar names
-/// the parts; a flat Back and a suggested Continue sit in the bottom bar.
-/// Closing at any page leaves a working Ibis.
+/// The native header and navigation stay outside each scrolling page.
 pub struct Welcome {
     window: adw::Window,
     pub library: LibraryRow,
     shortcut: adw::ActionRow,
     preferences: Vec<Rc<PreferenceRow>>,
-    /// The recommended settings' one switch, and whether the engine is setting it.
-    recommended: adw::SwitchRow,
-    recommended_line: String,
-    confirming: Rc<Cell<bool>>,
+    recommendation: Rc<Recommendation>,
+    login_switch: Option<gtk::Switch>,
     pages: Rc<Pages>,
+}
+
+struct Recommendation {
+    row: adw::SwitchRow,
+    line: String,
+    confirming: Rc<Cell<bool>>,
+    outcomes: RefCell<Option<SettingsRecommendedState>>,
+    login: Cell<Option<bool>>,
+}
+
+impl Recommendation {
+    fn show(&self) {
+        let outcomes = self.outcomes.borrow();
+        let Some(outcomes) = outcomes.as_ref() else { return };
+        let state = match self.login.get() {
+            Some(true) => outcomes.login_on,
+            Some(false) => outcomes.login_off,
+            None => outcomes.login_unconfirmed,
+        };
+        self.confirming.set(true);
+        self.row.set_active(state != RecommendedState::Off);
+        self.confirming.set(false);
+        self.row.set_subtitle(if state == RecommendedState::Customised {
+            &outcomes.customised_text
+        } else {
+            &self.line
+        });
+    }
 }
 
 /// What the pages and their navigation share.
@@ -29,8 +48,8 @@ struct Pages {
     ids: Vec<OnboardingStepId>,
     parts: Vec<OnboardingPart>,
     skippable: Vec<bool>,
-    /// Each part's name in the header, and its dots.
-    header: Vec<(OnboardingPart, gtk::Label, Vec<gtk::Box>)>,
+    header: gtk::Label,
+    titles: Vec<&'static str>,
     back: gtk::Button,
     skip: gtk::Button,
     next: gtk::Button,
@@ -79,17 +98,12 @@ impl Pages {
     fn update(&self) {
         let index = self.index();
         let last = index + 1 == self.ids.len();
-        let part = self.parts.get(index).copied();
-        for (id, label, dots) in &self.header {
-            let current = Some(*id) == part;
-            set_class(label, "dim-label", !current);
-            set_class(label, "heading", current);
-            let first = self.parts.iter().position(|shown| shown == id).unwrap_or_default();
-            for (offset, dot) in dots.iter().enumerate() {
-                let page = first + offset;
-                set_class(dot, "ibis-dot-current", page == index);
-                set_class(dot, "ibis-dot-done", page < index);
-            }
+        if let Some(title) = self.titles.get(index) {
+            let progress = self
+                .text("onboarding-progress")
+                .replace("{IBIS_VALUE}", &(index + 1).to_string())
+                .replace("{IBIS_COUNT}", &self.ids.len().to_string());
+            self.header.set_label(&format!("{}\n{progress}", self.text(title)));
         }
         self.back.set_visible(index > 0);
         let landed = self.landed_text.borrow().is_some();
@@ -110,11 +124,16 @@ impl Pages {
         self.keep_open.set_visible(keys.is_some());
         let done = [self.opened.get() || landed, landed, landed];
         for (number, (mark, done)) in self.try_marks.iter().zip(done).enumerate() {
-            // A done step's number turns into a tick, with a small pop.
-            mark.set_label(&if done { "\u{2713}".to_owned() } else { (number + 1).to_string() });
+            // A done step's number turns into a tick, using the native success colour.
+            mark.set_label(&if done {
+                "\u{2713}".to_owned()
+            } else {
+                (number + 1).to_string()
+            });
             set_class(mark, "ibis-step-done", done);
         }
-        self.landed.set_label(self.landed_text.borrow().as_deref().unwrap_or_default());
+        self.landed
+            .set_label(self.landed_text.borrow().as_deref().unwrap_or_default());
         self.landed.set_visible(landed);
         set_class(&self.page_card, "ibis-landed", landed);
         self.try_button
@@ -148,15 +167,13 @@ impl Welcome {
         let onboarding = &declaration.onboarding;
         let words = &declaration.words;
         let text = |id: &str| words.get(id).cloned().unwrap_or_else(|| word(id));
-        // One fixed size on every system: the header bar sits above the page.
         let window = adw::Window::builder()
             .title(text(onboarding.title))
             .transient_for(parent)
             .destroy_with_parent(true)
             .hide_on_close(true)
-            .resizable(false)
             .default_width(WELCOME_WIDTH as i32)
-            .default_height(WELCOME_HEIGHT as i32 + 47)
+            .default_height(WELCOME_HEIGHT as i32)
             .build();
         window.set_application(parent.application().as_ref());
 
@@ -176,7 +193,7 @@ impl Welcome {
             .build();
         let next = gtk::Button::builder().css_classes(["suggested-action"]).build();
         let found = gtk::Box::builder()
-            .spacing(6)
+            .spacing(design::GAP_RELATED)
             .halign(gtk::Align::Start)
             .css_classes(["ibis-found"])
             .visible(false)
@@ -188,8 +205,14 @@ impl Welcome {
                 .accessible_role(gtk::AccessibleRole::Presentation)
                 .build(),
         );
-        found.append(&gtk::Label::new(Some(&text(onboarding.hello_found))));
+        found.append(
+            &gtk::Label::builder()
+                .label(text(onboarding.hello_found))
+                .wrap(true)
+                .build(),
+        );
         let landed = gtk::Label::builder()
+            .wrap(true)
             .css_classes(["ibis-landed-citation", "title-4"])
             .visible(false)
             .build();
@@ -200,39 +223,8 @@ impl Welcome {
             .build();
         let keep_open = keycap("");
 
-        // The header: each part's name over one dot per page.
         let parts = onboarding.steps.iter().map(|step| step.part).collect::<Vec<_>>();
-        let strip = gtk::Box::builder().spacing(24).halign(gtk::Align::Center).build();
-        let header = onboarding
-            .parts
-            .iter()
-            .map(|part| {
-                let column = gtk::Box::builder()
-                    .orientation(gtk::Orientation::Vertical)
-                    .spacing(2)
-                    .build();
-                let label = gtk::Label::new(Some(&text(part.title)));
-                let dots_box = gtk::Box::builder().spacing(4).halign(gtk::Align::Center).build();
-                let dots = parts
-                    .iter()
-                    .filter(|shown| **shown == part.id)
-                    .map(|_| {
-                        let dot = gtk::Box::builder()
-                            .css_classes(["ibis-dot"])
-                            .valign(gtk::Align::Center)
-                            .accessible_role(gtk::AccessibleRole::Presentation)
-                            .build();
-                        dots_box.append(&dot);
-                        dot
-                    })
-                    .collect::<Vec<_>>();
-                column.append(&label);
-                column.append(&dots_box);
-                strip.append(&column);
-                (part.id, label, dots)
-            })
-            .collect::<Vec<_>>();
-
+        let header = gtk::Label::builder().wrap(true).css_classes(["heading"]).build();
         let try_marks = onboarding
             .try_steps
             .iter()
@@ -247,7 +239,7 @@ impl Welcome {
         let first_step = gtk::Label::builder().xalign(0.0).wrap(true).build();
         let page_card = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
+            .spacing(design::GAP_RELATED)
             .css_classes(["card", "ibis-practice-page"])
             .build();
         let pages = Rc::new(Pages {
@@ -255,7 +247,18 @@ impl Welcome {
             ids: onboarding.steps.iter().map(|step| step.id).collect(),
             parts,
             skippable: onboarding.steps.iter().map(|step| step.skippable).collect(),
-            header,
+            header: header.clone(),
+            titles: onboarding
+                .steps
+                .iter()
+                .map(|step| {
+                    onboarding
+                        .parts
+                        .iter()
+                        .find(|part| part.id == step.part)
+                        .map_or(step.title, |part| part.title)
+                })
+                .collect(),
             back: back.clone(),
             skip: skip.clone(),
             next: next.clone(),
@@ -279,7 +282,7 @@ impl Welcome {
         });
 
         let library = LibraryRow::new(&onboarding.library, words, &window, select);
-        let shortcut = action_row(&onboarding.shortcut, words);
+        let shortcut = opening_shortcut(&onboarding.shortcut, words);
         let try_practice: Rc<dyn Fn()> = Rc::new(try_practice);
         let select_preference: Rc<dyn Fn(Preference, PreferenceValue)> = Rc::new(select_preference);
         let choose_places: Rc<dyn Fn(Vec<WritingPlace>)> = Rc::new(choose_places);
@@ -291,6 +294,13 @@ impl Welcome {
             .active(true)
             .build();
         let confirming = Rc::new(Cell::new(false));
+        let recommendation = Rc::new(Recommendation {
+            row: recommended.clone(),
+            line: text(bundle.line),
+            confirming: confirming.clone(),
+            outcomes: RefCell::default(),
+            login: Cell::new(None),
+        });
         // Open at Login is the system's, so the app flips its switch with the rest.
         let login_switch: Rc<RefCell<Option<gtk::Switch>>> = Rc::default();
         recommended.connect_active_notify(glib::clone!(
@@ -310,14 +320,13 @@ impl Welcome {
         for step in &onboarding.steps {
             let title = text(step.title);
             let line = text(step.line);
-            // The left column teaches; the right one is the page's own rows.
             let teach = gtk::Box::builder()
                 .orientation(gtk::Orientation::Vertical)
-                .spacing(12)
+                .spacing(design::GAP_GROUP)
                 .build();
             let content = gtk::Box::builder()
                 .orientation(gtk::Orientation::Vertical)
-                .spacing(12)
+                .spacing(design::GAP_GROUP)
                 .valign(gtk::Align::Center)
                 .build();
             let hero: gtk::Widget = match step.id {
@@ -341,15 +350,16 @@ impl Welcome {
                     crate::icons::mark_image(96).upcast()
                 }
                 OnboardingStepId::Library => {
-                    teach.append(&dim(&text(onboarding.hello_note)));
-                    // The four choices, as on the Mac; other libraries found follow when there is room.
                     content.append(&library.choices(&window, words, onboarding).group);
                     content.append(&library.found);
                     symbol("accessories-dictionary-symbolic")
                 }
                 OnboardingStepId::Practice => {
                     // Numbered steps that tick as they happen.
-                    let list = gtk::Grid::builder().row_spacing(10).column_spacing(10).build();
+                    let list = gtk::Grid::builder()
+                        .row_spacing(design::GAP_GROUP)
+                        .column_spacing(design::GAP_GROUP)
+                        .build();
                     for (row, (id, mark)) in onboarding.try_steps.iter().zip(&try_marks).enumerate() {
                         list.attach(mark, 0, row as i32, 1, 1);
                         let label = if row == 0 {
@@ -360,9 +370,7 @@ impl Welcome {
                         list.attach(&label, 1, row as i32, 1, 1);
                     }
                     teach.append(&list);
-                    // A page of a document: the citation lands at the caret.
-                    let sentence = gtk::Box::builder().spacing(6).build();
-                    sentence.append(
+                    page_card.append(
                         &gtk::Label::builder()
                             .label(text(onboarding.try_sentence))
                             .css_classes(["title-4", "ibis-serif"])
@@ -370,14 +378,7 @@ impl Welcome {
                             .xalign(0.0)
                             .build(),
                     );
-                    sentence.append(&landed);
-                    sentence.append(
-                        &gtk::Separator::builder()
-                            .orientation(gtk::Orientation::Vertical)
-                            .css_classes(["accent", "ibis-caret"])
-                            .build(),
-                    );
-                    page_card.append(&sentence);
+                    page_card.append(&landed);
                     content.append(&page_card);
                     try_button.connect_clicked(glib::clone!(
                         #[strong]
@@ -441,6 +442,25 @@ impl Welcome {
                     }
                     content.append(&list);
                     teach.append(&dim(&text(onboarding.writing_footer)));
+                    let group = adw::PreferencesGroup::new();
+                    for row in &onboarding.integrations {
+                        if let Control::Integration { app } = row.control {
+                            group.add(&integration_row(app, row, words, &window));
+                        } else if let Control::Action { button } = row.control
+                            && let Binding::OpenLink { url } = row.binding
+                        {
+                            group.add(&link_row(row, words, url, button));
+                        }
+                    }
+                    let title = text(onboarding.integrations_title);
+                    let dialog = integration_dialog(&title, &group);
+                    let open = gtk::Button::builder().label(title).halign(gtk::Align::Start).build();
+                    open.connect_clicked(glib::clone!(
+                        #[weak]
+                        window,
+                        move |_| dialog.present(Some(&window))
+                    ));
+                    teach.append(&open);
                     symbol("document-edit-symbolic")
                 }
                 OnboardingStepId::Settings => {
@@ -455,7 +475,14 @@ impl Welcome {
                             key: ibis_engine::settings::declaration::Native::LoginItem,
                         } = row.binding
                         {
-                            let shown = login::row(row, words, &window);
+                            let weak = Rc::downgrade(&recommendation);
+                            let report = Rc::new(move |actual| {
+                                if let Some(view) = weak.upgrade() {
+                                    view.login.set(actual);
+                                    view.show();
+                                }
+                            });
+                            let shown = login::row(row, words, &window, report);
                             login_switch.replace(shown.activatable_widget().and_downcast::<gtk::Switch>());
                             group.append(&shown);
                         } else if let Some(shown) = PreferenceRow::new(row, words, select_preference.clone()) {
@@ -540,19 +567,21 @@ impl Welcome {
         ));
         pages.update();
 
-        let ends = gtk::Box::builder().spacing(8).build();
-        ends.append(&skip);
-        ends.append(&next);
-        let bar = gtk::CenterBox::builder()
-            .start_widget(&back)
-            .end_widget(&ends)
-            .margin_top(12)
-            .margin_bottom(18)
-            .margin_start(24)
-            .margin_end(24)
+        let bar = adw::WrapBox::builder()
+            .child_spacing(design::GAP_RELATED)
+            .line_spacing(design::GAP_RELATED)
+            .margin_top(design::GAP_GROUP)
+            .margin_bottom(design::GAP_SECTION)
+            .margin_start(design::GAP_PAGE)
+            .margin_end(design::GAP_PAGE)
             .build();
+        back.set_hexpand(true);
+        back.set_halign(gtk::Align::Start);
+        bar.append(&back);
+        bar.append(&skip);
+        bar.append(&next);
         let toolbar = adw::ToolbarView::new();
-        toolbar.add_top_bar(&adw::HeaderBar::builder().title_widget(&strip).build());
+        toolbar.add_top_bar(&adw::HeaderBar::builder().title_widget(&header).build());
         toolbar.set_content(Some(&carousel));
         toolbar.add_bottom_bar(&bar);
         window.set_content(Some(&toolbar));
@@ -563,9 +592,8 @@ impl Welcome {
             library,
             shortcut,
             preferences,
-            recommended_line: text(onboarding.recommended.line),
-            recommended,
-            confirming,
+            recommendation,
+            login_switch: login_switch.borrow().clone(),
             pages,
         }
     }
@@ -583,6 +611,20 @@ impl Welcome {
 
     pub fn window(&self) -> &adw::Window {
         &self.window
+    }
+
+    pub fn apply_login_default_once(&self) {
+        let Some(switch) = &self.login_switch else { return };
+        if std::env::var_os("IBIS_TEST_PROFILE").is_some() {
+            return;
+        }
+        // Use the normal portal request. A denial or later opt-out must survive relaunch.
+        let folder = glib::user_data_dir().join(crate::application_id());
+        if std::fs::create_dir_all(&folder).is_ok()
+            && std::fs::File::create_new(folder.join("login-default-applied")).is_ok()
+        {
+            switch.set_active(true);
+        }
     }
 
     pub fn is_visible(&self) -> bool {
@@ -630,15 +672,15 @@ impl Welcome {
         for preference in &self.preferences {
             preference.confirm(&state.preferences.value(preference.key));
         }
-        // Customised still reads as on, and says so under the switch.
-        self.confirming.set(true);
-        self.recommended
-            .set_active(state.recommended.state != ibis_core::contract::settings::RecommendedState::Off);
-        self.confirming.set(false);
-        // A mix of its settings and the person's own says so in place of the line.
-        let customised = state.recommended.state == ibis_core::contract::settings::RecommendedState::Customised;
-        self.recommended
-            .set_subtitle(if customised { &state.recommended.text } else { &self.recommended_line });
+        self.recommendation.outcomes.replace(Some(state.recommended.clone()));
+        self.recommendation.show();
+    }
+
+    pub fn rejected_preference(&self) {
+        for preference in &self.preferences {
+            preference.reject();
+        }
+        self.recommendation.show();
     }
 
     pub fn unavailable(&self) {
@@ -646,17 +688,16 @@ impl Welcome {
     }
 }
 
-/// One page: the hero, title and line over what it teaches on the left, the
-/// page's own rows on the right. A fixed window, so the page never scrolls.
+/// Let the two groups wrap at their natural widths, keeping reading order.
 fn page(hero: &gtk::Widget, title: &str, line: &str, teach: &gtk::Box, content: &gtk::Box) -> gtk::Widget {
     let left = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(12)
+        .spacing(design::GAP_GROUP)
         .valign(gtk::Align::Center)
-        .width_request(WELCOME_COLUMN as i32)
+        .hexpand(true)
         .build();
     hero.set_halign(gtk::Align::Start);
-    hero.set_margin_bottom(6);
+    hero.set_margin_bottom(design::GAP_RELATED);
     left.append(hero);
     left.append(
         &gtk::Label::builder()
@@ -670,21 +711,26 @@ fn page(hero: &gtk::Widget, title: &str, line: &str, teach: &gtk::Box, content: 
     let line = dim(line);
     line.add_css_class("body");
     left.append(&line);
-    teach.set_margin_top(6);
+    teach.set_margin_top(design::GAP_RELATED);
     left.append(teach);
     content.set_hexpand(true);
-    // Two equal columns, so every page balances the same way.
-    let columns = gtk::Box::builder()
-        .homogeneous(true)
-        .spacing(36)
-        .margin_top(12)
-        .margin_bottom(12)
-        .margin_start(36)
-        .margin_end(36)
+    let columns = adw::WrapBox::builder()
+        .wrap_policy(adw::WrapPolicy::Natural)
+        .child_spacing(design::GAP_PAGE)
+        .line_spacing(design::GAP_SECTION)
+        .valign(gtk::Align::Center)
+        .margin_top(design::GAP_GROUP)
+        .margin_bottom(design::GAP_GROUP)
+        .margin_start(design::GAP_PAGE + design::GAP_GROUP)
+        .margin_end(design::GAP_PAGE + design::GAP_GROUP)
         .build();
     columns.append(&left);
     columns.append(content);
-    columns.upcast()
+    gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&columns)
+        .build()
+        .upcast()
 }
 
 fn dim(text: &str) -> gtk::Label {

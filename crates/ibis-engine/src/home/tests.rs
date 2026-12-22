@@ -1,5 +1,7 @@
 use super::*;
+use ibis_core::contract::events::Event;
 use std::fs;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 const LIBRARY: &str = "@book{lantern2026, author={Vale, Ada}, title={An Invented Lantern}, year={2026}, publisher={Fictional Press}, doi={not-a-doi}}\n";
@@ -9,6 +11,8 @@ struct Fixture {
     settings: PathBuf,
     library: PathBuf,
     jobs: Session,
+    changes: Arc<Subscription>,
+    ready: mpsc::Receiver<()>,
 }
 
 impl Fixture {
@@ -19,7 +23,15 @@ impl Fixture {
         let library = path.join("test.bib");
         fs::write(&settings, r#"{"online_actions":false}"#).unwrap();
         fs::write(&library, LIBRARY).unwrap();
+        let (wake, ready) = mpsc::channel();
+        let changes = crate::events::Feed::default()
+            .subscribe(None, move || {
+                let _ = wake.send(());
+            })
+            .unwrap();
         Self {
+            changes: Arc::new(changes),
+            ready,
             _folder: folder,
             settings,
             library,
@@ -32,7 +44,7 @@ impl Fixture {
     }
 
     fn run(&mut self, work: HomeWork) -> HomeJobState {
-        let mut job = self
+        let job = self
             .jobs
             .start(
                 HomeStartRequest {
@@ -43,16 +55,27 @@ impl Fixture {
                 Self::engine,
                 self.settings.clone(),
                 None,
+                self.changes.clone(),
             )
             .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while job.running {
-            assert!(Instant::now() < deadline, "The window job did not finish");
-            std::thread::sleep(Duration::from_millis(5));
-            job = self.jobs.job(job.id, false).unwrap();
+        self.wait_for(job.id, |state| !state.running)
+    }
+
+    fn wait_for(&self, id: u64, until: impl Fn(&HomeJobState) -> bool) -> HomeJobState {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            self.ready
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .expect("missing job event");
+            for change in self.changes.drain() {
+                if let Event::Job { job } = change.event
+                    && job.id == id
+                    && until(&job)
+                {
+                    return (*job).clone();
+                }
+            }
         }
-        assert!(!job.cancellable);
-        job
     }
 
     fn report(&mut self, work: HomeWork) -> HomeReport {
@@ -66,6 +89,89 @@ impl Fixture {
     fn path(&self, name: &str) -> String {
         self.library.with_file_name(name).to_str().unwrap().to_owned()
     }
+}
+
+#[test]
+fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
+    let mut fixture = Fixture::new();
+    let session = &mut fixture.jobs;
+    // Hold a check at its first progress notification. Finish it explicitly
+    // after each transition, independent of the OS scheduler.
+    let changes = fixture.changes.clone();
+    let pending = |id| Job::new(id, Words(Language::default()), changes.clone(), true);
+    let document = |name: &str| HomeDocument {
+        path: name.into(),
+        name: name.into(),
+        actions: Vec::new(),
+    };
+    let late = |worker: &Progress| {
+        worker.phase(|job| job.opened_document = Some(document("stale.md")));
+        assert!(changes.drain().is_empty(), "an invalidated worker published progress");
+        worker.finish(Ok((
+            HomeResult::Document {
+                document: document("stale.md"),
+            },
+            None,
+        )));
+    };
+    session.next = 1;
+    session.state.recover_lock().last = Some(pending(1));
+    let worker = Progress {
+        id: 1,
+        session: Arc::downgrade(&session.state),
+    };
+    worker.phase(|job| job.opened_document = Some(document("first.md")));
+    session.cancel(1).unwrap();
+    changes.drain();
+    late(&worker);
+    let snapshot = changes.snapshot();
+    let Event::Job { job } = &snapshot.changes[0].event else {
+        panic!()
+    };
+    assert!(!job.running && job.result.is_none());
+    assert_eq!(job.opened_document.as_ref().unwrap().path, "first.md");
+    assert_eq!(job.status, "Cancelled.");
+
+    session.next = 2;
+    let old = pending(2);
+    let token = old.cancel.clone();
+    session.state.recover_lock().last = Some(old);
+    let worker = Progress {
+        id: 2,
+        session: Arc::downgrade(&session.state),
+    };
+    let path = fixture.path("second.md");
+    let selected = fixture.run(HomeWork::ChooseDocument { path: path.clone() });
+    assert!(token.is_cancelled());
+    assert!(fixture.jobs.cancel(2).is_err());
+    late(&worker);
+    assert!(changes.drain().is_empty());
+    let snapshot = changes.snapshot();
+    let Event::Job { job } = &snapshot.changes[0].event else {
+        panic!()
+    };
+    assert_eq!(job.id, selected.id);
+    assert!(matches!(&job.result, Some(HomeResult::Document { document }) if document.path == path));
+    fixture.jobs.clear();
+    assert!(changes.snapshot().changes.is_empty());
+}
+
+#[test]
+fn unreadable_office_file_never_offers_finish() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("unreadable.docx");
+    fs::write(&path, "broken").unwrap();
+    let job = fixture.run(HomeWork::OpenDocument { path: path.clone() });
+    assert!(job.result.is_none());
+    assert_eq!(job.opened_document.unwrap().path, path);
+    let destination = fixture.path("copy.docx");
+    let denied = fixture.run(HomeWork::FinishDocument {
+        path,
+        destination: destination.clone(),
+        style: None,
+    });
+    assert_eq!(denied.status, Words(Language::default()).get("home-report-changed"));
+    assert!(!Path::new(&destination).exists());
 }
 
 #[test]
@@ -105,16 +211,195 @@ fn opening_checks_offline_even_when_online_actions_are_enabled() {
     fs::write(&path, "Read [@lantern2026].\n").unwrap();
 
     let opened = fixture.run(HomeWork::OpenDocument { path: path.clone() });
-    assert_eq!(opened.opened_document.unwrap().path, path);
+    let document = opened.opened_document.unwrap();
+    assert_eq!(document.path, path);
+    assert_eq!(
+        document
+            .actions
+            .iter()
+            .map(|action| action.label_id.as_str())
+            .collect::<Vec<_>>(),
+        ["home-check-document", "home-open-document", "home-reveal-file"]
+    );
+    assert!(matches!(&document.actions[1].target, HomeTarget::OpenDocument {path:p} if p == &path));
+    assert!(matches!(&document.actions[2].target, HomeTarget::Reveal {path:p} if p == &path));
     let Some(HomeResult::Report { report }) = opened.result else {
         panic!("{}", opened.status)
     };
     assert_eq!(report.note, Some(Words(Language::default()).get("home-local-check")));
     assert_eq!(report.citations[0].works, ["An Invented Lantern"]);
+    assert!(
+        fixture
+            .run(HomeWork::ArchiveLink {
+                revision: opened.id,
+                url: "https://example.org/not-offered".into()
+            })
+            .result
+            .is_none()
+    );
 }
 
 #[test]
-fn check_exports_and_packs_the_references_a_document_cites() {
+fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() {
+    let model = model(HomeReadRequest {
+        language: Language::default(),
+    });
+    assert!(model.sections.iter().map(|row| row.section).eq([
+        HomeSection::Library,
+        HomeSection::ThisDocument,
+        HomeSection::Cited,
+        HomeSection::AddedByAi,
+    ]));
+    let defaults = model.pack_defaults;
+    assert!(!defaults.pdfs && !defaults.reference_files && !defaults.numbered && !defaults.folder);
+    let mut fixture = Fixture::new();
+    let path = fixture.path("Field notes.qmd");
+    fs::write(&path, "Read [@lantern2026].\n").unwrap();
+    fs::write(
+        &fixture.library,
+        LIBRARY.replace("doi={not-a-doi}", "file={:local.pdf:PDF;:offline.pdf:PDF}"),
+    )
+    .unwrap();
+    fs::write(fixture.path("local.pdf"), b"%PDF-1.7\ninvented").unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    let item = report.citations[0].items[0].clone();
+    crate::picker::Drafts::beside(&fixture.settings)
+        .save(&crate::picker::PickerDraft {
+            items: vec![(item.clone(), Default::default())],
+            ..Default::default()
+        })
+        .unwrap();
+    let selection = HomePackSource::Selection {
+        items: vec![item.clone(), item],
+    };
+    let prepare = |fixture: &mut Fixture, source, options| {
+        let job = fixture.run(HomeWork::Share { source, options });
+        let Some(HomeResult::Pack { pack }) = job.result else {
+            panic!("{}", job.status)
+        };
+        assert_eq!(pack.titles, ["An Invented Lantern"]);
+        assert_eq!(
+            Path::new(&pack.path).file_name().unwrap().to_str().unwrap(),
+            pack.filename
+        );
+        pack
+    };
+    let light = prepare(&mut fixture, selection.clone(), defaults.clone());
+    assert_eq!(
+        light.files,
+        ["Reading list.html", "Reading list.md", "Reading list.txt"]
+    );
+    assert!(light.exclusions.is_empty());
+    let [blocked] = light.uploads.as_slice() else {
+        panic!("expected one recovery for all destinations")
+    };
+    assert!(blocked.confirmation.is_none());
+    assert_eq!(blocked.destination, Words(Language::default()).get("account-uploads"));
+    let denied = fixture.run(HomeWork::Upload {
+        confirmation: "invented".into(),
+    });
+    assert!(denied.result.is_none());
+    assert_eq!(denied.status, Words(Language::default()).get("home-upload-changed"));
+    assert!(light.text.as_ref().unwrap().contains("Lantern"));
+    let options = HomePackOptions {
+        pdfs: true,
+        reference_files: true,
+        numbered: true,
+        style: Some("apa".into()),
+        folder: false,
+    };
+    let first = prepare(&mut fixture, HomePackSource::Draft {}, options.clone());
+    assert_eq!(first.filename, "References.zip");
+    assert!(first.text.is_none() && first.html.is_none());
+    assert_eq!(first.exclusions.len(), 1);
+    assert!(first.exclusions[0].contains("An Invented Lantern"));
+    assert!(
+        first
+            .files
+            .iter()
+            .any(|name| name.starts_with("Attachments/01 ") && name.ends_with(".pdf"))
+    );
+    for ext in ["bib", "ris", "csv", "json"] {
+        assert!(first.files.contains(&format!("References.{ext}")));
+    }
+    let failed = fixture.run(HomeWork::Share {
+        source: HomePackSource::Selection { items: vec![] },
+        options: defaults,
+    });
+    assert!(failed.result.is_none());
+    let newer = prepare(&mut fixture, selection, options.clone());
+    assert_ne!(first.path, newer.path);
+    fs::write(&path, "Read [@lantern2026] and [@unresolved].").unwrap();
+    let folder = prepare(
+        &mut fixture,
+        HomePackSource::Document { path },
+        HomePackOptions {
+            folder: true,
+            ..options
+        },
+    );
+    assert_eq!(folder.filename, "Field notes");
+    assert_eq!(first.files, folder.files);
+    assert!(folder.exclusions[0].contains("unresolved"));
+    assert_eq!(newer.exclusions, folder.exclusions[1..]);
+    drop(fixture);
+    // The recipient opens the original ZIP only after the source and job session are gone.
+    let mut zip = zip::ZipArchive::new(fs::File::open(&first.path).unwrap()).unwrap();
+    assert_eq!(zip.len(), first.files.len());
+    for name in &first.files {
+        let content = fs::read(Path::new(&folder.path).join(name)).unwrap();
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_name(name).unwrap(), &mut bytes).unwrap();
+        assert_eq!(bytes, content, "{name}");
+        if name == "Reading list.txt" {
+            assert!(bytes.starts_with(b"01 "));
+        }
+    }
+    drop(zip);
+    for pack in [first, newer, folder, light] {
+        let root = Path::new(&pack.path).parent().unwrap();
+        assert!(root.file_name().unwrap().to_string_lossy().starts_with("ibis-pack-"));
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn previewing_an_empty_draft_explains_why_there_is_nothing_to_share() {
+    let job = Fixture::new().run(HomeWork::Share {
+        source: HomePackSource::Draft {},
+        options: HomePackOptions::default(),
+    });
+    assert!(job.result.is_none());
+    assert!(job.status.contains("0 references · 0 attachments"), "{}", job.status);
+}
+
+#[test]
+fn exporting_a_cited_reference_without_a_key_explains_the_refusal_before_writing() {
+    let mut fixture = Fixture::new();
+    fixture.library = fixture.path("invented.csljson").into();
+    fs::write(
+        &fixture.library,
+        r#"[{"id":"lantern","type":"book","title":"An Invented Lantern"}]"#,
+    )
+    .unwrap();
+    let loaded = ibis_sources::load_file(&fixture.library).unwrap();
+    let item = loaded.snapshot.objects()[0].object.id().clone();
+    let destination = fixture.path("references.bib");
+    let job = fixture.run(HomeWork::ExportReferences {
+        items: vec![item],
+        format: HomeExportFormat::Bibtex,
+        style: None,
+        destination: destination.clone(),
+    });
+    assert_eq!(
+        job.status,
+        Words(Language::default()).problem(ibis_core::contract::CitationError::MissingKey.problem())
+    );
+    assert!(!std::path::Path::new(&destination).exists());
+}
+
+#[test]
+fn check_and_export_the_references_a_document_cites() {
     let mut fixture = Fixture::new();
     let path = fixture.path("invented.qmd");
     fs::write(
@@ -149,7 +434,7 @@ fn check_exports_and_packs_the_references_a_document_cites() {
     );
     assert!(report.findings.iter().any(|finding| {
         finding.text.contains("missingWork")
-            && finding.document == path
+            && matches!(&finding.action, Some(HomeAction {target: HomeTarget::OpenDocument { path: p }, ..}) if p == &path)
             && finding
                 .location
                 .as_deref()
@@ -167,6 +452,7 @@ fn check_exports_and_packs_the_references_a_document_cites() {
     let report = fixture.report(HomeWork::ExportDocument {
         path: path.clone(),
         format: HomeExportFormat::Bibtex,
+        style: None,
         destination: exported.clone(),
     });
     assert_eq!(report.saved.as_deref(), Some(exported.as_str()));
@@ -174,40 +460,6 @@ fn check_exports_and_packs_the_references_a_document_cites() {
     assert!(bibtex.contains("@book{lantern2026"));
     assert!(!bibtex.contains("missingWork"));
     assert_eq!(report.findings.len(), 1);
-
-    fs::write(&path, "Read [@lantern2026].\n").unwrap();
-    let destination = fixture.path("handout.zip");
-    let pack = fixture.report(HomeWork::Share {
-        source: HomePackSource::Document { path: path.clone() },
-        pdfs: true,
-        reference_files: true,
-        destination: Some(destination.clone()),
-        style: None,
-        folder: false,
-        numbered: false,
-    });
-    assert_eq!(pack.saved.as_deref(), Some(destination.as_str()));
-    assert!(pack.files.iter().any(|name| name == crate::READING_LIST));
-    assert!(pack.files.iter().any(|name| name == crate::BIBTEX_FILE));
-    assert!(fs::read(&destination).unwrap().starts_with(b"PK"));
-
-    // Without reference files the pack is the reading list alone, and its note names no file it lacks.
-    let folder = fixture.path("light");
-    let light = fixture.report(HomeWork::Share {
-        source: HomePackSource::Document { path },
-        pdfs: false,
-        reference_files: false,
-        destination: Some(folder.clone()),
-        style: None,
-        folder: true,
-        numbered: false,
-    });
-    assert!(light.files.iter().any(|name| name == crate::READING_LIST));
-    assert!(!light.files.iter().any(|name| name.starts_with("References.")));
-    for list in [crate::READING_LIST, "Reading list.md", "Reading list.txt"] {
-        let text = fs::read_to_string(PathBuf::from(&folder).join(list)).unwrap();
-        assert!(!text.contains("References."), "{list} names a file the pack lacks");
-    }
 }
 
 #[cfg(unix)]
@@ -232,22 +484,14 @@ fn a_running_open_document_check_can_be_cancelled_without_losing_the_selection()
             || Ok(Engine::new()?.with_document_reader(program)),
             fixture.settings.clone(),
             None,
+            fixture.changes.clone(),
         )
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while job.running && !job.status.contains("Checking citations") {
-        assert!(Instant::now() < deadline, "The check did not start");
-        std::thread::sleep(Duration::from_millis(5));
-        job = fixture.jobs.job(job.id, false).unwrap();
-    }
+    job = fixture.wait_for(job.id, |job| job.status.contains("Checking citations"));
     assert!(job.running && job.cancellable);
     assert_eq!(job.opened_document.as_ref().unwrap().path, path);
-    job = fixture.jobs.job(job.id, true).unwrap();
-    while job.running {
-        assert!(Instant::now() < deadline, "The check did not cancel");
-        std::thread::sleep(Duration::from_millis(5));
-        job = fixture.jobs.job(job.id, false).unwrap();
-    }
+    fixture.jobs.cancel(job.id).unwrap();
+    job = fixture.wait_for(job.id, |job| !job.running);
     assert!(job.result.is_none());
     assert_eq!(job.status, "Cancelled.");
     assert_eq!(job.opened_document.unwrap().path, path);
@@ -269,6 +513,79 @@ fn starts_an_empty_bibliography() {
 }
 
 #[test]
+fn switching_to_the_local_library_drops_the_external_page_and_its_actions() {
+    let fixture = Fixture::new();
+    let engine = Fixture::engine().unwrap();
+    let read = |library_file, browse| {
+        overview(
+            HomeOverviewRequest {
+                language: Language::English,
+                library_file,
+                browse,
+            },
+            engine.clone(),
+            fixture.settings.clone(),
+        )
+        .unwrap()
+    };
+    let page = read(Some(fixture.library.to_str().unwrap().into()), None).page.unwrap();
+    let local = read(
+        None,
+        Some(HomeLibraryQuery {
+            selected: Some(page.rows[0].item.clone()),
+            ..page.query
+        }),
+    );
+    assert!(local.problem.is_none());
+    assert!(local.page.is_none() && local.path.is_none());
+    assert_eq!(
+        local.references,
+        Some(Words(Language::English).counted("home-library-references", &[("count", 0)]))
+    );
+    assert_eq!(local.actions.len(), 1);
+    assert!(matches!(local.actions[0].target, HomeTarget::CheckLibrary {}));
+}
+
+#[test]
+fn library_refresh_follows_the_selected_item_across_pages_and_forgets_removed_items() {
+    let fixture = Fixture::new();
+    let read = |browse| {
+        overview(
+            HomeOverviewRequest {
+                language: Language::English,
+                library_file: Some(fixture.library.to_str().unwrap().into()),
+                browse,
+            },
+            Fixture::engine().unwrap(),
+            fixture.settings.clone(),
+        )
+        .unwrap()
+        .page
+        .unwrap()
+    };
+    let first = read(None);
+    let selected = first.rows[0].item.clone();
+    let others = (0..38)
+        .map(|n| format!("@book{{k{n},title={{A Beacon {n:02}}},year={{2025}}}}\n"))
+        .collect::<String>();
+    fs::write(&fixture.library, format!("{others}{LIBRARY}")).unwrap();
+    let moved = read(Some(HomeLibraryQuery {
+        selected: Some(selected.clone()),
+        ..first.query
+    }));
+    assert_eq!(moved.query.selected.as_ref(), Some(&selected));
+    assert!(moved.rows.iter().any(|row| row.item == selected));
+    let previous = read(Some(HomeLibraryQuery {
+        offset: moved.previous.unwrap(),
+        ..Default::default()
+    }));
+    assert_eq!(previous.next, Some(moved.query.offset));
+    fs::write(&fixture.library, others).unwrap();
+    let removed = read(Some(moved.query));
+    assert!(removed.query.selected.is_none() && removed.peek.is_none() && removed.actions.is_empty());
+}
+
+#[test]
 fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_review() {
     let mut fixture = Fixture::new();
     fs::write(
@@ -280,6 +597,7 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
     assert_eq!(report.message, "1 change to review, 1 other finding.");
     assert_eq!(report.findings.len(), 1);
     assert!(matches!(report.findings[0].kind, HomeFindingKind::Identifier));
+    assert!(report.findings[0].action.is_none());
     assert!(
         report.findings[0].text.contains("not-a-doi"),
         "{}",
@@ -290,14 +608,7 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
     assert_eq!(report.fixes[0].key, "fen2025");
     assert_eq!(report.fixes[0].doi.as_deref(), Some("10.5555/Bridges"));
     let words = Words(Language::default());
-    assert_eq!(
-        report.note.unwrap(),
-        format!(
-            "{} {}",
-            words.get("review-offline"),
-            words.get("reason-online-actions-off")
-        )
-    );
+    assert_eq!(report.note.unwrap(), words.get("review-offline"));
 }
 
 #[test]
@@ -318,20 +629,35 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
 
     let owner = Arc::new(settings::Owner::open(fixture.settings.clone()));
     let settings = |_| Arc::clone(&owner);
+    let (wake, ready) = mpsc::channel();
     let services = Services {
         engine: &|| Ok(Engine::new()?.with_documents_in_process()),
         settings: &settings,
         histories: &Histories::default(),
         problems: &crate::diagnostics::Problems::default(),
         checks: &Checks::default(),
+        wake_changes: Arc::new(move || {
+            let _ = wake.send(());
+        }),
+        library_changed: Arc::new(|_| {}),
     };
     let mut connection = Connection::new(services, Access::Private { paste: false }, fixture.settings.clone()).unwrap();
-    let mut turn = |method, params| match connection.answer(method, &params, |_| unreachable!()).unwrap() {
+    let turn = |connection: &mut Connection, method: ShellMethod, params| match connection
+        .answer(
+            method,
+            &params,
+            Instant::now() + method.deadline().duration(),
+            |_| unreachable!(),
+        )
+        .unwrap()
+    {
         Turned::Reply(reply) => reply.unwrap(),
         _ => panic!("Expected a reply to {method:?}"),
     };
+    let snapshot = turn(&mut connection, ShellMethod::ChangesSubscribe, json!({}));
     let mut run = |work| {
         let started: HomeJobState = serde_json::from_value(turn(
+            &mut connection,
             ShellMethod::HomeStart,
             json!(HomeStartRequest {
                 language: Language::default(),
@@ -342,47 +668,42 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
         .unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            let job: HomeJobState =
-                serde_json::from_value(turn(ShellMethod::HomePoll, json!({ "id": started.id }))).unwrap();
-            if !job.running {
-                return job.result.unwrap_or_else(|| panic!("{}", job.status));
+            ready
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .expect("Home never signalled progress or completion");
+            for change in connection.drain_changes() {
+                if let Event::Job { job } = change.event {
+                    assert_eq!(json!(change.session), snapshot["session"]);
+                    assert_eq!(change.revision, started.id);
+                    assert_eq!(job.id, started.id);
+                    let job = Arc::unwrap_or_clone(job);
+                    if !job.running {
+                        return job.result.unwrap_or_else(|| panic!("{}", job.status));
+                    }
+                }
             }
-            assert!(Instant::now() < deadline, "The window job did not finish");
-            std::thread::sleep(Duration::from_millis(5));
         }
     };
     let HomeResult::Report { report } = run(HomeWork::CheckDocument { path: path.clone() }) else {
         panic!("Expected a document report");
     };
     // The finding carries its own fix; the typo's finding carries none.
-    let fixes: Vec<_> = report
+    let action = report
         .findings
         .iter()
-        .filter_map(|finding| {
-            let HomeFix::Add { label, file, key, item } = finding.fix.as_ref()? else {
-                return None;
-            };
-            Some((label, file, key, item))
-        })
-        .collect();
-    assert_eq!(
-        fixes.len(),
-        1,
-        "{:?}",
-        report.findings.iter().map(|f| &f.text).collect::<Vec<_>>()
-    );
-    let (label, file, key, item) = fixes[0];
-    assert_eq!(label, "Add to refs.bib");
-    assert_eq!(file, &refs);
+        .filter_map(|finding| finding.action.as_ref())
+        .find(|action| matches!(action.target, HomeTarget::Add { .. }))
+        .expect("Expected Add");
+    let HomeTarget::Add { file, entries, .. } = &action.target else {
+        unreachable!()
+    };
+    assert_eq!(Path::new(file), Path::new(&refs));
+    let [entry] = entries.as_slice() else {
+        panic!("Expected one entry")
+    };
+    let (key, item) = (&entry.key, &entry.item);
     assert_eq!(key, "vale2026lantern");
     assert!(item.key.ends_with("lantern2026"));
-    let additions = report.additions.unwrap();
-    assert_eq!(additions.file, refs);
-    let keys: Vec<&str> = additions.entries.iter().map(|added| added.key.as_str()).collect();
-    // The typo and the key the file already has are not offered.
-    assert_eq!(keys, ["vale2026lantern"]);
-    assert!(additions.entries[0].item.key.ends_with("lantern2026"));
-
     // A follow-up job can run while the document report remains visible.
     assert!(matches!(
         run(HomeWork::ReviewBibliography {
@@ -394,6 +715,7 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
 
     let mut add = |apply| {
         serde_json::from_value(turn(
+            &mut connection,
             ShellMethod::Bib,
             json!(BibRequest::Add {
                 path: file.into(),
@@ -402,6 +724,7 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
                     item: ItemSelector::Id(item.clone()),
                 }],
                 apply,
+                revision: Some(action.revision),
             }),
         ))
         .unwrap()
@@ -409,6 +732,10 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     let BibResult::Preview(preview) = add(None) else {
         panic!("Expected an Add preview");
     };
+    assert_eq!(
+        preview.changes.presentation,
+        ibis_core::contract::change::ChangePresentation::Inline
+    );
     assert_eq!(preview.changes.entries[0].key, *key);
     assert_eq!(fs::read_to_string(&refs).unwrap(), existing);
     assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
@@ -424,6 +751,120 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
     assert!(after.contains("An Invented Lantern"), "{after}");
     assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
     assert_eq!(fs::read_to_string(&fixture.library).unwrap(), edited_library);
+
+    turn(&mut connection, ShellMethod::PracticeOpen, json!({"language":"en-US"}));
+    let cancel = ShellMethod::HomeCancel;
+    assert!(matches!(
+        connection
+            .answer(
+                cancel,
+                &json!({"id":2}),
+                Instant::now() + cancel.deadline().duration(),
+                |_| unreachable!(),
+            )
+            .unwrap(),
+        Turned::Reply(Err(_))
+    ));
+    turn(
+        &mut connection,
+        ShellMethod::Open,
+        json!({"language":"en-US","file":fixture.library}),
+    );
+    let resumed = turn(&mut connection, ShellMethod::ChangesSubscribe, json!({}));
+    assert!(
+        resumed["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["event"]["kind"] != "job")
+    );
+}
+
+#[test]
+fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
+    use crate::request::CitedAs;
+    use crate::write::bibtools::BibResult;
+    use ibis_core::contract::change::ChangePresentation;
+
+    let mut fixture = Fixture::new();
+    let refs = fixture.path("refs.bib");
+    fs::write(&refs, "").unwrap();
+    fs::write(
+        &fixture.library,
+        format!("{LIBRARY}@book{{bridges2024, author={{Fen, Tavi}}, title={{Invented Bridges}}, year={{2024}}}}\n"),
+    )
+    .unwrap();
+    let path = fixture.path("draft.tex");
+    fs::write(
+        &path,
+        "\\cite{vale2026lantern,fen2024bridges}, \\cite{vale2026lantern}.\n\\bibliography{refs}\n",
+    )
+    .unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path });
+    let batch = report.batch.unwrap();
+    let HomeTarget::Add { file, entries, .. } = batch.target else {
+        panic!("no batch")
+    };
+    assert_eq!(file, refs);
+    assert_eq!(entries.len(), 2);
+    assert_ne!(entries[0].key, entries[1].key);
+
+    let add = |apply| BibRequest::Add {
+        path: refs.clone().into(),
+        revision: Some(batch.revision),
+        entries: entries
+            .iter()
+            .map(|entry| CitedAs {
+                key: entry.key.clone(),
+                item: ItemSelector::Id(entry.item.clone()),
+            })
+            .collect(),
+        apply,
+    };
+    let mut reversed = add(None);
+    if let BibRequest::Add { entries, .. } = &mut reversed {
+        entries.reverse();
+    }
+    assert!(fixture.jobs.addition_engine(&reversed).is_err());
+    let engine = fixture.jobs.addition_engine(&add(None)).unwrap().unwrap();
+    let run = |request| engine.bib(&request, &Cancellation::default()).unwrap();
+    let BibResult::Preview(preview) = run(add(None)) else {
+        panic!("expected a batch preview")
+    };
+    assert_eq!(preview.changes.presentation, ChangePresentation::Batch);
+    assert_eq!(preview.changes.entries.len(), 2);
+    assert_eq!(fs::read_to_string(&refs).unwrap(), "");
+    for entry in &entries {
+        assert!(preview.changes.diff.contains(&entry.key));
+    }
+    let confirmed = add(Some(preview.changes.confirm));
+    let external = "@book{external, title={New work}}\n";
+    fs::write(&refs, external).unwrap();
+    assert!(matches!(run(confirmed.clone()), BibResult::Refused { .. }));
+    assert_eq!(fs::read_to_string(&refs).unwrap(), external);
+    fs::write(&refs, "").unwrap();
+    let BibResult::Applied(applied) = run(confirmed.clone()) else {
+        panic!("expected the reviewed batch")
+    };
+    let written = fs::read_to_string(&refs).unwrap();
+    for entry in &entries {
+        assert!(written.contains(&entry.key));
+    }
+    assert!(matches!(run(confirmed), BibResult::Refused { .. }));
+    assert!(matches!(
+        run(BibRequest::Undo {
+            path: refs.clone().into(),
+            token: applied.undo.unwrap()
+        }),
+        BibResult::Undone {}
+    ));
+    assert_eq!(fs::read_to_string(&refs).unwrap(), "");
+
+    // Even a failed read of a new selection must retire the old report's fixes.
+    let other = fixture.path("missing.md");
+    let replaced = fixture.run(HomeWork::OpenDocument { path: other.clone() });
+    assert_eq!(replaced.opened_document.unwrap().path, other);
+    assert!(fixture.jobs.addition_engine(&add(None)).is_err());
 }
 
 #[test]
@@ -442,7 +883,12 @@ fn a_typo_whose_words_name_the_same_reference_is_still_fixed() {
     };
     // The key's words point to the very reference the typo is near.
     assert!(finding.text.contains("Okafor (2019)"), "{}", finding.text);
-    let Some(HomeFix::Rename { label, to, .. }) = &finding.fix else {
+    let Some(HomeAction {
+        label,
+        target: HomeTarget::Rename { to, .. },
+        ..
+    }) = &finding.action
+    else {
         panic!("No key change offered: {}", finding.text);
     };
     assert_eq!((label.as_str(), to.as_str()), ("Use okafor2019", "okafor2019"));
@@ -455,37 +901,41 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     let original = "Intro.\n\nAs shown [@lantern2025, p. 4].\n";
     fs::write(&path, original).unwrap();
     let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
-    let renames: Vec<_> = report
+    let action = report
         .findings
         .iter()
-        .filter_map(|finding| match finding.fix.as_ref()? {
-            HomeFix::Rename {
-                label,
-                line,
-                from,
-                to,
-                before,
-                after,
-            } => Some((
-                label.clone(),
-                *line,
-                from.clone(),
-                to.clone(),
-                before.clone(),
-                after.clone(),
-            )),
-            HomeFix::Add { .. } => None,
-        })
-        .collect();
-    let [(label, line, from, to, before, after)] = renames.as_slice() else {
-        panic!("{:?}", report.findings.iter().map(|f| &f.text).collect::<Vec<_>>());
+        .filter_map(|finding| finding.action.as_ref())
+        .find(|action| matches!(action.target, HomeTarget::Rename { .. }))
+        .unwrap();
+    let HomeTarget::Rename {
+        line,
+        from,
+        to,
+        before,
+        after,
+        ..
+    } = &action.target
+    else {
+        unreachable!()
     };
+    let label = &action.label;
     assert_eq!(label, "Use lantern2026");
     assert_eq!((*line, from.as_str(), to.as_str()), (3, "lantern2025", "lantern2026"));
     assert_eq!(before, "As shown [@lantern2025, p. 4].");
     assert_eq!(after, "As shown [@lantern2026, p. 4].");
 
+    let denied = fixture.run(HomeWork::RenameKey {
+        revision: action.revision,
+        path: path.clone(),
+        line: *line,
+        from: from.clone(),
+        to: "other".into(),
+    });
+    assert!(denied.result.is_none());
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+
     let fixed = fixture.report(HomeWork::RenameKey {
+        revision: action.revision,
         path: path.clone(),
         line: *line,
         from: from.clone(),
@@ -496,7 +946,10 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
         "Intro.\n\nAs shown [@lantern2026, p. 4].\n"
     );
     assert!(
-        fixed.findings.iter().all(|finding| finding.fix.is_none()),
+        fixed.findings.iter().all(|finding| !matches!(
+            finding.action.as_ref().map(|a| &a.target),
+            Some(HomeTarget::Rename { .. })
+        )),
         "{:?}",
         fixed.message
     );
@@ -505,6 +958,7 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
 
     // A second rename of the same line finds nothing to change.
     let job = fixture.run(HomeWork::RenameKey {
+        revision: action.revision,
         path: path.clone(),
         line: 3,
         from: "lantern2025".into(),
@@ -518,40 +972,16 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     });
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     assert!(undone.undo.is_none());
-    assert!(undone.findings.iter().any(|finding| finding.fix.is_some()));
+    assert!(undone.findings.iter().any(|finding| matches!(
+        finding.action.as_ref().map(|a| &a.target),
+        Some(HomeTarget::Rename { .. })
+    )));
     // The undo is spent once the file is back.
     let job = fixture.run(HomeWork::UndoRename {
         path: undo.path,
         token: undo.token,
     });
     assert!(job.result.is_none(), "{}", job.status);
-}
-
-#[test]
-fn library_overview_counts_the_library_and_remembers_the_last_check() {
-    let mut fixture = Fixture::new();
-    let overview = |fixture: &mut Fixture| {
-        let request = HomeOverviewRequest {
-            language: Language::default(),
-            library_file: Some(fixture.library.to_str().unwrap().into()),
-        };
-        super::overview(request, Fixture::engine().unwrap(), fixture.settings.clone()).unwrap()
-    };
-    let before = overview(&mut fixture);
-    assert_eq!(before.name, "test");
-    assert_eq!(before.path.as_deref(), fixture.library.to_str());
-    assert_eq!(before.references.as_deref(), Some("One reference"));
-    assert_eq!(before.checked, "Not checked yet");
-    assert!(before.bib && before.problem.is_none());
-
-    fixture.report(HomeWork::CheckLibrary {});
-    assert_eq!(overview(&mut fixture).checked, "Checked today");
-
-    // A library that has gone is reported on the page, not as a failed job.
-    fs::remove_file(&fixture.library).unwrap();
-    let gone = overview(&mut fixture);
-    assert!(gone.references.is_none());
-    assert!(gone.problem.is_some());
 }
 
 #[test]
@@ -583,3 +1013,176 @@ fn a_check_names_a_trial_number_of_the_wrong_length_where_it_is() {
     );
     assert_eq!(trials[0].place.as_ref().map(|place| place.line), Some(3));
 }
+
+#[test]
+fn citations_preserve_reverse_library_order_and_repetitions() {
+    let mut fixture = Fixture::new();
+    fs::write(
+        &fixture.library,
+        format!("{LIBRARY}@book{{atlas, title={{Atlas}}, year={{2024}}}}\n"),
+    )
+    .unwrap();
+    let path = fixture.path("reverse.md");
+    fs::write(&path, "[@lantern2026] then [@atlas] then [@lantern2026].\n").unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path });
+    assert_eq!(
+        report.citations.iter().flat_map(|row| &row.works).collect::<Vec<_>>(),
+        ["An Invented Lantern", "Atlas", "An Invented Lantern"]
+    );
+}
+
+#[test]
+fn stale_rename_cannot_change_a_switched_or_edited_manuscript() {
+    for switch in [true, false] {
+        let mut fixture = Fixture::new();
+        let path = fixture.path("first.md");
+        let original = "See [@lantern2025].\n";
+        fs::write(&path, original).unwrap();
+        let first = fixture.run(HomeWork::OpenDocument { path: path.clone() });
+        assert!(first.result.is_some());
+        if switch {
+            let other = fixture.path("second.md");
+            fs::write(&other, original).unwrap();
+            fixture.report(HomeWork::OpenDocument { path: other });
+        } else {
+            fs::write(&path, "Different text [@lantern2025].\n").unwrap();
+        }
+        let changed = fs::read_to_string(&path).unwrap();
+        let denied = fixture.run(HomeWork::RenameKey {
+            revision: first.id,
+            path: path.clone(),
+            line: 1,
+            from: "lantern2025".into(),
+            to: "lantern2026".into(),
+        });
+        assert!(denied.result.is_none());
+        assert_eq!(fs::read_to_string(path).unwrap(), changed);
+    }
+}
+
+#[test]
+fn report_controls_follow_the_scan_and_export_in_citation_order() {
+    use std::io::Write;
+    let mut fixture = Fixture::new();
+    fs::write(
+        &fixture.library,
+        concat!(
+            "@book{first, author={Vale, Ada}, title={The Lantern}, year={2026}, url={https://example.org/lantern}}\n",
+            "@book{second, author={Fen, Tavi}, title={The Bridge}, year={2025}}\n",
+        ),
+    )
+    .unwrap();
+    let model = model(HomeReadRequest {
+        language: Language::default(),
+    });
+    let choices = |exports: &[HomeExport]| {
+        exports
+            .iter()
+            .map(|e| {
+                let format = serde_json::to_value(e.format).unwrap();
+                format!("{}.{} {}", e.file.basename, e.file.extension, format.as_str().unwrap())
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        choices(&model.exports),
+        [
+            "References.bib bibtex",
+            "References.ris ris",
+            "References.json csl-json",
+            "References.csv csv",
+            "CITATION.cff citation-cff",
+            "References.html reading-list-html",
+            "References.md reading-list-markdown",
+            "References.txt reading-list-text",
+        ]
+    );
+    assert!(model.styles.iter().any(|style| style.id == "apa"));
+    let path = fixture.path("Field notes.docx");
+    for (index, (text, count, finish)) in [
+        ("No citations", 0, false),
+        ("[@missing]", 0, false),
+        ("[@first] and [@missing]", 1, false),
+        ("[@first] and [@second] and [@first]", 2, true),
+        ("[@second] and [@first]", 2, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        archive.start_file("[Content_Types].xml", options).unwrap();
+        archive
+            .write_all(
+                b"<Types>application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml</Types>",
+            )
+            .unwrap();
+        archive.start_file("word/document.xml", options).unwrap();
+        write!(archive,r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>"#).unwrap();
+        let bytes = archive.finish().unwrap().into_inner();
+        fs::write(&path, &bytes).unwrap();
+        let report = fixture.report(HomeWork::OpenDocument { path: path.clone() });
+        let tools = report.tools.unwrap();
+        assert_eq!(tools.items.len(), count, "{text}");
+        assert_eq!(tools.finish.is_some(), finish, "{text}");
+        assert_eq!(report.findings.is_empty(), !text.contains("missing"));
+        if count == 0 {
+            assert!(tools.exports.is_empty());
+            continue;
+        }
+        assert_eq!(
+            choices(&tools.exports),
+            choices(&model.exports)
+                .iter()
+                .map(|name| name.replace("References.", "Field notes."))
+                .collect::<Vec<_>>()
+        );
+        if count == 1 {
+            assert!(tools.summary.contains("1 entry skipped"));
+            let result = fixture.run(HomeWork::OpenReference {
+                item: tools.items[0].clone(),
+            });
+            assert!(matches!(result.result, Some(HomeResult::Open { uri }) if uri == "https://example.org/lantern"));
+            continue;
+        }
+        let finish = tools.finish.unwrap();
+        assert_eq!(finish.basename, "Field notes-finished");
+        let saved = fixture.path(&format!("copy{index}.{}", finish.extension));
+        let result = fixture.report(HomeWork::FinishDocument {
+            path: path.clone(),
+            destination: saved.clone(),
+            style: Some("apa".into()),
+        });
+        assert_eq!(result.saved, Some(saved));
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        for (document, cited) in tools.exports.iter().zip(&model.exports) {
+            let destination = |origin| fixture.path(&format!("{origin}-{index}.{}", document.file.extension));
+            let file = destination("manuscript");
+            let selection = destination("cited");
+            let style = Some("ieee".to_owned());
+            fixture.report(HomeWork::ExportDocument {
+                path: path.clone(),
+                format: document.format,
+                destination: file.clone(),
+                style: style.clone(),
+            });
+            fixture.report(HomeWork::ExportReferences {
+                items: tools.items.clone(),
+                format: cited.format,
+                destination: selection.clone(),
+                style,
+            });
+            let contents = fs::read_to_string(&file).unwrap();
+            assert!(!contents.is_empty());
+            assert_eq!(contents, fs::read_to_string(selection).unwrap(), "{file}");
+            if matches!(document.format, HomeExportFormat::Bibtex) {
+                assert_eq!(
+                    contents.find("{first,").unwrap() < contents.find("{second,").unwrap(),
+                    text.starts_with("[@first]")
+                );
+            }
+        }
+    }
+}
+
+mod data;

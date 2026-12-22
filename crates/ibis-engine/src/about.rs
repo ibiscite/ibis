@@ -139,7 +139,7 @@ struct NativeComponent {
 fn native_notices() -> Option<PathBuf> {
     let binary = std::env::current_exe().ok()?;
     let directory = binary.parent()?;
-    if cfg!(target_os = "macos") {
+    if cfg!(target_os = "macos") && directory.ends_with("Contents/MacOS") {
         Some(directory.parent()?.join("Resources/notices"))
     } else {
         Some(directory.join("notices"))

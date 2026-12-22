@@ -252,7 +252,6 @@ fn a_find_match_preserves_punctuation_and_case_and_rejoins_wrapped_words() {
     assert_eq!(passages[0].quote, "“surprisingly efficient”");
 }
 
-#[cfg(unix)]
 fn engine_with(source: &str) -> (Engine, tempfile::TempDir, std::path::PathBuf) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("invented.bib");
@@ -631,12 +630,8 @@ fn a_printed_page_opens_on_the_file_page_its_label_or_a_learned_offset_names() {
     let plain = stand_in("plain", "null");
     assert_eq!(page(&plain, "345", None), None);
     let places = crate::picker::PdfPlaces::beside(&directory.path().join("settings.json"));
-    let key = engine
-        .picker_pdf(&item, &Cancellation::default())
-        .unwrap()
-        .place
-        .unwrap()
-        .key;
+    let files = engine.reference_pdf_files(&item, &Cancellation::default()).unwrap();
+    let key = crate::picker::pdf_places::key(&item, &files[0].key);
     places
         .remember(
             &ibis_core::contract::picker::PickerPdfPlaceRequest {

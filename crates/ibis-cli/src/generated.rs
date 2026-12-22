@@ -7,6 +7,17 @@ use std::fmt::Write as _;
 fn reference(root: &Command) -> String {
     let mut out =
         String::from("### Every option\n\nThe options each command takes, as `ibis COMMAND --help` lists them.\n");
+    let tools = crate::mcp::agent_tools();
+    out.push_str("\nUse `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect them. \
+        The MCP column shows the restricted tool for each action. `tools/list` gives the tools and inputs permitted in the current session.\n\n");
+    out.push_str("| Action | MCP tool |\n| --- | --- |\n");
+    for method in crate::public_actions() {
+        let name = method.as_str();
+        let tool = tools
+            .get(name)
+            .map_or_else(|| "—".to_owned(), |tool| format!("`{tool}`"));
+        let _ = writeln!(out, "| `{name}` | {tool} |");
+    }
     let global: Vec<&Arg> = root.get_arguments().filter(|arg| arg.is_global_set()).collect();
     out.push_str("\n**Every command** also takes:\n\n");
     table(&mut out, global.iter().copied());

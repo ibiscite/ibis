@@ -1,19 +1,15 @@
 # Closed-reader synthetic databases
 
 These SQL files generate minimal invented databases during tests. They contain no
-library captures. The common physical-table subset is checked against Zotero's
-AGPL-3.0-or-later userdata schema for [7.0.0](https://github.com/zotero/zotero/blob/7.0.0/resource/schema/userdata.sql),
-[8.0](https://github.com/zotero/zotero/blob/8.0/resource/schema/userdata.sql),
-[9.0](https://github.com/zotero/zotero/blob/9.0/resource/schema/userdata.sql) and
-[10.0.6](https://github.com/zotero/zotero/blob/10.0.6/resource/schema/userdata.sql).
-The tested userdata range is 123–131. The tagged [10.0.9 schema](https://github.com/zotero/zotero/blob/10.0.9/resource/schema/userdata.sql)
+library captures. The physical tables follow Zotero's AGPL-3.0-or-later userdata schema for [10.0.6](https://github.com/zotero/zotero/blob/10.0.6/resource/schema/userdata.sql).
+Zotero 10 uses userdata schemas 129–131. The tagged [10.0.9 schema](https://github.com/zotero/zotero/blob/10.0.9/resource/schema/userdata.sql)
 was compared with 10.0.6 on 2026-11-11: only the version header changes (130 to 131).
 [Migration 131](https://github.com/zotero/zotero/blob/10.0.9/chrome/content/zotero/xpcom/schema.js#L3630)
 repairs incomplete earlier migrations; it adds no new reader dependency.
 Newer userdata versions read with `zotero-newer-than-tested` when the required
 physical tables, ordinary columns, affinities and lookup primary keys validate.
 An incompatible newer layout refuses with the existing TooNew wording and a fixed
-table name in JSON detail. Schemas below 123 still refuse as TooOld.
+table name in JSON detail. Schemas below 129 still refuse as TooOld.
 The compatibility warning appears in library status and doctor, without turning
 searches or citations into source findings.
 It does not infer a version from a filename or installed application.
@@ -33,9 +29,6 @@ structures; queries stream without automatic indexes or unbounded sorts.
 Copy tests create WALs, journals, source mutations and process holders using only
 these disposable databases. No test discovers a user profile or installed Zotero.
 
-Better BibTeX's `better-bibtex.sqlite` (with its WAL and journal) and
-`better-bibtex/read-only.json` are copied and checked with Zotero's files. Key tests
-build invented stores beside the synthetic databases. The store is read only when
-`settings` records Zotero 7 as the last to run (Better BibTeX 8 renames it after
-migrating its keys into Zotero's own field). A store or key file that cannot be
-read leaves the snapshot's keys unknown; it never fails the library read.
+Better BibTeX stores keys in Zotero's citation key field. For read-only groups,
+Ibis copies `better-bibtex/read-only.json` with Zotero's files. An unreadable
+key file leaves the keys unknown while the library remains searchable.

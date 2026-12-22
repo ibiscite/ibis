@@ -1,6 +1,4 @@
-# `programs.ibis.enable = true;` installs the GNOME app and the `ibis`
-# command for everyone. Nothing else on the system changes: the desktop
-# asks before Ibis starts at login, pastes or takes a shortcut.
+# Install Ibis for everyone. The session supplies its own desktop and portals.
 self:
 {
   config,

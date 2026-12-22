@@ -8,13 +8,16 @@
 use std::io::BufRead;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use ibis_core::contract::{EngineError, ErrorCode, ExitCode};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, ExitCode};
 use ibis_engine::request::LibrariesRequest;
 use ibis_engine::settings::WebLibrary;
 use ibis_engine::{Cancellation, DispatchResult, LibrariesResult, Method, Reply};
 use serde_json::json;
 
 use crate::Failure;
+
+/// Rounds one `sync` runs while zotero.org is still sending, each up to the engine's sync time.
+const SYNC_ROUNDS: usize = 40;
 use crate::headless::Backend;
 
 pub(crate) fn command() -> Command {
@@ -150,13 +153,34 @@ pub(crate) fn run(
                     "Name the libraries to sync, such as: ibis zotero-web sync user/475",
                 ));
             }
-            let result = libraries(
+            // A large library takes several rounds; each carries on where the last stopped.
+            let mut result = libraries(
                 engine,
                 LibrariesRequest::OpenZoteroWeb {
-                    libraries: Some(chosen),
+                    libraries: Some(chosen.clone()),
                     reload: true,
                 },
-            )?;
+            );
+            for _ in 0..SYNC_ROUNDS {
+                let arriving = match &result {
+                    Err(failure) => failure.engine_error().reason == Some(ErrorReason::ZoteroWebUnfinished),
+                    Ok(listed) => listed.libraries.iter().any(|info| {
+                        info.zotero_web.is_some() && info.refresh_reason == Some(ErrorReason::ZoteroWebUnfinished)
+                    }),
+                };
+                if !arriving {
+                    break;
+                }
+                eprintln!("Still reading zotero.org…");
+                result = libraries(
+                    engine,
+                    LibrariesRequest::OpenZoteroWeb {
+                        libraries: Some(chosen.clone()),
+                        reload: true,
+                    },
+                );
+            }
+            let result = result?;
             let mut text = String::new();
             let mut synced = Vec::new();
             let mut exit_code = ExitCode::Ok;
@@ -242,4 +266,46 @@ fn listing(account: &ibis_engine::ZoteroWebAccount) -> String {
     text.push_str(&account.libraries[0].library.to_string());
     text.push('\n');
     text
+}
+
+#[test]
+fn empty_web_library_search_names_the_web_flag() {
+    use ibis_sources::zotero_local::api::{Response, TransportError};
+    use ibis_sources::zotero_web::{WebCopy, WebTransport};
+
+    struct Empty;
+    impl WebTransport for Empty {
+        fn get(&mut self, path: &str, _: Option<u64>) -> Result<Response, TransportError> {
+            let body = match path {
+                "users/475/items/top?format=versions" => b"{}",
+                "users/475/collections?format=json&include=data&limit=100&start=0" => b"[]",
+                _ => return Err(TransportError::Malformed),
+            };
+            Ok(Response {
+                status: 200,
+                headers: vec![
+                    ("Last-Modified-Version".into(), "5".into()),
+                    ("Total-Results".into(), "0".into()),
+                ],
+                body: body.to_vec(),
+            })
+        }
+    }
+
+    let mut copy = WebCopy::new(WebLibrary::User(475));
+    copy.sync(&mut Empty, 1, &|| false).unwrap();
+    let engine = ibis_engine::Engine::new().unwrap();
+    engine.publish_library(&copy.loaded(&|| false).unwrap()).unwrap();
+    let mut output = Vec::new();
+    let status = crate::run_with(
+        engine,
+        ["ibis", "search", "tides"].map(Into::into).to_vec(),
+        std::io::empty(),
+        &mut output,
+        std::io::sink(),
+        crate::OutputMode::Plain,
+    );
+    let text = String::from_utf8(output).unwrap();
+    assert_eq!(status, 0, "{text}");
+    assert!(text.contains("--zotero-web"), "{text}");
 }

@@ -102,6 +102,14 @@ pub(super) fn collection_key(id: &ItemRef) -> &str {
     id.key.strip_prefix("collection:").unwrap_or(&id.key)
 }
 
+fn child_kind(filter: &Filter) -> Option<ChildKind> {
+    match filter {
+        Filter::Has(Holding::Pdf) => Some(ChildKind::Pdf),
+        Filter::Has(Holding::Notes) => Some(ChildKind::Note),
+        _ => None,
+    }
+}
+
 pub(super) fn filter_items<'a>(
     engine: &Engine,
     state: &'a State,
@@ -194,26 +202,16 @@ pub(super) fn filter_items<'a>(
                 }
             }
         }
-        let kind = match filter {
-            Filter::Has(Holding::Pdf) => Some(ChildKind::Pdf),
-            Filter::Has(Holding::Notes) => Some(ChildKind::Note),
-            _ => None,
-        };
-        if let Some(kind) = kind
+        if let Some(kind) = child_kind(filter)
             && let Some((zotero, _)) = state.zotero_search.as_ref()
         {
-            for info in state
-                .libraries
-                .values()
-                .filter(|info| info.zotero.is_some() && scope.libraries.is_none_or(|ids| ids.contains(&info.id)))
-            {
-                if let Some(parents) = zotero.holding_parents(&info.id, kind) {
-                    items.extend(snapshot.objects().iter().filter_map(|object| {
-                        let id = object.object.id();
-                        (id.library == info.id && parents.contains(&id.key)).then_some(id)
-                    }));
-                }
-            }
+            items.extend(snapshot.objects().iter().filter_map(|object| {
+                let id = object.object.id();
+                zotero
+                    .holding_parents(&id.library, kind)
+                    .is_some_and(|parents| parents.contains(&id.key))
+                    .then_some(id)
+            }));
         }
         Ok(items)
     };
@@ -232,7 +230,24 @@ pub(super) fn filter_items<'a>(
         .collect();
     for (filter, negated) in &query.filters {
         let matched = matches(filter)?;
-        selected.retain(|item| matched.contains(item) != *negated);
+        let kind = child_kind(filter);
+        selected.retain(|item| {
+            if matched.contains(item) {
+                return !negated;
+            }
+            // An unknown inventory proves neither presence nor absence.
+            *negated
+                && kind.is_none_or(|kind| {
+                    !state
+                        .libraries
+                        .get(&item.library)
+                        .is_some_and(|info| info.zotero.is_some())
+                        || state
+                            .zotero_search
+                            .as_ref()
+                            .is_some_and(|(zotero, _)| zotero.holding_parents(&item.library, kind).is_some())
+                })
+        });
     }
     Ok(Some(selected))
 }

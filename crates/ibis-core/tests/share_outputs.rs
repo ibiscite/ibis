@@ -335,6 +335,28 @@ fn classic_bibtex_preserves_a_prefix_when_the_suffix_contains_a_comma() {
 }
 
 #[test]
+fn bibtex_keeps_single_names_whole_without_commas() {
+    let case = case(
+        "bibtex",
+        json!({"type":"book","title":"Invented atlas","author":[
+            {"family":"","given":"Example"},
+            {"family":"Reed","given":""},
+            {"family":"Vale","given":"Ada"}
+        ]}),
+        Some("atlas"),
+    );
+    for dialect in [syntax::BibDialect::Bibtex, syntax::BibDialect::Biblatex] {
+        let mut request = case.request.clone();
+        request.output = dialect.output();
+        let text = syntax::cite(&case.library, &request).unwrap().text;
+        assert!(
+            text.contains("  author = {{Example} and Reed and Vale, Ada},"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn bibtex_dates_keep_the_valid_prefix_without_writing_an_empty_date() {
     for (parts, expected) in [
         (json!([[2020.5]]), None),

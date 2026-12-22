@@ -99,10 +99,7 @@ private struct HomeRoot: View {
     }
 
     private var title: String {
-        if store.section == .thisDocument {
-            // With no document open this is the Library start page.
-            return store.document?.name ?? store.model?.words.library ?? PickerWords.text(.library)
-        }
+        if store.section == .thisDocument, let document = store.document { return document.name }
         return store.model?.sections.first { $0.section == store.section }?.title ?? PickerWords.text(.app)
     }
 
@@ -114,31 +111,44 @@ private struct HomeRoot: View {
     /// The style menu, Refresh, Share and Copy Bibliography, with the open
     /// document's own actions beside them.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) { HomeStyleChoice(store: store) }
+        if !store.shownItems.isEmpty {
+            ToolbarItem(placement: .primaryAction) { HomeStyleChoice(store: store).disabled(store.busy) }
+        }
         // The style stands in its own glass; the actions on the shown list share one.
         ToolbarSpacer(.fixed, placement: .primaryAction)
         if let words = store.model?.words {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button(words.refresh, systemImage: "arrow.clockwise", action: store.refreshShown)
-                    .help(words.refresh)
-                    .disabled(store.busy)
-                Button(words.share, systemImage: "square.and.arrow.up") { store.sharing = true }
+                if store.section == .thisDocument, let document = store.document {
+                    if let action = document.checkAction {
+                        HomeActionButton(store: store, action: action, symbol: "arrow.clockwise")
+                    }
+                } else {
+                    Button(words.refresh, systemImage: "arrow.clockwise", action: store.refresh)
+                        .help(words.refresh)
+                        .disabled(store.busy)
+                }
+                Button(words.share, systemImage: "square.and.arrow.up", action: store.shareShown)
                     .help(words.share)
-                    // The Library start page has nothing of its own to share.
-                    .disabled(store.section == .thisDocument && store.document == nil)
+                    .disabled(store.busy)
                 Button(words.copyBibliography, systemImage: "document.on.document", action: store.copyBibliography)
                     .help(words.copyBibliography)
                     .disabled(store.bibliography == nil)
                 if store.section == .thisDocument, let document = store.document {
                     Menu {
-                        HomeExportOptions(words: words, export: store.exportDocument)
-                        if document.finishExtension != nil {
-                            Divider()
-                            Button(words.finishDocument) { store.finishDocument(style: store.style?.id) }
+                        if let tools = store.reports[.thisDocument]?.tools, !tools.exports.isEmpty {
+                            Menu(words.exportReferences) {
+                                Text(tools.summary)
+                                HomeExportOptions(choices: tools.exports, export: store.exportDocument)
+                            }
+                            if let finish = tools.finish {
+                                Button(words.finishDocument) { store.finishDocument(finish) }
+                            }
                         }
-                        Divider()
-                        Button(words.openDocument) { store.openDocument(document.path) }
-                        Button(words.revealFile) { store.reveal(document.path) }
+                        let actions = document.actions.filter { $0 != document.checkAction }
+                        if !actions.isEmpty {
+                            Divider()
+                            HomeActionList(store: store, actions: actions, compact: false)
+                        }
                     } label: {
                         Label(PickerWords.text(.actionsTitle), systemImage: "ellipsis.circle")
                     }

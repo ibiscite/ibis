@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ChangeSet {
+    /// Where the application shows this file's changes before Apply.
+    pub presentation: ChangePresentation,
     /// The file's name, as the diff headers give it.
     pub file: String,
     /// One line, such as “3 entries changed, 1 entry removed”.
@@ -23,9 +25,37 @@ pub struct ChangeSet {
     pub confirm: Fingerprint,
 }
 
+/// A single file is reviewed and confirmed as a unit. A diff without
+/// entry changes must still be visible before the file can be written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ChangePresentation {
+    /// Show the summary only, without Apply.
+    Unchanged,
+    /// Show the entry at the originating finding or tool.
+    Inline,
+    /// Show all entries together in Review Changes.
+    Batch,
+    /// Show only the unified diff at the originating tool.
+    Diff,
+}
+
+impl ChangePresentation {
+    pub fn for_file(entries: usize, has_diff: bool) -> Self {
+        match entries {
+            0 if has_diff => Self::Diff,
+            0 => Self::Unchanged,
+            1 => Self::Inline,
+            _ => Self::Batch,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct EntryChange {
     pub change: EntryChangeKind,
+    /// The key, or both keys in review order for a rename.
+    pub display_key: String,
     /// The entry's key before the change; for an added entry, its key.
     pub key: String,
     /// The key after the change, when it was renamed.
@@ -36,6 +66,29 @@ pub struct EntryChange {
     pub title: Option<String>,
     /// Each field that differs, as the file writes its value.
     pub fields: Vec<FieldChange>,
+}
+
+impl EntryChange {
+    pub fn new(
+        change: EntryChangeKind,
+        key: String,
+        new_key: Option<String>,
+        title: Option<String>,
+        fields: Vec<FieldChange>,
+    ) -> Self {
+        let display_key = match &new_key {
+            Some(next) => format!("{key} → {next}"),
+            None => key.clone(),
+        };
+        Self {
+            change,
+            display_key,
+            key,
+            new_key,
+            title,
+            fields,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -51,10 +104,29 @@ pub enum EntryChangeKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FieldChange {
     pub field: String,
+    /// Plain text for the review, including the direction of a one-sided change.
+    pub comparison: String,
     /// Absent for a field the change adds.
     pub before: Option<String>,
     /// Absent for a field the change removes.
     pub after: Option<String>,
+}
+
+impl FieldChange {
+    pub fn new(field: String, before: Option<String>, after: Option<String>) -> Self {
+        let comparison = match (&before, &after) {
+            (Some(old), Some(new)) => format!("{old} → {new}"),
+            (Some(old), None) => format!("− {old}"),
+            (None, Some(new)) => format!("+ {new}"),
+            (None, None) => String::new(),
+        };
+        Self {
+            field,
+            comparison,
+            before,
+            after,
+        }
+    }
 }
 
 /// One entry's new values, named as in CSL-JSON. A list of names replaces

@@ -20,7 +20,7 @@ style’s language, and text in any script or direction displays as written.
 A passing build does not establish keyboard, display or accessibility
 behaviour on another desktop.
 
-The native builds target macOS 26 and 27, Windows 10 22H2 and Windows 11,
+The native builds target macOS 27, Windows 10 22H2 and Windows 11,
 and GNOME 50 on Ubuntu 26.04 LTS. Other Linux distributions with GTK 4.22,
 libadwaita 1.9 and Ubuntu 26.04's glibc or newer may work. See 0074 for the support policy.
 
@@ -112,6 +112,14 @@ layer. If no key types the letter, Ibis uses its US-key position and says so.
 Non-English layout coverage is incomplete. Avoid Ctrl+Alt on Windows layouts
 where it acts as AltGr.
 
+## Local Zotero libraries
+
+Ibis supports Zotero 10 only, open or closed, for personal and group libraries.
+If you have an older version, update to Zotero 10 and open your library in
+Zotero once before reloading it in Ibis. Better BibTeX is optional. Ibis
+reads Zotero’s citation key field and can use Better BibTeX keys for read-only
+groups.
+
 ## Library files
 
 Files are read-only. Long-lived clients refresh local files after changes;
@@ -132,6 +140,25 @@ Better BibTeX's **Better CSL JSON** export, with **Keep updated** ticked, is
 a CSL-JSON library: add the file in **Settings › Libraries** or pass it with
 `--file`, and its `citation-key` fields are the keys. Better CSL YAML and
 Pandoc's YAML `references` are not read; export as Better CSL JSON instead.
+
+### JabRef, Mendeley and EndNote files
+
+In **Settings › Libraries**, look under **Found on This Computer** and
+choose **Use**. Ibis offers recent JabRef libraries and looks for common
+export names such as `My Collection.bib` and `My EndNote Library.xml` in
+your home folder, Documents and Downloads. It also checks the top level of
+JabRef, Mendeley, Mendeley Desktop, Mendeley Reference Manager and EndNote
+folders there. You can choose a file anywhere else. Ibis leaves each
+manager's settings alone.
+
+Open a JabRef `.bib` directly. Search a saved group with
+`in:"Estuary maps"`. Ibis reads saved memberships and skips dynamic
+group queries. For Mendeley, export BibTeX. **Open PDF** follows local
+file links in both formats. Keep the linked PDFs in place when moving
+an export, including any folders named by relative paths.
+
+For [EndNote](#endnote), export XML. To update a Mendeley or EndNote
+export, export again to the same file.
 
 ### A folder of PDFs
 
@@ -219,8 +246,8 @@ Ibis also writes org-cite, MyST, ConTeXt, `[[@key]]` wiki links and other key sy
 forms and field losses depend on the output. Numeric styles give an
 unnumbered reference entry; note styles give a full first note. Ibis cannot
 determine a document's numbering, ibid. or year-letter disambiguation.
-The picker does not inspect the document, edit live citation fields or place
-footnotes.
+These limits apply to fixed text. For editable fields and footnotes, see
+[Word and LibreOffice](#word-and-libreoffice).
 Formatted text is checked against what Zotero's own Quick Copy gives for 297
 invented records in each curated style, read from Zotero and from an exported
 CSL-JSON file; [every difference](../fixtures/zotero/quick-copy/README.md) is
@@ -259,10 +286,15 @@ format, so Zotero and Ibis can each refresh a document the other wrote.
 
 | What you have | How to insert editable citations |
 | --- | --- |
-| Word, any library Ibis reads | Use the Windows picker's **Insert Editable Citation**, the Word pane, or `ibis word insert`. The Mac picker pastes fixed text. The Mac Demo opens its own editable Word document. [Details](../plugins/word/README.md) |
+| Word, any library Ibis reads | Use the Mac or Windows picker's **Insert Editable Citation**, the Word pane, or `ibis word insert`. On Mac, allow Ibis to control Word in Privacy & Security → Automation. [Details](../plugins/word/README.md) |
 | Zotero | The picker, or Zotero's own toolbar in Word or LibreOffice, in the same document. |
 | Zotero with Better BibTeX | The same. Better BibTeX supplies keys. |
 | LibreOffice, any library Ibis reads | **Settings › Connections › LibreOffice › Add to LibreOffice** hands LibreOffice the Ibis add-on, and LibreOffice asks before installing it. In Writer, the picker then inserts editable citations where you type, and the **Ibis** menu adds a bibliography or refreshes every citation. One Undo takes back each change. Flatpak and Snap LibreOffice are not covered yet. [Details](../plugins/libreoffice/README.md) |
+
+The picker inserts into the Word window it opened for. If the window or
+selection changes or Word refuses the insertion, reopen the picker and
+choose **Copy** for fixed text. If Word might already have inserted a field,
+check the document before retrying.
 
 Word keeps an add-in it was not given from the Office Store for one session
 only: since Word's late-2026 updates, the Ibis buttons can be gone after Word

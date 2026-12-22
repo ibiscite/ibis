@@ -1,6 +1,7 @@
 //! A projection of live Settings into the same small set of controls for every shell.
 
 use super::native::{format_options, key_format, settings_catalogue, settings_catalogue_with};
+use crate::service::accounts;
 use ibis_core::contract::picker::PickerFix;
 use ibis_core::contract::settings::{
     SettingsChangeRequest as Change, SettingsDetailAction as Effect, SettingsDetailControl as Control,
@@ -235,7 +236,7 @@ pub(crate) fn read(
             vec![
                 Row::new("pause", crate::catalogue::say(None, "settings-pause-ai", &[]))
                     .key("pause_ai")
-                    .help(crate::catalogue::say(None, "settings-pause-ai-line", &[]))
+                    .help(crate::catalogue::say(None, "settings-permission-ai-line", &[]))
                     .toggle(
                         saved.pause_ai,
                         Some(change(Change::PauseAi {
@@ -249,7 +250,7 @@ pub(crate) fn read(
             "settings-permission-online-line",
             saved.preferences.online_actions,
             "online_actions",
-            SettingsPageId::Online,
+            SettingsPageId::Libraries,
         ),
         Target::OnlineServices {} => online_services(&saved),
         Target::EditorGrant {} => permission(
@@ -308,17 +309,29 @@ pub(crate) fn read(
     Ok(page)
 }
 
+fn secret_entry(purpose: SettingsEntryPurpose, saved: Result<bool, EngineError>) -> Control {
+    let label = if saved == Ok(true) {
+        "settings-zotero-web-key-replace"
+    } else {
+        "settings-zotero-web-key-add"
+    };
+    Control::SecretEntry {
+        placeholder: crate::catalogue::say(None, "settings-zotero-web-key-placeholder", &[]),
+        label: crate::catalogue::say(None, label, &[]),
+        purpose,
+    }
+}
+
 /// One switch per online service, each with a line on what it sends.
 fn online_services(saved: &SettingsResult) -> Page {
     // Each service waits on Online actions: while it is off, the switches are
     // dimmed, as every row that depends on another switch is.
     let master = saved.preferences.online_actions;
-    let rows = ibis_core::contract::settings::OnlineService::ALL
-        .into_iter()
-        .map(|service| {
-            let id = format!("settings-online-service-{}", service.id());
+    let rows = crate::online::services()
+        .map(|(service, name)| {
+            let id = format!("settings-online-service-{name}");
             let on = saved.online_services.contains(&service);
-            let mut row = Row::new(service.id(), crate::catalogue::say(None, &id, &[]))
+            let mut row = Row::new(name, crate::catalogue::say(None, &id, &[]))
                 .help(crate::catalogue::say(None, &format!("{id}-line"), &[]))
                 .key("online_services")
                 .toggle(
@@ -331,7 +344,47 @@ fn online_services(saved: &SettingsResult) -> Page {
             row
         })
         .collect();
-    Page::new("settings-online-services", rows)
+    let mut page = Page::new("settings-online-services", rows);
+    let say = |id| crate::catalogue::say(None, id, &[]);
+    let mut rows = Vec::new();
+    for account in accounts::UPLOADS {
+        let key = accounts::read(account.store);
+        let saved = key.as_ref().map(Option::is_some).map_err(|e| *e);
+        let status = match key {
+            Ok(Some(token)) => crate::catalogue::say(
+                None,
+                "account-identity",
+                &[
+                    ("name", &say(accounts::status(saved))),
+                    ("id", &accounts::key_id(&token)),
+                ],
+            ),
+            _ => say(accounts::status(saved)),
+        };
+        let purpose = account.purpose;
+        let mut row = Row::new(account.label, say(account.label))
+            .help(say(account.help))
+            .value(status);
+        row.controls.push(secret_entry(purpose, saved));
+        row = row.button(
+            "account-manage",
+            Effect::OpenLink {
+                url: account.manage.into(),
+            },
+        );
+        if saved != Ok(false) {
+            row = row.button(
+                "settings-zotero-web-forget-button",
+                change(Change::ForgetAccount { purpose }),
+            );
+        }
+        rows.push(row);
+    }
+    page.groups.push(Group {
+        title: Some(say("account-uploads")),
+        rows,
+    });
+    page
 }
 
 fn permission(title: &str, help: &str, enabled: bool, key: &str, page: SettingsPageId) -> Page {
@@ -644,21 +697,9 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
     let saved_key = engine.zotero_web_key_saved();
     let mut key = Row::new("key", say("settings-zotero-web-key"))
         .help(say("settings-zotero-web-key-line"))
-        .value(say(match saved_key {
-            Ok(true) => "settings-zotero-web-key-saved",
-            Ok(false) => "settings-zotero-web-key-none",
-            Err(_) => "settings-zotero-web-key-locked",
-        }));
-    key.controls.push(Control::Entry {
-        placeholder: say("settings-zotero-web-key-placeholder"),
-        label: say(if saved_key == Ok(true) {
-            "settings-zotero-web-key-replace"
-        } else {
-            "settings-zotero-web-key-add"
-        }),
-        secret: true,
-        purpose: SettingsEntryPurpose::ZoteroWebKey,
-    });
+        .value(say(accounts::status(saved_key)));
+    key.controls
+        .push(secret_entry(SettingsEntryPurpose::ZoteroWebKey, saved_key));
     let mut rows = vec![
         key,
         Row::new("get-key", say("settings-zotero-web-get-key")).button(
@@ -669,15 +710,19 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
         ),
     ];
     let mut groups = Vec::new();
-    if saved_key == Ok(true) {
+    if saved_key != Ok(false) {
         rows.push(
             Row::new("forget-key", say("settings-zotero-web-forget"))
                 .help(say("settings-zotero-web-forget-line"))
                 .button(
                     "settings-zotero-web-forget-button",
-                    change(Change::ForgetZoteroWebKey {}),
+                    change(Change::ForgetAccount {
+                        purpose: SettingsEntryPurpose::ZoteroWebKey,
+                    }),
                 ),
         );
+    }
+    if saved_key == Ok(true) {
         let chosen: Vec<crate::settings::WebLibrary> = saved
             .zotero_web
             .iter()
@@ -727,28 +772,32 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
                 .collect(),
         });
         if !chosen.is_empty() {
-            let synced = engine
-                .libraries()
-                .ok()
-                .and_then(|listed| {
-                    listed
-                        .libraries
-                        .iter()
-                        .filter(|info| info.zotero_web.is_some())
-                        .map(|info| info.updated_at_ms)
-                        .min()
-                })
-                .map(|ms| ms / 1000);
             let mut sync = Row::new("sync", say("settings-zotero-web-sync"))
                 .help(say("settings-zotero-web-sync-line"))
-                .button(
-                    "settings-zotero-web-sync-button",
-                    Effect::Library {
-                        fix: PickerFix::ReloadLibrary,
-                        file: None,
-                    },
-                );
-            sync.timestamp = synced;
+                .button("settings-zotero-web-sync-button", change(Change::SyncZoteroWeb {}));
+            match engine.zotero_web_sync(chosen) {
+                crate::service::zotero_web::WebSync::Running => {
+                    sync = sync.value(say("settings-zotero-web-syncing"));
+                    sync.controls.clear();
+                }
+                crate::service::zotero_web::WebSync::Done { synced_at_ms, failure } => {
+                    // The time is the row's value. A separate timestamp would show it twice.
+                    let time = synced_at_ms
+                        .and_then(|ms| i64::try_from(ms).ok())
+                        .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
+                        .map(|at| {
+                            at.to_zoned_datetime(jiff::tz::TimeZone::system())
+                                .strftime("%Y-%m-%d %H:%M")
+                                .to_string()
+                        });
+                    let problem = failure.map(|error| say(crate::library::LoadError::ZoteroWeb(error).message_id()));
+                    sync = sync.value(match (time, problem) {
+                        (Some(time), Some(problem)) => format!("{time}\n{problem}"),
+                        (Some(value), None) | (None, Some(value)) => value,
+                        (None, None) => say("settings-zotero-web-never"),
+                    });
+                }
+            }
             groups.push(Group {
                 title: None,
                 rows: vec![sync],
@@ -991,12 +1040,6 @@ fn remembered(saved: &SettingsResult, target: Option<AppId>) -> Result<Page, Eng
 
 fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
     let mut rows = Vec::new();
-    if !grants_only {
-        rows.push(
-            Row::new("pause", crate::catalogue::say(None, "settings-pause-ai", &[]))
-                .toggle(result.paused, Some(change(Change::PauseAi { paused: !result.paused }))),
-        );
-    }
     for app in &result.apps {
         let open = || navigate(Target::Assistant { id: app.id.clone() });
         let row = |kind, label: &str, granted| {
@@ -1052,7 +1095,7 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
             rows.push(app_row);
         }
     }
-    if rows.is_empty() || (!grants_only && result.apps.is_empty()) {
+    if rows.is_empty() {
         rows.push(Row::new(
             "empty",
             crate::catalogue::say(
@@ -1066,16 +1109,7 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
             ),
         ));
     }
-    if grants_only {
-        rows.push(
-            Row::new("connections", crate::catalogue::say(None, "ai-apps-group", &[])).button(
-                "settings-permission-connections",
-                Effect::Page {
-                    page: SettingsPageId::Ai,
-                },
-            ),
-        );
-    } else {
+    if !grants_only {
         rows.push(
             Row::new("manual-adding", crate::catalogue::say(None, "ai-add-manual", &[]))
                 .help(crate::catalogue::say(None, "ai-add-setting-line", &[]))
@@ -1286,7 +1320,7 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
                 .button(
                     "settings-permission-online",
                     Effect::Page {
-                        page: SettingsPageId::Online,
+                        page: SettingsPageId::Libraries,
                     },
                 ),
         );
@@ -1466,8 +1500,18 @@ fn backup_folder(saved: &SettingsResult) -> Page {
             .collect();
         let mut decide = Row::new("decide", say("settings-backup-review"))
             .help(say("settings-backup-review-line"))
-            .main_button("settings-backup-apply", change(Change::ApplyFolderBackup {}))
-            .button("settings-backup-keep-mine", change(Change::KeepMySettings {}));
+            .main_button(
+                "settings-backup-apply",
+                change(Change::ApplyFolderBackup {
+                    identity: offer.identity.clone(),
+                }),
+            )
+            .button(
+                "settings-backup-keep-mine",
+                change(Change::KeepMySettings {
+                    identity: offer.identity.clone(),
+                }),
+            );
         decide.timestamp = Some(offer.saved_at).filter(|time| *time > 0);
         rows.push(decide);
         page.groups.push(Group {
@@ -1743,15 +1787,27 @@ mod online_services_tests {
                 },
                 &owner,
                 None,
-                |_| Ok(0),
+                |_, _| Ok(0),
             )
             .unwrap()
         };
         let usable = |on| {
-            super::online_services(&set(on))
-                .groups
+            let page = super::online_services(&set(on));
+            let purposes = page.groups[1]
+                .rows
                 .iter()
-                .flat_map(|group| &group.rows)
+                .flat_map(|row| &row.controls)
+                .filter_map(|control| {
+                    if let Control::SecretEntry { purpose, .. } = control {
+                        Some(*purpose)
+                    } else {
+                        None
+                    }
+                });
+            assert!(purposes.eq(super::accounts::UPLOADS.map(|account| account.purpose)));
+            page.groups[0]
+                .rows
+                .iter()
                 .flat_map(|row| &row.controls)
                 .all(|control| matches!(control, Control::Toggle { action: Some(_), .. }))
         };

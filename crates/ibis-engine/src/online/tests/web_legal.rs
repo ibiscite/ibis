@@ -22,7 +22,8 @@ pub(super) fn reply(path: &str, target: &str) -> Option<(&'static str, &'static 
     let json = |text| Some(("200 OK", JSON_HEADER, text));
     match path {
         "/news" => html(NEWS),
-        "/web" => html(
+        "/rfc/rfc999999.html" => html("<title>Invented Transport</title>"),
+        "/web" | "/existing" | "/web/20240229010203/https://atlas.example/10.5555/a+b" => html(
             r#"<html><script>const example = '<meta name=citation_title content=Script>';</script>
             <!-- <meta name=citation_title content=Comment> -->
             <template><meta name=citation_title content=Template></template>
@@ -127,6 +128,12 @@ fn a_web_lookup_reads_metadata_and_contacts_only_the_pasted_page() {
             .unwrap()
             .contains("Atlas and Map Council. (n.d.).")
     );
+    let www = dispatch(
+        &engine,
+        Method::Lookup,
+        json!({"identifier":"www.atlas.example/web#maps"}),
+    );
+    assert_eq!(www["record"]["URL"], "https://www.atlas.example/web#maps");
     let wiki = dispatch(
         &engine,
         Method::Lookup,
@@ -168,6 +175,7 @@ fn a_web_lookup_reads_metadata_and_contacts_only_the_pasted_page() {
             "/news",
             "/news",
             "/web",
+            "/web",
             "/wiki/Lantern",
             "/blog",
             "/forum",
@@ -179,6 +187,47 @@ fn a_web_lookup_reads_metadata_and_contacts_only_the_pasted_page() {
             .iter()
             .all(|header| !req.headers.contains(header))
     }));
+}
+
+#[test]
+fn a_reference_with_only_a_public_resolver_is_not_sent_as_a_title_search() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let result = dispatch(&engine, Method::Lookup, json!({"identifier":"RFC 999999"}));
+    assert_eq!(result["record"]["URL"], "https://www.rfc-editor.org/rfc/rfc999999.html");
+    assert_eq!(result["record"]["title"], "Invented Transport");
+    assert_eq!(server.requests.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn web_citations_keep_verified_captures_without_requesting_an_archive_or_visiting_the_original() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let url = "https://example.invalid/existing#map";
+    let found = dispatch(&engine, Method::ArchiveLink, json!({"url":url}));
+    let cite = |url: &str| dispatch(&engine, Method::Lookup, json!({"identifier":url}))["record"].clone();
+    let live = cite(url);
+    assert_eq!(live["URL"], url);
+    assert_eq!(live["archive-url"], found["snapshot_url"]);
+    assert_eq!(live["archive-date"]["date-parts"], json!([[2025, 1, 2]]));
+    assert!(cite("https://example.invalid/existing?page=2")["archive-url"].is_null());
+
+    let original = "https://atlas.example/10.5555/a+b?q=x%2By";
+    let snapshot = format!("https://web.archive.org/web/20240229010203/{original}");
+    let archived = cite(&format!("{snapshot}#section"));
+    assert_eq!(archived["URL"], format!("{original}#section"));
+    assert_eq!(archived["archive-url"], snapshot);
+    assert_eq!(archived["archive-date"]["date-parts"], json!([[2024, 2, 29]]));
+    assert!(archived["accessed"].is_object());
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 4);
+    assert!(
+        requests[3]
+            .line
+            .contains("/web/20240229010203/https://atlas.example/10.5555/a+b?q=x%2By ")
+    );
 }
 
 #[test]

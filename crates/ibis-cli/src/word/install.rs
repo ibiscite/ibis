@@ -17,6 +17,7 @@ const ADD_IN_ID: &str = "c34400e2-53c9-4fdf-9fca-b33df84f7e78";
 pub(super) fn status(directory: &Path) -> Status {
     let certificate = super::tls(directory).is_ok();
     let add_in = add_in_installed();
+    let current = add_in.then(|| add_in_current(directory)).flatten();
     let serving = serving();
     Status {
         word: word_installed(),
@@ -26,8 +27,8 @@ pub(super) fn status(directory: &Path) -> Status {
         serving,
         port_busy: serving && !ibis_serves(directory),
         renew: certificate && certificate::ending(&directory.join(CERT)),
-        outdated: add_in && add_in_current(directory) == Some(false),
-        unreadable: add_in && add_in_current(directory).is_none(),
+        outdated: current == Some(false),
+        unreadable: add_in && current.is_none(),
     }
 }
 
@@ -54,28 +55,15 @@ pub(super) fn setup(directory: &Path) -> Result<Status, Failure> {
     Ok(status(directory))
 }
 
-/// The fresh manifest and where Word, PowerPoint and Excel keep a copy of the
-/// add-in. macOS can keep this command from even seeing into their containers,
-/// so the Mac app checks each place itself and replaces an older copy (it holds
-/// the access); a place with no copy stays empty.
+/// The Mac app can compare the Word container copy even when privacy
+/// protection denies this helper access. Prepare only our Finder source.
 #[cfg(target_os = "macos")]
 pub(super) fn add_in_copies(directory: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
-    let manifest = certificate::write_manifest(directory).ok()?;
-    let targets = std::iter::once("com.microsoft.Word")
-        .chain(ALSO)
-        .filter_map(container_documents)
-        .map(|documents| documents.join("wef").join("ibis-word.xml"))
-        .collect::<Vec<_>>();
-    Some((manifest, targets))
-}
-
-/// Brings an older installed add-in up to the one this Ibis serves, quietly:
-/// the app's pane server does it as it starts, and Settings offers setup if
-/// it cannot.
-pub(super) fn refresh(directory: &Path) {
-    if add_in_installed() && add_in_current(directory) == Some(false) {
-        let _ = certificate::write_manifest(directory).and_then(|manifest| install_add_in(&manifest));
+    if !directory.join(CERT).is_file() {
+        return None;
     }
+    let manifest = certificate::write_manifest(directory).ok()?;
+    Some((manifest, vec![sideloaded()?]))
 }
 
 /// Removes the add-in, the certificate's trust and the files setup made.
@@ -148,9 +136,7 @@ fn sideloaded() -> Option<PathBuf> {
 #[cfg(target_os = "macos")]
 fn word_installed() -> bool {
     let app = "Applications/Microsoft Word.app";
-    Path::new("/").join(app).is_dir()
-        || home().is_some_and(|home| home.join(app).is_dir())
-        || word_documents().is_some_and(|documents| documents.is_dir())
+    Path::new("/").join(app).is_dir() || home().is_some_and(|home| home.join(app).is_dir())
 }
 
 #[cfg(target_os = "macos")]
@@ -323,14 +309,11 @@ fn system(tool: &str) -> Command {
 
 /// Word for Windows loads each manifest named here as a developer add-in.
 #[cfg(windows)]
-const DEVELOPER: &str = r"HKCU\Software\Microsoft\Office\16.0\WEF\Developer";
+const DEVELOPER: &str = r"Software\Microsoft\Office\16.0\WEF\Developer";
 
 #[cfg(windows)]
 fn word_installed() -> bool {
-    let key = r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Winword.exe";
-    ["/reg:64", "/reg:32"]
-        .iter()
-        .any(|view| succeeds(system("reg.exe").args(["query", key, view])))
+    Status::windows_host()
 }
 
 /// Windows PowerShell compares the certificate's thumbprint with the
@@ -372,13 +355,17 @@ fn untrust(_directory: &Path) {
 
 #[cfg(windows)]
 fn add_in_installed() -> bool {
-    succeeds(system("reg.exe").args(["query", DEVELOPER, "/v", ADD_IN_ID]))
+    Status::windows_manifest(DEVELOPER, ADD_IN_ID).is_some()
 }
 
 /// Word for Windows reads the manifest where setup put it, in `directory`.
 #[cfg(windows)]
 fn add_in_current(directory: &Path) -> Option<bool> {
-    fs::read(directory.join("manifest.xml"))
+    let path = directory.join("manifest.xml");
+    if Status::windows_manifest(DEVELOPER, ADD_IN_ID)? != path {
+        return Some(false);
+    }
+    fs::read(path)
         .ok()
         .map(|bytes| bytes == certificate::manifest().as_bytes())
 }
@@ -387,7 +374,16 @@ fn add_in_current(directory: &Path) -> Option<bool> {
 fn install_add_in(manifest: &Path) -> Result<(), Failure> {
     let added = succeeds(
         system("reg.exe")
-            .args(["add", DEVELOPER, "/v", ADD_IN_ID, "/t", "REG_SZ", "/f", "/d"])
+            .args([
+                "add",
+                &format!(r"HKCU\{DEVELOPER}"),
+                "/v",
+                ADD_IN_ID,
+                "/t",
+                "REG_SZ",
+                "/f",
+                "/d",
+            ])
             .arg(manifest),
     );
     if added {
@@ -399,7 +395,9 @@ fn install_add_in(manifest: &Path) -> Result<(), Failure> {
 
 #[cfg(windows)]
 fn remove_add_in() -> Result<(), Failure> {
-    if !add_in_installed() || succeeds(system("reg.exe").args(["delete", DEVELOPER, "/v", ADD_IN_ID, "/f"])) {
+    if !add_in_installed()
+        || succeeds(system("reg.exe").args(["delete", &format!(r"HKCU\{DEVELOPER}"), "/v", ADD_IN_ID, "/f"]))
+    {
         Ok(())
     } else {
         Err(unavailable("Ibis could not remove itself from Word's add-ins."))

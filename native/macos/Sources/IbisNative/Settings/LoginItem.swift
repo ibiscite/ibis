@@ -88,10 +88,23 @@ final class LoginItem: ObservableObject {
     /// that; the marker only stops the default from undoing a later "off".
     static let defaultAppliedKey = "openAtLoginDefaultApplied"
 
+    var canResetToDefault: Bool { status == .off }
+
+    func resetToDefault() { setEnabled(true) }
+
+    func recommendedState(_ outcomes: SettingsRecommendedState?) -> RecommendedState? {
+        guard !refused else { return outcomes?.loginUnconfirmed }
+        switch status {
+        case .on: return outcomes?.loginOn
+        case .off: return outcomes?.loginOff
+        case .needsApproval, .unavailable: return outcomes?.loginUnconfirmed
+        }
+    }
+
     func applyDefaultOnce(defaults: PreferenceStore = UserDefaults.standard) {
         guard defaults.integer(forKey: Self.defaultAppliedKey) == 0 else { return }
         defaults.set(1, forKey: Self.defaultAppliedKey)
-        setEnabled(true)
+        resetToDefault()
     }
 
     func openSystemSettings() { SMAppService.openSystemSettingsLoginItems() }

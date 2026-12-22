@@ -11,6 +11,7 @@ namespace IbisPicker;
 // words shown before the engine starts agree with it.
 internal static class NativeLanguage
 {
+    internal static Language Selected { get; } = Negotiate();
     private const string Library = "ibis_native_ffi";
 
     /// <summary>The engine's choice for the user's Windows languages, best first.</summary>
@@ -113,4 +114,17 @@ internal static class NativeLanguage
 
     [DllImport(Library, ExactSpelling = true)]
     private static extern nuint ibis_native_pseudo(Utf8 text, [Out] byte[] output, nuint capacity);
+}
+
+internal static partial class SettingsDeclaration
+{
+    /// The language chosen in Settings, else the engine's choice for the user's Windows
+    /// languages (decision 0080).
+    public static Language Language => NativeLanguage.Selected;
+
+    internal static string Text(string id) => Text(id, Language);
+
+    internal static string Text(string id, Language language) => NativeLanguage.Pseudo(Words[LanguageConverter.Wire(language)][id]);
+
+    internal static string Text(string id, string value) => Text(id).Replace("{IBIS_VALUE}", value);
 }

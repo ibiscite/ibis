@@ -43,7 +43,7 @@ every note that cites it.
 | Feature | What it does |
 | --- | --- |
 | **Cite** | Search by author, title, year, key or DOI. One work or several, with a page, chapter or "see". Pandoc keys by default, or another format you pick in Ibis. |
-| **Your library** | Zotero 7 to 10, open or closed, with or without Better BibTeX. BibTeX, BibLaTeX, CSL-JSON or RIS files. Or whatever the Ibis app reads, such as EndNote XML, CSV or a folder of PDFs. |
+| **Your library** | Zotero 10, open or closed, with or without Better BibTeX. BibTeX, BibLaTeX, CSL-JSON or RIS files. Or whatever the Ibis app reads, such as EndNote XML, CSV or a folder of PDFs. |
 | **See** | Citations show as your style prints them, `(Vale, 2024, p. 12)` or `[3]`, in Live Preview and reading view. Hover for the full reference. |
 | **Edit** | Right-click a citation to change its works, pages or wording. |
 | **Style** | Over 10,000 styles in 63 languages, per note or for the whole vault. |
@@ -249,11 +249,15 @@ until a computer reads the note.
   `{{title}}`, `{{authors}}`, `{{year}}`, `{{venue}}`, `{{container}}`,
   `{{publisher}}`, `{{doi}}`, `{{url}}`, `{{abstract}}`, `{{type}}` and
   `{{date}}`, written as `title: {{title}}` in front matter.
-- **ibis command:** a full path, if Ibis is not found. By default the plugin
-  looks in the Mac app, on PATH, in `~/.local/bin`, the Windows app's command
-  alias, and Homebrew. Obsidian from Flathub reaches it through
-  `flatpak-spawn` once allowed to talk to `org.freedesktop.Flatpak` (in
-  Flatseal or with `flatpak override`).
+- **ibis command:** a full path, if Ibis is not found. The plugin looks in the
+  Mac app, on PATH, in the usual local and Homebrew bin directories, and in
+  the Linux .deb package's install directory.
+  On Windows, extract the ZIP so that `ibis.exe` sits in
+  `%LOCALAPPDATA%\Programs\Ibis`, use **Install Command Line Tool** in Ibis to
+  add the extracted folder to PATH, or set the full path to `ibis.exe` here.
+  Obsidian from Flathub looks for Ibis on the host through `flatpak-spawn` once
+  allowed to talk to `org.freedesktop.Flatpak` (in Flatseal or with
+  `flatpak override`).
 
 The command path and your most-cited references stay on each computer. Other
 settings sync with the vault.

@@ -34,7 +34,7 @@ struct PickerPracticeLine: View {
                     .help(PickerWords.text(.practiceResult))
             }
             Spacer(minLength: 0)
-            if result?.preview != nil, result?.completed == nil {
+            if store.screen?.enterAction == .deliver, result?.preview != nil, result?.completed == nil {
                 Button(PickerWords.text(.practiceConfirm)) {
                     store.deliver()
                 }

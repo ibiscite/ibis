@@ -1,31 +1,19 @@
-//! Ibis against Zotero's own Quick Copy output (fixtures/zotero/quick-copy): every
-//! invented item of the mapping corpus as a Zotero item, and every item type as a
-//! CSL-JSON file exported from Zotero, in each curated style.
-//!
-//! Ibis is compared on what a person sees: the text and the HTML of one
-//! citation and one bibliography entry, after the named differences in
-//! [`fold`]. Every other output Ibis gives differently is listed with both
-//! texts in `differences/STYLE.json`. The test fails when a list changes, so a
-//! new difference is reviewed like a snapshot and a fixed one leaves its list:
-//! `IBIS_BLESS=1 cargo test -p ibis --test all zotero_quick_copy` rewrites them.
-use ibis_core::contract::{CitationRequest, CitationResult};
+//! Release comparison against Zotero's Quick Copy. See fixtures/zotero/quick-copy/README.md
+//! for the layout and text conventions and each style's recorded differences.
+use ibis_core::contract::{CitationError, ItemOutcome};
 use ibis_engine::{Cancellation, Engine};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
 
-use crate::corpus::{self, TestResult, csl_json_reader, zotero_reader};
+mod corpus;
+use corpus::{TestResult, csl_json_reader, zotero_reader};
 type Views = BTreeMap<&'static str, String>;
 
 const FIXTURE: &str = "../../fixtures/zotero/quick-copy";
 
-/// What both sides go through before they are compared. Each step is a
-/// difference Ibis makes on purpose, or one it does not cover yet (marked).
+/// Compare characters as the browser shows them. Check layout separately.
 fn fold(html_or_text: &str) -> String {
-    let mut text = html_or_text.to_owned();
-    // The same characters, which Zotero writes again through a browser DOM:
-    // `&amp;` for the processor's `&#38;`, `&nbsp;` for its own character,
-    // and no layout styles (those are compared in the Word evidence instead).
-    text = text.replace("&#38;", "&amp;").replace("&nbsp;", "\u{a0}");
+    let mut text = html_or_text.replace("&#38;", "&amp;").replace("&nbsp;", "\u{a0}");
     while let Some(start) = text.find(" style=\"") {
         let Some(end) = text[start + 8..].find('"').map(|at| start + 8 + at + 1) else {
             break;
@@ -62,24 +50,20 @@ fn entry_html(html: &str, numeric: bool) -> String {
     }
 }
 
-/// Zotero's layout as Ibis writes it for Word, its one named difference: Word
-/// reads no indent from the enclosing block and keeps a pasted left margin only
-/// on a paragraph, so a hanging indent moves from the body onto each entry, as
-/// the RTF's half inch, with the entry's spacing below it.
+/// Zotero's layout as Ibis writes it for Word. Move the hanging indent from
+/// the bibliography body onto each paragraph and preserve its spacing below.
 fn for_word(html: &str) -> String {
-    const BODY: &str = "margin-left: 2em; text-indent:-2em;";
+    const INDENT: &str = "margin-left: 2em; text-indent:-2em;";
     let Some((head, entries)) = html.split_once('>') else {
         return html.to_owned();
     };
-    if !head.contains(BODY) {
+    if !head.contains(INDENT) {
         return html.to_owned();
     }
-    let mut out = format!("{}>", head.replace(BODY, ""));
-    for (index, part) in entries.split("<div class=\"csl-entry\"").enumerate() {
-        if index == 0 {
-            out.push_str(part);
-            continue;
-        }
+    let mut out = format!("{}>", head.replace(INDENT, ""));
+    let mut parts = entries.split("<div class=\"csl-entry\"");
+    out.push_str(parts.next().unwrap_or_default());
+    for part in parts {
         let (style, rest) = part.split_once('>').unwrap_or_default();
         let after = style
             .trim()
@@ -133,8 +117,7 @@ fn zotero_views(case: &Value, numeric: bool) -> Option<Views> {
     }
     let entry_html = fold(&entry_html(html, numeric));
     let mut views = BTreeMap::new();
-    // Outside a document Ibis copies a numeric style's reference entry instead
-    // of a number it cannot know (ROADMAP: only correct output).
+    // Outside a document Ibis copies the entry in place of an unknown number.
     if numeric {
         views.insert("citation text", entry.clone());
         views.insert("citation html", entry_html.clone());
@@ -155,14 +138,23 @@ fn ibis_views(engine: &Engine, item: &Value, style: &str, numeric: bool) -> Test
         ("normal", "citation text", "citation html"),
         ("bibliography-only", "bibliography text", "bibliography html"),
     ] {
-        let request: CitationRequest = serde_json::from_value(json!({
+        let request = serde_json::from_value(json!({
             "items": [item], "form": form, "output": {"kind":"csl","style":style}
         }))?;
-        let result: CitationResult = match engine.cite(&request, &Cancellation::default()) {
+        let result = match engine.cite(&request, &Cancellation::default()) {
             Ok(result) => result,
             Err(error) => return Ok(Err(format!("engine error: {:?}", error.code))),
         };
         if result.copy_content(1).is_none() {
+            if matches!(
+                result.outcomes.as_slice(),
+                [ItemOutcome::Refused {
+                    error: CitationError::MissingDetails,
+                    ..
+                }]
+            ) {
+                return Ok(Err("missing details".into()));
+            }
             return Ok(Err(format!("refused: {:?}", result.outcomes)));
         }
         views.insert(text, fold(&result.text));
@@ -177,7 +169,7 @@ fn ibis_views(engine: &Engine, item: &Value, style: &str, numeric: bool) -> Test
 
 fn compare(style: &str) -> TestResult {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(FIXTURE);
-    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(root.join("expected.json"))?)?;
+    let fixture: Value = serde_json::from_slice(&fs::read(root.join("expected.json"))?)?;
     let mapping = corpus::cases()?;
     let numeric = fixture["formats"][style] == "numeric";
     let dir = tempfile::tempdir()?;
@@ -185,20 +177,19 @@ fn compare(style: &str) -> TestResult {
         zotero_reader(&mapping)?,
         csl_json_reader(&corpus::every_type(&mapping), dir.path())?,
     ];
-    let cases: Vec<&Value> = fixture["cases"]
+    let cases = fixture["cases"]
         .as_array()
         .ok_or("cases")?
         .iter()
-        .filter(|case| case["style"] == style)
-        .collect();
-    assert_eq!(
-        cases.len(),
-        mapping.len(),
-        "{style}: one Quick Copy case for each invented item"
+        .filter(|case| case["style"] == style);
+    assert!(
+        cases
+            .clone()
+            .map(|case| &case["name"])
+            .eq(mapping.iter().map(|item| &item["name"])),
+        "{style}: expected every mapping item in corpus order"
     );
     let (mut differences, mut compared, mut matched) = (vec![], 0usize, 0usize);
-    // Ibis refuses to cite a record with neither title nor author (only correct
-    // output) where Zotero prints what little it has, often only "(n.d.)".
     let mut missing_details = vec![];
     for case in cases {
         let name = case["name"].as_str().ok_or("name")?;
@@ -218,7 +209,7 @@ fn compare(style: &str) -> TestResult {
             compared += 1;
             match (&zotero, ibis) {
                 (None, Err(_)) => {}
-                (Some(_), Err(error)) if error.contains("MissingDetails") => {
+                (Some(_), Err(error)) if error == "missing details" => {
                     missing_details.push(format!("{}:{name}", reader.name));
                     continue;
                 }
@@ -248,31 +239,34 @@ fn compare(style: &str) -> TestResult {
         differences.iter().map(Value::to_string).collect::<Vec<_>>().join(",\n")
     );
     let path = root.join("differences").join(format!("{style}.json"));
-    if std::env::var_os("IBIS_BLESS").is_some() {
-        std::fs::create_dir_all(root.join("differences"))?;
-        std::fs::write(&path, &report)?;
+    if std::env::var("IBIS_BLESS").as_deref() == Ok("1") {
+        fs::write(&path, &report)?;
     }
-    let recorded = std::fs::read_to_string(&path).unwrap_or_default();
-    assert!(
-        recorded == report,
-        "{style}: Ibis's differences from Zotero changed; review them, then rerun with IBIS_BLESS=1"
-    );
+    let recorded = fs::read_to_string(&path)?;
+    if recorded != report {
+        for (sign, from, to) in [("-", &recorded, &report), ("+", &report, &recorded)] {
+            for line in from.lines().filter(|line| !to.lines().any(|other| other == *line)) {
+                eprintln!("{style} {sign} {line}");
+            }
+        }
+        return Err(format!("{style}: Quick Copy differences changed").into());
+    }
     Ok(())
 }
 
 macro_rules! styles {
     ($($test:ident: $style:literal,)*) => {
-        // The formatter is the same JavaScript on every system, and the other
-        // golden tests replay it there; the whole corpus runs once, on Linux.
+        // One test per style so the harness can run them in parallel.
         $(#[test]
-        #[cfg_attr(not(target_os = "linux"), ignore = "the corpus runs on Linux")]
+        #[ignore = "scripts/dev.sh check release"]
         fn $test() -> TestResult {
             compare($style)
         })*
 
         #[test]
+        #[ignore = "scripts/dev.sh check release"]
         fn every_curated_style_is_compared() -> TestResult {
-            let fixture: Value = serde_json::from_str(&std::fs::read_to_string(
+            let fixture: Value = serde_json::from_slice(&fs::read(
                 Path::new(env!("CARGO_MANIFEST_DIR")).join(FIXTURE).join("expected.json"),
             )?)?;
             let mut styles: Vec<&str> = fixture["formats"].as_object().ok_or("formats")?.keys().map(String::as_str).collect();

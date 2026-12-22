@@ -1,24 +1,31 @@
 #if canImport(Sparkle)
 import AppKit
 import Sparkle
+import UserNotifications
 
 /// Sparkle owns verification and replacement. The app decides when replacing
 /// the running process interrupts nobody (`StagedUpdate`).
 @MainActor
-final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
+final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver, UNUserNotificationCenterDelegate {
     private let bundle: Bundle
     private let feed: String
     private let staged: StagedUpdate
     private lazy var updater = SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: self, delegate: self)
+    private var engine: EngineClient?
+    private var policy: UpdatesResult?
+    private var started = false
+    private var checkingManually = false
+    private var openSettings: () -> Void = {}
+    private static let notificationID = "ibis.update"
     /// What the updater is doing, for Settings, the menus and the picker's notice.
     private(set) lazy var status = UpdateStatus(
-        phase: .idle(lastChecked: updater.lastUpdateCheckDate), automatic: updater.automaticallyDownloadsUpdates,
+        phase: .idle(lastChecked: updater.lastUpdateCheckDate), automatic: false,
         check: { [weak self] in self?.checkNow() ?? false },
         install: { [weak self] in self?.installFound() },
         restart: { [weak self] in self?.restartNow() ?? false },
         canRestart: { [weak self] in self.map { !$0.staged.restarting && $0.staged.canRestart } ?? false },
         setAutomatic: { [weak self] in self?.setAutomatic($0) },
-        channel: channel, setChannel: { [weak self] in self?.setChannel($0) })
+        channel: FeedChannel.built(feed), setChannel: { [weak self] in self?.setChannel($0) })
     /// Sparkle's question about an update found while updates are not automatic, until Install answers it.
     private var foundReply: ((SPUUserUpdateChoice) -> Void)?
     /// The person chose Install and Relaunch: the update applies once ready, without waiting for idle.
@@ -66,10 +73,73 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
         return NSAttributedString(string: lines.joined(separator: "\n"))
     }
 
-    func start() {
-        staged.quiet = updater.automaticallyDownloadsUpdates
+    func start(engine: EngineClient, openSettings: @escaping () -> Void) {
+        self.engine = engine
+        self.openSettings = openSettings
+        UNUserNotificationCenter.current().delegate = self
+        loadPolicy(.read)
+    }
+
+    private func loadPolicy(_ request: UpdatesRequest, checkAfter: Bool = false) {
+        guard let engine, !status.updatingPolicy else { return }
+        status.updatingPolicy = true
+        Task {
+            defer {
+                status.updatingPolicy = false
+                status.changed()
+            }
+            do {
+                let policy = try await engine.updates(request)
+                applyPolicy(policy)
+                status.reportPolicyFailure(false)
+                try startIfNeeded()
+                if checkAfter {
+                    if !beginCheck(manual: true), !updater.sessionInProgress {
+                        status.notFound(lastChecked: updater.lastUpdateCheckDate)
+                    }
+                } else {
+                    if status.phase == .failed { status.notFound(lastChecked: updater.lastUpdateCheckDate) }
+                    if case .setChannel = request, policy.checks { _ = beginCheck(manual: false) }
+                }
+            } catch {
+                staged.failed(error)
+                // A failed write may have committed before its reply was lost.
+                // Reread once to reconcile and leave Check Now available for retry.
+                if let stored = try? await engine.updates(.read) {
+                    applyPolicy(stored)
+                    do { try startIfNeeded() } catch { staged.failed(error) }
+                } else {
+                    updater.automaticallyChecksForUpdates = false
+                    updater.automaticallyDownloadsUpdates = false
+                    staged.quiet = false
+                }
+                status.reportPolicyFailure(true)
+            }
+        }
+    }
+
+    private func startIfNeeded() throws {
+        guard !started else { return }
         if updater.sendsSystemProfile { updater.sendsSystemProfile = false }
-        try? updater.start()
+        try updater.start()
+        started = true
+    }
+
+    private func applyPolicy(_ policy: UpdatesResult) {
+        let channelChanged = self.policy.map { $0.channel != policy.channel } ?? false
+        self.policy = policy
+        status.applyPolicy(policy)
+        updater.updateCheckInterval = TimeInterval(policy.intervalSeconds)
+        updater.automaticallyChecksForUpdates = policy.checks
+        updater.automaticallyDownloadsUpdates = policy.checks
+        staged.quiet = policy.checks
+        if channelChanged, let reply = foundReply {
+            foundReply = nil
+            clearAlert()
+            status.dismissed(lastChecked: updater.lastUpdateCheckDate)
+            reply(.dismiss)
+        }
+        if policy.checks, foundReply != nil { answerFound(requested: false) }
     }
 
     private static func isHTTPS(_ url: URL?) -> Bool {
@@ -81,18 +151,20 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
         return staged.request()
     }
 
-    /// Turning automatic updates on answers a waiting offer: Sparkle fetches it, and it installs when Ibis is idle.
     private func setAutomatic(_ automatic: Bool) {
-        updater.automaticallyDownloadsUpdates = automatic
-        staged.quiet = automatic
-        guard automatic, foundReply != nil else { return }
-        answerFound(requested: false)
+        loadPolicy(.setChecks(on: automatic))
     }
 
-    /// Check Now runs the same background check Sparkle schedules, so every check
-    /// passes the same verification and staging.
+    /// Manual checks use Sparkle's background driver for verification and staging.
     private func checkNow() -> Bool {
+        guard !status.updatingPolicy, !updater.sessionInProgress, !staged.isStaged else { return false }
+        loadPolicy(.read, checkAfter: true)
+        return true
+    }
+
+    private func beginCheck(manual: Bool) -> Bool {
         guard updater.canCheckForUpdates, !updater.sessionInProgress, !staged.isStaged else { return false }
+        checkingManually = manual
         updater.checkForUpdatesInBackground()
         return true
     }
@@ -102,6 +174,7 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     private func answerFound(requested: Bool) {
         guard let reply = foundReply else { return }
         foundReply = nil
+        clearAlert()
         // Sparkle fetches or unpacks the update, then asks again in showReady, where it stages.
         installRequested = requested
         if !requested { status.found(version: foundVersion ?? "", downloading: true) }
@@ -111,27 +184,54 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     private func stage(version: String?, requested: Bool = false, _ install: @escaping () -> Void) {
         staged.stage(install, requested: requested)
         status.ready(version: version ?? foundVersion ?? "")
+        if !requested { alertForAction() }
     }
 
-    private var channel: String {
-        FeedChannel.chosen(stored: UserDefaults.standard.string(forKey: FeedChannel.key), feed: feed)
-    }
+    private var channel: String { policy?.channel.rawValue ?? FeedChannel.built(feed) }
 
-    /// Sparkle never installs an older build, so switching to Stable keeps this version until Stable passes it.
     private func setChannel(_ channel: String) {
-        guard FeedChannel.all.contains(channel) else { return }
-        UserDefaults.standard.set(channel, forKey: FeedChannel.key)
-        _ = checkNow()
+        guard let channel = UpdateChannel(rawValue: channel) else { return }
+        loadPolicy(.setChannel(channel: channel))
     }
 
     func feedURLString(for updater: SPUUpdater) -> String? { FeedChannel.feed(feed, for: channel) }
+
+    private func alertForAction() {
+        guard !checkingManually, !NSApp.isActive else { return }
+        Task {
+            let center = UNUserNotificationCenter.current()
+            guard (try? await center.requestAuthorization(options: [.alert])) == true,
+                  (foundReply != nil || staged.isStaged), !staged.restarting, !NSApp.isActive else { return }
+            let content = UNMutableNotificationContent()
+            content.title = PickerWords.text(.updateOfferTitle)
+            content.body = staged.isStaged ? PickerWords.text(.noticeRestartAction)
+                : PickerWords.text(.updateOfferBody)
+            try? await center.add(UNNotificationRequest(identifier: Self.notificationID, content: content, trigger: nil))
+        }
+    }
+
+    private func clearAlert() {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [Self.notificationID])
+        center.removeDeliveredNotifications(withIdentifiers: [Self.notificationID])
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        let identifier = response.notification.request.identifier
+        let action = response.actionIdentifier
+        await MainActor.run {
+            guard identifier == Self.notificationID, action == UNNotificationDefaultActionIdentifier else { return }
+            openSettings()
+        }
+    }
 
     func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
         UpdateRelaunch.mark()
     }
 
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
-        guard updateCheck == .updatesInBackground else { throw CocoaError(.userCancelled) }
+        guard policy != nil, updateCheck == .updatesInBackground else { throw CocoaError(.userCancelled) }
     }
 
     func updater(_ updater: SPUUpdater, shouldProceedWithUpdate item: SUAppcastItem, updateCheck: SPUUpdateCheck) throws {
@@ -172,7 +272,10 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
             foundReply = reply
             // With automatic updates on, a found update goes ahead by itself and installs when Ibis is idle.
             if updater.automaticallyDownloadsUpdates { answerFound(requested: false) }
-            else { status.found(version: item.displayVersionString, downloading: false) }
+            else {
+                status.found(version: item.displayVersionString, downloading: false)
+                alertForAction()
+            }
         @unknown default:
             reply(.dismiss)
         }
@@ -213,6 +316,7 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     }
 
     func dismissUpdateInstallation() {
+        clearAlert()
         foundReply = nil
         status.dismissed(lastChecked: updater.lastUpdateCheckDate)
     }
@@ -224,7 +328,9 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
+        if !staged.isStaged && foundReply == nil { clearAlert() }
         installRequested = false
+        checkingManually = false
         staged.finished(error: error)
         status.cycleEnded(lastChecked: updater.lastUpdateCheckDate, error: error, staged: staged.isStaged)
     }

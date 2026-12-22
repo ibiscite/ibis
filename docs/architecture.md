@@ -71,7 +71,7 @@ with other clients.
 Native shells call the shell section of the same method table. The engine
 answers each picker connection (`ibis_engine::picker::connection`); the daemon
 and `__picker_stdio` keep only framing, the delivery fence and the
-acknowledgement deadline. Every `picker/open` starts a check of the open
+acknowledgement deadline. Every `library/open` starts a check of the open
 library beside the reply, one at a time per process, so a reference added in
 a running Zotero is found as the person types. The check only reads: the
 connection takes up what it found at the next search or opening, so every
@@ -80,15 +80,18 @@ reports changed; a read that would start over (Zotero restarted, sharing back
 on) runs whole on an engine of its own, which the next opening without a
 citation in progress takes up. A slow, closed or refusing Zotero never delays
 the picker or its copies.
-An opening that must read its library (a new one, a reload) reads it on an
-engine of its own beside the connection and waits a second for it. A library
-not read by then answers `loading`; the shell asks `picker/wait-library`,
-which waits at most two seconds, well inside each shell's deadline for one
-turn, until the opening arrives ready or with the source's own problem. What
-the opening resumes waits with the read. Choosing another library or closing
-the connection cancels the read; an opening of the same library waits for it.
-Putting the picker away keeps the read, so the next summon takes it up rather
-than starting again, and nothing it read shows until then.
+`library/open` returns the opening immediately. Its `revision` stays fixed
+while the revision of each picker state advances with input. When a read is
+needed, the first reply says `loading`. A matching last good snapshot stays
+searchable. A different file, profile or Zotero selection starts empty.
+The engine reads on a worker and accepts the result between turns, preserving
+the current query and restoring the draft only once the library is ready.
+It pushes the completed opening as the parameters of `ibis/libraryChanged`
+with the same opening revision. A replacement opening cancels the read and
+the engine discards even an already queued completion for an older revision.
+A delivery and its acknowledgement stay together on the stream. Word takes
+the same change through one HTTP subscription outside the pane's turn queue.
+
 Every picker reads and writes the Nightly app's settings folder, the one
 `--app-libraries` reads (`settings::Channel`). A summon of the GTK picker's
 hidden window opens again on its connection, so the warm engine checks the
@@ -154,10 +157,12 @@ A shell that writes the clipboard itself, such as the
 [WinUI picker](../native/windows/README.md) or [GTK picker](../native/linux/README.md),
 starts `ibis __picker_daemon`. It authenticates the same-user socket or
 named pipe and relays the picker session to the warm engine. The engine checks
-the preview ticket and holds the delivery until the shell acknowledges the
-native write. A relay that can paste holds the delivery fence across that
-turn. A drain for a newer build waits for the acknowledgement or its
-deadline. If no daemon of its build can be used, the relay serves the shell
+the preview ticket and waits for the shell to acknowledge the grant.
+Each method row supplies a monotonic deadline for the request and reply.
+For Word, a held acknowledgement frees the connection for field requests.
+The relay retains the delivery fence until it forwards the matching receipt
+reply, the shell disconnects or the held write expires. A successor waits
+for that fence before opening its listener. If no daemon of its build can be used, the relay serves the shell
 with an engine of its own, as `ibis __picker_stdio` does.
 The engine interprets captured app identifiers on the running operating
 system for both format selection and paste policy.
@@ -180,10 +185,10 @@ through `picker/pdf-place`; `ibis_engine::picker::pdf_places` keeps the page
 and a learned printed-page offset per attachment in `pdf-places.json`, and
 Peek returns them with the PDF. Verified page labels win over an offset.
 Every Return carries a new
-`DeliveryId`. Before granting the paste, `ibis_engine::delivered` claims it in
-`deliveries.json` under a lock all processes share. A Return asked for again
-with the same ID, of the same or another engine, can copy but never paste a
-second time.
+`DeliveryId`. Before granting a delivery, `ibis_engine::delivered` claims it in
+`deliveries.json` under a lock all processes share. A repeat of a recorded ID
+returns `already-delivered`, even after a restart. A held Word write stays
+unknown on disk until the engine receives its outcome.
 
 ## Data and identity
 
@@ -268,19 +273,21 @@ so each recognized page can be checkpointed. Model startup and recognition
 share a three-minute per-page limit in the worker. File access and MCP
 attachment grants are checked again when a client requests passages.
 
-Zotero reads use the same pinned Zotero-to-CSL mapping in both modes:
+Both local readers require Zotero 10 and use the same pinned Zotero-to-CSL
+mapping. An older local API or database prompts the person to update Zotero.
 
-- **Running:** the local API. Zotero 10 reconciles item versions and fetches
-  changed records; Zotero 7–9 reread records. A changed API instance or
-  backwards counter forces a full read.
+- **Running:** Ibis checks the server ID and local transaction counters,
+  including unsynced edits. A matching inventory skips item reads. Better
+  BibTeX keys outside Zotero’s own field are checked separately. A changed
+  API instance or backwards counter forces a full read.
 - **Closed:** reuse one private file set in the per-user app cache, shared by
-  the desktop and CLI. Refresh when the database, sidecars or Better BibTeX
-  files change in size, modification time or sampled SHA-256 fingerprint.
+  the desktop and CLI. Refresh when the database, sidecars or Better BibTeX’s
+  `read-only.json` change in size, modification time or sampled SHA-256 fingerprint.
   Refresh stages and flushes private files, checks the source stayed unchanged,
   then renames the set with its stamp published last under one cache lease.
   SQLite checks and reads only the cache; the live database is never opened.
   Changed copies are retried at most three times (5A).
-  Schemas newer than the tested ceiling read with a
+  Userdata schemas below 129 predate Zotero 10. Schemas above 131 read with a
   source warning after required table, column and lookup shapes validate;
   incompatible layouts are refused.
 
@@ -366,7 +373,7 @@ identity and the citable revision checked during commit; the app holds the engin
 clipboard on the main thread. Clipboard and paste proof remain native-owned.
 Enter sends one `picker/deliver` with the shown ticket and content hash. The
 engine re-cites and commits the citation, checks a project's keys, claims the
-delivery so a repeat can only copy, and returns one grant: the text with its
+delivery ID and returns one grant containing the text with its
 HTML and RTF, the plan (paste, or copy with its reason), any Word field, and a
 project append with its undo. The shell writes the clipboard, pastes when the
 plan says so and answers with one receipt. A declined native effect rolls the
@@ -442,8 +449,8 @@ The picker screen's `DeliveryPlan` names the action, target and any reason
 for Copy. Return carries the plan that was shown. The engine can revoke an
 offered paste before granting the checked write, and a shown Copy stays Copy.
 After acknowledging the write, shells send a typed `DeliveryEffect` to
-`picker/delivery-receipt` for the wording. That read can be retried without
-repeating a clipboard write or paste. Paste uses a one-use proof tied to
+`picker/delivery-receipt` with the original delivery ID. A lost reply never
+triggers another native write. Paste uses a one-use proof tied to
 the target, picker presentation and clipboard generation:
 
 - **macOS:** requires Accessibility and paste-event authorization. Captured
@@ -514,8 +521,8 @@ Delivery begins with the shown preview's one-use ticket. The daemon recites
 it and keeps the checked preview, library publication lock and settings
 writer lease through the shell's acknowledgment. The shell holds a local
 file lock that keeps a replacement daemon from starting while the native
-effect is in flight. Drain lets an admitted delivery finish. An acknowledgement deadline
-bounds the guard at two seconds. EOF also releases it. The C ABI writes the engine's plain text, HTML and RTF in the app
+effect is in flight. The initial acknowledgement is due within the delivery
+budget. A held Word insertion has its own deadline through the receipt reply. The C ABI writes the engine's plain text, HTML and RTF in the app
 with the Accessibility grant. It then uses the existing focus, clipboard and
 timing proofs in 0029 to paste after the
 panel hides. A lost delivery reply is never replayed. Nor is a picker intent:
@@ -532,9 +539,11 @@ The [Ibis window](design.md#the-ibis-window) uses the `home/*` shell
 contract in `ibis-core/src/contract/home.rs`. Its connection is independent
 of the picker so a document check or pack leaves search and citation delivery
 available. `home/model` supplies sections and labels from the engine.
-`home/start` starts one job per connection. `home/poll` reads the current
-phase or final result, and `home/cancel` and connection closure signal the
-worker’s cancellation token. A running job keeps its slot until it stops.
+After `changes/subscribe`, `home/start` returns a job ID. Scoped `ibis/changed`
+events carry the current phase, selected document and final result. The job
+ID is the revision. A fresh snapshot includes the latest state. Cancelling
+a job or replacing a document check invalidates its worker before signalling
+cancellation. Closing the connection drops the job and its document data.
 The shell reads results on the original connection and handles clipboard,
 open and reveal actions in response to the person’s request.
 

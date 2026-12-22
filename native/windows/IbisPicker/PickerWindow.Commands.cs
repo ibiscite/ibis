@@ -32,6 +32,11 @@ public sealed partial class PickerWindow
             new PointerEventHandler((sender, args) => actionsPressedByMouse = IsMousePress(sender, args)), true);
         TrackFlyout(actionsMenu);
         copiedScreenshotAction.Click += (_, _) => UseCopiedScreenshot();
+        var copied = new MenuFlyoutItem { Text = SettingsDeclaration.Text("useCopiedScreenshot") };
+        copied.Click += (_, _) => UseCopiedScreenshot();
+        var images = new MenuFlyout { Items = { copied } };
+        TrackFlyout(images);
+        ScreenSearchTool.ContextFlyout = images;
         noticeAction.Click += (_, _) =>
         {
             if (notice is { } shown && CanActOnNotice(shown))
@@ -39,6 +44,18 @@ public sealed partial class PickerWindow
             else if (notice is null)
                 LocatePickerLibrary();
         };
+        NoticeBar.PointerEntered += (_, _) =>
+        {
+            pointerOnNotice = true;
+            NoticeInteractionChanged();
+        };
+        NoticeBar.PointerExited += (_, _) =>
+        {
+            pointerOnNotice = false;
+            NoticeInteractionChanged();
+        };
+        NoticeBar.GotFocus += (_, _) => NoticeInteractionChanged();
+        NoticeBar.LostFocus += (_, _) => dispatcher.TryEnqueue(NoticeInteractionChanged);
         NoticeBar.CloseButtonClick += (_, _) =>
         {
             if (notice is { } shown && CanRun(PickerActionId.DismissNotice))
@@ -81,11 +98,9 @@ public sealed partial class PickerWindow
     {
         screen = state?.Screen;
         palette = state?.Palette;
-        Search.PlaceholderText = screen?.SearchPrompt ?? SettingsDeclaration.Text("search");
-        AutomationProperties.SetName(Search, Search.PlaceholderText);
+        ShowSearchPrompt();
         ShowBands();
-        Hint(ActionsButton, Action(PickerActionId.Actions), "Ctrl+K");
-        ShowSearchTools();
+        Hint(ActionsButton, Action(PickerActionId.Actions));
         if (Action(PickerActionId.Actions) is { } actions)
             ActionsButton.Content = actions.Label.TrimEnd('…', '.');
         if (Action(PickerActionId.Deliver) is { } deliver)
@@ -95,19 +110,35 @@ public sealed partial class PickerWindow
             string tip = key is null ? deliver.Label : $"{deliver.Label} ({key})";
             if (Action(PickerActionId.Copy) is { } copy && copy.Label != deliver.Label)
             {
-                string copyKey = PickerKeys.Shown(copy) ?? "Alt+click";
-                tip += $"\n{SettingsDeclaration.Text("copyInstead")} ({copyKey})";
+                string? copyKey = PickerKeys.Shown(copy);
+                tip += $"\n{SettingsDeclaration.Text("copyInstead")}";
+                if (copyKey is not null) tip += $" ({copyKey})";
             }
             ToolTipService.SetToolTip(CopyCitation, tip);
         }
     }
 
+    private void ShowSearchPrompt()
+    {
+        Search.PlaceholderText = formatOpen ? SettingsDeclaration.Text("searchFormats") : screen?.SearchPrompt ?? SettingsDeclaration.Text("search");
+        AutomationProperties.SetName(Search, Search.PlaceholderText);
+        IbisSearchMark.Visibility = formatOpen ? Visibility.Collapsed : Visibility.Visible;
+        FormatMark.Visibility = formatOpen ? Visibility.Visible : Visibility.Collapsed;
+        ShowSearchTools();
+    }
+
     /// <summary>Search from Screen and Choose Library, named and enabled by the engine, while the search is empty.</summary>
     private void ShowSearchTools()
     {
-        bool shown = Search.Text.Length == 0;
-        SearchTools.Opacity = shown ? 1 : 0;
-        SearchTools.IsHitTestVisible = shown;
+        bool shown = !formatOpen && palette is null && Search.Text.Length == 0
+            && !Collapses(CollapseRole.Tools);
+        if (!shown && (ClipboardTool.FocusState != FocusState.Unfocused || ScreenSearchTool.FocusState != FocusState.Unfocused || LibraryTool.FocusState != FocusState.Unfocused))
+            Search.Focus(FocusState.Programmatic);
+        ClipboardTool.IsEnabled = Search.IsEnabled && !Practicing && editorRequest is null;
+        string clipboardLabel = SettingsDeclaration.Text("suggestClipboard");
+        AutomationProperties.SetName(ClipboardTool, clipboardLabel);
+        ToolTipService.SetToolTip(ClipboardTool, clipboardLabel);
+        SearchTools.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
         foreach (var (button, id) in new[] { (ScreenSearchTool, PickerActionId.SearchFromScreen), (LibraryTool, PickerActionId.ChooseLibrary) })
         {
             var action = Action(id);
@@ -116,7 +147,7 @@ public sealed partial class PickerWindow
             button.IsEnabled = CanRun(id);
             button.IsTabStop = shown;
             if (action is not null)
-                Hint(button, action, "");
+                Hint(button, action);
         }
     }
 
@@ -126,72 +157,20 @@ public sealed partial class PickerWindow
             Run(id, button);
     }
 
-    private static void Hint(Button button, PickerAction? action, string fallback)
+    private static void Hint(Button button, PickerAction? action)
     {
-        string key = action is null ? fallback : PickerKeys.Shown(action) ?? "";
-        string label = action?.Label ?? AutomationProperties.GetName(button);
-        AutomationProperties.SetName(button, label);
+        if (action is null)
+            return;
+        string key = PickerKeys.Shown(action) ?? "";
+        AutomationProperties.SetName(button, action.AccessibleName);
         AutomationProperties.SetAcceleratorKey(button, key);
-        ToolTipService.SetToolTip(button, key.Length == 0 ? label : $"{label} ({key})");
+        ToolTipService.SetToolTip(button, key.Length == 0 ? action.Description : $"{action.Description} ({key})");
     }
 
     private PickerAction? Action(PickerActionId id) => screen?.Actions.FirstOrDefault(action => action.Id == id);
 
-    /// <summary>The engine allows the command now and this picker has a place for it. What a command
-    /// needs (a highlight, a draft, something to undo, no practice) is the engine's to say, in
-    /// <see cref="PickerAction.Enabled"/>; the arms below only wait for what this window is still
-    /// doing itself (opening, typing not yet sent) or need a control that is showing, as on the Mac.</summary>
-    private bool CanRun(PickerActionId id)
-    {
-        if (Action(id) is not { Enabled: true } || closing.IsCancellationRequested)
-            return false;
-        if (notice is { } shown && shown.Command == id)
-            return CanActOnNotice(shown);
-        return CanRunHere(id);
-    }
-
-    /// <summary>Whether this window can run the command now, apart from a notice that offers it.</summary>
-    private bool CanRunHere(PickerActionId id)
-    {
-        return id switch
-        {
-            PickerActionId.Settings or PickerActionId.Actions or PickerActionId.KeepOpen or PickerActionId.KeyboardHelp
-                or PickerActionId.LargerPicker or PickerActionId.OpenIbisWindow or PickerActionId.CitedSinceOpening => true,
-            PickerActionId.LargerText or PickerActionId.SmallerText or PickerActionId.ResetTextSize => engine is not null,
-            PickerActionId.OpenSource => !opening && (openedLibrary?.File is not null || ZoteroLibrary),
-            PickerActionId.FocusFooter => Search.FocusState != FocusState.Unfocused &&
-                CitationFooter.Visibility == Visibility.Visible && FooterTarget() is not null,
-            PickerActionId.Practice or PickerActionId.ChooseLibrary or PickerActionId.Reload or PickerActionId.LocateLibrary
-                or PickerActionId.EnableOnlineLookup => !opening,
-            PickerActionId.Deliver or PickerActionId.Copy => Search.IsEnabled && (preview is not null || PreviewPending),
-            PickerActionId.DeliverBibliography => Search.IsEnabled && !InputPending && preview?.Entry is not null,
-            PickerActionId.Format => FormatChooser.IsEnabled,
-            PickerActionId.WhyFormat => FormatChooser.IsEnabled && !InputPending,
-            PickerActionId.Page or PickerActionId.KeepOrder => Search.IsEnabled && !InputPending,
-            PickerActionId.Peek => Search.IsEnabled && (palette is null ? shownState?.Highlight is not null : shownState?.Citation.Length > 0),
-            PickerActionId.ClearSearch => Search.IsEnabled && Search.Text.Length != 0,
-            PickerActionId.Toggle or PickerActionId.Undo or PickerActionId.Redo or PickerActionId.StartOver
-                or PickerActionId.ReopenLast => Search.IsEnabled,
-            PickerActionId.SearchFromScreen or PickerActionId.ReferenceList or PickerActionId.SortRelevance
-                or PickerActionId.SortYear or PickerActionId.SortDateAdded => Search.IsEnabled && !opening,
-            PickerActionId.DismissNotice => notice?.Prompt is not null || notice?.AssistantOutput is not null
-                || notice?.Kind == PickerNoticeKind.OnlineResult,
-            PickerActionId.LookupOnline or PickerActionId.RetractionCheck or PickerActionId.FindFreeCopy
-                or PickerActionId.DeadLinkCheck
-                or PickerActionId.ArchiveLink or PickerActionId.SaveArchiveLink or PickerActionId.AddLookupBibtex
-                or PickerActionId.AddLookupZotero or PickerActionId.UndoLookup or PickerActionId.CopyOnlineResult => !opening,
-            PickerActionId.WordBibliography or PickerActionId.WordRefresh or PickerActionId.WordRestyle => !opening,
-            PickerActionId.CitationDetails => CitationPreviewButton.Visibility == Visibility.Visible,
-            // Only through the notice that offers it, above.
-            PickerActionId.RespondToNotice => false,
-            // A row's own menu and buttons and a notice's fixes run where they show, not from here.
-            PickerActionId.RowMenu or PickerActionId.Library or PickerActionId.OpenReference or PickerActionId.OpenAtPage
-                or PickerActionId.RevealInZotero or PickerActionId.AllowPaste or PickerActionId.AllowFileAccess => false,
-            // Not built on this system yet: fixtures/parity-gaps.txt lists each.
-            PickerActionId.QuickLookPdf or PickerActionId.ShareReferences or PickerActionId.VerifyCitations
-                or PickerActionId.AddReference or PickerActionId.ResetPosition => false,
-        };
-    }
+    private bool CanRun(PickerActionId id) =>
+        Action(id) is { Enabled: true } && !closing.IsCancellationRequested;
 
     private void Run(PickerActionId id, Control? origin = null)
     {
@@ -206,6 +185,15 @@ public sealed partial class PickerWindow
     /// <summary>The command itself, as its key runs it.</summary>
     private void Execute(PickerActionId id, Control? origin = null)
     {
+        if (Action(id) is { Enabled: true, Intent: { } intent } && !Practicing)
+        {
+            if (intent is PickerIntentToggle && palette is not null)
+                return;
+            SubmitAct(intent, clearSearch: intent is PickerIntentStartOver or PickerIntentClearSearch);
+            if (intent is PickerIntentStartOver or PickerIntentClearSearch)
+                Search.Focus(FocusState.Programmatic);
+            return;
+        }
         switch (id)
         {
             case PickerActionId.Settings:
@@ -215,8 +203,7 @@ public sealed partial class PickerWindow
                 OpenActions();
                 break;
             case PickerActionId.KeepOpen:
-                SetKeepOpen(!keepOpen);
-                HideIfInactive();
+                SubmitAct(new PickerIntentSetKeepOpen(screen?.KeepOpen != true));
                 break;
             case PickerActionId.LargerText:
             case PickerActionId.SmallerText:
@@ -224,7 +211,7 @@ public sealed partial class PickerWindow
                 ChangeTextSize(id);
                 break;
             case PickerActionId.OpenSource:
-                OpenSource();
+                OpenSource(openedLibrary?.File);
                 break;
             case PickerActionId.FocusFooter:
                 FooterTarget()?.Focus(FocusState.Keyboard);
@@ -232,6 +219,7 @@ public sealed partial class PickerWindow
             case PickerActionId.Practice:
                 StartPractice();
                 break;
+            case PickerActionId.Library:
             case PickerActionId.ChooseLibrary:
                 if (Practicing)
                     EndPractice(reopen: true);
@@ -239,6 +227,13 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.LocateLibrary:
                 LocatePickerLibrary();
+                break;
+            case PickerActionId.AllowPaste:
+                // Windows has no Accessibility grant. The paste switch lives under Citing.
+                ShowSettingsPage(SettingsPageId.Citing);
+                break;
+            case PickerActionId.AllowFileAccess:
+                _ = PerformEffect(new PickerEffectOpen("ms-settings:privacy-broadfilesystemaccess"));
                 break;
             case PickerActionId.Reload:
                 ReloadLibrary();
@@ -269,13 +264,13 @@ public sealed partial class PickerWindow
             case PickerActionId.WhyFormat:
                 ExplainFormat();
                 break;
-            case PickerActionId.Toggle when shownState?.Highlight is { } item:
-                SubmitAct(new PickerIntentToggle(item));
+            case PickerActionId.RowMenu:
+                ShowTargetRowMenu();
                 break;
             case PickerActionId.Page:
                 // The same key folds the open citation away again.
                 if (!CloseDetails())
-                    EditDetails();
+                    EditDetails(Action(id)?.EditItem);
                 break;
             case PickerActionId.Peek:
                 TogglePeek();
@@ -284,57 +279,40 @@ public sealed partial class PickerWindow
                 // Opens or folds the citation, as clicking its shelf does.
                 CitationPreviewClicked(CitationPreviewButton, new RoutedEventArgs());
                 break;
-            case PickerActionId.KeepOrder when shownState is { } state:
-                SubmitAct(new PickerIntentKeepOrder(!state.KeepOrder));
-                break;
             case PickerActionId.ClearSearch when Practicing:
                 Search.Text = "";
-                break;
-            case PickerActionId.ClearSearch:
-                ClearSearch();
-                break;
-            case PickerActionId.Undo:
-                SubmitAct(new PickerIntentUndo());
-                break;
-            case PickerActionId.Redo:
-                SubmitAct(new PickerIntentRedo());
-                break;
-            case PickerActionId.StartOver:
-                SubmitAct(new PickerIntentStartOver(), clearSearch: true);
-                Search.Focus(FocusState.Programmatic);
                 break;
             case PickerActionId.ReopenLast:
                 SubmitAct(new PickerIntentReopenLast());
                 Search.Focus(FocusState.Programmatic);
                 break;
-            case PickerActionId.LookupOnline:
-            case PickerActionId.RetractionCheck:
-            case PickerActionId.FindFreeCopy:
-            case PickerActionId.DeadLinkCheck:
-            case PickerActionId.ArchiveLink:
-            case PickerActionId.SaveArchiveLink:
-            case PickerActionId.AddLookupBibtex:
-            case PickerActionId.AddLookupZotero:
-            case PickerActionId.UndoLookup:
             case PickerActionId.EnableOnlineLookup:
                 SubmitAct(new PickerIntentOnline(id));
                 break;
             case PickerActionId.CopyOnlineResult:
-                if (notice is { Kind: PickerNoticeKind.OnlineResult } result)
+                // A problem can cover the result while its command is still available.
+                if (notice is { Dismissible: true, Prompt: null, AssistantOutput: null } result)
+                    CopyText(result.Text);
+                break;
+            case PickerActionId.AddReference:
+                if (string.IsNullOrWhiteSpace(Search.Text))
+                    OpenAddReference();
+                else
+                    SubmitAct(new PickerIntentLookupText(Search.Text));
+                break;
+            case PickerActionId.ResetPosition:
+                PlacePopup(Handle);
+                if (peekPopup.IsOpen)
                 {
-                    var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
-                    data.SetText(result.Text);
-                    Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+                    peekRequest = null;
+                    UpdatePeek();
                 }
                 break;
-            case PickerActionId.SortRelevance:
-                SubmitAct(new PickerIntentSort(PickerSort.Relevance));
+            case PickerActionId.ShareReferences when shownState is { } selection:
+                OpenIbisWindow()?.ShareReferences(selection.Citation, openedLibrary?.File);
                 break;
-            case PickerActionId.SortYear:
-                SubmitAct(new PickerIntentSort(PickerSort.Year));
-                break;
-            case PickerActionId.SortDateAdded:
-                SubmitAct(new PickerIntentSort(PickerSort.DateAdded));
+            case PickerActionId.VerifyCitations:
+                CheckClipboardCitations();
                 break;
             case PickerActionId.OpenIbisWindow:
                 OpenIbisWindow();
@@ -344,9 +322,6 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.ReferenceList:
                 SubmitAct(new PickerIntentReferenceList());
-                break;
-            case PickerActionId.LargerPicker:
-                ToggleLargerPicker();
                 break;
             case PickerActionId.KeyboardHelp:
                 // Every key, where each can also be changed, as Help's Keyboard Shortcuts.
@@ -359,19 +334,22 @@ public sealed partial class PickerWindow
             case PickerActionId.WordBibliography:
             case PickerActionId.WordRefresh:
             case PickerActionId.WordRestyle:
-                // The command works on Word's document, so the picker gives Word back the keyboard.
-                string? format = shownState?.Format;
-                HidePopup(returnFocus: true);
-                _ = RunWordCommand(id, format);
+                _ = RunWordCommand(id);
                 break;
         }
     }
 
-    // The picker is hidden by now, so the report, success or not, comes from the notification area.
-    private async Task RunWordCommand(PickerActionId id, string? format)
+    private async Task RunWordCommand(PickerActionId id)
     {
-        string report = await WordPane.DocumentAsync(id, format);
-        notificationArea?.Notify(report);
+        // Only a format the engine offers for Restyle is a Word style. With a key format
+        // the CLI keeps the document's style, or uses its default for a new document.
+        string? format = Action(PickerActionId.WordRestyle)?.Enabled == true ? shownState?.Format : null;
+        bool ready = await ReturnToWordAsync();
+        if (closing.IsCancellationRequested)
+            return;
+        string report = ready ? await WordPane.DocumentAsync(id, format) : SettingsDeclaration.Text("picker-word-not-done");
+        if (!closing.IsCancellationRequested)
+            notificationArea?.Notify(report);
     }
 
     // VK_PROCESSKEY: Windows reports this key while an input method owns the keystroke.
@@ -382,7 +360,7 @@ public sealed partial class PickerWindow
     {
         // While an input method composes, its keys are its own: Enter picks a candidate, arrows move
         // through them, Escape cancels the composition. The picker acts on none of them.
-        if (composing || (int)args.Key == VkProcessKey)
+        if (pickerDialog is not null || composing || (int)args.Key == VkProcessKey)
             return;
         // Alt held alone shows the Alt+number on each visible row; any other key ends the wait. Alt repeats.
         if (args.Key != VirtualKey.Menu)
@@ -400,9 +378,10 @@ public sealed partial class PickerWindow
     }
 
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? numbersTimer;
+    private void RefreshRowNumbers(object? sender, object args) => ShowRowNumbers(true);
 
     /// <summary>
-    /// After half a second of Alt alone, each row Alt+1 to 9 reaches shows its key over the year, as the Mac shows
+    /// After half a second of Alt alone, each row Alt+1 to 9 reaches shows its key over the row buttons, as the Mac shows
     /// Command+number; letting go hides them. A quick Alt+number never flashes them.
     /// </summary>
     private void HoldNumbers(bool held)
@@ -410,6 +389,7 @@ public sealed partial class PickerWindow
         numbersTimer?.Stop();
         if (!held)
         {
+            Results.LayoutUpdated -= RefreshRowNumbers;
             ShowRowNumbers(false);
             return;
         }
@@ -418,7 +398,11 @@ public sealed partial class PickerWindow
             numbersTimer = dispatcher.CreateTimer();
             numbersTimer.Interval = TimeSpan.FromMilliseconds(500);
             numbersTimer.IsRepeating = false;
-            numbersTimer.Tick += (_, _) => ShowRowNumbers(true);
+            numbersTimer.Tick += (_, _) =>
+            {
+                Results.LayoutUpdated += RefreshRowNumbers;
+                ShowRowNumbers(true);
+            };
         }
         numbersTimer.Start();
     }
@@ -426,8 +410,16 @@ public sealed partial class PickerWindow
     /// <summary>Match engine commands and handle the picker's native navigation and dismissal.</summary>
     private bool RunKey(KeyRoutedEventArgs args)
     {
-        if (menuOpen || PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) is not { } pressed)
+        if (menuOpen || reviewingAddition || PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) is not { } pressed)
             return false;
+        if (!Practicing && !opening && !InputPending && screen?.RowMenuTarget is { } previewItem &&
+            previewKeys.FirstOrDefault(key => key.Id == "open-preview") is { } preview &&
+            PickerKeys.Has([preview.Key], pressed))
+        {
+            if (!args.KeyStatus.WasKeyDown)
+                OpenPreviewFor(previewItem);
+            return true;
+        }
         var origin = FocusManager.GetFocusedElement(Layout.XamlRoot) as Control;
         bool inSearch = Search.FocusState != FocusState.Unfocused;
         if (screen is null && ((savedSettings?.Keys.FirstOrDefault(key => key.Command == PickerActionId.Settings) is { } settingsKey)
@@ -440,55 +432,43 @@ public sealed partial class PickerWindow
         // Return and Space still press a focused button.
         if (pressed is "Return" or "Space" && origin is ButtonBase)
             return false;
-        if (pressed == "Escape" && CancelScreenReading())
-            return true;
-        // The open citation and the format chooser take plain keys; Control and Alt commands still run, as on the Mac.
-        if (detailsOpen || formatOpen)
+        if (pressed == "Escape")
         {
-            if (pressed == "Escape")
+            if (!args.KeyStatus.WasKeyDown)
+                EscapePicker();
+            return true;
+        }
+        if (mode != PickerMode.Results)
+        {
+            if (formatOpen)
             {
-                if (!args.KeyStatus.WasKeyDown && !CloseFormats())
-                    CloseDetails();
-                return true;
+                if (PickerKeys.Has(Action(PickerActionId.Format)?.Keys, pressed))
+                {
+                    if (!args.KeyStatus.WasKeyDown)
+                        CloseFormats();
+                    return true;
+                }
+                // Editing shortcuts belong to the format query, never to the reference draft.
+                return inSearch && FormatSearchKey(pressed);
             }
             if (!pressed.StartsWith("Control+", StringComparison.Ordinal) && !pressed.StartsWith("Alt+", StringComparison.Ordinal))
                 return false;
         }
-        if (pressed == "Escape" && peekItem is not null)
-        {
-            ClosePeek();
-            return true;
-        }
-        if (pressed == "Escape" && palette is not null)
-        {
-            if (!args.KeyStatus.WasKeyDown)
-                SubmitAct(new PickerIntentClosePalette());
-            Search.Focus(FocusState.Programmatic);
-            return true;
-        }
-        if (pressed == "Escape" && !inSearch && Search.IsEnabled)
-        {
-            Search.Focus(FocusState.Programmatic);
-            return true;
-        }
-        // The engine says when Tab adds (typed search, highlight, no palette or practice); the
-        // field's own text is checked live. Otherwise Tab moves to the next control.
-        if (inSearch && Search.Text.Trim().Length > 0 && shownState?.Screen.TypedAdd is { } typedAdd
-            && PickerKeys.Has([typedAdd], pressed))
+        // While a search is queued, Add follows that search. Its reply decides
+        // which pending works to stage and whether to clear the field.
+        if (inSearch && Search.Text.Trim().Length > 0 &&
+            ((shownState?.Screen.TypedAdd is { } typedAdd && PickerKeys.Has([typedAdd], pressed)) ||
+             (pressed == "Tab" && InputPending && !Practicing && palette is null && shownState?.Query != Search.Text)))
         {
             if (!args.KeyStatus.WasKeyDown)
                 SubmitAct(new PickerIntentAdd(), clearSearch: true);
             return true;
         }
-        // Shift+F10 or the menu key opens the highlighted row's menu, not the text box's.
-        if ((PickerKeys.Has(Action(PickerActionId.RowMenu)?.Keys, pressed, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(pressed, "Application", StringComparison.OrdinalIgnoreCase)) && inSearch &&
-            Results.SelectedItem is PickerResult { Toggles: true } &&
-            Results.ContainerFromItem(Results.SelectedItem) is ListViewItem row)
+        // The hardware menu key is an alias for the engine's Shift+F10 command.
+        if (pressed == "Application" && inSearch && CanRun(PickerActionId.RowMenu))
         {
-            // After the key is done: F10 would otherwise close the menu it opens.
             if (!args.KeyStatus.WasKeyDown)
-                dispatcher.TryEnqueue(() => ShowRowMenu(row));
+                Run(PickerActionId.RowMenu);
             return true;
         }
         if (pressed is ['A', 'l', 't', '+', >= '1' and <= '9'] && inSearch)
@@ -503,25 +483,27 @@ public sealed partial class PickerWindow
             return true;
         }
 
+        if (pressed == "Return" && (screen is not null || Search.IsEnabled))
+        {
+            if (!args.KeyStatus.WasKeyDown)
+                SubmitReturn(origin);
+            return true;
+        }
+
         foreach (var action in screen?.Actions ?? [])
         {
             if (!PickerKeys.Has(action.Keys, pressed) || (Practicing && action.Id is not (PickerActionId.Settings
                 or PickerActionId.Actions or PickerActionId.ChooseLibrary or PickerActionId.ClearSearch)))
                 continue;
-            if (action.Id == PickerActionId.Toggle && inSearch && Search.IsEnabled && (action.Enabled || InputPending))
-            {
-                // In search the engine adds its pending reference and clears the query.
-                if (!args.KeyStatus.WasKeyDown && (InputPending ||
-                    shownState?.Citation.Any(entry => entry.Added && entry.Row.Id == shownState.Highlight) != true))
-                    SubmitAct(new PickerIntentAdd(), clearSearch: true);
-                return true;
-            }
-            // Return runs the highlighted palette command, or delivers the citation.
-            if (action.Id == PickerActionId.Deliver && Search.IsEnabled && screen?.EnterAction != PickerEnterAction.Recovery &&
-                (palette is not null || InputPending))
+            if (action.Id == PickerActionId.Toggle && inSearch && palette is null &&
+                Search.IsEnabled && (action.Enabled || InputPending))
             {
                 if (!args.KeyStatus.WasKeyDown)
-                    SubmitReturn(origin);
+                {
+                    // Select synchronously so typing before the reply replaces the whole query.
+                    Search.SelectAll();
+                    SubmitAct(new PickerIntentToggleHighlighted());
+                }
                 return true;
             }
             if (action.Id == PickerActionId.Copy && Search.IsEnabled && InputPending)
@@ -530,6 +512,8 @@ public sealed partial class PickerWindow
                     SubmitCopy(copyOnly: true);
                 return true;
             }
+            if (action.Id == PickerActionId.FocusFooter && (!inSearch || FooterTarget() is null))
+                continue;
             if (CanRun(action.Id))
             {
                 // A held key runs its command once.
@@ -546,14 +530,6 @@ public sealed partial class PickerWindow
                 }
                 return true;
             }
-            // Return runs a library screen's first choice, as on the Mac.
-            if (action.Id == PickerActionId.Deliver && screen is { EnterAction: PickerEnterAction.Recovery, Empty.Primary: { } primary } &&
-                CanRun(primary.Id))
-            {
-                if (!args.KeyStatus.WasKeyDown)
-                    Run(primary.Id, origin);
-                return true;
-            }
         }
 
         if (inSearch && Search.IsEnabled && pressed is "Up" or "Down")
@@ -561,37 +537,84 @@ public sealed partial class PickerWindow
             SubmitAct(new PickerIntentMove(pressed == "Up" ? -1 : 1));
             return true;
         }
-        // Escape clears the search first, then any references not yet delivered, so they never leak
-        // into the next citation, and then hides. Clicking away keeps them to resume.
-        if (pressed == "Escape" && inSearch && !Practicing && Search.Text.Length == 0 &&
-            shownState?.Citation.Any(entry => entry.Added) == true)
-        {
-            if (!args.KeyStatus.WasKeyDown)
-                SubmitAct(new PickerIntentStartOver());
-            return true;
-        }
-        if (pressed == "Escape" && Search.Text.Length == 0)
-        {
-            if (!args.KeyStatus.WasKeyDown)
-                DismissPopup();
-            return true;
-        }
         return false;
+    }
+
+    private void EscapePicker(bool waitForDraft = true)
+    {
+        if (screen is not { } policy)
+        {
+            if (!opening)
+                DismissPopup(returnFocus: true);
+            return;
+        }
+
+        foreach (var step in policy.EscapeSteps)
+        {
+            switch (step)
+            {
+                case PickerEscapeStep.Popover:
+                    if (CancelScreenReading())
+                        return;
+                    break;
+                case PickerEscapeStep.Details:
+                    if (SetMode(PickerMode.Results))
+                        return;
+                    break;
+                case PickerEscapeStep.Peek:
+                    if (peekRequest is not null)
+                    {
+                        ClosePeek();
+                        return;
+                    }
+                    break;
+                case PickerEscapeStep.Palette:
+                    if (shownState?.Palette is not null)
+                    {
+                        SubmitAct(new PickerIntentClosePalette());
+                        Search.Focus(FocusState.Programmatic);
+                        return;
+                    }
+                    break;
+                case PickerEscapeStep.Query:
+                    if (Search.IsEnabled && Search.Text.Length > 0)
+                    {
+                        ClearSearch();
+                        return;
+                    }
+                    break;
+                case PickerEscapeStep.Draft when waitForDraft && InputPending:
+                    long source = libraryRevision;
+                    long input = inputRevision;
+                    Enqueue(async client =>
+                    {
+                        if (!IsCurrent(source, input) || !AppWindow.IsVisible)
+                            return;
+                        // A queued Add may have cleared the field before its draft was drawn.
+                        var state = await client.ReadPickerAsync(closing.Token);
+                        ApplyReply(state, source, input);
+                        if (IsCurrent(source, input) && AppWindow.IsVisible)
+                            EscapePicker(waitForDraft: false);
+                    });
+                    return;
+                case PickerEscapeStep.Draft when policy.HasDraft:
+                    SubmitAct(new PickerIntentClearDraft());
+                    return;
+                case PickerEscapeStep.Dismiss:
+                    DismissPopup(returnFocus: true);
+                    return;
+            }
+        }
     }
 
     /// <summary>Shift+Tab from the search goes to the footer, as on the Mac: the references, then the citation, then the delivery.</summary>
     private Control? FooterTarget() => new Control[] { CitationPreviewButton, CopyCitation }
         .FirstOrDefault(control => control.Visibility == Visibility.Visible && control.IsEnabled);
 
-    private bool ZoteroLibrary => openedLibrary?.Kind == LibraryKind.Zotero ||
-        catalog?.Status.Any(status => status.Fix == PickerFix.OpenZotero) == true;
-
     /// <summary>The library file in the app that opens it, or Zotero for a Zotero library, as the Mac opens them.</summary>
-    private async void OpenSource()
+    private async void OpenSource(string? file)
     {
-        // From the notification area the picker may not have opened the library yet: Settings knows its file.
-        string? file = openedLibrary is { } opened ? opened.File : savedSettings?.Libraries.FirstOrDefault()?.File;
-        if (file is not null && openedLibrary?.Kind != LibraryKind.Zotero)
+        if (file is not null)
         {
             HidePopup(returnFocus: false);
             try
@@ -625,76 +648,88 @@ public sealed partial class PickerWindow
 
     private void SubmitReturn(Control? origin)
     {
-        if (!Search.IsEnabled)
-            return;
-
-        pendingSearch = null;
         long input = inputRevision;
         long source = libraryRevision;
         var seen = InputPending ? null : shownState?.Highlight;
-        // What the footer said Enter does when it was pressed, not what a later reply says.
         var shownPlan = shownState?.Screen.DeliveryPlan;
-        // Resolve the highlighted command after queued input and navigation reach the engine.
-        Enqueue(engine => palette is not null && IsCurrent(source, input)
-            ? RunPalette(engine, source, input, origin, shownPlan)
-            : Copy(engine, source, input, copyOnly: false, seen, shownPlan));
+        string query = inputQuery;
+        var intent = new PickerIntentEnter(RunAction: true, Seen: seen);
+        long? started = PickerEngine.TimingStart();
+        Enqueue(engine => ResolveEnter(engine, source, input, query, origin, intent, shownPlan, started));
     }
 
-    private async Task RunPalette(PickerEngine engine, long source, long input, Control? origin, DeliveryPlan? shownPlan)
+    private void SubmitCommand(ItemRef item)
     {
-        var intent = new PickerIntentRunPalette();
-        var state = await engine.ActAsync(intent, closing.Token);
-        ApplyReply(state, source, input, intent);
-        if (!IsCurrent(source, input) || !AppWindow.IsVisible || state.Effect is not { } effect)
-            return;
-
-        if (effect is not PickerEffectRun { Action: var action })
-        {
-            await PerformEffect(effect);
-            return;
-        }
-
-        if (action is PickerActionId.Copy or PickerActionId.Deliver)
-            await Copy(engine, source, input, action == PickerActionId.Copy, state.Highlight, shownPlan);
-        else if (action == PickerActionId.DeliverBibliography && CanRun(action) && preview is { } entryPreview)
-            await DeliverPreview(engine, source, input, entryPreview, shownPlan, action);
-        else if (CanRun(action))
-            // As on the Mac, the palette runs native commands as their keys would.
-            Run(action, origin);
+        // A tap can arrive before the selection reply. Run the command the person tapped.
+        long input = BeginInput();
+        long source = libraryRevision;
+        string query = inputQuery;
+        var shownPlan = shownState?.Screen.DeliveryPlan;
+        var intent = new PickerIntentRunPalette(item);
+        long? started = PickerEngine.TimingStart();
+        Enqueue(engine => ResolveEnter(engine, source, input, query, Search, intent, shownPlan, started));
     }
 
-    /// <summary>Ctrl+K: every command that can run now, grouped, with its key.</summary>
+    private async Task ResolveEnter(PickerEngine engine, long source, long input, string query, Control? origin,
+        PickerIntent intent, DeliveryPlan? shownPlan, long? started)
+    {
+        if (!await ValidateDeliveryInput(engine, source, input, query))
+            return;
+
+        var state = await engine.ActAsync(intent, closing.Token);
+        ApplyReply(state, source, input);
+        if (!IsCurrent(source, input) || !AppWindow.IsVisible ||
+            (state.HeldReturn is null && shownState?.Revision != state.Revision))
+            return;
+
+        if (state.Deliver || state.HeldReturn is not null)
+            await DeliverEnter(engine, state, source, input, shownPlan, PickerActionId.Deliver, started);
+        else if (state.Effect is PickerEffectRun { Action: var action })
+        {
+            if (action is PickerActionId.Copy or PickerActionId.Deliver)
+                await Copy(engine, source, input, state.Query, action == PickerActionId.Copy, state.Highlight, shownPlan, started: started);
+            else if (action == PickerActionId.DeliverBibliography && CanRun(action) && preview is { } entryPreview)
+                await DeliverPreview(engine, source, input, entryPreview, shownPlan, action, started);
+            else
+                Run(action, origin);
+        }
+        else if (state.Effect is { } effect)
+            await PerformEffect(effect);
+    }
+
+    /// <summary>The pointer menu uses the engine's job names and key text, as in the searchable palette.</summary>
     private void OpenActions()
     {
         actionsMenu.Items.Clear();
-        string? group = null;
-        foreach (var action in screen?.Actions ?? [])
+        foreach (var group in (screen?.Actions ?? []).Where(action => action.Group is not null && CanRun(action.Id))
+                     .GroupBy(action => action.Group!))
         {
-            if (action.Group is not { } heading || !CanRun(action.Id))
-                continue;
-            if (group is not null && heading != group)
-                actionsMenu.Items.Add(new MenuFlyoutSeparator());
-            group = heading;
-            actionsMenu.Items.Add(CommandItem(action));
+            actionsMenu.Items.Add(MenuHeading(group.Key));
+            foreach (var action in group)
+            {
+                var item = CommandItem(action);
+                item.Icon = new FontIcon { Glyph = CommandGlyphs.For(action.Id) };
+                actionsMenu.Items.Add(item);
+            }
         }
         if (actionsMenu.Items.Count != 0)
             actionsMenu.ShowAt(ActionsButton);
     }
 
-    private MenuFlyoutItem CommandItem(PickerAction action)
+    private MenuFlyoutItem CommandItem(PickerAction action, ItemRef? reference = null, ulong revision = 0)
     {
         MenuFlyoutItem item = action.Id switch
         {
             PickerActionId.KeepOrder => new ToggleMenuFlyoutItem { IsChecked = shownState?.KeepOrder == true },
-            PickerActionId.KeepOpen => new ToggleMenuFlyoutItem { IsChecked = keepOpen },
-            PickerActionId.LargerPicker => new ToggleMenuFlyoutItem { IsChecked = largerPicker },
+            PickerActionId.KeepOpen => new ToggleMenuFlyoutItem { IsChecked = screen?.KeepOpen == true },
+            PickerActionId.LargerPicker => new ToggleMenuFlyoutItem { IsChecked = screen?.Size == PickerSize.Large },
             _ => new MenuFlyoutItem(),
         };
         item.Text = action.Label;
         item.KeyboardAcceleratorTextOverride = PickerKeys.Shown(action) ?? "";
         RunAfterMenu(item, () =>
         {
-            if (CanRun(action.Id))
+            if (CanRun(action.Id) && (reference is null || CurrentRow(reference, revision)))
                 Run(action.Id);
         });
         return item;
@@ -728,7 +763,7 @@ public sealed partial class PickerWindow
 
     private void ReportMouseInput(object sender, PointerRoutedEventArgs args)
     {
-        if (IsMousePress(sender, args))
+        if (!formatOpen && IsMousePress(sender, args))
             ReportInputUsed(mouse: true, null);
     }
 
@@ -759,64 +794,30 @@ public sealed partial class PickerWindow
         Search.Focus(FocusState.Programmatic);
     }
 
-    /// <summary>The notice's own button runs what the engine offers with it.</summary>
-    private static bool CanFix(PickerFix? fix) => fix is PickerFix.ChooseLibrary or PickerFix.LocateLibrary
-        or PickerFix.ReloadLibrary or PickerFix.ClearSearch or PickerFix.ChooseFormat or PickerFix.EditLocator or PickerFix.EditCitation or PickerFix.OpenZotero;
-
-    private bool CanActOnNotice(PickerNotice shown) => shown.Action switch
-    {
-        PickerNoticeAction.Fix => CanFix(shown.Status?.Fix) && !opening,
-        PickerNoticeAction.Undo => Search.IsEnabled,
-        PickerNoticeAction.Respond => shown.Prompt is not null || shown.AssistantOutput is not null,
-        // Any other notice offers its command, as the engine names it, such as Look Up Online,
-        // Turn On Online Lookups, Start Over or Settings: it runs as that command's key would.
-        _ => shown.Command is { } command && command is not (PickerActionId.RespondToNotice or PickerActionId.DismissNotice)
-            && !closing.IsCancellationRequested && CanRunHere(command),
-    };
+    /// <summary>The button and the command's key use the same engine choice. Only a response needs a notice.</summary>
+    private bool CanActOnNotice(PickerNotice shown) =>
+        !closing.IsCancellationRequested && shown.Command is { } command &&
+        (command != PickerActionId.RespondToNotice || shown.Prompt is not null || shown.AssistantOutput is not null);
 
     private void ActOnNotice(PickerNotice shown)
     {
-        switch (shown.Action)
+        switch (shown.Command)
         {
-            case PickerNoticeAction.Fix:
-                switch (shown.Status?.Fix)
-                {
-                    case PickerFix.ChooseLibrary:
-                        ChooseLibrary(noticeAction);
-                        return;
-                    case PickerFix.LocateLibrary:
-                        LocatePickerLibrary();
-                        return;
-                    case PickerFix.ReloadLibrary:
-                        ReloadLibrary();
-                        break;
-                    case PickerFix.ClearSearch:
-                        ClearSearch();
-                        return;
-                    case PickerFix.ChooseFormat:
-                        OpenFormats();
-                        return;
-                    case PickerFix.EditLocator:
-                    case PickerFix.EditCitation:
-                        EditDetails(shown.Status?.Item, shown.Status?.Occurrence);
-                        return;
-                    case PickerFix.OpenZotero:
-                        OpenSource();
-                        return;
-                }
-                break;
-            case PickerNoticeAction.Undo:
-                SubmitAct(new PickerIntentUndo());
-                break;
-            case PickerNoticeAction.Respond when shown.AssistantOutput is { } output:
+            // A correction names the particular occurrence to edit, even if the editor is open.
+            case PickerActionId.Page when shown.Status is { } status:
+                EditDetails(status.Item, status.Occurrence);
+                return;
+            case PickerActionId.RespondToNotice when shown.AssistantOutput is { } output:
                 ReviewAssistantOutput(output, shown.ActionLabel);
                 break;
-            case PickerNoticeAction.Respond when shown.Prompt is { } prompt:
+            case PickerActionId.RespondToNotice when shown.Prompt is { } prompt:
                 SubmitAct(new PickerIntentNoticeFeedback(NoticeFeedback.Answered, shown.Opening, prompt));
                 break;
-            case null when shown.Command is { } command:
+            case { } command:
                 Execute(command, noticeAction);
-                return;
+                if (command != PickerActionId.Undo)
+                    return;
+                break;
         }
         if (Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);
@@ -849,10 +850,10 @@ public sealed partial class PickerWindow
     {
         if (shown.AssistantOutput is { } output)
             SubmitAct(new PickerIntentAssistantOutput(PickerOutputDecision.Reject, output.Id));
-        else if (shown.Kind == PickerNoticeKind.OnlineResult)
-            SubmitAct(new PickerIntentDismissOnlineResult());
         else if (shown.Prompt is { } prompt)
             SubmitAct(new PickerIntentNoticeFeedback(NoticeFeedback.Dismissed, shown.Opening, prompt));
+        else if (shown.Dismissible)
+            SubmitAct(new PickerIntentDismissOnlineResult());
         if (Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);
     }
@@ -874,15 +875,15 @@ public sealed partial class PickerWindow
     /// local file opens in its own app; when the engine gives a page and that
     /// app takes one on its command line, the file opens at that page.
     /// Anything else opens as a link.
-    private static async Task<bool> LaunchAsync(string uri, ulong? page = null)
+    internal static async Task<bool> LaunchAsync(string uri, ulong? page = null)
     {
-        var target = new Uri(uri);
-        if (!target.IsFile)
-            return await Launcher.LaunchUriAsync(target);
-        if (page is > 1 && PdfPageOpener.Open(target, page.Value))
-            return true;
         try
         {
+            var target = new Uri(uri);
+            if (!target.IsFile)
+                return await Launcher.LaunchUriAsync(target);
+            if (page is > 1 && PdfPageOpener.Open(target, page.Value))
+                return true;
             return await Launcher.LaunchFileAsync(await Windows.Storage.StorageFile.GetFileFromPathAsync(target.LocalPath));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
@@ -893,7 +894,7 @@ public sealed partial class PickerWindow
     }
 
     /// Shows a local file selected in File Explorer.
-    private static bool Reveal(string uri)
+    internal static bool Reveal(string uri)
     {
         var target = new Uri(uri);
         if (!target.IsFile)

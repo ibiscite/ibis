@@ -13,7 +13,7 @@ use ibis_core::contract::ClipboardContent;
 use ibis_core::destination::{AppPaste, CopyReason, System, lookup};
 use ibis_native::paste::windows::{self, Host};
 use ibis_native::paste::{Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture};
-use ibis_native::site::{self, Front};
+use ibis_native::site::{self, CapturedWindow, Front};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 
@@ -86,7 +86,7 @@ impl Host for Picker {
 }
 
 /// Before the picker shows: remember the app in front and its window. Writes
-/// `{"generation","app","identity","name","site"}` as JSON into `out` and returns its
+/// `{"generation","app","identity","name","site","window"}` as JSON into `out` and returns its
 /// length, or 0 when it does not fit; `app` is absent when nothing pasteable
 /// was in front and `site` is optional. Ibis itself in front keeps the
 /// earlier capture under the new generation.
@@ -108,8 +108,15 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
         *pending = None;
     }
     let mut selected = None;
+    let mut retained_window = None;
+    let mut pdf = None;
     let (front, replaced) = site::read(own, || {
         let (mut front, window) = windows::capture();
+        if let (Some(front), Some(window)) = (&front, &window)
+            && !front.elevated
+        {
+            pdf = windows::pdf_name(front, window);
+        }
         selected = front
             .as_mut()
             .and_then(|front| front.search.take())
@@ -117,13 +124,17 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
         let captured = capture::captured(System::Windows, front, own);
         let replaced = captured.is_some();
         TARGET.publish_capture(captured, window, generation, || GENERATION.load(Ordering::Acquire));
-        (replaced, TARGET.captured_window())
+        retained_window = TARGET.captured_window();
+        (replaced, retained_window)
     });
+    let mut identifier = None;
     let described = TARGET
         .with_captured(|captured| {
             let site = SITE.lock().ok().and_then(|mut site| {
                 if replaced && GENERATION.load(Ordering::Acquire) == generation {
-                    *site = captured.and_then(|captured| captured_site(front, captured));
+                    (*site, identifier) = captured
+                        .map(|target| browser_context(front, target))
+                        .unwrap_or_default();
                 }
                 *site
             });
@@ -131,6 +142,13 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
         })
         .unwrap_or_else(|| describe_capture(generation, None, None));
     let mut described = described;
+    if replaced && described["refusal"].is_null() {
+        described["browser"] = identifier.into();
+        described["pdf"] = pdf.into();
+    }
+    if let Some(CapturedWindow::Windows(window)) = retained_window {
+        described["window"] = window.into();
+    }
     // One short line selected in the app in front seeds the search; it is not kept.
     if let Some(selected) = selected {
         described["selection"] = selected.into();
@@ -139,19 +157,21 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
     unsafe { give(&described.to_string(), out, capacity) }
 }
 
-fn captured_site(front: Option<Front>, captured: &Captured) -> Option<&'static str> {
-    let Front::App {
+fn browser_context(front: Option<Front>, captured: &Captured) -> (Option<&'static str>, Option<String>) {
+    if let Some(Front::App {
         app,
         pid,
-        site: Some(site),
-    } = front?
-    else {
-        return None;
-    };
-    if captured.pid != Some(pid) || captured.target.app.as_ref() != Some(&app) {
-        return None;
+        site,
+        identifier,
+    }) = front
+        && captured.pid == Some(pid)
+        && captured.target.app.as_ref() == Some(&app)
+        && !captured.target.elevated
+        && !captured.target.secure_field
+    {
+        return (site.as_ref().and_then(lookup).map(|entry| entry.id), identifier);
     }
-    lookup(&site).map(|entry| entry.id)
+    (None, None)
 }
 
 fn describe_capture(generation: u64, captured: Option<&Captured>, site: Option<&str>) -> serde_json::Value {
@@ -324,7 +344,6 @@ impl From<CopyReason> for IbisDelivery {
             | CopyReason::CitationNotSelected
             | CopyReason::UnsupportedSystem
             | CopyReason::PriorPaste
-            | CopyReason::SentToApp
             | CopyReason::PasteUnavailable => Self::PasteUnavailable,
         }
     }
@@ -402,12 +421,12 @@ mod tests {
                 captured.target.app = Some(app);
                 (captured, Some(CapturedWindow::Windows(1)))
             });
-            let site = captured_site(front.clone(), &captured);
+            let (site, _) = browser_context(front.clone(), &captured);
             let described = describe_capture(1, Some(&captured), site);
             assert_eq!(described["app"], id);
             assert_eq!(described.get("site").and_then(serde_json::Value::as_str), expected);
             captured.pid = Some(43);
-            assert_eq!(captured_site(front, &captured), None);
+            assert_eq!(browser_context(front, &captured), (None, None));
         }
     }
 

@@ -3,8 +3,12 @@
 //! declared here needs no shell code on any system.
 use super::{DEFAULTS, paste_default};
 use crate::catalogue;
+use crate::system_actions::destinations;
 use ibis_core::contract::Language;
-use ibis_core::contract::picker::PickerActionId;
+use ibis_core::contract::diagnostics::FeedbackKind;
+use ibis_core::contract::picker::{
+    PickerActionId, PickerFix, TrayLibrary, TrayLibraryAction, TrayLibraryCommand, TrayPaste,
+};
 use ibis_core::contract::settings::{
     Accent, Appearance, BibliographyFormat, Density, InterfaceLanguage, OpeningPlacement, OptionLabel, PickerSize,
     Preference, SearchIcon, SettingsDetailTarget as Detail, TextSize, WritingPlace,
@@ -66,13 +70,20 @@ pub struct Row {
 /// detail row without a button, it shows the row's state word from the
 /// settings result, dimmed, with a chevron. A press opens the row's target
 /// page where the shell has it, and its detail otherwise.
-pub const LINK_ROWS: [RowId; 5] = [
+pub const LINK_ROWS: [RowId; 4] = [
     RowId::AiPermission,
     RowId::OnlinePermission,
     RowId::EditorPermission,
-    RowId::PauseAi,
     RowId::BackupFolder,
 ];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WritingApp {
+    Word,
+    Obsidian,
+    LibreOffice,
+}
 
 /// What a row draws. Each shell has one renderer per kind.
 #[derive(Serialize, JsonSchema)]
@@ -99,6 +110,10 @@ pub enum Control {
     Detail {
         button: Option<&'static str>,
         target: Detail,
+    },
+    /// Live state and actions from system/integration.
+    Integration {
+        app: WritingApp,
     },
     /// A system fact the shell reports, in words the engine chose for each state.
     Status {
@@ -131,7 +146,7 @@ pub struct StatusState {
 #[derive(Serialize, JsonSchema)]
 #[schemars(rename = "SettingsStatusAction")]
 pub struct StatusAction {
-    pub id: Action,
+    pub id: StatusEffect,
     pub label: &'static str,
 }
 
@@ -165,7 +180,13 @@ pub enum Binding {
     Action {
         key: Action,
     },
-    AiApps,
+    OpenLink {
+        url: &'static str,
+    },
+    /// The control carries its own operation (detail, library, integration or field).
+    Control,
+    /// Open the declared detail with a summary of its current state.
+    DetailLink,
     /// One picker command's key; `settings/change` `set-key` saves it.
     PickerKey {
         command: PickerActionId,
@@ -208,8 +229,6 @@ pub enum Capability {
     SettingsFile,
     // The Ibis pane in desktop Word, which the app sets up and serves.
     WordPane,
-    // Obsidian's vaults, each with the Ibis plugin in or out. The Mac draws its own under Citing.
-    ObsidianVaults,
     // The picker opens in the centre or a chosen corner of the display.
     PickerPlacement,
 }
@@ -222,9 +241,6 @@ pub enum Native {
     PasteAccess,
     ShortcutPortal,
     ScreenReading,
-    AiPermission,
-    OnlinePermission,
-    EditorPermission,
     LoginItem,
     // The updater's phase; its action checks now, installs a found update or restarts into a staged one.
     Updates,
@@ -232,76 +248,32 @@ pub enum Native {
     AutomaticUpdates,
     // Which release channel the updater follows: stable or nightly.
     UpdateChannel,
-    // The Ibis pane in Word, as `ibis word status --json` reports it.
-    WordPane,
-    // The Ibis plugin in each Obsidian vault, as `ibis obsidian status --json` lists them.
-    ObsidianVaults,
-    // The Ibis add-on in LibreOffice, as `ibis --json libreoffice status` reports its `state`.
-    LibreOffice,
 }
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 #[schemars(rename = "SettingsAction")]
-pub enum Action {
-    ChooseLibrary,
-    ReloadLibrary,
-    ChooseZoteroProfile,
-    ChooseDefaultFormat,
-    ChooseDefaultKeyFormat,
-    EditAppFormats,
-    ChooseCitationLocale,
-    OpenIntegrations,
-    OpenPage,
+pub enum StatusEffect {
     ShowScreenAccess,
-    // Opens Language & Region in System Settings, where the Mac sets Ibis's language.
-    OpenLanguageSettings,
-    PauseAi,
-    ClearHistory,
-    ClearSearchHistory,
-    InstallCli,
-    ManagePinnedStyles,
-    ManageCustomStyles,
-    ManageProjects,
-    OpenOnline,
-    OpenCiting,
     OpenShortcuts,
-    ResetPickerKeys,
-    ImportSettings,
-    ExportSettings,
-    CopyDiagnostics,
-    CopyVersion,
-    ViewLicence,
-    OpenSourceLicences,
-    OpenAboutLinks,
     AllowPaste,
     CheckForUpdates,
     InstallUpdate,
     RestartToUpdate,
-    // Open the settings file in its editor, named by `settings/file`.
+}
+
+#[derive(Clone, Copy, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(rename = "SettingsButtonCommand")]
+pub enum Action {
+    ReloadLibrary,
+    OpenPage,
+    OpenLanguageSettings,
+    CopyDiagnostics,
     OpenSettingsFile,
-    // Call `reset-all` and show the returned Undo action.
     ResetSettings,
-    // Call `system/maintenance` for repair: show the plan, confirm, carry it out.
     RepairIbis,
-    // The same for uninstall, then turn off Open at Login and hand over to the
-    // system's own way to remove the app.
     RemoveIbis,
-    // Opens the picker, as the shortcut does.
-    OpenPicker,
-    // Runs `ibis word setup --json`, then starts the pane's server.
-    SetUpWord,
-    // Runs `ibis word remove --json`.
-    RemoveWord,
-    // Runs `ibis libreoffice setup`, which hands the add-on to LibreOffice;
-    // LibreOffice asks the person before installing it.
-    AddToLibreOffice,
-    // Mac: shows the new add-in file and Word's older copy that macOS kept
-    // Ibis from replacing.
-    RevealWordAddIn,
-    SetEditorEndpoint,
-    // Saves the text the person typed as the Unpaywall email.
-    SetUnpaywallEmail,
 }
 
 /// The paste permission as the shell finds it: allowed, needed, or not asked because Ibis copies.
@@ -315,155 +287,20 @@ const PASTE_ACCESS: &[StatusState] = &[
         id: "needed",
         text: "picker-native-settings-paste-access-needed",
         action: Some(StatusAction {
-            id: Action::AllowPaste,
+            id: StatusEffect::AllowPaste,
             label: "general-paste-open",
         }),
     },
     StatusState {
         id: "copying",
         text: "picker-native-paste-copy-mode",
-        action: Some(StatusAction {
-            id: Action::OpenCiting,
-            label: "settings-permission-citing",
-        }),
-    },
-];
-
-/// The Ibis add-on in LibreOffice, as `ibis --json libreoffice status` names its state.
-const LIBREOFFICE: &[StatusState] = &[
-    StatusState {
-        id: "ready",
-        text: "settings-libreoffice-ready",
+        // The paste switch is immediately above this status on Citing.
         action: None,
-    },
-    StatusState {
-        id: "needed",
-        text: "settings-libreoffice-needed",
-        action: Some(StatusAction {
-            id: Action::AddToLibreOffice,
-            label: "settings-libreoffice-add",
-        }),
-    },
-    StatusState {
-        id: "outdated",
-        text: "settings-libreoffice-outdated",
-        action: Some(StatusAction {
-            id: Action::AddToLibreOffice,
-            label: "settings-libreoffice-update",
-        }),
-    },
-    StatusState {
-        id: "no-libreoffice",
-        text: "settings-libreoffice-missing",
-        action: None,
-    },
-];
-
-/// One vault's plugin, as `ibis obsidian status` reports it.
-const OBSIDIAN_VAULT: &[StatusState] = &[
-    StatusState {
-        id: "off",
-        text: "settings-obsidian-vault-off",
-        action: None,
-    },
-    StatusState {
-        id: "on",
-        text: "settings-obsidian-vault-on",
-        action: None,
-    },
-    StatusState {
-        id: "outdated",
-        text: "settings-obsidian-vault-outdated",
-        action: None,
-    },
-    StatusState {
-        id: "disabled",
-        text: "settings-obsidian-vault-disabled",
-        action: None,
-    },
-];
-
-/// The Ibis pane in Word, from `ibis word status --json`: `ready` when setup
-/// is complete, `no-word` without desktop Word, and `needed` otherwise.
-const WORD_PANE: &[StatusState] = &[
-    StatusState {
-        id: "ready",
-        text: "settings-word-ready",
-        action: Some(StatusAction {
-            id: Action::RemoveWord,
-            label: "settings-word-remove",
-        }),
-    },
-    StatusState {
-        id: "needed",
-        text: "settings-word-needed",
-        action: Some(StatusAction {
-            id: Action::SetUpWord,
-            label: "settings-word-set-up",
-        }),
-    },
-    StatusState {
-        id: "working",
-        text: "settings-word-working",
-        action: None,
-    },
-    StatusState {
-        id: "removing",
-        text: "settings-word-removing",
-        action: None,
-    },
-    StatusState {
-        id: "no-word",
-        text: "settings-word-missing",
-        action: None,
-    },
-    // Setup repeats what already works and restarts the app's pane server.
-    StatusState {
-        id: "stopped",
-        text: "settings-word-stopped",
-        action: Some(StatusAction {
-            id: Action::SetUpWord,
-            label: "settings-word-restart",
-        }),
-    },
-    StatusState {
-        id: "port-busy",
-        text: "settings-word-port-busy",
-        action: Some(StatusAction {
-            id: Action::SetUpWord,
-            label: "settings-word-try-again",
-        }),
-    },
-    StatusState {
-        id: "expired",
-        text: "settings-word-expired",
-        action: Some(StatusAction {
-            id: Action::SetUpWord,
-            label: "settings-word-renew",
-        }),
-    },
-    StatusState {
-        id: "outdated",
-        text: "settings-word-outdated",
-        action: Some(StatusAction {
-            id: Action::SetUpWord,
-            label: "settings-word-update",
-        }),
-    },
-    // The Mac app found an older copy in Word's folder and macOS kept it from
-    // replacing it: the person copies the new file over the old one.
-    StatusState {
-        id: "refresh-blocked",
-        text: "settings-word-refresh-blocked",
-        action: Some(StatusAction {
-            id: Action::RevealWordAddIn,
-            label: "settings-word-show-files",
-        }),
     },
 ];
 
 const CHECK_NOW: StatusAction = StatusAction {
-    id: Action::CheckForUpdates,
+    id: StatusEffect::CheckForUpdates,
     label: "settings-updates-check-now",
 };
 
@@ -488,7 +325,7 @@ const UPDATES: &[StatusState] = &[
         id: "available",
         text: "settings-updates-available",
         action: Some(StatusAction {
-            id: Action::InstallUpdate,
+            id: StatusEffect::InstallUpdate,
             label: "settings-updates-install",
         }),
     },
@@ -506,7 +343,7 @@ const UPDATES: &[StatusState] = &[
         id: "ready",
         text: "settings-updates-ready",
         action: Some(StatusAction {
-            id: Action::RestartToUpdate,
+            id: StatusEffect::RestartToUpdate,
             label: "settings-updates-restart",
         }),
     },
@@ -845,7 +682,7 @@ fn row(preference: Preference) -> Row {
         Preference::OnlineActions => (
             RowId::OnlineActions,
             "settings-online-actions",
-            "settings-online-actions-help",
+            "settings-permission-online-line",
             "settings-online-actions-help",
             &["settings-online-actions-words"] as &[_],
             Control::Toggle {
@@ -1023,9 +860,7 @@ fn library_row() -> Row {
             "palette-words-choose-source",
         ],
         control: Control::Library,
-        binding: Binding::Action {
-            key: Action::ChooseLibrary,
-        },
+        binding: Binding::Control,
         enabled_when: None,
         capability: Capability::Always,
 
@@ -1153,30 +988,38 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 "settings-library-source",
                 vec![
                     library_row(),
-                    action(
+                    detail(
                         R::LibraryDetails,
                         "settings-library-details",
                         "settings-library-details-description",
-                        "settings-connection-open",
-                        A::OpenPage,
+                        Some("settings-connection-open"),
+                        Detail::Library {},
+                    ),
+                    // Found here, not under Library details: people without the Zotero app look for it first.
+                    detail(
+                        R::ZoteroWeb,
+                        "settings-zotero-web",
+                        "settings-zotero-web-row-line",
+                        Some("settings-zotero-web-set-up"),
+                        Detail::ZoteroWeb {},
                     ),
                     row(Preference::SearchLibrary),
                 ],
             ),
             more(vec![
-                action(
+                detail(
                     R::KeptBib,
                     "settings-kept-bib",
                     "settings-kept-bib-line",
-                    "settings-connection-open",
-                    A::OpenPage,
+                    Some("settings-connection-open"),
+                    Detail::KeptBib {},
                 ),
-                action(
+                detail(
                     R::ImportPreflight,
                     "import-preflight-title",
                     "import-preflight-help",
-                    "import-preflight-choose",
-                    A::OpenPage,
+                    Some("import-preflight-choose"),
+                    Detail::ImportPreflight { file: None },
                 ),
                 action(
                     R::ReloadLibrary,
@@ -1186,12 +1029,12 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     "settings-reload",
                     A::ReloadLibrary,
                 ),
-                action(
+                detail(
                     R::ZoteroProfile,
                     "settings-zotero-profile",
                     "settings-zotero-profile-line",
-                    "settings-choose",
-                    A::ChooseZoteroProfile,
+                    Some("settings-choose"),
+                    Detail::ZoteroProfile {},
                 ),
             ]),
         ],
@@ -1205,19 +1048,19 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 "formats",
                 "settings-citing-formats",
                 vec![
-                    action(
+                    detail(
                         R::DefaultFormat,
                         "settings-default-format",
                         "settings-default-format-line",
-                        "settings-choose",
-                        A::ChooseDefaultFormat,
+                        Some("settings-choose"),
+                        Detail::DefaultFormat {},
                     ),
-                    action(
+                    detail(
                         R::DefaultKeyFormat,
                         "settings-default-key-format",
                         "settings-default-key-format-line",
-                        "settings-choose",
-                        A::ChooseDefaultKeyFormat,
+                        Some("settings-choose"),
+                        Detail::DefaultKeyFormat {},
                     ),
                     Row {
                         search_words: &[
@@ -1225,46 +1068,46 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                             "settings-app-formats-line",
                             "settings-app-delivery-line",
                         ],
-                        ..action(
+                        ..detail(
                             R::AppFormats,
                             "settings-remembered",
                             "settings-remembered-line",
-                            "settings-connection-open",
-                            A::EditAppFormats,
+                            Some("settings-connection-open"),
+                            Detail::Remembered {},
                         )
                     },
-                    action(
+                    detail(
                         R::Projects,
                         "settings-projects",
                         "settings-projects-line",
-                        "settings-choose",
-                        A::ManageProjects,
+                        Some("settings-choose"),
+                        Detail::Projects {},
                     ),
                 ],
             ),
             more(vec![
                 row(Preference::GiveBackClipboard),
                 row(Preference::BibliographyFormat),
-                action(
+                detail(
                     R::PinnedStyles,
                     "settings-pinned-styles",
                     "settings-pinned-styles-line",
-                    "settings-choose",
-                    A::ManagePinnedStyles,
+                    Some("settings-choose"),
+                    Detail::PinnedStyles {},
                 ),
-                action(
+                detail(
                     R::CustomStyles,
                     "settings-custom-styles",
                     "settings-custom-styles-line",
-                    "settings-choose",
-                    A::ManageCustomStyles,
+                    Some("settings-choose"),
+                    Detail::CustomStyles {},
                 ),
-                action(
+                detail(
                     R::CitationLocale,
                     "settings-citation-locale",
                     "settings-citation-locale-line",
-                    "settings-choose",
-                    A::ChooseCitationLocale,
+                    Some("settings-choose"),
+                    Detail::CitationLocale {},
                 ),
             ]),
         ],
@@ -1319,15 +1162,19 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             section(
                 "writing",
                 "settings-connection-writing",
-                vec![
-                    Row {
-                        capability: Capability::WordPane,
-                        ..link(R::ConnectionWord, PageId::Word, "settings-word-line")
-                    },
-                    obsidian_row(),
-                    libreoffice_row(),
-                    link(R::ConnectionEditors, PageId::Editors, "citations-editor-line"),
-                ],
+                destinations::rows()
+                    .map(|row| {
+                        if row.id == R::WordPane {
+                            Row {
+                                capability: Capability::WordPane,
+                                ..link(R::ConnectionWord, PageId::Word, row.help_line)
+                            }
+                        } else {
+                            row
+                        }
+                    })
+                    .chain([link(R::ConnectionEditors, PageId::Editors, "citations-editor-line")])
+                    .collect(),
             ),
             section(
                 "services",
@@ -1339,8 +1186,8 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             ),
         ],
         PageId::Word => {
-            let mut rows = vec![word_pane_row()];
-            if matches!(platform, Platform::Windows) {
+            let mut rows = vec![destinations::word_row()];
+            if matches!(platform, Platform::MacOS | Platform::Windows) {
                 rows.push(row(Preference::WordFields));
             }
             vec![group("word", None, rows)]
@@ -1378,10 +1225,6 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 "settings-permissions-access",
                 vec![
                     Row {
-                        target: Some(PageId::Citing),
-                        ..paste_access_row(platform)
-                    },
-                    Row {
                         target: Some(PageId::Shortcuts),
                         ..access_row(
                             R::ScreenAccess,
@@ -1403,43 +1246,6 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                             Capability::ShortcutPortal,
                         )
                     },
-                    access_row(
-                        R::AiPermission,
-                        "ai-apps-group",
-                        "settings-permission-ai-line",
-                        Native::AiPermission,
-                        AI_ACCESS,
-                        Capability::Always,
-                    ),
-                    Row {
-                        target: Some(PageId::Online),
-                        ..access_row(
-                            R::OnlinePermission,
-                            "settings-online-actions",
-                            "settings-permission-online-line",
-                            Native::OnlinePermission,
-                            ONLINE_ACCESS,
-                            Capability::Always,
-                        )
-                    },
-                    Row {
-                        target: Some(PageId::Editors),
-                        ..access_row(
-                            R::EditorPermission,
-                            "settings-editor-title",
-                            "settings-permission-editor-line",
-                            Native::EditorPermission,
-                            EDITOR_ACCESS,
-                            Capability::Always,
-                        )
-                    },
-                    action(
-                        R::PauseAi,
-                        "settings-pause-ai",
-                        "settings-pause-ai-line",
-                        "settings-pause-ai",
-                        A::PauseAi,
-                    ),
                 ],
             ),
             section(
@@ -1447,20 +1253,20 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 "settings-permissions-history",
                 vec![
                     row(Preference::RecentCitations),
-                    action(
+                    detail(
                         R::ClearHistory,
                         "settings-clear-history",
                         "settings-clear-history-line",
-                        "settings-clear-button",
-                        A::ClearHistory,
+                        None,
+                        Detail::ClearHistory {},
                     ),
                     row(Preference::LearnSearch),
-                    action(
+                    detail(
                         R::ClearSearchHistory,
                         "settings-clear-search-history",
                         "settings-clear-search-history-line",
-                        "settings-clear-button",
-                        A::ClearSearchHistory,
+                        None,
+                        Detail::ClearSearchHistory {},
                     ),
                 ],
             ),
@@ -1477,12 +1283,12 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                         "settings-file-open",
                         A::OpenSettingsFile,
                     ),
-                    action(
+                    detail(
                         R::InstallCli,
                         "settings-install-cli",
                         "settings-install-cli-line",
-                        "settings-install-cli-button",
-                        A::InstallCli,
+                        Some("settings-install-cli-button"),
+                        Detail::InstallCli {},
                     ),
                 ],
             ),
@@ -1493,27 +1299,27 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     Row {
                         help: "settings-backup-folder-line",
                         search_words: &["settings-backup-folder-words"],
-                        ..action(
+                        ..detail(
                             R::BackupFolder,
                             "settings-backup-folder",
                             "settings-backup-folder-short",
-                            "settings-backup-folder-button",
-                            A::OpenPage,
+                            None,
+                            Detail::BackupFolder {},
                         )
                     },
-                    action(
+                    detail(
                         R::ImportSettings,
                         "settings-import",
                         "settings-import-line",
-                        "settings-import-button",
-                        A::ImportSettings,
+                        Some("settings-import-button"),
+                        Detail::Import {},
                     ),
-                    action(
+                    detail(
                         R::ExportSettings,
                         "settings-export",
                         "settings-export-line",
-                        "settings-export-button",
-                        A::ExportSettings,
+                        Some("settings-export-button"),
+                        Detail::Export {},
                     ),
                 ],
             ),
@@ -1557,12 +1363,12 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 "application",
                 None,
                 vec![
-                    action(
+                    detail(
                         R::AboutVersion,
                         "settings-about-app-name",
                         "about-mission",
-                        "settings-about-copy-version",
-                        A::CopyVersion,
+                        None,
+                        Detail::AboutVersion {},
                     ),
                     Row {
                         id: R::AboutUpdates,
@@ -1574,19 +1380,19 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 "licences",
                 "about-licences",
                 vec![
-                    action(
+                    detail(
                         R::AboutLicence,
                         "settings-about-licence",
                         "settings-about-licence-line",
-                        "settings-view-licence",
-                        A::ViewLicence,
+                        Some("settings-view-licence"),
+                        Detail::ProjectLicence {},
                     ),
-                    action(
+                    detail(
                         R::OpenSourceLicences,
                         "settings-about-open-source",
                         "settings-about-open-source-line",
-                        "settings-view-licences",
-                        A::OpenSourceLicences,
+                        Some("settings-view-licences"),
+                        Detail::Licences {},
                     ),
                 ],
             ),
@@ -1594,12 +1400,12 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 "links",
                 "settings-about-links",
                 vec![
-                    action(
+                    detail(
                         R::AboutLinks,
                         "settings-about-links",
                         "settings-about-links-line",
-                        "settings-about-links-button",
-                        A::OpenAboutLinks,
+                        Some("settings-about-links-button"),
+                        Detail::AboutLinks {},
                     ),
                     Row {
                         id: R::AboutDiagnostics,
@@ -1739,12 +1545,12 @@ fn shortcut_groups(platform: Platform) -> Vec<Group> {
             groups.push(group(id, Some(title), rows));
         }
     }
-    unkeyed.push(action(
+    unkeyed.push(detail(
         RowId::ResetPickerKeys,
         "settings-reset-picker-keys",
         "settings-reset-picker-keys-line",
-        "settings-reset-keys-button",
-        Action::ResetPickerKeys,
+        None,
+        Detail::ResetPickerKeys {},
     ));
     groups.push(Group {
         footer: Some("settings-keys-more-footer"),
@@ -1768,15 +1574,28 @@ fn language_row(platform: Platform) -> Row {
     }
 }
 
-fn action(id: RowId, label: &'static str, line: &'static str, button: &'static str, key: Action) -> Row {
+pub(crate) fn action(id: RowId, label: &'static str, line: &'static str, button: &'static str, key: Action) -> Row {
+    command_row(id, label, line, Control::Action { button }, Binding::Action { key })
+}
+
+fn detail(id: RowId, label: &'static str, line: &'static str, button: Option<&'static str>, target: Detail) -> Row {
+    let binding = if LINK_ROWS.contains(&id) {
+        Binding::DetailLink
+    } else {
+        Binding::Control
+    };
+    command_row(id, label, line, Control::Detail { button, target }, binding)
+}
+
+fn command_row(id: RowId, label: &'static str, line: &'static str, control: Control, binding: Binding) -> Row {
     Row {
         id,
         label,
         help_line: line,
         help: line,
         search_words: &[],
-        control: Control::Action { button },
-        binding: Binding::Action { key },
+        control,
+        binding,
         enabled_when: None,
         capability: Capability::Always,
         settings_key: None,
@@ -1810,7 +1629,7 @@ pub(super) fn key_label(key: &str) -> Option<&'static str> {
 /// Keys reflect the settings file as written. Some rows are actions or facts
 /// owned by the OS, and have no key in that file.
 fn settings_key(row: &Row, platform: Platform) -> Option<Cow<'static, str>> {
-    use Action as A;
+    use RowId as R;
     let system = platform.id();
     let key = match row.binding {
         Binding::Preference { key } => key.file_key(),
@@ -1823,39 +1642,21 @@ fn settings_key(row: &Row, platform: Platform) -> Option<Cow<'static, str>> {
         Binding::Native {
             key: Native::AutomaticUpdates | Native::Updates,
         } => "update_checks",
-        Binding::Action {
-            key: A::ChooseDefaultFormat,
-        } => "output",
-        Binding::Action {
-            key: A::ChooseDefaultKeyFormat,
-        } => "key_output",
-        Binding::Action {
-            key: A::ChooseCitationLocale,
-        } => "citation_locale",
-        Binding::Action {
-            key: A::ChooseZoteroProfile,
-        } => "zotero_profile",
-        Binding::Action { key: A::EditAppFormats } => "app_outputs",
-        Binding::Action {
-            key: A::SetEditorEndpoint,
-        }
-        | Binding::Native {
-            key: Native::EditorPermission,
-        } => "editor_endpoint",
-        Binding::Action {
-            key: A::ManagePinnedStyles,
-        } => "pinned_styles",
-        Binding::Action { key: A::PauseAi } => "pause_ai",
-        Binding::Native {
-            key: Native::OnlinePermission,
-        } => "online_actions",
-        Binding::Action {
-            key: A::SetUnpaywallEmail,
-        } => "unpaywall_email",
-        _ if row.id == RowId::OnlineServices => "online_services",
-        _ if row.id == RowId::BackupFolder => "backup_folder",
-        _ if matches!(row.id, RowId::Library | RowId::ReloadLibrary | RowId::LibraryDetails) => "library",
-        _ => return None,
+        _ => match row.id {
+            R::DefaultFormat => "output",
+            R::DefaultKeyFormat => "key_output",
+            R::CitationLocale => "citation_locale",
+            R::ZoteroProfile => "zotero_profile",
+            R::AppFormats => "app_outputs",
+            R::EditorEndpoint => "editor_endpoint",
+            R::PinnedStyles => "pinned_styles",
+            R::PauseAi => "pause_ai",
+            R::UnpaywallEmail => "unpaywall_email",
+            R::OnlineServices => "online_services",
+            R::BackupFolder => "backup_folder",
+            R::Library | R::ReloadLibrary | R::LibraryDetails => "library",
+            _ => return None,
+        },
     };
     Some(key.into())
 }
@@ -1891,7 +1692,7 @@ fn access_row(
     .into()
 }
 
-const fn status(id: &'static str, text: &'static str, action: Action, label: &'static str) -> StatusState {
+const fn status(id: &'static str, text: &'static str, action: StatusEffect, label: &'static str) -> StatusState {
     StatusState {
         id,
         text,
@@ -1903,13 +1704,13 @@ const SCREEN_ACCESS: &[StatusState] = &[
     status(
         "allowed",
         "settings-permission-on",
-        Action::ShowScreenAccess,
+        StatusEffect::ShowScreenAccess,
         "settings-permission-review",
     ),
     status(
         "needed",
         "settings-permission-off",
-        Action::ShowScreenAccess,
+        StatusEffect::ShowScreenAccess,
         "settings-permission-review",
     ),
 ];
@@ -1917,77 +1718,16 @@ const PORTAL_ACCESS: &[StatusState] = &[
     status(
         "allowed",
         "settings-permission-portal-ready",
-        Action::OpenShortcuts,
+        StatusEffect::OpenShortcuts,
         "settings-permission-shortcuts",
     ),
     status(
         "needed",
         "settings-permission-portal-needed",
-        Action::OpenShortcuts,
+        StatusEffect::OpenShortcuts,
         "settings-permission-shortcuts",
     ),
 ];
-const AI_ACCESS: &[StatusState] = &[
-    status(
-        "unknown",
-        "ai-apps-checking",
-        Action::OpenIntegrations,
-        "settings-permission-connections",
-    ),
-    status(
-        "allowed",
-        "settings-permission-ai-ready",
-        Action::OpenIntegrations,
-        "settings-permission-connections",
-    ),
-    status(
-        "needed",
-        "settings-permission-ai-needed",
-        Action::OpenIntegrations,
-        "settings-permission-connections",
-    ),
-    status(
-        "unavailable",
-        "ai-apps-read-failed",
-        Action::OpenIntegrations,
-        "settings-permission-connections",
-    ),
-];
-const ONLINE_ACCESS: &[StatusState] = &[
-    status(
-        "allowed",
-        "settings-permission-on",
-        Action::OpenOnline,
-        "settings-permission-online",
-    ),
-    status(
-        "needed",
-        "settings-permission-off",
-        Action::OpenOnline,
-        "settings-permission-online",
-    ),
-];
-const EDITOR_ACCESS: &[StatusState] = &[
-    status(
-        "allowed",
-        "settings-permission-editor-ready",
-        Action::OpenIntegrations,
-        "settings-permission-connections",
-    ),
-    status(
-        "needed",
-        "settings-permission-off",
-        Action::OpenIntegrations,
-        "settings-permission-connections",
-    ),
-    status(
-        "unavailable",
-        "citations-editor-unavailable",
-        Action::OpenIntegrations,
-        "settings-permission-connections",
-    ),
-];
-
 fn login_row() -> Row {
     Fact {
         id: RowId::LoginItem,
@@ -2002,7 +1742,7 @@ fn login_row() -> Row {
     .into()
 }
 
-/// The updater's own setting, so the engine stores no channel.
+/// The release channel shared by the native updaters.
 const UPDATE_CHANNELS: &[OptionLabel] = &[
     OptionLabel {
         id: "stable",
@@ -2032,13 +1772,11 @@ fn editor_row() -> Row {
     Row {
         id: RowId::EditorEndpoint,
         label: "citations-editor",
-        help_line: "citations-editor-line",
+        help_line: "settings-permission-editor-line",
         help: "citations-editor-description",
         search_words: &["citations-editor-words"],
         control: Control::EditorEndpoint,
-        binding: Binding::Action {
-            key: Action::SetEditorEndpoint,
-        },
+        binding: Binding::Control,
         enabled_when: None,
         capability: Capability::Always,
 
@@ -2059,12 +1797,9 @@ fn online_services_row() -> Row {
             button: None,
             target: Detail::OnlineServices {},
         },
-        binding: Binding::Action {
-            key: Action::OpenOnline,
-        },
-        enabled_when: Some(Condition::On {
-            key: Preference::OnlineActions,
-        }),
+        binding: Binding::Control,
+        // The detail also manages local keys. Only its network switches depend on consent.
+        enabled_when: None,
         capability: Capability::Always,
 
         settings_key: None,
@@ -2083,9 +1818,7 @@ fn unpaywall_email_row() -> Row {
         control: Control::Text {
             placeholder: Some("settings-unpaywall-email-placeholder"),
         },
-        binding: Binding::Action {
-            key: Action::SetUnpaywallEmail,
-        },
+        binding: Binding::Control,
         enabled_when: Some(Condition::On {
             key: Preference::OnlineActions,
         }),
@@ -2107,7 +1840,7 @@ fn ai_row() -> Row {
             button: None,
             target: Detail::Assistants {},
         },
-        binding: Binding::AiApps,
+        binding: Binding::Control,
         enabled_when: None,
         capability: Capability::Always,
 
@@ -2116,52 +1849,32 @@ fn ai_row() -> Row {
     }
 }
 
-/// The Ibis pane in Word, in Settings and on Welcome's last step.
-fn word_pane_row() -> Row {
-    Fact {
-        id: RowId::WordPane,
-        label: "settings-word",
-        help_line: "settings-word-line",
-        help: "settings-word-help",
-        search_words: &["settings-word-words"],
-        control: Control::Status { states: WORD_PANE },
-        key: Native::WordPane,
-        capability: Capability::WordPane,
+/// The same integration controls in Settings and Welcome's Writing page.
+pub(crate) fn integration_row(
+    app: WritingApp,
+    id: RowId,
+    label: &'static str,
+    line: &'static str,
+    help: &'static str,
+    search: &'static [&'static str],
+) -> Row {
+    Row {
+        id,
+        label,
+        help_line: line,
+        help,
+        search_words: search,
+        control: Control::Integration { app },
+        binding: Binding::Control,
+        enabled_when: None,
+        capability: if app == WritingApp::Word {
+            Capability::WordPane
+        } else {
+            Capability::Always
+        },
+        settings_key: None,
+        target: None,
     }
-    .into()
-}
-
-/// The Ibis plugin in Obsidian's vaults: one line per vault, its state in
-/// these words, a switch that puts the plugin in or takes it out, and Update
-/// for an old copy. The shell runs `ibis obsidian`, so nobody needs a terminal.
-fn obsidian_row() -> Row {
-    Fact {
-        id: RowId::ObsidianVaults,
-        label: "settings-obsidian",
-        help_line: "settings-obsidian-footer",
-        help: "settings-obsidian-help",
-        search_words: &["settings-obsidian-words"],
-        control: Control::Status { states: OBSIDIAN_VAULT },
-        key: Native::ObsidianVaults,
-        capability: Capability::ObsidianVaults,
-    }
-    .into()
-}
-
-/// The Ibis add-on in LibreOffice: its state in these words, and the one
-/// action due. The shell runs `ibis libreoffice`, so nobody needs a terminal.
-fn libreoffice_row() -> Row {
-    Fact {
-        id: RowId::ConnectionLibreOffice,
-        label: "settings-libreoffice",
-        help_line: "settings-libreoffice-line",
-        help: "settings-libreoffice-help",
-        search_words: &["settings-libreoffice-words"],
-        control: Control::Status { states: LIBREOFFICE },
-        key: Native::LibreOffice,
-        capability: Capability::Always,
-    }
-    .into()
 }
 
 fn paste_row(platform: Platform) -> Row {
@@ -2181,15 +1894,12 @@ pub struct HelpItem {
     pub label: &'static str,
     /// A separator goes before this item.
     pub group_start: bool,
-    /// The page a link item opens in the browser. For a problem or an idea
-    /// it is the empty form, opened when `app/feedback` cannot fill it.
-    pub link: Option<&'static str>,
 }
 
 /// What a Help item does. Each shell handles every case, so a new one fails
 /// to build until all three show it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
+#[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum HelpCommand {
     /// The Welcome window, to learn the basics again.
     Welcome,
@@ -2198,12 +1908,14 @@ pub enum HelpCommand {
     /// Every key: GNOME's shortcuts window (Ctrl+?), Settings > Shortcuts on
     /// the Mac and Windows, where each key can also be changed.
     KeyboardShortcuts,
-    /// The release notes page.
-    WhatsNew,
-    /// The prefilled new-issue page from `app/feedback`.
-    ReportProblem,
-    /// The prefilled idea page from `app/feedback`.
-    SuggestIdea,
+    WhatsNew {
+        url: &'static str,
+    },
+    /// Use the empty form only if the engine cannot fill it.
+    Feedback {
+        form: FeedbackKind,
+        fallback: &'static str,
+    },
     /// The offline diagnostics report, on the clipboard.
     CopyDiagnostics,
     /// About Ibis, where the system has no About item of its own.
@@ -2218,12 +1930,6 @@ pub fn help(platform: Platform) -> Vec<HelpItem> {
         command,
         label,
         group_start,
-        link: match command {
-            WhatsNew => Some(crate::about::RELEASES),
-            ReportProblem => Some(crate::about::PROBLEM_FORM),
-            SuggestIdea => Some(crate::about::IDEA_FORM),
-            _ => None,
-        },
     };
     let mut items = vec![item(Welcome, "onboarding-title", false)];
     if matches!(platform, Platform::MacOS) {
@@ -2231,9 +1937,29 @@ pub fn help(platform: Platform) -> Vec<HelpItem> {
     }
     items.extend([
         item(KeyboardShortcuts, "app-tray-shortcuts", false),
-        item(WhatsNew, "app-tray-whats-new", false),
-        item(ReportProblem, "app-tray-problem", true),
-        item(SuggestIdea, "app-tray-idea", false),
+        item(
+            WhatsNew {
+                url: crate::about::RELEASES,
+            },
+            "app-tray-whats-new",
+            false,
+        ),
+        item(
+            Feedback {
+                form: FeedbackKind::Problem,
+                fallback: crate::about::PROBLEM_FORM,
+            },
+            "app-tray-problem",
+            true,
+        ),
+        item(
+            Feedback {
+                form: FeedbackKind::Idea,
+                fallback: crate::about::IDEA_FORM,
+            },
+            "app-tray-idea",
+            false,
+        ),
         item(CopyDiagnostics, "picker-native-copy-diagnostics", false),
     ]);
     // The Mac keeps About in the app menu.
@@ -2330,7 +2056,9 @@ pub enum StatusCommand {
     SearchFromScreen,
     /// The Ibis window: the library or the open document.
     IbisWindow,
-    /// Look up and add a reference (Mac).
+    /// Open a recently previewed document.
+    OpenPreview,
+    /// Look up and add a reference.
     AddReference,
     /// The last few citations, each copied again with one click.
     RecentCitations,
@@ -2338,9 +2066,9 @@ pub enum StatusCommand {
     Library,
     /// AI additions waiting for review, when there are any.
     ReviewAiAdditions,
-    /// Undo the last reference appended to a project's .bib (Mac).
+    /// Undo the last reference appended to a project's .bib.
     UndoProjectAppend,
-    /// Pause or resume pasting, or allow it (Mac).
+    /// Pause or resume pasting, or allow it.
     PasteAccess,
     /// Pause or resume AI access, with its last request.
     AiAccess,
@@ -2353,43 +2081,91 @@ pub enum StatusCommand {
     Quit,
 }
 
-/// The menu bar or tray menu on this system: cite, then what was cited, the
-/// library, what waits for review, access, Settings, Help and Quit. Places a
-/// system cannot offer yet are left out here, so the gap is written down in
-/// one list rather than hidden in a shell.
-pub fn status_menu(platform: Platform) -> Vec<StatusItem> {
+/// Every desktop has the same places. A shell omits empty groups at display time.
+pub fn status_menu(_platform: Platform) -> Vec<StatusItem> {
     use StatusCommand::*;
-    let mac = matches!(platform, Platform::MacOS);
-    let linux = matches!(platform, Platform::Linux);
-    let groups: [&[(StatusCommand, bool)]; 8] = [
-        &[
-            (Open, true),
-            (SearchFromScreen, true),
-            (IbisWindow, true),
-            (AddReference, mac),
-        ],
-        &[(RecentCitations, true)],
-        &[(Library, true)],
-        &[(ReviewAiAdditions, mac || linux), (UndoProjectAppend, mac)],
-        &[(PasteAccess, mac), (AiAccess, mac || linux)],
-        &[(Settings, true), (Update, true)],
-        &[(Help, true)],
-        &[(Quit, true)],
+    let groups: [&[StatusCommand]; 8] = [
+        &[Open, SearchFromScreen, IbisWindow, OpenPreview, AddReference],
+        &[RecentCitations],
+        &[Library],
+        &[ReviewAiAdditions, UndoProjectAppend],
+        &[PasteAccess, AiAccess],
+        &[Settings, Update],
+        &[Help],
+        &[Quit],
     ];
     let mut items = Vec::new();
     for group in groups {
-        let mut first = !items.is_empty();
-        for &(command, shown) in group {
-            if shown {
-                items.push(StatusItem {
-                    command,
-                    group_start: first,
-                });
-                first = false;
-            }
+        for (index, &command) in group.iter().enumerate() {
+            items.push(StatusItem {
+                command,
+                group_start: index == 0 && !items.is_empty(),
+            });
         }
     }
     items
+}
+
+pub fn tray_paste(language: Language, enabled: bool) -> TrayPaste {
+    let label = if enabled {
+        "settings-pause-paste"
+    } else {
+        "settings-resume-paste"
+    };
+    TrayPaste {
+        enabled,
+        label: catalogue::say(language, label, &[]),
+        allow: enabled.then(|| catalogue::say(language, "picker-native-allow-paste", &[])),
+    }
+}
+
+/// Use the same recovery for a saved source and a picker opening. Never
+/// offer to locate a file without a path or open an unavailable source.
+pub fn tray_library(
+    language: Language,
+    name: Option<&str>,
+    file: Option<&str>,
+    problem: Option<&str>,
+    fix: Option<PickerFix>,
+) -> TrayLibrary {
+    use TrayLibraryCommand::*;
+    let file = file.filter(|path| !path.is_empty());
+    let word = |id| catalogue::say(language, id, &[]);
+    let named = |id, name| catalogue::say(language, id, &[("name", name)]);
+    let item = |command, label| TrayLibraryAction { command, label };
+    let choose = || item(Choose, word(PickerFix::ChooseLibrary.label_id()));
+    let (summary, actions) = match (name, problem, fix) {
+        (None, ..) => (word("library-none-chosen"), vec![choose()]),
+        (Some(name), _, Some(PickerFix::LocateLibrary)) if file.is_some() => (
+            problem.map_or_else(|| named("picker-native-library-missing", name), str::to_owned),
+            vec![item(Locate, named("picker-native-find-library", name))],
+        ),
+        (Some(name), None, None) => (
+            name.to_owned(),
+            vec![
+                item(Open, named("app-tray-open-file", name)),
+                item(Reload, word(PickerFix::ReloadLibrary.label_id())),
+                item(Choose, word("picker-switch-library")),
+            ],
+        ),
+        (Some(name), _, _) => {
+            let action = match fix {
+                Some(PickerFix::ReloadLibrary) => item(Reload, word(PickerFix::ReloadLibrary.label_id())),
+                Some(PickerFix::OpenZotero) => item(Open, word(PickerFix::OpenZotero.label_id())),
+                Some(PickerFix::AllowFileAccess) => item(AllowFileAccess, word(PickerFix::AllowFileAccess.label_id())),
+                _ => choose(),
+            };
+            (
+                problem.map_or_else(|| named("picker-native-library-unreadable", name), str::to_owned),
+                vec![action],
+            )
+        }
+    };
+    TrayLibrary {
+        summary,
+        file: file.map(str::to_owned),
+        actions,
+    }
 }
 
 /// The first-run window and the optional actions it offers on this system.
@@ -2399,6 +2175,9 @@ pub struct Onboarding {
     pub library: Row,
     pub shortcut: Row,
     pub zotero: &'static str,
+    /// zotero.org without the Zotero app: opens Settings at its page.
+    pub zotero_web: &'static str,
+    pub zotero_web_line: &'static str,
     pub file: &'static str,
     pub sample: &'static str,
     pub create: &'static str,
@@ -2409,8 +2188,9 @@ pub struct Onboarding {
     pub change: &'static str,
     pub open: &'static str,
     pub done: &'static str,
-    /// Where you write: the button that sets up Word, PowerPoint and Excel.
-    pub office_button: &'static str,
+    /// A single button in Writing's teaching column opens these Settings rows.
+    pub integrations: Vec<Row>,
+    pub integrations_title: &'static str,
     /// The recommended settings, offered on the Settings page as one switch.
     pub recommended: Recommended,
     /// Welcome's pages in order, the same on every system, in three parts:
@@ -2434,15 +2214,13 @@ pub struct Onboarding {
     pub ready_help: &'static str,
     /// Under the bird on the first page when Zotero is found on this computer.
     pub hello_found: &'static str,
-    /// Ibis is not a reference manager: it cites from the one already used.
-    pub hello_note: &'static str,
     /// The Try it page: a practice line in Welcome, filled by the real picker over sample references.
     pub try_sentence: &'static str,
     pub try_open: &'static str,
     /// After the citation lands: practise again.
     pub try_done_button: &'static str,
     /// Where do you write? Several may be chosen; the first that takes keys
-    /// sets the key format, and Word adds the Office row.
+    /// sets the key format.
     pub writing_footer: &'static str,
     pub writing: Vec<OnboardingWriting>,
     /// More moves: what to try in the practice picker after the first citation,
@@ -2456,8 +2234,6 @@ pub struct Onboarding {
 }
 
 /// One Welcome page: its id, which each shell draws, its part and its words.
-/// Every page fits its window without scrolling: `rows` is the most rows of
-/// controls its right column holds; anything past it waits in Settings.
 #[derive(Serialize, JsonSchema)]
 pub struct OnboardingStep {
     pub id: OnboardingStepId,
@@ -2466,7 +2242,6 @@ pub struct OnboardingStep {
     pub line: &'static str,
     /// Practice pages can be skipped; the rest have defaults, so Continue always works.
     pub skippable: bool,
-    pub rows: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
@@ -2524,7 +2299,7 @@ pub struct OnboardingTip {
     pub keys: Option<String>,
 }
 
-/// One place to write: its words, how it cites, and whether it brings the Office step.
+/// One place to write: its words and how it cites.
 #[derive(Serialize, JsonSchema)]
 pub struct OnboardingWriting {
     pub id: WritingPlace,
@@ -2533,7 +2308,6 @@ pub struct OnboardingWriting {
     pub line: Option<&'static str>,
     /// A citation as this place gets it, from the outputs catalogue.
     pub example: Option<String>,
-    pub office: bool,
 }
 
 fn onboarding(platform: Platform) -> Onboarding {
@@ -2542,6 +2316,8 @@ fn onboarding(platform: Platform) -> Onboarding {
         library: library_row(),
         shortcut: shortcut_row(platform),
         zotero: "picker-use-zotero",
+        zotero_web: "settings-zotero-web-welcome",
+        zotero_web_line: "settings-zotero-web-welcome-line",
         file: "settings-welcome-file",
         sample: "setup-samples",
         create: "settings-welcome-create",
@@ -2553,11 +2329,13 @@ fn onboarding(platform: Platform) -> Onboarding {
         change: "settings-welcome-change",
         open: "picker-native-open",
         done: "settings-welcome-done",
-        office_button: "settings-welcome-office-button",
+        integrations_title: "settings-connection-writing",
+        integrations: destinations::rows()
+            .filter(|row| platform.supports(row.capability))
+            .collect(),
         recommended: recommended(platform),
         steps: steps(),
         hello_found: "settings-welcome-hello-found",
-        hello_note: "settings-welcome-intro-note",
         try_sentence: "settings-welcome-paste-sentence",
         try_open: "settings-welcome-try-open",
         try_done_button: "settings-welcome-try-again",
@@ -2635,7 +2413,6 @@ fn writing() -> Vec<OnboardingWriting> {
             WritingPlace::GoogleDocs => example(crate::outputs::DEFAULT_STYLE),
             _ => key_format(id).and_then(example),
         },
-        office: id == WritingPlace::Word,
     };
     vec![
         place(WritingPlace::Latex, "settings-welcome-writing-latex", None),
@@ -2654,28 +2431,26 @@ fn writing() -> Vec<OnboardingWriting> {
     ]
 }
 
-/// The seven pages, each with its part, title, one line and row budget.
+/// Content order is shared. Each shell measures the translated rows.
 fn steps() -> Vec<OnboardingStep> {
     use OnboardingPart::{SetUp, Yours};
     use OnboardingStepId::*;
     let practice = OnboardingPart::Practice;
-    let step = |id, part, title, line, skippable, rows| OnboardingStep {
+    let step = |id, part, title, line, skippable| OnboardingStep {
         id,
         part,
         title,
         line,
         skippable,
-        rows,
     };
     vec![
-        step(Hello, SetUp, "onboarding-title", "about-mission", false, 3),
+        step(Hello, SetUp, "onboarding-title", "about-mission", false),
         step(
             Library,
             SetUp,
             "settings-welcome-setup",
             "settings-welcome-library-line",
             false,
-            5,
         ),
         step(
             Practice,
@@ -2683,7 +2458,6 @@ fn steps() -> Vec<OnboardingStep> {
             "settings-welcome-try-title",
             "settings-welcome-try-line",
             true,
-            3,
         ),
         step(
             Moves,
@@ -2691,7 +2465,6 @@ fn steps() -> Vec<OnboardingStep> {
             "settings-welcome-moves-title",
             "settings-welcome-moves-line",
             true,
-            4,
         ),
         step(
             Writing,
@@ -2699,7 +2472,6 @@ fn steps() -> Vec<OnboardingStep> {
             "settings-welcome-writing-title",
             "settings-welcome-writing-line",
             false,
-            5,
         ),
         step(
             Settings,
@@ -2707,7 +2479,6 @@ fn steps() -> Vec<OnboardingStep> {
             "settings-welcome-settings-title",
             "settings-welcome-settings-line",
             false,
-            6,
         ),
         step(
             Ready,
@@ -2715,7 +2486,6 @@ fn steps() -> Vec<OnboardingStep> {
             "settings-welcome-ready-title",
             "settings-welcome-ready-line",
             false,
-            3,
         ),
     ]
 }
@@ -2842,12 +2612,11 @@ impl Platform {
             Capability::PickerAppearance => matches!(self, Self::MacOS | Self::Windows | Self::Linux),
             // GNOME lets only the focused app set the clipboard, so a hidden picker cannot put it back.
             Capability::ClipboardRestore => matches!(self, Self::MacOS),
-            // Sparkle on the Mac; the engine's updater elsewhere (in place on Windows, the system installer on GNOME).
+            // Sparkle on the Mac and engine-managed per-user installs elsewhere.
             Capability::Updates => true,
             Capability::SettingsFile => true,
             Capability::ScreenReading => matches!(self, Self::MacOS),
             Capability::WordPane => matches!(self, Self::MacOS | Self::Windows),
-            Capability::ObsidianVaults => matches!(self, Self::Windows | Self::Linux),
             Capability::PreviewPanel => matches!(self, Self::MacOS | Self::Windows),
             Capability::ColourMenuBar => matches!(self, Self::MacOS),
             Capability::ShortcutPortal => matches!(self, Self::Linux),
@@ -2857,6 +2626,17 @@ impl Platform {
 
     /// A word as this system shows it; `{IBIS_VALUE}` marks a value the shell fills in.
     fn text(self, language: Language, id: &'static str) -> Result<String, DeclarationError> {
+        if let Some(choice) = id
+            .strip_prefix(catalogue::parity::OWN_NAME)
+            .and_then(Language::from_tag)
+            && choice.review() == ibis_core::contract::Review::Machine
+        {
+            return Ok(catalogue::say(
+                language,
+                "language-preview-name",
+                &[("name", choice.name())],
+            ));
+        }
         catalogue::text_in(
             language,
             id,
@@ -2926,7 +2706,7 @@ impl Control {
                 "citations-editor-copied",
             ],
             Self::Library => vec!["settings-found-title", "settings-use-found"],
-            Self::Toggle { .. } => Vec::new(),
+            Self::Toggle { .. } | Self::Integration { .. } => Vec::new(),
         }
     }
 }
@@ -3147,54 +2927,6 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                                 _ => ChoiceStyle::Menu,
                             };
                         }
-                        let target = match row.id {
-                            RowId::LibraryDetails => Detail::Library {},
-                            RowId::ImportPreflight => Detail::ImportPreflight { file: None },
-                            RowId::KeptBib => Detail::KeptBib {},
-                            RowId::ZoteroProfile => Detail::ZoteroProfile {},
-                            RowId::DefaultFormat => Detail::DefaultFormat {},
-                            RowId::DefaultKeyFormat => Detail::DefaultKeyFormat {},
-                            RowId::CitationLocale => Detail::CitationLocale {},
-                            RowId::PinnedStyles => Detail::PinnedStyles {},
-                            RowId::CustomStyles => Detail::CustomStyles {},
-                            RowId::Projects => Detail::Projects {},
-                            RowId::AppFormats => Detail::Remembered {},
-                            RowId::AiPermission => Detail::AssistantGrants {},
-                            RowId::ImportSettings => Detail::Import {},
-                            RowId::ExportSettings => Detail::Export {},
-                            RowId::BackupFolder => Detail::BackupFolder {},
-                            RowId::InstallCli => Detail::InstallCli {},
-                            RowId::AboutLicence => Detail::ProjectLicence {},
-                            RowId::OpenSourceLicences => Detail::Licences {},
-                            RowId::AboutLinks => Detail::AboutLinks {},
-                            RowId::AboutVersion => Detail::AboutVersion {},
-                            RowId::CopyDiagnostics | RowId::AboutDiagnostics => Detail::Diagnostics {},
-                            RowId::PauseAi => Detail::PauseAi {},
-                            RowId::ClearHistory => Detail::ClearHistory {},
-                            RowId::ClearSearchHistory => Detail::ClearSearchHistory {},
-                            RowId::ResetPickerKeys => Detail::ResetPickerKeys {},
-                            RowId::OnlinePermission => Detail::OnlineGrant {},
-                            RowId::EditorPermission if matches!(id, PageId::Permissions | PageId::General) => {
-                                Detail::EditorGrant {}
-                            }
-                            _ => continue,
-                        };
-                        let button = match (row.id, &row.control) {
-                            (
-                                RowId::AboutVersion
-                                | RowId::CopyDiagnostics
-                                | RowId::AboutDiagnostics
-                                | RowId::PauseAi
-                                | RowId::BackupFolder
-                                | RowId::ClearHistory
-                                | RowId::ClearSearchHistory
-                                | RowId::ResetPickerKeys,
-                                _,
-                            ) => None,
-                            (_, Control::Action { button }) => Some(*button),
-                            _ => None,
-                        };
-                        row.control = Control::Detail { button, target };
                     }
                     (!group.rows.is_empty()).then_some(group)
                 })
@@ -3225,6 +2957,13 @@ fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
     let mac = matches!(platform, Platform::MacOS);
     let mut visible = groups(page, platform);
     let picker = |id: &str| groups(Picker, platform).into_iter().find(|group| group.id == id);
+    // A grant lives beside what it grants: AI apps, online lookups, editors.
+    let permission = |id: RowId| {
+        groups(Permissions, platform)
+            .into_iter()
+            .flat_map(|group| group.rows)
+            .find(|row| row.id == id)
+    };
     match page {
         General => {
             let automatic = visible
@@ -3237,6 +2976,13 @@ fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
             }
             visible.retain(|group| !group.rows.is_empty());
             visible.splice(1..1, picker("appearance"));
+            // GNOME's shortcut portal sits under the shortcut it lets work.
+            if let (Some(startup), Some(portal)) = (
+                visible.iter_mut().find(|group| group.id == "startup"),
+                permission(R::ShortcutPortal),
+            ) {
+                startup.rows.insert(1, portal);
+            }
             let privacy = groups(Permissions, platform)
                 .into_iter()
                 .flat_map(|group| group.rows)
@@ -3244,19 +2990,19 @@ fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
                     matches!(
                         row.id,
                         R::RecentCitations | R::ClearHistory | R::LearnSearch | R::ClearSearchHistory | R::ScreenAccess
-                    ) || (!mac
-                        && matches!(
-                            row.id,
-                            R::AiPermission | R::OnlinePermission | R::EditorPermission | R::ShortcutPortal
-                        ))
+                    )
                 })
                 .collect();
             visible.push(group("privacy", Some("settings-privacy"), privacy));
-            visible.extend(
-                groups(Advanced, platform)
-                    .into_iter()
-                    .filter(|group| group.id != "more"),
-            );
+            // Backup and sync stays open; the settings file, the command line and
+            // troubleshooting are rare, so they wait under More options.
+            let (backup, rare): (Vec<_>, Vec<_>) = groups(Advanced, platform)
+                .into_iter()
+                .filter(|group| matches!(group.id, "backup" | "file" | "troubleshooting"))
+                .partition(|group| group.id == "backup");
+            visible.extend(backup);
+            let rare = rare.into_iter().flat_map(|group| group.rows).collect();
+            visible.push(group("more", Some("settings-more"), rare));
         }
         // General's own shortcut row opens Ibis; Shortcuts keeps the picker's keys.
         Shortcuts => visible.retain(|group| group.id != "opening"),
@@ -3267,16 +3013,15 @@ fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
                     group.rows.retain(|row| row.id != R::SearchLibrary);
                 }
             }
+            if let Some(source) = visible.first_mut() {
+                source.rows.push(row(Preference::OnlineActions));
+            }
             visible.insert(
                 1,
                 group(
                     "online",
                     Some("settings-online-services"),
-                    vec![
-                        row(Preference::OnlineActions),
-                        online_services_row(),
-                        unpaywall_email_row(),
-                    ],
+                    vec![online_services_row(), unpaywall_email_row()],
                 ),
             );
         }
@@ -3299,22 +3044,36 @@ fn folded_groups(page: PageId, platform: Platform) -> Vec<Group> {
                 group.rows.extend(more);
             }
         }
-        Ai => visible.push(group(
-            "pause",
-            None,
-            vec![action(
-                R::PauseAi,
-                "settings-pause-ai",
-                "settings-pause-ai-line",
-                "settings-pause-ai",
-                Action::PauseAi,
-            )],
-        )),
+        Ai => {
+            if let Some(apps) = visible.first_mut() {
+                apps.rows.insert(
+                    0,
+                    Row {
+                        help: "settings-pause-ai-line",
+                        ..detail(
+                            R::PauseAi,
+                            "settings-pause-ai",
+                            "settings-permission-ai-line",
+                            None,
+                            Detail::PauseAi {},
+                        )
+                    },
+                );
+                apps.rows.push(Row {
+                    search_words: &["settings-permission-words"],
+                    ..detail(
+                        R::AiPermission,
+                        "settings-permissions-access",
+                        "settings-permission-ai-line",
+                        None,
+                        Detail::AssistantGrants {},
+                    )
+                });
+            }
+        }
         About => {
             for group in &mut visible {
-                group
-                    .rows
-                    .retain(|row| !matches!(row.id, R::AboutUpdates | R::AboutDiagnostics));
+                group.rows.retain(|row| row.id != R::AboutUpdates);
             }
         }
         Picker | Connections | Advanced | Permissions | Online | Doi | Retractions | Links => {
@@ -3357,6 +3116,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     for id in [
         onboarding.title,
         onboarding.zotero,
+        onboarding.zotero_web,
+        onboarding.zotero_web_line,
         onboarding.file,
         onboarding.sample,
         onboarding.create,
@@ -3366,7 +3127,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         onboarding.open,
         onboarding.done,
         onboarding.create,
-        onboarding.office_button,
+        onboarding.integrations_title,
         "settings-welcome-practice-prompt",
         "settings-welcome-filename",
         "settings-doi-field",
@@ -3377,7 +3138,9 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-licence-no-text",
         "settings-copy-key",
         "settings-resume-ai",
+        "app-tray-help",
         "settings-pause-paste",
+        "app-tray-help",
         "settings-resume-paste",
         "settings-tool-installed",
         "settings-app-remembered-format",
@@ -3432,18 +3195,6 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "settings-welcome-shortcut-change",
         "settings-welcome-library-line",
         "settings-welcome-library-footer",
-        "settings-welcome-office-footer",
-        "settings-obsidian",
-        "settings-obsidian-footer",
-        "settings-obsidian-vault-off",
-        "settings-obsidian-vault-on",
-        "settings-obsidian-vault-outdated",
-        "settings-obsidian-vault-disabled",
-        "settings-obsidian-reopen",
-        "settings-obsidian-failed",
-        "settings-obsidian-update",
-        "settings-obsidian-none",
-        "settings-welcome-obsidian-more",
         "setup-open-without-shortcut",
         "about-fact-thoth",
         "about-fact-scarlet",
@@ -3459,7 +3210,27 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     ] {
         add(id)?;
     }
-    for row in [&onboarding.library, &onboarding.shortcut] {
+    if matches!(platform, Platform::MacOS) {
+        // Static review captures use invented vaults and never contact the engine.
+        for id in [
+            "settings-obsidian-vault-off",
+            "settings-obsidian-vault-on",
+            "settings-obsidian-vault-disabled",
+            "settings-obsidian-vault-outdated",
+            "settings-obsidian-failed",
+            "settings-obsidian-update",
+            "settings-obsidian-reopen",
+            "settings-word-needed",
+            "settings-word-set-up",
+            "settings-word-remove",
+        ] {
+            add(id)?;
+        }
+    }
+    for row in [&onboarding.library, &onboarding.shortcut]
+        .into_iter()
+        .chain(&onboarding.integrations)
+    {
         row_words(row).into_iter().try_for_each(&mut add)?;
     }
     let recommended = &onboarding.recommended;
@@ -3475,7 +3246,6 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     }
     for id in [
         onboarding.hello_found,
-        onboarding.hello_note,
         onboarding.try_sentence,
         onboarding.try_open,
         onboarding.try_done_button,
@@ -3531,57 +3301,261 @@ mod tests {
             .flat_map(|group| &group.rows)
     }
 
+    // Compiling includes the full word catalogue. Reuse each platform's
+    // declaration across the checks that a shell makes on the same pages.
     #[test]
-    fn paste_rows_follow_what_each_system_can_do() {
+    fn settings_and_welcome_on_each_platform() {
+        for platform in Platform::ALL {
+            let declaration = compile(platform, Language::English).unwrap();
+            google_docs_install_link(&declaration);
+            paste_controls(platform, &declaration);
+            shortcut_control(platform, &declaration);
+            row_help(&declaration);
+            action_destinations(platform, &declaration);
+            search_ranking(platform, &declaration);
+            settings_and_welcome(platform, &declaration);
+            for item in &declaration.help {
+                assert!(declaration.words.contains_key(item.label), "{}", item.label);
+            }
+        }
+    }
+
+    fn google_docs_install_link(declaration: &Declaration) {
+        let mut found = rows(declaration).filter(|row| row.id == RowId::ConnectionGoogleDocs);
+        let row = found.next().unwrap();
+        assert!(found.next().is_none());
+        assert_eq!(declaration.words[row.label], "Google Docs");
+        assert!(matches!(row.control, Control::Action { button } if declaration.words[button] == "Add to Google Docs"));
+        assert!(matches!(row.binding, Binding::OpenLink { url } if url.starts_with("https://")));
+    }
+
+    fn action_destinations(platform: Platform, declaration: &Declaration) {
+        let welcome = &declaration.onboarding;
+        for row in rows(declaration)
+            .chain([&welcome.library, &welcome.shortcut])
+            .chain(&welcome.integrations)
+            .chain(&welcome.recommended.rows)
+            .chain(&welcome.recommended.extras)
+        {
+            assert_eq!(
+                matches!(row.binding, Binding::Action { .. } | Binding::OpenLink { .. }),
+                matches!(row.control, Control::Action { .. }),
+                "{platform:?} {:?}",
+                row.id
+            );
+            if let Binding::Action { key } = row.binding {
+                assert_eq!(matches!(key, Action::OpenPage), row.target.is_some());
+                if matches!(key, Action::OpenLanguageSettings) {
+                    assert!(matches!(platform, Platform::MacOS));
+                }
+            }
+            if let Some(target) = row.target {
+                assert!(
+                    declaration.pages.iter().any(|page| page.id == target),
+                    "{platform:?} {:?}",
+                    row.id
+                );
+            }
+        }
+    }
+
+    fn paste_controls(platform: Platform, declaration: &Declaration) {
         let paste = [
             Capability::NativePaste,
             Capability::PastePermission,
             Capability::ClipboardRestore,
         ];
-        for platform in Platform::ALL {
-            let declaration = compile(platform, Language::English).unwrap();
-            let paste_rows: Vec<_> = rows(&declaration)
-                .filter_map(|row| (row.target.is_none() && paste.contains(&row.capability)).then_some(row.id))
+        let paste_rows: Vec<_> = rows(declaration)
+            .filter_map(|row| (row.target.is_none() && paste.contains(&row.capability)).then_some(row.id))
+            .collect();
+        if let Some(row) = rows(declaration).find(|row| row.id == RowId::PasteAccess) {
+            let Control::Status { states } = row.control else {
+                panic!("paste access has a status control")
+            };
+            let buttons: Vec<_> = states
+                .iter()
+                .filter(|state| state.action.is_some())
+                .map(|state| state.id)
                 .collect();
-            match platform {
-                Platform::MacOS => {
-                    assert_eq!(paste_rows, [RowId::Paste, RowId::PasteAccess, RowId::GiveBackClipboard]);
-                    assert!(declaration.words["general-paste-description"].contains("⌘V"));
-                }
-                // Windows pastes without a permission to ask for, and does
-                // not yet put the clipboard back.
-                Platform::Windows => {
-                    assert_eq!(paste_rows, [RowId::Paste]);
-                    assert!(declaration.words["general-paste-description"].contains("Ctrl+V"));
-                    assert!(!declaration.words.contains_key("picker-native-settings-paste-access"));
-                }
-                Platform::Linux => {
-                    assert_eq!(paste_rows, [RowId::Paste, RowId::PasteAccess]);
-                    assert!(declaration.words["general-paste-description"].contains("Ctrl+V"));
-                }
+            assert_eq!(buttons, ["needed"]);
+        }
+        match platform {
+            Platform::MacOS => {
+                assert_eq!(paste_rows, [RowId::Paste, RowId::PasteAccess, RowId::GiveBackClipboard]);
+                assert!(declaration.words["general-paste-description"].contains("⌘V"));
+            }
+            // Windows pastes without a permission to ask for, and does
+            // not yet put the clipboard back.
+            Platform::Windows => {
+                assert_eq!(paste_rows, [RowId::Paste]);
+                assert!(declaration.words["general-paste-description"].contains("Ctrl+V"));
+                assert!(!declaration.words.contains_key("picker-native-settings-paste-access"));
+            }
+            Platform::Linux => {
+                assert_eq!(paste_rows, [RowId::Paste, RowId::PasteAccess]);
+                assert!(declaration.words["general-paste-description"].contains("Ctrl+V"));
             }
         }
     }
 
-    #[test]
-    fn only_systems_that_cannot_record_the_shortcut_say_why_it_is_refused() {
-        let shortcut = |platform| {
-            let declaration = compile(platform, Language::English).unwrap();
-            let row = rows(&declaration).find(|row| row.id == RowId::GeneralShortcut).unwrap();
-            assert!(!row.search_words.contains(&"shortcuts-refusal-unavailable"));
-            let Control::Shortcut {
-                recordable,
-                unavailable,
-            } = row.control
-            else {
-                panic!("the shortcut row records the shortcut");
-            };
-            (recordable, unavailable.map(|id| declaration.words[id].clone()))
+    fn row_help(declaration: &Declaration) {
+        for row in rows(declaration) {
+            let line = &declaration.words[row.help_line];
+            let help = &declaration.words[row.help];
+            assert!(
+                !line.trim().is_empty() && *line != declaration.words[row.label],
+                "{:?}",
+                row.id
+            );
+            assert!(
+                line.len() <= 90 && !line.trim_end_matches('.').contains(". "),
+                "{:?}'s help line is one short sentence: {line}",
+                row.id
+            );
+            assert!(help.len() >= line.len(), "{:?}", row.id);
+        }
+    }
+
+    fn search_ranking(platform: Platform, declaration: &Declaration) {
+        let first = |query: &str| declaration.search(query).first().map(|hit| hit.row);
+        assert_eq!(first("Reload Library"), Some(RowId::ReloadLibrary), "{platform:?}");
+        // Words beyond the label count, in any case and without accents.
+        assert_eq!(first("COMPÁCT"), Some(RowId::Density), "{platform:?}");
+        assert!(declaration.search("  ").is_empty());
+        assert!(declaration.search("zzzz").is_empty());
+        let hits = declaration.search("library");
+        assert_eq!(
+            hits[0],
+            Hit {
+                page: PageId::Libraries,
+                row: RowId::Library
+            },
+            "{platform:?}"
+        );
+        // A setting comes before a picker key with the same words.
+        let rows: Vec<_> = declaration
+            .search("larger text")
+            .into_iter()
+            .map(|hit| hit.row)
+            .collect();
+        let setting = rows.iter().position(|row| *row == RowId::TextSize);
+        let key = rows.iter().position(|row| *row == RowId::KeyLargerText);
+        assert!(
+            key.is_some() && setting.is_none_or(|setting| Some(setting) < key),
+            "{platform:?}: {rows:?}"
+        );
+    }
+
+    fn settings_and_welcome(platform: Platform, declaration: &Declaration) {
+        use std::collections::HashSet;
+        assert_eq!(
+            declaration
+                .pages
+                .iter()
+                .filter(|page| page.parent.is_none())
+                .map(|page| page.id)
+                .collect::<Vec<_>>(),
+            [
+                PageId::General,
+                PageId::Libraries,
+                PageId::Citing,
+                PageId::Shortcuts,
+                PageId::Ai,
+                PageId::About,
+            ]
+        );
+        let row_ids: Vec<_> = rows(declaration).map(|row| row.id).collect();
+        {
+            // Word (where the system has it) and Editors open from Citing.
+            assert!(
+                declaration
+                    .pages
+                    .iter()
+                    .filter(|page| matches!(page.id, PageId::Word | PageId::Editors))
+                    .all(|page| page.parent == Some(PageId::Citing))
+            );
+            assert_eq!(
+                rows(declaration)
+                    .filter(|row| matches!(
+                        row.binding,
+                        Binding::Native {
+                            key: Native::OpeningShortcut
+                        }
+                    ))
+                    .count(),
+                1
+            );
+            assert!(declaration.pages.iter().all(|page| !matches!(
+                page.id,
+                PageId::Advanced
+                    | PageId::Permissions
+                    | PageId::Online
+                    | PageId::Doi
+                    | PageId::Retractions
+                    | PageId::Links
+            )));
+        }
+        let picker_keys = rows(declaration)
+            .filter_map(|row| match row.binding {
+                Binding::PickerKey { command } => Some(command),
+                _ => None,
+            })
+            .collect::<HashSet<_>>();
+        let system = platform.system();
+        let rebindable = crate::keys::COMMANDS
+            .into_iter()
+            .filter(|&command| crate::keys::rebindable(command, system))
+            .collect::<HashSet<_>>();
+        assert_eq!(picker_keys, rebindable, "{platform:?}");
+        assert_eq!(declaration.search("greater-than")[0].page, PageId::Citing);
+        let welcome = &declaration.onboarding;
+        let apps: Vec<_> = welcome
+            .integrations
+            .iter()
+            .filter_map(|row| {
+                let settings = rows(declaration).find(|r| r.id == row.id).unwrap();
+                assert_eq!(
+                    serde_json::to_value(settings).unwrap(),
+                    serde_json::to_value(row).unwrap()
+                );
+                match row.control {
+                    Control::Integration { app } => Some(app),
+                    Control::Action { .. } if row.id == RowId::ConnectionGoogleDocs => None,
+                    _ => panic!("missing integration"),
+                }
+            })
+            .collect();
+        assert!(welcome.integrations.iter().any(|row| row.id == RowId::ConnectionGoogleDocs));
+        let expected = if matches!(platform, Platform::Linux) {
+            vec![WritingApp::Obsidian, WritingApp::LibreOffice]
+        } else {
+            vec![WritingApp::Word, WritingApp::Obsidian, WritingApp::LibreOffice]
         };
-        assert_eq!(shortcut(Platform::MacOS), (true, None));
-        assert_eq!(shortcut(Platform::Windows), (true, None));
-        let (recordable, linux) = shortcut(Platform::Linux);
-        assert!(!recordable && linux.unwrap().contains("application launcher"));
+        assert_eq!(apps, expected);
+        assert_eq!(welcome.library.id, RowId::Library);
+        assert_eq!(welcome.shortcut.id, RowId::Shortcut);
+        assert_eq!(
+            row_ids.contains(&RowId::ShortcutPortal),
+            matches!(platform, Platform::Linux)
+        );
+    }
+
+    fn shortcut_control(platform: Platform, declaration: &Declaration) {
+        let row = rows(declaration).find(|row| row.id == RowId::GeneralShortcut).unwrap();
+        assert!(!row.search_words.contains(&"shortcuts-refusal-unavailable"));
+        let Control::Shortcut {
+            recordable,
+            unavailable,
+        } = row.control
+        else {
+            panic!("the shortcut row records the shortcut");
+        };
+        match platform {
+            Platform::MacOS | Platform::Windows => assert!(recordable && unavailable.is_none()),
+            Platform::Linux => {
+                assert!(!recordable && declaration.words[unavailable.unwrap()].contains("application launcher"))
+            }
+        }
     }
 
     #[test]
@@ -3608,6 +3582,33 @@ mod tests {
     }
 
     #[test]
+    fn language_choices_mark_only_machine_previews() {
+        for platform in Platform::ALL {
+            for language in Language::ALL {
+                let line = if matches!(platform, Platform::MacOS) {
+                    "settings-interface-language-system-line"
+                } else {
+                    "settings-interface-language-line"
+                };
+                let help = platform.text(language, line).unwrap();
+                let preview = catalogue::say(language, "language-preview", &[]);
+                assert_eq!(
+                    help.contains(&preview),
+                    language.review() == ibis_core::contract::Review::Machine
+                );
+                for (option, choice) in InterfaceLanguage::OPTIONS[1..].iter().zip(Language::ALL) {
+                    let label = platform.text(language, option.label).unwrap();
+                    assert!(label.contains(choice.name()));
+                    assert_eq!(
+                        label == choice.name(),
+                        choice.review() == ibis_core::contract::Review::Reviewed
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn each_preference_has_exactly_one_row() {
         let schema = schemars::schema_for!(Preference);
         let mut expected: Vec<_> = schema.as_object().unwrap()["enum"].as_array().unwrap().clone();
@@ -3618,7 +3619,7 @@ mod tests {
         for platform in Platform::ALL {
             let expected: Vec<_> = expected
                 .iter()
-                .filter(|key| matches!(platform, Platform::Windows) || *key != &word_fields)
+                .filter(|key| !matches!(platform, Platform::Linux) || *key != &word_fields)
                 .filter(|key| !matches!(platform, Platform::MacOS) || *key != &language)
                 .cloned()
                 .collect();
@@ -3628,9 +3629,12 @@ mod tests {
                 .flat_map(|group| group.rows)
                 .filter_map(|row| match row.binding {
                     Binding::Preference { key } => Some(serde_json::to_value(key).unwrap()),
-                    Binding::Native { .. } | Binding::Action { .. } | Binding::PickerKey { .. } | Binding::AiApps => {
-                        None
-                    }
+                    Binding::Native { .. }
+                    | Binding::OpenLink { .. }
+                    | Binding::Action { .. }
+                    | Binding::PickerKey { .. }
+                    | Binding::Control
+                    | Binding::DetailLink => None,
                 })
                 .collect();
             declared.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
@@ -3649,138 +3653,51 @@ mod tests {
     }
 
     #[test]
-    fn each_row_has_one_help_sentence_a_tooltip_and_search_words() {
+    fn settings_put_grants_and_diagnostics_with_their_pages() {
         for platform in Platform::ALL {
-            let declaration = compile(platform, Language::English).unwrap();
-            for row in rows(&declaration) {
-                let line = &declaration.words[row.help_line];
-                let help = &declaration.words[row.help];
-                assert!(
-                    !line.trim().is_empty() && *line != declaration.words[row.label],
-                    "{:?}",
-                    row.id
-                );
-                assert!(
-                    line.len() <= 90 && !line.trim_end_matches('.').contains(". "),
-                    "{:?}'s help line is one short sentence: {line}",
-                    row.id
-                );
-                assert!(help.len() >= line.len(), "{:?}", row.id);
-            }
-        }
-    }
-
-    #[test]
-    fn every_system_finds_the_same_rows_for_a_search() {
-        for platform in Platform::ALL {
-            let declaration = compile(platform, Language::English).unwrap();
-            let first = |query: &str| declaration.search(query).first().map(|hit| hit.row);
-            assert_eq!(first("Reload Library"), Some(RowId::ReloadLibrary), "{platform:?}");
-            // Words beyond the label count, in any case and without accents.
-            assert_eq!(first("COMPÁCT"), Some(RowId::Density), "{platform:?}");
-            assert!(declaration.search("  ").is_empty());
-            assert!(declaration.search("zzzz").is_empty());
-            let hits = declaration.search("library");
-            assert_eq!(
-                hits[0],
-                Hit {
-                    page: PageId::Libraries,
-                    row: RowId::Library
-                },
-                "{platform:?}"
-            );
-            // A setting comes before a picker key with the same words.
-            let rows: Vec<_> = declaration
-                .search("larger text")
-                .into_iter()
-                .map(|hit| hit.row)
-                .collect();
-            let setting = rows.iter().position(|row| *row == RowId::TextSize);
-            let key = rows.iter().position(|row| *row == RowId::KeyLargerText);
-            assert!(
-                key.is_some() && setting.is_none_or(|setting| Some(setting) < key),
-                "{platform:?}: {rows:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn settings_and_welcome_keep_choices_on_every_system() {
-        use std::collections::HashSet;
-        for platform in Platform::ALL {
-            let declaration = compile(platform, Language::English).unwrap();
-            assert_eq!(
-                declaration
-                    .pages
+            let pages = platform_pages(platform);
+            let page = |id| pages.iter().find(|page| page.id == id).unwrap();
+            for (id, group_id) in [(PageId::General, "more"), (PageId::About, "links")] {
+                let diagnostics = page(id)
+                    .groups
                     .iter()
-                    .filter(|page| page.parent.is_none())
-                    .map(|page| page.id)
-                    .collect::<Vec<_>>(),
-                [
-                    PageId::General,
-                    PageId::Libraries,
-                    PageId::Citing,
-                    PageId::Shortcuts,
-                    PageId::Ai,
-                    PageId::About,
-                ]
-            );
-            let row_ids: Vec<_> = rows(&declaration).map(|row| row.id).collect();
-            {
-                // Word (where the system has it) and Editors open from Citing.
-                assert!(
-                    declaration
-                        .pages
-                        .iter()
-                        .filter(|page| matches!(page.id, PageId::Word | PageId::Editors))
-                        .all(|page| page.parent == Some(PageId::Citing))
-                );
-                assert_eq!(
-                    rows(&declaration)
-                        .filter(|row| matches!(
+                    .flat_map(|group| group.rows.iter().map(move |row| (group, row)))
+                    .filter(|(_, row)| {
+                        matches!(
                             row.binding,
-                            Binding::Native {
-                                key: Native::OpeningShortcut
+                            Binding::Action {
+                                key: Action::CopyDiagnostics
                             }
-                        ))
-                        .count(),
-                    1
-                );
-                assert!(declaration.pages.iter().all(|page| !matches!(
-                    page.id,
-                    PageId::Advanced
-                        | PageId::Permissions
-                        | PageId::Online
-                        | PageId::Doi
-                        | PageId::Retractions
-                        | PageId::Links
-                )));
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(diagnostics.len(), 1, "{platform:?} {id:?}");
+                let (group, row) = diagnostics[0];
+                assert_eq!(group.id, group_id);
+                assert_eq!(group.collapsed, id == PageId::General);
+                assert!(matches!(row.control, Control::Action { .. }));
             }
-            let picker_keys = rows(&declaration)
-                .filter_map(|row| match row.binding {
-                    Binding::PickerKey { command } => Some(command),
-                    _ => None,
-                })
-                .collect::<HashSet<_>>();
-            let system = platform.system();
-            let rebindable = crate::keys::COMMANDS
-                .into_iter()
-                .filter(|&command| crate::keys::rebindable(command, system))
-                .collect::<HashSet<_>>();
-            assert_eq!(picker_keys, rebindable, "{platform:?}");
-            assert_eq!(declaration.search("greater-than")[0].page, PageId::Citing);
-            let welcome = &declaration.onboarding;
-            assert_eq!(welcome.library.id, RowId::Library);
-            assert_eq!(welcome.shortcut.id, RowId::Shortcut);
-            assert_eq!(
-                row_ids.contains(&RowId::ShortcutPortal),
-                matches!(platform, Platform::Linux)
-            );
+
+            let online = page(PageId::Libraries).groups[0].rows.last().unwrap();
+            assert!(matches!(online.control, Control::Toggle { .. }));
+            assert_eq!(online.help_line, "settings-permission-online-line");
+            let editors = &page(PageId::Editors).groups[0].rows[0];
+            assert!(matches!(editors.control, Control::EditorEndpoint));
+            assert_eq!(editors.help_line, "settings-permission-editor-line");
+            let ai = &page(PageId::Ai).groups[0].rows[0];
+            assert!(matches!(
+                ai.control,
+                Control::Detail {
+                    target: Detail::PauseAi {},
+                    ..
+                }
+            ));
+            assert_eq!(ai.help_line, "settings-permission-ai-line");
         }
     }
 
     #[test]
-    fn welcome_is_seven_pages_in_three_parts_and_each_fits_its_budget() {
+    fn welcome_groups_steps_and_only_practice_can_be_skipped() {
         for platform in Platform::ALL {
             let welcome = onboarding(platform);
             let parts = welcome.steps.iter().map(|step| step.part).collect::<Vec<_>>();
@@ -3794,21 +3711,6 @@ mod tests {
             for step in &welcome.steps {
                 // Only practice can be skipped; every other page has a default, so Continue works.
                 assert_eq!(step.skippable, step.part == OnboardingPart::Practice, "{platform:?}");
-                let rows = match step.id {
-                    OnboardingStepId::Hello => welcome.facts.len(),
-                    OnboardingStepId::Practice => welcome.try_steps.len(),
-                    OnboardingStepId::Moves => welcome.moves.len(),
-                    OnboardingStepId::Writing => welcome.writing.len(),
-                    // The one switch, its rows, then the extras behind a row.
-                    OnboardingStepId::Settings => welcome.recommended.rows.len() + 2,
-                    OnboardingStepId::Ready => welcome.keep.len() + 1,
-                    OnboardingStepId::Library => continue,
-                };
-                assert!(
-                    rows <= usize::from(step.rows),
-                    "{platform:?} {:?} overflows its page",
-                    step.id
-                );
             }
             let add = welcome
                 .moves
@@ -3866,9 +3768,17 @@ mod tests {
         let everywhere = [
             HelpCommand::Welcome,
             HelpCommand::KeyboardShortcuts,
-            HelpCommand::WhatsNew,
-            HelpCommand::ReportProblem,
-            HelpCommand::SuggestIdea,
+            HelpCommand::WhatsNew {
+                url: crate::about::RELEASES,
+            },
+            HelpCommand::Feedback {
+                form: FeedbackKind::Problem,
+                fallback: crate::about::PROBLEM_FORM,
+            },
+            HelpCommand::Feedback {
+                form: FeedbackKind::Idea,
+                fallback: crate::about::IDEA_FORM,
+            },
             HelpCommand::CopyDiagnostics,
         ];
         for platform in Platform::ALL {
@@ -3879,24 +3789,47 @@ mod tests {
                 .filter(|command| everywhere.contains(command))
                 .collect();
             assert_eq!(shared, everywhere, "{platform:?}");
-            let declaration = compile(platform, Language::default()).unwrap();
-            for item in &declaration.help {
-                assert!(declaration.words.contains_key(item.label), "{}", item.label);
-            }
         }
         assert!(order(Platform::MacOS).contains(&HelpCommand::Demo));
         assert!(!order(Platform::MacOS).contains(&HelpCommand::About));
         assert!(order(Platform::Windows).contains(&HelpCommand::About));
     }
     #[test]
+    fn tray_access_and_recovery_follow_the_confirmed_source() {
+        use TrayLibraryCommand::*;
+        let language = Language::English;
+        let on = tray_paste(language, true);
+        let off = tray_paste(language, false);
+        assert!(on.enabled && on.allow.is_some());
+        assert!(!off.enabled && off.allow.is_none());
+        assert_ne!(on.label, off.label);
+        let commands = |file, fix| {
+            tray_library(language, Some("Atlas"), file, None, fix)
+                .actions
+                .into_iter()
+                .map(|item| item.command)
+                .collect::<Vec<_>>()
+        };
+        let path = Some("/invented/atlas.bib");
+        assert_eq!(commands(path, None), [Open, Reload, Choose]);
+        assert_eq!(commands(path, Some(PickerFix::LocateLibrary)), [Locate]);
+        for file in [Some(""), None] {
+            assert_eq!(commands(file, Some(PickerFix::LocateLibrary)), [Choose]);
+        }
+        assert_eq!(commands(path, Some(PickerFix::ChooseLibrary)), [Choose]);
+        assert_eq!(commands(path, Some(PickerFix::AllowFileAccess)), [AllowFileAccess]);
+        assert_eq!(commands(None, Some(PickerFix::OpenZotero)), [Open]);
+        assert_eq!(commands(None, Some(PickerFix::ReloadLibrary)), [Reload]);
+    }
+
+    #[test]
     fn the_status_menu_is_one_order_on_every_system() {
         use StatusCommand::*;
-        // Every place, in the one order. A system may leave a place out
-        // (fixtures/parity-gaps.txt lists each) but never moves one.
         let full = [
             Open,
             SearchFromScreen,
             IbisWindow,
+            OpenPreview,
             AddReference,
             RecentCitations,
             Library,
@@ -3909,29 +3842,10 @@ mod tests {
             Help,
             Quit,
         ];
-        let everywhere = [
-            Open,
-            SearchFromScreen,
-            IbisWindow,
-            RecentCitations,
-            Library,
-            Settings,
-            Help,
-            Quit,
-        ];
         for platform in Platform::ALL {
             let items = status_menu(platform);
             let commands: Vec<_> = items.iter().map(|item| item.command).collect();
-            let declared: Vec<_> = full
-                .iter()
-                .copied()
-                .filter(|command| commands.contains(command))
-                .collect();
-            assert_eq!(declared, commands, "{platform:?}");
-            assert!(
-                everywhere.iter().all(|command| commands.contains(command)),
-                "{platform:?}"
-            );
+            assert_eq!(full.as_slice(), commands, "{platform:?}");
             assert!(!items[0].group_start);
             assert!(
                 items

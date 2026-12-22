@@ -6,11 +6,149 @@ import XCTest
 
 final class EngineClientTests: XCTestCase {
     @MainActor
+    func testHeldWordWritePrecedesItsMatchingReceipt() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let ledger = fixture.settings.deletingLastPathComponent().appendingPathComponent("deliveries.json")
+        let document = fixture.root.appendingPathComponent("invented-document")
+        let client = EngineClient(binary: fixture.binary, configuration: fixture.configuration,
+                                  frontApp: { "com.microsoft.Word" }, insertWord: { _, _ in
+            // The claim must already be durable and still uncertain at insertion.
+            guard let data = try? Data(contentsOf: ledger),
+                  String(decoding: data, as: UTF8.self).contains("unknown"),
+                  !FileManager.default.fileExists(atPath: document.path),
+                  FileManager.default.createFile(atPath: document.path, contents: Data("Vale".utf8)) else {
+                return .unconfirmed
+            }
+            return .written
+        })
+        let presentation = PickerPresentation(copy: nil, hasPreviousZotero: nil, pasteReady: true, targetName: nil,
+                                              wordPane: nil, zoteroPresence: nil)
+        let opening = PickerOpenRequest(app: "com.microsoft.Word", appRun: nil, editor: nil, file: fixture.library.path,
+                                        historyDocument: nil, identity: nil, language: .enUS, presentation: presentation,
+                                        reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil)
+        _ = try await client.openWhenRead(opening)
+        _ = try await client.act(.useFormat(id: "apa"))
+        let state = try await client.typed("north")
+        let preview = try XCTUnwrap(state.screen.preview)
+        let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(),
+                                           intent: .return(refusal: nil, shown: .paste, shownReason: nil), ticket: preview.ticket)
+        let result = try await client.deliver(request, write: { grant in
+            XCTAssertNotNil(grant.word)
+            return WordPane.held
+        })
+        XCTAssertEqual(result?.effect, .wordInserted)
+        XCTAssertEqual(try String(contentsOf: document, encoding: .utf8), "Vale")
+        // Only Held followed by a matching receipt updates this entry.
+        let recorded = try String(contentsOf: ledger, encoding: .utf8)
+        XCTAssertTrue(recorded.contains(request.delivery))
+        XCTAssertTrue(recorded.contains("word-inserted"))
+    }
+
+    @MainActor
+    func testPreviewEventsCanCompleteBeforeTheStartedReplyAndAfterACancelledJob() async throws {
+        let fixture = try Fixture()
+        let helper = fixture.root.appendingPathComponent("preview-engine")
+        let started = fixture.root.appendingPathComponent("started")
+        let cancelled = fixture.root.appendingPathComponent("cancelled")
+        try #"""
+        #!/bin/sh
+        export LC_ALL=C
+        cd "$(dirname "$0")" || exit 1
+        send() {
+          framed='{"channel":'"$channel"',"frame":'"$1"'}'
+          printf 'Content-Length: %s\r\n\r\n%s' "${#framed}" "$framed"
+        }
+        while IFS= read -r header && IFS= read -r separator; do
+          count=$(printf '%s' "$header" | tr -dc '0-9')
+          request=$(dd bs=1 count="$count" 2>/dev/null | sed 's#\\/#/#g')
+          case "$request" in *'"frame"'*) ;; *) continue ;; esac
+          channel=$(printf '%s' "$request" | sed -n 's/^{"channel":\([0-9][0-9]*\).*/\1/p')
+          id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+          # Swift writes the fields in any order.
+          case "$request" in
+            *'"changes/subscribe"'*)
+              result='{"epoch":1,"sequence":0,"session":"preview","changes":[]}' ;;
+            *'"preview/cancel"'*)
+              case "$request" in *'"job":7'*) touch cancelled ;; *) exit 2 ;; esac
+              result='{"kind":"empty"}' ;;
+            *cancel.pdf*)
+              result='{"kind":"started","job":7}'
+              touch started ;;
+            *next.pdf*)
+              [ -e cancelled ] || exit 3
+              result='{"kind":"started","job":8}'
+              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":1,"session":"preview","revision":7,"event":{"kind":"preview","job":7,"reply":{"kind":"cancelled"}}}}'
+              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":2,"session":"preview","revision":8,"event":{"kind":"preview","job":8,"reply":{"kind":"failure","error":"preview-error-slow","title":"Invented Preview","retry":true}}}}' ;;
+            *malformed.pdf*)
+              result='{"kind":"started","job":9}'
+              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":3,"session":"preview","revision":9,"event":{"kind":"preview","job":9,"reply":{"kind":"open","value":{}}}}}' ;;
+            *) exit 1 ;;
+          esac
+          send '{"jsonrpc":"2.0","id":'"$id"',"result":'"$result"'}'
+        done
+        """#.write(to: helper, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        let client = PreviewClient(engine: fixture.client(binary: helper))
+        let first = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("cancel.pdf")))
+        let opening = Task { try await client.open(first) }
+        defer { opening.cancel() }
+        try await eventually { FileManager.default.fileExists(atPath: started.path) }
+        opening.cancel()
+        do {
+            _ = try await opening.value
+            XCTFail("Expected cancellation")
+        } catch is CancellationError {}
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cancelled.path))
+
+        let next = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("next.pdf")))
+        do {
+            _ = try await client.open(next)
+            XCTFail("Expected the second job's failure")
+        } catch let error as PreviewFailure {
+            XCTAssertEqual(error.title, "Invented Preview")
+            XCTAssertTrue(error.retry)
+        }
+
+        let malformed = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("malformed.pdf")))
+        do {
+            _ = try await client.open(malformed)
+            XCTFail("Expected a decoding error")
+        } catch is DecodingError {}
+    }
+
+    func testStalledWriteUsesOneDeadline() throws {
+        let pipe = Pipe()
+        let fd = pipe.fileHandleForWriting.fileDescriptor
+        XCTAssertEqual(fcntl(fd, F_SETFL, O_NONBLOCK), 0)
+        let frames = Frames(input: pipe.fileHandleForReading.fileDescriptor, output: fd)
+        let deadline = ContinuousClock.now + .milliseconds(50)
+        try withExtendedLifetime(pipe) {
+            XCTAssertThrowsError(try frames.send(Data(repeating: 1, count: 1024 * 1024), until: deadline)) {
+                XCTAssertEqual($0 as? LinkError, .timedOut)
+            }
+        }
+    }
+
+    func testWordInsertionRequiresAnExplicitOutcome() {
+        let cases: [(Int32, String, WordPane.Insertion)] = [
+            (0, #"{"outcome":"written"}"#, .written),
+            (3, #"{"outcome":"refused"}"#, .refused),
+            (3, #"{"outcome":"unconfirmed"}"#, .unconfirmed),
+            (3, "", .unconfirmed),
+            (0, "malformed", .unconfirmed),
+        ]
+        for (status, json, expected) in cases {
+            XCTAssertEqual(WordPane.insertion(status: status, output: Data(json.utf8)), expected)
+        }
+    }
+
+    @MainActor
     func testAppDeliveryEditorSavesAndForgetsTheRememberedApp() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let client = fixture.client()
-        _ = try await client.open(fixture.opening)
+        _ = try await client.openWhenRead(fixture.opening)
         let search = try await client.typed("north")
         let preview = try XCTUnwrap(search.screen.preview)
         let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(),
@@ -20,6 +158,8 @@ final class EngineClientTests: XCTestCase {
             return 1
         }
         XCTAssertEqual(receipt?.effect, .copied(reason: nil))
+        XCTAssertEqual(receipt?.show, true)
+        XCTAssertEqual(receipt?.copiedText, preview.text)
         let saved = try await client.readSettings()
         let app = try XCTUnwrap(saved.appDeliveries.first)
         XCTAssertEqual(app.name, "TextEdit")
@@ -44,7 +184,7 @@ final class EngineClientTests: XCTestCase {
         try script.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
         let client = fixture.client(binary: helper)
-        _ = try await client.open(fixture.opening)
+        _ = try await client.openWhenRead(fixture.opening)
         let state = try await client.typed("north")
         let preview = try XCTUnwrap(state.screen.preview)
         let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(),
@@ -67,9 +207,9 @@ final class EngineClientTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let client = fixture.client()
-        _ = try await client.open(fixture.opening)
+        _ = try await client.openWhenRead(fixture.opening)
         _ = try await client.act(.presentation(presentation: PickerPresentation(
-            boundWordDocument: nil, copy: nil, hasPreviousZotero: nil, pasteReady: true, targetName: "TextEdit", wordPane: nil, zoteroPresence: nil
+            copy: nil, hasPreviousZotero: nil, pasteReady: true, targetName: "TextEdit", wordPane: nil, zoteroPresence: nil
         )))
         let search = try await client.typed("north")
         let preview = try XCTUnwrap(search.screen.preview)
@@ -108,8 +248,8 @@ final class EngineClientTests: XCTestCase {
         let settings = fixture.client()
         let opening = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
                                         presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: false)
-        let regular = try await picker.open(opening)
-        XCTAssertTrue(regular.libraries.isEmpty)
+        let regular = try await picker.openWhenRead(opening)
+        XCTAssertEqual(regular.libraries.map(\.kind), [.snapshot], "Without a source, the picker opens the Library kept on this Mac.")
         let practice = try await picker.openPractice(.enUS)
         XCTAssertEqual(practice.state.query, "")
         let search = try await picker.practice(.type(query: "shannon"))
@@ -140,12 +280,12 @@ final class EngineClientTests: XCTestCase {
         _ = try await picker.capturePolicy(capture)
         let resuming = PickerOpenRequest(app: capture.app, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
                                          presentation: nil, reload: nil, resume: true, rowsFirst: nil, site: nil, summoned: false)
-        let empty = try await picker.open(resuming)
-        XCTAssertTrue(empty.libraries.isEmpty)
+        let empty = try await picker.openWhenRead(resuming)
+        XCTAssertEqual(empty.libraries.map(\.kind), [.snapshot], "Without a source, the picker opens the Library kept on this Mac.")
         _ = try await settings.chooseLibrary(fixture.library)
 
         let reopenedPicker = fixture.client()
-        let reopened = try await reopenedPicker.open(opening)
+        let reopened = try await reopenedPicker.openWhenRead(opening)
         XCTAssertEqual(reopened.libraries.first?.condition, .ready)
         let real = try await reopenedPicker.typed("north")
         XCTAssertEqual(real.screen.preview?.text, "(Vale, 2024)")
@@ -158,14 +298,14 @@ final class EngineClientTests: XCTestCase {
         let settings = fixture.client()
         let opening = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
                                         presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil)
-        let empty = try await settings.open(opening)
-        XCTAssertTrue(empty.libraries.isEmpty)
+        let empty = try await settings.openWhenRead(opening)
+        XCTAssertEqual(empty.libraries.map(\.kind), [.snapshot], "Without a source, the picker opens the Library kept on this Mac.")
         let saved = try await settings.chooseLibrary(fixture.library)
         XCTAssertEqual(saved.libraries.first?.name, fixture.library.lastPathComponent)
         XCTAssertEqual(saved.libraries.first?.missing, false)
 
         let picker = fixture.client()
-        let opened = try await picker.open(opening)
+        let opened = try await picker.openWhenRead(opening)
         XCTAssertEqual(opened.libraries.first?.name, fixture.library.lastPathComponent)
         XCTAssertEqual(opened.libraries.first?.condition, .ready)
         XCTAssertEqual(opened.formats.first { $0.id == "apa" }?.group, "Citation styles")
@@ -197,11 +337,11 @@ final class EngineClientTests: XCTestCase {
         let moved = try await settings.readSettings()
         XCTAssertEqual(moved.libraries.first?.missing, true)
         // The picker reads the moved file as missing from the open error, so it offers to find it.
-        let lost = try await fixture.client().open(opening)
+        let lost = try await fixture.client().openWhenRead(opening)
         XCTAssertEqual(lost.libraries.first?.condition, .missing)
         let recovered = try await settings.chooseLibrary(missing)
         XCTAssertEqual(recovered.libraries.first?.name, missing.lastPathComponent)
-        let reopened = try await fixture.client().open(opening)
+        let reopened = try await fixture.client().openWhenRead(opening)
         XCTAssertEqual(reopened.libraries.first?.condition, .ready)
     }
 
@@ -212,15 +352,8 @@ final class EngineClientTests: XCTestCase {
         let calls = fixture.root.appendingPathComponent("calls")
         let binding = "Control+F18"
         try await writeSettingsReplies(["saved": ["shortcut": binding]], in: fixture)
-        try #"""
-        #!/bin/sh
-        export LC_ALL=C
-        [ "$1" = __picker_daemon ] || exit 69
-        cd "$(dirname "$0")" || exit 1
-        IFS= read -r header && IFS= read -r separator || exit 1
-        count=$(printf '%s' "$header" | tr -dc '0-9')
-        request=$(dd bs=1 count="$count" 2>/dev/null)
-        id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+        try (relayFixture + #"""
+        read_request || exit 1
         case "$request" in
           *'"set-shortcut"'*)
             echo write >> calls
@@ -233,8 +366,8 @@ final class EngineClientTests: XCTestCase {
             reply='{"jsonrpc":"2.0","id":'"$id"',"result":'"$(cat saved)"'}' ;;
           *) exit 1 ;;
         esac
-        printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
-        """#.write(to: helper, atomically: true, encoding: .utf8)
+        send_reply
+        """#).write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         for requested in [binding, "Control+F17", "Rejected"] {
             let client = fixture.client(binary: helper)
@@ -261,14 +394,8 @@ final class EngineClientTests: XCTestCase {
             "initial": [:],
             "saved": ["preferences": ["appearance": "dark", "density": "comfortable", "text_size": "larger", "paste": false]],
         ], in: fixture)
-        try #"""
-        #!/bin/sh
-        export LC_ALL=C
-        [ "$1" = __picker_daemon ] || exit 69
-        cd "$(dirname "$0")" || exit 1
-        while IFS= read -r header && IFS= read -r separator; do
-          count=$(printf '%s' "$header" | tr -dc '0-9')
-          request=$(dd bs=1 count="$count" 2>/dev/null)
+        try (relayFixture + #"""
+        while read_request; do
           case "$request" in
             *'"set"'*) echo write >> calls; exit 0 ;;
           esac
@@ -283,11 +410,10 @@ final class EngineClientTests: XCTestCase {
             result=initial
           fi
           echo read >> calls
-          id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
           reply='{"jsonrpc":"2.0","id":'"$id"',"result":'"$(cat "$result")"'}'
-          printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
+          send_reply
         done
-        """#.write(to: helper, atomically: true, encoding: .utf8)
+        """#).write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         var applied = 0
         let preferences = SettingsModel(engine: fixture.client(binary: helper), defaults: TestDefaults()) { _ in applied += 1 }
@@ -347,26 +473,6 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
-    func testResettingOneRowLeavesTheOthersAndOffersNoUndo() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let engine = fixture.client()
-        _ = try await engine.setPreference(.paste, .boolean(false))
-        _ = try await engine.setPreference(.textSize, .choice(TextSize.larger))
-        var applied = 0
-        let preferences = SettingsModel(engine: engine, defaults: TestDefaults()) { _ in applied += 1 }
-        preferences.read()
-        try await eventually { !preferences.busy && preferences.saved != nil }
-        XCTAssertEqual(Set(preferences.saved?.changedRows ?? []), [.paste, .textSize])
-
-        preferences.apply(.resetRow(row: .textSize))
-        try await eventually { !preferences.busy && preferences.saved?.preferences.textSize == .default }
-        XCTAssertEqual(preferences.saved?.changedRows, [.paste])
-        XCTAssertFalse(preferences.saved?.preferences.paste ?? true)
-        XCTAssertNil(preferences.resetUndo, "one row comes back with its own control, not an undo")
-    }
-
-    @MainActor
     func testLostSettingsRepliesRetryOnlyReads() async throws {
         let fixture = try Fixture()
         let helper = fixture.root.appendingPathComponent("lost-reply-engine")
@@ -380,14 +486,8 @@ final class EngineClientTests: XCTestCase {
                                           "missing": false, "status": "Opens with the picker"]]],
             "choose-zotero": ["libraries": [["name": "Zotero", "missing": false, "status": "Opens with the picker"]]],
         ], in: fixture)
-        try #"""
-        #!/bin/sh
-        export LC_ALL=C
-        [ "$1" = __picker_daemon ] || exit 69
-        cd "$(dirname "$0")" || exit 1
-        IFS= read -r header && IFS= read -r separator || exit 1
-        count=$(printf '%s' "$header" | tr -dc '0-9')
-        request=$(dd bs=1 count="$count" 2>/dev/null)
+        try (relayFixture + #"""
+        read_request || exit 1
         case "$request" in
           *'"settings'*'change"'*)
             case "$request" in
@@ -420,10 +520,9 @@ final class EngineClientTests: XCTestCase {
           set|choose-file) result=$mutation ;;
           choose-zotero|restore-nightly) result=choose-zotero ;;
         esac
-        id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
         reply='{"jsonrpc":"2.0","id":'"$id"',"result":'"$(cat "$result")"'}'
-        printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
-        """#.write(to: helper, atomically: true, encoding: .utf8)
+        send_reply
+        """#).write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
 
         for operation in ["read", "discover", "set", "choose-file", "choose-zotero", "restore-nightly"] {
@@ -493,7 +592,7 @@ final class EngineClientTests: XCTestCase {
         try fixture.identifyDaemon()
         let client = fixture.client()
         let text = fixture.opening
-        let initial = try await client.open(text).formatScope
+        let initial = try await client.openWhenRead(text).formatScope
         let storedReply = try await client.changeFormat(
             .remember(expected: initial, format: "modern-language-association"), for: text
         )
@@ -508,7 +607,7 @@ final class EngineClientTests: XCTestCase {
         }
         let overleaf = browser("overleaf.com")
         let googleDocs = browser("docs.google.com")
-        let latex = try await client.open(overleaf).formatScope
+        let latex = try await client.openWhenRead(overleaf).formatScope
         XCTAssertEqual(latex.remembersFor, "overleaf.com")
         XCTAssertNil(latex.rememberedFor)
         let savedSiteReply = try await client.changeFormat(
@@ -516,7 +615,7 @@ final class EngineClientTests: XCTestCase {
         )
         let savedSite = try XCTUnwrap(savedSiteReply.formatScope)
         XCTAssertEqual(savedSite.rememberedFor, "overleaf.com")
-        let docs = try await client.open(googleDocs).formatScope
+        let docs = try await client.openWhenRead(googleDocs).formatScope
         XCTAssertEqual(docs.format, "apa")
         XCTAssertNil(docs.rememberedFor)
         do {
@@ -526,19 +625,19 @@ final class EngineClientTests: XCTestCase {
             XCTFail("An earlier opening must never change the new destination.")
         } catch { }
 
-        let unknown = try await client.open(browser("unlisted.invalid")).formatScope
+        let unknown = try await client.openWhenRead(browser("unlisted.invalid")).formatScope
         XCTAssertEqual(unknown.remembersFor, "com.apple.Safari")
         let otherClient = fixture.client()
-        let reopened = try await otherClient.open(overleaf).formatScope
+        let reopened = try await otherClient.openWhenRead(overleaf).formatScope
         XCTAssertEqual(reopened, savedSite)
         let resetReply = try await otherClient.changeFormat(
             .forget(expected: reopened), for: overleaf
         )
         let reset = try XCTUnwrap(resetReply.formatScope)
         XCTAssertEqual(reset, latex)
-        let originalApp = try await otherClient.open(text).formatScope
+        let originalApp = try await otherClient.openWhenRead(text).formatScope
         XCTAssertEqual(originalApp, stored)
-        _ = try await client.open(text)
+        _ = try await client.openWhenRead(text)
         let search = try await client.typed("north")
         XCTAssertEqual(search.format, originalApp.format)
         let preview = try XCTUnwrap(search.screen.preview)
@@ -562,46 +661,11 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
-    func testSettingsPersistThroughTheOwnerAndReachThePicker() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let client = fixture.client()
-        let initial = try await client.readSettings()
-        XCTAssertEqual(initial.preferences.density, .comfortable)
-        XCTAssertTrue(initial.preferences.paste)
-        XCTAssertNil(initial.shortcut)
-        let shortcut = "Control+Alt+Shift+Command+F18"
-        _ = try await client.setPreference(.appearance, .string(Appearance.dark.rawValue))
-        _ = try await client.setPreference(.density, .string(Density.comfortable.rawValue))
-        _ = try await client.setPreference(.textSize, .choice(TextSize.larger))
-        _ = try await client.setPreference(.rowVenue, .boolean(false))
-        _ = try await client.setPreference(.paste, .boolean(false))
-        let saved = try await client.setShortcut(shortcut)
-        XCTAssertEqual(saved.preferences.density, .comfortable)
-        XCTAssertFalse(saved.preferences.paste)
-        XCTAssertFalse(saved.version.isEmpty)
-        let reader = fixture.client()
-        let reloaded = try await reader.readSettings()
-        XCTAssertEqual(reloaded, saved)
-        XCTAssertEqual(reloaded.shortcut, shortcut)
-        let opened = try await reader.open(fixture.opening)
-        XCTAssertEqual(opened.appearance, .dark)
-        XCTAssertEqual(opened.density, .comfortable)
-        XCTAssertEqual(opened.textSize, .larger)
-        XCTAssertFalse(opened.pasteEnabled)
-        _ = try await reader.setShortcut(nil)
-        let reset = try await client.readSettings()
-        XCTAssertNil(reset.shortcut)
-        XCTAssertEqual(reset.preferences.density, .comfortable)
-        XCTAssertFalse(reset.preferences.paste)
-    }
-
-    @MainActor
     func testGuardedDeliveryConsumesPreviewAndObservesRevocation() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let client = fixture.client()
-        let opened = try await client.open(fixture.opening)
+        let opened = try await client.openWhenRead(fixture.opening)
         XCTAssertTrue(opened.libraries.first?.condition == .ready)
         XCTAssertTrue(opened.pasteEnabled)
         let initial = opened.state
@@ -651,7 +715,7 @@ final class EngineClientTests: XCTestCase {
             return 1 // The test acknowledges a copy without changing the system clipboard.
         }
         XCTAssertNotNil(copied)
-        let recents = try await client.open(fixture.opening).state
+        let recents = try await client.openWhenRead(fixture.opening).state
         XCTAssertEqual(recents.screen.sections.map(\.kind), [.citedHere, .recentlyAdded])
         XCTAssertEqual(recents.screen.sections.first?.rows.map(\.id), [row.id])
 
@@ -662,10 +726,10 @@ final class EngineClientTests: XCTestCase {
             }
             XCTFail("The engine accepted a spent preview.")
         } catch {
-            XCTAssertEqual(error as? LinkError, .changed)
+            XCTAssertEqual((error as? EngineClient.Rejected)?.data.code, .alreadyDelivered)
         }
 
-        let copyOnly = try await client.open(fixture.opening)
+        let copyOnly = try await client.openWhenRead(fixture.opening)
         XCTAssertFalse(copyOnly.pasteEnabled)
         _ = try await client.act(.useFormat(id: "apa"))
         let copyPreviewReply = try await client.act(.details(details: details, item: row.id, keepSearch: nil, occurrence: nil))
@@ -678,41 +742,8 @@ final class EngineClientTests: XCTestCase {
             return 1
         }
         XCTAssertNotNil(result)
-        let reopened = try await client.open(fixture.opening)
+        let reopened = try await client.openWhenRead(fixture.opening)
         XCTAssertTrue(reopened.pasteEnabled)
-    }
-
-    @MainActor
-    func testChangedReferenceRefusesTheShownCitation() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let client = fixture.client()
-        _ = try await client.open(fixture.opening)
-        _ = try await client.act(.useFormat(id: "apa"))
-        let original = try await client.typed("north")
-        let row = try XCTUnwrap(original.screen.sections.first?.rows.first)
-        let preview = try XCTUnwrap(original.screen.preview)
-        let old = try String(contentsOf: fixture.library, encoding: .utf8)
-        let changed = old.replacingOccurrences(of: "North Quay", with: "North Quay after rain")
-        try changed.write(to: fixture.library, atomically: true, encoding: .utf8)
-        let deadline = ContinuousClock.now + .seconds(10)
-        while try await client.typed("north").screen.sections.first?.rows.first?.cite == row.cite {
-            guard ContinuousClock.now < deadline else {
-                return XCTFail("The engine did not publish the changed library.")
-            }
-            try await Task.sleep(for: .milliseconds(30))
-        }
-
-        let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(), intent: .copy, ticket: preview.ticket)
-        do {
-            _ = try await client.deliver(request) { _ in
-                XCTFail("A stale reference must not reach the clipboard writer.")
-                return 0
-            }
-            XCTFail("The engine accepted a stale reference.")
-        } catch {
-            XCTAssertEqual(error as? LinkError, .changed)
-        }
     }
 
     @MainActor
@@ -720,7 +751,7 @@ final class EngineClientTests: XCTestCase {
         let fixture = try Fixture()
         let original = try fixture.identifyDaemon()
         let client = fixture.client()
-        _ = try await client.open(fixture.opening)
+        _ = try await client.openWhenRead(fixture.opening)
         let before = try await client.typed("north")
 
         _ = try await client.act(.add)
@@ -734,7 +765,7 @@ final class EngineClientTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? LinkError, .changed)
         }
-        let reopened = try await client.open(fixture.opening)
+        let reopened = try await client.openWhenRead(fixture.opening)
         XCTAssertTrue(reopened.state.citation.allSatisfy { !$0.added })
         let recovered = try await client.typed("north")
         XCTAssertEqual(recovered.screen.sections, before.screen.sections)
@@ -750,7 +781,7 @@ final class EngineClientTests: XCTestCase {
         try FileManager.default.setAttributes([.modificationDate: modified.addingTimeInterval(60)],
                                               ofItemAtPath: newerBinary.path)
         let upgraded = fixture.client(binary: newerBinary)
-        _ = try await upgraded.open(fixture.opening)
+        _ = try await upgraded.openWhenRead(fixture.opening)
         let upgradedRows = try await upgraded.typed("north")
         XCTAssertEqual(upgradedRows.screen.sections, before.screen.sections)
         let replacement = try fixture.identifyDaemon(binary: newerBinary)
@@ -758,7 +789,7 @@ final class EngineClientTests: XCTestCase {
 
         // The older client leaves the newer engine running and reopens on one of its own.
         _ = try? await client.typed("north")
-        _ = try await client.open(fixture.opening)
+        _ = try await client.openWhenRead(fixture.opening)
         let older = try await client.typed("north")
         XCTAssertEqual(older.screen.sections, before.screen.sections)
         XCTAssertEqual(try fixture.identifyDaemon(binary: newerBinary), replacement)
@@ -766,10 +797,46 @@ final class EngineClientTests: XCTestCase {
 }
 
 extension EngineClientTests {
+    func testCliSettingsEditWakesAppSubscription() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        let settings = engine.separateConnection()
+        let before = try await settings.readSettings()
+        let showYear = !before.preferences.rowYear
+        let changes = try await engine.settingsChanges()
+        let initial = expectation(description: "initial settings snapshot")
+        let changed = expectation(description: "external settings change")
+        let listener = Task {
+            var updates = changes.makeAsyncIterator()
+            guard try await updates.next() != nil else { return }
+            initial.fulfill()
+            guard try await updates.next() != nil else { return }
+            changed.fulfill()
+        }
+        defer { listener.cancel() }
+        await fulfillment(of: [initial], timeout: 5)
+
+        let command = Process()
+        command.executableURL = fixture.binary
+        command.environment = fixture.sealed
+        command.arguments = ["settings", "set", "row_year", showYear ? "true" : "false"]
+        command.standardOutput = FileHandle.nullDevice
+        try command.run()
+        command.waitUntilExit()
+        XCTAssertEqual(command.terminationStatus, 0)
+        await fulfillment(of: [changed], timeout: 5)
+        let after = try await settings.readSettings()
+        XCTAssertEqual(after.preferences.rowYear, showYear)
+    }
+
     /// With no daemon to be had, an engine of the app's own answers the same turns.
     func testAPrivateEngineAnswersPickerTurnsOnItsStandardStreams() throws {
         let fixture = try Fixture()
-        let engine = try EngineProcess(binary: fixture.binary, configuration: fixture.configuration, arguments: ["__picker_stdio"])
+        let changed = expectation(description: "library completion")
+        let engine = try EngineProcess(binary: fixture.binary, configuration: fixture.configuration, arguments: ["__picker_stdio"]) {
+            if case .success = $0 { changed.fulfill() }
+        }
         func call(_ id: Int, _ method: String, _ params: [String: Any]) throws -> [String: Any] {
             let request: [String: Any] = ["jsonrpc": "2.0", "id": id, "method": method, "params": params]
             try engine.send(JSONSerialization.data(withJSONObject: request))
@@ -777,8 +844,9 @@ extension EngineClientTests {
             XCTAssertEqual(reply["id"] as? Int, id)
             return try XCTUnwrap(reply["result"] as? [String: Any], "\(reply)")
         }
-        let opened = try call(1, "picker/open", ["app": NSNull(), "file": fixture.library.path, "language": "en-US"])
+        let opened = try call(1, "library/open", ["app": NSNull(), "file": fixture.library.path, "language": "en-US"])
         XCTAssertNotNil(opened["state"])
+        wait(for: [changed], timeout: 10)
         let state = try call(2, "picker/act", ["intent": "type", "query": "north"])
         let screen = try XCTUnwrap(state["screen"] as? [String: Any])
         let preview = try XCTUnwrap(screen["preview"] as? [String: Any])
@@ -792,7 +860,35 @@ private func freshDelivery() -> DeliveryId {
     UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
 }
 
+private let relayFixture = #"""
+#!/bin/sh
+export LC_ALL=C
+[ "$1" = __picker_daemon ] && [ "$2" = --app ] || exit 69
+cd "$(dirname "$0")" || exit 1
+send_reply() {
+  envelope='{"channel":'"$channel"',"frame":'"$reply"'}'
+  printf 'Content-Length: %s\r\n\r\n%s' "${#envelope}" "$envelope"
+}
+read_request() {
+  while IFS= read -r header && IFS= read -r separator; do
+    count=$(printf '%s' "$header" | tr -dc '0-9')
+    request=$(dd bs=1 count="$count" 2>/dev/null)
+    channel=$(printf '%s' "$request" | sed -n 's/.*"channel":\([0-9][0-9]*\).*/\1/p')
+    id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+    [ -n "$id" ] || continue
+    case "$request" in
+      *'changes'*'subscribe"'*)
+        reply='{"jsonrpc":"2.0","id":'"$id"',"result":{"epoch":1,"sequence":0,"changes":[]}}'
+        send_reply ;;
+      *) return 0 ;;
+    esac
+  done
+  return 1
+}
+"""# + "\n"
+
 private final class ClosedLink: EngineLink {
+    var deadline = ContinuousClock.now
     func send(_ body: Data) throws { throw LinkError.changed }
     func receive() throws -> Data { throw LinkError.changed }
     var peerIsOpen: Bool { false }

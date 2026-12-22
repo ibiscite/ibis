@@ -35,7 +35,6 @@
   background-color: var(--background-secondary);
   font-family: var(--font-monospace);
   font-size: var(--font-ui-small);
-  cursor: pointer;
 }
 
 .ibis-chip:hover,
@@ -47,9 +46,12 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  background: none;
+  box-shadow: none;
+  font: inherit;
 }
 
-.ibis-chip-remove.clickable-icon {
+.ibis-chip-action.clickable-icon {
   padding: 0 var(--size-2-2);
   height: auto;
   font-size: var(--font-ui-medium);
@@ -71,41 +73,6 @@
 .ibis-chip-title {
   font-weight: var(--font-semibold);
   font-size: var(--font-ui-small);
-}
-
-.ibis-chip-fields {
-  display: grid;
-  grid-template-columns: 16em 1fr 1fr;
-  gap: var(--size-4-2);
-}
-
-.ibis-field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-2-1);
-  min-width: 0;
-}
-
-.ibis-field-label {
-  font-size: var(--font-ui-smaller);
-  color: var(--text-muted);
-}
-
-.ibis-field-pair {
-  display: grid;
-  grid-template-columns: 9em 1fr;
-  gap: var(--size-4-1);
-}
-
-.ibis-field input {
-  width: 100%;
-}
-
-.ibis-chip-toggles {
-  display: flex;
-  gap: var(--size-4-4);
-  font-size: var(--font-ui-small);
-  color: var(--text-muted);
 }
 
 .ibis-preview {
@@ -265,16 +232,16 @@
 }
 
 .ibis-entry-text {
-  padding-left: 1.5em;
+  padding-inline-start: 1.5em;
   line-height: var(--line-height-normal);
   /* A DOI or URL breaks to fit a narrow side panel. */
   overflow-wrap: anywhere;
 }
 
-/* A hanging indent: the first line starts 1.5em left of the rest. */
+/* Keep the hanging indent on the leading edge in Obsidian's text direction. */
 .ibis-entry-text::before {
   content: "";
-  margin-left: -1.5em;
+  margin-inline-start: -1.5em;
 }
 
 .ibis-links,
@@ -283,7 +250,7 @@
 }
 
 .ibis-entry .ibis-links {
-  padding-left: 1.5em;
+  padding-inline-start: 1.5em;
 }
 
 /* A citation shown as the style prints it; its source shows on hover. */

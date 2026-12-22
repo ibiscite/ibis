@@ -16,10 +16,18 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   Setup can inspect Zotero configuration and its local API greeting. When
   asked to look for libraries, it searches names and modification times of
   `.bib` files under Documents, Desktop and Downloads; it opens a file only
-  after selection. Closed Zotero databases and Better BibTeX key files are
-  read from one private copy in the app's per-user cache. It remains between
-  reads and is replaced when those source files change; clearing the app cache
-  removes it. No source database is opened by SQLite or modified by Ibis.
+  after selection. When Zotero 10 is closed, Ibis reads its database and
+  Better BibTeX’s `read-only.json` group keys from one private copy in the
+  app’s per-user cache. Ibis replaces the copy when those files change.
+  Clearing the app cache removes it. No source database is opened by SQLite or modified by Ibis.
+- **Local Zotero picker:** Ibis keeps the last successful selection in
+  `zotero-local.json` beside `settings.json` in the [settings folder](#local-storage-locations).
+  It contains reference metadata, citation keys, collections, tags and library
+  details, including the selected profile name. It excludes attachment files,
+  extracted text, child notes and API credentials. Ibis can search this copy
+  while it checks Zotero after startup. Reload checks immediately. To clear
+  the copy, quit Ibis and delete the file. The next successful local Zotero
+  read in the picker can recreate it.
 - With Zotero in front, Ibis reads your newest highlight from Zotero on this computer to offer it and keeps it only while the picker is open.
 - **Attachment text:** `ibis attachments`, `ibis read` and `ibis find` read
   the text Zotero keeps for the files it indexed: from Zotero while it runs,
@@ -45,6 +53,10 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   On macOS and Windows, `page-image` draws one PDF page as a PNG on this computer and
   keeps up to 256 such images in the `pdf-page-images` folder of Ibis's cache
   directory.
+  The PDF preview engine keeps up to 256 MiB of page tiles in a private
+  `preview-tiles` cache, or in a private temporary folder if there is no cache
+  location. It removes tiles when the last view and image reader release them.
+  After a crash, the next preview session clears abandoned tiles in the cache.
   CLI and MCP attachment text tools use files inside the `.bib` library’s
   folder or Zotero’s storage folder by default. The device-only
   `attachment_text_outside_library` setting allows outside files when enabled.
@@ -161,9 +173,10 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   printed and PDF page numbers learned from a page number you typed. Never a
   path, title, search or text. The file is removed when Recent citations is
   turned off.
-- **Deliveries:** `deliveries.json` holds random IDs and times of the last 64
-  Returns, none older than an hour, so a Return pastes at most once. It holds
-  nothing about the citation, the app or the document.
+- **Deliveries:** `deliveries.json` holds up to 64 random IDs, times and
+  write outcomes. Each new delivery removes entries older than an hour.
+  Ibis refuses a repeated ID while it is recorded. The file contains no
+  citation text, app name or document information.
 - **Start at login:** enabling it creates a macOS login item or Windows startup
   value. On Linux the Background portal manages the autostart entry and
   reports its decision. Disabling startup removes the launch entry.

@@ -14,6 +14,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use ibis_core::contract::Fingerprint;
+
 use super::Settings;
 use super::backup::{self, Backup, BackupError, Origin, Plan};
 
@@ -65,7 +67,11 @@ pub enum State {
     Current { origin: Option<Origin>, same: bool },
     /// Another computer kept different settings there. Nothing changes until
     /// the person applies them or keeps their own.
-    Offer { backup: Box<Backup>, plan: Box<Plan> },
+    Offer {
+        backup: Box<Backup>,
+        plan: Box<Plan>,
+        identity: Fingerprint,
+    },
     /// A copy this computer cannot use, such as one not downloaded yet.
     /// This computer leaves it as it is.
     Unusable(BackupError),
@@ -86,7 +92,7 @@ pub fn state(folder: &Path, current: &Settings) -> State {
     };
     let mine = current.device.computer.is_some()
         && backup.origin.as_ref().map(|origin| &origin.computer) == current.device.computer.as_ref();
-    let seen = backup.origin.is_some() && backup.origin == current.device.backup_seen;
+    let seen = current.device.backup_seen.as_ref() == Some(&backup.fingerprint);
     let plan = backup::plan(current, &backup, |library| library.try_exists().unwrap_or(false));
     if mine || seen || plan.changes.is_empty() {
         // Another computer's library is its own and never applies here, so
@@ -101,9 +107,14 @@ pub fn state(folder: &Path, current: &Settings) -> State {
             origin: backup.origin,
         };
     }
+    let identity = match plan.identity(&backup.fingerprint) {
+        Ok(identity) => identity,
+        Err(error) => return State::Unusable(error),
+    };
     State::Offer {
         backup: Box::new(backup),
         plan: Box::new(plan),
+        identity,
     }
 }
 
@@ -163,7 +174,7 @@ mod tests {
         );
 
         // The other computer sees the change and is offered it, listed.
-        let State::Offer { backup, plan } = state(folder, &windows) else {
+        let State::Offer { backup, plan, .. } = state(folder, &windows) else {
             panic!("the other computer was not offered the copy");
         };
         assert_eq!(
@@ -184,7 +195,7 @@ mod tests {
         );
 
         // Keeping its own settings marks the copy seen; the next change writes.
-        windows.device.backup_seen = backup.origin.clone();
+        windows.device.backup_seen = Some(backup.fingerprint);
         assert!(matches!(state(folder, &windows), State::Current { .. }));
         assert!(keep(&windows, "0.0.0", 300).unwrap());
         // Now the first computer is offered the second's settings.
@@ -230,12 +241,12 @@ mod tests {
         let mut second = computer("bbbb", folder);
         second.portable.library = Some(LibrarySetting::Bibtex("/Invented/second.bib".into()));
         let before = second.clone();
-        let State::Offer { backup, plan } = state(folder, &second) else {
+        let State::Offer { backup, plan, .. } = state(folder, &second) else {
             panic!("the other computer was not offered the copy");
         };
         // Apply: the copy's settings with this computer's library, the copy marked seen.
         let mut applied = plan.restored.clone();
-        applied.device.backup_seen = backup.origin.clone();
+        applied.device.backup_seen = Some(backup.fingerprint);
         assert!(!keep(&applied, "0.0.0", 200).unwrap(), "applying wrote the copy over");
         assert_eq!(
             backup::read(&file(folder), false).unwrap().origin.unwrap().computer,

@@ -4,38 +4,23 @@ import AppKit
 /// permission requests, including rechecking a source when an action is chosen.
 @MainActor
 final class StatusItemMenu: NSObject, NSMenuDelegate {
-    enum Recovery: Equatable {
-        case choose
-        case locate(name: String, file: URL)
-
-        var title: String {
-            switch self {
-            case .choose: PickerWords.text(.choose)
-            case let .locate(name, _): PickerWords.text(.findLibrary, name)
-            }
-        }
-    }
-
     enum Action: Equatable {
         case open
         case searchFromScreen
         case addReference
         case openHome
+        case openPreview
+        case recentPreview(UUID)
         case verifyCitations
         case reviewAiAdditions
-        case resetPosition
         case shortcuts
-        case openLibrary(LibrarySelection)
-        case openSource
-        case reloadLibrary
-        case recover(Recovery)
-        case copyRecent(Fingerprint, bibliography: Bool)
-        case undoProjectAppend
+        case library(TrayLibraryCommand, TrayLibrary)
+        case copyRecent(RecentAction)
+        case undoProjectAppend(ProjectAppendUndo)
         case allowPaste
         case pausePaste(Bool)
         case pauseAi(Bool)
         case settings
-        case about
         /// An item of the Help submenu, declared by the engine for every system.
         case help(HelpItem)
         /// The updater's item, with the action its title named when the menu showed it.
@@ -43,74 +28,21 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case quit
     }
 
-    enum Library {
-        case unconfirmed
-        case none
-        case source(name: String, selection: LibrarySelection?)
-        case unavailable(problem: String, recovery: Recovery)
-
-        init(saved: SettingsLibrary?) {
-            guard let saved else {
-                self = .none
-                return
-            }
-            guard saved.missing else {
-                self = .source(name: saved.name, selection: nil)
-                return
-            }
-            self = .unavailable(problem: PickerWords.text(.libraryMissing, saved.name),
-                                recovery: Self.locate(name: saved.name, file: saved.file))
-        }
-
-        init(opened: PickerOpenResult, selection: LibrarySelection?) {
-            guard let library = opened.libraries.first else {
-                self = .none
-                return
-            }
-            if library.condition == .ready {
-                let matchingSelection = selection.flatMap { $0.file?.path == library.file ? $0 : nil }
-                self = .source(name: library.name, selection: matchingSelection)
-                return
-            }
-            let status = opened.status.first { $0.kind == .library }
-            let recovery: Recovery = switch status?.fix {
-            case .locateLibrary: Self.locate(name: library.name, file: library.file)
-            case .chooseLibrary: .choose
-            default: library.condition == .missing ? Self.locate(name: library.name, file: library.file) : .choose
-            }
-            let fallback = library.condition == .missing
-                ? PickerWords.text(.libraryMissing, library.name) : PickerWords.text(.requestFailed)
-            self = .unavailable(problem: status?.text ?? fallback, recovery: recovery)
-        }
-
-        var summary: String? {
-            switch self {
-            case .unconfirmed: nil
-            case .none: PickerWords.text(.noLibrarySelected)
-            case let .source(name, _): name
-            case let .unavailable(problem, _): problem
-            }
-        }
-
-        private static func locate(name: String, file: String?) -> Recovery {
-            guard let file else { return .choose }
-            return .locate(name: name, file: URL(fileURLWithPath: file))
-        }
-    }
+    var recentPreviews: [(id: UUID, title: String)] = []
 
     struct Snapshot {
         let shortcut: OpeningShortcut?
         let shortcutIssue: PickerWord?
         let secureInput: Bool
-        let library: Library
-        let pasteEnabled: Bool
+        let library: TrayLibrary?
+        let paste: TrayPaste?
         let pasteGranted: Bool
         var aiPaused = false
         var aiConnected = false
         var monochrome = false
         var lastAiRequest: Date?
         var pdfIndexStatus: String?
-        var recent: [PickerRecentCitation] = []
+        var recent: [RecentCopy] = []
         /// "Newer settings from your Windows PC" while another computer's settings wait in the backup folder.
         var newerSettings: String?
     }
@@ -118,19 +50,17 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
     /// State from settings and picker operations the app already performs.
     @MainActor struct State {
         let libraries: LibrarySources
-        private var confirmedPaste: Bool?
+        private(set) var paste: TrayPaste?
         private(set) var aiPaused = false
         private(set) var monochrome = false
-        private(set) var recent: [PickerRecentCitation] = []
+        private(set) var recent: [RecentCopy] = []
         private(set) var newerSettings: String?
 
         init(libraries: LibrarySources? = nil) { self.libraries = libraries ?? LibrarySources() }
 
-        var pasteEnabled: Bool { confirmedPaste ?? false }
-
         mutating func seed(from saved: SettingsResult) {
-            if !libraries.hasSavedSnapshot, libraries.opened == nil { libraries.read(saved.libraries.first) }
-            if confirmedPaste == nil { confirmedPaste = saved.preferences.paste }
+            if library == nil { libraries.read(saved) }
+            if paste == nil { paste = saved.trayPaste }
             aiPaused = saved.pauseAi
             monochrome = saved.preferences.monochromeMenuBar
             newerSettings = saved.backupFolder?.offer?.text
@@ -139,11 +69,11 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
 
         mutating func opened(_ result: PickerOpenResult) {
             libraries.confirmOpening(result)
-            confirmedPaste = result.pasteEnabled
+            paste = result.trayPaste
         }
 
         mutating func appliedSettings(_ saved: SettingsResult) {
-            confirmedPaste = saved.preferences.paste
+            paste = saved.trayPaste
             aiPaused = saved.pauseAi
             monochrome = saved.preferences.monochromeMenuBar
             newerSettings = saved.backupFolder?.offer?.text
@@ -151,16 +81,12 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         }
 
         mutating func updateRecent(_ saved: SettingsResult) {
-            recent = saved.recentPickerCitations ?? []
+            recent = saved.recentCopies ?? []
         }
 
         mutating func confirmAiPause(_ paused: Bool) { aiPaused = paused }
 
-        func library(selection: LibrarySelection?) -> Library {
-            if let opened = libraries.opened { return Library(opened: opened, selection: selection) }
-            if libraries.hasSavedSnapshot { return Library(saved: libraries.saved) }
-            return .unconfirmed
-        }
+        var library: TrayLibrary? { libraries.opened?.trayLibrary ?? libraries.savedTray }
     }
 
     let menu = NSMenu()
@@ -175,6 +101,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
     var projectAppend: ProjectAppendUndo? {
         didSet { update() }
     }
+    private let language: Language
     private let snapshot: () -> Snapshot
     private let updateEntry: () -> UpdateStatus.MenuEntry?
     private let perform: (Action) -> Void
@@ -213,8 +140,10 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         return image
     }
 
-    init(snapshot: @escaping () -> Snapshot, updateEntry: @escaping () -> UpdateStatus.MenuEntry? = { nil },
+    init(language: Language = PickerWords.language, snapshot: @escaping () -> Snapshot,
+         updateEntry: @escaping () -> UpdateStatus.MenuEntry? = { nil },
          perform: @escaping (Action) -> Void) {
+        self.language = language
         self.snapshot = snapshot
         self.updateEntry = updateEntry
         self.perform = perform
@@ -262,9 +191,9 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             monochrome = state.monochrome
             button?.image = marks[""]
         }
-        let name = PickerWords.text(.app)
+        let name = word(.app)
         let pending = additionLabel
-        button?.setAccessibilityTitle([name, state.library.summary, pending].compactMap { $0 }.joined(separator: ", "))
+        button?.setAccessibilityTitle([name, state.library?.summary, pending].compactMap { $0 }.joined(separator: ", "))
         if let button {
             let count = additionCount
             let badge = count > 0 ? String(count) : ""
@@ -276,12 +205,18 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
 
         // The menu as the engine declares it for every system: each place in its order, with a
         // separator before each group that shows anything.
+        var groupStart = false
         for item in SettingsDeclaration.statusMenu {
+            groupStart = groupStart || item.groupStart
             let before = menu.items.count
-            if item.groupStart, before > 0, menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
+            if groupStart, before > 0, menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
             let start = menu.items.count
             place(item.command, state: state, pending: pending)
-            if menu.items.count == start, start > before { menu.removeItem(at: before) }
+            if menu.items.count > start {
+                groupStart = false
+            } else if start > before {
+                menu.removeItem(at: before)
+            }
         }
     }
 
@@ -290,7 +225,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         switch command {
         case .open:
             // Cite…, with its key; a shortcut problem says so and offers Shortcuts.
-            let cite = PickerWords.text(.cite)
+            let cite = word(.cite)
             if let shortcut = state.shortcut {
                 let key = shortcut.menuKey
                 add(key.isEmpty ? "\(cite) (\(shortcut.label))" : cite, action: .open,
@@ -299,68 +234,71 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
                 add(cite, action: .open)
             }
             let issue = state.shortcutIssue ?? (state.shortcut == nil ? .missingShortcut : nil)
-            if state.secureInput { summary(PickerWords.text(.secureInputShortcut)) }
-            else if let issue { summary(PickerWords.text(issue)) }
-            if issue != nil { add(PickerWords.text(.shortcuts) + "…", action: .shortcuts) }
+            if state.secureInput { summary(word(.secureInputShortcut)) }
+            else if let issue { summary(word(issue)) }
+            if issue != nil { add(word(.shortcuts) + "…", action: .shortcuts) }
         case .searchFromScreen:
-            add(PickerWords.text(.searchFromScreen), action: .searchFromScreen)
+            add(word(.searchFromScreen), action: .searchFromScreen)
         case .ibisWindow:
-            add(PickerWords.text(.openIbisWindow), action: .openHome)
+            add(word(.openIbisWindow), action: .openHome)
+        case .openPreview:
+            if recentPreviews.isEmpty {
+                add(word(.previewOpen), action: .openPreview)
+            } else {
+                let list = NSMenu()
+                add(word(.previewChooseFile), action: .openPreview, to: list)
+                list.addItem(.separator())
+                for preview in recentPreviews {
+                    add(preview.title, action: .recentPreview(preview.id), to: list)
+                }
+                let group = NSMenuItem(title: word(.previewRecent), action: nil, keyEquivalent: "")
+                group.submenu = list
+                menu.addItem(group)
+            }
         case .addReference:
-            add(PickerWords.text(.addReferenceMenu), action: .addReference, key: "n", modifiers: .command)
+            add(word(.addReferenceMenu), action: .addReference, key: "n", modifiers: .command)
         case .recentCitations:
             guard !state.recent.isEmpty else { return }
-            menu.addItem(.sectionHeader(title: PickerWords.text(.recentPickerCitations)))
-            for citation in state.recent {
-                add(citation.label, action: .copyRecent(citation.id, bibliography: false))
-                let alternate = add(PickerWords.text(.recentBibliographyEntry, citation.label),
-                                    action: .copyRecent(citation.id, bibliography: true), modifiers: .option)
-                alternate.isAlternate = true
+            menu.addItem(.sectionHeader(title: word(.recentPickerCitations)))
+            for copy in state.recent {
+                let item = add(copy.label, action: .copyRecent(copy.action),
+                               modifiers: copy.action.bibliography ? .option : [])
+                item.isAlternate = copy.action.bibliography
             }
         case .library:
-            if case let .unavailable(problem, recovery) = state.library {
-                summary(problem)
-                add(recovery.title, action: .recover(recovery))
-            } else if let text = state.library.summary {
-                // The status line opens the library's own actions.
-                let line = NSMenuItem(title: text, action: nil, keyEquivalent: "")
-                let actions = NSMenu()
-                if case let .source(name, selection) = state.library {
-                    let target = selection?.file?.lastPathComponent ?? name
-                    add(PickerWords.text(.openLibraryFile, target), action: selection.map(Action.openLibrary) ?? .openSource,
-                        to: actions)
-                    add(PickerWords.text(.reload), action: .reloadLibrary, key: "r", modifiers: .command, to: actions)
-                    add(PickerWords.text(.switchLibrary), action: .recover(.choose), to: actions)
-                } else {
-                    add(Recovery.choose.title, action: .recover(.choose), to: actions)
-                }
-                actions.addItem(.separator())
-                add(PickerWords.text(.verifyCitations), action: .verifyCitations, to: actions)
-                line.submenu = actions
-                menu.addItem(line)
+            guard let library = state.library else { return }
+            let line = NSMenuItem(title: library.summary, action: nil, keyEquivalent: "")
+            let actions = NSMenu()
+            for item in library.actions {
+                let reload = item.command == .reload
+                add(item.label, action: .library(item.command, library), key: reload ? "r" : "",
+                    modifiers: reload ? .command : [], to: actions)
             }
+            actions.addItem(.separator())
+            add(word(.verifyCitations), action: .verifyCitations, to: actions)
+            line.submenu = actions
+            menu.addItem(line)
         case .reviewAiAdditions:
             guard let pending else { return }
             summary(pending)
-            add(PickerWords.text(.reviewAdditions), action: .reviewAiAdditions)
+            add(word(.reviewAdditions), action: .reviewAiAdditions)
         case .undoProjectAppend:
-            if let projectAppend { add(projectAppend.title, action: .undoProjectAppend) }
+            if let projectAppend { add(projectAppend.title, action: .undoProjectAppend(projectAppend)) }
         case .pasteAccess:
-            if state.pasteEnabled && !state.pasteGranted { add(PickerWords.text(.allowPaste), action: .allowPaste) }
-            // Pasting is on by default; one click pauses it, and the same place resumes it.
-            add(SettingsDeclaration.text(state.pasteEnabled ? "settings-pause-paste" : "settings-resume-paste"),
-                action: .pausePaste(state.pasteEnabled))
+            guard let paste = state.paste else { return }
+            if !state.pasteGranted, let label = paste.allow { add(label, action: .allowPaste) }
+            add(paste.label, action: .pausePaste(paste.enabled))
         case .aiAccess:
             let showAiControl = state.aiConnected || state.aiPaused
             if showAiControl {
-                add(SettingsDeclaration.text(state.aiPaused ? "settings-resume-ai" : "settings-pause-ai"),
+                add(SettingsDeclaration.text(state.aiPaused ? "settings-resume-ai" : "settings-pause-ai", in: language),
                     action: .pauseAi(!state.aiPaused))
             }
             if let lastRequest = state.aiPaused ? nil : state.lastAiRequest {
                 let formatter = RelativeDateTimeFormatter()
-                formatter.locale = PickerWords.locale
+                formatter.locale = PickerWords.interfaceLocale(language, region: Locale.current.region)
                 let time = formatter.localizedString(for: lastRequest, relativeTo: Date())
-                summary(PickerWords.text(.lastAiRequest, time))
+                summary(word(.lastAiRequest, time))
             }
             if let status = state.pdfIndexStatus {
                 for line in status.split(separator: "\n") { summary(String(line)) }
@@ -368,23 +306,27 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case .settings:
             // Another computer's settings wait in the backup folder: Settings shows them for review.
             if let newer = state.newerSettings { add(newer + "…", action: .settings) }
-            add(PickerWords.text(.appTraySettings), action: .settings, key: ",", modifiers: .command)
+            add(word(.appTraySettings), action: .settings, key: ",", modifiers: .command)
         case .update:
             if let entry = updateEntry(), entry.action == .restartToUpdate {
                 add(entry.title, action: .update(entry.action)).isEnabled = entry.isEnabled
             }
         case .help:
-            let help = NSMenu(title: PickerWords.text(.helpMenu))
+            let help = NSMenu(title: word(.helpMenu))
             for item in SettingsDeclaration.help {
                 if item.groupStart, !help.items.isEmpty { help.addItem(.separator()) }
-                add(SettingsDeclaration.text(item.label), action: .help(item), to: help)
+                add(SettingsDeclaration.text(item.label, in: language), action: .help(item), to: help)
             }
-            let helpItem = NSMenuItem(title: PickerWords.text(.helpMenu), action: nil, keyEquivalent: "")
+            let helpItem = NSMenuItem(title: word(.helpMenu), action: nil, keyEquivalent: "")
             helpItem.submenu = help
             menu.addItem(helpItem)
         case .quit:
-            add(PickerWords.text(.quit), action: .quit, key: "q", modifiers: .command)
+            add(word(.quit), action: .quit, key: "q", modifiers: .command)
         }
+    }
+
+    private func word(_ key: PickerWord, _ value: String? = nil) -> String {
+        PickerWords.text(key, value, in: language)
     }
 
     private func summary(_ title: String) {
@@ -407,18 +349,12 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
     @objc private func activate(_ item: NSMenuItem) {
         guard let action = item.representedObject as? Action else { return }
         switch action {
-        case let .openLibrary(expected):
-            guard case let .source(_, selection) = snapshot().library, selection == expected else { return }
-        case .reloadLibrary:
-            guard case .source = snapshot().library else { return }
-        case let .recover(expected):
-            if case .locate = expected {
-                guard case let .unavailable(_, recovery) = snapshot().library, recovery == expected else { return }
-            }
-        case let .copyRecent(id, bibliography):
-            guard snapshot().recent.contains(where: { $0.id == id }) else { return }
-            perform(.copyRecent(id, bibliography: bibliography || NSEvent.modifierFlags.contains(.option)))
-            return
+        case let .library(_, expected):
+            guard snapshot().library == expected else { return }
+        case let .undoProjectAppend(append):
+            guard projectAppend == append else { return }
+        case let .copyRecent(copy):
+            guard snapshot().recent.contains(where: { $0.action == copy }) else { return }
         default: break
         }
         perform(action)

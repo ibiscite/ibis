@@ -122,7 +122,7 @@ p.draft .key { padding: 0; border: 0; border-radius: 0; background: transparent;
 .actions a:not(.button) { padding-block: var(--space-3); font: var(--website-type-small) var(--font); color: var(--text); text-decoration: none; }
 .platform { margin-top: var(--space-8); }
 .platform ~ .small { margin-top: var(--space-6); }
-.platform h3 { margin: 0; font: 500 var(--website-type-label)/1.5 var(--font); color: var(--text-secondary); }
+.platform h2 { margin: 0; font: 500 var(--website-type-label)/1.5 var(--font); color: var(--text-secondary); }
 .install { margin: 0; padding-inline-start: var(--space-6); font-size: var(--website-type-small); }
 .install + .small, .rows + .small + .install { margin-top: var(--space-4); }
 .install li { padding-inline-start: var(--space-1); margin-bottom: var(--space-2); }
@@ -314,10 +314,10 @@ main[tabindex="-1"]:focus, [data-result]:focus { outline: none; }
   .reveal .pull img { transform-origin: 20% 80%; animation: peck calc(2 * var(--dur-2)) var(--ease-out) var(--dur-2); }
   a { transition: text-decoration-color var(--dur-1) var(--ease-out); }
   .rows .arrow, .next-page .arrow { transition: translate var(--dur-1) var(--ease-out); }
-  .rows a:not([href*="/releases/download/"]):hover .arrow, .next-page a:hover .arrow { translate: calc(var(--space-1) * var(--website-inline-direction)) 0; }
-  .rows a[href*="/releases/download/"] .arrow path:first-child { transform-origin: center; transition: translate var(--dur-2) var(--ease-out), scale var(--dur-1) var(--ease-out); }
-  .rows a[href*="/releases/download/"]:hover .arrow path:first-child { translate: 0 calc(var(--space-1) / 4); }
-  .rows a[href*="/releases/download/"]:active .arrow path:first-child { translate: 0 calc(var(--space-1) / 2); scale: var(--website-press); }
+  .rows a:not([href^="/download/"]):hover .arrow, .next-page a:hover .arrow { translate: calc(var(--space-1) * var(--website-inline-direction)) 0; }
+  .rows a[href^="/download/"] .arrow path:first-child { transform-origin: center; transition: translate var(--dur-2) var(--ease-out), scale var(--dur-1) var(--ease-out); }
+  .rows a[href^="/download/"]:hover .arrow path:first-child { translate: 0 calc(var(--space-1) / 4); }
+  .rows a[href^="/download/"]:active .arrow path:first-child { translate: 0 calc(var(--space-1) / 2); scale: var(--website-press); }
   .rows .arrow .tray { display: inline; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset var(--dur-2) var(--ease-out); }
   .rows a:hover .arrow .tray { stroke-dashoffset: 0; }
   .appearance-thumb { transition: translate var(--dur-1) var(--ease-out); }

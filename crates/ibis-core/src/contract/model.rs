@@ -76,7 +76,7 @@ impl ItemRef {
 }
 
 /// Lowercase hexadecimal, the form every fingerprint has always used.
-fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
     bytes
         .iter()

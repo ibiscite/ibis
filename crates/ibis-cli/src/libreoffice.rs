@@ -4,7 +4,7 @@
 //! `edit` decides as `ibis word insert` does, with the same engine `fields`
 //! method and the libraries chosen in the app; the add-on is its hands in the
 //! open document, answering one JSON line per request on this command's
-//! standard input. Ibis never installs the add-on itself: `setup` hands the
+//! standard input. The `setup` command hands the
 //! file to LibreOffice, which asks the person.
 use crate::word::{
     Libraries,
@@ -13,8 +13,8 @@ use crate::word::{
 use crate::{Defaults, Failure};
 use clap::{ArgMatches, Command};
 use ibis_core::contract::{EngineError, ErrorCode, ExitCode};
-use ibis_engine::{Engine, FieldCite, FieldsApp, FieldsResult, libreoffice, request::ItemSelector};
-use serde::Serialize;
+use ibis_engine::libreoffice::{State, Status, status};
+use ibis_engine::{Engine, FieldsApp, libreoffice};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 
@@ -35,33 +35,6 @@ pub(super) fn command() -> Command {
         )
 }
 
-/// What `status` reports.
-#[derive(Debug, Serialize, PartialEq, Eq)]
-struct Status {
-    /// `no-libreoffice`, `needed`, `outdated` or `ready`, as Settings names its states.
-    state: &'static str,
-    /// The add-on's version in LibreOffice, when it is there.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    installed: Option<String>,
-    /// The version this Ibis carries.
-    version: &'static str,
-}
-
-fn status() -> Status {
-    let installed = libreoffice::installed();
-    let state = match (libreoffice::program(), &installed) {
-        (None, None) => "no-libreoffice",
-        (_, None) => "needed",
-        (_, Some(version)) if version != libreoffice::version() => "outdated",
-        _ => "ready",
-    };
-    Status {
-        state,
-        installed,
-        version: libreoffice::version(),
-    }
-}
-
 pub(super) fn run(
     engine: &Engine,
     matches: &ArgMatches,
@@ -78,21 +51,7 @@ pub(super) fn run(
             Ok(ExitCode::Ok)
         }
         Some(("setup", _)) => {
-            let program = libreoffice::program()
-                .ok_or_else(|| Failure::new(ErrorCode::NotFound, "LibreOffice is not installed here."))?;
-            let folder = ibis_engine::identity::config_dir()
-                .ok_or_else(|| Failure::new(ErrorCode::Internal, "Ibis has no settings folder."))?
-                .join(ibis_engine::settings::PROFILE);
-            std::fs::create_dir_all(&folder).map_err(failed)?;
-            // LibreOffice names its script URLs after the file, so it keeps this name.
-            let file = folder.join(libreoffice::FILE);
-            std::fs::write(&file, libreoffice::extension()).map_err(failed)?;
-            if !libreoffice::run(&program, &[&file.to_string_lossy()]) {
-                return Err(Failure::new(
-                    ErrorCode::Internal,
-                    "LibreOffice did not open the Ibis add-on.",
-                ));
-            }
+            libreoffice::setup().map_err(|(code, message)| Failure::new(code, message))?;
             report(&status(), json, output)?;
             Ok(ExitCode::Ok)
         }
@@ -120,10 +79,10 @@ fn report(status: &Status, json: bool, output: &mut impl Write) -> Result<(), Fa
         serde_json::to_string(status).unwrap_or_default()
     } else {
         match status.state {
-            "no-libreoffice" => "LibreOffice is not installed here.".to_owned(),
-            "needed" => "The Ibis add-on is not in LibreOffice yet. Run `ibis libreoffice setup`.".to_owned(),
-            "outdated" => "An older Ibis add-on is in LibreOffice. Run `ibis libreoffice setup`.".to_owned(),
-            _ => format!("The Ibis add-on {} is in LibreOffice.", status.version),
+            State::NoLibreOffice => "LibreOffice is not installed here.".to_owned(),
+            State::Needed => "The Ibis add-on is not in LibreOffice yet. Run `ibis libreoffice setup`.".to_owned(),
+            State::Outdated => "An older Ibis add-on is in LibreOffice. Run `ibis libreoffice setup`.".to_owned(),
+            State::Ready => format!("The Ibis add-on {} is in LibreOffice.", status.version),
         }
     };
     writeln!(output, "{line}").map_err(|_| Failure::from(EngineError::new(ErrorCode::Internal)))
@@ -150,20 +109,7 @@ fn change(
                     _ => citation.style.clone(),
                 },
             );
-            Edit::Insert(
-                citation
-                    .references
-                    .into_iter()
-                    .map(|reference| FieldCite {
-                        item: ItemSelector::Id(reference.item),
-                        record: reference.record,
-                        locator: reference.locator,
-                        prefix: reference.prefix,
-                        suffix: reference.suffix,
-                        suppress_author: reference.suppress_author,
-                    })
-                    .collect(),
-            )
+            Edit::InsertResolved(citation.references)
         }
         // A new document takes APA, as Word's does; one with a style keeps it.
         "bibliography" => {
@@ -173,12 +119,7 @@ fn change(
         _ => Edit::Refresh,
     };
     let libraries = Libraries::new(engine, matches, defaults);
-    let mut fields = |request: &ibis_engine::FieldsRequest| {
-        let data = libraries
-            .call(&json!({ "method": "fields", "params": request }))
-            .map_err(|_| Problem::Engine)?;
-        serde_json::from_value::<FieldsResult>(data).map_err(|_| Problem::Engine)
-    };
+    let mut fields = |request: &ibis_engine::FieldsRequest| libraries.fields(request);
     let mut writer = Writer {
         input,
         output,
@@ -210,7 +151,7 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
         self.input.read_line(&mut line).map_err(|_| Problem::Word(None))?;
         let mut reply: Value = serde_json::from_str(&line).map_err(|_| Problem::Word(None))?;
         match reply.get("error").and_then(Value::as_str) {
-            Some("selection") => Err(Problem::Refused("selection".into())),
+            Some(key @ ("selection" | "paragraph" | "field-changed")) => Err(Problem::Refused(key.into())),
             Some(_) => Err(Problem::Word(None)),
             None => Ok(reply["result"].take()),
         }
@@ -286,14 +227,17 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
 /// What the add-on shows when an edit stops, in Writer's terms.
 fn sentence(problem: &Problem) -> String {
     match problem {
-        Problem::Refused(reason) if reason == "selection" => "selection".to_owned(),
-        Problem::Refused(reason) if reason == "no-citation" => {
-            "The citation from the Ibis picker didn't arrive in time. Choose it again.".to_owned()
+        // `no-citation` tells a late insert to exit quietly after picker fallback.
+        Problem::Refused(reason)
+            if matches!(
+                reason.as_str(),
+                "selection" | "paragraph" | "field-changed" | "no-citation"
+            ) =>
+        {
+            reason.clone()
         }
-        Problem::Word(_) | Problem::ChangeUnconfirmed => {
-            "LibreOffice didn't finish the change. Check the document, then try again.".to_owned()
-        }
-        Problem::NoDocument => "Open a Writer document first.".to_owned(),
+        Problem::Word(_) | Problem::ChangeUnconfirmed => "unfinished".to_owned(),
+        Problem::NoDocument => "open-first".to_owned(),
         problem => problem.sentence(),
     }
 }

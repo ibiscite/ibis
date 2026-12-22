@@ -1,5 +1,5 @@
 //! The Ibis window's local shell contract. A job belongs to the connection
-//! that starts it. A later poll carries its progress or its final result.
+//! that starts it. Scoped job events carry progress and the final result.
 
 use super::change::EntryFields;
 use super::{ItemRef, Language, Place};
@@ -9,10 +9,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum HomeSection {
+    Library,
     ThisDocument,
     Cited,
     AddedByAi,
-    Share,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -24,6 +24,10 @@ pub struct HomeReadRequest {
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct HomeModel {
     pub sections: Vec<HomeSectionRow>,
+    pub pack_defaults: HomePackOptions,
+    /// The Cited menu. A manuscript supplies its own filenames after checking.
+    pub exports: Vec<HomeExport>,
+    pub styles: Vec<super::settings::SettingsCatalogueOption>,
     pub document_extensions: Vec<String>,
     pub words: HomeWords,
     /// Synced cloud folders on this computer. A pack saved in one can be
@@ -62,31 +66,27 @@ pub struct HomeSectionRow {
 pub struct HomeWords {
     pub choose_document: String,
     pub drop_document: String,
-    pub check_document: String,
-    /// Check the open library: identifiers, fuller names and free copies.
-    pub check_library: String,
     pub finish_document: String,
     pub export_references: String,
-    pub export_bibtex: String,
-    pub export_ris: String,
-    pub export_csl_json: String,
-    pub export_csv: String,
-    pub export_cff: String,
     pub reading_list: String,
-    pub export_html: String,
-    pub export_markdown: String,
     pub export_text: String,
     pub export_rich_text: String,
     pub save_bibliography: String,
     pub citation_style: String,
     pub default_style: String,
     pub search_styles: String,
+    pub review_pack: String,
+    pub change_selection: String,
+    pub continue_without_files: String,
+    pub open_with: String,
+    pub pack_numbered: String,
     pub pack_format: String,
     pub pack_folder: String,
     pub share_pack: String,
+    pub open_upload: String,
+    pub upload_unknown: String,
     pub open_document: String,
     pub reveal_file: String,
-    pub copy_file: String,
     pub file_copied: String,
     pub copy_pack: String,
     /// The menu title for saving the pack in a cloud folder to share a link.
@@ -97,9 +97,8 @@ pub struct HomeWords {
     pub include_reference_files: String,
     pub copy_hint_text: String,
     pub copy_hint_files: String,
-    pub pack_references: String,
+    pub edit_pack: String,
     pub pack_zip: String,
-    pub archive_snapshot: String,
     pub recopy: String,
     pub open_reference: String,
     pub refresh: String,
@@ -114,10 +113,15 @@ pub struct HomeWords {
     pub add_reference: String,
     /// The history list's filter: everything, or what was cited since Ibis opened.
     pub history: String,
+    pub search_references: String,
+    pub year: String,
+    pub all_references: String,
+    pub previous: String,
+    pub next: String,
+    pub peek: String,
     pub history_all: String,
     pub history_since_opening: String,
     pub references_filename: String,
-    pub finished_suffix: String,
     pub cancel: String,
     /// The sidebar's headings: the documents opened here, then the library's lists.
     pub documents: String,
@@ -131,11 +135,6 @@ pub struct HomeWords {
     pub no_citations: String,
     /// Review Changes: one view for every change to a library file.
     pub review_changes: String,
-    pub tidy_file: String,
-    /// Rename the `.bib` file's attached files after their references, shown first.
-    pub rename_files: String,
-    /// Save free PDFs beside the `.bib` file and attach them, shown first.
-    pub free_pdfs: String,
     pub show_diff: String,
     pub change_added: String,
     pub change_removed: String,
@@ -181,6 +180,7 @@ pub enum HomeWork {
         path: String,
         format: HomeExportFormat,
         destination: String,
+        style: Option<String>,
     },
     FinishDocument {
         path: String,
@@ -204,36 +204,19 @@ pub enum HomeWork {
         items: Vec<ItemRef>,
         format: HomeExportFormat,
         destination: String,
+        style: Option<String>,
     },
+    /// Prepare a new, self-contained copy for review and native handoff.
     Share {
         source: HomePackSource,
-        pdfs: bool,
-        /// The `.bib`, RIS, CSL-JSON and CSV beside the reading list.
-        #[serde(default)]
-        reference_files: bool,
-        destination: Option<String>,
-        style: Option<String>,
-        #[serde(default)]
-        folder: bool,
-        /// Number the reading list and the attached files in its order.
-        #[serde(default)]
-        numbered: bool,
+        options: HomePackOptions,
     },
-    /// Upload the pack to a service the person signed in to, as a draft
-    /// only they see until they publish it there. Needs Online actions on.
+    /// Consume one confirmation from the last review on this connection.
     Upload {
-        source: HomePackSource,
-        pdfs: bool,
-        #[serde(default)]
-        reference_files: bool,
-        style: Option<String>,
-        #[serde(default)]
-        numbered: bool,
-        /// The draft's title; omitted, the reading list's.
-        title: Option<String>,
-        to: HomeUploadService,
+        confirmation: String,
     },
     ArchiveLink {
+        revision: u64,
         url: String,
     },
     StartReferences {
@@ -245,6 +228,7 @@ pub enum HomeWork {
     /// A finding's `Rename` fix: write `to` for `from` on `line`, then check
     /// the document again offline. The report carries the change's `undo`.
     RenameKey {
+        revision: u64,
         path: String,
         line: usize,
         from: String,
@@ -270,22 +254,14 @@ pub enum HomeExportFormat {
     ReadingListText,
 }
 
-/// Where an upload goes, with the sign-in the native shell keeps in the
-/// system's own secret store. Ibis uses it for one upload and keeps nothing.
+/// Nothing in the review authorizes a different pack, account or service.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "service", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum HomeUploadService {
-    /// A Zenodo draft. The personal access token needs only the
-    /// `deposit:write` scope; Ibis never publishes.
-    Zenodo {
-        token: String,
-        #[serde(default)]
-        sandbox: bool,
-    },
-    /// A secret GitHub Gist of the reading lists and reference files, never
-    /// attached files. Anyone with its link can read it. The token needs
-    /// only the `gist` scope.
-    Gist { token: String },
+pub struct HomeUploadOffer {
+    pub destination: String,
+    pub label: String,
+    pub review: String,
+    /// Absent when the review explains why this action is unavailable.
+    pub confirmation: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -294,6 +270,33 @@ pub enum HomePackSource {
     Draft {},
     Document { path: String },
     Selection { items: Vec<ItemRef> },
+}
+
+/// Every new invocation starts with a ZIP containing only the reading list.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomePackOptions {
+    pub pdfs: bool,
+    pub reference_files: bool,
+    pub style: Option<String>,
+    pub folder: bool,
+    pub numbered: bool,
+}
+
+/// The artifact in temporary storage is also the one handed to the OS.
+/// A later job must never replace it while a recipient can still read it.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomePack {
+    pub uploads: Vec<HomeUploadOffer>,
+    pub path: String,
+    pub filename: String,
+    pub summary: String,
+    pub titles: Vec<String>,
+    pub files: Vec<String>,
+    pub exclusions: Vec<String>,
+    /// Copy as a formatted list only when no extra files were requested.
+    pub text: Option<String>,
+    pub html: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -313,6 +316,9 @@ pub struct HomeJobState {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum HomeResult {
+    Pack {
+        pack: HomePack,
+    },
     Document {
         document: HomeDocument,
     },
@@ -343,21 +349,115 @@ pub enum HomeResult {
     },
 }
 
-/// Asks for the Library page the window starts on with no document. A quick
-/// read, not a job, so it never holds up what the person does next.
+/// A turn in the local Library. Commands and field order belong to the
+/// last page issued on this connection.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomeLibraryRequest {
+    pub language: Language,
+    pub revision: u64,
+    pub command: Option<LibraryCommand>,
+    pub values: Vec<String>,
+    pub selected: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum LibraryCommand {
+    Search,
+    New,
+    Edit,
+    Save,
+    Trash,
+    Restore,
+    CopyCitation,
+    Cancel,
+    SaveSearch,
+    OpenSearch,
+    Batch,
+    Preview,
+    Apply,
+    Undo,
+    Import,
+    Merge,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeLibraryPage {
+    pub revision: u64,
+    pub heading: String,
+    pub message: Option<String>,
+    pub fields: Vec<LibraryInput>,
+    pub buttons: Vec<LibraryButton>,
+    pub rows: Vec<LibraryRow>,
+    pub copy: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct LibraryInput {
+    pub label: String,
+    pub value: String,
+    pub choices: Vec<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct LibraryButton {
+    pub label: String,
+    pub command: LibraryCommand,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct LibraryRow {
+    pub id: String,
+    pub title: String,
+    pub detail: String,
+    pub selected: bool,
+}
+
+/// Read one page of the selected library and its available tools.
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HomeOverviewRequest {
     pub language: Language,
     /// The library the window works on, when the shell chose one.
     pub library_file: Option<String>,
+    pub browse: Option<HomeLibraryQuery>,
 }
 
-/// The library the window works on, for its start page: the source, how many
-/// references it holds, when Check Library last ran, and whether its file can
-/// be tidied.
+/// Send the returned query back unchanged to refresh. Paging supplies a
+/// new offset without a selection. Item identity takes priority over offset.
+#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomeLibraryQuery {
+    pub text: String,
+    pub year: Option<String>,
+    pub offset: usize,
+    pub selected: Option<ItemRef>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HomeBrowsePage {
+    pub query: HomeLibraryQuery,
+    pub years: Vec<String>,
+    pub matches: String,
+    pub previous: Option<usize>,
+    pub next: Option<usize>,
+    pub rows: Vec<HomeLibraryRow>,
+    pub peek: Option<String>,
+    pub actions: Vec<HomeAction>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HomeLibraryRow {
+    pub item: ItemRef,
+    pub title: String,
+    pub byline: String,
+}
+
+/// A source problem leaves the overview visible without actionable rows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HomeLibraryOverview {
+    pub page: Option<HomeBrowsePage>,
     /// The name people know it by, such as “Zotero” or a file's name.
     pub name: String,
     /// What kind of source it is, such as “Zotero library”.
@@ -370,19 +470,44 @@ pub struct HomeLibraryOverview {
     pub checked: String,
     /// Why it cannot be read now, or that none is chosen.
     pub problem: Option<String>,
-    /// A `.bib` the window can tidy and fix in Review Changes.
-    pub bib: bool,
+    pub actions: Vec<HomeAction>,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomeDocument {
+    pub actions: Vec<HomeAction>,
     pub path: String,
     pub name: String,
-    pub finish_extension: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeSave {
+    pub basename: String,
+    pub extension: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeExport {
+    pub format: HomeExportFormat,
+    pub label: String,
+    pub file: HomeSave,
+}
+
+/// Only a successful check has these controls, including a clean check.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeDocumentTools {
+    pub path: String,
+    pub summary: String,
+    /// Bibliography in first-citation order.
+    pub items: Vec<ItemRef>,
+    pub exports: Vec<HomeExport>,
+    pub finish: Option<HomeSave>,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomeReport {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Box<HomeDocumentTools>>,
     pub message: String,
     pub findings: Vec<HomeFinding>,
     pub files: Vec<String>,
@@ -401,24 +526,15 @@ pub struct HomeReport {
     pub fixes: Vec<EntryFields>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixes_file: Option<String>,
-    /// References a document check found for keys the manuscript cites but
-    /// its own `.bib` lacks: send them as a `bib/run` add to show them in
-    /// Review Changes and add them.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub additions: Option<Box<HomeAdditions>>,
+    /// Review all proposed additions to the same file together.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch: Option<Box<HomeAction>>,
     /// A page the work made online, such as an upload's draft, to open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
     /// The manuscript change this work made, with its undo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undo: Option<Box<HomeUndo>>,
-}
-
-/// The manuscript's own `.bib` and what to add to it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct HomeAdditions {
-    pub file: String,
-    pub entries: Vec<HomeAddition>,
 }
 
 /// A library reference to add under the key a manuscript cites it by.
@@ -449,44 +565,73 @@ pub struct HomeFinding {
     /// Where the finding is, in the document's own unit, such as “Paragraph 5”.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<String>,
-    /// The selected manuscript, opened by the person to act on the finding.
-    pub document: String,
-    pub archive_url: Option<String>,
-    /// A page to open for the finding, such as a free copy.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub link: Option<String>,
-    /// The one clear change that settles the finding, offered beside it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fix: Option<HomeFix>,
+    /// Absent for informational findings. Never infer navigation from text.
+    pub action: Option<HomeAction>,
 }
 
-/// A change a finding offers. Nothing is written until the person presses
-/// it; then the shell shows the change, makes it on Apply with Undo, and
-/// checks the document again.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "fix", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum HomeFix {
-    /// Add the one library reference a missing key clearly names to the
-    /// manuscript's own `.bib`, under that key: send a `bib/run` add of
-    /// `key` and `item` to `file`, which shows the entry before it writes.
-    Add {
-        /// Such as “Add to refs.bib”.
-        label: String,
-        file: String,
-        key: String,
+/// Only eligible commands are projected, in display order. The target tag
+/// identifies the command family. The revision binds it to the report.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HomeAction {
+    pub target: HomeTarget,
+    pub revision: u64,
+    pub consent: super::actions::Confirmation,
+    pub label_id: String,
+    pub short_label_id: String,
+    pub help_id: String,
+    pub accessible_name_id: String,
+    pub label: String,
+    pub short_label: String,
+    pub help: String,
+    pub accessible_name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "command", rename_all = "kebab-case")]
+pub enum HomeTarget {
+    CopyCitation {
         item: ItemRef,
     },
-    /// Cite `to` instead of `from` on `line` of a plain-text manuscript: a
-    /// likely typo, or a key the library renamed. `before` and `after` are
-    /// that line as it is and as it would be. Send `HomeWork::RenameKey`.
+    OpenReference {
+        item: ItemRef,
+    },
+    CheckDocument {
+        path: String,
+    },
+    OpenDocument {
+        path: String,
+    },
+    Reveal {
+        path: String,
+    },
+    OpenLink {
+        url: String,
+    },
+    Archive {
+        url: String,
+    },
+    Add {
+        path: String,
+        file: String,
+        entries: Vec<HomeAddition>,
+    },
     Rename {
-        /// Such as “Use lantern2026”.
-        label: String,
+        path: String,
         line: usize,
         from: String,
         to: String,
         before: String,
         after: String,
+    },
+    CheckLibrary {},
+    TidyFile {
+        path: String,
+    },
+    RenameFiles {
+        path: String,
+    },
+    FreePdfs {
+        path: String,
     },
 }
 

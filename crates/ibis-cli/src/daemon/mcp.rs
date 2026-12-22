@@ -135,8 +135,9 @@ impl<'scope> Relay<'scope> {
         let mut remote = locked(remote);
         let connection = remote.connect().map_err(|_| io::ErrorKind::NotConnected)?;
         connection
-            .exchange::<Result<(), EngineError>>(Intent::StartMcp(options.clone()))?
+            .exchange::<Result<(), EngineError>>(Intent::StartMcp(options.clone()), ibis_engine::Deadline::Startup)?
             .map_err(|_| io::ErrorKind::NotConnected)?;
+        connection.framed.session()?;
         let connection = remote.connection.take().ok_or(io::ErrorKind::NotConnected)?;
         drop(remote);
         let mut from_daemon = BufReader::new(Input::new(connection.framed.reader));

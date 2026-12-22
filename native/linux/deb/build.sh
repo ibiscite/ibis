@@ -88,6 +88,7 @@ for name in LICENSE NOTICE.md THIRD-PARTY-NOTICES.txt; do
   install -D -m 644 "$notices/$name" "$documents/$name"
 done
 python3 "$root/scripts/native-licences.py" gtk "$libexec/notices"
+python3 "$root/scripts/pdfium.py" --output "$libexec"
 cat > "$documents/copyright" <<'COPYRIGHT'
 Ibis is licensed under the GNU Affero General Public License, version 3 or later.
 Source: https://github.com/ibiscite/ibis
@@ -102,7 +103,7 @@ Package: $package
 Architecture: any
 Description: $description
 CONTROL
-depends=$(cd "$work" && dpkg-shlibdeps -O "$libexec/ibis-gtk" "$libexec/ibis" "$libexec/IbisOCR")
+depends=$(cd "$work" && dpkg-shlibdeps -O "$libexec/ibis-gtk" "$libexec/ibis" "$libexec/IbisOCR" "$libexec/libpdfium.so")
 depends=${depends#shlibs:Depends=}
 test -n "$depends"
 
@@ -113,8 +114,8 @@ Architecture: $architecture
 Maintainer: Ibis project <diyanko@ibiscite.org>
 Section: text
 Priority: optional
-Depends: libgtk-4-1 (>= 4.22), libadwaita-1-0 (>= 1.9), $depends
-Recommends: tesseract-ocr, poppler-utils
+Depends: libgtk-4-1 (>= 4.22), libadwaita-1-0 (>= 1.9), poppler-utils, $depends
+Recommends: tesseract-ocr
 Homepage: https://ibiscite.org
 Description: $description
  Search a BibTeX library and copy the selected citation.

@@ -75,14 +75,19 @@ def launch(desktop, title):
 
 
 def engine_child(pid):
-    children = Path(f"/proc/{pid}/task/{pid}/children").read_text().split()
-    return next((int(child) for child in children if executable(child) == engine), None)
+    children = set()
+    for task in Path(f"/proc/{pid}/task").iterdir():
+        with suppress(FileNotFoundError, ProcessLookupError):
+            children.update((task / "children").read_text().split())
+    relays = [int(child) for child in children if executable(child) == engine]
+    assert len(relays) <= 1, "the installed app started more than one relay"
+    return next(iter(relays), None)
 
 
 def quit_picker(pid):
     child = check.wait(lambda: engine_child(pid), "the installed picker did not start its adjacent engine")
     args = Path(f"/proc/{child}/cmdline").read_bytes().split(b"\0")
-    assert args == [os.fsencode(engine), b"__picker_daemon", b""], "the adjacent engine was not a picker relay"
+    assert args == [os.fsencode(engine), b"__picker_daemon", b"--app", b""], "the adjacent engine was not a picker relay"
     check.key("ctrl+q")
     check.wait(lambda: executable(pid) != app and executable(child) != engine,
                "quitting left the installed picker or relay running")
@@ -226,11 +231,10 @@ def prove():
             if fresh_nightly:
                 recover_missing_library(desktop, title, selection)
 
-            # The daemon can finish a 15-second editor wait after the relay
-            # quits. Its 60 seconds of idle time start after the last request.
+            # Allow five seconds beyond the daemon’s 60-second idle timeout.
             print(f"{entry} launched the installed picker and its adjacent ibis. Waiting for the warm engine to exit.",
                   flush=True)
-            deadline = time.monotonic() + 80
+            deadline = time.monotonic() + 65
             while (pids := installed_processes()) and time.monotonic() < deadline:
                 time.sleep(0.25)
             assert not pids, f"installed processes still running after the engine idle timeout: {pids}"

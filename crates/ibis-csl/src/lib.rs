@@ -47,7 +47,7 @@ mod catalog;
 #[cfg(test)]
 mod conformance;
 mod input;
-pub mod journals;
+mod journals;
 mod locale;
 mod output;
 mod runtime;
@@ -103,7 +103,7 @@ const MAX_JS_STACK_BYTES: usize = WORKER_STACK_BYTES / 4;
 
 /// Bounds are independent of library size. Zero never means unlimited.
 #[derive(Debug, Clone)]
-pub struct Limits {
+struct Limits {
     pub memory_bytes: usize,
     pub stack_bytes: usize,
     pub input_bytes: usize,
@@ -124,18 +124,6 @@ impl Default for Limits {
         }
     }
 }
-impl Limits {
-    fn valid(&self) -> bool {
-        (1024 * 1024..=256 * 1024 * 1024).contains(&self.memory_bytes)
-            && (16 * 1024..=MAX_JS_STACK_BYTES).contains(&self.stack_bytes)
-            && (1..=16 * 1024 * 1024).contains(&self.input_bytes)
-            && (1..=16 * 1024 * 1024).contains(&self.output_bytes)
-            && (1..=64).contains(&self.queue)
-            && !self.timeout.is_zero()
-            && self.timeout <= Duration::from_secs(60)
-    }
-}
-
 /// The styles checked most closely, each against a pinned Zotero result. All
 /// the others come from the bundle: see [`styles`]. No runtime downloads.
 pub const STYLES: [(&str, &str); 5] = [
@@ -191,14 +179,8 @@ pub use output::DocumentAnswer;
 
 impl Formatter {
     pub fn new() -> Result<Self, FormatError> {
-        Self::with_limits(Limits::default())
-    }
-    pub fn with_limits(limits: Limits) -> Result<Self, FormatError> {
-        if !limits.valid() {
-            return Err(FormatError::InvalidRequest);
-        }
         Ok(Self {
-            service: Arc::new(service::Service::new(limits)?),
+            service: Arc::new(service::Service::new(Limits::default())?),
         })
     }
     /// Requests share one bounded FIFO worker.

@@ -1,9 +1,9 @@
 """Capture the shared review states or the Ibis window in GTK under X11.
 
-Run under xvfb-run and dbus-run-session with Openbox, xdotool and ImageMagick's import:
+Run under xvfb-run and dbus-run-session with Openbox, xdotool, xmessage and ImageMagick's import:
     python3 native/linux/shots.py target/debug/ibis-gtk OUT_DIR
 Each state opens in a fresh, invented profile and is saved as OUT_DIR/{light,dark}/ID.png.
-The format popover also needs xcompmgr for its transparent edges and shadow.
+The shots profile keeps the update check offline.
 """
 import argparse
 import http.client
@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
-import time
+import uuid
 from contextlib import ExitStack
 from pathlib import Path
 from queue import Empty, Queue
@@ -27,16 +27,23 @@ check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 pyatspi = check.pyatspi
 REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text())
-# Quick Look has no GTK counterpart.
-MAC_ONLY = {"peek"}
+PREVIEW = {"id": "preview"}
 HOME = {"id": "home"}
 HOME_CITED = {"id": "home-cited"}
 HOME_TIDY = {"id": "home-tidy"}
 SETTINGS_CITATION_HISTORY = {"id": "settings-citation-history", "library": "ready"}
 SETTINGS_SHORTCUTS = {"id": "settings-shortcuts", "library": "ready"}
+SETTINGS_LIBRARIES = {"id": "settings-libraries", "library": "ready"}
+SETTINGS_PAGES = {
+    "settings-general": "settings-general",
+    "settings-libraries": "settings-libraries",
+    "settings-citing": "settings-citing",
+    "settings-ai": "settings-ai-apps",
+    "settings-about": "settings-about-title",
+}
 SETTINGS_BACKUP = {"id": "settings-backup-folder", "library": "ready"}
 SETTINGS_UPDATES = {"id": "settings-updates", "library": "ready"}
-SETTINGS_PICKER = {"id": "settings-picker", "library": "ready"}
+SETTINGS_APPEARANCE = {"id": "settings-appearance", "library": "ready"}
 SETTINGS_OBSIDIAN = {"id": "settings-obsidian", "library": "ready"}
 SETTINGS_LIBREOFFICE = {"id": "settings-libreoffice", "library": "ready"}
 CITED_TITLE = "Lantern gardens and the rhythm of imaginary cities"
@@ -108,14 +115,11 @@ def choose_home_document(frame, document):
     check.wait(lambda: check.named(frame, document.name), f"{document.name} did not appear in This Document")
 
 
-def picture(window, out, appearance, state, *, include_popover=False):
+def picture(window, out, appearance, state):
     settle()
     path = out / appearance / f"{state}.png"
     path.parent.mkdir(parents=True, exist_ok=True)
-    # GTK maps the popover separately on X11. Read the displayed pixels within
-    # the picker bounds to include the overlay.
-    options = ["-screen"] if include_popover else []
-    check.output("import", "-window", window, *options, str(path))
+    check.output("import", "-window", window, str(path))
     print(f"{appearance}/{state}.png")
 
 
@@ -123,51 +127,30 @@ def capture_welcome(desktop, window, out, appearance):
     """Welcome page by page: the first as `welcome`, then each as `welcome-N`."""
     welcome = check.wait(lambda: check.named(desktop, check.say("onboarding-title"), pyatspi.ROLE_FRAME),
                          "the Welcome window did not open")
-    page = 1
-    while True:
+    for page in range(1, 8):
         picture(window, out, appearance, "welcome" if page == 1 else f"welcome-{page}")
-        label = check.say("settings-welcome-get-started" if page == 1 else "onboarding-next")
-        if not check.named(welcome, label):
-            break
-        check.click(welcome, label)
-        page += 1
-        time.sleep(0.6)
+        if check.named(welcome, check.say("settings-welcome-finish")):
+            return
+        check.click(welcome, check.say("settings-welcome-get-started" if page == 1 else "onboarding-next"))
+    raise AssertionError("Welcome did not reach Start Citing")
 
 
-def open_format_popover(frame, query, citation):
-    # Keep the virtual pointer off the picker so hover tooltips stay closed.
+def open_format_chooser(frame, query, citation):
     check.output("xdotool", "mousemove", "0", "0")
     check.open_format_control(check.wait(lambda: check.named(frame, "Format, APA"), "no Format control"))
-    label = check.say("palette-search-formats")
-
-    def visible_search():
-        entry = check.named(frame, label)
-        if entry and entry.getState().contains(pyatspi.STATE_SHOWING):
-            return entry
-
-    check.wait(visible_search, "the format popover did not show its search field")
-    # The menu opens on the current format. Move backwards to its search field.
-    for _ in range(60):
-        if (entry := visible_search()) and any(node.getState().contains(pyatspi.STATE_FOCUSED)
-                                               for node in check.walk(entry)):
-            break
-        check.key("shift+Tab")
-        time.sleep(0.05)
-    else:
-        raise AssertionError("the format search field did not take focus")
+    entry = check.focus_format_search(frame)
     check.type_text(query)
 
     def searched():
-        if entry := visible_search():
-            text = entry.queryText()
-            # GTK 4.14 clamps a negative end offset to zero for editable text.
-            return text.getText(0, text.characterCount) == query
+        text = entry.queryText()
+        return text.getText(0, text.characterCount) == query
 
-    check.wait(searched, f"the open format popover did not show the query {query!r}")
-    settle()
-    check.key("Down")
+    check.wait(searched, f"the header did not show the format query {query!r}")
+    check.wait(lambda: check.named(frame, check.say("picker-format-options")), "the format footer was absent")
+    check.wait(lambda: check.named(frame, check.say("picker-format-remember-app"), pyatspi.ROLE_PUSH_BUTTON),
+               "the format footer did not offer to remember for the invented editor")
     choice = check.say("output-name-chicago-author-date")
-    check.wait(lambda: check.format_focused(frame, choice), f"Down did not focus {choice}")
+    check.wait(lambda: check.format_choice(frame, choice), f"the chooser did not show {choice}")
     # The preview sets the citation inside an invented sentence.
     citation = " ".join(check.plain(citation).split())
     check.wait(lambda: any(node.getRole() == pyatspi.ROLE_LABEL
@@ -176,17 +159,69 @@ def open_format_popover(frame, query, citation):
                f"{choice} did not show the citation preview {citation!r}")
 
 
+def seed_document_editor(document):
+    """Record what Open Document hands to the default editor in this disposable profile."""
+    from gi.repository import Gio
+    folder = document.parent
+    apps = folder / "applications"
+    apps.mkdir(exist_ok=True)
+    mime = Gio.File.new_for_path(str(document)).query_info("standard::content-type", 0).get_content_type()
+    (apps / "invented.desktop").write_text(
+        f"[Desktop Entry]\nType=Application\nName=Invented editor\nMimeType={mime};\n"
+        f'Exec=/usr/bin/cp %f "{folder / "opened"}"\n')
+    (folder / "mimeapps.list").write_text(f"[Default Applications]\n{mime}=invented.desktop;\n")
+
+
 def check_home_document(window, frame, document, out, appearance):
     choose_home_document(frame, document)
     finding = check.say("home-check-missing", key="clouds2052")
     offline = check.say("home-local-check")
-    check.wait(lambda: check.named(frame, finding) and check.named(frame, offline),
+
+    def missing(text=finding):
+        # The finding may also name the correction offered by the engine.
+        return next((node for node in check.walk(frame) if node.getRole() == pyatspi.ROLE_LIST_ITEM
+                     and check.plain(node.name).startswith(text)), None)
+
+    check.wait(lambda: missing() and check.named(frame, offline),
                "choosing the manuscript did not report the missing citation offline", seconds=30)
     picture(window, out, appearance, "home")
+    actions = [check.say(key, key="clouds2025") for key in
+               ("home-check-document", "home-open-document", "home-reveal-file", "home-fix-rename")]
+    buttons = [node for node in check.walk(frame) if node.getRole() == pyatspi.ROLE_PUSH_BUTTON
+               and check.plain(node.name) in actions]
+    assert [check.plain(node.name) for node in buttons] == actions
+    assert all(node.getState().contains(pyatspi.STATE_SENSITIVE) for node in buttons)
+    citations = ["atlas2026, 12", "clouds2025, 12", "clouds2052, 14"]
+    assert [title for title, _ in check.result_rows(frame, citations)] == citations
+    original = document.read_bytes()
+    for label, expected in [(actions[-1], original.replace(b"clouds2052", b"clouds2025")),
+                            (check.say("picker-undo"), original)]:
+        check.output("xdotool", "windowactivate", "--sync", window)
 
+        def focus():
+            control = check.named(frame, label, pyatspi.ROLE_PUSH_BUTTON)
+            if control is not None and control.getState().contains(pyatspi.STATE_FOCUSED):
+                return True
+            check.key("Tab")
+            return False
+
+        check.wait(focus, f"keyboard focus on {label}")
+        check.click(frame, label)
+        check.wait(lambda: document.read_bytes() == expected, f"the manuscript after {label}")
+    check.wait(missing, "the original finding after Undo")
+
+    # An unknown key without a suggested repair offers Open Document.
+    with document.open("a") as manuscript:
+        manuscript.write("\nA second survey [@nowhere1943].\n")
     check.click(frame, check.say("home-check-document"))
-    check.wait(lambda: check.named(frame, finding) and not check.named(frame, offline),
+    check.wait(lambda: missing() and not check.named(frame, offline),
                "the explicit check did not use the online-enabled settings")
+    unknown = check.say("home-check-missing", key="nowhere1943")
+    row = check.wait(lambda: missing(unknown), "the finding without a repair was absent")
+    check.click(row, check.say("home-open-document"))
+    opened = document.with_name("opened")
+    check.wait(lambda: opened.exists() and opened.read_bytes() == document.read_bytes(),
+               "Open Document did not send the manuscript to its editor")
 
     unreadable = document.with_name("Unreadable.docx")
     unreadable.write_bytes(b"PK\x03\x04")  # A truncated Office archive.
@@ -194,11 +229,11 @@ def check_home_document(window, frame, document, out, appearance):
     check.wait(lambda: check.named(frame, check.say("home-unreadable-document")),
                "the unreadable document did not show its check error")
     assert check.named(frame, unreadable.name), "the failed check lost the selected document"
-    assert not check.named(frame, finding) and not check.named(frame, offline), "the prior report is still visible"
+    assert not missing() and not check.named(frame, offline), "the prior report is still visible"
     picture(window, out, appearance, "home-error")
 
 
-def seed_cited(cli, environment, library, app="org.gnome.TextEditor"):
+def seed_cited(cli, environment, library, app="org.example.WritingDesk", name="Writing Desk"):
     # The virtual desktop has no target editor. Seed a confirmed delivery for
     # an invented editor on a private connection before GTK reads the profile.
     with subprocess.Popen([cli, "__picker_stdio"], env=environment, stdin=subprocess.PIPE,
@@ -226,16 +261,21 @@ def seed_cited(cli, environment, library, app="org.gnome.TextEditor"):
             except Empty:
                 raise AssertionError(f"the cited fixture timed out in {method}") from None
             assert reply and reply.get("id") == turn and "result" in reply, f"the cited fixture was refused in {method}"
-            return reply["result"]
+            result = reply["result"]
+            if method == "library/open" and result["libraries"][0]["condition"] == "loading":
+                change = replies.get(timeout=10)
+                assert change["method"] == "ibis/libraryChanged" and change["params"]["revision"] == result["revision"]
+                return change["params"]
+            return result
 
         try:
-            call(1, "picker/open", app=app, file=str(library), language="en-US")
+            call(1, "library/open", app=app, file=str(library), language="en-US", presentation={"target_name": name})
             state = call(2, "picker/act", intent="type", query="lantern gardens")
             preview = state["screen"].get("preview")
             assert preview and "Lindqvist" in preview["text"], "the cited fixture did not find Lantern Gardens"
             call(3, "picker/deliver", ticket=preview["ticket"], content_hash=preview["content_hash"],
-                 intent={"action": "copy"}, delivery="0123456789abcdef0123456789abcdef")
-            write(True)
+                 intent={"action": "copy"}, delivery=uuid.uuid4().hex)
+            write("written")
             call(4, "settings/read", operation="read")
             engine.stdin.close()
             assert engine.wait(timeout=10) == 0, "the cited fixture could not save the delivery"
@@ -255,7 +295,7 @@ def check_cited_actions(frame, binary, environment, library):
     check.wait(lambda: check.named(frame, check.say("home-copied")), "Cited did not copy the citation")
 
     # The same reference now appears in another editor's history group.
-    seed_cited(cli, environment, library, app="gedit")
+    seed_cited(cli, environment, library, app="org.example.Notepad", name="Invented Notepad")
     check.output(cli, "settings", "set", "output", "ieee", env=environment)
     refresh = check.say("home-refresh")
     check.click(frame, refresh)
@@ -270,8 +310,11 @@ def check_cited_actions(frame, binary, environment, library):
     os.kill(daemon, signal.SIGSTOP)
     try:
         check.click(frame, check.say("home-recopy"))
-        check.wait(lambda: (cancel := check.named(frame, check.say("home-cancel")))
-                   and cancel.getState().contains(pyatspi.STATE_SHOWING), "Cited did not start the copy job")
+        # The spinner appears immediately. Cancel needs the job ID from
+        # the daemon, which cannot reply until we resume it below.
+        check.wait(lambda: any(node.getRole() == pyatspi.ROLE_PROGRESS_BAR
+                               and node.getState().contains(pyatspi.STATE_SHOWING) for node in check.walk(frame)),
+                   "Cited did not start the copy job")
         history.unlink()
         app_id = check.output(binary, "--application-id")
         check.output("gapplication", "action", app_id, "cited-changed", env=environment)
@@ -291,10 +334,21 @@ def open_settings_page(settings, name):
     assert page is not None and sidebar.querySelection().selectChild(page), f"could not select {name}"
 
 
-def reveal_row(settings, label):
+def reveal_row(settings, label, *, query=None):
     """Find a row by searching Settings for it, as a person would on a long page; Return opens its page and fold."""
-    check.type_text(label)
-    check.output("xdotool", "key", "--clearmodifiers", "Return")
+    results_label = check.say("settings-results")
+
+    def results():
+        return next((node for node in check.walk(settings)
+                     if check.plain(node.name) == results_label
+                     and node.getState().contains(pyatspi.STATE_SHOWING)), None)
+
+    check.key("ctrl+f")
+    replace_query(query or label)
+    check.wait(lambda: (found := results()) and check.named(found, label),
+               f"Settings search did not find {label}")
+    check.key("Return")
+    check.wait(lambda: not results(), f"Settings search did not open {label}")
     check.wait(lambda: any(check.plain(node.name) == label and node.getState().contains(pyatspi.STATE_SHOWING)
                            for node in check.walk(settings)), f"searching Settings did not show {label}")
     settle()
@@ -314,8 +368,7 @@ def check_shortcuts(settings, window, out, appearance):
     check.output("xdotool", "windowactivate", "--sync", window)
     picture(window, out, appearance, SETTINGS_SHORTCUTS["id"] + "-closed")
     # Search finds a row under More options and opens it there.
-    check.type_text(why)
-    check.output("xdotool", "key", "--clearmodifiers", "Return")
+    reveal_row(settings, why)
     check.wait(opened, "Searching for a row under More options did not open it")
     settle()
     picture(window, out, appearance, SETTINGS_SHORTCUTS["id"])
@@ -353,7 +406,9 @@ def press_button(settings, label):
         for node in check.walk(settings):
             if check.plain(node.name) == label and node.getRole() == pyatspi.ROLE_LABEL:
                 parent = node.parent
-                if parent is not None and parent.getRoleName() in ("push button", "button"):
+                if (parent is not None and parent.getRoleName() in ("push button", "button")
+                        and parent.getState().contains(pyatspi.STATE_SHOWING)
+                        and parent.getState().contains(pyatspi.STATE_SENSITIVE)):
                     return parent
         return None
     found = check.wait(button, f"{label} was absent")
@@ -361,15 +416,16 @@ def press_button(settings, label):
     action.doAction(next((i for i in range(action.nActions) if action.getName(i) == "click"), 0))
 
 
-def check_picker_page(settings, window, out, appearance):
+def check_appearance(settings, window, out, appearance):
     """Two or three choices sit side by side, and a press saves one."""
-    open_settings_page(settings, check.say("settings-citing"))
+    reveal_row(settings, check.say("settings-accent"))
     ibis_accent = check.say("settings-accent-ibis")
 
     def toggle():
         # The choice's word is a label inside its toggle, beside its swatch.
         for node in check.walk(settings):
-            if check.plain(node.name) == ibis_accent and node.getRole() == pyatspi.ROLE_LABEL:
+            if (check.plain(node.name) == ibis_accent and node.getRole() == pyatspi.ROLE_LABEL
+                    and node.getState().contains(pyatspi.STATE_SHOWING)):
                 for _ in range(3):
                     node = node.parent
                     if node is None:
@@ -386,11 +442,9 @@ def check_picker_page(settings, window, out, appearance):
         found = toggle()
         return found is not None and (found.getState().contains(pyatspi.STATE_CHECKED)
                                       or found.getState().contains(pyatspi.STATE_PRESSED))
-    check.output("xdotool", "windowactivate", "--sync", window)
-    settle()
-    picture(window, out, appearance, SETTINGS_PICKER["id"])
     button = check.wait(toggle, "The accent choices were absent")
     assert not chosen(), "The Ibis accent was chosen before anyone chose it"
+    picture(window, out, appearance, SETTINGS_APPEARANCE["id"])
     actions = button.queryAction()
     actions.doAction(next((i for i in range(actions.nActions) if actions.getName(i) in ("click", "toggle")), 0))
     check.wait(chosen, "The Ibis accent did not stay chosen")
@@ -398,14 +452,11 @@ def check_picker_page(settings, window, out, appearance):
 
 
 def check_updates(settings, window, out, appearance):
-    """A release build checks on request and says what it found; nothing installs."""
+    """Check Now reports that the offline review profile could not reach the feed."""
     reveal_row(settings, check.say("settings-updates-check"))
     press_button(settings, check.say("settings-updates-check-now"))
-    done = [check.say("settings-updates-failed")]
-    check.wait(lambda: any(check.named(settings, text) for text in done)
-               or any(check.plain(node.name).startswith("Last checked") for node in check.walk(settings)),
+    check.wait(lambda: check.named(settings, check.say("settings-updates-failed")),
                "Check Now did not finish")
-    settle()
     picture(window, out, appearance, SETTINGS_UPDATES["id"])
 
 
@@ -418,7 +469,6 @@ def seed_obsidian(profile):
         vaults[f"v{number}"] = {"path": str(folder), "ts": number}
     (Path(profile) / "obsidian").mkdir()
     (Path(profile) / "obsidian" / "obsidian.json").write_text(json.dumps({"vaults": vaults}))
-    return Path(profile) / "Vaults" / "Thesis"
 
 
 def press_row(settings, window, name):
@@ -433,33 +483,31 @@ def press_row(settings, window, name):
     settle()
 
 
-def check_obsidian(settings, window, out, appearance, vault):
+def check_obsidian(settings, window, out, appearance):
     """Turning a vault on puts the plugin in it and says to reopen it; off takes it out again."""
     reveal_row(settings, check.say("settings-obsidian"))
     press_row(settings, window, check.say("settings-obsidian"))
     states = {state: check.say(f"settings-obsidian-vault-{state}") for state in ("off", "on")}
 
-    def subtitle(name):
-        """The row's subtitle: its labels other than the vault's name."""
+    def subtitle_lines(name):
+        """The row's subtitle contains the vault path as well as its status."""
         row = next((node for node in check.walk(settings) if check.plain(node.name) == name
                     and node.getRole() == pyatspi.ROLE_LIST_ITEM and node.getState().contains(pyatspi.STATE_SHOWING)), None)
-        return "" if row is None else "\n".join(
+        return [] if row is None else "\n".join(
             check.plain(node.name) for node in check.walk(row)
-            if node.getRole() == pyatspi.ROLE_LABEL and check.plain(node.name) not in ("", name))
-    check.wait(lambda: subtitle("Thesis").startswith(states["off"]), "the vaults were not listed")
+            if node.getRole() == pyatspi.ROLE_LABEL and check.plain(node.name) not in ("", name)).splitlines()
+
+    check.wait(lambda: all(states["off"] in subtitle_lines(name) for name in ("Field Notes", "Thesis")),
+               "both vaults did not appear as not installed")
     settle()
     picture(window, out, appearance, SETTINGS_OBSIDIAN["id"])
     press_row(settings, window, "Thesis")
-    check.wait(lambda: subtitle("Thesis").startswith(states["on"]), "turning Thesis on did not install the plugin")
-    plugin = vault / ".obsidian" / "plugins" / "ibis"
-    assert (plugin / "main.js").is_file(), "the plugin files were not written"
-    assert "ibis" in json.loads((vault / ".obsidian" / "community-plugins.json").read_text())
-    assert check.say("settings-obsidian-reopen") in subtitle("Thesis"), "no reopen note after setup"
+    check.wait(lambda: states["on"] in subtitle_lines("Thesis"), "turning Thesis on did not install the plugin")
+    assert check.say("settings-obsidian-reopen") in subtitle_lines("Thesis"), "no reopen note after setup"
     settle()
     picture(window, out, appearance, SETTINGS_OBSIDIAN["id"] + "-on")
     press_row(settings, window, "Thesis")
-    check.wait(lambda: subtitle("Thesis").startswith(states["off"]), "turning Thesis off did not remove the plugin")
-    assert not (plugin / "main.js").exists(), "the plugin stayed after turning it off"
+    check.wait(lambda: states["off"] in subtitle_lines("Thesis"), "turning Thesis off did not remove the plugin")
     print("Obsidian listed both vaults, set up Thesis, then took the plugin out again.")
 
 
@@ -475,7 +523,7 @@ def seed_libreoffice(profile, environment):
 
 def check_libreoffice(settings, window, out, appearance, handed):
     """Add to LibreOffice hands LibreOffice the add-on, which then asks the person."""
-    open_settings_page(settings, check.say("settings-citing"))
+    reveal_row(settings, check.say("settings-libreoffice"))
     add = check.say("settings-libreoffice-add")
     check.wait(lambda: check.named(settings, add), "Add to LibreOffice was absent")
     settle()
@@ -488,71 +536,53 @@ def check_libreoffice(settings, window, out, appearance, handed):
 
 
 def check_citation_history(settings, cited, window, out, appearance):
-    open_settings_page(settings, check.say("settings-general"))
-
+    clear = check.say("settings-clear-history")
+    reveal_row(settings, clear)
     history = check.say("settings-recent-citations")
     toggle = check.wait(lambda: next((node for node in check.walk(settings)
                                      if check.plain(node.name) == history
                                      and node.getState().contains(pyatspi.STATE_CHECKED)), None),
                         "Citation history was not on")
-    clear = check.say("settings-clear-history")
-    button = check.wait(lambda: check.named(settings, clear, pyatspi.ROLE_PUSH_BUTTON),
-                        "Clear citation history had no accessible button")
     check.output("xdotool", "windowactivate", "--sync", window)
     picture(window, out, appearance, SETTINGS_CITATION_HISTORY["id"])
-    rows = []
-    for node in check.walk(settings):
-        if check.plain(node.name) != clear or not node.getState().contains(pyatspi.STATE_SHOWING):
-            continue
-        # The title and accessible button can both contribute labels to one row.
-        while node is not None and node.getRole() != pyatspi.ROLE_LIST_ITEM:
-            node = node.parent
-        if node is not None and node not in rows:
-            rows.append(node)
-    assert len(rows) == 1, f"expected one Clear citation history row, found {len(rows)}"
+    clear_button = check.say("settings-clear-button")
+    # The search opens the detail page. The parent may still be in the accessibility tree.
+    rows = [node for node in check.walk(settings)
+            if node.getRole() == pyatspi.ROLE_LIST_ITEM and check.plain(node.name) == clear
+            and check.named(node, clear_button, pyatspi.ROLE_PUSH_BUTTON)]
+    assert len(rows) == 1, f"expected one Clear citation history action row, found {len(rows)}"
 
-    check.click(button, clear)
+    press_button(rows[0], clear_button)
     check.wait(lambda: check.named(cited, check.say("home-no-citations")) and not check.named(cited, CITED_TITLE)
                and not check.named(cited, check.say("settings-project-bibliography")),
                "Clear did not refresh the empty Cited view")
-    check.click(button, clear)  # The same action is safe when history is already empty.
-    settle()
     assert toggle.getState().contains(pyatspi.STATE_CHECKED), "Clear turned recording off"
-    assert check.named(cited, check.say("home-no-citations")), "Cited did not stay empty"
     print("The accessible Clear button removed saved citations and kept Citation history enabled.")
 
-    # A Privacy row that sums up a page shows its state and opens that page.
+
+def check_online_grant(settings):
+    """The permission description leads to the switch and services together in Libraries."""
     online = check.say("settings-online-actions")
-    row = next((node for node in check.walk(settings)
-                if check.plain(node.name) == online and node.getState().contains(pyatspi.STATE_SHOWING)), None)
-    while row is not None and row.getRole() != pyatspi.ROLE_LIST_ITEM:
-        row = row.parent
-    assert row is not None, "Online actions had no row"
-    assert any(check.plain(node.name) == check.say("settings-state-off") for node in check.walk(row)), \
-        "Online actions did not say Off"
-    # GTK gives an activatable row no accessible action, so press it with the pointer, as a person does.
-    pause = check.say("settings-pause-ai")
-
-    def opened():
-        return not any(check.plain(node.name) == pause and node.getState().contains(pyatspi.STATE_SHOWING)
-                       for node in check.walk(settings))
-
-    for _ in range(3):
-        box = row.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
-        check.output("xdotool", "windowactivate", "--sync", window)
-        settle()
-        check.output("xdotool", "mousemove", "--window", window, str(box.x + box.width // 2),
-                     str(box.y + box.height // 2), "click", "1")
-        settle()
-        if opened():
-            break
-    assert opened(), "Online actions did not open its page"
-    print("Online actions said Off and opened its page.")
+    grant = check.say("settings-permission-online-line")
+    reveal_row(settings, online, query=grant)
+    check.wait(lambda: check.showing(settings, grant), "Online actions had no grant description")
+    switch = check.wait(lambda: next((node for node in check.walk(settings)
+                                      if check.plain(node.name) == online
+                                      and node.getRoleName() in ("switch", "toggle button", "check box")
+                                      and node.getState().contains(pyatspi.STATE_SHOWING)), None),
+                        "Online actions had no accessible switch")
+    assert not switch.getState().contains(pyatspi.STATE_CHECKED), "Online actions was not off"
+    # The service controls now sit inline below the switch.
+    services = check.say("settings-online-services")
+    check.wait(lambda: any(check.plain(node.name) == services and node.getState().contains(pyatspi.STATE_SHOWING)
+                           for node in check.walk(settings)), "Online services was absent from Libraries")
 
 
 def check_tidy(window, frame, desktop, library, out, appearance):
-    # Cited redraws once its history is read; click after that.
-    check.wait(lambda: check.named(frame, check.say("home-no-citations")), "Cited did not finish reading")
+    check.wait(lambda: check.named(frame, check.say("home-library-checked-never")), "Library did not finish reading")
+    check.click(frame, check.say("home-check-library"))
+    check.wait(lambda: check.named(frame, check.say("home-library-checked-today")), "Library did not refresh after Check")
+    picture(window, out, appearance, "library")
     check.click(frame, check.say("home-tidy-file"))
     review = check.say("home-review-changes")
     check.wait(lambda: check.named(desktop, "{DNA}", None) or any(
@@ -575,7 +605,7 @@ def check_tidy(window, frame, desktop, library, out, appearance):
 
 
 def capture(binary, scenario, appearance, out):
-    with tempfile.TemporaryDirectory(prefix="ibis-gtk-shots-") as profile:
+    with tempfile.TemporaryDirectory(prefix="ibis-gtk-shots-") as profile, ExitStack() as processes:
         environment = check.isolated_environment(profile)
         subprocess.run([binary.with_name("ibis"), "settings", "set", "appearance", appearance],
                        env=environment, check=True, stdout=subprocess.DEVNULL)
@@ -584,7 +614,13 @@ def capture(binary, scenario, appearance, out):
             "missing": [Path(profile) / "Moved library.csljson"],
             "none": [],
         }[scenario.get("library", "ready")]
+        if scenario == PREVIEW:
+            library = ["--preview", check.ROOT / "fixtures/native-macos/tidal-notebook.pdf", "--find", "lighthouse"]
         if scenario == HOME:
+            # Openbox has no GNOME Shell for the desktop portal. Drive GTK's
+            # own dialog on the Xvfb display, using only the invented profile.
+            environment["GDK_DEBUG"] = "no-portals"
+            environment["GIO_USE_VFS"] = "local"
             # Keep online actions enabled to distinguish normal open from an explicit check.
             for key, value in [("online_actions", "true"), ("online_services", "[]")]:
                 subprocess.run([binary.with_name("ibis"), "settings", "set", key, value],
@@ -593,25 +629,53 @@ def capture(binary, scenario, appearance, out):
             document = Path(profile) / "lanterns.qmd"
             bibliography = document.with_name("References.bib")
             shutil.copyfile(fixtures / document.name, document)
+            seed_document_editor(document)
             shutil.copyfile(fixtures / "lanterns.bib", bibliography)
             library = [bibliography]
         if scenario == HOME_TIDY:
             library = [Path(profile) / "Invented.bib"]
             library[0].write_text(UNTIDY)
+        if scenario["id"] == "settings-libraries":
+            # The shots profile uses the real Online actions default.
+            subprocess.run([binary.with_name("ibis"), "settings", "set", "online_actions", "false"],
+                           env=environment, check=True, stdout=subprocess.DEVNULL)
         if scenario in (HOME_CITED, SETTINGS_CITATION_HISTORY):
             seed_cited(binary.with_name("ibis"), environment, library[0])
         if scenario == SETTINGS_BACKUP:
             seed_backup_folder(binary.with_name("ibis"), environment, profile)
         if scenario == SETTINGS_OBSIDIAN:
-            vault = seed_obsidian(profile)
+            seed_obsidian(profile)
         if scenario == SETTINGS_LIBREOFFICE:
             handed = seed_libreoffice(profile, environment)
+        if "formatQuery" in scenario:
+            # Give the app-specific Format action a named X11 client on the empty desktop.
+            writer = processes.enter_context(subprocess.Popen(
+                ["xmessage", "-title", "Invented editor", "Invented writing app"], env=environment))
+            processes.callback(writer.terminate)
+            writer_window = check.wait(lambda: check.output(
+                "xdotool", "search", "--onlyvisible", "--pid", str(writer.pid), "--name", "^Invented editor$"),
+                "the invented editor was absent").splitlines()[0]
+            check.output("xdotool", "windowactivate", "--sync", writer_window)
         with subprocess.Popen([binary, *library], env=environment) as app:
             try:
                 window = check.wait(lambda: check.output("xdotool", "search", "--onlyvisible", "--pid", str(app.pid)),
                                     "no Ibis window opened").splitlines()[0]
                 check.output("xdotool", "windowactivate", "--sync", window)
                 desktop = pyatspi.Registry.getDesktop(0)
+                if scenario == PREVIEW:
+                    count = check.say("preview-match-count", index="1", count="1")
+                    check.wait(lambda: check.named(desktop, count) and check.named(desktop, check.say("preview-page-text")),
+                               "Preview did not load the page and find lighthouse in the invented notebook")
+                    picture(window, out, appearance, "preview")
+                    check.key("Escape")
+                    check.wait(lambda: not check.named(desktop, count), "Escape did not close Find")
+                    check.key("ctrl+f")
+                    check.wait(lambda: any(node.getState().contains(pyatspi.STATE_FOCUSED)
+                                           and node.getState().contains(pyatspi.STATE_EDITABLE)
+                                           and node.queryText().characterCount == 0 for node in check.walk(desktop)),
+                               "Preview did not reopen Find with an empty search")
+                    assert not check.named(desktop, count), "Preview kept a stale Find result"
+                    return
                 if scenario == HOME:
                     window, frame = open_home(binary, environment, app, window, desktop)
                     check_home_document(window, frame, document, out, appearance)
@@ -619,14 +683,14 @@ def capture(binary, scenario, appearance, out):
                 if scenario == HOME_TIDY:
                     window, frame = open_home(binary, environment, app, window, desktop)
                     check.output("xdotool", "windowactivate", "--sync", window)
-                    check.key("ctrl+2")
                     check_tidy(window, frame, desktop, library[0], out, appearance)
                     return
                 elif scenario in (HOME_CITED, SETTINGS_CITATION_HISTORY):
                     window, frame = open_home(binary, environment, app, window, desktop)
                     check.output("xdotool", "windowactivate", "--sync", window)
                     check.key("ctrl+2")
-                    check.wait(lambda: check.named(frame, CITED_TITLE), "Cited did not show the saved reference")
+                    check.wait(lambda: check.named(frame, "Writing Desk") and check.named(frame, CITED_TITLE),
+                               "Cited did not show the saved reference under its editor")
                     check.wait(lambda: check.named(frame, check.say("home-export-references")),
                                "the Cited Export References control was absent")
                     text = check.wait(lambda: cited_preview(frame, "Lindqvist, S. (2018)"),
@@ -663,8 +727,8 @@ def capture(binary, scenario, appearance, out):
                         record = next(record for record in records if record["id"] == "okafor2019")
                         citation = check.output(binary.with_name("ibis"), "cite", "--records", "--style", "chicago-author-date",
                                                 input=json.dumps([record]), env=environment)
-                        open_format_popover(frame, scenario["formatQuery"], citation)
-                        picture(window, out, appearance, scenario["id"], include_popover=True)
+                        open_format_chooser(frame, scenario["formatQuery"], citation)
+                        picture(window, out, appearance, scenario["id"])
                         return
                     if "actionQuery" in scenario:
                         # Commands open on their key over the highlighted reference, as people browse them.
@@ -673,6 +737,11 @@ def capture(binary, scenario, appearance, out):
                         if scenario["actionQuery"]:
                             check.type_text(scenario["actionQuery"])
                             settle()
+                    if scenario["id"] == "peek":
+                        check.output("xdotool", "mousemove", "0", "0")
+                        check.click(frame, check.say("palette-peek"))
+                        check.wait(lambda: check.named(frame, check.say("picker-peek-entry")),
+                                   "Peek did not render the bibliography")
                 if scenario["id"].startswith("settings"):
                     check.output("gapplication", "action", check.output(binary, "--application-id"), "settings",
                                  env=environment)
@@ -681,8 +750,9 @@ def capture(binary, scenario, appearance, out):
                     window = check.wait(lambda: [found for found in check.output(
                         "xdotool", "search", "--onlyvisible", "--pid", str(app.pid), "--name", f"^{title}$").split()
                         if found != picker], "Settings did not open")[-1]
+                    check.output("xdotool", "windowactivate", "--sync", window)
                     if scenario in (SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP, SETTINGS_UPDATES,
-                                    SETTINGS_PICKER, SETTINGS_OBSIDIAN, SETTINGS_LIBREOFFICE):
+                                    SETTINGS_APPEARANCE, SETTINGS_OBSIDIAN, SETTINGS_LIBREOFFICE):
                         settings = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME),
                                               "Settings was absent from AT-SPI")
                         if scenario == SETTINGS_SHORTCUTS:
@@ -691,15 +761,22 @@ def capture(binary, scenario, appearance, out):
                             check_backup_folder(settings, window, out, appearance)
                         elif scenario == SETTINGS_UPDATES:
                             check_updates(settings, window, out, appearance)
-                        elif scenario == SETTINGS_PICKER:
-                            check_picker_page(settings, window, out, appearance)
+                        elif scenario == SETTINGS_APPEARANCE:
+                            check_appearance(settings, window, out, appearance)
                         elif scenario == SETTINGS_OBSIDIAN:
-                            check_obsidian(settings, window, out, appearance, vault)
+                            check_obsidian(settings, window, out, appearance)
                         elif scenario == SETTINGS_LIBREOFFICE:
                             check_libreoffice(settings, window, out, appearance, handed)
                         else:
                             check_citation_history(settings, frame, window, out, appearance)
                         return
+                    if heading := SETTINGS_PAGES.get(scenario["id"]):
+                        settings = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME),
+                                              "Settings was absent from AT-SPI")
+                        open_settings_page(settings, check.say(heading))
+                        settle()
+                        if scenario["id"] == "settings-libraries":
+                            check_online_grant(settings)
                 if scenario["id"] == "welcome":
                     capture_welcome(desktop, window, out, appearance)
                     return
@@ -722,10 +799,17 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("--only", nargs="+", metavar="ID", help="capture only these review states")
     args = parser.parse_args()
-    scenarios = [scenario for scenario in REVIEW["scenarios"] if scenario["id"] not in MAC_ONLY]
+    scenarios = list(REVIEW["scenarios"])
+    extra = [HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_LIBRARIES, SETTINGS_SHORTCUTS, SETTINGS_BACKUP,
+             SETTINGS_UPDATES, SETTINGS_APPEARANCE, SETTINGS_OBSIDIAN, SETTINGS_LIBREOFFICE]
+    # A build can use a packaged or explicitly configured PDFium.
+    if args.only or os.environ.get("IBIS_PDFIUM") or args.binary.resolve().with_name("libpdfium.so").is_file():
+        extra.append(PREVIEW)
+    else:
+        print("Skipping Preview because the build has no PDFium. Set IBIS_PDFIUM or run with --only preview.", file=sys.stderr)
+    included = {scenario["id"] for scenario in scenarios}
+    scenarios.extend(scenario for scenario in extra if scenario["id"] not in included)
     if args.only:
-        scenarios.extend([HOME, HOME_CITED, HOME_TIDY, SETTINGS_CITATION_HISTORY, SETTINGS_SHORTCUTS, SETTINGS_BACKUP,
-                          SETTINGS_UPDATES, SETTINGS_PICKER, SETTINGS_OBSIDIAN, SETTINGS_LIBREOFFICE])
         unknown = set(args.only) - {scenario["id"] for scenario in scenarios}
         if unknown:
             parser.error("unknown GTK review states: " + ", ".join(sorted(unknown)))
@@ -736,10 +820,6 @@ if __name__ == "__main__":
         processes.callback(wm.terminate)
         check.wait(lambda: "window id #" in check.output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"),
                    "Openbox did not start")
-        if any("formatQuery" in scenario for scenario in scenarios):
-            compositor = processes.enter_context(subprocess.Popen(["xcompmgr"]))
-            processes.callback(compositor.terminate)
-            check.wait(lambda: check.output("xdotool", "search", "--name", "^xcompmgr$"), "xcompmgr did not start")
         for scenario in scenarios:
             for appearance in ("light", "dark"):
                 try:

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-import { citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
+import { engineCall, TimedOut, citations, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { pickerSession as engineSession } from "./session.mjs";
+import { citationValues, pickerEdit, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -76,18 +76,19 @@ const savedView = "ibis-word-view";
 const reconnected = "ibis-word-reconnected";
 const searchDelay = 150;
 
-async function rpc(method, params) {
+async function rpc(method, params, budget) {
   let failure = words.unavailable;
   let kind;
   try {
-    const response = await fetch("/rpc", {
+    const { response, answer } = await engineCall(method, params, (signal) => fetch("/rpc", {
+      signal,
       method: "POST",
       headers: { "content-type": "application/json", "x-ibis-server": server },
       body: JSON.stringify({ method, params }),
-    });
-    const answer = await response.json();
+    }), failure, budget);
     if (response.ok && answer.ok) return answer.data;
     kind = answer.error;
+    if (kind === "timed-out") throw new TimedOut(failure);
     // Ibis restarted, perhaps updated, since this pane loaded: load it again
     // from the new server rather than show its refusals.
     if (kind === "restarted") {
@@ -99,7 +100,8 @@ async function rpc(method, params) {
       location.reload();
     }
     if (kind === "library") failure = words.noLibrary;
-  } catch {
+  } catch (error) {
+    if (error instanceof TimedOut) throw error;
     // A stopped server can fail before it sends a response.
   }
   throw Object.assign(new Error(failure), { kind });
@@ -109,7 +111,13 @@ async function rpc(method, params) {
 const sameItem = (one, other) => Boolean(one && other) && JSON.stringify(one) === JSON.stringify(other);
 
 /** One picker session over the pane server's /rpc. */
-const pickerSession = (opening) => engineSession(opening, rpc, words.unavailable);
+const pickerSession = (opening) => engineSession(opening, rpc, words.unavailable, {
+  follow: (session, signal) => fetch("/rpc", {
+    signal, method: "POST", mode: "same-origin", redirect: "error",
+    headers: { "content-type": "application/json", "x-ibis-server": server },
+    body: JSON.stringify({ method: "changes", params: { session } }),
+  }),
+});
 
 /** The app the pane cites in, as the desktop pickers name it, for its format and history. */
 function officeApp(office, host, platform) {
@@ -146,14 +154,6 @@ function luminance(color) {
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
-/** Whether a key event is this engine chord, with exactly its modifiers. */
-function pressed(event, chord) {
-  if (!chord || event.key !== chord.key) return false;
-  const held = new Set(chord.modifiers);
-  return event.ctrlKey === held.has("control") && event.altKey === held.has("alt")
-    && event.shiftKey === held.has("shift") && event.metaKey === held.has("command");
-}
-
 export function mountPane(page, office, word, host, platform) {
   const get = (id) => page.getElementById(id);
   const controls = get("controls");
@@ -186,7 +186,7 @@ export function mountPane(page, office, word, host, platform) {
     else fromOffice(theme);
   });
   // Word for Windows updates officeTheme without raising OfficeThemeChanged,
-  // so look again when the pane gains focus and every few seconds.
+  // so also check when the pane gains focus or becomes visible.
   if (officeTheme) {
     const again = () => {
       const theme = office.context.officeTheme;
@@ -194,7 +194,6 @@ export function mountPane(page, office, word, host, platform) {
     };
     page.defaultView?.addEventListener("focus", again);
     page.addEventListener?.("visibilitychange", again);
-    page.defaultView?.setInterval(again, 2000);
   }
   const themeChanged = office.EventType?.OfficeThemeChanged;
   if (officeTheme && themeChanged) {
@@ -281,7 +280,7 @@ export function mountPane(page, office, word, host, platform) {
     : slide;
   const plain = { rows: host === office.HostType.Excel, nowhere: words.nowhere, unsaved: words.unsaved, around };
   const withWord = textOnly ? async (callback) => callback(textDocument(office, plain))
-    : (callback) => word.run((context) => callback(wordDocument(context)));
+    : (callback) => word.run((context) => callback(wordDocument(context, (at, insert) => rpc("placement", { at, insert }))));
   const fields = (params) => rpc("fields", params);
   const style = get("style");
   const newStyle = () => {
@@ -389,6 +388,7 @@ export function mountPane(page, office, word, host, platform) {
   }
 
   function errorMessage(error) {
+    if (error?.unconfirmed) return words.picker.unconfirmed;
     if (!(error instanceof WordActionError)) return error?.message || words.wordError;
     if (error.word === "emptyLeft") return words.emptyLeft(errorMessage(error.cause));
     if (error.word === "actionFieldsRefused") return words.refusals[error.values.reason] ?? words.didNotFinish;
@@ -514,6 +514,7 @@ export function mountPane(page, office, word, host, platform) {
   // view and Swap's search for a replacement draw the same rows.
   function pickerView(session, box, list, empty, { enter, add, choose, shown }) {
     const input = box.control;
+    session.onLibraryChange(render, failed);
     input.setAttribute("role", "combobox");
     input.setAttribute("aria-label", box.getAttribute("placeholder"));
     input.setAttribute("aria-autocomplete", "list");
@@ -602,17 +603,22 @@ export function mountPane(page, office, word, host, platform) {
     input.addEventListener("keydown", (event) => {
       if (busy || event.isComposing || event.keyCode === 229) return;
       const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-      if (event.key === "Enter") {
+      const edit = add && pickerEdit(event, state?.screen, input.value);
+      if (edit) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat || edit === "disabled") return;
+        if (edit === "add") add();
+        else {
+          input.select();
+          void act({ intent: edit }).catch(failed);
+        }
+      } else if (event.key === "Enter") {
         event.preventDefault();
         event.stopPropagation();
         if (add && (event.metaKey || event.ctrlKey)) add();
         else if (choose) highlighted() && choose(highlighted());
         else enter?.();
-      } else if (add && input.value?.trim() && pressed(event, state?.screen?.typed_add)) {
-        // The engine says when Tab adds (typed search, highlight, no palette), as in the desktop
-        // pickers; the field's own text is checked live. Otherwise Tab moves focus.
-        event.preventDefault();
-        add();
       } else if (step && shownRows.length) {
         event.preventDefault();
         void act({ intent: "move", step }).catch(failed);
@@ -646,14 +652,18 @@ export function mountPane(page, office, word, host, platform) {
     tell(parts.join(" "), kept.length || changed.length ? "warning" : "info");
   }
 
-  // Text typed before the citation, such as a quotation, goes when the citation is refused.
-  async function writeDocument(command, values = {}, before) {
+  // Remove a preparatory quotation when the citation is refused before its write starts.
+  async function writeDocument(command, values = {}, before, beginWrite = () => {}) {
     return withWord(async (doc) => {
-      const typed = before ? await doc.type(before) : null;
+      const typed = before ? await (doc.quote ?? doc.type)(before, beginWrite) : null;
+      let writing = false;
       try {
-        return await run(command, { style: newStyle(), defaultStyle: true, ...values }, doc, fields);
+        return await run(command, { style: newStyle(), defaultStyle: true, ...values }, doc, fields, () => {
+          beginWrite();
+          writing = true;
+        });
       } catch (error) {
-        await typed?.remove();
+        if (!writing) await typed?.remove();
         throw error;
       }
     });
@@ -815,7 +825,7 @@ export function mountPane(page, office, word, host, platform) {
     if (undo) notes.append(button(null, undo.label, () => void library.act({ intent: "online", command: "undo-lookup" }).catch(showError)));
     notes.hidden = !notes.childElementCount;
     insert.disabled = !state.citation.length;
-    addButton.disabled = !highlighted;
+    addButton.disabled = !highlighted && !state.screen.typed_add;
     offerPdf(highlighted);
     showSuggestion(state);
     reviewAddition(state);
@@ -850,7 +860,6 @@ export function mountPane(page, office, word, host, platform) {
   // A passage just highlighted in Zotero's reader, ready to cite with its page.
   const suggestion = get("suggestion");
   const citeSuggestion = get("suggestion-cite");
-  let suggestionPoll;
   // The picker rule: the card takes the highlight and Return only when it was
   // there as the pane opened or came back into focus, with nothing chosen yet.
   // A card that arrives later never steals the highlight; typing or moving ends its lead.
@@ -876,13 +885,6 @@ export function mountPane(page, office, word, host, platform) {
       excerpt.title = card.excerpt;
       get("suggestion-page").textContent = card.page ?? "";
       citeSuggestion.textContent = card.action_label;
-    }
-    // Zotero is read beside the pane; ask again until the read ends.
-    clearTimeout(suggestionPoll);
-    if (state.suggestion_pending) {
-      suggestionPoll = setTimeout(() => {
-        if (cite.idle()) void library.act({ intent: "presentation", presentation: { word_pane: true } }).catch(() => {});
-      }, 150);
     }
   }
   query.addEventListener("keydown", (event) => {
@@ -917,7 +919,7 @@ export function mountPane(page, office, word, host, platform) {
     add: () => addToCitation(),
     shown: showCitation,
   });
-  // The highlighted reference joins the citation, with what the options panel set for it.
+  // Add stages every pending reference. The options panel applies to the highlighted work.
   async function addHighlighted() {
     const item = library.seen() ?? library.state()?.highlight;
     const details = chosenDetails();
@@ -959,16 +961,12 @@ export function mountPane(page, office, word, host, platform) {
       content_hash: shown.content_hash,
       intent: { action: "return", shown: plan.action, shown_reason: plan.reason ?? null, refusal: null },
       delivery: crypto.randomUUID().replaceAll("-", ""),
-    }, async ({ word, text }) => {
+    }, async ({ word, text }, beginWrite) => {
       // With editable Word citations turned off in Ibis, the citation goes in as text.
       result = word
-        ? await writeDocument("insert", {
-          style: word.style,
-          references: word.references.map(({ item, record, locator, prefix, suffix, suppress_author: suppressAuthor }) =>
-            ({ id: item, record, locator, prefix, suffix, suppressAuthor })),
-        }, before)
+        ? await writeDocument("insert", citationValues(word), before, beginWrite)
         : await withWord(async (doc) => {
-          await doc.type(`${before ?? ""}${text}`);
+          await doc.type(`${before ?? ""}${text}`, beginWrite);
           return { written: 1, kept: [], changed: [] };
         });
     });
@@ -1306,7 +1304,7 @@ export function mountPane(page, office, word, host, platform) {
     await readLanguage();
     await readDocumentOptions();
     await settled();
-    unlinkArea.hidden = !canUnlink || !listed.length;
+    unlinkArea.hidden = !listed.length;
     closeEditor?.();
     const rows = listed.map((citation, index) => {
       const row = element("li", "citation");
@@ -1433,8 +1431,6 @@ export function mountPane(page, office, word, host, platform) {
     preferencesToggle.querySelector("use").setAttribute("href", `#icon-chevron-${open ? "up" : "down"}`);
   });
 
-  // Field.unlink needs WordApiDesktop 1.4; older Word shows no Unlink.
-  const canUnlink = office.context.requirements.isSetSupported("WordApiDesktop", "1.4");
   const unlinkButton = get("unlink");
   const unlinkArea = get("unlink-area");
   const unlinkDialog = get("unlink-dialog");

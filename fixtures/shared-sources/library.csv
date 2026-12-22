@@ -1,0 +1,13 @@
+type,title,author,issued,container-title,volume,issue,page,publisher,DOI,URL,accessed,number
+article-journal,Escapements for a paper tide clock,"Marlowe, Neri",2026,Transactions of the Clockwork Shore,7,2,14-24,,10.0000/sfix.paper-clock,,,
+book,A gazetteer of folding islands,"Ternwick, Sela",2025,,,,,Paper Headland Press,,,,
+chapter,Harbors that fit in a pocket,"Nacre, Venn",2025,A gazetteer of folding islands,,,41-48,Paper Headland Press,,,,
+thesis,Calibration of a cardboard horizon,"Finchwell, Eda",2024,,,,,Foldwick Institute of Measurement,,,,
+webpage,Field notes from the paper headland,"Vellum, Orin",2026,,,,,,,https://example.org/sfix/field-notes,2026-04-08,
+dataset,سجل منارات المد الورقية,"Spindle, Iona",2025,,,,,,10.0000/sfix.paper-beacons,,,
+article,A draft theory of folding fog,"Kestrelane, Imri",2026,,,,,,10.0000/sfix.folding-fog,,,
+legal_case,Parchment Quay v. Foldwick Ferry Board,,2023,,,,,,,,,
+report,Paper Headland wrist-rest trial,"Reedmere, Lio",2026,,,,,,,https://example.org/sfix/trials/014,,SFIX-TRIAL-014
+book,月影の潮汐手帖,"Moonfold, Sumi",2024,,,,,,,,,
+book,The unlabelled folio,,,,,,,,,,,
+article-journal,Escapements for a paper tide clock,"Marlowe, Neri",2026,Transactions of the Clockwork Shore,7,,14-24,,10.0000/sfix.paper-clock,,,

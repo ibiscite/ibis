@@ -1,42 +1,187 @@
-// The pane's picker session against a scripted engine: invented replies only.
+// The Word pane's picker session against invented replies only.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pickerSession } from "./session.mjs";
+import { deadlineMs } from "./deadlines.generated.mjs";
+import { pickerEdit, pickerSession } from "./session.mjs";
 
-const opening = (condition, revision) => ({ state: { revision }, libraries: [{ condition }] });
+test("Tab stages a completed search and Shift+Return only toggles a highlighted work", () => {
+  const toggle = { id: "toggle", enabled: false, keys: [{ key: "Return", modifiers: ["shift"] }] };
+  const screen = { typed_add: { key: "Tab", modifiers: [] }, actions: [toggle] };
+  const tab = { key: "Tab", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+  const enter = { ...tab, key: "Enter" };
+  assert.equal(pickerEdit(tab, screen, "vale p12;"), "add");
+  assert.equal(pickerEdit(tab, screen, " "), null);
+  assert.equal(pickerEdit(tab, { actions: [] }, "missing"), null);
+  assert.equal(pickerEdit({ ...tab, shiftKey: true }, screen, "vale"), null);
+  assert.equal(pickerEdit(enter, screen, "vale"), null);
+  assert.equal(pickerEdit({ ...enter, shiftKey: true }, screen, "vale;"), "disabled");
+  toggle.enabled = true;
+  assert.equal(pickerEdit({ ...enter, shiftKey: true }, screen, "vale; fen"), "toggle-highlighted");
+});
 
-test("a large library's first read waits until it is read", async () => {
-  const replies = [opening("loading", 1), opening("loading", 2), opening("ready", 3)];
+const opening = (condition, revision, state = { revision }) => ({ revision, state, libraries: [{ condition }] });
+
+test("adjacent typing coalesces without crossing an action or losing moves", async () => {
   const sent = [];
+  const open = Promise.withResolvers();
   const call = async (_, { frame }) => {
-    sent.push([frame.method, frame.params]);
-    return { result: replies.shift() };
+    if (frame.method === "library/open") await open.promise;
+    else sent.push(frame.params);
+    const result = frame.method === "library/open" ? opening("ready", 1) : { revision: frame.id };
+    return { jsonrpc: "2.0", id: frame.id, result };
   };
-  const state = await pickerSession(() => ({ app: "invented" }), call, "unavailable").open();
-  assert.deepEqual(state, { revision: 3 });
+  const session = pickerSession(() => ({}), call, "unavailable");
+  const pending = [
+    session.open(), session.type("v"), session.type("vale"), session.act({ intent: "add" }),
+    session.type("f"), session.type("fen"), session.act({ intent: "move", step: -1 }),
+    session.act({ intent: "move", step: 1 }),
+  ];
+  open.resolve();
+  await Promise.all(pending);
   assert.deepEqual(sent, [
-    ["picker/open", { app: "invented" }],
-    ["picker/wait-library", { revision: 1 }],
-    ["picker/wait-library", { revision: 2 }],
+    { intent: "type", query: "vale" }, { intent: "add" }, { intent: "type", query: "fen" },
+    { intent: "move", step: -1 }, { intent: "move", step: 1 },
   ]);
 });
 
-test("a library that names its problem stops the wait", async () => {
-  const replies = [opening("loading", 1), opening("unreadable", 2)];
-  const call = async () => ({ result: replies.shift() });
-  const state = await pickerSession(() => ({}), call, "unavailable").open();
-  assert.deepEqual(state, { revision: 2 });
-  assert.equal(replies.length, 0);
+test("typing over selected text cannot replace the query a queued edit acts on", async () => {
+  const sent = [];
+  const call = async (_, { frame }) => {
+    if (frame.method === "picker/act") sent.push(frame.params);
+    const result = sent.length ? { revision: sent.length + 1 } : opening("ready", 1);
+    return { jsonrpc: "2.0", id: frame.id, result };
+  };
+  const session = pickerSession(() => ({}), call, "unavailable");
+  await Promise.all([
+    session.type("v"), session.type("vale"), session.act({ intent: "move", step: 1 }),
+    session.act({ intent: "toggle-highlighted" }), session.type("fen"),
+  ]);
+  assert.deepEqual(sent, [
+    { intent: "type", query: "vale" }, { intent: "move", step: 1 },
+    { intent: "toggle-highlighted" }, { intent: "type", query: "fen" },
+  ]);
 });
 
-test("a read that stalls stops holding the pane's turns", async () => {
-  let clock = 0;
-  let revision = 0;
+test("one stream stays idle, delivers split frames and ignores superseded openings", async () => {
+  const sent = [], shown = [];
+  let stream;
+  const body = new ReadableStream({ start(controller) { stream = controller; } });
   const call = async (_, { frame }) => {
-    clock += 50;
-    return { result: frame.method === "picker/act" ? { acted: true } : opening("loading", ++revision) };
+    sent.push(frame.method);
+    const result = frame.method === "library/open" ? opening("loading", frame.id) : { revision: frame.id };
+    return { jsonrpc: "2.0", id: frame.id, result };
   };
-  const session = pickerSession(() => ({}), call, "unavailable", { waitFor: 200, now: () => clock });
-  assert.deepEqual(await session.open(), { revision: 5 });
-  assert.deepEqual(await session.act({ intent: "type", query: "vale" }), { acted: true });
+  const session = pickerSession(() => ({}), call, "unavailable", {
+    follow: async () => { sent.push("stream"); return new Response(body); },
+  });
+  session.onLibraryChange(value => shown.push(value), assert.fail);
+  await session.open();
+  await session.type("vale");
+  await new Promise(setImmediate);
+  assert.deepEqual(sent, ["library/open", "stream", "picker/act"]);
+  const push = (event, sequence) => {
+    const bytes = new TextEncoder().encode(JSON.stringify({ epoch: 1, sequence, event }) + "\n");
+    stream.enqueue(bytes.slice(0, 5));
+    stream.enqueue(bytes.slice(5));
+  };
+  push({ kind: "opened", opening: opening("ready", 1, { revision: 3, query: "valé" }) }, 1);
+  await new Promise(setImmediate);
+  assert.deepEqual(shown, [{ revision: 3, query: "valé" }]);
+  await session.reopen();
+  push({ kind: "opened", opening: opening("ready", 1, { revision: 5 }) }, 2);
+  push({ kind: "word-suggestion", opening: 1 }, 3);
+  await new Promise(setImmediate);
+  assert.equal(shown.length, 1);
+  assert.deepEqual(sent, ["library/open", "stream", "picker/act", "library/open"]);
+  push({ kind: "word-suggestion", opening: 3 }, 4);
+  await new Promise(setImmediate);
+  assert.equal(sent.filter(method => method === "picker/act").length, 2);
+  assert.equal(shown.at(-1).revision, 4);
+  session.close();
+});
+
+test("a Docs sidebar never asks for a Word suggestion", async () => {
+  const sent = [];
+  const call = async (_, { frame }) => {
+    sent.push(frame.method);
+    return { jsonrpc: "2.0", id: frame.id, result: opening("ready", 1) };
+  };
+  const event = { kind: "word-suggestion", opening: 1 };
+  const body = new ReadableStream({ start(stream) {
+    stream.enqueue(new TextEncoder().encode(JSON.stringify({ epoch: 1, sequence: 1, event }) + "\n"));
+  } });
+  const session = pickerSession(() => ({}), call, "unavailable", {
+    follow: async () => new Response(body), suggestions: false,
+  });
+  await session.open();
+  await new Promise(setImmediate);
+  session.close();
+  assert.deepEqual(sent, ["library/open"]);
+});
+
+test("the pane releases the turn before writing, then reports the same delivery", async () => {
+  for (const outcome of ["word-inserted", "write-failed", "unknown"]) {
+    const events = [];
+    const call = async (_, { frame, acknowledge }) => {
+      events.push(acknowledge ?? frame.method);
+      if (acknowledge) return null;
+      if (frame.method === "picker/delivery-receipt") {
+        assert.equal(frame.params.delivery, "a".repeat(32));
+        assert.deepEqual(frame.params.effect, outcome === "unknown"
+          ? { outcome, uncertainty: "word-field" } : { outcome });
+      }
+      const result = frame.method === "library/open" ? opening("ready", 1) : { word: {} };
+      return { jsonrpc: "2.0", id: frame.id, result };
+    };
+    const session = pickerSession(() => ({ language: "en-US" }), call, "unavailable");
+    const sent = session.deliver({ delivery: "a".repeat(32) }, async (_, beginWrite) => {
+      events.push("insert");
+      if (outcome !== "write-failed") beginWrite();
+      if (outcome !== "word-inserted") throw new Error("write did not finish");
+    });
+    if (outcome === "unknown") await assert.rejects(sent, { unconfirmed: true });
+    else if (outcome === "write-failed") await assert.rejects(sent, /write did not finish/);
+    else await sent;
+    assert.deepEqual(events, ["library/open", "picker/deliver", "held", "insert", "picker/delivery-receipt"]);
+  }
+});
+
+test("a change with a mismatched reply id is never repeated", async () => {
+  const events = [];
+  const call = async (_, { frame }) => {
+    events.push(frame.method);
+    return { jsonrpc: "2.0", id: 1, result: opening("ready", 1) };
+  };
+  const session = pickerSession(() => ({}), call, "unavailable");
+  await assert.rejects(session.act({ intent: "add" }), { code: "invalid-frame" });
+  assert.deepEqual(events, ["library/open", "picker/act"]);
+});
+
+test("the grant and held write each spend one deadline, including their final frame", async () => {
+  let clock = 0;
+  const budgets = {};
+  const call = async (_, { frame, acknowledge }, budget) => {
+    budgets[acknowledge ?? frame.method] = budget;
+    clock += 25;
+    if (acknowledge) return null;
+    return { jsonrpc: "2.0", id: frame.id, result: frame.method === "library/open" ? opening("ready", 1) : { word: {} } };
+  };
+  const session = pickerSession(() => ({ language: "en-US" }), call, "unavailable", { now: () => clock });
+  await session.deliver({ delivery: "b".repeat(32) }, async (_, beginWrite) => { beginWrite(); clock += 100; });
+  assert.equal(budgets.held, deadlineMs["picker/deliver"] - 25);
+  assert.equal(budgets["picker/delivery-receipt"], deadlineMs["picker/delivery-receipt"] - 125);
+  let writes = 0;
+  delete budgets["picker/delivery-receipt"];
+  await assert.rejects(session.deliver({ delivery: "c".repeat(32) }, async (_, beginWrite) => {
+    beginWrite();
+    writes += 1;
+    clock += deadlineMs["picker/delivery-receipt"];
+  }), { code: "timed-out", unconfirmed: true });
+  await assert.rejects(session.deliver({ delivery: "d".repeat(32) }, async (_, beginWrite) => {
+    clock += deadlineMs["picker/delivery-receipt"];
+    beginWrite();
+    writes += 1;
+  }), { code: "timed-out" });
+  assert.equal(writes, 1);
+  assert.equal(budgets["picker/delivery-receipt"], undefined);
 });

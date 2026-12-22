@@ -89,12 +89,20 @@ pub(crate) fn read(settings: &Path) -> Arc<Status> {
     {
         return status.clone();
     }
-    let status: Arc<Status> = Arc::new(
-        std::fs::read(&file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default(),
-    );
+    let mut status: Status = std::fs::read(&file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    // A cache file can change outside Ibis. Only expose matching replay links
+    // to Open Archived Copy, source packs and citations.
+    for (page, entry) in &mut status.links {
+        let capture = entry
+            .snapshot_url
+            .as_deref()
+            .and_then(|url| super::lookup_wayback::Capture::for_page(url, page));
+        (entry.snapshot_url, entry.snapshot_date) = capture.map(|c| (c.snapshot.into(), c.date.to_string())).unzip();
+    }
+    let status = Arc::new(status);
     *memo = Some((file, modified, status.clone()));
     status
 }
@@ -160,6 +168,24 @@ pub(crate) fn dead_link<'a>(status: &'a Status, url: &str) -> Option<&'a LinkRec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cached_snapshot_cannot_redirect_another_pages_open_action() {
+        let folder = tempfile::tempdir().unwrap();
+        let url = "https://atlas.example/web";
+        std::fs::write(
+            folder.path().join(FILE),
+            serde_json::json!({"links":{(url):{
+                "checked": now(), "status":"dead", "snapshot_date":"2025-01-02",
+                "snapshot_url":"https://web.archive.org/web/20250102030405/https://atlas.example/other"
+            }}})
+            .to_string(),
+        )
+        .unwrap();
+        let status = read(&folder.path().join("settings.json"));
+        let entry = dead_link(&status, url).unwrap();
+        assert!(entry.snapshot_url.is_none() && entry.snapshot_date.is_none());
+    }
 
     #[test]
     fn a_status_is_kept_beside_the_settings_and_expires() {

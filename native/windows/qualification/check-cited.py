@@ -1,7 +1,6 @@
 """Verify WinUI Cited history, group exports and formatted copy."""
 import argparse
 import json
-import os
 from pathlib import Path
 import platform
 from queue import Empty, Queue
@@ -47,10 +46,15 @@ def seed_history(cli, environment, app, query, key):
                 raise AssertionError(f"The history fixture timed out in {method}") from None
             if not reply or reply.get("id") != turn or "result" not in reply:
                 raise AssertionError(f"The engine refused the history fixture in {method}")
-            return reply["result"]
+            result = reply["result"]
+            if method == "library/open" and result["libraries"][0]["condition"] == "loading":
+                change = replies.get(timeout=20)
+                assert change["method"] == "ibis/libraryChanged" and change["params"]["revision"] == result["revision"]
+                return change["params"]
+            return result
 
         try:
-            call(1, "picker/open", language="en-US", app=app)
+            call(1, "library/open", language="en-US", app=app)
             state = call(2, "picker/act", intent="type", query=query)
             if (state.get("highlight") or {}).get("key") != f"record:{key}":
                 raise AssertionError("The engine did not select the invented history reference")
@@ -62,7 +66,7 @@ def seed_history(cli, environment, app, query, key):
             if not grant["text"]:
                 raise AssertionError(f"The engine did not prepare the invented citation {key}")
             # Acknowledge the grant only on the private test connection.
-            write(True)
+            write("written")
             call(5, "settings/read", operation="read")
             engine.stdin.close()
             if engine.wait(timeout=20):
@@ -229,8 +233,7 @@ def main():
     print(f"Windows {system.major}.{system.minor} build {system.build}, {platform.machine()}", flush=True)
     for theme in ("light", "dark") if args.shots else (None,):
         with tempfile.TemporaryDirectory(prefix="ibis-winui-cited-") as profile:
-            environment = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
-            environment.pop("IBIS_PSEUDO_LANGUAGE", None)
+            environment = check.profile_environment(profile)
             settings = [("interface_language", "en-US"), ("recent_citations", "true"), ("output", "chicago-author-date")]
             if theme:
                 settings.append(("appearance", theme))

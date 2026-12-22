@@ -1,10 +1,11 @@
 //! Compare opaque window identities. Wayland's RemoteDesktop portal sends
 //! keyboard events to the seat, so a grant alone is insufficient to paste.
+use crate::{Compositor, kwin};
 use futures_util::StreamExt;
 use gtk::{gdk, glib, prelude::*};
 use ibis_core::destination::CopyReason;
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::HashMap,
     rc::Rc,
     time::Instant,
@@ -43,7 +44,8 @@ pub struct App {
 #[derive(Clone, PartialEq, Eq)]
 enum Target {
     X11(u32),
-    Wayland(String, String),
+    AtSpi(String, String),
+    Kwin(String),
     /// Hyprland's address for the window, from its own socket.
     Hyprland(String),
 }
@@ -52,15 +54,25 @@ enum Target {
 pub struct Focus {
     target: RefCell<Option<Target>>,
     app: RefCell<Option<App>>,
-    wayland: Rc<RefCell<Option<Target>>>,
-    wayland_pid: Rc<Cell<Option<u32>>>,
+    kwin: OnceCell<Rc<kwin::Windows>>,
+    at_spi: Rc<RefCell<Option<Target>>>,
+    at_spi_pid: Rc<Cell<Option<u32>>>,
     monitor: RefCell<Option<glib::JoinHandle<()>>>,
 }
 
 impl Focus {
-    pub fn watch_wayland(&self) {
+    /// Formats and recents follow the app in front even with Paste off.
+    pub fn watch(&self, kwin: Option<&Rc<kwin::Windows>>) {
+        if let Some(windows) = kwin {
+            self.kwin.get_or_init(|| Rc::clone(windows));
+        } else if Compositor::current().uses_keyboard_portal() {
+            self.watch_at_spi();
+        }
+    }
+
+    fn watch_at_spi(&self) {
         if self.monitor.borrow().is_none() {
-            let (current, pid) = (Rc::clone(&self.wayland), Rc::clone(&self.wayland_pid));
+            let (current, pid) = (Rc::clone(&self.at_spi), Rc::clone(&self.at_spi_pid));
             self.monitor.replace(Some(glib::spawn_future_local(async move {
                 let _ = watch(&current, &pid).await;
                 current.take();
@@ -75,8 +87,8 @@ impl Focus {
         }
         self.target.take();
         self.app.take();
-        self.wayland.take();
-        self.wayland_pid.take();
+        self.at_spi.take();
+        self.at_spi_pid.take();
     }
 
     pub fn capture(&self, window: &impl IsA<gtk::Window>) {
@@ -95,8 +107,8 @@ impl Focus {
             return;
         }
         let display = gtk::prelude::WidgetExt::display(window);
-        let (target, pid) = if display.is::<gdk4_x11::X11Display>() {
-            connect_x11(&display)
+        let (target, pid, class) = match Compositor::current() {
+            Compositor::X11 => connect_x11(&display)
                 .and_then(|connection| {
                     let target = current_x11(&connection)?;
                     Some((target, pid_x11(&connection, target)))
@@ -107,20 +119,38 @@ impl Focus {
                         .and_downcast::<gdk4_x11::X11Surface>()
                         .is_none_or(|surface| *target != surface.xid() as u32)
                 })
-                .map_or((None, None), |(target, pid)| (Some(Target::X11(target)), pid))
-        } else if crate::hyprland::running() {
-            crate::hyprland::active()
+                .map_or((None, None, None), |(target, pid)| {
+                    (Some(Target::X11(target)), pid, None)
+                }),
+            Compositor::Hyprland => crate::hyprland::active()
                 .filter(|front| front.pid != Some(std::process::id()))
-                .map_or((None, None), |front| (Some(Target::Hyprland(front.address)), front.pid))
-        } else {
-            let target = self.wayland.borrow().clone();
-            let pid = target.is_some().then(|| self.wayland_pid.get()).flatten();
-            (target, pid)
+                .map_or((None, None, None), |front| {
+                    (Some(Target::Hyprland(front.address)), front.pid, front.class)
+                }),
+            Compositor::Kwin if let Some(windows) = self.kwin.get().filter(|windows| windows.available()) => {
+                windows.active().map_or((None, None, None), |front| {
+                    (Some(Target::Kwin(front.id)), front.pid, front.class)
+                })
+            }
+            Compositor::Gnome | Compositor::Kwin | Compositor::OtherWayland => {
+                self.watch_at_spi();
+                let target = self.at_spi.borrow().clone();
+                let pid = target.is_some().then(|| self.at_spi_pid.get()).flatten();
+                (target, pid, None)
+            }
         };
-        let app = pid.filter(|pid| *pid != std::process::id()).and_then(app_of);
+        let app = pid
+            .filter(|pid| *pid != std::process::id())
+            .and_then(app_of)
+            .or_else(|| {
+                class.map(|id| App {
+                    name: desktop_name(&id),
+                    id,
+                })
+            });
         let app = match app {
             // AT-SPI can report Mutter's frame process for an XWayland window.
-            Some(app) if matches!(target, Some(Target::Wayland(..))) && app.id == MUTTER_X11_FRAMES => app_xwayland(),
+            Some(app) if matches!(target, Some(Target::AtSpi(..))) && app.id == MUTTER_X11_FRAMES => app_xwayland(),
             app => app,
         };
         self.app.replace(app);
@@ -137,7 +167,18 @@ impl Focus {
     }
 
     pub fn handoff(&self) {
-        self.wayland.take();
+        self.at_spi.take();
+        if let Some(windows) = self.kwin.get() {
+            windows.handoff();
+        }
+    }
+
+    fn still_active(&self, target: &Target) -> bool {
+        match target {
+            Target::Kwin(id) => self.kwin.get().is_some_and(|windows| windows.still_active(id)),
+            Target::AtSpi(..) => self.at_spi.borrow().as_ref() == Some(target),
+            Target::X11(_) | Target::Hyprland(_) => false,
+        }
     }
 
     pub async fn paste(
@@ -145,30 +186,49 @@ impl Focus {
         display: &gdk::Display,
         keyboard: Option<&crate::portal::Keyboard>,
         until: Instant,
+        keep_target: bool,
         still_hidden: impl Fn() -> bool,
     ) -> Paste {
-        let target = self.target.take();
+        let Some(target) = self.target.take() else {
+            return Paste::Refused(CopyReason::NoTarget);
+        };
+        let result = self.paste_to(&target, display, keyboard, until, &still_hidden).await;
+        // A pinned picker can cite again into the same window. Every paste still checks
+        // that actual focus returned to this exact target before it sends any keys.
+        if result == Paste::Sent && keep_target && still_hidden() && self.target.borrow().is_none() {
+            self.target.replace(Some(target));
+        }
+        result
+    }
+
+    async fn paste_to(
+        &self,
+        target: &Target,
+        display: &gdk::Display,
+        keyboard: Option<&crate::portal::Keyboard>,
+        until: Instant,
+        still_hidden: impl Fn() -> bool,
+    ) -> Paste {
         match target {
-            Some(Target::X11(target)) => {
+            Target::X11(target) => {
                 let Some(connection) = connect_x11(display) else {
                     return Paste::Refused(CopyReason::PasteUnavailable);
                 };
                 // The window manager can move focus after GTK unmaps the picker.
                 while still_hidden() && Instant::now() < until {
-                    if current_x11(&connection) == Some(target) {
-                        return paste_x11(&connection, target);
+                    if current_x11(&connection) == Some(*target) {
+                        return paste_x11(&connection, *target);
                     }
                     glib::timeout_future(std::time::Duration::from_millis(15)).await;
                 }
                 Paste::Refused(CopyReason::TargetChanged)
             }
-            Some(target @ Target::Wayland(..)) => {
+            Target::AtSpi(..) | Target::Kwin(_) => {
                 let Some(keyboard) = keyboard else {
                     return Paste::Refused(CopyReason::PasteUnavailable);
                 };
                 let until = until - crate::portal::KEYBOARD_WRITE_BUDGET;
-                let focused =
-                    || still_hidden() && Instant::now() < until && self.wayland.borrow().as_ref() == Some(&target);
+                let focused = || still_hidden() && Instant::now() < until && self.still_active(target);
                 while still_hidden() && Instant::now() < until {
                     if focused() {
                         return keyboard.paste(focused).await;
@@ -177,12 +237,12 @@ impl Focus {
                 }
                 Paste::Refused(CopyReason::TargetChanged)
             }
-            Some(Target::Hyprland(address)) => {
-                // Hyprland gives focus back once the picker is gone. The keys then
-                // go to that window by address, so a later focus change cannot
-                // redirect them; if it never comes back, Ibis copies instead.
+            Target::Hyprland(address) => {
+                // Wait for the compositor to return focus after hiding. The
+                // Hyprland dispatcher checks the same address again when it runs.
                 while still_hidden() && Instant::now() < until {
-                    if crate::hyprland::active().is_some_and(|front| front.address == address) {
+                    if crate::hyprland::active().is_some_and(|front| front.address == *address) {
+                        let address = address.clone();
                         let sent = gtk::gio::spawn_blocking(move || crate::hyprland::paste_into(&address)).await;
                         return if sent.unwrap_or(false) {
                             Paste::Sent
@@ -194,23 +254,20 @@ impl Focus {
                 }
                 Paste::Refused(CopyReason::TargetChanged)
             }
-            None => Paste::Refused(CopyReason::NoTarget),
         }
     }
+}
+
+pub(crate) fn app_class(class: Option<&str>) -> Option<String> {
+    class
+        .filter(|class| !class.is_empty() && class.len() <= 255 && !class.chars().any(char::is_control))
+        .map(str::to_owned)
 }
 
 impl Drop for Focus {
     fn drop(&mut self) {
         self.deactivate();
     }
-}
-
-pub fn is_x11(display: &gdk::Display) -> bool {
-    display.is::<gdk4_x11::X11Display>()
-}
-
-pub fn is_wayland(display: &gdk::Display) -> bool {
-    display.is::<gdk4_wayland::WaylandDisplay>()
 }
 
 fn connect_x11(display: &gdk::Display) -> Option<RustConnection> {
@@ -416,7 +473,7 @@ async fn watch(current: &RefCell<Option<Target>>, pid: &Cell<Option<u32>>) -> Re
         let (Some(sender), Some(path), Some(member)) = (header.sender(), header.path(), header.member()) else {
             continue;
         };
-        let target = Target::Wayland(sender.to_string(), path.to_string());
+        let target = Target::AtSpi(sender.to_string(), path.to_string());
         match member.as_str() {
             "Activate" => {
                 // The bus knows which process sent the event; a sandboxed

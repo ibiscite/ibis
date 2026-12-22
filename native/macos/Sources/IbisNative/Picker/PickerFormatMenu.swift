@@ -40,13 +40,12 @@ final class PickerFormatMode: ObservableObject {
     func load(_ request: Read) async {
         if !request.query.isEmpty { try? await Task.sleep(for: .milliseconds(90)) }
         guard !Task.isCancelled,
-              let reply = try? await store?.formatMenu(PickerFormatMenuRequest(query: request.query, revision: request.revision)),
+              let reply = try? await store?.formatMenu(PickerFormatMenuRequest(
+                query: request.query, revision: request.revision, selection: selection
+              )),
               !Task.isCancelled, read == request else { return }
         loaded = (request, reply)
-        if selected == nil {
-            selection = request.query.isEmpty && formats.contains(where: { $0.id == store?.state?.format })
-                ? store?.state?.format : formats.first?.id
-        }
+        selection = reply.preferredSelection
     }
 
     func render(_ request: Preview) async {
@@ -87,6 +86,7 @@ final class PickerFormatMode: ObservableObject {
 struct PickerFormatChooser: View {
     @ObservedObject var store: PickerStore
     @ObservedObject var mode: PickerFormatMode
+    let compact: Bool
     @Environment(\.pickerLayout) private var scale
     /// Where each line of the list ends, in the list's own space, so the list
     /// can end on a whole line rather than cut one at its edge.
@@ -95,7 +95,9 @@ struct PickerFormatChooser: View {
 
     /// As tall as the room allows; a list taller than that ends on its last whole line.
     private var height: CGFloat {
-        let room = max(1, min(scale.formatChooserHeight, store.heightLimit - store.measurements.chromeHeight))
+        if compact { return scale.formatChooserHeight }
+        let first = lineEnds.values.min() ?? scale.bodyPoints
+        let room = max(first, min(scale.formatChooserHeight, store.heightLimit - store.measurements.chromeHeight))
         guard listHeight > room, let fitted = lineEnds.values.filter({ $0 <= room }).max(), fitted > 0 else { return room }
         return fitted
     }
@@ -103,9 +105,9 @@ struct PickerFormatChooser: View {
     var body: some View {
         let read = mode.read
         let choice = mode.choice
-        // The list keeps the results' columns: the current format's check in the
-        // icon column, names under the search text. The preview takes the other half.
-        HStack(alignment: .top, spacing: 0) {
+        let layout = compact ? AnyLayout(VStackLayout(spacing: scale.tightSpacing))
+                             : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+        layout {
             formatList
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             Divider()
@@ -159,7 +161,7 @@ struct PickerFormatChooser: View {
                     }
                     // Scrolling stops on a line's top, so the list's edges stay on whole lines.
                     .scrollTargetBehavior(.viewAligned)
-                    .onChange(of: mode.selection) { _, next in if let next { scroll.scrollTo(next) } }
+                    .onChange(of: mode.selection, initial: true) { _, next in if let next { scroll.scrollTo(next) } }
                     .onChange(of: menu.groups) { lineEnds = [:] }
                 }
             }
@@ -203,18 +205,21 @@ struct PickerFormatChooser: View {
     }
 
     private var footer: some View {
-        HStack(spacing: scale.spacing) {
+        let layout = compact ? AnyLayout(VStackLayout(alignment: .trailing, spacing: scale.tightSpacing))
+                             : AnyLayout(HStackLayout(spacing: scale.spacing))
+        return layout {
             Button { store.closeFormatMenu() } label: {
                 Label(PickerWords.text(.references), systemImage: "chevron.backward")
             }
             .anchor(.recoveryAction("Format Back"), if: ReviewState.requested != nil)
             if let menu = mode.menu { formatOptions(menu) }
-            Spacer(minLength: 0)
+            if !compact { Spacer(minLength: 0) }
             if let label = mode.menu?.rememberLabel {
                 Button(label) { mode.accept(remember: true) }.disabled(!mode.canRemember)
                     .anchor(.recoveryAction("Remember Format"), if: mode.canRemember && ReviewState.requested != nil)
             }
             Button(PickerWords.text(.useOnce)) { mode.accept() }
+                .layoutPriority(Double(CollapseRole.content.rawValue))
                 .buttonStyle(.borderedProminent)
                 .disabled(!mode.canUse)
                 .anchor(.systemButton, if: mode.canUse && ReviewState.requested != nil)
@@ -266,16 +271,19 @@ struct PickerFormatChooser: View {
 
     private func formatRow(_ option: PickerFormatOption) -> some View {
         let selected = mode.selection == option.id
+        let current = option.id == store.state?.format
         let pin = PickerWords.text(option.pinned ? .unpinFormat : .pinFormat)
         // The format in use is checked in the icon column, as a menu checks its item.
         return PickerIconLine(alignment: .center) {
             PickerSymbol(name: "checkmark").macTextStyle(.body)
-                .opacity(option.id == store.state?.format ? 1 : 0)
+                .opacity(current ? 1 : 0).accessibilityHidden(true)
         } content: {
             Button { mode.select(option.id) } label: {
-                // One line per style, shortened in the middle; the full name is in the tooltip.
+                // Editions and variants often differ only in the middle of a long name.
                 Text(option.name).macTextStyle(.body)
-                    .lineLimit(1).truncationMode(.middle)
+                    .lineLimit(nil)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
                     .measured("format.row \(option.id)")
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -283,6 +291,7 @@ struct PickerFormatChooser: View {
             .buttonStyle(.plain)
             .help(option.name)
             .accessibilityLabel(option.name)
+            .accessibilityValue(current ? PickerWords.text(.currentFormat) : "")
             .accessibilityAddTraits(selected ? .isSelected : [])
         } trailing: {
             RowButton(symbol: option.pinned ? "star.fill" : "star", label: option.pinned ? .unpinFormat : .pinFormat,

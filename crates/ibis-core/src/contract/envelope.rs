@@ -154,6 +154,8 @@ pub enum ErrorCode {
     NewerFormat,
     Internal,
     Cancelled,
+    TimedOut,
+    AlreadyDelivered,
 }
 
 /// Why a request failed, when the code alone cannot tell a caller what to change.
@@ -224,6 +226,8 @@ pub enum ErrorReason {
     NoLibraryChosen,
     /// Zotero is running but does not let other applications read it.
     ZoteroSharingOff,
+    /// The local Zotero installation predates Zotero 10.
+    ZoteroUpdateNeeded,
     /// Zotero is closed and which profile to read is not settled; name one.
     ZoteroProfileNeeded,
     /// A closed read is unsafe or impossible here; opening Zotero is the fix.
@@ -298,9 +302,11 @@ pub enum ErrorReason {
     /// zotero.org refused the API key: it is wrong, was deleted, or may no
     /// longer read the library.
     ZoteroWebKeyRefused,
-    /// The system's password store did not give Ibis the zotero.org key:
-    /// it is locked, or this computer has none.
-    ZoteroWebKeyStore,
+    StoreLocked,
+    StoreUnavailable,
+    StoreDenied,
+    StoreAmbiguous,
+    StoreFailed,
     /// zotero.org was still sending the library when Ibis stopped for now;
     /// the next sync carries on from there.
     ZoteroWebUnfinished,
@@ -519,7 +525,7 @@ impl ExitCode {
     }
 }
 impl ErrorCode {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Usage,
         Self::BadInput,
         Self::NotFound,
@@ -528,6 +534,8 @@ impl ErrorCode {
         Self::NewerFormat,
         Self::Internal,
         Self::Cancelled,
+        Self::TimedOut,
+        Self::AlreadyDelivered,
     ];
     pub const fn exit_code(self) -> ExitCode {
         match self {
@@ -537,7 +545,8 @@ impl ErrorCode {
             Self::SourceUnavailable | Self::ResourceLimit => ExitCode::SourceUnavailable,
             Self::NewerFormat => ExitCode::NewerFormat,
             Self::Internal => ExitCode::Internal,
-            Self::Cancelled => ExitCode::Cancelled,
+            Self::TimedOut => ExitCode::SourceUnavailable,
+            Self::AlreadyDelivered | Self::Cancelled => ExitCode::Cancelled,
         }
     }
 }
@@ -592,7 +601,7 @@ mod tests {
         assert_eq!(ExitCode::ALL.map(ExitCode::value), [0, 1, 2, 3, 4, 5, 6, 70, 130]);
         assert_eq!(
             ErrorCode::ALL.map(|code| code.exit_code().value()),
-            [2, 3, 4, 5, 5, 6, 70, 130]
+            [2, 3, 4, 5, 5, 6, 70, 130, 5, 130]
         );
         Ok(())
     }

@@ -85,6 +85,8 @@ impl Online {
             (text.clone(), command)
         };
         Some(PickerNotice {
+            id: 0,
+            remaining_ms: None,
             text,
             kind: PickerNoticeKind::OnlineResult,
             placement: if command.is_some() || self.result.as_ref().is_some_and(|(_, copy)| !copy) {
@@ -221,10 +223,11 @@ impl PickerSession {
             &self.query
         }
         .trim();
-        let snapshot = self.highlight.as_ref().and_then(|_| engine.snapshot().ok());
+        let selected = self.reference_target();
+        let snapshot = selected.and_then(|_| engine.snapshot().ok());
         let record = snapshot
             .as_ref()
-            .and_then(|snapshot| snapshot.get(self.highlight.as_ref()?))
+            .and_then(|snapshot| snapshot.get(&selected?.id))
             .and_then(|item| match &item.object {
                 LibraryObject::Record(record) => Some(record),
                 _ => None,

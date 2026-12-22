@@ -107,21 +107,19 @@ struct DemoTurn: Hashable, Sendable {
     let text: String
     let tool: String?
 }
-enum HelpCommand: String, Hashable, Sendable {
-    case welcome = "welcome"
-    case demo = "demo"
-    case keyboardShortcuts = "keyboard-shortcuts"
-    case whatsNew = "whats-new"
-    case reportProblem = "report-problem"
-    case suggestIdea = "suggest-idea"
-    case copyDiagnostics = "copy-diagnostics"
-    case about = "about"
+enum HelpCommand: Hashable, Sendable {
+    case welcome
+    case demo
+    case keyboardShortcuts
+    case whatsNew(url: String)
+    case feedback(fallback: String, form: FeedbackKind)
+    case copyDiagnostics
+    case about
 }
 struct HelpItem: Hashable, Sendable {
     let command: HelpCommand
     let groupStart: Bool
     let label: String
-    let link: String?
 }
 struct Onboarding: Hashable, Sendable {
     let change: String
@@ -132,12 +130,12 @@ struct Onboarding: Hashable, Sendable {
     let file: String
     let finish: String
     let helloFound: String
-    let helloNote: String
     let home: String
+    let integrations: [SettingsRow]
+    let integrationsTitle: String
     let keep: [OnboardingTip]
     let library: SettingsRow
     let moves: [OnboardingTip]
-    let officeButton: String
     let open: String
     let parts: [OnboardingPartWords]
     let readyHelp: String
@@ -157,6 +155,8 @@ struct Onboarding: Hashable, Sendable {
     let zotero: String
     let zoteroFound: String
     let zoteroOpening: String
+    let zoteroWeb: String
+    let zoteroWebLine: String
 }
 struct OnboardingFact: Hashable, Sendable {
     let id: OnboardingFactId
@@ -181,7 +181,6 @@ struct OnboardingStep: Hashable, Sendable {
     let id: OnboardingStepId
     let line: String
     let part: OnboardingPart
-    let rows: Int
     let skippable: Bool
     let title: String
 }
@@ -204,61 +203,34 @@ struct OnboardingWriting: Hashable, Sendable {
     let example: String?
     let id: WritingPlace
     let line: String?
-    let office: Bool
     let title: String
 }
 enum SettingsAction: String, Hashable, Sendable {
-    case chooseLibrary = "choose-library"
-    case reloadLibrary = "reload-library"
-    case chooseZoteroProfile = "choose-zotero-profile"
-    case chooseDefaultFormat = "choose-default-format"
-    case chooseDefaultKeyFormat = "choose-default-key-format"
-    case editAppFormats = "edit-app-formats"
-    case chooseCitationLocale = "choose-citation-locale"
-    case openIntegrations = "open-integrations"
-    case openPage = "open-page"
     case showScreenAccess = "show-screen-access"
-    case openLanguageSettings = "open-language-settings"
-    case pauseAi = "pause-ai"
-    case clearHistory = "clear-history"
-    case clearSearchHistory = "clear-search-history"
-    case installCli = "install-cli"
-    case managePinnedStyles = "manage-pinned-styles"
-    case manageCustomStyles = "manage-custom-styles"
-    case manageProjects = "manage-projects"
-    case openOnline = "open-online"
-    case openCiting = "open-citing"
     case openShortcuts = "open-shortcuts"
-    case resetPickerKeys = "reset-picker-keys"
-    case importSettings = "import-settings"
-    case exportSettings = "export-settings"
-    case copyDiagnostics = "copy-diagnostics"
-    case copyVersion = "copy-version"
-    case viewLicence = "view-licence"
-    case openSourceLicences = "open-source-licences"
-    case openAboutLinks = "open-about-links"
     case allowPaste = "allow-paste"
     case checkForUpdates = "check-for-updates"
     case installUpdate = "install-update"
     case restartToUpdate = "restart-to-update"
-    case openSettingsFile = "open-settings-file"
-    case resetSettings = "reset-settings"
-    case repairIbis = "repair-ibis"
-    case removeIbis = "remove-ibis"
-    case openPicker = "open-picker"
-    case setUpWord = "set-up-word"
-    case removeWord = "remove-word"
-    case addToLibreOffice = "add-to-libre-office"
-    case revealWordAddIn = "reveal-word-add-in"
-    case setEditorEndpoint = "set-editor-endpoint"
-    case setUnpaywallEmail = "set-unpaywall-email"
 }
 enum SettingsBinding: Hashable, Sendable {
     case preference(key: SettingsPreference)
     case native(key: SettingsNative)
-    case action(key: SettingsAction)
-    case aiApps
+    case action(key: SettingsButtonCommand)
+    case openLink(url: String)
+    case control
+    case detailLink
     case pickerKey(command: PickerActionId)
+}
+enum SettingsButtonCommand: String, Hashable, Sendable {
+    case reloadLibrary = "reload-library"
+    case openPage = "open-page"
+    case openLanguageSettings = "open-language-settings"
+    case copyDiagnostics = "copy-diagnostics"
+    case openSettingsFile = "open-settings-file"
+    case resetSettings = "reset-settings"
+    case repairIbis = "repair-ibis"
+    case removeIbis = "remove-ibis"
 }
 enum SettingsCapability: String, Hashable, Sendable {
     case always = "always"
@@ -274,7 +246,6 @@ enum SettingsCapability: String, Hashable, Sendable {
     case updates = "updates"
     case settingsFile = "settings-file"
     case wordPane = "word-pane"
-    case obsidianVaults = "obsidian-vaults"
     case pickerPlacement = "picker-placement"
 }
 enum SettingsChoiceStyle: String, Hashable, Sendable {
@@ -293,6 +264,7 @@ enum SettingsControl: Hashable, Sendable {
     case shortcut(recordable: Bool, unavailable: String?)
     case library
     case detail(button: String?, target: SettingsDetailTarget)
+    case integration(app: WritingApp)
     case status(states: [SettingsStatusState])
     case text(placeholder: String?)
     case action(button: String)
@@ -310,16 +282,10 @@ enum SettingsNative: String, Hashable, Sendable {
     case pasteAccess = "paste-access"
     case shortcutPortal = "shortcut-portal"
     case screenReading = "screen-reading"
-    case aiPermission = "ai-permission"
-    case onlinePermission = "online-permission"
-    case editorPermission = "editor-permission"
     case loginItem = "login-item"
     case updates = "updates"
     case automaticUpdates = "automatic-updates"
     case updateChannel = "update-channel"
-    case wordPane = "word-pane"
-    case obsidianVaults = "obsidian-vaults"
-    case libreOffice = "libre-office"
 }
 struct SettingsOption: Hashable, Sendable {
     let id: String
@@ -359,6 +325,7 @@ enum StatusCommand: String, Hashable, Sendable {
     case open = "open"
     case searchFromScreen = "search-from-screen"
     case ibisWindow = "ibis-window"
+    case openPreview = "open-preview"
     case addReference = "add-reference"
     case recentCitations = "recent-citations"
     case library = "library"
@@ -373,6 +340,11 @@ enum StatusCommand: String, Hashable, Sendable {
 struct StatusItem: Hashable, Sendable {
     let command: StatusCommand
     let groupStart: Bool
+}
+enum WritingApp: String, Hashable, Sendable {
+    case word = "word"
+    case obsidian = "obsidian"
+    case libreOffice = "libre-office"
 }
 struct SettingsPage: Hashable, Sendable {
     let changedMarker: String
@@ -712,7 +684,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .clearHistory),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: nil, target: .clearHistory),
                             enabledWhen: nil,
@@ -738,7 +710,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .clearSearchHistory),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: nil, target: .clearSearchHistory),
                             enabledWhen: nil,
@@ -756,44 +728,10 @@ enum SettingsDeclaration {
                 SettingsGroup(
                     collapsed: false,
                     footer: nil,
-                    id: "file",
-                    rows: [
-                        SettingsRow(
-                            binding: .action(key: .openSettingsFile),
-                            capability: .always,
-                            control: .action(button: "settings-file-open"),
-                            enabledWhen: nil,
-                            help: "settings-file-line",
-                            helpLine: "settings-file-line",
-                            id: .settingsFile,
-                            label: "settings-file",
-                            searchWords: [],
-                            settingsKey: nil,
-                            target: nil
-                        ),
-                        SettingsRow(
-                            binding: .action(key: .installCli),
-                            capability: .always,
-                            control: .detail(button: "settings-install-cli-button", target: .installCli),
-                            enabledWhen: nil,
-                            help: "settings-install-cli-line",
-                            helpLine: "settings-install-cli-line",
-                            id: .installCli,
-                            label: "settings-install-cli",
-                            searchWords: [],
-                            settingsKey: nil,
-                            target: nil
-                        )
-                    ],
-                    title: "settings-settings-files"
-                ),
-                SettingsGroup(
-                    collapsed: false,
-                    footer: nil,
                     id: "backup",
                     rows: [
                         SettingsRow(
-                            binding: .action(key: .openPage),
+                            binding: .detailLink,
                             capability: .always,
                             control: .detail(button: nil, target: .backupFolder),
                             enabledWhen: nil,
@@ -806,7 +744,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .importSettings),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-import-button", target: .`import`),
                             enabledWhen: nil,
@@ -819,7 +757,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .exportSettings),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-export-button", target: .export),
                             enabledWhen: nil,
@@ -835,14 +773,40 @@ enum SettingsDeclaration {
                     title: "settings-backup"
                 ),
                 SettingsGroup(
-                    collapsed: false,
+                    collapsed: true,
                     footer: nil,
-                    id: "troubleshooting",
+                    id: "more",
                     rows: [
+                        SettingsRow(
+                            binding: .action(key: .openSettingsFile),
+                            capability: .always,
+                            control: .action(button: "settings-file-open"),
+                            enabledWhen: nil,
+                            help: "settings-file-line",
+                            helpLine: "settings-file-line",
+                            id: .settingsFile,
+                            label: "settings-file",
+                            searchWords: [],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .control,
+                            capability: .always,
+                            control: .detail(button: "settings-install-cli-button", target: .installCli),
+                            enabledWhen: nil,
+                            help: "settings-install-cli-line",
+                            helpLine: "settings-install-cli-line",
+                            id: .installCli,
+                            label: "settings-install-cli",
+                            searchWords: [],
+                            settingsKey: nil,
+                            target: nil
+                        ),
                         SettingsRow(
                             binding: .action(key: .copyDiagnostics),
                             capability: .always,
-                            control: .detail(button: nil, target: .diagnostics),
+                            control: .action(button: "picker-native-copy-diagnostics"),
                             enabledWhen: nil,
                             help: "settings-diagnostics-line",
                             helpLine: "settings-diagnostics-line",
@@ -892,7 +856,7 @@ enum SettingsDeclaration {
                             target: nil
                         )
                     ],
-                    title: "settings-troubleshooting"
+                    title: "settings-more"
                 )
             ],
             id: .general,
@@ -910,7 +874,7 @@ enum SettingsDeclaration {
                     id: "source",
                     rows: [
                         SettingsRow(
-                            binding: .action(key: .chooseLibrary),
+                            binding: .control,
                             capability: .always,
                             control: .library,
                             enabledWhen: nil,
@@ -927,7 +891,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .openPage),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-connection-open", target: .library),
                             enabledWhen: nil,
@@ -937,6 +901,32 @@ enum SettingsDeclaration {
                             label: "settings-library-details",
                             searchWords: [],
                             settingsKey: "library",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .control,
+                            capability: .always,
+                            control: .detail(button: "settings-zotero-web-set-up", target: .zoteroWeb),
+                            enabledWhen: nil,
+                            help: "settings-zotero-web-row-line",
+                            helpLine: "settings-zotero-web-row-line",
+                            id: .zoteroWeb,
+                            label: "settings-zotero-web",
+                            searchWords: [],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .onlineActions),
+                            capability: .always,
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
+                            help: "settings-online-actions-help",
+                            helpLine: "settings-permission-online-line",
+                            id: .onlineActions,
+                            label: "settings-online-actions",
+                            searchWords: ["settings-online-actions-words"],
+                            settingsKey: "online_actions",
                             target: nil
                         )
                     ],
@@ -948,23 +938,10 @@ enum SettingsDeclaration {
                     id: "online",
                     rows: [
                         SettingsRow(
-                            binding: .preference(key: .onlineActions),
-                            capability: .always,
-                            control: .toggle(default: true),
-                            enabledWhen: nil,
-                            help: "settings-online-actions-help",
-                            helpLine: "settings-online-actions-help",
-                            id: .onlineActions,
-                            label: "settings-online-actions",
-                            searchWords: ["settings-online-actions-words"],
-                            settingsKey: "online_actions",
-                            target: nil
-                        ),
-                        SettingsRow(
-                            binding: .action(key: .openOnline),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: nil, target: .onlineServices),
-                            enabledWhen: .on(key: .onlineActions),
+                            enabledWhen: nil,
                             help: "settings-online-services-help",
                             helpLine: "settings-online-services-line",
                             id: .onlineServices,
@@ -974,7 +951,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .setUnpaywallEmail),
+                            binding: .control,
                             capability: .always,
                             control: .text(placeholder: "settings-unpaywall-email-placeholder"),
                             enabledWhen: .on(key: .onlineActions),
@@ -995,7 +972,7 @@ enum SettingsDeclaration {
                     id: "more",
                     rows: [
                         SettingsRow(
-                            binding: .action(key: .openPage),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-connection-open", target: .keptBib),
                             enabledWhen: nil,
@@ -1008,7 +985,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .openPage),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "import-preflight-choose", target: .importPreflight(file: nil)),
                             enabledWhen: nil,
@@ -1034,7 +1011,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .chooseZoteroProfile),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-choose", target: .zoteroProfile),
                             enabledWhen: nil,
@@ -1088,11 +1065,7 @@ enum SettingsDeclaration {
                                         id: "needed",
                                         text: "picker-native-settings-paste-access-needed"
                                     ),
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .openCiting, label: "settings-permission-citing"),
-                                        id: "copying",
-                                        text: "picker-native-paste-copy-mode"
-                                    )
+                                    SettingsStatusState(action: nil, id: "copying", text: "picker-native-paste-copy-mode")
                                 ]
                             ),
                             enabledWhen: nil,
@@ -1113,7 +1086,7 @@ enum SettingsDeclaration {
                     id: "formats",
                     rows: [
                         SettingsRow(
-                            binding: .action(key: .chooseDefaultFormat),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-choose", target: .defaultFormat),
                             enabledWhen: nil,
@@ -1126,7 +1099,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .chooseDefaultKeyFormat),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-choose", target: .defaultKeyFormat),
                             enabledWhen: nil,
@@ -1139,7 +1112,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .editAppFormats),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-connection-open", target: .remembered),
                             enabledWhen: nil,
@@ -1156,7 +1129,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .manageProjects),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-choose", target: .projects),
                             enabledWhen: nil,
@@ -1336,30 +1309,43 @@ enum SettingsDeclaration {
                             target: .word
                         ),
                         SettingsRow(
-                            binding: .native(key: .libreOffice),
+                            binding: .control,
                             capability: .always,
-                            control: .status(
-                                states: [
-                                    SettingsStatusState(action: nil, id: "ready", text: "settings-libreoffice-ready"),
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .addToLibreOffice, label: "settings-libreoffice-add"),
-                                        id: "needed",
-                                        text: "settings-libreoffice-needed"
-                                    ),
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .addToLibreOffice, label: "settings-libreoffice-update"),
-                                        id: "outdated",
-                                        text: "settings-libreoffice-outdated"
-                                    ),
-                                    SettingsStatusState(action: nil, id: "no-libreoffice", text: "settings-libreoffice-missing")
-                                ]
-                            ),
+                            control: .integration(app: .obsidian),
+                            enabledWhen: nil,
+                            help: "settings-obsidian-help",
+                            helpLine: "settings-obsidian-footer",
+                            id: .obsidianVaults,
+                            label: "settings-obsidian",
+                            searchWords: ["settings-obsidian-words"],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .control,
+                            capability: .always,
+                            control: .integration(app: .libreOffice),
                             enabledWhen: nil,
                             help: "settings-libreoffice-help",
                             helpLine: "settings-libreoffice-line",
                             id: .connectionLibreOffice,
                             label: "settings-libreoffice",
                             searchWords: ["settings-libreoffice-words"],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .openLink(
+                                url: "https://github.com/ibiscite/ibis/tree/main/plugins/google-docs#install"
+                            ),
+                            capability: .always,
+                            control: .action(button: "settings-google-docs-add"),
+                            enabledWhen: nil,
+                            help: "settings-google-docs-line",
+                            helpLine: "settings-google-docs-line",
+                            id: .connectionGoogleDocs,
+                            label: "settings-google-docs",
+                            searchWords: [],
                             settingsKey: nil,
                             target: nil
                         ),
@@ -1418,7 +1404,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .managePinnedStyles),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-choose", target: .pinnedStyles),
                             enabledWhen: nil,
@@ -1431,7 +1417,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .manageCustomStyles),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-choose", target: .customStyles),
                             enabledWhen: nil,
@@ -1444,7 +1430,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .chooseCitationLocale),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-choose", target: .citationLocale),
                             enabledWhen: nil,
@@ -2251,7 +2237,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .resetPickerKeys),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: nil, target: .resetPickerKeys),
                             enabledWhen: nil,
@@ -2282,7 +2268,20 @@ enum SettingsDeclaration {
                     id: "ai-apps",
                     rows: [
                         SettingsRow(
-                            binding: .aiApps,
+                            binding: .control,
+                            capability: .always,
+                            control: .detail(button: nil, target: .pauseAi),
+                            enabledWhen: nil,
+                            help: "settings-pause-ai-line",
+                            helpLine: "settings-permission-ai-line",
+                            id: .pauseAi,
+                            label: "settings-pause-ai",
+                            searchWords: [],
+                            settingsKey: "pause_ai",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: nil, target: .assistants),
                             enabledWhen: nil,
@@ -2293,26 +2292,18 @@ enum SettingsDeclaration {
                             searchWords: ["ai-apps-words"],
                             settingsKey: nil,
                             target: nil
-                        )
-                    ],
-                    title: nil
-                ),
-                SettingsGroup(
-                    collapsed: false,
-                    footer: nil,
-                    id: "pause",
-                    rows: [
+                        ),
                         SettingsRow(
-                            binding: .action(key: .pauseAi),
+                            binding: .detailLink,
                             capability: .always,
-                            control: .detail(button: nil, target: .pauseAi),
+                            control: .detail(button: nil, target: .assistantGrants),
                             enabledWhen: nil,
-                            help: "settings-pause-ai-line",
-                            helpLine: "settings-pause-ai-line",
-                            id: .pauseAi,
-                            label: "settings-pause-ai",
-                            searchWords: [],
-                            settingsKey: "pause_ai",
+                            help: "settings-permission-ai-line",
+                            helpLine: "settings-permission-ai-line",
+                            id: .aiPermission,
+                            label: "settings-permissions-access",
+                            searchWords: ["settings-permission-words"],
+                            settingsKey: nil,
                             target: nil
                         )
                     ],
@@ -2334,7 +2325,7 @@ enum SettingsDeclaration {
                     id: "application",
                     rows: [
                         SettingsRow(
-                            binding: .action(key: .copyVersion),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: nil, target: .aboutVersion),
                             enabledWhen: nil,
@@ -2355,7 +2346,7 @@ enum SettingsDeclaration {
                     id: "licences",
                     rows: [
                         SettingsRow(
-                            binding: .action(key: .viewLicence),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-view-licence", target: .projectLicence),
                             enabledWhen: nil,
@@ -2368,7 +2359,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .action(key: .openSourceLicences),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-view-licences", target: .licences),
                             enabledWhen: nil,
@@ -2389,7 +2380,7 @@ enum SettingsDeclaration {
                     id: "links",
                     rows: [
                         SettingsRow(
-                            binding: .action(key: .openAboutLinks),
+                            binding: .control,
                             capability: .always,
                             control: .detail(button: "settings-about-links-button", target: .aboutLinks),
                             enabledWhen: nil,
@@ -2397,6 +2388,19 @@ enum SettingsDeclaration {
                             helpLine: "settings-about-links-line",
                             id: .aboutLinks,
                             label: "settings-about-links",
+                            searchWords: [],
+                            settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .action(key: .copyDiagnostics),
+                            capability: .always,
+                            control: .action(button: "picker-native-copy-diagnostics"),
+                            enabledWhen: nil,
+                            help: "settings-diagnostics-line",
+                            helpLine: "settings-diagnostics-line",
+                            id: .aboutDiagnostics,
+                            label: "settings-diagnostics",
                             searchWords: [],
                             settingsKey: nil,
                             target: nil
@@ -2420,50 +2424,9 @@ enum SettingsDeclaration {
                     id: "word",
                     rows: [
                         SettingsRow(
-                            binding: .native(key: .wordPane),
+                            binding: .control,
                             capability: .wordPane,
-                            control: .status(
-                                states: [
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .removeWord, label: "settings-word-remove"),
-                                        id: "ready",
-                                        text: "settings-word-ready"
-                                    ),
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .setUpWord, label: "settings-word-set-up"),
-                                        id: "needed",
-                                        text: "settings-word-needed"
-                                    ),
-                                    SettingsStatusState(action: nil, id: "working", text: "settings-word-working"),
-                                    SettingsStatusState(action: nil, id: "removing", text: "settings-word-removing"),
-                                    SettingsStatusState(action: nil, id: "no-word", text: "settings-word-missing"),
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .setUpWord, label: "settings-word-restart"),
-                                        id: "stopped",
-                                        text: "settings-word-stopped"
-                                    ),
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .setUpWord, label: "settings-word-try-again"),
-                                        id: "port-busy",
-                                        text: "settings-word-port-busy"
-                                    ),
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .setUpWord, label: "settings-word-renew"),
-                                        id: "expired",
-                                        text: "settings-word-expired"
-                                    ),
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .setUpWord, label: "settings-word-update"),
-                                        id: "outdated",
-                                        text: "settings-word-outdated"
-                                    ),
-                                    SettingsStatusState(
-                                        action: SettingsStatusAction(id: .revealWordAddIn, label: "settings-word-show-files"),
-                                        id: "refresh-blocked",
-                                        text: "settings-word-refresh-blocked"
-                                    )
-                                ]
-                            ),
+                            control: .integration(app: .word),
                             enabledWhen: nil,
                             help: "settings-word-help",
                             helpLine: "settings-word-line",
@@ -2471,6 +2434,19 @@ enum SettingsDeclaration {
                             label: "settings-word",
                             searchWords: ["settings-word-words"],
                             settingsKey: nil,
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .wordFields),
+                            capability: .wordPane,
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
+                            help: "settings-word-fields-line",
+                            helpLine: "settings-word-fields-line",
+                            id: .wordFields,
+                            label: "settings-word-fields",
+                            searchWords: ["settings-word-fields-words"],
+                            settingsKey: "word_fields",
                             target: nil
                         )
                     ],
@@ -2492,12 +2468,12 @@ enum SettingsDeclaration {
                     id: "editor",
                     rows: [
                         SettingsRow(
-                            binding: .action(key: .setEditorEndpoint),
+                            binding: .control,
                             capability: .always,
                             control: .editorEndpoint,
                             enabledWhen: nil,
                             help: "citations-editor-description",
-                            helpLine: "citations-editor-line",
+                            helpLine: "settings-permission-editor-line",
                             id: .editorEndpoint,
                             label: "citations-editor",
                             searchWords: ["citations-editor-words"],
@@ -2534,21 +2510,22 @@ enum SettingsDeclaration {
     static let clearHistory = pages[0].groups[3].rows[2]
     static let learnSearch = pages[0].groups[3].rows[3]
     static let clearSearchHistory = pages[0].groups[3].rows[4]
-    static let settingsFile = pages[0].groups[4].rows[0]
-    static let installCli = pages[0].groups[4].rows[1]
-    static let backupFolder = pages[0].groups[5].rows[0]
-    static let importSettings = pages[0].groups[5].rows[1]
-    static let exportSettings = pages[0].groups[5].rows[2]
-    static let copyDiagnostics = pages[0].groups[6].rows[0]
-    static let resetSettings = pages[0].groups[6].rows[1]
-    static let repairIbis = pages[0].groups[6].rows[2]
-    static let removeIbis = pages[0].groups[6].rows[3]
+    static let backupFolder = pages[0].groups[4].rows[0]
+    static let importSettings = pages[0].groups[4].rows[1]
+    static let exportSettings = pages[0].groups[4].rows[2]
+    static let settingsFile = pages[0].groups[5].rows[0]
+    static let installCli = pages[0].groups[5].rows[1]
+    static let copyDiagnostics = pages[0].groups[5].rows[2]
+    static let resetSettings = pages[0].groups[5].rows[3]
+    static let repairIbis = pages[0].groups[5].rows[4]
+    static let removeIbis = pages[0].groups[5].rows[5]
     static let librariesPage = pages[1]
     static let library = pages[1].groups[0].rows[0]
     static let libraryDetails = pages[1].groups[0].rows[1]
-    static let onlineActions = pages[1].groups[1].rows[0]
-    static let onlineServices = pages[1].groups[1].rows[1]
-    static let unpaywallEmail = pages[1].groups[1].rows[2]
+    static let zoteroWeb = pages[1].groups[0].rows[2]
+    static let onlineActions = pages[1].groups[0].rows[3]
+    static let onlineServices = pages[1].groups[1].rows[0]
+    static let unpaywallEmail = pages[1].groups[1].rows[1]
     static let keptBib = pages[1].groups[2].rows[0]
     static let importPreflight = pages[1].groups[2].rows[1]
     static let reloadLibrary = pages[1].groups[2].rows[2]
@@ -2571,8 +2548,10 @@ enum SettingsDeclaration {
     static let commandsInSearch = pages[2].groups[3].rows[1]
     static let previewPanel = pages[2].groups[3].rows[2]
     static let connectionWord = pages[2].groups[4].rows[0]
-    static let connectionLibreOffice = pages[2].groups[4].rows[1]
-    static let connectionEditors = pages[2].groups[4].rows[2]
+    static let obsidianVaults = pages[2].groups[4].rows[1]
+    static let connectionLibreOffice = pages[2].groups[4].rows[2]
+    static let connectionGoogleDocs = pages[2].groups[4].rows[3]
+    static let connectionEditors = pages[2].groups[4].rows[4]
     static let giveBackClipboard = pages[2].groups[5].rows[0]
     static let bibliographyFormat = pages[2].groups[5].rows[1]
     static let pinnedStyles = pages[2].groups[5].rows[2]
@@ -2637,15 +2616,18 @@ enum SettingsDeclaration {
     static let keyPractice = pages[3].groups[5].rows[24]
     static let resetPickerKeys = pages[3].groups[5].rows[25]
     static let aiPage = pages[4]
-    static let aiApps = pages[4].groups[0].rows[0]
-    static let pauseAi = pages[4].groups[1].rows[0]
+    static let pauseAi = pages[4].groups[0].rows[0]
+    static let aiApps = pages[4].groups[0].rows[1]
+    static let aiPermission = pages[4].groups[0].rows[2]
     static let aboutPage = pages[5]
     static let aboutVersion = pages[5].groups[0].rows[0]
     static let aboutLicence = pages[5].groups[1].rows[0]
     static let openSourceLicences = pages[5].groups[1].rows[1]
     static let aboutLinks = pages[5].groups[2].rows[0]
+    static let aboutDiagnostics = pages[5].groups[2].rows[1]
     static let wordPage = pages[6]
     static let wordPane = pages[6].groups[0].rows[0]
+    static let wordFields = pages[6].groups[0].rows[1]
     static let editorsPage = pages[7]
     static let editorEndpoint = pages[7].groups[0].rows[0]
 
@@ -2926,8 +2908,64 @@ enum SettingsDeclaration {
         file: "settings-welcome-file",
         finish: "settings-welcome-finish",
         helloFound: "settings-welcome-hello-found",
-        helloNote: "settings-welcome-intro-note",
         home: "settings-welcome-home-mac",
+        integrations: [
+            SettingsRow(
+                binding: .control,
+                capability: .wordPane,
+                control: .integration(app: .word),
+                enabledWhen: nil,
+                help: "settings-word-help",
+                helpLine: "settings-word-line",
+                id: .wordPane,
+                label: "settings-word",
+                searchWords: ["settings-word-words"],
+                settingsKey: nil,
+                target: nil
+            ),
+            SettingsRow(
+                binding: .control,
+                capability: .always,
+                control: .integration(app: .obsidian),
+                enabledWhen: nil,
+                help: "settings-obsidian-help",
+                helpLine: "settings-obsidian-footer",
+                id: .obsidianVaults,
+                label: "settings-obsidian",
+                searchWords: ["settings-obsidian-words"],
+                settingsKey: nil,
+                target: nil
+            ),
+            SettingsRow(
+                binding: .control,
+                capability: .always,
+                control: .integration(app: .libreOffice),
+                enabledWhen: nil,
+                help: "settings-libreoffice-help",
+                helpLine: "settings-libreoffice-line",
+                id: .connectionLibreOffice,
+                label: "settings-libreoffice",
+                searchWords: ["settings-libreoffice-words"],
+                settingsKey: nil,
+                target: nil
+            ),
+            SettingsRow(
+                binding: .openLink(
+                    url: "https://github.com/ibiscite/ibis/tree/main/plugins/google-docs#install"
+                ),
+                capability: .always,
+                control: .action(button: "settings-google-docs-add"),
+                enabledWhen: nil,
+                help: "settings-google-docs-line",
+                helpLine: "settings-google-docs-line",
+                id: .connectionGoogleDocs,
+                label: "settings-google-docs",
+                searchWords: [],
+                settingsKey: nil,
+                target: nil
+            )
+        ],
+        integrationsTitle: "settings-connection-writing",
         keep: [
             OnboardingTip(
                 command: .actions,
@@ -2943,7 +2981,7 @@ enum SettingsDeclaration {
             )
         ],
         library: SettingsRow(
-            binding: .action(key: .chooseLibrary),
+            binding: .control,
             capability: .always,
             control: .library,
             enabledWhen: nil,
@@ -2985,7 +3023,6 @@ enum SettingsDeclaration {
                 title: "settings-welcome-tip-commands"
             )
         ],
-        officeButton: "settings-welcome-office-button",
         open: "picker-native-open",
         parts: [
             OnboardingPartWords(id: .setUp, title: "onboarding-part-set-up"),
@@ -2996,10 +3033,10 @@ enum SettingsDeclaration {
         recommended: SettingsRecommended(
             extras: [
                 SettingsRow(
-                    binding: .action(key: .openOnline),
+                    binding: .control,
                     capability: .always,
                     control: .detail(button: nil, target: .onlineServices),
-                    enabledWhen: .on(key: .onlineActions),
+                    enabledWhen: nil,
                     help: "settings-online-services-help",
                     helpLine: "recommended-why-services",
                     id: .onlineServices,
@@ -3139,7 +3176,6 @@ enum SettingsDeclaration {
                 id: .hello,
                 line: "about-mission",
                 part: .setUp,
-                rows: 3,
                 skippable: false,
                 title: "onboarding-title"
             ),
@@ -3147,7 +3183,6 @@ enum SettingsDeclaration {
                 id: .library,
                 line: "settings-welcome-library-line",
                 part: .setUp,
-                rows: 5,
                 skippable: false,
                 title: "settings-welcome-setup"
             ),
@@ -3155,7 +3190,6 @@ enum SettingsDeclaration {
                 id: .practice,
                 line: "settings-welcome-try-line",
                 part: .practice,
-                rows: 3,
                 skippable: true,
                 title: "settings-welcome-try-title"
             ),
@@ -3163,7 +3197,6 @@ enum SettingsDeclaration {
                 id: .moves,
                 line: "settings-welcome-moves-line",
                 part: .practice,
-                rows: 4,
                 skippable: true,
                 title: "settings-welcome-moves-title"
             ),
@@ -3171,7 +3204,6 @@ enum SettingsDeclaration {
                 id: .writing,
                 line: "settings-welcome-writing-line",
                 part: .yours,
-                rows: 5,
                 skippable: false,
                 title: "settings-welcome-writing-title"
             ),
@@ -3179,7 +3211,6 @@ enum SettingsDeclaration {
                 id: .settings,
                 line: "settings-welcome-settings-line",
                 part: .yours,
-                rows: 6,
                 skippable: false,
                 title: "settings-welcome-settings-title"
             ),
@@ -3187,7 +3218,6 @@ enum SettingsDeclaration {
                 id: .ready,
                 line: "settings-welcome-ready-line",
                 part: .yours,
-                rows: 3,
                 skippable: false,
                 title: "settings-welcome-ready-title"
             )
@@ -3207,81 +3237,74 @@ enum SettingsDeclaration {
                 example: "\\cite{key}",
                 id: .latex,
                 line: nil,
-                office: false,
                 title: "settings-welcome-writing-latex"
             ),
             OnboardingWriting(
                 example: "[@key]",
                 id: .markdown,
                 line: nil,
-                office: false,
                 title: "settings-welcome-writing-markdown"
             ),
             OnboardingWriting(
                 example: nil,
                 id: .word,
                 line: "settings-welcome-writing-word-line",
-                office: true,
                 title: "settings-welcome-writing-word"
             ),
             OnboardingWriting(
                 example: "(García, 2021)",
                 id: .googleDocs,
                 line: nil,
-                office: false,
                 title: "settings-welcome-writing-google-docs"
             ),
             OnboardingWriting(
                 example: nil,
                 id: .anywhere,
                 line: "settings-welcome-writing-anywhere-line",
-                office: false,
                 title: "settings-welcome-writing-anywhere"
             )
         ],
         writingFooter: "settings-welcome-writing-footer",
         zotero: "picker-use-zotero",
         zoteroFound: "settings-welcome-zotero-found",
-        zoteroOpening: "settings-welcome-zotero-opening"
+        zoteroOpening: "settings-welcome-zotero-opening",
+        zoteroWeb: "settings-zotero-web-welcome",
+        zoteroWebLine: "settings-zotero-web-welcome-line"
     )
 
     static let help: [HelpItem] = [
-        HelpItem(
-            command: .welcome,
-            groupStart: false,
-            label: "onboarding-title",
-            link: nil
-        ),
-        HelpItem(command: .demo, groupStart: false, label: "demo-title", link: nil),
+        HelpItem(command: .welcome, groupStart: false, label: "onboarding-title"),
+        HelpItem(command: .demo, groupStart: false, label: "demo-title"),
         HelpItem(
             command: .keyboardShortcuts,
             groupStart: false,
-            label: "app-tray-shortcuts",
-            link: nil
+            label: "app-tray-shortcuts"
         ),
         HelpItem(
-            command: .whatsNew,
+            command: .whatsNew(url: "https://github.com/ibiscite/ibis/releases"),
             groupStart: false,
-            label: "app-tray-whats-new",
-            link: "https://github.com/ibiscite/ibis/releases"
+            label: "app-tray-whats-new"
         ),
         HelpItem(
-            command: .reportProblem,
+            command: .feedback(
+                fallback: "https://github.com/ibiscite/ibis/issues/new?template=bug_report.yml",
+                form: .problem
+            ),
             groupStart: true,
-            label: "app-tray-problem",
-            link: "https://github.com/ibiscite/ibis/issues/new?template=bug_report.yml"
+            label: "app-tray-problem"
         ),
         HelpItem(
-            command: .suggestIdea,
+            command: .feedback(
+                fallback: "https://github.com/ibiscite/ibis/issues/new?template=feature_request.yml",
+                form: .idea
+            ),
             groupStart: false,
-            label: "app-tray-idea",
-            link: "https://github.com/ibiscite/ibis/issues/new?template=feature_request.yml"
+            label: "app-tray-idea"
         ),
         HelpItem(
             command: .copyDiagnostics,
             groupStart: false,
-            label: "picker-native-copy-diagnostics",
-            link: nil
+            label: "picker-native-copy-diagnostics"
         )
     ]
 
@@ -3289,6 +3312,7 @@ enum SettingsDeclaration {
         StatusItem(command: .open, groupStart: false),
         StatusItem(command: .searchFromScreen, groupStart: false),
         StatusItem(command: .ibisWindow, groupStart: false),
+        StatusItem(command: .openPreview, groupStart: false),
         StatusItem(command: .addReference, groupStart: false),
         StatusItem(command: .recentCitations, groupStart: true),
         StatusItem(command: .library, groupStart: true),
@@ -3303,7 +3327,11 @@ enum SettingsDeclaration {
     ]
 
     static func text(_ id: String) -> String {
-        words[id].map { PickerWords.text($0) } ?? id
+        text(id, in: PickerWords.language)
+    }
+
+    static func text(_ id: String, in language: Language) -> String {
+        words[id].map { PickerWords.text($0, in: language) } ?? id
     }
 
     private static let words: [String: PickerWord] = [
@@ -3317,6 +3345,7 @@ enum SettingsDeclaration {
         "ai-apps-description": .aiAppsDescription,
         "ai-apps-group": .aiAppsGroup,
         "ai-apps-words": .aiAppsWords,
+        "app-tray-help": .appTrayHelp,
         "app-tray-idea": .appTrayIdea,
         "app-tray-problem": .appTrayProblem,
         "app-tray-settings": .appTraySettings,
@@ -3642,6 +3671,9 @@ enum SettingsDeclaration {
         "settings-format-default": .settingsFormatDefault,
         "settings-found-title": .settingsFoundTitle,
         "settings-general": .settingsGeneral,
+        "settings-google-docs": .settingsGoogleDocs,
+        "settings-google-docs-add": .settingsGoogleDocsAdd,
+        "settings-google-docs-line": .settingsGoogleDocsLine,
         "settings-import": .settingsImport,
         "settings-import-button": .settingsImportButton,
         "settings-import-confirm": .settingsImportConfirm,
@@ -3679,14 +3711,8 @@ enum SettingsDeclaration {
         "settings-library-reload-line": .settingsLibraryReloadLine,
         "settings-library-source": .settingsLibrarySource,
         "settings-libreoffice": .settingsLibreoffice,
-        "settings-libreoffice-add": .settingsLibreofficeAdd,
         "settings-libreoffice-help": .settingsLibreofficeHelp,
         "settings-libreoffice-line": .settingsLibreofficeLine,
-        "settings-libreoffice-missing": .settingsLibreofficeMissing,
-        "settings-libreoffice-needed": .settingsLibreofficeNeeded,
-        "settings-libreoffice-outdated": .settingsLibreofficeOutdated,
-        "settings-libreoffice-ready": .settingsLibreofficeReady,
-        "settings-libreoffice-update": .settingsLibreofficeUpdate,
         "settings-libreoffice-words": .settingsLibreofficeWords,
         "settings-licence-no-text": .settingsLicenceNoText,
         "settings-licences-empty": .settingsLicencesEmpty,
@@ -3698,13 +3724,14 @@ enum SettingsDeclaration {
         "settings-obsidian": .settingsObsidian,
         "settings-obsidian-failed": .settingsObsidianFailed,
         "settings-obsidian-footer": .settingsObsidianFooter,
-        "settings-obsidian-none": .settingsObsidianNone,
+        "settings-obsidian-help": .settingsObsidianHelp,
         "settings-obsidian-reopen": .settingsObsidianReopen,
         "settings-obsidian-update": .settingsObsidianUpdate,
         "settings-obsidian-vault-disabled": .settingsObsidianVaultDisabled,
         "settings-obsidian-vault-off": .settingsObsidianVaultOff,
         "settings-obsidian-vault-on": .settingsObsidianVaultOn,
         "settings-obsidian-vault-outdated": .settingsObsidianVaultOutdated,
+        "settings-obsidian-words": .settingsObsidianWords,
         "settings-online-actions": .settingsOnlineActions,
         "settings-online-actions-help": .settingsOnlineActionsHelp,
         "settings-online-actions-words": .settingsOnlineActionsWords,
@@ -3719,13 +3746,16 @@ enum SettingsDeclaration {
         "settings-pause-ai": .settingsPauseAi,
         "settings-pause-ai-line": .settingsPauseAiLine,
         "settings-pause-paste": .settingsPausePaste,
-        "settings-permission-citing": .settingsPermissionCiting,
+        "settings-permission-ai-line": .settingsPermissionAiLine,
+        "settings-permission-editor-line": .settingsPermissionEditorLine,
         "settings-permission-editor-unavailable": .settingsPermissionEditorUnavailable,
         "settings-permission-off": .settingsPermissionOff,
         "settings-permission-on": .settingsPermissionOn,
+        "settings-permission-online-line": .settingsPermissionOnlineLine,
         "settings-permission-review": .settingsPermissionReview,
         "settings-permission-screen-open": .settingsPermissionScreenOpen,
         "settings-permission-words": .settingsPermissionWords,
+        "settings-permissions-access": .settingsPermissionsAccess,
         "settings-picker-appearance": .settingsPickerAppearance,
         "settings-picker-behaviour": .settingsPickerBehaviour,
         "settings-picker-compact": .settingsPickerCompact,
@@ -3802,7 +3832,6 @@ enum SettingsDeclaration {
         "settings-search-icon-magnifier": .settingsSearchIconMagnifier,
         "settings-search-icon-none": .settingsSearchIconNone,
         "settings-search-icon-words": .settingsSearchIconWords,
-        "settings-settings-files": .settingsSettingsFiles,
         "settings-shortcut-line": .settingsShortcutLine,
         "settings-shortcut-words": .settingsShortcutWords,
         "settings-shortcuts": .settingsShortcuts,
@@ -3813,7 +3842,6 @@ enum SettingsDeclaration {
         "settings-tips-words": .settingsTipsWords,
         "settings-tool-installed": .settingsToolInstalled,
         "settings-tool-path-installed": .settingsToolPathInstalled,
-        "settings-troubleshooting": .settingsTroubleshooting,
         "settings-unpaywall-email": .settingsUnpaywallEmail,
         "settings-unpaywall-email-line": .settingsUnpaywallEmailLine,
         "settings-unpaywall-email-placeholder": .settingsUnpaywallEmailPlaceholder,
@@ -3859,14 +3887,10 @@ enum SettingsDeclaration {
         "settings-welcome-get-started": .settingsWelcomeGetStarted,
         "settings-welcome-hello-found": .settingsWelcomeHelloFound,
         "settings-welcome-home-mac": .settingsWelcomeHomeMac,
-        "settings-welcome-intro-note": .settingsWelcomeIntroNote,
         "settings-welcome-library-footer": .settingsWelcomeLibraryFooter,
         "settings-welcome-library-line": .settingsWelcomeLibraryLine,
         "settings-welcome-moves-line": .settingsWelcomeMovesLine,
         "settings-welcome-moves-title": .settingsWelcomeMovesTitle,
-        "settings-welcome-obsidian-more": .settingsWelcomeObsidianMore,
-        "settings-welcome-office-button": .settingsWelcomeOfficeButton,
-        "settings-welcome-office-footer": .settingsWelcomeOfficeFooter,
         "settings-welcome-paste-sentence": .settingsWelcomePasteSentence,
         "settings-welcome-practice-prompt": .settingsWelcomePracticePrompt,
         "settings-welcome-ready-help": .settingsWelcomeReadyHelp,
@@ -3912,30 +3936,24 @@ enum SettingsDeclaration {
         "settings-welcome-zotero-found": .settingsWelcomeZoteroFound,
         "settings-welcome-zotero-opening": .settingsWelcomeZoteroOpening,
         "settings-word": .settingsWord,
-        "settings-word-expired": .settingsWordExpired,
+        "settings-word-fields": .settingsWordFields,
+        "settings-word-fields-line": .settingsWordFieldsLine,
+        "settings-word-fields-words": .settingsWordFieldsWords,
         "settings-word-help": .settingsWordHelp,
         "settings-word-line": .settingsWordLine,
-        "settings-word-missing": .settingsWordMissing,
         "settings-word-needed": .settingsWordNeeded,
-        "settings-word-outdated": .settingsWordOutdated,
-        "settings-word-port-busy": .settingsWordPortBusy,
-        "settings-word-ready": .settingsWordReady,
-        "settings-word-refresh-blocked": .settingsWordRefreshBlocked,
         "settings-word-remove": .settingsWordRemove,
-        "settings-word-removing": .settingsWordRemoving,
-        "settings-word-renew": .settingsWordRenew,
-        "settings-word-restart": .settingsWordRestart,
         "settings-word-set-up": .settingsWordSetUp,
-        "settings-word-show-files": .settingsWordShowFiles,
-        "settings-word-stopped": .settingsWordStopped,
         "settings-word-title": .settingsWordTitle,
-        "settings-word-try-again": .settingsWordTryAgain,
-        "settings-word-update": .settingsWordUpdate,
         "settings-word-words": .settingsWordWords,
-        "settings-word-working": .settingsWordWorking,
         "settings-zotero-profile": .settingsZoteroProfile,
         "settings-zotero-profile-default": .settingsZoteroProfileDefault,
         "settings-zotero-profile-line": .settingsZoteroProfileLine,
+        "settings-zotero-web": .settingsZoteroWeb,
+        "settings-zotero-web-row-line": .settingsZoteroWebRowLine,
+        "settings-zotero-web-set-up": .settingsZoteroWebSetUp,
+        "settings-zotero-web-welcome": .settingsZoteroWebWelcome,
+        "settings-zotero-web-welcome-line": .settingsZoteroWebWelcomeLine,
         "setup-open-without-shortcut": .setupOpenWithoutShortcut,
         "setup-sample-title": .setupSampleTitle,
         "setup-samples": .setupSamples,
@@ -3943,5 +3961,77 @@ enum SettingsDeclaration {
         "shortcuts-description": .shortcutsDescription,
         "shortcuts-use-default": .shortcutsUseDefault,
         "verify-command": .verifyCommand,
+        "preview-actual-size": .previewActualSize,
+        "preview-back": .previewBack,
+        "preview-choose-file": .previewChooseFile,
+        "preview-cite": .previewCite,
+        "preview-cite-page": .previewCitePage,
+        "preview-cite-selection": .previewCiteSelection,
+        "preview-cite-through-page": .previewCiteThroughPage,
+        "preview-contents": .previewContents,
+        "preview-copied": .previewCopied,
+        "preview-copy": .previewCopy,
+        "preview-copy-selection": .previewCopySelection,
+        "preview-copy-with-citation": .previewCopyWithCitation,
+        "preview-empty-passages": .previewEmptyPassages,
+        "preview-error-cloud": .previewErrorCloud,
+        "preview-error-damaged": .previewErrorDamaged,
+        "preview-error-image": .previewErrorImage,
+        "preview-error-large": .previewErrorLarge,
+        "preview-error-missing": .previewErrorMissing,
+        "preview-error-no-pdf": .previewErrorNoPdf,
+        "preview-error-page": .previewErrorPage,
+        "preview-error-password": .previewErrorPassword,
+        "preview-error-print": .previewErrorPrint,
+        "preview-error-scan": .previewErrorScan,
+        "preview-error-slow": .previewErrorSlow,
+        "preview-error-unavailable": .previewErrorUnavailable,
+        "preview-export-passages": .previewExportPassages,
+        "preview-find": .previewFind,
+        "preview-fit-width": .previewFitWidth,
+        "preview-forward": .previewForward,
+        "preview-go-to-page": .previewGoToPage,
+        "preview-highlight": .previewHighlight,
+        "preview-inferred": .previewInferred,
+        "preview-loading": .previewLoading,
+        "preview-matches": .previewMatches,
+        "preview-next-match": .previewNextMatch,
+        "preview-next-page": .previewNextPage,
+        "preview-no-matches": .previewNoMatches,
+        "preview-no-text": .previewNoText,
+        "preview-note": .previewNote,
+        "preview-open": .previewOpen,
+        "preview-open-in": .previewOpenIn,
+        "preview-open-original": .previewOpenOriginal,
+        "preview-open-window": .previewOpenWindow,
+        "preview-open-zotero": .previewOpenZotero,
+        "preview-page-confirmed-label": .previewPageConfirmedLabel,
+        "preview-page-failed": .previewPageFailed,
+        "preview-page-loading": .previewPageLoading,
+        "preview-page-pdf-label": .previewPagePdfLabel,
+        "preview-page-text": .previewPageText,
+        "preview-page-thumbnail": .previewPageThumbnail,
+        "preview-pages": .previewPages,
+        "preview-passages": .previewPassages,
+        "preview-previous-match": .previewPreviousMatch,
+        "preview-previous-page": .previewPreviousPage,
+        "preview-print": .previewPrint,
+        "preview-recent": .previewRecent,
+        "preview-recognized": .previewRecognized,
+        "preview-retry": .previewRetry,
+        "preview-review-scan": .previewReviewScan,
+        "preview-save-as": .previewSaveAs,
+        "preview-share": .previewShare,
+        "preview-shortcuts": .previewShortcuts,
+        "preview-sidebar": .previewSidebar,
+        "preview-try-again": .previewTryAgain,
+        "preview-use-page": .previewUsePage,
+        "preview-use-printed-page": .previewUsePrintedPage,
+        "preview-window": .previewWindow,
+        "preview-zoom": .previewZoom,
+        "preview-zoom-in": .previewZoomIn,
+        "preview-zoom-out": .previewZoomOut,
+        "preview-zoom-reset": .previewZoomReset,
+        "settings-detail-select": .settingsDetailSelect,
     ]
 }

@@ -5,7 +5,7 @@
   <node oor:name="AddonUI">
     <node oor:name="OfficeMenuBar">
       <node oor:name="org.ibiscite.ibis" oor:op="replace">
-        <prop oor:name="Title" oor:type="xs:string"><value>Ibis</value></prop>
+        <prop oor:name="Title" oor:type="xs:string"><value>@TITLE@</value></prop>
         <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
         <prop oor:name="Context" oor:type="xs:string"><value>com.sun.star.text.TextDocument</value></prop>
         <node oor:name="Submenu">

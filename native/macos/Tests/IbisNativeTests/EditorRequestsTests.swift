@@ -5,7 +5,7 @@ import XCTest
 
 final class EditorRequestsTests: XCTestCase {
     @MainActor
-    func testEditorWaitAndDeliveryUseTheRequestedFormat() async throws {
+    func testEditorSubscriptionAndDeliveryUseTheRequestedFormat() async throws {
         let fixture = try Fixture()
         let port = try localPort()
         try FileManager.default.createDirectory(at: fixture.settings.deletingLastPathComponent(),
@@ -20,8 +20,7 @@ final class EditorRequestsTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         let waiting = engine.separateConnection()
-        let idle = try await waiting.waitForEditor(after: 0)
-        XCTAssertNil(idle.request)
+        _ = try await waiting.desktopChanges()
         let status = try await engine.readSettings()
         let address = try XCTUnwrap(status.editorEndpoint.address)
         var url = try XCTUnwrap(URLComponents(string: address))
@@ -29,7 +28,7 @@ final class EditorRequestsTests: XCTestCase {
 
         let opened = expectation(description: "the editor's request reaches the Mac client")
         let ended = expectation(description: "the Mac client learns the request ended")
-        var request: UInt64?
+        var request: String?
         let listener = EditorRequests(engine: waiting, open: { id in
             request = id
             opened.fulfill()
@@ -51,7 +50,7 @@ final class EditorRequestsTests: XCTestCase {
         await fulfillment(of: [opened], timeout: 6)
 
         let id = try XCTUnwrap(request)
-        let picker = try await engine.open(PickerOpenRequest(app: nil, appRun: nil, editor: id, file: nil,
+        let picker = try await engine.openWhenRead(PickerOpenRequest(app: nil, appRun: nil, editor: id, file: nil,
                                                            historyDocument: nil, identity: nil, language: .enUS, presentation: nil, reload: nil,
                                                            resume: false, rowsFirst: nil, site: nil, summoned: true))
         XCTAssertEqual(picker.state.screen.deliveryPlan.action, .sendToEditor)

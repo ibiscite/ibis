@@ -17,6 +17,10 @@ pub struct SystemActionRequest {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SystemAction {
+    /// Review-only. Accept no library, destination or delivery arguments from a link.
+    PickerLink {
+        url: String,
+    },
     Search {
         query: String,
     },
@@ -41,9 +45,14 @@ pub enum SystemAction {
     VerifyCitations {
         text: String,
     },
+    /// Apply a finding to the original clipboard snapshot without another lookup.
+    FixCitation {
+        text: String,
+        review: Box<CitationReview>,
+        index: usize,
+    },
     Recent {
-        id: Fingerprint,
-        bibliography: bool,
+        copy: RecentAction,
     },
     AiStatus {},
     AiAdditions {
@@ -53,6 +62,10 @@ pub enum SystemAction {
     McpClients {},
     McpSetup {
         client: String,
+    },
+    /// Live desktop search uses the same device grants as Spotlight.
+    DesktopSearch {
+        query: String,
     },
     SpotlightLibraries {},
     SpotlightPage {
@@ -64,13 +77,23 @@ pub enum SystemAction {
     },
 }
 
+/// Bound by the engine when it offers a tray item. Only the fingerprint
+/// and the choice of rendering travel back, never the label or rich content.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecentAction {
+    pub id: Fingerprint,
+    pub bibliography: bool,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SystemReferenceChange {
     AddVerifiedCitation {
-        identifier: String,
         file: Option<String>,
-        library: LibraryId,
+        language: Language,
+        review: Box<CitationReview>,
+        index: usize,
     },
     ReviewAiAddition {
         decision: AiAdditionDecision,
@@ -81,6 +104,7 @@ pub enum SystemReferenceChange {
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SystemReferenceChanged {
     pub completed: bool,
+    pub review: Option<CitationReview>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -162,25 +186,35 @@ pub struct AiAdditionReceipt {
     pub text: String,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CitationCopy {
+    pub text: String,
+    pub label: String,
+    pub count: usize,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct CitationReview {
+    pub copy: CitationCopy,
     pub rows: Vec<CitationReviewRow>,
     pub message: Option<String>,
     pub report: String,
     pub library: Option<LibraryId>,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct CitationReviewRow {
     pub citation: String,
     pub label: String,
     pub detail: String,
     pub status: CitationReviewStatus,
+    /// Keep the original spans across fixes. Numbered references may share edits.
     pub fix: Vec<CitationCorrection>,
+    pub fixed: bool,
     pub identifier: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum CitationReviewStatus {
     InLibrary,
@@ -266,7 +300,10 @@ pub struct MaintenanceRequest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum MaintenanceKind {
+    Installation,
     Word,
+    #[serde(rename = "libreoffice")]
+    LibreOffice,
     Obsidian,
     AiApp,
     Cache,
@@ -310,4 +347,82 @@ pub struct MaintenanceResult {
     pub confirm: Option<String>,
     /// The other button: Cancel beside a confirm button, OK alone.
     pub dismiss: String,
+}
+
+/// One explicit turn. Setup may prompt for consent, so it must never be replayed.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IntegrationRequest {
+    pub language: Language,
+    pub action: IntegrationAction,
+    /// The native app can see its own server and Office containers even when
+    /// the helper cannot.
+    pub server_ready: Option<bool>,
+    pub placement_blocked: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum IntegrationAction {
+    WordStatus {},
+    SetUpWord {},
+    RemoveWord {},
+    ObsidianStatus {},
+    SetUpVault { path: String },
+    RemoveVault { path: String },
+    UpdateVault { path: String },
+    LibreOfficeStatus {},
+    AddToLibreOffice {},
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct IntegrationButton {
+    pub label: String,
+    pub action: IntegrationAction,
+    pub progress: Option<String>,
+    /// Run this locally before asking the engine for the new state.
+    pub before: Option<WordEffect>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WordEffect {
+    StopServer,
+    RestartServer,
+    RevealFiles,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WordServerChange {
+    Start,
+    Stop,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct WordCopies {
+    pub manifest: String,
+    pub add_in_files: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct IntegrationVault {
+    pub name: String,
+    pub path: String,
+    pub status: String,
+    pub installed: bool,
+    pub toggle: IntegrationAction,
+    pub update: Option<IntegrationButton>,
+}
+
+/// The new state even after a failed change. All visible text, including
+/// recovery instructions, is in the requested language.
+#[derive(Default, Serialize, Deserialize, JsonSchema)]
+pub struct IntegrationResult {
+    pub status: String,
+    pub problem: Option<String>,
+    pub button: Option<IntegrationButton>,
+    pub vaults: Vec<IntegrationVault>,
+    pub copies: Option<WordCopies>,
+    pub word_server: Option<WordServerChange>,
 }

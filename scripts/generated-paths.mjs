@@ -15,8 +15,13 @@ export const OUTPUTS = Object.freeze({
   macLayout: "native/macos/Sources/IbisNative/Picker/LayoutTokens.swift",
   windowsLayout: "native/windows/IbisPicker/LayoutTokens.g.cs",
   linuxLayout: "native/linux/src/layout_tokens.rs",
+  windowsDesign: "native/windows/IbisPicker/DesignTokens.g.xaml",
+  windowsInsets: "native/windows/IbisPicker/DesignInsets.g.xaml",
+  linuxDesign: "native/linux/src/tokens.css",
   cli: "docs/cli.md",
   obsidianPlugin: "plugins/obsidian/main.js",
+  wordDeadlines: "plugins/word/deadlines.generated.mjs",
+  wordPickerInputs: "plugins/word/picker-inputs.generated.mjs",
   wordActionErrors: "plugins/word/action-errors.generated.mjs",
 });
 

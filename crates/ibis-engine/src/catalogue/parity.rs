@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// CLDR's plural category names, as Fluent variant keys spell them.
 const CATEGORIES: [&str; 6] = ["zero", "one", "two", "few", "many", "other"];
 
-/// Messages only English carries: each language's name in that language,
+/// Each language’s name in that language,
 /// which Settings shows in every language, so a reader finds their own.
 pub const OWN_NAME: &str = "language-name-";
 
@@ -32,6 +32,7 @@ struct Facts {
     plurals: Vec<(String, BTreeSet<String>)>,
     /// The variables outside the attributes only English has.
     shared: BTreeSet<String>,
+    own_name: Option<String>,
 }
 
 fn inline(expression: &InlineExpression<&str>, facts: &mut Facts) {
@@ -133,6 +134,11 @@ fn entries(source: &str) -> Result<BTreeMap<String, Facts>, String> {
         let mut facts = Facts::default();
         if let Some(value) = value {
             pattern(value, &mut facts);
+            if id.starts_with(OWN_NAME)
+                && let [PatternElement::TextElement { value }] = value.elements.as_slice()
+            {
+                facts.own_name = Some((*value).to_owned());
+            }
         }
         // A translation leaves out `.cli` and the like, and their variables.
         let (english_only, shared): (Vec<_>, Vec<_>) = attributes
@@ -240,7 +246,7 @@ pub fn problems(english: &str, translation: &str, tag: &str) -> Vec<String> {
             found.push(format!("{id}: English has no such message"));
             continue;
         };
-        if id.starts_with(OWN_NAME) {
+        if id.starts_with(OWN_NAME) && (facts.own_name.is_none() || facts.own_name != source.own_name) {
             found.push(format!("{id}: a language keeps its own name in every language"));
             continue;
         }

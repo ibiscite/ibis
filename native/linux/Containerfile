@@ -11,5 +11,5 @@ RUN sed -i 's|http://|https://|g' /etc/apt/sources.list.d/*.sources \
  && apt-get "$@" update -qq \
  && DEBIAN_FRONTEND=noninteractive apt-get "$@" install -y -qq ca-certificates build-essential pkg-config \
     libgtk-4-dev libadwaita-1-dev libglib2.0-bin dbus-daemon xvfb xauth openbox xdotool xclip x11-utils \
-    at-spi2-core python3-pyatspi imagemagick xcompmgr >/dev/null \
+    at-spi2-core python3-pyatspi imagemagick xcompmgr poppler-utils >/dev/null \
  && update-ca-certificates >/dev/null && rm -rf /var/lib/apt/lists/*

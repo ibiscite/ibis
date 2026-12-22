@@ -36,9 +36,12 @@ impl UrlFields for ibis_core::contract::Csl {
 }
 
 pub(crate) fn remove_private_urls(csl: &mut impl UrlFields) -> bool {
-    let mut removed = csl.text("URL").is_some_and(|url| PublicUrl::new(url).is_none());
-    if removed {
-        csl.drop_field("URL");
+    let mut removed = false;
+    for field in ["URL", "archive-url"] {
+        if csl.text(field).is_some_and(|url| PublicUrl::new(url).is_none()) {
+            csl.drop_field(field);
+            removed = true;
+        }
     }
     if let Some(note) = csl.text("note") {
         let (safe, note_removed) = without_private_urls(note);

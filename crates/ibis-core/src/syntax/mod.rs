@@ -155,7 +155,7 @@ impl SyntaxCapabilities {
             .filter(|form| self.forms.contains(form) || *form == Narrative && self.narrative.is_some())
             .collect()
     }
-    pub fn prefix_support(&self, form: CitationForm) -> FieldSupport {
+    fn prefix_support(&self, form: CitationForm) -> FieldSupport {
         self.prefix
             .iter()
             .find_map(|(candidate, support)| (*candidate == form).then_some(*support))
@@ -682,7 +682,11 @@ struct Pick<'a> {
 /// The immutable snapshot is the complete resolution boundary. Engine callers
 /// choose their newest snapshot atomically before invoking this pure method.
 pub fn cite(snapshot: &Snapshot, request: &CitationRequest) -> Result<CitationResult, CitationError> {
-    cite_with_fields(snapshot, request, CitableFields::new)
+    let project_fields: FieldProjection = match &request.output {
+        OutputSpec::Key { syntax, .. } if syntax == "csv" => CitableFields::for_csv,
+        _ => CitableFields::new,
+    };
+    cite_with_fields(snapshot, request, project_fields)
 }
 
 /// Render a key output with a caller's projection for exported metadata.

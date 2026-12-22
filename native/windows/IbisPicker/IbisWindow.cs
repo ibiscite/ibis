@@ -3,7 +3,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using System.Runtime.InteropServices;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
@@ -18,31 +17,35 @@ public sealed partial class IbisWindow : Window
     private readonly CancellationTokenSource closing = new();
     private PickerEngine? engine;
     private HomeModel? model;
-    private bool showSinceOpening;
+    internal Action<ProjectAppendUndo?>? DidAppendProject { get; set; }
+    private Func<PickerEngine, HomeWords, Task>? pendingCommand;
+    internal Action<ItemRef, string?>? OpenCitedPreview { get; set; }
+    private bool pendingCited;
     private HomeDocument? document;
-    private string? citedBibFile;
-    // The change Review Changes shows, made with its confirm; then the one Undo restores.
-    private Func<string?, BibRequest>? reviewing;
-    private string? reviewConfirm;
-    private (string Path, string Token)? receipt;
+    private HomeDocumentTools? tools;
+    private ItemRef[] citedItems = [];
+    private StackPanel? inlinePreview;
+    private FindingRow? previewRow;
+    private abstract record ChangeUndo;
+    private sealed record ManuscriptUndo(HomeWorkUndoRename Request) : ChangeUndo;
+    private sealed record BibliographyUndo(BibRequestUndo Request, string? Recheck) : ChangeUndo;
+    private ChangeUndo? receipt;
     private bool busy;
     private bool canCancel;
-    private bool cancelRequested;
+    private CancellationTokenSource? cancelJob;
 
     internal IbisWindow()
     {
         InitializeComponent();
         SettingsDeclaration.Mirror(this);
-        Title = SettingsDeclaration.Text("app");
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
-        SystemBackdrop = new MicaBackdrop();
-        WindowChrome.Extend(this, WindowTitleBar, Title, tall: false);
+        WindowChrome.Extend(this, WindowTitleBar, SettingsDeclaration.Text("app"));
         RetryButton.Content = SettingsDeclaration.Text("tryAgain");
         Navigation.Loaded += WindowLoaded;
         Navigation.SelectionChanged += NavigationSelectionChanged;
         Closed += (_, _) =>
         {
             closing.Cancel();
+            sharePresenter.Dispose();
             engine?.Dispose();
             engine = null;
         };
@@ -55,52 +58,59 @@ public sealed partial class IbisWindow : Window
         await LoadAsync();
     }
 
-    /// <summary>Read the window's model, then show what the picker asked for once nothing else runs.</summary>
-    private async Task LoadAsync()
-    {
-        await LoadModelAsync();
-        // Selecting Cited reads it; inside the load that read would find the window busy and skip.
-        if (showSinceOpening && model is not null)
-            Navigation.SelectedItem = CitedItem;
-    }
-
-    private Task LoadModelAsync() => RunAsync(async client =>
+    private Task LoadAsync() => RunAsync(async client =>
     {
         var loaded = await client.ReadHomeAsync(closing.Token);
         closing.Token.ThrowIfCancellationRequested();
         model = loaded;
         var words = loaded.Words;
-        DocumentsHeader.Content = words.Documents;
-        DocumentItem.Content = loaded.Sections.First(row => row.Section == HomeSection.ThisDocument).Title;
-        DocumentItem.Visibility = Visibility.Visible;
-        Navigation.SelectedItem = DocumentItem;
+        DocumentsHeader.Content = DocumentsTitle.Text = words.Documents;
         ChooseItem.Content = HomeChooseDocument.Content = words.ChooseDocument;
-        EmptyHeading.Text = HomeCheckDocument.Label = words.CheckDocument;
         DropHint.Text = words.DropDocument;
-        OpenDocumentButton.Label = words.OpenDocument;
         CancelButton.Content = words.Cancel;
-        LibraryHeader.Content = words.Library;
+        LibraryItem.Content = LibraryTitle.Text = loaded.Sections.First(row => row.Section == HomeSection.Library).Title;
+        LibrarySearch.PlaceholderText = words.SearchReferences;
+        AutomationProperties.SetName(LibrarySearch, words.SearchReferences);
+        AutomationProperties.SetName(LibraryRows, words.AllReferences);
+        AutomationProperties.SetHelpText(LibraryRows, words.Peek);
+        AutomationProperties.SetName(LibraryYear, words.Year);
+        ToolTipService.SetToolTip(LibraryYear, words.Year);
+        LibraryPrevious.Content = words.Previous;
+        LibraryNext.Content = words.Next;
+        PeekHeading.Text = words.Peek;
+        LibraryRefresh.Content = words.Refresh;
         CitedItem.Content = CitedTitle.Text = loaded.Sections.First(row => row.Section == HomeSection.Cited).Title;
+        foreach (var combo in new[] { DocumentStyle, CitedStyle })
+        {
+            AutomationProperties.SetName(combo, words.CitationStyle);
+            combo.DisplayMemberPath = nameof(SettingsCatalogueOption.Label);
+            combo.ItemsSource = loaded.Styles.Prepend(new SettingsCatalogueOption("", words.DefaultStyle)).ToArray();
+            combo.SelectedIndex = 0;
+            combo.SelectionChanged += StyleChanged;
+        }
         CitedHistory.Header = words.History;
         CitedAll.Content = words.HistoryAll;
         CitedSinceOpening.Content = words.HistorySinceOpening;
-        CitedHistory.SelectedItem = showSinceOpening ? CitedSinceOpening : CitedAll;
+        CitedHistory.SelectedItem = pendingCited ? CitedSinceOpening : CitedAll;
         CitedRefresh.Content = words.Refresh;
-        CheckLibrary.Content = words.CheckLibrary;
-        TidyFile.Content = words.TidyFile;
-        RenameFiles.Content = words.RenameFiles;
-        FreePdfs.Content = words.FreePdfs;
         UndoChange.Content = words.Undo;
-        LibraryChanges.Header = words.ReviewChanges;
-        CitedBibliographyHeading.Text = words.Bibliography;
+        if (!pendingCited)
+        {
+            Navigation.SelectedItem = LibraryItem;
+            await ReadLibraryAsync(client);
+        }
     });
 
     /// <summary>The picker's Cited Since Opening: Cited, narrowed to this run of Ibis.</summary>
     internal void ShowCitedSinceOpening()
     {
-        showSinceOpening = true;
-        if (model is null)
+        // A selection starts a read, which would be skipped while the overview or another job runs.
+        if (model is null || busy)
+        {
+            pendingCited = true;
             return;
+        }
+        pendingCited = false;
         // Changing either selection reads Cited again; asked again while it shows, read it here.
         bool shown = ReferenceEquals(Navigation.SelectedItem, CitedItem) && ReferenceEquals(CitedHistory.SelectedItem, CitedSinceOpening);
         CitedHistory.SelectedItem = CitedSinceOpening;
@@ -121,9 +131,16 @@ public sealed partial class IbisWindow : Window
 
     private async void NavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
+        ClearPreview();
+        SaveReceipt.IsOpen = false;
         RefreshControls();
-        if (model is not null && ReferenceEquals(args.SelectedItem, CitedItem))
+        if (model is null || busy)
+            return;
+        LibraryScroll.ChangeView(null, 0, null, true);
+        if (ReferenceEquals(args.SelectedItem, CitedItem))
             await ReadCitedAsync();
+        else if (ReferenceEquals(args.SelectedItem, LibraryItem))
+            await RunAsync(ReadLibraryAsync);
     }
 
     private async void CitedHistoryChanged(object sender, SelectionChangedEventArgs args)
@@ -136,151 +153,173 @@ public sealed partial class IbisWindow : Window
 
     private Task ReadCitedAsync() => RunAsync(async client =>
     {
+        citedItems = [];
+        CitedStyle.Visibility = Visibility.Collapsed;
         CitedList.ItemsSource = null;
         CitedMessage.Visibility = Visibility.Collapsed;
         CitedBibliography.Visibility = Visibility.Collapsed;
-        CitedBibliographyText.Text = "";
         HomeWork work = ReferenceEquals(CitedHistory.SelectedItem, CitedSinceOpening)
             ? new HomeWorkCitedSinceOpening() : new HomeWorkCited();
         if (await JobAsync(client, work) is HomeResultCited cited && model is not null)
         {
             var words = model.Words;
             CitedList.ItemsSource = cited.Groups.Select(group => new CitedGroup(group.Title, group.References
-                .Select(reference => new CitedReference(reference.Title, reference.Item, group.App, words.Recopy))
+                .Select(reference => new CitedReference(reference.Title, reference.Item, group.App, words.Recopy, SettingsDeclaration.Text("reader-show"), SettingsDeclaration.Text("palette-actions-title")))
                 .ToArray(), words)).ToArray();
             CitedMessage.Text = cited.Message;
             CitedMessage.Visibility = cited.Groups.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            var items = cited.Groups.SelectMany(group => group.References).Select(reference => reference.Item).Distinct().ToArray();
-            if (items.Length > 0 && await JobAsync(client, new HomeWorkReviewBibliography(items)) is HomeResultBibliography bibliography)
+            citedItems = cited.Groups.SelectMany(group => group.References).Select(reference => reference.Item).Distinct().ToArray();
+            if (citedItems.Length > 0)
             {
-                CitedBibliographyText.Text = bibliography.Text;
-                CitedBibliography.Visibility = Visibility.Visible;
+                CitedStyle.Visibility = Visibility.Visible;
+                await BibliographyAsync(client, CitedStyle);
             }
         }
-        await ReadCitedLibraryAsync(client);
     });
 
-    private async Task ReadCitedLibraryAsync(PickerEngine client)
+    private static string? StyleId(ComboBox combo) =>
+        combo.SelectedItem is SettingsCatalogueOption { Id.Length: > 0 } option ? option.Id : null;
+
+    private async void StyleChanged(object sender, SelectionChangedEventArgs args)
     {
-        var settings = await client.ReadSettingsAsync(closing.Token);
-        closing.Token.ThrowIfCancellationRequested();
-        string? file = settings.Libraries.FirstOrDefault()?.File;
-        string? bib = string.Equals(Path.GetExtension(file), ".bib", StringComparison.OrdinalIgnoreCase) ? file : null;
-        if (bib != citedBibFile)
-            ClearLibraryReport();
-        citedBibFile = bib;
-        CitedLibraryName.Text = Path.GetFileName(bib) ?? "";
-        CitedLibrary.Visibility = bib is null ? Visibility.Collapsed : Visibility.Visible;
+        if (!busy && sender is ComboBox combo)
+            await RunAsync(client => BibliographyAsync(client, combo));
     }
 
-    private async void CheckLibraryClicked(object sender, RoutedEventArgs args)
+    private async Task BibliographyAsync(PickerEngine client, ComboBox combo)
     {
-        await RunAsync(async client =>
-        {
-            await ReadCitedLibraryAsync(client);
-            if (citedBibFile is not { } libraryFile)
-                return;
-            ClearLibraryReport();
-            if (await JobAsync(client, new HomeWorkCheckLibrary(), libraryFile) is not HomeResultReport result)
-                return;
-
-            var report = result.Report;
-            LibraryReportMessage.Text = report.Message;
-            LibraryReportNote.Text = report.Note ?? "";
-            LibraryReportNote.Visibility = report.Note is null ? Visibility.Collapsed : Visibility.Visible;
-            foreach (var finding in report.Findings)
-            {
-                var label = ReviewText(finding.Text);
-                LibraryFindings.Children.Add(finding.Kind == HomeFindingKind.FreeCopy &&
-                    Uri.TryCreate(finding.Link, UriKind.Absolute, out var link) &&
-                    (link.Scheme is "http" or "https") && !string.IsNullOrEmpty(link.Host)
-                    ? new HyperlinkButton { Content = label, NavigateUri = link }
-                    : label);
-            }
-            LibraryReport.Visibility = Visibility.Visible;
-            FrameworkElementAutomationPeer.CreatePeerForElement(LibraryReportMessage)
-                ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-            if (report.FixesFile is { } path && report.Fixes is { Length: > 0 } fixes)
-                await PreviewAsync(client, apply => new BibRequestFix(path, Apply: apply, Set: fixes));
-        });
+        bool cited = combo == CitedStyle;
+        var items = cited ? citedItems : tools?.Items;
+        var panel = cited ? CitedBibliography : DocumentBibliography;
+        panel.Visibility = Visibility.Collapsed;
+        if (items is not { Length: > 0 } || model is null ||
+            await JobAsync(client, new HomeWorkReviewBibliography(items, StyleId(combo))) is not HomeResultBibliography bibliography)
+            return;
+        panel.Children.Clear();
+        var heading = ReviewText(model.Words.Bibliography);
+        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+        panel.Children.Add(heading);
+        panel.Children.Add(ReviewText(bibliography.Text));
+        var copy = new Button { Content = model.Words.CopyBibliography };
+        copy.Click += (_, _) => CopyText(bibliography.Text, bibliography.Html, bibliography.Rtf);
+        panel.Children.Add(copy);
+        panel.Visibility = Visibility.Visible;
     }
 
-    /// <summary>Tidies the .bib file: journal names and protected capitals, shown first.</summary>
-    private async void TidyFileClicked(object sender, RoutedEventArgs args)
+    private void CitedPreviewClicked(object sender, RoutedEventArgs args)
     {
-        await RunAsync(async client =>
-        {
-            await ReadCitedLibraryAsync(client);
-            if (citedBibFile is not { } path || model is null)
-                return;
-            ClearLibraryReport();
-            LibraryReportMessage.Text = model.Words.TidyFile;
-            LibraryReportNote.Visibility = Visibility.Collapsed;
-            LibraryReport.Visibility = Visibility.Visible;
-            await PreviewAsync(client, apply => new BibRequestFix(path, Apply: apply, Capitals: true, Journals: true));
-        });
+        if (sender is Button { DataContext: CitedReference reference })
+            OpenCitedPreview?.Invoke(reference.Item, BibFile);
     }
 
-    /// <summary>Renames the .bib file's attached files after their references, shown first.</summary>
-    private async void RenameFilesClicked(object sender, RoutedEventArgs args) =>
-        await PreviewLibraryAsync(words => words.RenameFiles, path => apply => new BibRequestFix(path, Apply: apply, Files: true));
-
-    /// <summary>Saves free PDFs beside the .bib file and attaches them, shown first.</summary>
-    private async void FreePdfsClicked(object sender, RoutedEventArgs args) =>
-        await PreviewLibraryAsync(words => words.FreePdfs, path => apply => new BibRequestFix(path, Apply: apply, Pdfs: true));
-
-    /// <summary>Shows what a change to the cited .bib file would do, under its button's name.</summary>
-    private async Task PreviewLibraryAsync(Func<HomeWords, string> title, Func<string, Func<string?, BibRequest>> request)
+    private void ClearPreview()
     {
-        await RunAsync(async client =>
-        {
-            await ReadCitedLibraryAsync(client);
-            if (citedBibFile is not { } path || model is null)
-                return;
-            ClearLibraryReport();
-            LibraryReportMessage.Text = title(model.Words);
-            LibraryReportNote.Visibility = Visibility.Collapsed;
-            LibraryReport.Visibility = Visibility.Visible;
-            await PreviewAsync(client, request(path));
-        });
+        previewRow?.ShowPreview(null);
+        previewRow = null;
+        inlinePreview = null;
+        LibraryPreview.Content = AdditionsPreview.Content = null;
     }
 
-    /// <summary>Asks the engine what a change would do and shows it in Review Changes, unwritten.</summary>
-    private async Task PreviewAsync(PickerEngine client, Func<string?, BibRequest> request)
+    private async Task PreviewAsync(PickerEngine client, Func<string?, BibRequest> request,
+        string? recheck = null, FindingRow? row = null)
     {
-        if (await client.BibAsync(request(null), closing.Token) is not BibResultPreview preview)
+        ClearPreview();
+        var section = Navigation.SelectedItem;
+        if (model is not { Words: var words } ||
+            await client.BibAsync(request(null), closing.Token) is not BibResultPreview preview)
         {
             ShowProblem(SettingsDeclaration.Text("requestFailed"));
             return;
         }
-        // Nothing to change leaves only the summary, with no Apply.
-        bool changes = preview.Changes.Diff.Length > 0;
-        reviewing = changes ? request : null;
-        reviewConfirm = preview.Changes.Confirm;
-        ApplyChanges.Content = preview.Changes.Apply;
-        ApplyChanges.Visibility = changes ? Visibility.Visible : Visibility.Collapsed;
-        DrawLibraryChanges(preview.Changes);
+        closing.Token.ThrowIfCancellationRequested();
+        if (!ReferenceEquals(section, Navigation.SelectedItem))
+            return;
+        var changes = preview.Changes;
+        var rows = new StackPanel { Spacing = DesignTokens.GapTight };
+        var confirmed = changes.Presentation switch
+        {
+            ChangePresentation.Unchanged => null,
+            ChangePresentation.Inline or ChangePresentation.Diff or ChangePresentation.Batch => request(changes.Confirm),
+        };
+        if (confirmed is not null)
+        {
+            var file = ReviewText(changes.File);
+            file.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+            ToolTipService.SetToolTip(file, changes.File);
+            rows.Children.Add(file);
+        }
+        DrawChanges(rows, changes, words);
+        if (changes.Presentation == ChangePresentation.Batch && confirmed is not null)
+        {
+            var review = ReferenceDialog(words.ReviewChanges, rows);
+            review.PrimaryButtonText = changes.Apply;
+            if (await review.ShowAsync() == ContentDialogResult.Primary && !closing.IsCancellationRequested)
+                await ApplyAsync(client, confirmed, recheck);
+            return;
+        }
+
+        // A recycled list container can represent another finding. Attach to the originating row.
+        inlinePreview = rows;
+        previewRow = row;
+        if (row is not null)
+            row.ShowPreview(rows);
+        else if (recheck is not null)
+            AdditionsPreview.Content = rows;
+        else
+            LibraryPreview.Content = rows;
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
+        if (confirmed is not null)
+        {
+            var apply = new Button { Content = changes.Apply, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+            apply.Click += async (_, _) =>
+            {
+                if (!busy && ReferenceEquals(inlinePreview, rows))
+                {
+                    ClearPreview();
+                    await RunAsync(engine => ApplyAsync(engine, confirmed, recheck));
+                }
+            };
+            actions.Children.Add(apply);
+        }
+        var cancel = new Button { Content = words.Cancel };
+        cancel.Click += (_, _) =>
+        {
+            if (ReferenceEquals(inlinePreview, rows))
+                ClearPreview();
+        };
+        actions.Children.Add(cancel);
+        rows.Children.Add(actions);
     }
 
-    private async void ApplyChangesClicked(object sender, RoutedEventArgs args)
+    private async Task ApplyAsync(PickerEngine client, BibRequest change, string? recheck = null)
     {
-        if (reviewing is not { } request || model is null)
-            return;
-        await RunAsync(async client =>
+        var result = await client.BibAsync(change, closing.Token);
+        ClearLibraryReport();
+        if (result is not BibResultApplied applied || model is null)
         {
-            var change = request(reviewConfirm);
-            var result = await client.BibAsync(change, closing.Token);
-            ClearLibraryReport();
-            if (result is not BibResultApplied applied)
-            {
-                ShowProblem(SettingsDeclaration.Text("requestFailed"));
-                return;
-            }
-            receipt = applied.Undo is { } token && change is BibRequestFix fix ? (fix.Path, token) : null;
-            ChangeReceipt.Message = $"{model.Words.Applied} {applied.Changes.Summary}";
-            UndoChange.Visibility = receipt is null ? Visibility.Collapsed : Visibility.Visible;
-            ChangeReceipt.IsOpen = true;
-        });
+            ShowProblem(SettingsDeclaration.Text("requestFailed"));
+            return;
+        }
+        string? path = change switch
+        {
+            BibRequestAdd add => add.Path,
+            BibRequestFix fix => fix.Path,
+            _ => null,
+        };
+        receipt = applied.Undo is { } token && path is not null
+            ? new BibliographyUndo(new BibRequestUndo(path, token), recheck) : null;
+        ShowReceipt($"{model.Words.Applied} {applied.Changes.File} · {applied.Changes.Summary}");
+        if (recheck is not null)
+            await RecheckAsync(client, recheck);
+        else
+            await ReadOverviewAsync(client);
+    }
+
+    private void ShowReceipt(string message)
+    {
+        ChangeReceipt.Message = message;
+        UndoChange.Visibility = receipt is null ? Visibility.Collapsed : Visibility.Visible;
+        ChangeReceipt.IsOpen = true;
     }
 
     private async void UndoChangeClicked(object sender, RoutedEventArgs args)
@@ -289,45 +328,78 @@ public sealed partial class IbisWindow : Window
             return;
         await RunAsync(async client =>
         {
-            if (await client.BibAsync(new BibRequestUndo(undo.Path, undo.Token), closing.Token) is BibResultUndone)
+            ClearPreview();
+            switch (undo)
             {
-                receipt = null;
-                ChangeReceipt.IsOpen = false;
+                case ManuscriptUndo manuscript:
+                    if (await JobAsync(client, manuscript.Request) is not HomeResultReport report)
+                        return;
+                    DrawReport(report);
+                    break;
+                case BibliographyUndo bib:
+                    if (await client.BibAsync(bib.Request, closing.Token) is not BibResultUndone)
+                    {
+                        ShowProblem(SettingsDeclaration.Text("requestFailed"));
+                        return;
+                    }
+                    ClearLibraryReport();
+                    break;
             }
-            else
-                ShowProblem(SettingsDeclaration.Text("requestFailed"));
+            receipt = null;
+            ChangeReceipt.IsOpen = false;
+            if (undo is BibliographyUndo { Recheck: { } path })
+                await RecheckAsync(client, path);
+            else if (undo is BibliographyUndo)
+                await ReadOverviewAsync(client);
         });
+    }
+
+    private async Task RecheckAsync(PickerEngine client, string path)
+    {
+        DrawReport(await JobAsync(client, new HomeWorkCheckDocument(path)));
     }
 
     private void ClearLibraryReport()
     {
-        reviewing = null;
-        reviewConfirm = null;
-        LibraryReport.Visibility = LibraryChanges.Visibility = Visibility.Collapsed;
+        ClearPreview();
+        LibraryReport.Visibility = Visibility.Collapsed;
         LibraryFindings.Children.Clear();
-        LibraryChangeRows.Children.Clear();
     }
 
-    private void DrawLibraryChanges(ChangeSet changes)
+    private static void DrawChanges(StackPanel rows, ChangeSet changes, HomeWords words)
     {
-        LibraryChangeRows.Children.Add(ReviewText(changes.Summary));
+        rows.Children.Add(ReviewText(changes.Summary));
+        if (changes.Presentation == ChangePresentation.Unchanged)
+            return;
+        if (changes.Presentation == ChangePresentation.Diff)
+        {
+            rows.Children.Add(ReviewText(changes.Diff));
+            return;
+        }
         foreach (var entry in changes.Entries)
         {
-            var heading = ReviewText(entry.Title is { Length: > 0 } title ? $"{title} ({entry.Key})" : entry.Key);
+            string kind = entry.Change switch
+            {
+                EntryChangeKind.Added => words.ChangeAdded,
+                EntryChangeKind.Removed => words.ChangeRemoved,
+                EntryChangeKind.Changed => words.ChangeChanged,
+                EntryChangeKind.Moved => words.ChangeMoved,
+            };
+            var heading = ReviewText($"{kind} · {entry.DisplayKey}");
             heading.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
             AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level3);
-            LibraryChangeRows.Children.Add(heading);
+            rows.Children.Add(heading);
+            if (entry.Title is { Length: > 0 } title)
+                rows.Children.Add(ReviewText(title));
             foreach (var field in entry.Fields)
-            {
-                LibraryChangeRows.Children.Add(ReviewText(field.Field));
-                if (field.Before is { } before)
-                    LibraryChangeRows.Children.Add(ReviewText($"− {before}"));
-                if (field.After is { } after)
-                    LibraryChangeRows.Children.Add(ReviewText($"+ {after}"));
-            }
+                rows.Children.Add(ReviewText($"{field.Field}  {field.Comparison}"));
         }
-        LibraryChanges.Visibility = Visibility.Visible;
-        LibraryChanges.IsExpanded = true;
+        rows.Children.Add(new Expander
+        {
+            Header = words.ShowDiff, Content = ReviewText(changes.Diff),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        });
     }
 
     private static TextBlock ReviewText(string text) =>
@@ -338,56 +410,121 @@ public sealed partial class IbisWindow : Window
         if (sender is not Button { DataContext: CitedReference reference })
             return;
 
-        await RunAsync(async client =>
-        {
-            if (await JobAsync(client, new HomeWorkCopyCitation([reference.Item], reference.App)) is not HomeResultCopied copied)
-                return;
-
-            try
-            {
-                var data = new DataPackage();
-                data.SetText(copied.Text);
-                if (copied.Html is { } html)
-                    data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
-                if (copied.Rtf is { } rtf)
-                    data.SetRtf(rtf);
-                Clipboard.SetContent(data);
-                Clipboard.Flush();
-                CitedStatus.Text = copied.Message;
-            }
-            catch (COMException)
-            {
-                ShowProblem(SettingsDeclaration.Text("requestFailed"));
-            }
-        });
+        await RunAsync(client => CopyCitationAsync(client, reference.Item, reference.App, CitedStatus));
     }
 
-    private void CitedExportBibtexClicked(object sender, RoutedEventArgs args) =>
-        QueueCitedExport(sender, HomeExportFormat.Bibtex, "bib");
-
-    private void CitedExportCslJsonClicked(object sender, RoutedEventArgs args) =>
-        QueueCitedExport(sender, HomeExportFormat.CslJson, "json");
-
-    private void QueueCitedExport(object sender, HomeExportFormat format, string extension)
+    private async Task CopyCitationAsync(PickerEngine client, ItemRef item, string? app, TextBlock status)
     {
-        if (sender is MenuFlyoutItem { CommandParameter: ItemRef[] { Length: > 0 } items, Text: var label })
-            DispatcherQueue.TryEnqueue(async () => await ExportCitedAsync(items, format, extension, label));
+        if (await JobAsync(client, new HomeWorkCopyCitation([item], app)) is not HomeResultCopied copied)
+            return;
+
+        if (CopyText(copied.Text, copied.Html, copied.Rtf))
+            status.Text = copied.Message;
     }
 
-    private async Task ExportCitedAsync(ItemRef[] items, HomeExportFormat format, string extension, string label)
+    private bool CopyText(string text, string? html, string? rtf)
+    {
+        try
+        {
+            var data = new DataPackage();
+            data.SetText(text);
+            if (html is not null)
+                data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
+            if (rtf is not null)
+                data.SetRtf(rtf);
+            Clipboard.SetContent(data);
+            Clipboard.Flush();
+            return true;
+        }
+        catch (COMException)
+        {
+            ShowProblem(SettingsDeclaration.Text("requestFailed"));
+            return false;
+        }
+    }
+
+    private Task OpenReferenceAsync(ItemRef item) => RunAsync(async client =>
+    {
+        if (await JobAsync(client, new HomeWorkOpenReference(item)) is HomeResultOpen reference)
+            await OpenLinkAsync(reference.Uri);
+    });
+
+    private void ExportLoaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is not DropDownButton button || model is null) return;
+        var menu = new MenuFlyout();
+        button.Flyout = menu;
+        menu.Opening += (_, _) =>
+        {
+            menu.Items.Clear();
+            void AddShare(ItemRef[] items)
+            {
+                var share = new MenuFlyoutItem { Text = model.Words.Share };
+                share.Click += (_, _) => SharePack(new HomePackSourceSelection(items), null, CitedStyle);
+                menu.Items.Add(share);
+            }
+            if (button.DataContext is CitedReference reference)
+            {
+                var open = new MenuFlyoutItem { Text = model.Words.OpenReference };
+                open.Click += async (_, _) => await OpenReferenceAsync(reference.Item);
+                menu.Items.Add(open);
+                menu.Items.Add(new MenuFlyoutSeparator());
+                AddShare([reference.Item]);
+                AddExports(menu, model.Exports, [reference.Item]);
+            }
+            else if (button.DataContext is CitedGroup group)
+            {
+                AddShare(group.Items);
+                AddExports(menu, model.Exports, group.Items);
+            }
+        };
+    }
+
+    private void AddExports(MenuFlyout menu, HomeExport[] choices, ItemRef[]? items)
+    {
+        foreach (var choice in choices)
+        {
+            var item = new MenuFlyoutItem { Text = choice.Label };
+            item.Click += (_, _) => DispatcherQueue.TryEnqueue(async () =>
+                await SaveAsync(choice.File, choice.Label, path => items is null
+                    ? new HomeWorkExportDocument(path, choice.Format, tools!.Path, StyleId(DocumentStyle))
+                    : new HomeWorkExportReferences(path, choice.Format, items, StyleId(CitedStyle))));
+            menu.Items.Add(item);
+        }
+    }
+
+    private async Task SaveAsync(HomeSave file, string label, Func<string, HomeWork> request)
     {
         if (model is not { Words: var words } || busy || closing.IsCancellationRequested)
             return;
         try
         {
-            if (LibraryFilePicker.SaveNew(this, extension, words.ExportReferences, words.ReferencesFilename, label) is { } path)
+            if (LibraryFilePicker.SaveNew(this, file.Extension, label, file.Basename, label) is not { } path)
+                return;
+            await RunAsync(async client =>
             {
-                await RunAsync(async client =>
+                if (await JobAsync(client, request(path)) is not HomeResultReport result)
+                    return;
+                var report = result.Report;
+                SaveReceipt.Title = report.Message;
+                SaveReceipt.Message = string.Join("\n", report.Findings.Select(row => row.Text));
+                SaveReceipt.Severity = report.Saved is null ? InfoBarSeverity.Warning : InfoBarSeverity.Success;
+                SaveReceipt.ActionButton = null;
+                if (report.Saved is { } saved)
                 {
-                    if (await JobAsync(client, new HomeWorkExportReferences(path, format, items)) is HomeResultReport exported)
-                        CitedStatus.Text = exported.Report.Message;
-                });
-            }
+                    var actions = new DropDownButton { Content = Path.GetFileName(saved) };
+                    var menu = new MenuFlyout();
+                    var open = new MenuFlyoutItem { Text = words.OpenDocument };
+                    open.Click += async (_, _) => await OpenDocumentAsync(saved);
+                    var reveal = new MenuFlyoutItem { Text = words.RevealFile };
+                    reveal.Click += (_, _) => Reveal(saved);
+                    menu.Items.Add(open);
+                    menu.Items.Add(reveal);
+                    actions.Flyout = menu;
+                    SaveReceipt.ActionButton = actions;
+                }
+                SaveReceipt.IsOpen = true;
+            });
         }
         catch (COMException)
         {
@@ -442,30 +579,54 @@ public sealed partial class IbisWindow : Window
     private Task OpenPathAsync(string path) =>
         RunAsync(async client => DrawReport(await JobAsync(client, new HomeWorkOpenDocument(path))));
 
+    private void ClearFindings()
+    {
+        ClearPreview();
+        Findings.ItemsSource = null;
+        tools = null;
+        DocumentStyle.Visibility = DocumentBibliography.Visibility = Visibility.Collapsed;
+        DocumentActions.SecondaryCommands.Clear();
+        SaveReceipt.IsOpen = false;
+        ReviewAdditions.Tag = null;
+        Additions.Visibility = Visibility.Collapsed;
+    }
+
     private void ShowOpenedDocument(HomeDocument opened)
     {
+        ClearFindings();
+        if (document?.Path != opened.Path && receipt is ManuscriptUndo or BibliographyUndo { Recheck: not null })
+        {
+            receipt = null;
+            ChangeReceipt.IsOpen = false;
+        }
+        if (document?.Path != opened.Path) DocumentStyle.SelectedIndex = 0;
         document = opened;
+        DocumentActions.PrimaryCommands.Clear();
+        foreach (var action in opened.Actions)
+        {
+            var button = new AppBarButton { Label = action.Label, Icon = action.Target switch
+            {
+                HomeTargetCheckDocument => new SymbolIcon(Symbol.Find),
+                HomeTargetOpenDocument => new SymbolIcon(Symbol.OpenFile),
+                HomeTargetReveal => new SymbolIcon(Symbol.Folder),
+                _ => null,
+            } };
+            BindAction(button, action);
+            DocumentActions.PrimaryCommands.Add(button);
+        }
         HomeDocumentName.Text = opened.Name;
         DocumentItem.Content = opened.Name;
+        DocumentItem.Visibility = Visibility.Visible;
         ToolTipService.SetToolTip(DocumentItem, opened.Name);
-        Findings.ItemsSource = null;
         Navigation.SelectedItem = DocumentItem;
         RefreshControls();
     }
 
-    private async void CheckDocumentClicked(object sender, RoutedEventArgs args)
+    private async Task OpenDocumentAsync(string path)
     {
-        if (document is { } selected)
-            await RunAsync(async client => DrawReport(await JobAsync(client, new HomeWorkCheckDocument(selected.Path))));
-    }
-
-    private async void OpenDocumentClicked(object sender, RoutedEventArgs args)
-    {
-        if (document is not { } selected)
-            return;
         try
         {
-            if (await Launcher.LaunchFileAsync(await StorageFile.GetFileFromPathAsync(selected.Path)))
+            if (await Launcher.LaunchFileAsync(await StorageFile.GetFileFromPathAsync(path)))
                 return;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or COMException)
@@ -481,7 +642,7 @@ public sealed partial class IbisWindow : Window
             return;
         busy = true;
         JobStatus.Text = "";
-        CitedStatus.Text = "";
+        LibraryStatus.Text = CitedStatus.Text = "";
         Problem.IsOpen = false;
         RefreshControls();
         try
@@ -502,54 +663,138 @@ public sealed partial class IbisWindow : Window
         }
         finally
         {
-            busy = canCancel = cancelRequested = false;
+            busy = canCancel = false;
+            cancelJob = null;
             if (!closing.IsCancellationRequested)
+            {
                 RefreshControls();
+                if (model is not null && pendingCited)
+                    ShowCitedSinceOpening();
+                else if (model is not null && pendingCommand is { } command)
+                {
+                    pendingCommand = null;
+                    RunWhenReady(command);
+                }
+            }
         }
     }
 
     private async Task<HomeResult?> JobAsync(PickerEngine client, HomeWork work, string? libraryFile = null)
     {
         var token = closing.Token;
-        var job = await client.StartHomeAsync(work, token, libraryFile);
+        using var cancel = new CancellationTokenSource();
+        cancelJob = cancel;
+        if (work is HomeWorkCheckDocument or HomeWorkCheckDocumentLocal or HomeWorkRenameKey or HomeWorkUndoRename)
+            ClearFindings();
         bool showedDocument = false;
-        while (true)
+        void Draw(HomeJobState state)
         {
             token.ThrowIfCancellationRequested();
-            if (!showedDocument && job.OpenedDocument is { } opened)
+            if (!showedDocument && state.OpenedDocument is { } opened)
             {
                 ShowOpenedDocument(opened);
                 showedDocument = true;
             }
-            if (!job.Running)
-                break;
-            JobStatus.Text = job.Status;
-            canCancel = job.Cancellable;
+            if (state.Running) JobStatus.Text = state.Status;
+            canCancel = state.Cancellable;
             RefreshControls();
-            await Task.Delay(220, token);
-            job = await client.PollHomeAsync(job.Id, cancelRequested && job.Cancellable, token);
         }
-        canCancel = cancelRequested = false;
+        var job = await client.RunHomeAsync(work, token, libraryFile, Draw, cancel.Token);
+        cancelJob = null;
+        Draw(job);
         if (job.Result is null)
             ShowProblem(job.Status);
+        if (job.Result is HomeResultReport { Report.ProjectAppend: { } append })
+            DidAppendProject?.Invoke(append);
+        if (job.Result is HomeResultReport { Report.Tools: { } checkedTools })
+        {
+            tools = checkedTools;
+            if (work is HomeWorkOpenDocument) LibraryFilePicker.RememberDocument(tools.Path);
+            if (tools.Items.Length > 0)
+                await BibliographyAsync(client, DocumentStyle);
+        }
         return job.Result;
     }
 
     private void CancelClicked(object sender, RoutedEventArgs args)
     {
-        cancelRequested = true;
+        cancelJob?.Cancel();
         CancelButton.IsEnabled = false;
     }
 
     private void DrawReport(HomeResult? result)
     {
-        if (result is not HomeResultReport checkedDocument)
+        if (result is not HomeResultReport checkedDocument || model is not { Words: var words })
             return;
+        ClearPreview();
         var report = checkedDocument.Report;
-        ReportMessage.Text = report.Message;
+        if (report.Tools is { } controls && controls.Exports.Length > 0)
+        {
+            DocumentStyle.Visibility = Visibility.Visible;
+            var share = new AppBarButton { Label = words.Share, Icon = new SymbolIcon(Symbol.Share) };
+            share.Click += (_, _) => SharePack(new HomePackSourceDocument(controls.Path), null, DocumentStyle);
+            DocumentActions.SecondaryCommands.Add(share);
+            var menu = new MenuFlyout();
+            AddExports(menu, controls.Exports, null);
+            DocumentActions.SecondaryCommands.Add(new AppBarButton { Label = words.ExportReferences, Flyout = menu });
+            if (controls.Finish is { } file)
+            {
+                var finish = new AppBarButton { Label = words.FinishDocument };
+                finish.Click += async (_, _) => await SaveAsync(file, words.FinishDocument,
+                    path => new HomeWorkFinishDocument(path, controls.Path, StyleId(DocumentStyle)));
+                DocumentActions.SecondaryCommands.Add(finish);
+            }
+        }
+        ReportMessage.Text = report.Tools is { } checkedTools ? $"{report.Message} · {checkedTools.Summary}" : report.Message;
         ReportNote.Text = report.Note ?? "";
         ReportNote.Visibility = report.Note is null ? Visibility.Collapsed : Visibility.Visible;
-        Findings.ItemsSource = report.Findings;
+        Findings.ItemsSource = report.Findings.Select(finding => new FindingRow(finding)).ToArray();
+        Citations.Children.Clear();
+        if (report.Citations is { Length: > 0 } citations)
+        {
+            var title = ReviewText(words.Citations);
+            AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
+            Citations.Children.Add(title);
+            foreach (var citation in citations)
+            {
+                var row = ReviewText(string.Join("\n", new[] { citation.Text }.Concat(citation.Works ?? []).Append(citation.Place)));
+                AutomationProperties.SetAutomationId(row, "HomeCitation");
+                Citations.Children.Add(row);
+                if (citation.Items is [var single])
+                {
+                    var open = new Button { Content = words.OpenReference };
+                    open.Click += async (_, _) => await OpenReferenceAsync(single);
+                    Citations.Children.Add(open);
+                }
+                else if (citation.Items.Length > 1)
+                {
+                    var menu = new MenuFlyout();
+                    foreach (var (item, index) in citation.Items.Select((item, index) => (item, index)))
+                    {
+                        var open = new MenuFlyoutItem { Text = citation.Works?.ElementAtOrDefault(index) ?? item.Key };
+                        open.Click += async (_, _) => await OpenReferenceAsync(item);
+                        menu.Items.Add(open);
+                    }
+                    Citations.Children.Add(new DropDownButton { Content = words.OpenReference, Flyout = menu });
+                }
+            }
+        }
+        ReviewAdditions.Tag = report.Batch;
+        Additions.Visibility = Visibility.Collapsed;
+        if (report.Batch is { Target: HomeTargetAdd additions } batch)
+        {
+            AdditionsFile.Text = Path.GetFileName(additions.File);
+            ToolTipService.SetToolTip(AdditionsFile, additions.File);
+            AdditionsKeys.Text = string.Join(", ", additions.Entries.Select(entry => entry.Key));
+            ReviewAdditions.Content = batch.Label;
+            Describe(ReviewAdditions, batch);
+            Additions.Visibility = Visibility.Visible;
+        }
+        if (report.Undo is { } undo)
+        {
+            receipt = new ManuscriptUndo(new HomeWorkUndoRename(undo.Path, undo.Token));
+            ShowReceipt(undo.Text);
+        }
     }
 
     private void ShowProblem(string text)
@@ -564,20 +809,33 @@ public sealed partial class IbisWindow : Window
     private void RefreshControls()
     {
         bool cited = ReferenceEquals(Navigation.SelectedItem, CitedItem);
-        DocumentItem.IsEnabled = model is not null && (!busy || !cited);
+        bool library = ReferenceEquals(Navigation.SelectedItem, LibraryItem);
+        bool reading = ReferenceEquals(Navigation.SelectedItem, DocumentItem) && document is not null;
+        DocumentItem.IsEnabled = document is not null && (!busy || reading);
+        LibraryItem.IsEnabled = model is not null && (!busy || library);
         CitedItem.IsEnabled = model is not null && (!busy || cited);
-        ChooseItem.IsEnabled = HomeChooseDocument.IsEnabled = model is not null && !busy;
-        EmptyDocument.Visibility = !cited && model is not null && document is null ? Visibility.Visible : Visibility.Collapsed;
-        DocumentHeader.Visibility = !cited && document is not null ? Visibility.Visible : Visibility.Collapsed;
-        Findings.Visibility = !cited && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;
+        ChooseItem.IsEnabled = HomeChooseDocument.IsEnabled = RecentDocuments.IsEnabled = model is not null && !busy;
+        LibraryHeader.Visibility = LibraryDocuments.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
+        LibraryScroll.Visibility = library || cited ? Visibility.Visible : Visibility.Collapsed;
+        DocumentHeader.Visibility = reading ? Visibility.Visible : Visibility.Collapsed;
+        Findings.Visibility = reading && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;
+        Findings.IsEnabled = !busy;
         CitedHeader.Visibility = CitedContent.Visibility = cited ? Visibility.Visible : Visibility.Collapsed;
-        HomeCheckDocument.IsEnabled = OpenDocumentButton.IsEnabled = CitedHistory.IsEnabled = CitedRefresh.IsEnabled = !busy;
-        CheckLibrary.IsEnabled = TidyFile.IsEnabled = RenameFiles.IsEnabled = FreePdfs.IsEnabled = UndoChange.IsEnabled = !busy;
-        ApplyChanges.IsEnabled = !busy && reviewing is not null;
+        LocalLibrary.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
+        LocalLibrary.IsHitTestVisible = !busy;
+        LibraryScroll.IsEnabled = !cited || !busy;
+        DocumentActions.IsEnabled = CitedStyle.IsEnabled = CitedHistory.IsEnabled = CitedRefresh.IsEnabled = !busy;
+        LibraryBrowser.Visibility = library && overview?.Page is not null ? Visibility.Visible : Visibility.Collapsed;
+        LibraryRefresh.IsEnabled = LibrarySearch.IsEnabled = LibraryYear.IsEnabled = LibraryRows.IsEnabled = !busy;
+        LibraryPrevious.IsEnabled = !busy && overview?.Page?.Previous is not null;
+        LibraryNext.IsEnabled = !busy && overview?.Page?.Next is not null;
+        foreach (var control in LibraryActions.Children.Concat(ReferenceActions.Children).OfType<Button>())
+            control.IsEnabled = !busy;
+        UndoChange.IsEnabled = !busy;
         Activity.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         Progress.IsActive = busy;
         CancelButton.Visibility = canCancel ? Visibility.Visible : Visibility.Collapsed;
-        CancelButton.IsEnabled = !cancelRequested;
+        CancelButton.IsEnabled = cancelJob is { IsCancellationRequested: false };
     }
 
     private void SizeOnOpen()
@@ -585,13 +843,13 @@ public sealed partial class IbisWindow : Window
         double scale = Navigation.XamlRoot?.RasterizationScale ?? 1.0;
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         AppWindow.ResizeClient(new SizeInt32(Math.Min((int)Math.Ceiling(900 * scale), work.Width),
-            Math.Min((int)Math.Ceiling((600 + WindowChrome.Height(tall: false)) * scale), work.Height)));
+            Math.Min((int)Math.Ceiling((600 + WindowTitleBar.ActualHeight) * scale), work.Height)));
         var size = AppWindow.Size;
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             var client = AppWindow.ClientSize;
             presenter.PreferredMinimumWidth = (int)Math.Ceiling(720 * scale) + size.Width - client.Width;
-            presenter.PreferredMinimumHeight = (int)Math.Ceiling((480 + WindowChrome.Height(tall: false)) * scale) + size.Height - client.Height;
+            presenter.PreferredMinimumHeight = (int)Math.Ceiling((480 + WindowTitleBar.ActualHeight) * scale) + size.Height - client.Height;
         }
         AppWindow.Move(new PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2),
             work.Y + Math.Max(0, (work.Height - size.Height) / 2)));
@@ -603,4 +861,4 @@ public sealed record CitedGroup(string Title, CitedReference[] References, HomeW
     public ItemRef[] Items { get; } = References.Select(reference => reference.Item).ToArray();
 }
 
-public sealed record CitedReference(string Title, ItemRef Item, string? App, string CopyLabel);
+public sealed record CitedReference(string Title, ItemRef Item, string? App, string CopyLabel, string PreviewLabel, string ActionsLabel);

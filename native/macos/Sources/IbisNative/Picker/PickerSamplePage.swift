@@ -6,12 +6,20 @@ import SwiftUI
 /// citation as a footnote for notes styles. The shell only lays it out.
 struct PickerSamplePage: View {
     @Environment(\.pickerLayout) private var scale
-    @Environment(\.colorScheme) private var scheme
     let sample: PickerFormatSample
     let citation: PickerPeekText
     let entry: PickerPeekText?
 
     var body: some View {
+        GroupBox {
+            page
+                .foregroundStyle(Color(nsColor: .textColor))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var page: some View {
         VStack(alignment: .leading, spacing: scale.spacing) {
             PickerPageText(text: sentence)
             if let heading = sample.heading, let entry {
@@ -33,13 +41,6 @@ struct PickerSamplePage: View {
                 PickerPageText(text: footnote(mark))
             }
         }
-        .foregroundStyle(Color(nsColor: .textColor))
-        .padding(scale.inset)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        // Paper in light mode; in dark mode a calm lift over the glass, never a black block.
-        .background(scheme == .dark ? Color.primary.opacity(0.08) : Color(nsColor: .textBackgroundColor),
-                    in: scale.cardShape)
-        .accessibilityElement(children: .combine)
     }
 
     private var runs: [DisplayRun] { citation.display.nodes.flatMap(\.content) }

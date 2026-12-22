@@ -7,7 +7,7 @@
 use super::{MARKER, Receipt, WriteError, WriteProblem};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::Fingerprint;
-use ibis_core::contract::change::{ChangeSet, EntryChange, EntryChangeKind, FieldChange};
+use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, EntryChangeKind, FieldChange};
 use ibis_core::zotero::Library;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -129,25 +129,22 @@ fn item_change_set(name: &str, item: &Value, confirm: Fingerprint) -> ChangeSet 
                 Value::Array(list) if list.is_empty() => return None,
                 other => other.to_string(),
             };
-            Some(FieldChange {
-                field: field.clone(),
-                before: None,
-                after: Some(text),
-            })
+            Some(FieldChange::new(field.clone(), None, Some(text)))
         })
         .collect();
     let words = |id: &str| crate::catalogue::counted(id, &[], &[("count", 1)]).unwrap_or_default();
     ChangeSet {
+        presentation: ChangePresentation::Inline,
         file: name.to_owned(),
         summary: words("bib-change-added"),
         apply: words("bib-change-apply"),
-        entries: vec![EntryChange {
-            change: EntryChangeKind::Added,
-            key: item["title"].as_str().unwrap_or_default().to_owned(),
-            new_key: None,
-            title: None,
+        entries: vec![EntryChange::new(
+            EntryChangeKind::Added,
+            item["title"].as_str().unwrap_or_default().to_owned(),
+            None,
+            None,
             fields,
-        }],
+        )],
         diff: String::new(),
         confirm,
     }

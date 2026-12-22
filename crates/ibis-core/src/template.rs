@@ -426,7 +426,7 @@ fn escaped(escaping: Escaping, field: &str, value: &str) -> String {
         Escaping::Plain => value.into(),
         Escaping::Html => escape::html_escape(value),
         Escaping::Latex => escape::latex_affix_escape(value),
-        Escaping::Markdown if matches!(field, "URL" | "link") => value
+        Escaping::Markdown if matches!(field, "URL" | "link" | "archive-url") => value
             .replace('(', "%28")
             .replace(')', "%29")
             .replace('<', "%3C")
@@ -443,7 +443,7 @@ fn escaped(escaping: Escaping, field: &str, value: &str) -> String {
             escaped
         }
         // A link stays a link: only what would end it or the template is encoded.
-        Escaping::Wikitext if matches!(field, "URL" | "link") => {
+        Escaping::Wikitext if matches!(field, "URL" | "link" | "archive-url") => {
             let mut escaped = String::new();
             for ch in value.chars() {
                 match ch {

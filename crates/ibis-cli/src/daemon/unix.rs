@@ -45,11 +45,6 @@ impl Address {
         self.0.parent().unwrap_or(&self.0)
     }
 
-    #[cfg(target_os = "macos")]
-    pub(super) fn socket_path(&self) -> &Path {
-        &self.0
-    }
-
     pub fn prepare(&self) -> io::Result<()> {
         let dir = self.runtime_dir();
         let parent = dir.parent().ok_or(io::ErrorKind::InvalidInput)?;
@@ -201,22 +196,28 @@ impl Stream {
         }))
     }
     pub fn set_timeouts(&mut self, read: Option<Duration>, write: Duration) -> io::Result<()> {
-        let result = self
-            .0
-            .set_read_timeout(read)
-            .and_then(|()| self.0.set_write_timeout(Some(write)));
-        #[cfg(target_os = "macos")]
-        let result = result.map_err(|error| {
-            // Darwin rejects socket options with EINVAL after both directions close.
-            // The retiring daemon can close this peer between connect and the hello.
-            if error.raw_os_error() == Some(nix::libc::EINVAL) {
-                io::Error::new(io::ErrorKind::ConnectionReset, error)
-            } else {
-                error
-            }
-        });
-        result
+        self.set_read_timeout(read)?;
+        self.set_write_timeout(write)
     }
+    pub fn set_read_timeout(&mut self, read: Option<Duration>) -> io::Result<()> {
+        socket_option(self.0.set_read_timeout(read))
+    }
+    pub fn set_write_timeout(&mut self, write: Duration) -> io::Result<()> {
+        socket_option(self.0.set_write_timeout(Some(write)))
+    }
+}
+
+fn socket_option(result: io::Result<()>) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    let result = result.map_err(|error| {
+        // Darwin rejects socket options with EINVAL after both directions close.
+        if error.raw_os_error() == Some(nix::libc::EINVAL) {
+            io::Error::new(io::ErrorKind::ConnectionReset, error)
+        } else {
+            error
+        }
+    });
+    result
 }
 
 impl io::Read for Stream {
@@ -273,6 +274,96 @@ mod tests {
         let timeout = Duration::from_secs(2);
         let error = Stream(client).set_timeouts(Some(timeout), timeout).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
+    }
+
+    #[test]
+    fn a_trickling_frame_spends_one_read_budget() {
+        use super::super::{FrameSize, read_frame_by};
+        use std::io::{BufReader, Write};
+        use std::time::Instant;
+
+        let (client, mut peer) = UnixStream::pair().unwrap();
+        let sending = std::thread::spawn(move || {
+            for byte in b"Content-Length: 2\r\n\r\n{}" {
+                if peer.write_all(&[*byte]).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+        });
+        let mut reader = BufReader::new(Stream(client));
+        let until = Instant::now() + Duration::from_millis(100);
+        let error = read_frame_by::<serde_json::Value>(&mut reader, FrameSize::Request, until).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        drop(reader);
+        sending.join().unwrap();
+    }
+
+    #[test]
+    fn an_unread_response_spends_one_write_budget() {
+        use super::super::send_value_by;
+        use std::time::Instant;
+
+        let (client, _peer) = UnixStream::pair().unwrap();
+        let mut client = Stream(client);
+        let message = serde_json::Value::String("x".repeat(4 * 1024 * 1024));
+        let until = Instant::now() + Duration::from_millis(100);
+        let error = send_value_by(&mut client, &message, until).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    }
+
+    #[test]
+    fn losing_the_daemon_does_not_release_a_held_word_write() {
+        use super::super::{Endpoint, Framed, picker::Relay, relay_picker};
+        use serde_json::{Value, json};
+
+        let root = tempfile::tempdir().unwrap();
+        let address = Address(root.path().join("invented.sock"));
+        let endpoint = Endpoint(address.clone());
+        let pair = || {
+            let (a, b) = UnixStream::pair().unwrap();
+            (Framed::new(Stream(a)).unwrap(), Framed::new(Stream(b)).unwrap())
+        };
+        let (mut picker, shell) = pair();
+        let (mut daemon, engine) = pair();
+        let relay = std::thread::spawn(move || relay_picker(Relay::new(engine, shell.reader, shell.writer), endpoint));
+        let id = "c".repeat(32);
+        picker
+            .send(&json!({"jsonrpc":"2.0","id":1,"method":"picker/deliver","params":{"delivery":id}}))
+            .unwrap();
+        assert_eq!(daemon.receive::<Value>().unwrap()["id"], 1);
+        daemon
+            .send(&json!({"jsonrpc":"2.0","id":1,"result":{"word":{}}}))
+            .unwrap();
+        assert!(picker.receive::<Value>().unwrap()["result"]["word"].is_object());
+        picker.send(&json!("held")).unwrap();
+        assert_eq!(daemon.receive::<Value>().unwrap(), "held");
+        let changed = crate::server::library_changed(json!({"revision":1}));
+        daemon.send(&changed).unwrap();
+        assert_eq!(picker.receive::<Value>().unwrap(), changed);
+        assert!(address.lock("delivery").unwrap().is_none());
+        drop(daemon);
+
+        // Word still owns permission to write. Even after the relay notices
+        // the loss, an unrelated receipt must not let a successor through.
+        let mut document = Vec::new();
+        for (turn, delivery) in [(2, "d".repeat(32)), (3, id.clone()), (4, id)] {
+            assert!(address.lock("delivery").unwrap().is_none());
+            if turn == 4 {
+                document.push("Vale");
+            }
+            let effect = if turn == 3 { "paste-sent" } else { "word-inserted" };
+            picker
+                .send(&json!({"jsonrpc":"2.0","id":turn,"method":"picker/delivery-receipt",
+                                "params":{"delivery":delivery,"effect":{"outcome":effect},
+                                          "attempted_paste":false,"language":"en-US"}}))
+                .unwrap();
+            let reply = picker.receive::<Value>().unwrap();
+            assert_eq!(reply["error"]["data"]["code"], "source-unavailable");
+        }
+        assert!(relay.join().unwrap().is_err());
+        assert!(address.lock("delivery").unwrap().is_some());
+        assert_eq!(document, ["Vale"]);
     }
 
     #[test]

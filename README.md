@@ -17,7 +17,7 @@ or link you ask Ibis to look up, check, or archive.
 
 ### Mac
 
-Ibis is a native Mac app for Apple silicon, on macOS 26 and 27. It has two
+Ibis is a native Mac app for Apple silicon, on macOS 27. It has two
 update channels: Nightly, built from the latest changes, and numbered releases.
 Both are the same app, so installing one replaces the other. The native app
 ships on the Nightly channel for now.
@@ -51,7 +51,8 @@ Every release is an early preview.
 See [how to recognise official Ibis](TRADEMARKS.md#how-to-recognise-official-ibis).
 
 Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until their native Nightlies are available.
-On NixOS or with Nix, `nix run github:ibiscite/ibis` builds the current GNOME app; see [Nix and NixOS](docs/nix.md).
+On NixOS or with Nix, `nix run github:ibiscite/ibis` builds the GTK app. See [Nix and NixOS](docs/nix.md).
+For KDE Plasma, see [Linux desktops](docs/linux-desktops.md).
 On Arch Linux or Omarchy (Hyprland), see [Arch, Omarchy and Hyprland](docs/arch.md).
 
 ## First use
@@ -84,13 +85,13 @@ and citation features explain the differences.
 
 ## Use with Zotero
 
-Ibis reads Zotero 7–10, open or closed, including selected group libraries.
+Ibis reads Zotero 10, open or closed, including selected group libraries.
 While sharing is off, the desktop offers the Zotero profile with a saved
 copy. You can search its personal library and see when Ibis last read it.
 For a running Zotero, enable Settings › Advanced › Allow other applications
 on this computer to communicate with Zotero to get current references.
 
-Papers you read lately in Zotero's reader (Zotero 9 and later) come first
+Papers you read lately in Zotero's reader come first
 among equally good matches, fading over a month. `ibis highlights` and the
 AI apps' `highlights` tool list what you highlighted and noted in Zotero's
 reader, each passage with a citation at its page, loaded only when asked.

@@ -57,7 +57,8 @@ fn live_keys_come_from_one_read_only_call_per_batch() -> Result {
         result(json!({"ABCD2345": "Synthetic2026", "EFGH6789": null})),
         result(json!({"ABCD2345": "Synthetic2026"})),
     ])?;
-    let keys = LiveBbt::on_port(port).keys(None, &["ABCD2345", "EFGH6789", "bad:key"])?;
+    let until = Instant::now() + KEYS_DEADLINE;
+    let keys = LiveBbt::on_port(port).key_batch(None, &["ABCD2345", "EFGH6789", "bad:key"], until)?;
     assert_eq!(
         keys,
         BTreeMap::from([("ABCD2345".to_owned(), "Synthetic2026".to_owned())])
@@ -73,7 +74,7 @@ fn live_keys_come_from_one_read_only_call_per_batch() -> Result {
 
     // An answer that leaves out a key it was asked about is not "no key".
     assert_eq!(
-        LiveBbt::on_port(port).keys(None, &["ABCD2345", "EFGH6789"]),
+        LiveBbt::on_port(port).key_batch(None, &["ABCD2345", "EFGH6789"], until),
         Err(BbtError::Malformed)
     );
     Ok(())
@@ -94,63 +95,62 @@ fn zotero_without_better_bibtex_is_unavailable_not_an_error() -> Result {
         (302, "{}".to_owned()),
     ])?;
     let live = LiveBbt::on_port(port);
-    assert_eq!(live.keys(None, &["ABCD2345"]), Err(BbtError::Unavailable));
-    assert_eq!(live.keys(None, &["ABCD2345"]), Err(BbtError::Unavailable));
-    assert_eq!(live.keys(None, &["ABCD2345"]), Err(BbtError::Malformed));
+    let until = Instant::now() + KEYS_DEADLINE;
+    assert_eq!(live.key_batch(None, &["ABCD2345"], until), Err(BbtError::Unavailable));
+    assert_eq!(live.key_batch(None, &["ABCD2345"], until), Err(BbtError::Malformed));
+    assert_eq!(live.key_batch(None, &["ABCD2345"], until), Err(BbtError::Malformed));
     assert_eq!(live.libraries(), Err(BbtError::Malformed));
     Ok(())
 }
 
 #[test]
-fn the_closed_store_is_read_from_its_citationkey_table() -> Result {
-    let store = rusqlite::Connection::open_in_memory()?;
-    store.execute_batch(
-        "CREATE TABLE citationkey (itemID INTEGER PRIMARY KEY, itemKey TEXT, libraryID INTEGER,
-                                   citationKey TEXT, pinned INTEGER);
-         INSERT INTO citationkey VALUES (1, 'ABCD2345', 1, 'Synthetic2026', 0),
-                                        (2, 'EFGH6789', 3, 'Group2026', 1),
-                                        (3, 'IJKL2345', 1, '', 0),
-                                        (4, 'MNPQ6789', 1, NULL, 0);",
-    )?;
+fn live_keys_resume_after_the_work_cap_and_retry_an_interrupted_batch() {
+    let keys: Vec<_> = (0..=MAX_LIVE_KEYS).map(|number| format!("SYN{number:05}")).collect();
+    let mut scan = KeyScan::default();
+    let mut requests = 0;
+    let complete = scan
+        .advance(
+            keys.iter().map(String::as_str),
+            &mut KeyBudget::default(),
+            &|| false,
+            |batch, _| {
+                assert_eq!(batch.len(), BATCH);
+                assert_eq!(batch[0], keys[requests * BATCH]);
+                requests += 1;
+                Ok(BTreeMap::from([(batch[0].to_owned(), format!("Invented{requests}"))]))
+            },
+        )
+        .unwrap();
+    assert!(!complete);
+    assert_eq!(requests, MAX_LIVE_KEYS / BATCH);
+    assert_eq!(scan.values.len(), requests);
+
+    let mut budget = KeyBudget::default();
+    let wanted = keys[MAX_LIVE_KEYS].as_str();
     assert_eq!(
-        read_store(&store)?,
-        vec![
-            StoredKey {
-                library_id: 1,
-                item_key: "ABCD2345".into(),
-                citation_key: "Synthetic2026".into()
-            },
-            StoredKey {
-                library_id: 3,
-                item_key: "EFGH6789".into(),
-                citation_key: "Group2026".into()
-            },
-        ]
+        scan.advance(keys.iter().map(String::as_str), &mut budget, &|| false, |batch, _| {
+            assert_eq!(batch, [wanted]);
+            Err(BbtError::Malformed)
+        }),
+        Err(BbtError::Malformed)
     );
-    Ok(())
+    assert_eq!(scan.values.len(), requests);
+    assert!(
+        scan.advance(keys.iter().map(String::as_str), &mut budget, &|| false, |batch, _| {
+            assert_eq!(batch, [wanted]);
+            Ok(BTreeMap::from([(wanted.to_owned(), "InventedLast".to_owned())]))
+        })
+        .unwrap()
+    );
+    assert_eq!(scan.values.get(wanted).map(String::as_str), Some("InventedLast"));
 }
 
 #[test]
-fn an_older_or_damaged_store_is_refused() -> Result {
-    let older = rusqlite::Connection::open_in_memory()?;
-    older.execute_batch("CREATE TABLE \"better-bibtex\" (name TEXT, data TEXT);")?;
-    assert_eq!(read_store(&older), Err(BbtError::Unavailable));
-
-    let damaged = rusqlite::Connection::open_in_memory()?;
-    damaged.execute_batch(
-        "CREATE TABLE citationkey (itemKey TEXT, libraryID INTEGER, citationKey TEXT);
-         INSERT INTO citationkey VALUES ('not a key', 1, 'Synthetic2026');",
-    )?;
-    assert_eq!(read_store(&damaged), Err(BbtError::Malformed));
-    Ok(())
-}
-
-#[test]
-fn an_export_names_the_translator_and_library_and_takes_either_answer_shape() -> Result {
+fn an_export_names_the_translator_and_library() -> Result {
     let entry = "@book{Synthetic2026,\n  title = {Invented},\n}\n";
     let (port, seen) = zotero(vec![
         result(json!(entry)),
-        result(json!([200, "text/plain", entry])),
+        result(json!(entry)),
         (
             200,
             json!({"jsonrpc": "2.0", "id": 1, "error": {"code": -32603, "message": "unknown key"}}).to_string(),

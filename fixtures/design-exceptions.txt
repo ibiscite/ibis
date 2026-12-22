@@ -1,0 +1,2 @@
+# Literal shell spacing, padding, margins or radii, with counts by file.
+# Use generated design roles. The list may only shrink.

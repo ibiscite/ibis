@@ -2,13 +2,12 @@
 //!
 //! Protocol pinned to Zotero db41b99fddcc52d38897c59c161b6adaca036afb,
 //! server_localAPI.js: versions/keys at 504–548, itemKey at 1057–1068.
-//! Zotero 10 versions are local transaction counters; 7–9 versions are sync
-//! counters, so those releases conservatively reread every item.
+//! Zotero 10 versions are local transaction counters.
 //! The transport supplies only loopback GETs; it never follows response links.
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use super::{CollectionData, Highlight, valid_key};
@@ -27,14 +26,13 @@ pub(crate) fn newest_highlight(
     cancelled: &impl Fn() -> bool,
 ) -> Result<Option<Highlight>, LiveError> {
     let prefix = LiveReader::new(library).prefix();
-    let mut budget = Budget {
-        limits: Limits {
+    let mut budget = Budget::new(
+        Limits {
             requests: 16,
             ..Limits::default()
         },
-        started: Instant::now(),
         cancelled,
-    };
+    );
     for start in 0..8 {
         let response = budget.get(
             transport,
@@ -86,15 +84,14 @@ pub(crate) fn annotations(
 ) -> Result<Vec<super::ItemAnnotation>, LiveError> {
     use super::{AnnotationKind, ItemAnnotation, MAX_ANNOTATIONS};
     let prefix = LiveReader::new(library).prefix();
-    let mut budget = Budget {
-        limits: Limits {
+    let mut budget = Budget::new(
+        Limits {
             requests: 64,
             bytes: 32 * 1024 * 1024,
             ..Limits::default()
         },
-        started: Instant::now(),
         cancelled,
-    };
+    );
     const PAGE: usize = 100;
     let mut found = Vec::new();
     for attachment in attachments.iter().filter(|key| valid_key(key)) {
@@ -198,37 +195,9 @@ impl fmt::Debug for CreatorData {
     }
 }
 
-/// Fixed messages only; no payload, path or OS error can escape in diagnostics.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LiveError {
-    Transport(TransportError),
-    NotAllowed,
-    GroupNotFound,
-    Status(u16),
-    UnsupportedVersion,
-    Incomplete,
-    Changing,
-    Limit,
-    Cancelled,
-}
-impl fmt::Display for LiveError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Transport(e) => e.fmt(f),
-            Self::NotAllowed => f.write_str("enable Allow other applications in Zotero's Advanced settings"),
-            Self::GroupNotFound => f.write_str("the Zotero group library was not found"),
-            Self::Status(status) => write!(f, "Zotero returned an unexpected status ({status})"),
-            Self::UnsupportedVersion => f.write_str("this Zotero API version is not supported"),
-            Self::Incomplete => f.write_str("Zotero returned incomplete data"),
-            Self::Changing => f.write_str("the Zotero library kept changing while being read"),
-            Self::Limit => f.write_str("reading Zotero exceeded the work limit"),
-            Self::Cancelled => f.write_str("reading Zotero was cancelled"),
-        }
-    }
-}
-impl std::error::Error for LiveError {}
+pub use super::api::LiveError;
 
-/// Per-refresh limits, shared across every retry. Cancellation is cooperative:
+/// Per-refresh limits, shared across selected libraries and every retry. Cancellation is cooperative:
 /// an in-flight Transport call is bounded by the transport's own deadline.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -260,14 +229,9 @@ pub enum LiveWarning {
     MalformedItem,
 }
 
-#[derive(Clone, PartialEq, Eq)]
-struct Server {
-    major: u8,
-    id: Option<String>,
-}
-#[derive(Clone)]
+#[derive(PartialEq, Eq)]
 struct Inventory {
-    server: Server,
+    server: String,
     version: u64,
     versions: BTreeMap<String, u64>,
 }
@@ -277,11 +241,11 @@ struct Entry {
     item: Option<ItemData>,
     modified: Option<String>,
 }
-#[derive(Clone)]
 struct State {
     inventory: Inventory,
     entries: BTreeMap<String, Arc<Entry>>,
     collections: Arc<BTreeMap<String, CollectionData>>,
+    retained: OnceLock<(usize, usize)>,
 }
 
 /// A failed/cancelled refresh never replaces the last successful state.
@@ -289,8 +253,7 @@ struct State {
 #[derive(Clone)]
 pub struct LiveReader {
     library: Library,
-    state: Option<State>,
-    limits: Limits,
+    state: Option<Arc<State>>,
 }
 impl fmt::Debug for LiveReader {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -301,31 +264,32 @@ impl fmt::Debug for LiveReader {
 }
 impl LiveReader {
     pub fn new(library: Library) -> Self {
-        Self {
-            library,
-            state: None,
-            limits: Limits::default(),
-        }
-    }
-    pub fn with_limits(library: Library, limits: Limits) -> Self {
-        Self {
-            library,
-            state: None,
-            limits,
-        }
+        Self { library, state: None }
     }
     pub fn library(&self) -> Library {
         self.library
     }
-    pub fn items(&self) -> Vec<&ItemData> {
+    pub(crate) fn iter_items(&self) -> impl Iterator<Item = &ItemData> {
         self.state
             .iter()
             .flat_map(|state| state.entries.values())
             .filter_map(|entry| entry.item.as_ref())
-            .collect()
+    }
+    pub(crate) fn item(&self, key: &str) -> Option<&ItemData> {
+        self.state.as_ref()?.entries.get(key)?.item.as_ref()
     }
     pub fn collections(&self) -> impl Iterator<Item = (&String, &CollectionData)> {
         self.state.iter().flat_map(|state| state.collections.iter())
+    }
+    pub(crate) fn revision(&self) -> Option<(&str, u64)> {
+        let inventory = &self.state.as_ref()?.inventory;
+        Some((&inventory.server, inventory.version))
+    }
+    pub(crate) fn same_state(&self, other: &Self) -> bool {
+        self.state
+            .as_ref()
+            .zip(other.state.as_ref())
+            .is_some_and(|(left, right)| Arc::ptr_eq(left, right))
     }
     /// Per-item warnings survive cache reuse without retaining skipped payloads.
     pub fn warnings(&self) -> impl Iterator<Item = LiveWarning> + '_ {
@@ -334,13 +298,30 @@ impl LiveReader {
             .flat_map(|state| state.entries.values())
             .filter_map(|entry| entry.warning)
     }
-    /// Charge retained cache payloads, including nonbibliographic IDs and
-    /// collection/string allocations. This is independent of refresh I/O: a
-    /// growing library must not accumulate a new allowance on every refresh.
-    pub fn retained_size(&self) -> (usize, usize) {
-        let Some(state) = &self.state else { return (0, 0) };
+    /// Compare Zotero's local transaction counters without fetching items.
+    pub(crate) fn matches_inventory(
+        &self,
+        transport: &mut impl Transport,
+        budget: &mut Budget<'_>,
+    ) -> Result<bool, LiveError> {
+        let Some(state) = &self.state else { return Ok(false) };
+        let matches = self.inventory(transport, budget)? == state.inventory;
+        if matches {
+            budget.retain(state)?;
+        }
+        Ok(matches)
+    }
+}
+
+impl State {
+    /// Count retained cache payloads, including nonbibliographic IDs and
+    /// collection/string allocations, independently of refresh I/O.
+    fn retained_size(&self) -> (usize, usize) {
+        *self.retained.get_or_init(|| self.measure())
+    }
+    fn measure(&self) -> (usize, usize) {
         let mut bytes = 1024usize;
-        for (key, entry) in &state.entries {
+        for (key, entry) in &self.entries {
             bytes = bytes.saturating_add(512 + key.capacity() + entry.modified.as_ref().map_or(0, String::capacity));
             if let Some(item) = &entry.item {
                 bytes = bytes.saturating_add(item.key.capacity() + item.item_type.capacity());
@@ -367,76 +348,54 @@ impl LiveReader {
                 }
             }
         }
-        for (key, collection) in state.collections.iter() {
+        for (key, collection) in self.collections.iter() {
             bytes = bytes.saturating_add(
                 128 + key.capacity()
                     + collection.name.capacity()
                     + collection.parent.as_ref().map_or(0, String::capacity),
             );
         }
-        for key in state.inventory.versions.keys() {
+        for key in self.inventory.versions.keys() {
             bytes = bytes.saturating_add(96 + key.capacity());
         }
-        if let Some(id) = &state.inventory.server.id {
-            bytes = bytes.saturating_add(id.capacity());
-        }
-        (state.entries.len(), bytes)
+        bytes = bytes.saturating_add(self.inventory.server.capacity());
+        (self.entries.len(), bytes)
     }
-    /// Zotero 10 reuses unchanged versions; older releases read all items.
+}
+
+impl LiveReader {
     /// Reload and any server/counter discontinuity discard cached payloads.
-    pub fn refresh(
+    pub(crate) fn refresh_with_budget(
         &mut self,
         transport: &mut impl Transport,
         reload: bool,
-        cancelled: &impl Fn() -> bool,
-    ) -> Result<Refresh, LiveError> {
-        self.refresh_observed(transport, reload, cancelled, &mut || Ok(()))
-    }
-    /// Retire a native preview before a full read with unproven continuity.
-    pub fn refresh_observed(
-        &mut self,
-        transport: &mut impl Transport,
-        reload: bool,
-        cancelled: &impl Fn() -> bool,
+        budget: &mut Budget<'_>,
         on_full: &mut impl FnMut() -> Result<(), LiveError>,
     ) -> Result<Refresh, LiveError> {
         if self.library == Library::Group(0) {
             return Err(LiveError::GroupNotFound);
         }
-        let mut budget = Budget {
-            limits: self.limits,
-            started: Instant::now(),
-            cancelled,
-        };
         budget.check()?;
-        if reload
-            || self
-                .state
-                .as_ref()
-                .is_none_or(|state| state.inventory.server.major != 10)
-        {
+        if reload || self.state.is_none() {
             on_full()?;
         }
         for attempt in 0..3 {
-            let next = match self.read(transport, reload || attempt != 0, &mut budget, on_full) {
+            let next = match self.read(transport, reload || attempt != 0, budget, on_full) {
                 Err(LiveError::Changing) => {
                     on_full()?;
                     continue;
                 }
                 outcome => outcome?,
             };
+            budget.retain(&next)?;
             budget.check()?;
             let changed = self.state.as_ref().is_none_or(|old| {
-                old.entries != next.entries
-                    || old.collections != next.collections
-                    || old.inventory.server != next.inventory.server
+                !Arc::ptr_eq(old, &next)
+                    && (old.entries != next.entries
+                        || old.collections != next.collections
+                        || old.inventory.server != next.inventory.server)
             });
-            let previous = self.state.replace(next);
-            let (items, bytes) = self.retained_size();
-            if items > self.limits.items || bytes > self.limits.bytes {
-                self.state = previous;
-                return Err(LiveError::Limit);
-            }
+            self.state = Some(next);
             return Ok(if changed { Refresh::Changed } else { Refresh::Unchanged });
         }
         Err(LiveError::Changing)
@@ -452,7 +411,7 @@ impl LiveReader {
         let (server, version) = metadata(&response)?;
         let value: Value = serde_json::from_slice(&response.body).map_err(|_| LiveError::Incomplete)?;
         let object = value.as_object().ok_or(LiveError::Incomplete)?;
-        if object.len() > budget.limits.items {
+        if object.len() > budget.items_left {
             return Err(LiveError::Limit);
         }
         let mut versions = BTreeMap::new();
@@ -461,7 +420,7 @@ impl LiveReader {
                 return Err(LiveError::Incomplete);
             }
             let value = value.as_u64().ok_or(LiveError::Incomplete)?;
-            if server.major == 10 && value > version {
+            if value > version {
                 return Err(LiveError::Changing);
             }
             versions.insert(key.clone(), value);
@@ -471,7 +430,7 @@ impl LiveReader {
             return Err(LiveError::Incomplete);
         }
         Ok(Inventory {
-            server,
+            server: server.to_owned(),
             version,
             versions,
         })
@@ -482,14 +441,15 @@ impl LiveReader {
         reload: bool,
         budget: &mut Budget<'_>,
         on_full: &mut impl FnMut() -> Result<(), LiveError>,
-    ) -> Result<State, LiveError> {
+    ) -> Result<Arc<State>, LiveError> {
         let before = self.inventory(transport, budget)?;
-        let previous = self.state.as_ref().filter(|s| {
-            !reload
-                && before.server.major == 10
-                && s.inventory.server == before.server
-                && s.inventory.version <= before.version
-        });
+        let previous = self
+            .state
+            .as_ref()
+            .filter(|s| !reload && s.inventory.server == before.server && s.inventory.version <= before.version);
+        if let Some(state) = previous.filter(|state| state.inventory == before) {
+            return Ok(state.clone());
+        }
         if previous.is_none() {
             on_full()?;
         }
@@ -539,7 +499,7 @@ impl LiveReader {
                     unkeyed.push(version);
                     continue;
                 };
-                if before.server.major == 10 && version.is_some_and(|version| before.versions[&key] != version) {
+                if version.is_some_and(|version| before.versions[&key] != version) {
                     return Err(LiveError::Changing);
                 }
                 entries.insert(key, Arc::new(entry));
@@ -548,13 +508,11 @@ impl LiveReader {
             // Never associate bibliographic data with a guessed identity.
             let mut missing: Vec<_> = keys.iter().filter(|key| !claims.is_unique(*key)).collect();
             let missing_count = missing.len();
-            if before.server.major == 10 {
-                for version in unkeyed.iter().flatten() {
-                    let Some(index) = missing.iter().position(|key| before.versions[*key] == *version) else {
-                        return Err(LiveError::Changing);
-                    };
-                    missing.swap_remove(index);
-                }
+            for version in unkeyed.iter().flatten() {
+                let Some(index) = missing.iter().position(|key| before.versions[*key] == *version) else {
+                    return Err(LiveError::Changing);
+                };
+                missing.swap_remove(index);
             }
             if unkeyed.len() != missing_count {
                 return Err(LiveError::Changing);
@@ -568,19 +526,15 @@ impl LiveReader {
             None => Arc::new(self.read_collections(transport, budget, &before)?),
         };
         let after = self.inventory(transport, budget)?;
-        if before.server != after.server
-            || after.version < seen_version
-            || before.version != after.version
-            || before.versions != after.versions
-            || entries.len() != after.versions.len()
-        {
+        if before != after || after.version < seen_version || entries.len() != after.versions.len() {
             return Err(LiveError::Changing);
         }
-        Ok(State {
+        Ok(Arc::new(State {
             inventory: after,
             entries,
             collections,
-        })
+            retained: OnceLock::new(),
+        }))
     }
 
     fn read_collections(
@@ -605,7 +559,7 @@ impl LiveReader {
                 return Err(LiveError::Changing);
             }
             let total = count(&response)?;
-            if total > budget.limits.items {
+            if total > budget.collections_left {
                 return Err(LiveError::Limit);
             }
             let page = rows(&response)?;
@@ -644,12 +598,38 @@ impl LiveReader {
     }
 }
 
-struct Budget<'a> {
+pub(crate) struct Budget<'a> {
     limits: Limits,
+    items_left: usize,
+    collections_left: usize,
+    retained_bytes_left: usize,
     started: Instant,
     cancelled: &'a dyn Fn() -> bool,
 }
-impl Budget<'_> {
+impl<'a> Budget<'a> {
+    pub(crate) fn new(limits: Limits, cancelled: &'a dyn Fn() -> bool) -> Self {
+        Self {
+            limits,
+            items_left: limits.items,
+            collections_left: limits.items,
+            retained_bytes_left: limits.bytes,
+            started: Instant::now(),
+            cancelled,
+        }
+    }
+    fn retain(&mut self, state: &State) -> Result<(), LiveError> {
+        let (items, bytes) = state.retained_size();
+        let items_left = self.items_left.checked_sub(items).ok_or(LiveError::Limit)?;
+        let collections_left = self
+            .collections_left
+            .checked_sub(state.collections.len())
+            .ok_or(LiveError::Limit)?;
+        let bytes_left = self.retained_bytes_left.checked_sub(bytes).ok_or(LiveError::Limit)?;
+        self.items_left = items_left;
+        self.collections_left = collections_left;
+        self.retained_bytes_left = bytes_left;
+        Ok(())
+    }
     fn check(&self) -> Result<(), LiveError> {
         if (self.cancelled)() {
             return Err(LiveError::Cancelled);
@@ -659,7 +639,7 @@ impl Budget<'_> {
         }
         Ok(())
     }
-    fn get(&mut self, transport: &mut impl Transport, path: &str) -> Result<Response, LiveError> {
+    pub(crate) fn get(&mut self, transport: &mut impl Transport, path: &str) -> Result<Response, LiveError> {
         self.check()?;
         if self.limits.requests == 0 {
             return Err(LiveError::Limit);
@@ -672,37 +652,14 @@ impl Budget<'_> {
             .bytes
             .checked_sub(response.body.len())
             .ok_or(LiveError::Limit)?;
-        match response.status {
-            200 => (),
-            403 => return Err(LiveError::NotAllowed),
-            404 if path.starts_with("groups/") => return Err(LiveError::GroupNotFound),
-            status => return Err(LiveError::Status(status)),
-        }
-        if response.header("Zotero-API-Version") != Some("3") {
-            return Err(LiveError::UnsupportedVersion);
-        }
-        Ok(response)
+        super::api::checked(response, path.starts_with("groups/"))
     }
 }
-fn server(response: &Response) -> Result<Server, LiveError> {
-    let major = response
-        .header("X-Zotero-Version")
-        .and_then(|v| v.split('.').next())
-        .and_then(|v| v.parse::<u8>().ok())
-        .filter(|v| (7..=10).contains(v))
-        .ok_or(LiveError::UnsupportedVersion)?;
-    let id = response.header("Zotero-Server-ID").map(str::to_owned);
-    if id
-        .as_ref()
-        .is_some_and(|id| id.is_empty() || id.len() > 128 || !id.bytes().all(|b| b.is_ascii_graphic()))
-        || major == 10 && id.is_none()
-    {
-        return Err(LiveError::Incomplete);
-    }
-    Ok(Server { major, id })
-}
-fn metadata(response: &Response) -> Result<(Server, u64), LiveError> {
-    let server = server(response)?;
+pub(super) fn metadata(response: &Response) -> Result<(&str, u64), LiveError> {
+    let server = response
+        .header("Zotero-Server-ID")
+        .filter(|id| !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_graphic()))
+        .ok_or(LiveError::Incomplete)?;
     let version = response
         .header("Last-Modified-Version")
         .and_then(number)
@@ -711,7 +668,7 @@ fn metadata(response: &Response) -> Result<(Server, u64), LiveError> {
 }
 fn fence(response: &Response, inventory: &Inventory) -> Result<u64, LiveError> {
     let (server, version) = metadata(response)?;
-    if server != inventory.server || inventory.server.major != 10 && version != inventory.version {
+    if server != inventory.server {
         return Err(LiveError::Changing);
     }
     Ok(version)
@@ -730,6 +687,72 @@ fn count(response: &Response) -> Result<usize, LiveError> {
 }
 fn rows(response: &Response) -> Result<Vec<Value>, LiveError> {
     serde_json::from_slice::<Vec<Value>>(&response.body).map_err(|_| LiveError::Incomplete)
+}
+
+#[cfg(test)]
+#[test]
+fn uneven_groups_use_a_shared_budget_and_stop_at_the_total_limit() {
+    use serde_json::json;
+
+    struct Groups;
+    impl Transport for Groups {
+        fn get(&mut self, path: &str) -> Result<Response, TransportError> {
+            let group = path.strip_prefix("groups/").unwrap().split('/').next().unwrap();
+            let keys = match group {
+                "1" => &["SYN00001", "SYN00002", "SYN00003"][..],
+                "2" => &["SYN00004"][..],
+                "3" => &["SYN00005"][..],
+                _ => unreachable!(),
+            };
+            let (body, total) = if path.contains("/collections?") {
+                (json!([]), 0)
+            } else if path.ends_with("format=versions") {
+                let inventory: serde_json::Map<_, _> = keys.iter().map(|key| (key.to_string(), json!(1))).collect();
+                (Value::Object(inventory), keys.len())
+            } else {
+                let rows: Vec<_> = keys.iter().map(|key| json!({
+                    "key":key,"version":1,"data":{
+                        "key":key,"version":1,"itemType":"book","title":"Invented atlas","dateModified":"2026-12-12T00:00:00Z"
+                    }
+                })).collect();
+                (json!(rows), keys.len())
+            };
+            Ok(Response {
+                status: 200,
+                headers: vec![
+                    ("Zotero-API-Version".into(), "3".into()),
+                    ("X-Zotero-Version".into(), "10.0".into()),
+                    ("Zotero-Server-ID".into(), "invented".into()),
+                    ("Last-Modified-Version".into(), "1".into()),
+                    ("Total-Results".into(), total.to_string()),
+                ],
+                body: serde_json::to_vec(&body).unwrap(),
+            })
+        }
+    }
+
+    let mut budget = Budget::new(
+        Limits {
+            requests: 9,
+            items: 4,
+            ..Limits::default()
+        },
+        &|| false,
+    );
+    let mut large = LiveReader::new(Library::Group(1));
+    let mut small = LiveReader::new(Library::Group(2));
+    let mut extra = LiveReader::new(Library::Group(3));
+    for (reader, count) in [(&mut large, 3), (&mut small, 1)] {
+        reader
+            .refresh_with_budget(&mut Groups, false, &mut budget, &mut || Ok(()))
+            .unwrap();
+        assert_eq!(reader.iter_items().count(), count);
+    }
+    assert_eq!(
+        extra.refresh_with_budget(&mut Groups, false, &mut budget, &mut || Ok(())),
+        Err(LiveError::Limit)
+    );
+    assert!(extra.iter_items().next().is_none());
 }
 pub(super) fn timestamp(text: &str) -> Option<i64> {
     let bytes = text.as_bytes();
@@ -999,7 +1022,10 @@ fn newest_highlight_reads_one_item_per_page_and_trims_at_a_word_boundary() {
             assert_eq!(path, expected);
             Ok(Response {
                 status: 200,
-                headers: vec![("Zotero-API-Version".into(), "3".into())],
+                headers: vec![
+                    ("Zotero-API-Version".into(), "3".into()),
+                    ("X-Zotero-Version".into(), "10.0".into()),
+                ],
                 body: serde_json::to_vec(&body).unwrap(),
             })
         }
@@ -1047,7 +1073,10 @@ fn annotations_page_through_each_attachment_and_keep_reading_order() {
             assert_eq!(path, expected);
             Ok(Response {
                 status: 200,
-                headers: vec![("Zotero-API-Version".into(), "3".into())],
+                headers: vec![
+                    ("Zotero-API-Version".into(), "3".into()),
+                    ("X-Zotero-Version".into(), "10.0".into()),
+                ],
                 body: serde_json::to_vec(&body).unwrap(),
             })
         }

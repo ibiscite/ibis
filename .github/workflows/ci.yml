@@ -47,8 +47,9 @@ jobs:
             # so a hosted desktop build runs for that app's own folder, and for
             # the contracts and settings declaration every app must answer in
             # full (GNOME imports them directly; a new action needs an arm in each).
-            inputs=("native/${entry#*:}/" .github/workflows/ci.yml crates/ibis-core/src/contract/
-              crates/ibis-engine/src/settings/declaration.rs)
+            inputs=("native/${entry#*:}/" scripts/dev.sh .github/workflows/ci.yml crates/ibis-core/src/contract/
+              crates/ibis-engine/src/settings/declaration.rs crates/ibis-engine/src/picker/layout.rs
+              crates/ibis-engine/src/keys.rs fixtures/parity-gaps.txt locales/)
             if [ "${entry%:*}" = mac ]; then inputs+=(scripts/native-macos.sh); fi
             paths=$(git diff --no-renames --name-only HEAD^1 HEAD -- "${inputs[@]}" "${handbooks[@]}")
             changed=false
@@ -77,6 +78,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
@@ -89,12 +91,13 @@ jobs:
           shared-key: quick
           save-if: false
       - run: cargo fetch --locked
-      - if: matrix.part == 'rust'
-        run: cargo fmt --all --check
-      - if: matrix.part == 'rust'
-        run: cargo clippy --lib --bins --locked -- -D warnings
-      - if: matrix.part == 'rust'
-        run: bash scripts/check.sh tests
+      - name: Read the parity ledger at the tested PR base
+        if: matrix.part == 'rust'
+        run: |
+          ledger="$RUNNER_TEMP/parity-gaps-base.txt"
+          git show HEAD^1:fixtures/parity-gaps.txt > "$ledger"
+          echo "IBIS_PARITY_BASE_LEDGER=$ledger" >> "$GITHUB_ENV"
+      - run: scripts/dev.sh check ${{ matrix.part }}
       - name: Upload the checked engine replies
         if: matrix.part == 'rust' && needs.changes.outputs.mac == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -103,8 +106,6 @@ jobs:
           path: target/shell-replies/*.json
           if-no-files-found: error
           retention-days: 3
-      - if: matrix.part == 'scripts'
-        run: bash scripts/check.sh scripts
 
   mac:
     name: Build Mac
@@ -123,7 +124,7 @@ jobs:
           shared-key: mac
           save-if: false
       - name: Build and run the native Mac tests
-        run: bash scripts/native-macos.sh test --skip-shell-replies
+        run: scripts/dev.sh check native --skip-shell-replies
       # The native suite runs in parallel with Quick check. If this attempt's
       # capture is unavailable at replay time, the script captures locally.
       - name: Fetch checked engine replies from this attempt
@@ -136,10 +137,10 @@ jobs:
       - name: Decode engine replies in the Mac client
         env:
           IBIS_SHELL_REPLIES_DIR: ${{ steps.shell-replies.outcome == 'success' && steps.shell-replies.outputs.download-path || '' }}
-        run: bash scripts/native-macos.sh test --replay-shell-replies
+        run: scripts/dev.sh check native --replay-shell-replies
       # The packaging steps run only when the build script changes.
       - if: needs.changes.outputs.mac_script == 'true'
-        run: bash scripts/native-macos.sh build
+        run: scripts/dev.sh build
 
   windows:
     name: Build Windows
@@ -155,9 +156,10 @@ jobs:
         with:
           shared-key: windows
           save-if: false
-      - run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64
       - run: cargo fetch --locked
-      - run: cargo check --locked -p ibis -p ibis-native-ffi --target x86_64-pc-windows-msvc
+      - name: Build Windows and check tray menus and picker command handlers
+        shell: bash
+        run: scripts/dev.sh check native
 
   linux:
     name: Build and test Linux
@@ -177,7 +179,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libglib2.0-bin dbus-daemon \
-            xvfb xauth openbox xdotool xclip x11-utils at-spi2-core python3-pyatspi
+            xvfb xauth openbox xdotool xclip x11-utils at-spi2-core python3-pyatspi poppler-utils
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: linux
@@ -186,19 +188,11 @@ jobs:
             native/linux -> ../../target
           save-if: false
       - run: cargo fetch --locked
-      - name: Capture the engine replies
-        run: cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
-      - run: cargo build --locked --manifest-path native/linux/Cargo.toml
-      - name: Decode the captured replies in GTK
-        run: >-
-          cargo test --locked --manifest-path native/linux/Cargo.toml --bin ibis-gtk
-          engine::tests::captured_shell_replies_decode_into_the_picker_types -- --exact
-      - name: Test the GTK first citation and copy fallback
+      - name: Check GTK on a disposable desktop
         env:
           LC_ALL: C.UTF-8
-        run: |
-          xvfb-run -a dbus-run-session -- /usr/bin/python3 native/linux/check-picker.py \
-            target/debug/ibis-gtk --first-citation
+          PYTHON: /usr/bin/python3
+        run: scripts/dev.sh check native
 
   checks:
     name: Checks

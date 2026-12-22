@@ -17,16 +17,18 @@ struct PickerStateCard: View {
     var line: String?
     var primary: Action?
     var link: Action?
+    var prominent = false
     var showsKeys = false
     /// The keyboard can move to the primary action from search.
     var focus: FocusState<PickerControl?>.Binding?
     var primaryControl: PickerControl?
     /// A card that owns the panel takes the footer's control size for its actions.
     var controlSize: ControlSize?
+    var surface: PickerSurface = .card()
     var dismiss: (() -> Void)?
 
     var body: some View {
-        PickerCardLayout(symbol: symbol, name: title, controlSize: controlSize, dismiss: dismiss) {
+        PickerCardLayout(symbol: symbol, name: title, controlSize: controlSize, surface: surface, dismiss: dismiss) {
             Text(title).macTextStyle(.headline).lineLimit(1).truncationMode(.middle)
                 .measured("card.title \(title)")
                 .accessibilityAddTraits(.isHeader)
@@ -44,7 +46,6 @@ struct PickerStateCard: View {
                             .pickerKeyHint(primary.key, shown: showsKeys && primary.enabled)
                     }
                     if let link {
-                        // With two actions, the second is a bordered secondary beside the default.
                         Button(link.title, action: link.perform)
                             .buttonStyle(.bordered)
                             .disabled(!link.enabled)
@@ -58,12 +59,12 @@ struct PickerStateCard: View {
         }
     }
 
-    /// The default when a secondary action stands beside it.
     @ViewBuilder private func primaryButton(_ primary: Action) -> some View {
-        if link == nil {
-            focusable(Button(primary.title, action: primary.perform).buttonStyle(.bordered), primary)
+        let button = Button(primary.title, action: primary.perform)
+        if prominent {
+            focusable(button.buttonStyle(.borderedProminent), primary)
         } else {
-            focusable(Button(primary.title, action: primary.perform).buttonStyle(.borderedProminent), primary)
+            focusable(button.buttonStyle(.bordered), primary)
         }
     }
 
@@ -87,6 +88,7 @@ struct PickerCardLayout<Content: View>: View {
     let symbol: String
     let name: String
     var controlSize: ControlSize?
+    var surface: PickerSurface = .card()
     var dismiss: (() -> Void)?
     @ViewBuilder let content: Content
 
@@ -105,7 +107,7 @@ struct PickerCardLayout<Content: View>: View {
         }
         .controlSize(controlSize ?? scale.cardControlSize)
         .padding(.vertical, scale.spacing)
-        .pickerSurface(.card(), measured: "card \(name)")
+        .pickerSurface(surface, measured: "card \(name)")
         .accessibilityElement(children: .contain)
     }
 }

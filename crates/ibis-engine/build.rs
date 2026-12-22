@@ -10,25 +10,78 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-changed=../../Cargo.lock");
     println!("cargo::rerun-if-changed=../../Cargo.toml");
-    write_licences()?;
-    if git(&["rev-parse", "--show-prefix"]).as_deref() != Some("crates/ibis-engine/") {
-        println!("cargo::rustc-env=IBIS_BUILD_COMMIT=");
-        return Ok(());
-    }
-    for name in ["HEAD", "logs/HEAD", "packed-refs"]
-        .into_iter()
-        .map(str::to_owned)
-        .chain(git(&["symbolic-ref", "--quiet", "HEAD"]))
-    {
-        if let Some(path) = git(&["rev-parse", "--git-path", &name]).filter(|path| Path::new(path).is_file()) {
-            println!("cargo::rerun-if-changed={path}");
+    println!("cargo::rerun-if-env-changed=IBIS_BUILD_COMMIT");
+    let commit = match env::var("IBIS_BUILD_COMMIT") {
+        Ok(value) => value,
+        Err(env::VarError::NotPresent) => String::new(),
+        Err(error) => return Err(error.into()),
+    };
+    let short = if commit.is_empty() {
+        ""
+    } else if commit.len() >= 7 && commit.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        &commit[..7]
+    } else {
+        return Err("IBIS_BUILD_COMMIT must be a hexadecimal commit ID of at least seven characters".into());
+    };
+    println!("cargo::rustc-env=IBIS_BUILD_COMMIT={short}");
+    integrations()?;
+    write_licences()
+}
+
+/// A module's filename is its stable ID. Test managers participate in the
+/// same inventory but are never linked into the application.
+fn integrations() -> Result<(), Box<dyn std::error::Error>> {
+    println!("cargo::rerun-if-changed=src/integrations");
+    let mut ids = HashSet::new();
+    let out = PathBuf::from(env::var("OUT_DIR")?);
+    for (dir, prefix, interface, item) in [
+        ("sources", "sources", "dyn Source", "Module"),
+        ("destinations", "destinations", "dyn Destination", "Module"),
+        ("sources/catalogues", "lookup", "Catalogue", "SOURCE"),
+    ] {
+        let kind = dir.strip_prefix("sources/").unwrap_or(dir);
+        let dir = Path::new("src/integrations").join(dir);
+        if !dir.try_exists()? {
+            continue;
         }
+        let mut modules = BTreeMap::new();
+        for entry in fs::read_dir(&dir)? {
+            let path = entry?.path();
+            if path.extension().is_none_or(|ext| ext != "rs") {
+                continue;
+            }
+            let stem = path
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .ok_or("invalid module name")?;
+            let id = stem.strip_suffix(".test").unwrap_or(stem);
+            if !id.starts_with(|c: char| c.is_ascii_lowercase())
+                || !id
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                || !ids.insert(id.to_string())
+            {
+                return Err(format!("invalid or duplicate integration ID {id:?}").into());
+            }
+            modules.insert(id.to_owned(), (stem != id, path));
+        }
+        let mut code = String::new();
+        let mut entries = String::new();
+        for (id, (test, path)) in modules {
+            let cfg = if test { "#[cfg(test)] " } else { "" };
+            let name = format!("{}_{}", prefix, id.replace('-', "_"));
+            let path = path.to_str().ok_or("invalid module path")?;
+            code.push_str(&format!(
+                "{cfg}mod {name} {{ const ID: &str = {id:?}; include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/\", {path:?})); }}\n"
+            ));
+            entries.push_str(&format!("{cfg}&{name}::{item},\n"));
+        }
+        code.push_str(&format!(
+            "static {}: &[&{interface}] = &[{entries}];\n",
+            kind.to_uppercase()
+        ));
+        fs::write(out.join(format!("{kind}.rs")), code)?;
     }
-    let commit = git(&["rev-parse", "--verify", "HEAD"]).unwrap_or_default();
-    let short = commit
-        .get(..7)
-        .filter(|short| short.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    println!("cargo::rustc-env=IBIS_BUILD_COMMIT={}", short.unwrap_or_default());
     Ok(())
 }
 
@@ -63,6 +116,22 @@ fn write_licences() -> Result<(), Box<dyn std::error::Error>> {
     let packages = metadata["packages"]
         .as_array()
         .ok_or("Cargo metadata has no packages")?;
+    let members = metadata["workspace_members"]
+        .as_array()
+        .ok_or("Cargo metadata has no workspace members")?;
+    let root = Path::new(
+        metadata["workspace_root"]
+            .as_str()
+            .ok_or("Cargo metadata has no workspace root")?,
+    );
+    for package in packages.iter().filter(|package| members.contains(&package["id"])) {
+        let manifest = Path::new(package["manifest_path"].as_str().ok_or("crate without a manifest")?);
+        let path = match manifest.strip_prefix(root) {
+            Ok(path) => Path::new("../..").join(path),
+            Err(_) => manifest.to_owned(),
+        };
+        println!("cargo::rerun-if-changed={}", path.display());
+    }
     let nodes = metadata["resolve"]["nodes"]
         .as_array()
         .ok_or("Cargo metadata has no dependency graph")?;
@@ -145,12 +214,13 @@ fn write_licences() -> Result<(), Box<dyn std::error::Error>> {
     }
     let out = PathBuf::from(env::var("OUT_DIR")?).join("open-source-licences.json");
     let inventory = json!({ "components": components.into_values().collect::<Vec<_>>(), "texts": texts });
-    fs::write(out, serde_json::to_vec(&inventory)?)?;
+    let contents = serde_json::to_vec(&inventory)?;
+    match fs::read(&out) {
+        Ok(current) if current == contents => return Ok(()),
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    fs::write(out, contents)?;
     Ok(())
-}
-
-fn git(args: &[&str]) -> Option<String> {
-    let output = Command::new("git").args(args).output().ok()?;
-    output.status.success().then_some(())?;
-    Some(String::from_utf8(output.stdout).ok()?.trim().to_owned())
 }

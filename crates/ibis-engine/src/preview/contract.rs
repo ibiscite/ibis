@@ -1,0 +1,168 @@
+//! Native-only wire records. Each turn uses the fields named in its method row.
+use crate::request::ItemSelector;
+use ibis_core::contract::Fingerprint;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use super::PixelRect;
+pub use ibis_core::contract::preview::*;
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+#[schemars(rename = "PreviewWireTargetRequest")]
+pub enum PreviewTargetRequest {
+    Item {
+        item: ItemSelector,
+        attachment: Option<Fingerprint>,
+    },
+    Key {
+        key: String,
+    },
+    File {
+        path: String,
+    },
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireOpenRequest")]
+pub struct PreviewOpenRequest {
+    pub target: PreviewTargetRequest,
+    pub peek: Option<u64>,
+    pub handoff: Option<PreviewAnchor>,
+    pub printed: Option<String>,
+    pub library_file: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireDocRequest")]
+pub struct PreviewDocRequest {
+    pub doc: u64,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireJobRequest")]
+pub struct PreviewJobRequest {
+    pub job: u64,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWirePageRequest")]
+pub struct PreviewPageRequest {
+    pub doc: u64,
+    pub page: u32,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireTileRequest")]
+pub struct PreviewTileRequest {
+    pub doc: u64,
+    pub page: u32,
+    pub scale: u32,
+    pub clip: Option<PixelRect>,
+    pub prefetch: Option<bool>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireReleaseRequest")]
+pub struct PreviewReleaseRequest {
+    pub doc: u64,
+    pub lease: u64,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireFindRequest")]
+pub struct PreviewFindRequest {
+    pub doc: u64,
+    pub query: String,
+    pub from: Option<u32>,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWirePoint")]
+pub struct PreviewPoint {
+    pub page: u32,
+    pub x: i32,
+    pub y: i32,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(rename = "PreviewWireSelectionMode")]
+pub enum PreviewSelectionMode {
+    Text,
+    Region,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireSelectRequest")]
+pub struct PreviewSelectRequest {
+    pub doc: u64,
+    pub from: PreviewPoint,
+    pub to: PreviewPoint,
+    pub mode: PreviewSelectionMode,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(rename = "PreviewWireAction")]
+pub enum PreviewAction {
+    Cite,
+    Copy,
+    CopyWithCitation,
+    CiteSelection,
+    Share,
+    Print,
+    ReadPage,
+    Highlight,
+    Passages,
+    ExportPassages,
+    Open,
+    Zotero,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireActRequest")]
+pub struct PreviewActRequest {
+    pub doc: u64,
+    pub action: PreviewAction,
+    pub page: Option<u32>,
+    pub from_page: Option<u32>,
+    pub selection: Option<u64>,
+    pub note: Option<String>,
+    pub review: Option<PreviewReview>,
+}
+
+/// Half-open UTF-16 positions from native text controls. Only OCR can be edited.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireReview")]
+pub struct PreviewReview {
+    pub start: u32,
+    pub end: u32,
+    pub correction: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWirePlaceRequest")]
+pub struct PreviewPlaceRequest {
+    pub doc: u64,
+    pub page: u32,
+    pub y: Option<i32>,
+    pub printed: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireCatalogueRequest")]
+pub struct PreviewCatalogueRequest {}

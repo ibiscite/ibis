@@ -6,20 +6,25 @@
 setup`) hands LibreOffice the Ibis add-on in `extension/`. LibreOffice asks before
 installing it; restart LibreOffice afterwards. Ibis never changes LibreOffice's
 settings. `ibis libreoffice status` says whether it is installed and current.
+Use Add to LibreOffice to update an earlier copy of the add-on.
 
 In Writer:
 
-- Pick a citation in the Ibis picker and press Enter. Ibis leaves the citation in a
-  private request file and asks the running LibreOffice to run the add-on's
-  `insert` macro, which puts a live citation at the cursor.
+- Pick a citation in the Ibis picker and press Enter. The add-on asks Ibis to claim
+  the citation from a private folder inside Ibis's settings folder and insert it at
+  the cursor as a live citation. Ibis waits up to 0.9 seconds for the claim, then
+  takes back an unclaimed citation and pastes it as text. If Writer reports an
+  error after the claim, you can paste the citation from the clipboard.
 - **Ibis › Add Citation…** opens the picker.
 - **Ibis › Add Bibliography** adds the bibliography after the cursor, under a heading the style names (such as References), with hanging indents as in Word.
 - **Ibis › Refresh Citations** updates every citation and the bibliography.
 
-Each command is one Undo step, named as the menu names it. The macros run the hidden `ibis libreoffice edit`
-command and answer its read and write requests on Writer's open document, the same
-steps the Word integration uses. Citations are stored as Zotero stores them, so
-Zotero's own toolbar can keep working on the same document.
+Each command is one Undo step, named as the menu names it. The macros use the
+`ibis` that built the add-on or a copy in a standard install location. They run
+the hidden `ibis libreoffice edit` command and answer its read and write requests
+on Writer's open document, the same steps the Word integration uses. Citations
+are stored as Zotero stores them, so Zotero's own toolbar can keep working on
+the same document.
 
 Flatpak and Snap LibreOffice are not covered yet.
 
@@ -42,7 +47,7 @@ style. A notes style inserts citations in Writer footnotes.
 Close the document in Writer before running a command. Each command opens the
 file headlessly with its own temporary LibreOffice profile. Successful changes
 are saved to the file in place. The runner needs Node, `ibis` and LibreOffice
-with its bundled Python. Set `IBIS` if the command is outside your PATH. On
+with Python UNO. On Ubuntu install `libreoffice-writer` and `python3-uno`. Set `IBIS` if the command is outside your PATH. On
 Windows the runner looks in LibreOffice’s standard `program` folder. Set
 `LIBREOFFICE_PROGRAM` to the directory containing `soffice` and bundled Python
 for a different installation.
@@ -64,14 +69,11 @@ node plugins/libreoffice/writer.mjs refresh --document draft.odt -- --file inven
 ## Headless check
 
 ```powershell
-$env:CARGO_BUILD_JOBS = '8'
-$env:CARGO_TARGET_DIR = Join-Path $PWD 'target'
-cargo build --locked -p ibis --bin ibis
-node --test plugins/libreoffice/writer.test.mjs
+cargo test --locked -p ibis --test all -- --exact plugins::libreoffice
 ```
 
 The check creates its own BibTeX library, Writer documents and Ibis config in a
 temporary directory. It runs APA and Chicago notes through the runner, reopens
 the saved files to inspect their fields and bibliography, and checks that repeat
-refreshes write zero fields. It skips when LibreOffice with bundled Python is
+refreshes write zero fields. It skips when LibreOffice with Python UNO is
 unavailable.

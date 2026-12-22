@@ -27,33 +27,17 @@ struct PickerKeycap: View {
             .accessibilityHidden(true)
     }
 
-    private var cap: RoundedRectangle { .rect(cornerRadius: scale.keyCorner, style: .continuous) }
+    private var cap: RoundedRectangle { .rect(cornerRadius: DesignTokens.radiusSmall, style: .continuous) }
 }
 
 extension View {
-    /// Hints share their control's centre line and take their own horizontal space.
-    /// Beside text, pass its font: the cap then centres on the text's capitals and
-    /// the pair keeps the text's baseline for the line around it.
-    func pickerKeyHint(_ key: PickerActionKey?, shown: Bool, besideTextIn font: NSFont? = nil) -> some View {
-        modifier(PickerKeyHint(key: shown ? key : nil, font: font))
-    }
-}
-
-private struct PickerKeyHint: ViewModifier {
-    @Environment(\.pickerLayout) private var scale
-    let key: PickerActionKey?
-    let font: NSFont?
-
-    func body(content: Content) -> some View {
-        if let font {
-            HStack(alignment: .firstTextBaseline, spacing: scale.tightSpacing) {
-                content
-                if let key { PickerKeycap(glyph: key.glyph).allowsHitTesting(false).centredOnCaps(of: font) }
-            }
-        } else {
-            HStack(spacing: scale.tightSpacing) {
-                content
-                if let key { PickerKeycap(glyph: key.glyph).allowsHitTesting(false) }
+    /// Holding Command badges a control's corner with its key, so no control moves
+    /// and no empty space waits beside it.
+    func pickerKeyHint(_ key: PickerActionKey?, shown: Bool) -> some View {
+        overlay(alignment: .topTrailing) {
+            if shown, let key {
+                PickerKeycap(glyph: key.glyph).offset(x: DesignTokens.gapRelated, y: -DesignTokens.gapRelated)
+                    .allowsHitTesting(false)
             }
         }
     }

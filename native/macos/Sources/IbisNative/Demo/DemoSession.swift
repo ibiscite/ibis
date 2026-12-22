@@ -108,8 +108,10 @@ final class DemoSession: ObservableObject {
         self.document = document
         // The document takes the citation itself, so the system's paste never runs.
         let engine = EngineClient(binary: binary, configuration: folder, nativePaste: { _, _, _ in IbisPasted },
-                                  insertWord: { citation, file in
-            WordPane.insertDemo(citation, libraryFile: file, binary: binary, profile: folder, document: wordDocument)
+                                  insertWord: { citation, _ in
+            WordPane.insert(citation, binary: binary, configuration: folder,
+                            destination: .init(path: wordDocument.path, title: nil),
+                            until: .now + .milliseconds(PickerDeliveryReceiptMethod.deadlineMs))
         })
         self.engine = engine
         let receiver = DemoReceiver()
@@ -118,7 +120,7 @@ final class DemoSession: ObservableObject {
         panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: DemoPreferences())
         receiver.receive = { [weak self] grant in self?.insert(grant) ?? 0 }
         store.didReceiveDelivery = { [weak self] text, effect, _ in
-            if case .pasteSent = effect { NoticeHUD.shared.show(text, kind: .confirmation) }
+            if effect == .pasteSent || effect == .wordInserted { NoticeHUD.shared.show(text, kind: .confirmation) }
             else if self?.deliveringToWord == true { NoticeHUD.shared.show(text) }
         }
         store.$state.sink { [weak self] state in
@@ -224,7 +226,6 @@ final class DemoSession: ObservableObject {
         if let word = foregroundWord {
             if panel.pickerIsOpen { panel.dismiss() }
             deliveringToWord = true
-            store.boundWordDocument = true
             let name = word.localizedName ?? wordDocument.lastPathComponent
             store.pinnedDestination = (name: name, decision: IbisPasted)
             panel.pinned = (app: DemoExternal.word, name: name, screen: PickerPlacement.targetScreen(for: word))
@@ -234,7 +235,6 @@ final class DemoSession: ObservableObject {
         guard let tab = document.selectedTab, let app = tab.app else { return }
         if panel.pickerIsOpen { panel.dismiss() }
         deliveringToWord = false
-        store.boundWordDocument = false
         let name = SettingsDeclaration.text(tab.title)
         document.target = tab.id
         store.pinnedDestination = (name: name, decision: IbisPasted)
@@ -252,7 +252,8 @@ final class DemoSession: ObservableObject {
         let revision = sceneRevision
         let path = folder.appendingPathComponent(name).path
         let work: HomeWork = tab.id == .check ? .checkDocumentLocal(path: path) :
-            .share(destination: nil, folder: nil, numbered: nil, pdfs: false, referenceFiles: true, source: .document(path: path), style: nil)
+            .share(options: HomePackOptions(folder: false, numbered: false, pdfs: false, referenceFiles: true, style: nil),
+                   source: .document(path: path))
         let job = try await runHome(work)
         if revision == sceneRevision { sceneResults[tab.id] = job }
         return job
@@ -281,14 +282,7 @@ final class DemoSession: ObservableObject {
             if !homeWaiting.isEmpty { homeWaiting.removeFirst().resume() }
         }
         try Task.checkCancellation()
-        var job = try await engine.startHome(HomeStartRequest(language: PickerWords.language, libraryFile: nil, work: work))
-        while job.running {
-            try Task.checkCancellation()
-            try await Task.sleep(for: .milliseconds(100))
-            job = try await engine.homeJob(job.id, cancel: false)
-        }
-        try Task.checkCancellation()
-        return job
+        return try await engine.runHome(HomeStartRequest(language: PickerWords.language, libraryFile: nil, work: work))
     }
 
     func togglePicker(over window: NSWindow?) {

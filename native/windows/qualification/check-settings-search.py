@@ -1,7 +1,6 @@
 """Check WinUI Settings search with the keyboard in both navigation layouts."""
 import argparse
 import hashlib
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -17,6 +16,9 @@ LANGUAGE = "Interface language"
 WORD_FIELDS = "Editable citations in Word"
 KEY_FORMAT = "Default citation key format"
 NO_MATCH = "zzibisqualificationzz"
+TIPS = "Show tips"
+COPY_CONFIRMATION = "Show copy confirmation"
+COPIED_TEXT = "Show copied text"
 
 
 def setting(cli, env, *args):
@@ -56,7 +58,7 @@ def exercise(app, env, module, driver, pictures):
 
         def focus_search():
             if layout == "narrow" and not state().get("searchVisible"):
-                tab_to(lambda s: s.get("focusId") == "TogglePaneButton", "the navigation toggle")
+                tab_to(lambda s: s.get("paneFocused"), "the navigation toggle")
                 press(check.ENTER)
             tab_to(lambda s: s.get("searchFocused"), "Search Settings")
 
@@ -96,6 +98,23 @@ def exercise(app, env, module, driver, pictures):
                     raise AssertionError(f"Expected {page} with search dismissed; observed {current}")
                 sleep(.02)
 
+        def picker_switch(label, current):
+            find_hit(label)
+            wait(process, lambda: (s := state(target=label)).get("page") == "Citing"
+                 and s.get("targetFocused") and s.get("toggle") == current,
+                 f"Citing with {label} focused and {current}")
+
+        def change_switch(key, on):
+            press(SPACE)
+            wait(process, lambda: setting(cli, env, "get", key) == str(on).lower(),
+                 f"{key} to persist as {on}")
+
+        def copy_dependency(enabled):
+            wait(process, lambda: (s := state(targetControl=COPIED_TEXT)).get("targetPresent")
+                 and s.get("targetEnabled") == enabled,
+                 f"{COPIED_TEXT} to be {'enabled' if enabled else 'disabled'}")
+
+        cli = app.with_name("ibis.exe")
         for layout in ("wide", "narrow"):
             phase = f"opening {layout} Settings"
             wait(process, lambda: read(window).get("focus") == "Search", "picker search focus")
@@ -136,6 +155,15 @@ def exercise(app, env, module, driver, pictures):
                     raise AssertionError("WinUI did not select Libraries")
                 stays_on_page("Libraries", LANGUAGE)
 
+                phase = "saving the Unpaywall email"
+                find_hit("Email for Unpaywall")
+                wait(process, lambda: state().get("focus") == "Email for Unpaywall", "email editor focus")
+                press(check.CTRL, 0x41)
+                driver.text("reader@example.org")
+                press(check.ENTER)
+                wait(process, lambda: setting(cli, env, "get", "unpaywall_email") == "reader@example.org",
+                     "email submitted to Settings")
+
                 phase = "searching for Editable citations in Word"
                 find_hit(WORD_FIELDS)
                 wait(process, lambda: state().get("page") == "Microsoft Word", "the Microsoft Word subpage")
@@ -152,7 +180,6 @@ def exercise(app, env, module, driver, pictures):
                 if hit["toggle"] != "On":
                     raise AssertionError(f"Unexpected initial Show authors state: {hit}")
                 press(SPACE)
-                cli = app.with_name("ibis.exe")
                 wait(process, lambda: setting(cli, env, "get", "row_authors") == "false",
                      "Show authors to persist as false in the disposable profile")
                 print("Keyboard toggled Show authors off and the engine read back false", flush=True)
@@ -176,7 +203,35 @@ def exercise(app, env, module, driver, pictures):
                 raise AssertionError(f"{error}; last button and viewport: {detail}") from error
             print(f"{layout}: the key format detail's Select button is fully visible", flush=True)
 
+            phase = f"checking {layout} Picker controls and their dependency"
+            picker_switch(TIPS, "On")
+            change_switch("show_tips", False)
+            picker_switch(TIPS, "Off")
+            change_switch("show_tips", True)
+
+            picker_switch(COPIED_TEXT, "On")
+            change_switch("show_copied_text", False)
+            picker_switch(COPY_CONFIRMATION, "On")
+            change_switch("show_copy_receipt", False)
+            copy_dependency(False)
+            find_hit(COPIED_TEXT)
+            copy_dependency(False)
+            picker_switch(COPY_CONFIRMATION, "Off")
+            change_switch("show_copy_receipt", True)
+            copy_dependency(True)
+            picker_switch(COPIED_TEXT, "Off")
+            change_switch("show_copied_text", True)
+
+            for key in ("picker_placement", "monochrome_menu_bar"):
+                focus_search()
+                type_query(key)
+                no_match = f"No settings match ‘\u2068{key}\u2069’"
+                wait(process, lambda: state(suggestion=no_match).get("suggestion"),
+                     f"no Windows Settings search result for {key}")
+                press(check.ENTER)
+
             phase = f"closing {layout} Settings"
+            wait(process, lambda: state(back=True).get("backFocused"), "focus on the title bar's Back button")
             press(check.ESCAPE)
             wait(process, lambda: window not in driver.windows(), "Settings to close")
             window = show_window(driver, process, "Ibis Picker")
@@ -205,10 +260,9 @@ def main():
         for theme in ("light", "dark") if args.shots else ("light",):
             print(f"{theme} Settings search", flush=True)
             with tempfile.TemporaryDirectory(prefix="ibis-winui-settings-search-") as profile:
-                env = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
-                env.pop("IBIS_PSEUDO_LANGUAGE", None)
+                env = check.profile_environment(profile)
                 for key, value in (("appearance", theme), ("interface_language", "en-US"),
-                                   ("paste", "false"), ("row_authors", "true")):
+                                   ("paste", "false"), ("row_authors", "true"), ("online_actions", "true")):
                     setting(cli, env, "set", key, value)
                 check.save_fixture(cli, check.ROOT / REVIEW["fixture"], env)
                 show_window(driver, document, DOCUMENT_TITLE)

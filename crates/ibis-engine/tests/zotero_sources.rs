@@ -809,24 +809,59 @@ mod picker {
             }
         }
 
+        pub fn restart(&mut self) {
+            let path = self.directory.path().join("settings.json");
+            let start = Instant::now();
+            while !path.with_file_name("zotero-local.json").is_file() {
+                assert!(start.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            self.checks = connection::Checks::default();
+            self.checks
+                .preload_zotero(Engine::with_zotero_port(self.server.port).unwrap(), path);
+        }
+
+        pub fn settings(&self) -> settings::Owner {
+            settings::Owner::open(self.directory.path().join("settings.json"))
+        }
+
         /// Run `body` with a connection whose engines count themselves.
         pub fn connect<T>(&self, body: impl FnOnce(&mut Picker<'_>) -> T) -> T {
+            self.connect_to(&self.server, body)
+        }
+
+        pub fn connect_to<T>(&self, server: &fixture::Server, body: impl FnOnce(&mut Picker<'_>) -> T) -> T {
+            self.connect_with(server, std::convert::identity, body)
+        }
+
+        pub fn connect_with<T>(
+            &self,
+            server: &fixture::Server,
+            configure: fn(Engine) -> Engine,
+            body: impl FnOnce(&mut Picker<'_>) -> T,
+        ) -> T {
             let engine = || {
                 self.engines.fetch_add(1, Ordering::SeqCst);
-                Engine::with_zotero_port(self.server.port)
+                Engine::with_zotero_port(server.port).map(configure)
             };
             let owner = |path: PathBuf| Arc::new(settings::Owner::open(path));
+            let (notify, changes) = std::sync::mpsc::channel();
             let services = connection::Services {
                 engine: &engine,
                 settings: &owner,
                 histories: &self.histories,
                 problems: &self.problems,
                 checks: &self.checks,
+                wake_changes: Arc::new(|| {}),
+                library_changed: Arc::new(move |completion| {
+                    let _ = notify.send(completion);
+                }),
             };
             let access = connection::Access::Private { paste: false };
             let inner = connection::Connection::new(services, access, self.directory.path().join("settings.json"));
             body(&mut Picker {
                 inner: inner.unwrap(),
+                changes,
                 deliveries: 0,
             })
         }
@@ -834,54 +869,57 @@ mod picker {
 
     pub struct Picker<'s> {
         pub inner: connection::Connection<'s>,
+        pub changes: std::sync::mpsc::Receiver<connection::LibraryCompletion>,
         deliveries: u64,
     }
 
     impl Picker<'_> {
         fn call(&mut self, method: ShellMethod, params: Value) -> Value {
-            match self
-                .inner
-                .answer(method, &params, |_| unreachable!("only a delivery is held"))
-            {
+            match self.inner.answer(
+                method,
+                &params,
+                std::time::Instant::now() + method.deadline().duration(),
+                |_| unreachable!("only a delivery is held"),
+            ) {
                 Ok(Turned::Reply(Ok(value))) => value,
                 _ => panic!("the picker answers {method:?}"),
             }
         }
 
-        /// `picker/open`, and whether its library is ready.
+        /// `library/open`, and whether its library is ready.
         pub fn open(&mut self, resume: bool) -> (bool, PickerState) {
             self.open_with(json!({"language": "en-US", "resume": resume}))
         }
 
-        /// `picker/open` with Reload.
+        /// `library/open` with Reload.
         pub fn reload(&mut self) -> (bool, PickerState) {
             self.open_with(json!({"language": "en-US", "resume": false, "reload": true}))
         }
 
         fn open_with(&mut self, request: Value) -> (bool, PickerState) {
             let opened = self.opening(request);
+            let opened = self.wait_until_read(opened);
             let ready = opened.libraries[0].condition == PickerLibraryCondition::Ready;
             (ready, opened.state)
         }
 
-        /// `picker/open`, the whole reply.
+        /// `library/open`, the whole reply.
         pub fn opening(&mut self, request: Value) -> PickerOpenResult {
             serde_json::from_value(self.call(ShellMethod::Open, request)).unwrap()
         }
 
-        /// `picker/wait-library` for the opening that showed `revision`.
-        pub fn wait(&mut self, revision: u64) -> PickerOpenResult {
-            serde_json::from_value(self.call(ShellMethod::WaitLibrary, json!({ "revision": revision }))).unwrap()
-        }
-
-        /// Wait as a shell does until the library is no longer loading.
-        pub fn wait_until_read(&mut self, mut opened: PickerOpenResult) -> PickerOpenResult {
-            let started = Instant::now();
-            while opened.libraries[0].condition == PickerLibraryCondition::Loading {
-                assert!(started.elapsed() < Duration::from_secs(10), "the read lands");
-                opened = self.wait(opened.state.revision);
+        pub fn wait_until_read(&mut self, opened: PickerOpenResult) -> PickerOpenResult {
+            if opened.libraries[0].condition != PickerLibraryCondition::Loading {
+                return opened;
             }
-            opened
+            let completion = self
+                .changes
+                .recv_timeout(Duration::from_secs(10))
+                .expect("a pushed completion");
+            let ready = self.inner.complete_library(completion).expect("the current opening");
+            assert_eq!(ready.revision, opened.revision);
+            assert!(ready.state.revision > opened.state.revision);
+            ready
         }
 
         pub fn act(&mut self, intent: PickerIntent) -> PickerState {
@@ -907,10 +945,15 @@ mod picker {
             let request = json!({"ticket": preview.ticket, "content_hash": preview.content_hash,
                 "intent": {"action": "copy"}, "delivery": format!("{:032x}", self.deliveries)});
             matches!(
-                self.inner.answer(ShellMethod::Deliver, &request, |grant| {
-                    assert_eq!(grant.text, preview.text);
-                    Ok(true)
-                }),
+                self.inner.answer(
+                    ShellMethod::Deliver,
+                    &request,
+                    std::time::Instant::now() + ShellMethod::Deliver.deadline().duration(),
+                    |grant| {
+                        assert_eq!(grant.text, preview.text);
+                        Ok(ibis_core::contract::picker::DeliveryAck::Written)
+                    }
+                ),
                 Ok(Turned::Delivered)
             )
         }
@@ -919,6 +962,80 @@ mod picker {
 
 fn harbour() -> serde_json::Value {
     json!({"itemType":"book","date":"2026","citationKey":"Harbour2026","title":"Invented harbour charts","creators":[]})
+}
+
+#[test]
+fn after_login_the_saved_library_is_searchable_while_zotero_is_stalled() {
+    let mut shared = picker::Shared::new();
+    shared.connect(|picker| assert!(picker.open(false).0));
+    shared.restart();
+    *shared.server.added.lock().unwrap() = Some(harbour());
+    shared.server.pause.store(true, Ordering::SeqCst);
+    shared.connect(|picker| {
+        assert!(picker.open(false).0);
+        shared.server.wait_for_payload();
+        assert_eq!(picker.search("atlas"), ["Invented atlas"]);
+        assert!(picker.search("harbour").is_empty());
+        shared.server.pause.store(false, Ordering::SeqCst);
+        picker.inner.finish_check();
+        assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
+    });
+}
+
+#[test]
+fn a_saved_picker_shows_the_zotero_update_notice_until_the_next_successful_check() {
+    let mut shared = picker::Shared::new();
+    shared.connect(|picker| assert!(picker.open(false).0));
+    shared.restart();
+    shared.server.major.store(9, Ordering::SeqCst);
+    shared.connect(|picker| {
+        assert!(picker.open(false).0);
+        picker.inner.finish_check();
+        shared.server.major.store(10, Ordering::SeqCst);
+        let (ready, stale) = picker.open(false);
+        assert!(ready);
+        let notice = stale.screen.notice.and_then(|notice| notice.status).unwrap();
+        assert_eq!(notice.text, "Update to Zotero 10 to use your library in Ibis.");
+        picker.inner.finish_check();
+        let (_, fresh) = picker.open(false);
+        assert!(fresh.screen.notice.and_then(|notice| notice.status).is_none());
+        assert_eq!(picker.search("atlas"), ["Invented atlas"]);
+    });
+}
+
+#[test]
+fn two_pickers_share_the_last_read_and_check_zotero_without_a_spare() {
+    let shared = picker::Shared::new();
+    shared.connect(|first| {
+        assert!(first.open(false).0);
+        shared.server.requests.lock().unwrap().clear();
+        shared.connect(|second| {
+            assert!(second.open(false).0);
+            second.inner.finish_check();
+            assert_eq!(second.search("atlas"), ["Invented atlas"]);
+            let engines = shared.engines.load(Ordering::SeqCst);
+            for _ in 0..2 {
+                assert!(first.open(false).0);
+                first.inner.finish_check();
+                assert_eq!(first.search("atlas"), ["Invented atlas"]);
+            }
+            assert_eq!(shared.engines.load(Ordering::SeqCst), engines);
+            let requests = shared.server.requests.lock().unwrap().clone();
+            assert_eq!(requests.iter().filter(|r| r.contains("format=versions")).count(), 3);
+            assert!(!requests.iter().any(|r| r.contains("itemKey=")));
+            *shared.server.added.lock().unwrap() = Some(harbour());
+            shared.server.gone.store(true, Ordering::SeqCst);
+            first.open(false);
+            first.inner.finish_check();
+            assert_eq!(first.search("harbour"), ["Invented harbour charts"]);
+            assert!(first.search("atlas").is_empty());
+            assert_eq!(
+                second.search("atlas"),
+                ["Invented atlas"],
+                "its earlier turn stays intact"
+            );
+        });
+    });
 }
 
 #[test]
@@ -1041,6 +1158,7 @@ fn a_check_never_changes_the_rows_a_turn_acts_on() {
             picker.inner.answer(
                 ibis_engine::ShellMethod::Act,
                 &serde_json::json!({"intent": "type", "query": long}),
+                std::time::Instant::now() + ibis_engine::ShellMethod::Act.deadline().duration(),
                 |_| unreachable!()
             ),
             Ok(ibis_engine::picker::connection::Turned::Reply(Err(_)))
@@ -1091,26 +1209,52 @@ fn a_failed_reload_keeps_the_last_read_until_zotero_recovers() {
 }
 
 #[test]
-fn an_opening_while_another_picker_checks_runs_its_check_after() {
+fn a_stalled_selection_does_not_hold_another_pickers_check() {
     let shared = picker::Shared::new();
+    let other = fixture::Server::new();
     shared.connect(|first| {
         assert!(first.open(false).0);
-        shared.connect(|second| {
+        shared.connect_to(&other, |second| {
             assert!(second.open(false).0);
             *shared.server.added.lock().unwrap() = Some(harbour());
             shared.server.pause.store(true, Ordering::SeqCst);
             first.open(false);
             shared.server.wait_for_payload();
-            // The second picker's check waits for the first's to end.
+
+            *other.added.lock().unwrap() = Some(harbour());
             second.open(false);
+            second.inner.finish_check();
+            assert_eq!(second.search("harbour"), ["Invented harbour charts"]);
+            assert!(first.search("harbour").is_empty());
             shared.server.pause.store(false, Ordering::SeqCst);
             first.inner.finish_check();
             assert_eq!(first.search("harbour"), ["Invented harbour charts"]);
-            // Its next turn starts the check it was owed.
-            second.act(ibis_core::contract::picker::PickerIntent::Move { step: 1 });
-            second.inner.finish_check();
-            assert_eq!(second.search("harbour"), ["Invented harbour charts"]);
         });
+    });
+}
+
+#[test]
+fn failed_checks_after_restart_keep_the_copy_with_a_warning_until_recovery() {
+    use ibis_core::contract::picker::{PickerFix, PickerIntent};
+    let mut shared = picker::Shared::new();
+    shared.connect(|picker| assert!(picker.open(false).0));
+    shared.restart();
+    shared.server.sharing_off.store(true, Ordering::SeqCst);
+    shared.connect(|picker| {
+        assert!(picker.open(false).0);
+        picker.inner.finish_check();
+        let stale = picker.act(PickerIntent::Type { query: "atlas".into() });
+        assert_eq!(stale.screen.sections[0].rows[0].title, "Invented atlas");
+        assert!(stale.screen.notice.unwrap().status.unwrap().fix == Some(PickerFix::ReloadLibrary));
+        shared.server.sharing_off.store(false, Ordering::SeqCst);
+        *shared.server.added.lock().unwrap() = Some(harbour());
+        assert!(picker.open(true).0);
+        picker.inner.finish_check();
+        let recovered = picker.act(PickerIntent::Type {
+            query: "harbour".into(),
+        });
+        assert_eq!(recovered.screen.sections[0].rows[0].title, "Invented harbour charts");
+        assert!(recovered.screen.notice.and_then(|notice| notice.status).is_none());
     });
 }
 
@@ -1132,9 +1276,9 @@ fn a_restarted_zotero_is_read_again_beside_the_picker_and_taken_up_without_a_cit
         let (_, resumed) = picker.open(true);
         assert!(picker.search("harbour").is_empty());
         assert!(picker.deliver(&reopened) || picker.deliver(&resumed));
-        // The whole read runs beside the picker; an opening with no citation takes it up.
-        picker.inner.finish_check();
+        // An opening with no pending citation permits the full read.
         assert!(picker.open(false).0);
+        picker.inner.finish_check();
         assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
     });
 }
@@ -1206,12 +1350,11 @@ fn a_slow_first_read_answers_at_once_and_the_opening_arrives_once_read() {
         assert_eq!(picker.act(PickerIntent::Add).citation.len(), 1);
         picker.act(PickerIntent::Dismiss);
     });
-    // The next connection's first read stalls in Zotero for as long as the
-    // test holds it: longer than any one turn may take.
+    // Reload keeps the shared snapshot searchable while Zotero stalls.
     shared.server.pause.store(true, Ordering::SeqCst);
     shared.connect(|picker| {
         let started = Instant::now();
-        let opened = picker.opening(json!({"language": "en-US", "resume": true}));
+        let opened = picker.opening(json!({"language": "en-US", "resume": true, "reload": true}));
         assert!(
             started.elapsed() < Duration::from_secs(3),
             "the opening answers at once"
@@ -1229,16 +1372,136 @@ fn a_slow_first_read_answers_at_once_and_the_opening_arrives_once_read() {
             presentation: PickerPresentation::default(),
         });
         assert!(started.elapsed() < Duration::from_secs(1));
-        // A wait ends within its few seconds, still loading: not a dead engine.
-        let started = Instant::now();
-        let still = picker.wait(opened.state.revision);
-        assert!(started.elapsed() < Duration::from_secs(4));
-        assert!(still.libraries[0].condition == PickerLibraryCondition::Loading);
-
+        // The shared snapshot is already searchable, even on a fresh connection.
+        let typed = picker.act(PickerIntent::Type { query: "atlas".into() });
+        assert_eq!(typed.screen.sections[0].rows[0].title, "Invented atlas");
+        assert!(typed.screen.empty.is_none());
+        assert!(typed.screen.notice.is_some());
+        assert!(picker.changes.try_recv().is_err());
+        // Replacing a stalled reload keeps both the live query and the draft
+        // that is still waiting to be checked against the new snapshot.
+        let next = picker.opening(json!({"language":"en-US", "resume":true, "reload":true}));
+        assert!(next.revision > opened.revision);
+        assert_eq!(next.state.query, "atlas");
         shared.server.pause.store(false, Ordering::SeqCst);
-        let ready = picker.wait_until_read(still);
+        let ready = picker.wait_until_read(next);
+        assert_eq!(ready.state.query, "atlas");
         assert!(ready.libraries[0].condition == PickerLibraryCondition::Ready);
         assert_eq!(ready.state.citation.len(), 1, "the draft resumes once read");
+        assert_eq!(picker.search("atlas"), ["Invented atlas"]);
+    });
+}
+
+#[test]
+fn a_file_reload_searches_the_last_snapshot_then_repeats_the_live_search() {
+    use ibis_core::contract::picker::{PickerIntent, PickerLibraryCondition};
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("invented.bib");
+    std::fs::write(&file, "@book{tides, title={Invented Tides}, year={2026}}").unwrap();
+    let shared = picker::Shared::new();
+    // Only the explicit reload should publish a new snapshot during this test.
+    shared.connect_with(&shared.server, Engine::without_file_watches, |picker| {
+        let first = picker.opening(json!({"language":"en-US", "file":file}));
+        let ready = picker.wait_until_read(first);
+        assert!(ready.libraries[0].condition == PickerLibraryCondition::Ready);
+        std::fs::write(&file, "@book{tides, title={Revised Invented Tides}, year={2026}}").unwrap();
+        let reload = picker.opening(json!({"language":"en-US", "file":file, "reload":true}));
+        assert!(reload.libraries[0].condition == PickerLibraryCondition::Loading);
+        let typed = picker.act(PickerIntent::Type { query: "tides".into() });
+        assert_eq!(typed.screen.sections[0].rows[0].title, "Invented Tides");
+        assert!(typed.screen.notice.is_some());
+        let ready = picker.wait_until_read(reload);
+        assert_eq!(ready.state.query, "tides");
+        assert_eq!(ready.state.screen.sections[0].rows[0].title, "Revised Invented Tides");
+    });
+}
+
+#[test]
+fn only_the_latest_opening_can_land_even_if_the_first_read_already_finished() {
+    use ibis_core::contract::picker::{PickerEmptyKind, PickerLibraryCondition};
+    use std::time::Duration;
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("invented.bib");
+    std::fs::write(&file, "@book{tides, title={Invented Tides}, year={2026}}").unwrap();
+    let shared = picker::Shared::new();
+    shared.connect(|picker| {
+        let first = picker.opening(json!({"language":"en-US", "file":file}));
+        let stale = picker.changes.recv_timeout(Duration::from_secs(5)).unwrap();
+        let second = picker.opening(json!({"language":"en-US", "file":folder.path().join("gone.bib")}));
+        assert!(second.revision > first.revision);
+        assert!(picker.inner.complete_library(stale).is_none());
+        let missing = picker.wait_until_read(second);
+        assert!(missing.libraries[0].condition == PickerLibraryCondition::Missing);
+        assert!(matches!(
+            missing.state.screen.empty.unwrap().kind,
+            PickerEmptyKind::Missing
+        ));
+        assert!(picker.search("tides").is_empty());
+    });
+}
+
+#[test]
+fn a_matching_pending_read_completes_the_latest_opening_once() {
+    use ibis_core::contract::picker::PickerLibraryCondition;
+    let shared = picker::Shared::new();
+    shared.server.pause.store(true, Ordering::SeqCst);
+    shared.connect(|picker| {
+        let request = json!({"language": "en-US", "resume": true});
+        let first = picker.opening(request.clone());
+        shared.server.wait_for_payload();
+        let engines = shared.engines.load(Ordering::SeqCst);
+        let second = picker.opening(request);
+        assert!(second.revision > first.revision);
+        assert!(second.libraries[0].condition == PickerLibraryCondition::Loading);
+        assert_eq!(shared.engines.load(Ordering::SeqCst), engines);
+        shared.server.pause.store(false, Ordering::SeqCst);
+        let ready = picker.wait_until_read(second);
+        assert!(ready.libraries[0].condition == PickerLibraryCondition::Ready);
+        assert!(picker.changes.try_recv().is_err());
+    });
+}
+
+#[test]
+fn a_profile_change_bbt_change_and_reload_each_retire_the_pending_read() {
+    use ibis_core::contract::picker::{PickerIntent, PickerLibraryCondition};
+    use std::time::Duration;
+    let shared = picker::Shared::new();
+    let settings = shared.settings();
+    shared.connect(|picker| {
+        let normal = json!({"language":"en-US", "resume":true});
+        let first = picker.opening(normal.clone());
+        let stale = picker.changes.recv_timeout(Duration::from_secs(5)).unwrap();
+        settings
+            .change(|saved| {
+                saved.device.zotero_profile = Some("Invented second profile".into());
+                Ok::<_, ibis_engine::settings::SettingsError>(())
+            })
+            .unwrap();
+
+        shared.server.pause.store(true, Ordering::SeqCst);
+        let profile = picker.opening(normal.clone());
+        assert!(profile.libraries[0].condition == PickerLibraryCondition::Loading);
+        assert!(profile.revision > first.revision);
+        assert!(picker.inner.complete_library(stale).is_none());
+        shared.server.wait_for_payload();
+
+        settings
+            .change(|saved| {
+                saved.device.zotero_better_bibtex = Some(false);
+                Ok::<_, ibis_engine::settings::SettingsError>(())
+            })
+            .unwrap();
+        let keys = picker.opening(normal);
+        assert!(keys.libraries[0].condition == PickerLibraryCondition::Loading);
+        picker.act(PickerIntent::Type { query: "atlas".into() });
+        picker.act(PickerIntent::Type { query: String::new() });
+        let reload = picker.opening(json!({"language":"en-US", "resume":true, "reload":true}));
+        assert!(reload.revision > keys.revision);
+        shared.server.pause.store(false, Ordering::SeqCst);
+
+        let ready = picker.wait_until_read(reload);
+        assert!(ready.libraries[0].condition == PickerLibraryCondition::Ready);
+        assert!(ready.state.query.is_empty());
         assert_eq!(picker.search("atlas"), ["Invented atlas"]);
     });
 }
@@ -1281,15 +1544,12 @@ fn choosing_another_library_or_closing_discards_a_read_still_loading() {
     shared.connect(|picker| {
         let opened = picker.opening(json!({"language": "en-US"}));
         assert!(opened.libraries[0].condition == PickerLibraryCondition::Loading);
-        // Another library opens at once while Zotero still stalls.
+        // The file must finish opening even while Zotero still stalls.
         let chosen = picker.opening(json!({"language": "en-US", "file": library}));
+        let chosen = picker.wait_until_read(chosen);
         assert!(chosen.libraries[0].condition == PickerLibraryCondition::Ready);
+        assert!(chosen.libraries[0].kind != LibraryKind::Zotero);
         shared.server.pause.store(false, Ordering::SeqCst);
-        // Nothing waits any longer: the opening as it stands, never Zotero's.
-        let started = Instant::now();
-        let waited = picker.wait(opened.state.revision);
-        assert!(started.elapsed() < Duration::from_secs(1));
-        assert!(waited.libraries[0].kind != LibraryKind::Zotero);
         assert_eq!(picker.search("lighthouse"), ["Invented lighthouse"]);
         assert!(picker.search("atlas").is_empty());
     });

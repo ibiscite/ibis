@@ -88,6 +88,12 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         showWindow(nil)
     }
 
+    /// One page's detail, opened from outside Settings, with Back to the page.
+    func show(_ pane: SettingsPane, detail: SettingsDetailTarget) {
+        show(pane)
+        model.details = [detail]
+    }
+
     var pane: SettingsPane { model.pane }
 
     func loadForReview() -> Bool {
@@ -103,6 +109,17 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
 
     func searchForReview(_ query: String) { model.query = query }
 
+    func revealForReview(_ row: SettingsRowId) {
+        guard let match = model.matches.first(where: { $0.id == row }) else { return }
+        model.reveal(match)
+    }
+
+    func recordShortcutForReview(_ event: NSEvent) -> Bool {
+        shortcuts.beginRecording()
+        window?.sendEvent(event)
+        return shortcuts.issue == .shortcutInUse
+    }
+
     func showAboutLinksForReview() { model.details = [.aboutLinks] }
 
     var reviewMatches: [SettingsMatch] { model.matches }
@@ -111,6 +128,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
     var libraryExtensions: [String] { model.saved?.libraryExtensions ?? [] }
     /// Settings saved elsewhere, such as a library chosen or a text size stepped in the picker.
     func didSave(_ saved: SettingsResult) { model.confirmSaved(saved) }
+    func settingsChanged(_ saved: SettingsResult) { model.settingsChanged(saved) }
 }
 
 @MainActor
@@ -187,7 +205,25 @@ final class SettingsModel: ObservableObject {
     private var values: [String: PreferenceValue] = [:]
 
     func preference(_ key: SettingsPreference) -> PreferenceValue? { values[key.rawValue] }
-    @Published private(set) var busy = false
+
+    func dependencyMet(for row: SettingsRow) -> Bool {
+        switch row.enabledWhen {
+        case nil: true
+        case let .on(key): preference(key)?.isOn == true
+        }
+    }
+
+    @Published private(set) var busy = false {
+        didSet {
+            guard !busy, readWhenIdle else { return }
+            Task { [weak self] in
+                guard let self, !busy, readWhenIdle else { return }
+                readWhenIdle = false
+                read(notifying: false)
+            }
+        }
+    }
+    private var readWhenIdle = false
     @Published var details: [SettingsDetailTarget] = []
     @Published private(set) var detailRevision = 0
     @Published var notice: String?
@@ -298,20 +334,16 @@ final class SettingsModel: ObservableObject {
 
     func reveal(_ match: SettingsMatch) {
         choose(match.pane)
+        highlighted = match.id
         revealed = SettingsReveal(row: match.row.id, fromSearch: true)
     }
 
-    func read() {
+    func read(notifying: Bool = true) {
         guard !choosingFile else { return }
-        send { [engine] in try await engine.readSettings() }
+        send(notifying: notifying) { [engine] in try await engine.readSettings() }
     }
 
     func refreshPasteAccess() {
-        if ReviewState.requested == .settingsPermissions {
-            pasteGranted = false
-            screenGranted = false
-            return
-        }
         pasteGranted = pasteAccess()
         screenGranted = CGPreflightScreenCaptureAccess()
     }
@@ -378,10 +410,10 @@ final class SettingsModel: ObservableObject {
         send(afterSaving: { [weak self] in
             guard let self, pane == .general else { return }
             // Open at Login is on by default, so a reset turns it on.
-            let defaultLogin = login.status == .off
+            let defaultLogin = login.canResetToDefault
             let restoreUpdates = updates?.automatic == false
             guard defaultLogin || restoreUpdates else { return }
-            if defaultLogin { login.setEnabled(true) }
+            if defaultLogin { login.resetToDefault() }
             if restoreUpdates { updates?.automatic = true }
             if resetUndo?.token == priorUndo {
                 showUndo(SettingsUndo(label: PickerWords.text(.undo), seconds: 6,
@@ -551,7 +583,13 @@ final class SettingsModel: ObservableObject {
         useSaved(reply)
     }
 
-    private func useSaved(_ reply: SettingsResult) {
+    func settingsChanged(_ reply: SettingsResult) {
+        // Keep an in-flight write's notices and Undo receipt on its own reply.
+        if busy { readWhenIdle = true }
+        else { useSaved(reply, notifying: false) }
+    }
+
+    private func useSaved(_ reply: SettingsResult, notifying: Bool = true) {
         if let undo = reply.resetUndo, undo.token != resetUndo?.token {
             showUndo(undo)
         }
@@ -559,8 +597,8 @@ final class SettingsModel: ObservableObject {
         if let message = reply.notice { notice = message }
         refreshDetails()
         file = reply.file
-        libraries.read(reply.libraries.first)
-        applied(reply)
+        libraries.read(reply)
+        if notifying { applied(reply) }
     }
 
     /// Holds the Undo receipt while the pointer is on it; leaving starts its time again.
@@ -587,6 +625,7 @@ final class SettingsModel: ObservableObject {
     }
 
     private func send(confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil,
+                      notifying: Bool = true,
                       afterSaving: (() -> Void)? = nil,
                       request: @escaping () async throws -> SettingsResult) {
         guard !busy else { return }
@@ -608,7 +647,7 @@ final class SettingsModel: ObservableObject {
 
             if let reply {
                 let confirmed = matches?(reply) ?? true
-                useSaved(reply)
+                useSaved(reply, notifying: notifying)
                 if confirmed { afterSaving?() }
                 else { problem = PickerWords.text(.settingsSaveFailed) }
             } else {

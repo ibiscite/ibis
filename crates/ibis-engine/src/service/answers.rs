@@ -44,7 +44,7 @@ pub(crate) fn libraries(engine: &Engine, request: LibrariesRequest, cancel: &Can
             (None, None)
         }
         LibrariesRequest::Reload { library } => {
-            engine.reload_files(library.as_ref(), cancel)?;
+            engine.reload_libraries(library.as_ref(), cancel)?;
             (None, None)
         }
         LibrariesRequest::OpenZoteroWeb { libraries, reload } => {
