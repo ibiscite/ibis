@@ -16,9 +16,9 @@ pub(crate) use references::clear_old_packs;
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
 use crate::request::{BibRequest, ItemSelector};
-use crate::{Cancellation, Engine, settings};
+use crate::{Cancellation, Engine, LibraryView, settings};
 use ibis_core::contract::home::*;
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, Language, Problem};
+use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, Language, Problem};
 use ibis_os::sync::MutexExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
@@ -130,7 +130,7 @@ fn library_source(
     match library_file {
         Some(path) if !Path::new(&path).is_absolute() => Err(ErrorCode::BadInput.into()),
         Some(path) => Ok(Some(settings::LibrarySetting::Bibtex(path.into()))),
-        None => Ok(saved.portable.library.clone()),
+        None => Ok(saved.chosen().cloned()),
     }
 }
 
@@ -145,26 +145,17 @@ impl Session {
         let loaded = settings::load(&settings);
         let defaults = settings::Settings::default();
         let saved = loaded.cites().unwrap_or(&defaults);
+        let explicit = request.library_file.is_some();
         let source = library_source(request.library_file, saved)?;
         let work = Work::local(&settings, Words(request.language), engine);
-        let overview = work.library_overview(source.as_ref(), saved);
+        let overview = work.library_overview(source.as_ref(), saved, explicit);
         self.browse.connected.clear();
         self.browse.problem = overview.problem.clone();
-        if let Some(source) = source
-            && Some(&source) == saved.portable.library.as_ref()
-            && overview.problem.is_none()
-        {
-            let libraries = work.engine.libraries()?.libraries;
-            // The window can be opened before a picker has observed this source.
-            // Only the configured source may publish, never a one-off file.
-            let accepted = match source {
-                settings::LibrarySetting::Bibtex(_) => work.engine.accept_import(&settings),
-                _ => work.engine.accept_manager(&settings),
-            };
-            if let Err(error) = accepted {
-                self.browse.problem = Some(work.words.error(error));
-            }
-            for info in libraries {
+        if !explicit && source.is_some() && overview.problem.is_none() {
+            for info in work.engine.libraries()?.libraries {
+                if info.kind == ibis_core::contract::LibraryKind::Snapshot {
+                    continue;
+                }
                 let name = work
                     .engine
                     .picker_library_name(&info.id)
@@ -645,91 +636,22 @@ impl Work {
         }
         let explicit = request.library_file.is_some();
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
-        let local = matches!(
-            work,
-            OpenDocument { .. }
-                | CheckDocument { .. }
-                | CheckDocumentLocal { .. }
-                | CopyCitation { .. }
-                | ReviewBibliography { .. }
-                | OpenReference { .. }
-                | ExportReferences { .. }
-                | FinishDocument { .. }
-                | ExportDocument { .. }
-                | RenameKey { .. }
-                | UndoRename { .. }
-                | Share { .. }
-                | Upload { .. }
-                | Cited {}
-                | CitedSinceOpening {}
-                | CheckLibrary {}
-        );
-        let picked = match &work {
-            CopyCitation { items, .. }
-            | ReviewBibliography { items, .. }
-            | ExportReferences { items, .. }
-            | Share {
-                source: HomePackSource::Selection { items } | HomePackSource::Draft { items },
-                ..
-            } => items.as_slice(),
-            OpenReference { item } => std::slice::from_ref(item),
-            _ => &[],
-        };
-        // Actions on My Library rows work offline. Document jobs and actions on
-        // references from configured sources still need the selected source.
-        // A file named for one job is read alone: beside the Library's copy,
-        // each of its citation keys would name two references.
-        let committed_only = local
-            && !picked.is_empty()
-            && crate::library::store::LocalLibrary::connect(
-                &settings::library_root(&self.settings).map_err(|error| self.words.error(error))?,
-            )
-            .map(|library| picked.iter().all(|item| item.library == library.id))
-            .map_err(|error| self.words.error(error))?;
-        let open_committed = || self.engine.open_committed(&self.settings);
-        let source = source.filter(|_| !committed_only);
-        if local && source.is_none() {
-            open_committed().map_err(|error| self.words.error(error))?;
-        }
         if !matches!(
             work,
             ChooseDocument { .. } | StartReferences { .. } | ArchiveLink { .. }
-        ) && let Some(source) = &source
-        {
+        ) {
             self.phase("home-loading-library")?;
-            let read = crate::picker::open_library(
-                &self.engine,
-                source,
-                false,
-                saved.device.zotero_profile.as_deref(),
-                &self.cancel,
-            );
-            match read {
-                // The saved source joins the Library, as it does in the picker.
-                // One the Library cannot take, such as a file with duplicate
-                // keys, is still read alone, so its problems can be checked.
-                Ok(()) if local && !explicit => {
-                    let _ = match source {
-                        settings::LibrarySetting::Bibtex(_) => self.engine.accept_import(&self.settings),
-                        _ => self.engine.accept_manager(&self.settings),
-                    };
-                }
-                Ok(()) => {}
-                // A missing default file must not block opening a manuscript
-                // against the committed references still available offline.
-                Err(error) => {
-                    let can_read_locally = !explicit
-                        && matches!(work, OpenDocument { .. } | CheckDocumentLocal { .. })
-                        && error.reason == Some(ErrorReason::MissingFile)
-                        && open_committed().is_ok()
-                        && self.engine.snapshot().is_ok_and(|snapshot| {
-                            snapshot.objects().iter().any(|row| row.object.as_record().is_some())
-                        });
-                    if !can_read_locally {
-                        return Err(self.words.error(error));
-                    }
-                }
-            }
+            let explicit = explicit || matches!(work, ZoteroCollection { .. });
+            let profile = saved.device.zotero_profile.as_deref();
+            self.engine
+                .open_chosen(
+                    &self.settings,
+                    source.as_ref(),
+                    profile,
+                    LibraryView::app(explicit),
+                    &self.cancel,
+                )
+                .map_err(|error| self.words.error(error))?;
         }
         match work {
             LibraryChange { .. } => unreachable!("handled before loading sources"),

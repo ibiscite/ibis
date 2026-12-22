@@ -227,12 +227,13 @@ wraps these failures at the IPC boundary and tests every generated error schema.
 
 ## Sources
 
-A connected source joins the Library, and one record answers in the app, the
-picker and the document add-ins. Commands and AI apps read the source alone. For a
-file, an edit made in the Library wins until the file changes that same field,
-which needs a review; the file is never rewritten. Zotero keeps its own fields,
-and Ibis adds only the citation key. A picker takes up a saved edit the next
-time it opens.
+The app, picker, document add-ins and commands open the chosen source together
+with My Library. A file edit made in My Library wins until the file changes
+the same field, which needs review. Ibis never rewrites the source. Zotero
+supplies its fields and Ibis supplies the citation key. Only the app saves
+source changes. If the source is unavailable, saved records can still answer.
+AI apps and desktop search see edits only on records linked to the granted
+source, under its original IDs and attachment permissions.
 
 Every reader returns one `LoadedLibrary`: its id, kind, the capabilities it
 declares, an immutable snapshot and warnings. The engine asks a library's

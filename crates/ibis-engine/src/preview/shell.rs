@@ -537,6 +537,7 @@ impl Shell {
             printed = None;
             quote = None;
         }
+        let view_kind = crate::LibraryView::app(open.library_file.is_some());
         let library = if item.is_some() && open.peek.is_none() {
             open.library_file
                 .map(PathBuf::from)
@@ -559,7 +560,7 @@ impl Shell {
             target,
             printed: printed.clone(),
             quote,
-            library,
+            library: library.map(|source| (cx.settings.to_owned(), source, view_kind)),
             profile: cx.profile.take(),
         };
         let result = self.start(

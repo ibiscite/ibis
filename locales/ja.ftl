@@ -4114,6 +4114,7 @@ cli-search-narrow = 注意：最初の { $count } 件を表示しています。
 cli-file-name-invalid = { $path } を開けません。名前が有効なテキストではありません。変更してください。
 cli-app-settings-timeout = Ibisの設定の読み取りがタイムアウトしました。再試行するか、{ -cli-name-library }。
 cli-chosen-library-unopened = { $app } で選択したライブラリを開けません。{ $reason } そこで選び直すか、{ -cli-name-library }。
+cli-chosen-library-saved = { $app } で選択したライブラリに確認が必要なため、この結果は最新でない可能性があります。{ $reason }
 cli-app-settings-missing = ライブラリが未指定で、ここにはIbisの設定がありません。{ -cli-name-library }。
 cli-app-formats-unreadable = { $app } の選択形式を読み取れません。{ $reason }。{ $app } を開いて設定を修復してください。
 cli-app-libraries-unreadable = { $app } で選択したライブラリを読み取れません。{ $reason }。{ $fix } または{ -cli-name-library }。

@@ -623,6 +623,13 @@ pub struct Device {
 const MAX_ATTACHMENT_TEXT: usize = 64;
 
 impl Settings {
+    pub fn chosen(&self) -> Option<&LibrarySetting> {
+        self.portable
+            .library
+            .as_ref()
+            .filter(|_| self.portable.search_library())
+    }
+
     /// Whether the person let AI apps read `library`'s attachment text.
     pub fn attachment_text(&self, library: &ibis_core::contract::LibraryId) -> bool {
         self.device.attachment_text.contains(library)

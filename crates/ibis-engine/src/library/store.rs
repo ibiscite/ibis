@@ -70,6 +70,10 @@ impl LocalLibrary {
         .map_err(unavailable)
     }
 
+    pub fn last_save() -> Option<std::time::SystemTime> {
+        Self::saved_at(&Self::data_root().ok()?)
+    }
+
     /// When any process last saved here. SQLite writes the file itself on every
     /// commit, and asking needs no lock.
     pub(crate) fn saved_at(base: &Path) -> Option<std::time::SystemTime> {
