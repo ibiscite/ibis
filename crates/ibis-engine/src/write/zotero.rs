@@ -135,6 +135,7 @@ fn item_change_set(name: &str, item: &Value, confirm: Fingerprint) -> ChangeSet 
         file: name.to_owned(),
         summary: words("bib-change-added"),
         apply: words("bib-change-apply"),
+        destructive: false,
         entries: vec![EntryChange::new(
             EntryChangeKind::Added,
             item["title"].as_str().unwrap_or_default().to_owned(),

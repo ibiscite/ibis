@@ -125,6 +125,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("copyEntry", "picker-copy-entry"),
         ("format", "picker-native-format"),
         ("formatOptions", "picker-format-options"),
+        ("formatBackToReferences", "picker-format-back-to-references"),
         ("formatPreview", "picker-native-format-preview"),
         ("formatPreviewUnavailable", "picker-native-format-preview-unavailable"),
         ("best", "picker-best-matches"),

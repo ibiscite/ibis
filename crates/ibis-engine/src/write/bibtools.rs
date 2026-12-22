@@ -287,6 +287,7 @@ pub(crate) fn change_set(
         file: file.to_owned(),
         summary: summary(&entries, diff.is_empty()),
         apply: crate::catalogue::counted("bib-change-apply", &[], &[("count", count)]).unwrap_or_default(),
+        destructive: entries.iter().any(|entry| entry.change == EntryChangeKind::Removed),
         entries,
         diff,
         confirm,
@@ -1077,6 +1078,7 @@ mod tests {
         };
         let single = review("@book{new, title={Lamps}, author={Fen}}\n", &[renamed]);
         assert_eq!(single.presentation, ChangePresentation::Inline);
+        assert!(!single.destructive);
         assert_eq!(single.entries[0].display_key, "old → new");
         let comparisons: Vec<_> = single.entries[0]
             .fields
@@ -1087,6 +1089,7 @@ mod tests {
 
         let batch = review("@book{second, title={Wicks}}\n", &[]);
         assert_eq!(batch.presentation, ChangePresentation::Batch);
+        assert!(batch.destructive);
         assert_eq!(batch.entries[0].change, EntryChangeKind::Added);
         assert_eq!(batch.entries[1].change, EntryChangeKind::Removed);
         assert_eq!(batch.file, "refs.bib");

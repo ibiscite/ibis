@@ -27,7 +27,7 @@ public sealed partial class PickerWindow
     {
         formatPreviewBand.Visibility = Visibility.Collapsed;
         FormatMark.Text = SettingsRows.TypeSample;
-        FormatBack.Content = SettingsDeclaration.Text("references");
+        FormatBack.Content = SettingsDeclaration.Text("formatBackToReferences");
         FormatOptions.Content = SettingsDeclaration.Text("formatOptions");
         FormatOptions.Flyout = formatMore;
         TrackFlyout(formatMore);

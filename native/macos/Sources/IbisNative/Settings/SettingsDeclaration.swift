@@ -2266,7 +2266,7 @@ enum SettingsDeclaration {
                             control: .detail(button: nil, target: .pauseAi),
                             enabledWhen: nil,
                             help: "settings-pause-ai-line",
-                            helpLine: "settings-permission-ai-line",
+                            helpLine: "settings-pause-ai-line",
                             id: .pauseAi,
                             label: "settings-ai-access",
                             searchWords: [],
