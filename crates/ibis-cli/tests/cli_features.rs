@@ -1,7 +1,7 @@
 //! Approved CLI workflows, observed through both output streams.
 use ibis_engine::Engine;
 use serde_json::{Value, json};
-use std::{io::Cursor, process::Command};
+use std::io::Cursor;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
