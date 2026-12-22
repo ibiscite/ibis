@@ -8,6 +8,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use tempfile::TempDir;
 
+/// A scratch folder under its real path: macOS links /var, and Ibis never
+/// follows a link to a library or an attachment.
+pub fn scratch() -> TempDir {
+    let root = std::env::temp_dir();
+    // Windows would spell the real path in its verbatim form.
+    let root = if cfg!(unix) { root.canonicalize().expect("the scratch root exists") } else { root };
+    tempfile::tempdir_in(root).expect("a scratch folder can be made")
+}
+
 /// Owns an invented home and removes it when the test ends.
 pub struct TestHome {
     directory: TempDir,

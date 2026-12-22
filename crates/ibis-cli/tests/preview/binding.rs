@@ -6,7 +6,8 @@ use std::{
 };
 
 fn probe(bytes: &[u8], library: Option<&Path>) -> Reply {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ibis"));
+    let home = ibis_engine::test_support::TestHome::new().unwrap();
+    let mut cmd = home.command(env!("CARGO_BIN_EXE_ibis"));
     if let Some(path) = library {
         cmd.env("IBIS_PDFIUM", path);
     } else {
@@ -55,7 +56,9 @@ fn renderer_binding_and_refusals() {
 #[test]
 fn oversized_open_is_refused_before_reading_the_snapshot() {
     use std::io::Write;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ibis"))
+    let home = ibis_engine::test_support::TestHome::new().unwrap();
+    let mut child = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
         .arg(CHILD_ARGUMENT)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

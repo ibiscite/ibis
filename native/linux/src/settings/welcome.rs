@@ -350,7 +350,6 @@ impl Welcome {
                     crate::icons::mark_image(96).upcast()
                 }
                 OnboardingStepId::Library => {
-                    teach.append(&dim(&text(onboarding.hello_note)));
                     content.append(&library.choices(&window, words, onboarding).group);
                     content.append(&library.found);
                     symbol("accessories-dictionary-symbolic")

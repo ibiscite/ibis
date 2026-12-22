@@ -89,6 +89,7 @@ struct PickerView: View {
         .environment(\.pickerScale, scale)
         .environment(\.backgroundMaterial, .regular)
         .tint(store.accent.pickerColor(contrast))
+        .buttonBorderShape(.capsule)
         .onChange(of: store.showsFooter) { _, shown in
             if !shown { store.closeFormatMenu() }
         }
@@ -961,18 +962,14 @@ struct CitationFields: View {
                     .buttonStyle(.borderless)
                     .fixedSize()
                 }
-                TextField(PickerWords.text(.before), text: Binding(
+                wordsField(PickerWords.text(.before), example: PickerWords.text(.beforeExample), text: Binding(
                     get: { details.prefix ?? "" },
                     set: { store.changeDetails(item, to: details.with(prefix: $0)) }
-                ), prompt: Text(PickerWords.text(.beforeExample)))
-                .textFieldStyle(.plain)
-                .pickerFieldSurface(scale)
-                TextField(PickerWords.text(.after), text: Binding(
+                ))
+                wordsField(PickerWords.text(.after), example: PickerWords.text(.afterExample), text: Binding(
                     get: { details.suffix ?? "" },
                     set: { store.changeDetails(item, to: details.with(suffix: $0)) }
-                ), prompt: Text(PickerWords.text(.afterExample)))
-                .textFieldStyle(.plain)
-                .pickerFieldSurface(scale)
+                ))
                 let forms = formChoices(details)
                 if forms.count > 1 {
                     Picker(PickerWords.text(.showAs), selection: Binding(
@@ -992,6 +989,16 @@ struct CitationFields: View {
         .environment(\.backgroundMaterial, .regular)
         .onSubmit { finishEditing() }
         .onExitCommand(perform: finishEditing)
+    }
+
+    /// The surface belongs to the field alone, so every field starts at the form's own column.
+    private func wordsField(_ name: String, example: String, text: Binding<String>) -> some View {
+        LabeledContent(name) {
+            TextField(name, text: text, prompt: Text(example))
+                .labelsHidden()
+                .textFieldStyle(.plain)
+                .pickerFieldSurface(scale)
+        }
     }
 
     private func finishEditing() {

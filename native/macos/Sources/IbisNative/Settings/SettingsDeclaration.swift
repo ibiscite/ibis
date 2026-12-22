@@ -130,7 +130,6 @@ struct Onboarding: Hashable, Sendable {
     let file: String
     let finish: String
     let helloFound: String
-    let helloNote: String
     let home: String
     let integrations: [SettingsRow]
     let integrationsTitle: String
@@ -2909,7 +2908,6 @@ enum SettingsDeclaration {
         file: "settings-welcome-file",
         finish: "settings-welcome-finish",
         helloFound: "settings-welcome-hello-found",
-        helloNote: "settings-welcome-intro-note",
         home: "settings-welcome-home-mac",
         integrations: [
             SettingsRow(
@@ -3889,7 +3887,6 @@ enum SettingsDeclaration {
         "settings-welcome-get-started": .settingsWelcomeGetStarted,
         "settings-welcome-hello-found": .settingsWelcomeHelloFound,
         "settings-welcome-home-mac": .settingsWelcomeHomeMac,
-        "settings-welcome-intro-note": .settingsWelcomeIntroNote,
         "settings-welcome-library-footer": .settingsWelcomeLibraryFooter,
         "settings-welcome-library-line": .settingsWelcomeLibraryLine,
         "settings-welcome-moves-line": .settingsWelcomeMovesLine,
