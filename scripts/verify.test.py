@@ -16,6 +16,13 @@ class PluginChecks(unittest.TestCase):
             "plugins::word", "plugins::obsidian", "plugins::google_docs",
         ])])
 
+    def test_every_system_has_the_app_command_verify_runs(self, _crates):
+        script = (verify.ROOT / "scripts" / "dev.sh").read_text(encoding="utf-8")
+        for system, name in (("macos", "mac"), ("windows", "windows"), ("linux", "linux")):
+            steps, _ = verify.plan(["scripts/dev.sh"], system)
+            command = dict(steps)[f"{system} app"][2]
+            self.assertRegex(script, rf"(?m)^  (?:[\w:|]+\|)?{name}:{command}[|)]")
+
     def test_sidebar_changes_run_only_google_docs(self, _crates):
         steps, devices = verify.plan(["plugins/google-docs/sidebar.mjs"], "linux")
         self.assertEqual([name for name, _ in steps], ["plugin tests"])

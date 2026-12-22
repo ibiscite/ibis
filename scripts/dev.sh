@@ -4,8 +4,7 @@
 #   scripts/dev.sh build
 #   scripts/dev.sh run [LIBRARY]
 #   scripts/dev.sh shots [OUT_DIR] [STATE_ID...]
-#   scripts/dev.sh try      Windows: build and cite in Notepad from a new profile
-#   scripts/dev.sh smoke    Mac and Linux: build, open the picker, search and cite
+#   scripts/dev.sh try      build, open the picker, search and cite, on every system
 #   scripts/dev.sh verify [BASE] [--dry-run]   run the checks that cover what changed
 #   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|release]
 #     Default: Rust format, Clippy and tests. Release compares Zotero Quick Copy.
@@ -107,9 +106,9 @@ gnome() {
 }
 if [[ $system == linux ]] && ! pkg-config --atleast-version=4.22 gtk4 2>/dev/null && command -v docker >/dev/null; then
   case "$command" in
-    run) echo "No display in the container: use shots or smoke." >&2; exit 2 ;;
+    run) echo "No display in the container: use shots or try." >&2; exit 2 ;;
     check) gnome bash scripts/dev.sh check native "$@"; exit ;;
-    build|shots|smoke) gnome bash scripts/dev.sh "$command" "$@"; exit ;;
+    build|shots|try) gnome bash scripts/dev.sh "$command" "$@"; exit ;;
   esac
 fi
 bundle=target/winui-picker
@@ -122,7 +121,7 @@ case "$system:$command" in
   mac:shots) out=${1:-.local/shots/mac}; shift || true
     only=(); for id in "$@"; do only+=(--only "$id"); done
     exec bash scripts/native-macos.sh shots "$out" ${only[@]+"${only[@]}"} ;;
-  mac:smoke) bash scripts/native-macos.sh build
+  mac:try) bash scripts/native-macos.sh build
     exec python3 scripts/smoke-native.py --app target/native-macos/Ibis.app --output .local/smoke/mac.json ;;
 
   linux:build) build_gtk >/dev/null ;;
@@ -131,7 +130,7 @@ case "$system:$command" in
   linux:shots) out=${1:-.local/shots/linux}; shift || true
     gtk=$(build_gtk)
     off_desktop -s '-screen 0 1600x1000x24' dbus-run-session -- "${PYTHON:-python3}" native/linux/shots.py "$gtk" "$out" ${1:+--only "$@"} ;;
-  linux:check|linux:smoke)
+  linux:check|linux:try)
     if [[ $command == check ]]; then
       cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
       profile=$(mktemp -d)

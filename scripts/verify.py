@@ -109,9 +109,9 @@ def plan(paths, system):
     touched_dev = "scripts/dev.sh" in paths
     for app, folder in apps.items():
         if app == system and (under(folder) or touched_engine or touched_dev):
-            steps.append((f"{app} app", ["bash", "scripts/dev.sh", "smoke"]))
+            steps.append((f"{app} app", ["bash", "scripts/dev.sh", "try"]))
         elif touched_dev:
-            devices.append(f"{app} app: run scripts/dev.sh smoke with the default and shared Cargo targets")
+            devices.append(f"{app} app: run scripts/dev.sh try with the default and shared Cargo targets")
         elif under(folder):
             devices.append(f"{app} app: CI builds it; check the changed screens on a real {app} machine")
     if touched_engine:
