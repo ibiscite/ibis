@@ -397,6 +397,7 @@ async function store(doc, snapshot, answer, beginWrite) {
   checkUnchanged(await doc.read(), snapshot);
   const result = await doc.apply(snapshot, answer, beginWrite);
   if (answer.unresolved) result.unresolved = answer.unresolved;
+  if (answer.outdated) result.outdated = true;
   return result;
 }
 

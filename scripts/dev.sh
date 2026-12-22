@@ -79,6 +79,13 @@ build_gtk() {
   cargo_executable ibis-gtk --manifest-path native/linux/Cargo.toml
 }
 
+# Run a command on a display of its own. Portals started there must not find
+# the desktop this shell belongs to.
+off_desktop() {
+  env -u WAYLAND_DISPLAY -u GNOME_SETUP_DISPLAY -u XDG_CURRENT_DESKTOP -u XDG_SESSION_TYPE \
+    -u XDG_SESSION_DESKTOP -u DESKTOP_SESSION xvfb-run -a "$@"
+}
+
 # Run a command in the GNOME 50 container with the repository, the Rust
 # toolchain and the proxy of the host. The app builds into its own target.
 gnome() {
@@ -122,14 +129,14 @@ case "$system:$command" in
     exec "$gtk" "${1:-$library}" ;;
   linux:shots) out=${1:-.local/shots/linux}; shift || true
     gtk=$(build_gtk)
-    exec xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- "${PYTHON:-python3}" native/linux/shots.py "$gtk" "$out" ${1:+--only "$@"} ;;
+    off_desktop -s '-screen 0 1600x1000x24' dbus-run-session -- "${PYTHON:-python3}" native/linux/shots.py "$gtk" "$out" ${1:+--only "$@"} ;;
   linux:check|linux:smoke)
     if [[ $command == check ]]; then
       cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
       profile=$(mktemp -d)
       trap 'rm -rf "$profile"' EXIT
       GDK_BACKEND=x11 IBIS_CONFIG_DIR="$profile" \
-        xvfb-run -a dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml \
+        off_desktop dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml \
           --bin ibis-gtk -- --include-ignored --test-threads=1 \
           --skip system_search::tests::providers_forward_exact_selections
       rm -rf "$profile"
@@ -138,7 +145,7 @@ case "$system:$command" in
     gtk=$(build_gtk)
     # This provider test runs twice beside its own CLI, profile and mock launcher.
     if [[ $command == check ]]; then bash native/linux/search/check.sh; fi
-    exec xvfb-run -a dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py "$gtk" --first-citation ;;
+    off_desktop dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py "$gtk" --first-citation ;;
 
   windows:build)
     ibis=$(cargo_executable ibis -p ibis -p ibis-native-ffi)
