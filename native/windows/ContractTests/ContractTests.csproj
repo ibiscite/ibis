@@ -11,5 +11,6 @@
     <Compile Include="../IbisPicker/ReaderShare.cs" />
     <Compile Include="../IbisPicker/HighContrastEvents.cs" />
     <Compile Include="../IbisPicker/PickerLaunch.cs" />
+    <Compile Include="../IbisPicker/PreviewScale.cs" />
   </ItemGroup>
 </Project>

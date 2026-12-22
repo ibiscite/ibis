@@ -231,6 +231,11 @@ static void CheckTaggedReplies()
 
 static void CheckPreviewReplies()
 {
+    // A PDF inch spans 96 logical pixels at any raster resolution.
+    foreach (uint scale in new uint[] { 1000, 2000 })
+        if (Math.Abs(72 * scale / 1000 * PreviewScale.DipPerPixel(scale) - 96) > 0.001)
+            throw new Exception("PDF tiles do not cover the same page as the search highlights.");
+
     using var opened = JsonDocument.Parse("""
         {"jsonrpc":"2.0","id":7,"result":{"job":42,"kind":"started"}}
         """);
