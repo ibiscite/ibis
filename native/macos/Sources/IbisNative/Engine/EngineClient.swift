@@ -21,6 +21,14 @@ extension SettingsPreferences {
     }
 }
 
+/// A read tied to the displayed revision must use the existing socket.
+protocol ShownPickerRequest: Sendable { var revision: UInt64 { get } }
+extension PickerFormatMenuRequest: ShownPickerRequest {}
+extension PickerFormatPreviewRequest: ShownPickerRequest {}
+extension PickerWhyFormatRequest: ShownPickerRequest {}
+extension PickerDragRequest: ShownPickerRequest {}
+extension PickerPeekRequest: ShownPickerRequest {}
+
 /// Blocking file descriptors and daemon launches stay on one utility queue.
 /// Reads may reconnect and replay the opening. Picker intents and clipboard
 /// writes never replay.
@@ -95,35 +103,24 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func systemAction(_ request: SystemActionRequest) async throws -> SystemActionResult {
-        try await onQueue { try self.read(SystemActionMethod.self, request, restoring: false) }
-    }
-
-    func changeSpotlight(_ request: SpotlightChangeRequest) async throws {
-        try await onQueue {
-            let link = try self.connect(restoring: false)
-            _ = try self.homeTurn(SystemSpotlightChangeMethod.self, request, on: link)
-        }
-    }
-
-    func integration(_ request: IntegrationRequest) async throws -> IntegrationResult {
-        try await onQueue {
-            let link = try self.connect(restoring: false)
-            return try self.homeTurn(SystemIntegrationMethod.self, request, on: link)
-        }
+        try await requestSystemAction(request)
     }
 
     /// Repair or Remove Ibis: the plan, or with `apply` that plan carried out.
     func maintain(_ request: MaintenanceRequest) async throws -> MaintenanceResult {
-        try await onQueue {
-            let link = try self.connect(restoring: false)
-            return try self.homeTurn(SystemMaintenanceMethod.self, request, on: link)
-        }
+        try await requestSystemMaintenance(request)
     }
 
-    func updates(_ request: UpdatesRequest) async throws -> UpdatesResult {
+    func sendRead<M: ReconnectableRPC & SendableMetatype>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply
+        where M.Parameters: Sendable {
+        try await onQueue { try self.read(M.self, request, restoring: false) }
+    }
+
+    func sendChange<M: PickerRPC & SendableMetatype>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply
+        where M.Parameters: Sendable {
         try await onQueue {
             let link = try self.connect(restoring: false)
-            return try self.homeTurn(AppUpdatesMethod.self, request, on: link)
+            return try self.homeTurn(M.self, request, on: link)
         }
     }
 
@@ -258,10 +255,6 @@ final class EngineClient: @unchecked Sendable {
             self.desktop = nil
             self.socket = nil
         }
-    }
-
-    func capturePolicy(_ request: PickerCapturePolicyRequest) async throws -> PasteChoice {
-        try await onQueue { try self.read(PickerCapturePolicyMethod.self, request, restoring: false) }
     }
 
     func open(_ request: PickerOpenRequest) async throws -> PickerOpenResult {
@@ -493,14 +486,6 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    func formatMenu(_ request: PickerFormatMenuRequest) async throws -> PickerFormatMenu {
-        try await readShown(PickerFormatMenuMethod.self, request)
-    }
-
-    func previewFormat(_ request: PickerFormatPreviewRequest) async throws -> PickerFormatPreviewResult {
-        try await readShown(PickerFormatPreviewMethod.self, request)
-    }
-
     func changeFormat(_ request: PickerChangeFormatRequest, for opening: PickerOpenRequest) async throws -> PickerState {
         try await onQueue {
             guard self.lastOpening == opening else { throw LinkError.changed }
@@ -516,10 +501,6 @@ final class EngineClient: @unchecked Sendable {
     }
 
     /// These read the revision on screen, so reconnecting to a new session cannot answer them.
-    func whyFormat(_ request: PickerWhyFormatRequest) async throws -> PickerWhyFormat {
-        try await readShown(PickerWhyFormatMethod.self, request)
-    }
-
     func renderedPeek(_ request: PickerPeekRequest) async throws -> PickerPeek {
         let token = UUID()
         let pending = try await onQueue {
@@ -551,7 +532,8 @@ final class EngineClient: @unchecked Sendable {
         try queue.sync { try self.exchangeShown(PickerDragMethod.self, request) }
     }
 
-    private func readShown<M: PickerRPC & SendableMetatype>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply {
+    func sendRead<M: ReconnectableRPC & SendableMetatype>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply
+        where M.Parameters: ShownPickerRequest {
         try await onQueue { try self.exchangeShown(method, request) }
     }
 
@@ -645,12 +627,6 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    /// The public page for a problem or an idea, filled with the version and
-    /// the system; nil when no engine answers.
-    func feedback(_ kind: FeedbackKind) async -> String? {
-        try? await onQueue { try self.read(AppFeedbackMethod.self, FeedbackRequest(kind: kind, osVersion: nil)).url }
-    }
-
     /// The engine's diagnostics report with this app's facts, as plain text.
     /// When no engine answers, the app's facts alone, so there is always a report.
     func diagnostics(_ facts: ShellFacts) async -> String {
@@ -672,9 +648,7 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func settingsDetail(_ request: SettingsDetailRequest) async throws -> SettingsDetailResult {
-        try await onQueue {
-            try self.read(SettingsDetailMethod.self, request, restoring: false)
-        }
+        try await requestSettingsDetail(request)
     }
 
     func backupSettings(_ file: URL, importing: Bool) async throws -> String {
@@ -689,13 +663,11 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func searchSettings(_ query: String) async throws -> [SettingsHit] {
-        try await onQueue {
-            try self.read(SettingsSearchMethod.self, SettingsSearchRequest(query: query), restoring: false).hits
-        }
+        try await requestSettingsSearch(.init(query: query)).hits
     }
 
     func readAiSettings() async throws -> SettingsAiResult {
-        try await onQueue { try self.read(SettingsAiMethod.self, SettingsAiRequest(), restoring: false) }
+        try await requestSettingsAi(.init())
     }
 
     func changeAiSettings(_ request: SettingsAiChangeRequest) async throws -> SettingsAiResult {

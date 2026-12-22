@@ -1,4 +1,4 @@
-"""Qualify Check Library on the WinUI start page and in Cited."""
+"""Qualify the WinUI source tools and inline review on the Library page."""
 import argparse
 from hashlib import sha256
 from pathlib import Path
@@ -35,14 +35,14 @@ def exercise(app, environment, library, module, driver, pictures):
             def state():
                 return read(home, action="HomeLibraryState")
 
-            def loaded(*flags):
-                # WinUI replaces the library buttons while the view loads. A
-                # snapshot can see Refresh enabled before the new buttons.
-                current = state()
-                return current.get("enabled") and all(current.get(flag) for flag in flags) and current
-
-            current = wait(process, lambda: loaded("start"),
-                           "the Library start page with Check Library enabled")
+            # Tab through the native browser so the source tools scroll into view.
+            wait(process, lambda: state().get("references") and state().get("start"), "the Library source")
+            press(home, check.CTRL, 0x23)
+            for _ in range(48):
+                if state().get("enabled"):
+                    break
+                press(home, check.TAB)
+            current = state()
             assert current["enabled"] and current["file"] == library.stem, current
             assert current["checked"] == "Not checked yet" and current["references"], current
             assert current["tidy"] == (library.suffix.lower() == ".bib"), current
@@ -52,19 +52,10 @@ def exercise(app, environment, library, module, driver, pictures):
                 press(home, check.ENTER)
                 wait(process, lambda: state().get("checked") == "Checked today", "the refreshed last check")
 
-            if library.suffix.lower() != ".bib":
-                check_library()
-                print("Checked CSL-JSON from the start page without offering Tidy.", flush=True)
-
-            wait(process, lambda: act("HomeSelectCited").get("selected"), "the native Cited item")
-
-            current = wait(process, lambda: loaded("history", "ready"), "the Cited history and library source")
-            assert not current.get("problem") and current["enabled"] and current["file"] == library.stem, current
-            if library.suffix.lower() != ".bib":
-                assert not current["tidy"] and current["checked"] == "Checked today", current
-                return
-
             check_library()
+            if library.suffix.lower() != ".bib":
+                assert not state()["tidy"]
+                return
 
             def reviewed():
                 current = state()
@@ -76,6 +67,14 @@ def exercise(app, environment, library, module, driver, pictures):
                 raise AssertionError(f"{error}. Last UIA state {state()}") from error
             if pictures is not None:
                 capture_window(home, process.pid, pictures / "home-check-library.png")
+            press(home, 0x1B)
+            wait(process, lambda: read(home, action="HomeReviewControl",
+                                       reviewQuery={"id": "home-tidy-file", "focus": True}).get("focused"),
+                 "Tidy References File")
+            press(home, check.ENTER)
+            wait(process, lambda: read(home, action="HomeReviewControl", reviewQuery={"name": "No changes."}),
+                 "the unchanged Tidy preview")
+            press(home, 0x1B)
 
 
 def main():

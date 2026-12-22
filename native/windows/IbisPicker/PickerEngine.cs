@@ -128,7 +128,7 @@ internal sealed class PickerEngine : IDisposable
     }
 
     public Task<ChangeSnapshot> SubscribeAsync(string? resume, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.ChangesSubscribe, new Subscribe(Resume: resume), cancellation);
+        this.ChangesSubscribeAsync(new Subscribe(Resume: resume), cancellation);
 
     internal Task EnsureSubscribedAsync(CancellationToken cancellation)
     {
@@ -298,7 +298,7 @@ internal sealed class PickerEngine : IDisposable
         string? editor = null, PickerPresentation? presentation = null)
     {
         this.language = language;
-        return CallAsync(EngineMethods.LibraryOpen, new PickerOpenRequest(Language: language, App: app, AppRun: editor is null ? AppRun : null, Editor: editor, File: file, Identity: identity,
+        return this.LibraryOpenAsync(new PickerOpenRequest(Language: language, App: app, AppRun: editor is null ? AppRun : null, Editor: editor, File: file, Identity: identity,
             Presentation: presentation, Reload: reload, Resume: resume, RowsFirst: true, Site: site, Summoned: summoned), cancellation);
     }
 
@@ -308,7 +308,7 @@ internal sealed class PickerEngine : IDisposable
     public async IAsyncEnumerable<Event> DesktopChanges([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellation)
     {
         desktopSubscribed = true;
-        var snapshot = await CallAsync(EngineMethods.ChangesSubscribe, new Subscribe(Desktop: true), cancellation);
+        var snapshot = await this.ChangesSubscribeAsync(new Subscribe(Desktop: true), cancellation);
         foreach (var change in snapshot.Changes)
             yield return change.Event;
         await foreach (var change in changes.Reader.ReadAllAsync(cancellation))
@@ -319,89 +319,6 @@ internal sealed class PickerEngine : IDisposable
         }
     }
 
-    /// <summary>Open the practice over the engine's invented sample references, apart from any library.</summary>
-    public Task<PickerPracticeResult> PracticeOpenAsync(Language language, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.PickerPracticeOpen, new PickerPracticeOpenRequest(language), cancellation);
-
-    public Task<PickerPracticeResult> PracticeAsync(PickerPracticeRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.PickerPractice, request, cancellation);
-
-    /// <summary>Whether Settings let Ibis paste into this app.</summary>
-    public Task<PasteChoice> CapturePolicyAsync(string app, string? identity, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.PickerCapturePolicy, new PickerCapturePolicyRequest(app, identity), cancellation);
-
-    public Task<PickerState> ActAsync(PickerIntent intent, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.PickerAct, intent, cancellation);
-
-    public Task<PickerFormatMenu> FormatMenuAsync(PickerFormatMenuRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.PickerFormatMenu, request, cancellation);
-
-    /// <summary>The citation and entry in another format for the shown revision.</summary>
-    public Task<PickerFormatPreviewResult> PreviewFormatAsync(PickerFormatPreviewRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.PickerFormatPreview, request, cancellation);
-
-    public Task<PickerWhyFormat> WhyFormatAsync(ulong revision, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.PickerWhyFormat, new PickerWhyFormatRequest(revision), cancellation);
-
-    public Task<PickerPeek> PeekAsync(PickerPeekRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.PickerPeek, request, cancellation);
-
-    public Task<PickerDragResult> DragAsync(PickerDragRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.PickerDrag, request, cancellation);
-
-    public Task<FormDetails> FormsAsync(PickerFormsRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.PickerForms, request, cancellation);
-
-    public Task<PickerState> ReadPickerAsync(CancellationToken cancellation) =>
-        CallAsync(EngineMethods.PickerFormat, new PickerFormatRequest(), cancellation);
-
-    public Task<PickerState> ChangeFormatAsync(PickerChangeFormatRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.PickerChangeFormat, request, cancellation);
-
-    public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation, bool discover = false) =>
-        CallAsync(EngineMethods.SettingsRead, discover ? new SettingsReadRequestDiscover() : new SettingsReadRequestRead(), cancellation);
-
-    public Task<LibraryWatchResult> WatchLibrariesAsync(ulong after, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.LibraryWatch, new WatchRequest(after), cancellation);
-
-    public Task<SettingsResult> ChangeSettingsAsync(SettingsChangeRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SettingsChange, request, cancellation);
-
-    public Task<SettingsAiResult> AiSettingsAsync(SettingsAiChangeRequest? request, CancellationToken cancellation) =>
-        request is null
-            ? CallAsync(EngineMethods.SettingsAi, new SettingsAiRequest(), cancellation)
-            : CallAsync(EngineMethods.SettingsAiChange, request, cancellation);
-
-    /// <summary>The updater: an install downloads the new version, so it may take minutes.</summary>
-    public Task<UpdatesResult> UpdatesAsync(UpdatesRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.AppUpdates, request, cancellation);
-
-    public Task<SettingsFile> SettingsFileAsync(CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SettingsFile, new SettingsFileRequest(), cancellation);
-
-    public Task<SettingsSearchResult> SearchSettingsAsync(string query, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SettingsSearch, new SettingsSearchRequest(query), cancellation);
-
-    public Task<SettingsDetailResult> SettingsDetailAsync(SettingsDetailRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SettingsDetail, request, cancellation);
-
-    public Task<SettingsBackupResult> SettingsBackupAsync(string file, bool importing, CancellationToken cancellation) =>
-        importing
-            ? CallAsync(EngineMethods.SettingsImport, new SettingsBackupRequest(file), cancellation)
-            : CallAsync(EngineMethods.SettingsExport, new SettingsBackupRequest(file), cancellation);
-
-    public Task<IntegrationResult> IntegrationAsync(IntegrationAction action) =>
-        CallAsync(EngineMethods.SystemIntegration, new IntegrationRequest(action, interfaceLanguage), CancellationToken.None);
-
-    public Task<MaintenanceResult> MaintainAsync(MaintenanceRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SystemMaintenance, request, cancellation);
-
-    public Task<DiagnosticsReport> DiagnosticsAsync(ShellFacts facts, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.DiagnosticsReport, new DiagnosticsRequest(facts), cancellation);
-
-    public Task<FeedbackLink> FeedbackAsync(FeedbackRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.AppFeedback, request, cancellation);
-
     public Task<SystemActionResult> SystemActionAsync(SystemAction action, CancellationToken cancellation, string? file = null) =>
         CallAsync(EngineMethods.SystemAction, new SystemActionRequest(action, interfaceLanguage, file), cancellation);
 
@@ -409,7 +326,7 @@ internal sealed class PickerEngine : IDisposable
         CallAsync(EngineMethods.SystemReferenceChange, change, cancellation);
 
     public Task<ProjectUndoResult> UndoProjectAppendAsync(ProjectAppendUndo append, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.PickerProjectUndo, new ProjectUndoRequest(interfaceLanguage, append.Project, append.Token), cancellation);
+        this.PickerProjectUndoAsync(new ProjectUndoRequest(interfaceLanguage, append.Project, append.Token), cancellation);
 
     public Task<HomeModel> ReadHomeAsync(CancellationToken cancellation) =>
         CallAsync(EngineMethods.HomeModel, new HomeReadRequest(interfaceLanguage), cancellation);
@@ -495,7 +412,7 @@ internal sealed class PickerEngine : IDisposable
             try
             {
                 using var recovery = new PickerEngine(program, useDaemon, language);
-                var reply = await recovery.CallAsync(EngineMethods.WriteLookup, lookup, cancellation);
+                var reply = await recovery.WriteLookupAsync(lookup, cancellation);
                 return reply.Receipt;
             }
             catch (Exception error) when (error is IOException or Win32Exception) { return null; }

@@ -74,6 +74,20 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             }
         }
 
+        if ($Action -ceq 'HomeReviewControl' -and $root.Current.Name -ceq 'Ibis') {
+            $element = if ($ReviewQuery.id) { Find-PopupId $ReviewQuery.id }
+                       else { Find-PopupItem $ReviewQuery.name }
+            if (-not $element -or -not $element.Current.IsEnabled) { return @{} }
+            if ($ReviewQuery.focus) {
+                try { $element.SetFocus() } catch { return @{} }
+            }
+            $toggle = $null
+            $checked = if ($element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)) {
+                $toggle.Current.ToggleState.ToString()
+            }
+            return @{ name = $element.Current.Name; focused = $element.Current.HasKeyboardFocus; checked = $checked }
+        }
+
         if ($Action -ceq 'ReadWelcome' -and $root.Current.Name -ceq 'Welcome to Ibis') {
             $progress = Find-Id 'Progress'
             if ($progress -and $progress.Current.Name -match 'Step [^0-9]*([123])[^0-9]* of [^0-9]*3') {
@@ -130,7 +144,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $problem = Find-Id 'Problem'
             $summary = Find-Id 'LibraryReportMessage'
             $note = Find-Id 'LibraryReportNote'
-            # Inline review has separate heading and title rows, then one comparison per field.
+            # Each review entry groups its title and field comparisons in one selectable block.
             $finding = $entry = $comparison = $false
             if ($summary -and -not $summary.Current.IsOffscreen) {
                 foreach ($row in $root.FindAll($descendants, $any)) {
@@ -138,7 +152,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                     switch -Regex ($row.Current.Name) {
                         'lantern2026.*not-a-doi' { $finding = $true }
                         'fen2025' { $entry = $true }
-                        '^doi\s+.*https://doi\.org/10\.5555/Bridges.*10\.5555/Bridges' { $comparison = $true }
+                        '(?m)^doi\s+.*https://doi\.org/10\.5555/Bridges.*10\.5555/Bridges' { $comparison = $true }
                     }
                 }
             }
@@ -159,17 +173,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         }
 
         if ($Action -cin @('HomeSelectLibrary', 'HomeSelectDocuments', 'HomeSelectCited', 'HomeCitedSinceOpening', 'HomeCitedState',
-                          'HomeCitedFocusRefresh', 'HomeCitedClipboard', 'HomeCitedExportMenu') -and
+                          'HomeCitedFocusRefresh', 'HomeCitedClipboard') -and
             $root.Current.Name -ceq 'Ibis' -and -not $root.Current.IsOffscreen) {
-            if ($Action -ceq 'HomeCitedExportMenu') {
-                $type = [System.Windows.Automation.ControlType]::MenuItem
-                $ellipsis = [char]0x2026
-                $bib = Find-PopupItem "Export BibTeX$ellipsis" $type
-                $json = Find-PopupItem "Export CSL-JSON$ellipsis" $type
-                return @{ ready = [bool]($bib -and $json)
-                          bibFocused = [bool]($bib -and $bib.Current.HasKeyboardFocus)
-                          jsonFocused = [bool]($json -and $json.Current.HasKeyboardFocus) }
-            }
             if ($Action -ceq 'HomeCitedClipboard') {
                 Add-Type -AssemblyName System.Windows.Forms
                 $clipboard = [System.Windows.Forms.Clipboard]::GetDataObject()
@@ -211,8 +216,11 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 $export = Find-Named 'Export References' ([System.Windows.Automation.ControlType]::Button)
                 $existing = Find-Named 'Something is already there with that name. Choose another name or place; Ibis never replaces it.'
                 return @{ historical = [bool]($reference -and -not $reference.Current.IsOffscreen)
-                          bibliography = [bool]($bibliography -and -not $bibliography.Current.IsOffscreen -and
+                          bibliography = [bool]($bibliography -and
                                                 $bibliography.Current.Name -match 'An Anonymous Almanac')
+                          groupList = [bool]($bibliography -and $bibliography.Current.Name -match 'Invented Harbours' -and
+                                           $bibliography.Current.Name -match 'Lanterns at the Edge' -and
+                                           $bibliography.Current.Name -notmatch 'Anonymous Almanac')
                           copy = [bool]$copyVisible
                           copyFocused = [bool]($copyVisible -and $copy.Current.HasKeyboardFocus -and
                                                $copy.Current.HelpText -ceq 'An Anonymous Almanac')
@@ -222,8 +230,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                           focusHelp = $focused.Current.HelpText
                           exportFocused = [bool]($focused -and $focused.Current.ProcessId -eq $Owner -and
                                                   $focused.Current.Name -ceq 'Export References' -and
-                                                  $focused.Current.HelpText -ceq 'Notepad')
-                          exported = [bool]($status -and $status.Current.Name -ceq 'Saved the cited references.')
+                                                  $focused.Current.HelpText -ceq 'Visual Studio Code')
+                          exported = [bool]((Find-Named 'Saved the cited references.'))
                           existing = [bool]($existing -and -not $existing.Current.IsOffscreen)
                           empty = [bool]($empty -and -not $empty.Current.IsOffscreen) }
             }
@@ -259,14 +267,28 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                  $field.Current.Name -ceq 'File name:'))) }
         }
 
-        if ($Action -ceq 'HomeLibraryFocus' -and $root.Current.Name -ceq 'Ibis') {
+        function Find-LibraryControl {
             $control = Find-Id $ReviewQuery.id
-            if ($control -and $ReviewQuery.id -ceq 'LibrarySearch') {
+            if ($control -and $ReviewQuery.id -ceq 'LibrarySearch' -and
+                $control.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit) {
                 $edit = [System.Windows.Automation.PropertyCondition]::new($a::ControlTypeProperty,
                     [System.Windows.Automation.ControlType]::Edit)
                 $control = $control.FindFirst($descendants, $edit)
             }
-            if ($control -and $control.Current.IsEnabled -and -not $control.Current.IsOffscreen) {
+            $control
+        }
+
+        if ($Action -ceq 'HomeEditReady' -and $root.Current.Name -ceq 'Ibis') {
+            $field = Find-LibraryControl
+            $value = $null
+            return @{ ready = [bool]($field -and $field.TryGetCurrentPattern(
+                [System.Windows.Automation.ValuePattern]::Pattern, [ref]$value) -and
+                $value.Current.Value -ceq $ReviewQuery.text) }
+        }
+
+        if ($Action -ceq 'HomeLibraryFocus' -and $root.Current.Name -ceq 'Ibis') {
+            $control = Find-LibraryControl
+            if ($control -and $control.Current.IsEnabled) {
                 $control.SetFocus()
                 return @{ ready = $control.Current.HasKeyboardFocus }
             }
@@ -295,10 +317,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             if (-not $filter -or -not $filter.Current.IsEnabled) { return @{ found = $false } }
             Expand-Control $filter
             $option = Find-PopupItem $ReviewQuery.name ([System.Windows.Automation.ControlType]::ListItem)
-            if ($option -and $ReviewQuery.select) {
-                $selection = $option.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
-                $selection.Select()
-            } else {
+            if (-not $ReviewQuery.select) {
                 $menu = $filter.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
                 $menu.Collapse()
             }

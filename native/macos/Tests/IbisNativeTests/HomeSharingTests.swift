@@ -18,7 +18,7 @@ final class HomeSharingTests: XCTestCase {
 
         home.preparePack()
         try await eventually { !home.busy }
-        let staged = try XCTUnwrap(home.reviewedPack, home.packMessage ?? "")
+        let staged = try XCTUnwrap(home.handoffPack, home.packMessage ?? "")
         var shared: [URL] = []
         for suffix in [2, 3] {
             home.shareLink(in: folder) { shared.append($0) }
@@ -39,14 +39,14 @@ final class HomeSharingTests: XCTestCase {
         let home = try await store(in: fixture)
         home.preparePack()
         try await eventually { !home.busy }
-        let first = try XCTUnwrap(home.reviewedPack)
+        let first = try XCTUnwrap(home.handoffPack)
         let url = URL(fileURLWithPath: first.path)
         let contents = try Data(contentsOf: url)
         home.numbered = true
         XCTAssertNil(home.handoffPack)
         home.preparePack()
         try await eventually { !home.busy }
-        XCTAssertNotEqual(try XCTUnwrap(home.reviewedPack).path, first.path)
+        XCTAssertNotEqual(try XCTUnwrap(home.handoffPack).path, first.path)
         home.sharing = false
         XCTAssertEqual(try Data(contentsOf: url), contents)
         home.shareShown()
@@ -61,7 +61,7 @@ final class HomeSharingTests: XCTestCase {
         let home = try await store(in: fixture)
         home.preparePack()
         try await eventually { !home.busy }
-        let pack = try XCTUnwrap(home.reviewedPack)
+        let pack = try XCTUnwrap(home.handoffPack)
         let offer = HomeUploadOffer(confirmation: "invented-confirmation", destination: "Zenodo",
                                     label: "Upload", review: "Invented draft")
         XCTAssertFalse(pack.uploads.contains(offer))

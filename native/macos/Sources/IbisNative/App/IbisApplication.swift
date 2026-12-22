@@ -1018,7 +1018,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             settings.show(.shortcuts)
         case let .whatsNew(url): open(url)
         case let .feedback(fallback, form):
-            Task { [engine] in open(await engine.feedback(form) ?? fallback) }
+            Task { [engine] in open((try? await engine.requestAppFeedback(.init(kind: form, osVersion: nil)).url) ?? fallback) }
         case .copyDiagnostics: copyDiagnostics()
         case .about: showAbout()
         }

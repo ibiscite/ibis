@@ -5,7 +5,9 @@ mod checked_documents;
 mod cloud;
 mod document;
 mod library;
+mod pack_scope;
 mod references;
+mod review;
 
 pub(crate) use checked_documents::CheckedDocuments;
 
@@ -176,6 +178,7 @@ struct DocumentActions {
 }
 
 struct Job {
+    withheld: Option<(HomeHandoff, tempfile::TempDir)>,
     upload: Option<crate::service::UploadPlan>,
     state: Arc<HomeJobState>,
     words: Words,
@@ -187,6 +190,7 @@ struct Job {
 impl Job {
     fn new(id: u64, words: Words, changes: Arc<Subscription>, replaceable: bool) -> Self {
         Self {
+            withheld: None,
             upload: None,
             state: Arc::new(HomeJobState {
                 id,
@@ -387,6 +391,14 @@ impl Session {
         let offered = Self::offered(state.document.as_ref(), &request.work);
         let original = state.document.as_ref().and_then(|doc| doc.original.clone());
         let mut job = Job::new(id, words, changes, replaceable);
+        let acknowledged = if let AcknowledgePack { revision } = &request.work {
+            state
+                .last
+                .as_mut()
+                .and_then(|prior| prior.acknowledge(*revision, &mut job))
+        } else {
+            None
+        };
         // Consume the previous review under the session lock. A replay,
         // reconnect or superseding job has no authority to send the pack.
         let upload = if matches!(request.work, Upload { .. }) {
@@ -396,7 +408,14 @@ impl Session {
             state
                 .last
                 .as_mut()
-                .filter(|prior| matches!(prior.state.result, Some(HomeResult::Pack { .. })))
+                .filter(|prior| {
+                    matches!(
+                        prior.state.result,
+                        Some(HomeResult::Pack {
+                            pack: HomePack { handoff: Some(_), .. }
+                        })
+                    )
+                })
                 .and_then(|prior| prior.upload.take())
         } else {
             None
@@ -434,6 +453,11 @@ impl Session {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if !offered {
                         return Err(words.get("home-report-changed"));
+                    }
+                    if let AcknowledgePack { .. } = request.work {
+                        return acknowledged
+                            .map(|pack| (HomeResult::Pack { pack }, None))
+                            .ok_or_else(|| words.get("home-upload-changed"));
                     }
                     if let Upload { confirmation } = &request.work {
                         return work.upload(upload, confirmation).map(|result| (result, None));
@@ -623,7 +647,7 @@ impl Work {
             | ReviewBibliography { items, .. }
             | ExportReferences { items, .. }
             | Share {
-                source: HomePackSource::Selection { items },
+                source: HomePackSource::Selection { items } | HomePackSource::Draft { items },
                 ..
             } => items.as_slice(),
             OpenReference { item } => std::slice::from_ref(item),
@@ -730,7 +754,7 @@ impl Work {
                 style,
             } => self.export_references(items, format, destination, style, saved),
             Share { source, options } => self.share(source, options, saved),
-            Upload { .. } => Err(self.words.get("home-upload-changed")),
+            AcknowledgePack { .. } | Upload { .. } => Err(self.words.get("home-upload-changed")),
             ArchiveLink { url, .. } => self.archive(url),
             StartReferences { destination } => self.start_references(destination),
             CheckLibrary {} => {

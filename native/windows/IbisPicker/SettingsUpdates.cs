@@ -159,7 +159,7 @@ internal sealed class SettingsUpdates
             var result = await Request(request, async command =>
             {
                 using var engine = Engine();
-                return await engine.UpdatesAsync(command, CancellationToken.None);
+                return await engine.AppUpdatesAsync(command, CancellationToken.None);
             },
                 Show, error => problem = error is PickerRequestException refusal ? refusal.Error.Text : Text("requestFailed"));
             if (result?.Restart == true && request is UpdatesRequestInstall)

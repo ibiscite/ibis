@@ -254,7 +254,7 @@ public sealed partial class PickerWindow : Window
             if (source != libraryRevision)
                 return;
             state = reference is not null
-                ? await client.ActAsync(new PickerIntentType(reference), closing.Token)
+                ? await client.PickerActAsync(new PickerIntentType(reference), closing.Token)
                 : editor is null && AppWindow.IsVisible && opened.FirstRun
                 ? await PresentWithoutLibrary(client, presentation)
                 : opened.State;
@@ -372,8 +372,8 @@ public sealed partial class PickerWindow : Window
     /// <summary>With no library, the engine offers practice only when no Zotero library is waiting to be used.</summary>
     private async Task<PickerState> PresentWithoutLibrary(PickerEngine client, PickerPresentation presentation)
     {
-        var sources = await client.ReadSettingsAsync(closing.Token, discover: true);
-        return await client.ActAsync(new PickerIntentPresentation(presentation with {
+        var sources = await client.SettingsReadAsync(new SettingsReadRequestDiscover(), closing.Token);
+        return await client.PickerActAsync(new PickerIntentPresentation(presentation with {
             HasPreviousZotero = sources.PreviousNightlyZotero is not null, ZoteroPresence = sources.ZoteroPresence
         }), closing.Token);
     }
@@ -384,7 +384,7 @@ public sealed partial class PickerWindow : Window
             return null;
         try
         {
-            return await client.CapturePolicyAsync(target.App, target.Identity, closing.Token);
+            return await client.PickerCapturePolicyAsync(new(target.App, target.Identity), closing.Token);
         }
         catch (PickerRequestException)
         {
@@ -642,7 +642,7 @@ public sealed partial class PickerWindow : Window
         }
         try
         {
-            var state = await engine.ActAsync(intent, closing.Token);
+            var state = await engine.PickerActAsync(intent, closing.Token);
             if (intent is PickerIntentType or PickerIntentScreenText or PickerIntentClearSearch or PickerIntentStartOver)
                 searchRefusal = null;
             ApplyReply(state, source, input);
@@ -704,7 +704,7 @@ public sealed partial class PickerWindow : Window
         if (IsCurrent(source, input))
         {
             // Restore the engine's query and controls if an optimistic edit was refused.
-            var state = await engine.ReadPickerAsync(closing.Token);
+            var state = await engine.PickerFormatAsync(new(), closing.Token);
             ApplyReply(state, source, input);
             if (IsCurrent(source, input))
             {
@@ -758,7 +758,7 @@ public sealed partial class PickerWindow : Window
             return;
         // The engine formats the citation and decides whether Enter delivers it: a decided
         // citation, or one that cites the highlight already shown when Enter was pressed.
-        var answer = await engine.ActAsync(new PickerIntentEnter(RunAction: false, Clicked: clicked, Seen: seen), closing.Token);
+        var answer = await engine.PickerActAsync(new PickerIntentEnter(RunAction: false, Clicked: clicked, Seen: seen), closing.Token);
         ApplyReply(answer, source, input);
         await DeliverEnter(engine, answer, source, input, shownPlan, copyOnly ? PickerActionId.Copy : PickerActionId.Deliver, started);
     }
@@ -883,7 +883,7 @@ public sealed partial class PickerWindow : Window
             {
                 editorRequest = null;
                 if (IsCurrent(source, input))
-                    ApplyReply(await engine.ActAsync(new PickerIntentType(inputQuery), closing.Token), source, input);
+                    ApplyReply(await engine.PickerActAsync(new PickerIntentType(inputQuery), closing.Token), source, input);
             }
             if (!closing.IsCancellationRequested && input == inputRevision)
                 SetStatus(refusalReply.Error.Text);
@@ -919,7 +919,7 @@ public sealed partial class PickerWindow : Window
         if (delivered.Effect is DeliveryEffectWriteFailed)
         {
             // The engine spent the ticket even though the clipboard refused it.
-            ApplyReply(await engine.ReadPickerAsync(closing.Token), source, input);
+            ApplyReply(await engine.PickerFormatAsync(new(), closing.Token), source, input);
             if (!closing.IsCancellationRequested && input == inputRevision)
                 SetStatus(delivered.Text);
             return;
@@ -930,7 +930,7 @@ public sealed partial class PickerWindow : Window
             SetSearchText("");
             ShowCitation(null);
         }
-        ApplyReply(await engine.ActAsync(new PickerIntentType(inputQuery), closing.Token), source, input);
+        ApplyReply(await engine.PickerActAsync(new PickerIntentType(inputQuery), closing.Token), source, input);
         if (closing.IsCancellationRequested)
             return;
         if (!hidden && input == inputRevision && active)
@@ -1266,7 +1266,7 @@ public sealed partial class PickerWindow : Window
             if (source != libraryRevision || Practicing)
                 return;
             long input = inputRevision;
-            var state = await client.ActAsync(intent, closing.Token);
+            var state = await client.PickerActAsync(intent, closing.Token);
             if (!opening)
                 ApplyReply(state, source, input);
         });

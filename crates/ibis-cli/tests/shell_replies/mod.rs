@@ -3,25 +3,11 @@
 //! types, then written to `target/shell-replies` for the Mac, Windows and GTK
 //! decoders. The hand-written examples in `fixtures/shell-wire` are the wire
 //! contract, matched with aliases that hold within one example.
-use ibis_core::contract::diagnostics::{
-    AnsweringEngine, DiagnosticsReport, DiagnosticsRequest, FeedbackLink, FeedbackRequest,
-};
-use ibis_core::contract::home::*;
+use ibis_core::contract::ErrorCode;
+use ibis_core::contract::diagnostics::{AnsweringEngine, DiagnosticsReport};
 use ibis_core::contract::picker::*;
-use ibis_core::contract::settings::{
-    LibraryWatchResult, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest,
-    SettingsBackupResult, SettingsCatalogueRequest, SettingsCatalogueResult, SettingsChangeRequest,
-    SettingsDetailRequest, SettingsFile, SettingsFileRequest, SettingsLicencesRequest, SettingsLicencesResult,
-    SettingsReadRequest, SettingsResult, SettingsWatchResult, WelcomeLookupRequest, WelcomeLookupResult,
-};
-use ibis_core::contract::system_actions::{
-    IntegrationRequest, IntegrationResult, MaintenanceRequest, MaintenanceResult, SpotlightChangeRequest,
-    SpotlightChangeResult, SystemActionRequest, SystemActionResult, SystemReferenceChange, SystemReferenceChanged,
-};
-use ibis_core::contract::{ErrorCode, FormDetails};
-use ibis_engine::settings::declaration::{SearchRequest, SearchResult};
-use ibis_engine::{ShellMethod, ShellRow, protocol::MAX_RESPONSE_BYTES, shell_methods, wire::encode};
-use serde::{Serialize, de::DeserializeOwned};
+use ibis_core::contract::settings::SettingsResult;
+use ibis_engine::{ShellMethod, ShellRow, ShellVisitor, protocol::MAX_RESPONSE_BYTES, wire::encode};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -169,88 +155,7 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
             let reply = &turn.reply["result"];
             check(result, reply, &format!("{at} result"));
             let method = ShellMethod::parse(&turn.method).unwrap();
-            let decoded = match method {
-                ShellMethod::ChangesSubscribe => {
-                    decode::<ibis_core::contract::events::Subscribe, ibis_core::contract::events::ChangeSnapshot>(turn)
-                }
-                ShellMethod::Hello => decode::<PickerHelloRequest, PickerHelloResult>(turn),
-                ShellMethod::CapturePolicy => decode::<PickerCapturePolicyRequest, PasteChoice>(turn),
-                ShellMethod::Open => decode::<PickerOpenRequest, PickerOpenResult>(turn),
-                ShellMethod::LibraryWatch => decode::<WatchRequest, LibraryWatchResult>(turn),
-                ShellMethod::PracticeOpen => decode::<PickerPracticeOpenRequest, PickerPracticeResult>(turn),
-                ShellMethod::Practice => decode::<PickerPracticeRequest, PickerPracticeResult>(turn),
-                ShellMethod::Act => decode::<PickerIntent, PickerState>(turn),
-                ShellMethod::Format => decode::<PickerFormatRequest, PickerState>(turn),
-                ShellMethod::FormatPreview => decode::<PickerFormatPreviewRequest, PickerFormatPreviewResult>(turn),
-                ShellMethod::FormatMenu => decode::<PickerFormatMenuRequest, PickerFormatMenu>(turn),
-                ShellMethod::WhyFormat => decode::<PickerWhyFormatRequest, PickerWhyFormat>(turn),
-                ShellMethod::Drag => decode::<PickerDragRequest, PickerDragResult>(turn),
-                ShellMethod::Peek => decode::<PickerPeekRequest, PickerPeek>(turn),
-                ShellMethod::PreviewOpen => decode_preview::<shell_methods::PreviewOpen>(turn),
-                ShellMethod::PreviewPage => decode_preview::<shell_methods::PreviewPage>(turn),
-                ShellMethod::PreviewOutline => decode_preview::<shell_methods::PreviewOutline>(turn),
-                ShellMethod::PreviewTile => decode_preview::<shell_methods::PreviewTile>(turn),
-                ShellMethod::PreviewRelease => decode_preview::<shell_methods::PreviewRelease>(turn),
-                ShellMethod::PreviewText => decode_preview::<shell_methods::PreviewText>(turn),
-                ShellMethod::PreviewFind => decode_preview::<shell_methods::PreviewFind>(turn),
-                ShellMethod::PreviewSelect => decode_preview::<shell_methods::PreviewSelect>(turn),
-                ShellMethod::PreviewAct => decode_preview::<shell_methods::PreviewAct>(turn),
-                ShellMethod::PreviewPlace => decode_preview::<shell_methods::PreviewPlace>(turn),
-                ShellMethod::PreviewClose => decode_preview::<shell_methods::PreviewClose>(turn),
-                ShellMethod::PreviewCancel => decode_preview::<shell_methods::PreviewCancel>(turn),
-                ShellMethod::PreviewKeys => decode_preview::<shell_methods::PreviewKeys>(turn),
-                ShellMethod::PreviewWords => decode_preview::<shell_methods::PreviewWords>(turn),
-                ShellMethod::ChangeFormat => decode::<PickerChangeFormatRequest, PickerState>(turn),
-                ShellMethod::Forms => decode::<PickerFormsRequest, FormDetails>(turn),
-                ShellMethod::Deliver => decode::<PickerDeliverRequest, PickerDeliverResult>(turn),
-                ShellMethod::WriteLookup => {
-                    decode::<ibis_core::contract::write::WriteLookup, ibis_core::contract::write::WriteResolution>(turn)
-                }
-                ShellMethod::DeliveryReceipt => decode::<PickerDeliveryReceiptRequest, DeliveryReceipt>(turn),
-                ShellMethod::ProjectUndo => decode::<ProjectUndoRequest, ProjectUndoResult>(turn),
-                ShellMethod::Bib => {
-                    decode::<ibis_engine::request::BibRequest, ibis_engine::write::bibtools::BibResult>(turn)
-                }
-                ShellMethod::SettingsRead => decode::<SettingsReadRequest, SettingsResult>(turn),
-                ShellMethod::SettingsWatch => decode::<WatchRequest, SettingsWatchResult>(turn),
-                ShellMethod::SettingsChange => decode::<SettingsChangeRequest, SettingsResult>(turn),
-                ShellMethod::SettingsAi => decode::<SettingsAiRequest, SettingsAiResult>(turn),
-                ShellMethod::SettingsAiChange => decode::<SettingsAiChangeRequest, SettingsAiResult>(turn),
-                ShellMethod::SystemAction => decode::<SystemActionRequest, SystemActionResult>(turn),
-                ShellMethod::SystemReferenceChange => decode::<SystemReferenceChange, SystemReferenceChanged>(turn),
-                ShellMethod::SpotlightChange => decode::<SpotlightChangeRequest, SpotlightChangeResult>(turn),
-                ShellMethod::Integration => decode::<IntegrationRequest, IntegrationResult>(turn),
-                ShellMethod::Maintenance => decode::<MaintenanceRequest, MaintenanceResult>(turn),
-                ShellMethod::SettingsSearch => decode::<SearchRequest, SearchResult>(turn),
-                ShellMethod::SettingsDetail => {
-                    decode::<SettingsDetailRequest, ibis_engine::settings::detail::SettingsDetailResult>(turn)
-                }
-                ShellMethod::SettingsFile => decode::<SettingsFileRequest, SettingsFile>(turn),
-                ShellMethod::Updates => decode::<
-                    ibis_core::contract::settings::UpdatesRequest,
-                    ibis_core::contract::settings::UpdatesResult,
-                >(turn),
-                ShellMethod::SettingsCatalogue => decode::<SettingsCatalogueRequest, SettingsCatalogueResult>(turn),
-                ShellMethod::SettingsLicences => decode::<SettingsLicencesRequest, SettingsLicencesResult>(turn),
-                ShellMethod::SettingsImport | ShellMethod::SettingsExport => {
-                    decode::<SettingsBackupRequest, SettingsBackupResult>(turn)
-                }
-                ShellMethod::WelcomeLookup => decode::<WelcomeLookupRequest, WelcomeLookupResult>(turn),
-                ShellMethod::Diagnostics => decode::<DiagnosticsRequest, DiagnosticsReport>(turn),
-                ShellMethod::Feedback => decode::<FeedbackRequest, FeedbackLink>(turn),
-                ShellMethod::HomeModel => decode::<HomeReadRequest, HomeModel>(turn),
-                ShellMethod::HomeBrowse => decode::<HomeBrowseRequest, HomeLibraryView>(turn),
-                ShellMethod::HomeLibrary => decode::<
-                    ibis_core::contract::home::HomeLibraryRequest,
-                    ibis_core::contract::home::HomeLibraryPage,
-                >(turn),
-                ShellMethod::HomeOverview => decode::<
-                    ibis_core::contract::home::HomeOverviewRequest,
-                    ibis_core::contract::home::HomeLibraryOverview,
-                >(turn),
-                ShellMethod::HomeStart => decode::<HomeStartRequest, HomeJobState>(turn),
-                ShellMethod::HomeCancel => decode::<HomeJobRequest, HomeJobState>(turn),
-            };
+            let decoded = method.visit(turn);
             // Every field survives decoding: the engine type writes the same bytes back.
             assert_eq!(
                 String::from_utf8(encode(&decoded, MAX_RESPONSE_BYTES).unwrap()).unwrap(),
@@ -395,18 +300,15 @@ pub fn expect(example: &Value, actual: &Value, aliases: &mut BTreeMap<String, Va
 }
 
 /// Decode a turn's parameters and reply into the engine's types, and write the reply back.
-fn decode<P: DeserializeOwned, R: DeserializeOwned + Serialize>(turn: &Turn) -> Value {
-    if let Err(error) = serde_json::from_value::<P>(turn.params.clone()) {
-        panic!("{} params: {error}", turn.at);
+impl ShellVisitor for &Turn {
+    type Output = Value;
+    fn visit<M: ShellRow>(self) -> Value {
+        serde_json::from_value::<M::Params>(self.params.clone())
+            .unwrap_or_else(|error| panic!("{} params: {error}", self.at));
+        let reply = serde_json::from_value::<M::Result>(self.reply["result"].clone())
+            .unwrap_or_else(|error| panic!("{} result: {error}", self.at));
+        serde_json::to_value(reply).unwrap()
     }
-    match serde_json::from_value::<R>(turn.reply["result"].clone()) {
-        Ok(reply) => serde_json::to_value(reply).unwrap(),
-        Err(error) => panic!("{} result: {error}", turn.at),
-    }
-}
-
-fn decode_preview<M: ShellRow>(turn: &Turn) -> Value {
-    decode::<M::Params, M::Result>(turn)
 }
 
 /// The part of JSON Schema 2020-12 the method schemas use. Any other keyword

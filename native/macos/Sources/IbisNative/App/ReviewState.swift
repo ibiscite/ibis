@@ -327,7 +327,7 @@ enum ReviewState: String, CaseIterable {
         guard self == .settingsObsidian else { return }
         let folder = "/Users/mira/Documents/"
         let update = IntegrationButton(action: .updateVault(path: folder + "Lecture Notes"), before: nil,
-                                       label: PickerWords.text(.settingsObsidianUpdate), progress: nil)
+                                       label: PickerWords.text(.settingsObsidianUpdate), open: nil, progress: nil)
         let on = IntegrationVault(installed: true, name: "Field Notes", path: folder + "Field Notes",
                                   status: PickerWords.text(.settingsObsidianVaultOn) + "\n" + PickerWords.text(.settingsObsidianReopen),
                                   toggle: .removeVault(path: folder + "Field Notes"), update: nil)
@@ -450,7 +450,7 @@ enum ReviewState: String, CaseIterable {
                 if let words = store.model?.words { store.shareDraft(label: words.currentDraft) }
                 await waitFor("the Share sheet and draft summary") {
                     window.attachedSheet?.isVisible == true && !store.busy
-                        && (self == .homeShareDraft ? store.reviewedPack != nil : store.packSource == nil)
+                        && (self == .homeShareDraft ? store.reviewedPack != nil : store.packMessage != nil)
                 }
                 if let sheet = window.attachedSheet {
                     _ = await readyWindows { [sheet] }
@@ -497,7 +497,7 @@ enum ReviewState: String, CaseIterable {
                 catch { trace("Could not prepare the invented citation: \(pickerError(error))"); exit(1) }
                 store.showCited(sinceOpening: false)
                 await waitFor("the cited references and their bibliography") {
-                    !store.citedReferences.isEmpty && !store.busy && store.bibliography != nil
+                    !store.citedItems.isEmpty && !store.busy && store.bibliography != nil
                 }
             } else {
                 guard let file = Self.inventedFile("Field Notes.md", Self.inventedManuscript) else { exit(1) }

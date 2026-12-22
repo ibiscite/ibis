@@ -41,50 +41,16 @@ impl Home {
         let words = &model.words;
         let (dialog, content) = pack_dialog(&words.share_pack);
         let rows = adw::PreferencesGroup::new();
-        let draft = self.draft.borrow().clone();
         let name = match &source {
             HomePackSource::Document { path } => PathBuf::from(path)
                 .file_name()
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned(),
-            HomePackSource::Selection { items } if *items != draft => words.chosen_references.clone(),
-            HomePackSource::Selection { .. } | HomePackSource::Draft {} => words.current_draft.clone(),
+            HomePackSource::Selection { .. } => words.chosen_references.clone(),
+            HomePackSource::Draft { .. } => words.current_draft.clone(),
         };
-        let mut names = vec![name];
-        let mut sets = vec![source];
-        if !matches!(sets[0], HomePackSource::Document { .. })
-            && let Some(tools) = self.reports.borrow()[slot(HomeSection::ThisDocument)]
-                .as_ref()
-                .and_then(|report| report.tools.as_ref())
-            && !tools.items.is_empty()
-        {
-            names.push(
-                PathBuf::from(&tools.path)
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned(),
-            );
-            sets.push(HomePackSource::Document {
-                path: tools.path.clone(),
-            });
-        }
-        if !draft.is_empty() && !matches!(&sets[0], HomePackSource::Selection { items } if *items == draft) {
-            names.push(words.current_draft.clone());
-            sets.push(HomePackSource::Selection { items: draft });
-        }
-        let selection = adw::ComboRow::builder()
-            .title(&words.change_selection)
-            .model(&gtk::StringList::new(
-                &names.iter().map(String::as_str).collect::<Vec<_>>(),
-            ))
-            .build();
-        if sets.len() > 1 {
-            rows.add(&selection);
-        } else {
-            content.append(&label(&names[0]));
-        }
+        content.append(&label(&name));
         let names: Vec<_> = std::iter::once(words.default_style.as_str())
             .chain(model.styles.iter().map(|style| style.label.as_str()))
             .collect();
@@ -128,7 +94,7 @@ impl Home {
                 dialog.close();
             }
             home.run(HomeWork::Share {
-                source: sets[selection.selected() as usize].clone(),
+                source: source.clone(),
                 options,
             });
         });
@@ -148,6 +114,19 @@ impl Home {
                 content.append(&label(&list.join("\n")));
             }
         }
+        if let Some(revision) = pack.acknowledge {
+            let proceed = button(&words.continue_without_files, true);
+            let close = dialog.downgrade();
+            let edit = (origin.clone(), options.clone());
+            self.on_click(&proceed, move |home| {
+                if let Some(dialog) = close.upgrade() {
+                    dialog.close();
+                }
+                home.pack_edit.replace(Some(edit.clone()));
+                home.run(HomeWork::AcknowledgePack { revision });
+            });
+            content.append(&proceed);
+        }
         let edit = button(&words.edit_pack, false);
         let close = dialog.downgrade();
         self.on_click(&edit, move |home| {
@@ -157,6 +136,10 @@ impl Home {
             home.pack_dialog_for(origin.clone(), options.clone(), None);
         });
         content.append(&edit);
+        let Some(pack) = pack.handoff else {
+            dialog.present(Some(&self.window));
+            return;
+        };
         let error = label("");
         error.add_css_class("error");
         error.set_visible(false);
@@ -239,17 +222,6 @@ impl Home {
                     .child(&review)
                     .build(),
             );
-        }
-        if !pack.exclusions.is_empty() {
-            handoff.set_visible(false);
-            let proceed = button(&words.continue_without_files, true);
-            let actions = handoff.clone();
-            proceed.connect_clicked(move |button| {
-                actions.set_visible(true);
-                button.set_visible(false);
-                save.grab_focus();
-            });
-            content.append(&proceed);
         }
         content.append(&handoff);
         dialog.present(Some(&self.window));

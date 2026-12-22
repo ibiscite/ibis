@@ -113,14 +113,14 @@ impl Home {
             .use_markup(false)
             .build();
         if section == HomeSection::Cited {
-            shown.set_header_suffix(Some(&self.copy_bibliography(words, section)));
+            shown.set_header_suffix(Some(&self.copy_bibliography(&words.copy_bibliography, section)));
         }
         shown.add(&row);
         self.page.append(&shown);
     }
 
-    fn copy_bibliography(self: &Rc<Self>, words: &HomeWords, section: HomeSection) -> gtk::Button {
-        let copy = button(&words.copy_bibliography, true);
+    pub(super) fn copy_bibliography(self: &Rc<Self>, label: &str, section: HomeSection) -> gtk::Button {
+        let copy = button(label, true);
         self.on_click(&copy, move |home| {
             let bibliographies = home.bibliographies.borrow();
             let Some(bibliography) = &bibliographies[slot(section)] else {
@@ -154,9 +154,6 @@ impl Home {
         let section = HomeSection::ThisDocument;
         if !tools.items.is_empty() || tools.finish.is_some() {
             self.show_style(model, section, tools.items.clone());
-        }
-        if self.bibliographies.borrow()[slot(section)].is_some() {
-            line.append(&self.copy_bibliography(words, section));
         }
         if !tools.exports.is_empty() {
             let path = tools.path.clone();

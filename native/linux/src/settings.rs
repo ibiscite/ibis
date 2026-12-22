@@ -1,5 +1,5 @@
+mod app_row;
 mod detail;
-mod libreoffice;
 mod login;
 mod obsidian;
 mod search;
@@ -20,7 +20,8 @@ use ibis_core::contract::settings::{
     SettingsLibrarySources, SettingsResult,
 };
 use ibis_core::contract::system_actions::{
-    IntegrationAction, IntegrationResult, MaintenanceAction, MaintenanceOutcome, MaintenanceRequest, MaintenanceResult,
+    IntegrationAction, IntegrationButton, IntegrationResult, MaintenanceAction, MaintenanceOutcome, MaintenanceRequest,
+    MaintenanceResult,
 };
 use ibis_engine::catalogue;
 use ibis_engine::settings::declaration::{
@@ -121,7 +122,8 @@ fn integration_row(
 ) -> adw::ActionRow {
     match app {
         WritingApp::Obsidian => obsidian::row(row, words, window),
-        WritingApp::LibreOffice => libreoffice::row(row, words, window),
+        WritingApp::LibreOffice => app_row::row(row, words, window, IntegrationAction::LibreOfficeStatus {}),
+        WritingApp::GoogleDocs => app_row::row(row, words, window, IntegrationAction::GoogleDocsStatus {}),
         WritingApp::Word => unreachable!("desktop Word is only declared on Mac and Windows"),
     }
 }
@@ -149,7 +151,7 @@ fn maintain(window: &adw::Window, action: MaintenanceAction) {
         let call = move |apply| {
             gio::spawn_blocking(move || {
                 let (_relay, mut stream) = crate::engine::Process::start()?;
-                stream.maintain(&MaintenanceRequest { action, apply })
+                stream.request_system_maintenance(&MaintenanceRequest { action, apply })
             })
         };
         let Ok(Ok(plan)) = call(None).await else {

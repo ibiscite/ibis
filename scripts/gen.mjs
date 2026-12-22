@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { checkActions, contractShapes, pickerAdjacentInputs, wordPickerInputs } from "./gen-contract.mjs";
+import { gtkRequests, checkActions, contractShapes, pickerAdjacentInputs, wordPickerInputs } from "./gen-contract.mjs";
 import { csharpBindings } from "./gen-csharp.mjs";
 import { OUTPUTS } from "./generated-paths.mjs";
 import { nativeSettings } from "./gen-settings.mjs";
@@ -287,6 +287,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
       "export const deadlineMs = " + JSON.stringify(budgets, null, 2) + ";\n" +
       "export const deliveryAck = " + JSON.stringify(Object.fromEntries(ack.map((name) => [name, name]))) + ";\n",
     [OUTPUTS.wordPickerInputs]: wordPickerInputs(types, adjacent),
+    [OUTPUTS.linuxRequests]: gtkRequests(pickerSchema),
     [OUTPUTS.engineSwift]: swiftBindings(pickerSchema, publicDeadlines, adjacent, actionIds, inputs.passive),
     [OUTPUTS.pickerWords]: swiftWords(pickerWords, languages),
     [OUTPUTS.macSystemWords]: macSystemWords,

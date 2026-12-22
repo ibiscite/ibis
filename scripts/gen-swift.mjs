@@ -172,6 +172,24 @@ export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds, pas
     declaration("ActionId", { kind: "enum", values: actionIds }, true),
     ...calls,
     [
+      "extension EngineClient {",
+      ...methods.filter(({ turn, method }) => turn !== "held" && !method.startsWith("preview/")).map(({ method, turn, params, result }) => {
+        const name = methodName(method);
+        return `    func request${name.slice(0, -6)}(_ request: ${params}) async throws -> ${result} {\n` +
+          `        try await ${turn === "read" ? "sendRead" : "sendChange"}(${name}.self, request)\n    }`;
+      }),
+      "}",
+    ].join("\n"),
+    [
+      "extension PreviewClient {",
+      ...methods.filter(({ method }) => method.startsWith("preview/")).map(({ method, params, result }) => {
+        const name = methodName(method);
+        return `    func request${name.slice(0, -6)}(_ params: ${params}, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> ${result} {\n` +
+          `        try await request(${name}.self, params, opening: opening, document: document)\n    }`;
+      }),
+      "}",
+    ].join("\n"),
+    [
       "/// Every shell method, so the contract fixture tests decode each captured reply by its own type.",
       "let pickerMethods: [any PickerRPC.Type] = [",
       ...methods.map(({ method }) => `    ${methodName(method)}.self,`),

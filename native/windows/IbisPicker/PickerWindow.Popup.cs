@@ -466,7 +466,7 @@ public sealed partial class PickerWindow
             long source = libraryRevision;
             Enqueue(async engine =>
             {
-                var state = await engine.ActAsync(new PickerIntentDismiss(), closing.Token);
+                var state = await engine.PickerActAsync(new PickerIntentDismiss(), closing.Token);
                 if (source == libraryRevision && !AppWindow.IsVisible)
                 {
                     ApplyPin(state.Screen.KeepOpen);
@@ -545,7 +545,7 @@ public sealed partial class PickerWindow
     {
         var token = closing.Token;
         tray.AiStatus = await client.SystemActionAsync(new SystemActionAiStatus(), token) as SystemActionResultAiStatus;
-        tray.AiConnected = (await client.AiSettingsAsync(null, token)).Apps.Any(app => app.Connected);
+        tray.AiConnected = (await client.SettingsAiAsync(new(), token)).Apps.Any(app => app.Connected);
     }
 
     private void RunTrayChange(Func<PickerEngine, Task<string?>> change)

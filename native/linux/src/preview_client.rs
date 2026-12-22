@@ -3,7 +3,8 @@
 use crate::engine::{Completion, Process, Stream};
 use gtk::{gio, glib};
 use ibis_core::contract::preview::PreviewReply as Reply;
-use serde_json::{Value, json};
+use ibis_engine::{ShellRow, preview::contract::*, shell_methods};
+use serde_json::Value;
 use std::{
     future::Future,
     io,
@@ -49,11 +50,19 @@ impl Client {
         })
     }
 
-    pub async fn request(&self, method: &'static str, params: Value, current: impl Fn() -> bool) -> io::Result<Reply> {
+    async fn send<M: ShellRow<Result = Reply>>(&self, params: &M::Params) -> Result {
+        (self.0)(M::METHOD.as_str(), serde_json::to_value(params)?).await
+    }
+
+    pub(crate) async fn request<M: ShellRow<Result = Reply>>(
+        &self,
+        params: &M::Params,
+        current: impl Fn() -> bool,
+    ) -> io::Result<Reply> {
         if !current() {
             return Err(io::ErrorKind::Interrupted.into());
         }
-        let (reply, mut completions) = (self.0)(method, params).await?;
+        let (reply, mut completions) = self.send::<M>(params).await?;
         let Reply::Started { job } = reply else {
             return Ok(reply);
         };
@@ -72,7 +81,9 @@ impl Client {
         .await
         .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()));
         if terminal.is_err() || !current() {
-            let _ = (self.0)("preview/cancel", json!({"job":job})).await;
+            let _ = self
+                .send::<shell_methods::PreviewCancel>(&PreviewJobRequest { job })
+                .await;
             return Err(terminal.err().unwrap_or_else(|| io::ErrorKind::Interrupted.into()));
         }
         match terminal? {
@@ -84,17 +95,19 @@ impl Client {
 
     pub async fn act(
         &self,
-        params: Value,
+        params: PreviewActRequest,
         current: impl Fn() -> bool,
     ) -> io::Result<ibis_core::contract::preview::PreviewEffect> {
-        match self.request("preview/act", params, current).await? {
+        match self.request_preview_act(&params, current).await? {
             Reply::Effect { value } => Ok(value),
             _ => Err(io::ErrorKind::InvalidData.into()),
         }
     }
 
     pub async fn close(&self, doc: u64) {
-        let _ = (self.0)("preview/close", json!({ "doc": doc })).await;
+        let _ = self
+            .send::<shell_methods::PreviewClose>(&PreviewDocRequest { doc })
+            .await;
     }
 
     pub async fn texture_bytes(
@@ -107,9 +120,14 @@ impl Client {
         current: impl Fn() -> bool,
     ) -> io::Result<(ibis_engine::preview::PixelRect, Vec<u8>)> {
         let Reply::Tile { value: tile } = self
-            .request(
-                "preview/tile",
-                json!({ "doc": doc, "page": page, "scale": scale, "clip": clip, "prefetch": prefetch }),
+            .request_preview_tile(
+                &PreviewTileRequest {
+                    doc,
+                    page,
+                    scale,
+                    clip,
+                    prefetch: Some(prefetch),
+                },
                 &current,
             )
             .await?
@@ -142,7 +160,9 @@ impl Client {
         } else {
             Err(io::ErrorKind::InvalidData.into())
         };
-        let _ = (self.0)("preview/release", json!({ "doc": doc, "lease": tile.lease })).await;
+        let _ = self
+            .send::<shell_methods::PreviewRelease>(&PreviewReleaseRequest { doc, lease: tile.lease })
+            .await;
         if !current() {
             return Err(io::ErrorKind::Interrupted.into());
         }
@@ -150,8 +170,11 @@ impl Client {
     }
 }
 
-pub fn item_target(item: &ibis_core::contract::ItemRef) -> Value {
-    json!({ "kind": "item", "item": { "by": "id", "value": item } })
+pub fn item_target(item: &ibis_core::contract::ItemRef) -> PreviewTargetRequest {
+    PreviewTargetRequest::Item {
+        item: ibis_engine::request::ItemSelector::Id(item.clone()),
+        attachment: None,
+    }
 }
 
 fn failed() -> io::Error {
@@ -180,10 +203,12 @@ mod tests {
                         let client = Client::new(move |method, params| {
                             let (send, recv) = broadcast::channel(4);
                             let reply = if method == "preview/cancel" {
-                                assert_eq!(params, json!({"job":7}));
+                                assert_eq!(params, serde_json::json!({"job":7}));
                                 sent.set(true);
                                 Reply::Empty {}
                             } else {
+                                assert_eq!(method, "preview/page");
+                                assert_eq!(params, serde_json::json!({"doc":3,"page":2}));
                                 assert!(send.send(Some((6, Arc::new(Reply::Cancelled {})))).is_ok());
                                 assert!(send.send(frame.clone().map(|reply| (7, Arc::new(reply)))).is_ok());
                                 Reply::Started { job: 7 }
@@ -192,7 +217,9 @@ mod tests {
                         });
                         let started = Cell::new(false);
                         let result = client
-                            .request("preview/open", json!({}), || !started.replace(true) || !stale)
+                            .request_preview_page(&PreviewPageRequest { doc: 3, page: 2 }, || {
+                                !started.replace(true) || !stale
+                            })
                             .await;
                         assert_eq!(result.err().map(|e| e.kind()), expected);
                         assert_eq!(cancelled.get(), stale || expected == Some(io::ErrorKind::InvalidData));

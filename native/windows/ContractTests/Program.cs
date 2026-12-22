@@ -85,10 +85,10 @@ try
             using var picker = new PickerEngine(binary, useDaemon: true);
             using var watcher = new PickerEngine(binary, useDaemon: true);
             await picker.SubscribeAsync(null, token);
-            var initial = await watcher.WatchLibrariesAsync(0, token);
+            var initial = await watcher.LibraryWatchAsync(new(0), token);
             using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var wait = watcher.WatchLibrariesAsync(initial.Generation, cancel.Token);
-            var settings = picker.ReadSettingsAsync(token);
+            var wait = watcher.LibraryWatchAsync(new(initial.Generation), cancel.Token);
+            var settings = picker.SettingsReadAsync(new SettingsReadRequestRead(), token);
             cancel.Cancel();
             try { await wait; throw new Exception("The library watch survived cancellation."); }
             catch (OperationCanceledException) { }
@@ -118,14 +118,14 @@ try
         [], local.Fields.Select(field => field.Value).ToArray(), create.Command), token);
     if (form.Fields.Length == 0 || !form.Buttons.Any(button => button.Command == LibraryCommand.Save))
         throw new Exception("The local Library command did not open an editor.");
-    await engine.ChangeSettingsAsync(new SettingsChangeRequestChooseFile(file), token);
+    await engine.SettingsChangeAsync(new SettingsChangeRequestChooseFile(file), token);
     await update.Task.WaitAsync(token);
     var overview = await engine.ReadHomeOverviewAsync(token);
     if (overview.Path != file || overview.Page is not { Rows: [var row] } page)
         throw new Exception("Home did not return the selected library.");
     var choices = (SystemActionResultSpotlightLibraries)await engine.SystemActionAsync(new SystemActionSpotlightLibraries(), token);
     string desktopLibrary = choices.Libraries.Single().Id;
-    await engine.CallAsync(EngineMethods.SystemSpotlightChange, new SpotlightChangeRequest(true, desktopLibrary), token);
+    await engine.SystemSpotlightChangeAsync(new SpotlightChangeRequest(true, desktopLibrary), token);
     using var provider = new PickerEngine(binary, useDaemon: false);
     var hits = (SystemActionResultDesktopResults)await provider.SystemActionAsync(new SystemActionDesktopSearch("lantern"), token);
     var resolved = (SystemActionResultText)await engine.SystemActionAsync(new SystemActionSpotlightOpen(hits.Rows.Single().Id), token);
@@ -135,12 +135,12 @@ try
     var opened = await engine.OpenAsync(file, token, app: "winword.exe", presentation: new PickerPresentation(PasteReady: true));
     if (opened.Libraries.Any(library => library.Condition == PickerLibraryCondition.Loading))
         await (engine.LibraryChange ?? throw new Exception("Expected a library change.")).WaitAsync(TimeSpan.FromSeconds(20));
-    var offer = await engine.ActAsync(new PickerIntentSuggest(PickerSuggestionKind.Clipboard, "lantern"), token);
+    var offer = await engine.PickerActAsync(new PickerIntentSuggest(PickerSuggestionKind.Clipboard, "lantern"), token);
     if (offer.Suggestion?.Kind != PickerSuggestionKind.Clipboard ||
-        (await engine.ActAsync(new PickerIntentDismissSuggestion(), token)).Suggestion is not null)
+        (await engine.PickerActAsync(new PickerIntentDismissSuggestion(), token)).Suggestion is not null)
         throw new Exception("Clipboard suggestion did not round-trip.");
-    await engine.ActAsync(new PickerIntentUseFormat("apa"), token);
-    var found = await engine.ActAsync(new PickerIntentType(resolved.Text), token);
+    await engine.PickerActAsync(new PickerIntentUseFormat("apa"), token);
+    var found = await engine.PickerActAsync(new PickerIntentType(resolved.Text), token);
     if (found.Rows.Single().Title != "Invented Lantern")
         throw new Exception("The desktop result did not open its reference.");
     var rowMenu = found.Screen.RowMenus.Single(menu => menu.Items.Contains(found.Screen.RowMenuTarget!));
@@ -150,13 +150,13 @@ try
     var toggle = found.Screen.Actions.Single(action => action.Id == PickerActionId.Toggle);
     if (toggle.Intent is not PickerIntentToggle edit || edit.Item != found.Highlight)
         throw new Exception("The toggle request lost the displayed reference.");
-    await engine.ActAsync(new PickerIntentOpenPalette(), token);
-    var palette = await engine.ActAsync(new PickerIntentType("open reference"), token);
+    await engine.PickerActAsync(new PickerIntentOpenPalette(), token);
+    var palette = await engine.PickerActAsync(new PickerIntentType("open reference"), token);
     var command = palette.Rows.Single(row => row.Command == PickerActionId.OpenReference);
-    var link = await engine.ActAsync(new PickerIntentRunPalette(command.Id), token);
+    var link = await engine.PickerActAsync(new PickerIntentRunPalette(command.Id), token);
     if (link.Effect is not PickerEffectOpen { Uri: "https://example.net/invented" } || link.Palette is not null)
         throw new Exception("Open Reference did not return the highlighted work's link.");
-    var preview = (await engine.ActAsync(new PickerIntentPreview(), token)).Screen.Preview!;
+    var preview = (await engine.PickerActAsync(new PickerIntentPreview(), token)).Screen.Preview!;
     var events = new List<string>();
     string? operation = null;
     var result = await engine.DeliverAsync(preview, new DeliveryIntentReturn(DeliveryAction.Paste), grant =>
@@ -167,7 +167,7 @@ try
     }, _ => throw new Exception("Unexpected paste"), token, async (_, cancellation) =>
     {
         // This turn would be read as the acknowledgement if Held had not gone first.
-        await engine.ReadSettingsAsync(cancellation);
+        await engine.SettingsReadAsync(new SettingsReadRequestRead(), cancellation);
         string path = Directory.GetFiles(home.FullName, "deliveries.json", SearchOption.AllDirectories).Single();
         using var pending = JsonDocument.Parse(File.ReadAllText(path));
         var outcome = pending.RootElement.GetProperty("entries")[0].GetProperty("outcome");
@@ -180,7 +180,7 @@ try
     if (result?.Effect is not DeliveryEffectWordInserted) throw new Exception("Missing receipt");
     events.Add("receipt");
     using var reader = new PickerEngine(binary, useDaemon: false);
-    var recovered = await reader.CallAsync(EngineMethods.WriteLookup, new WriteLookup(operation!, snapshot.Session), token);
+    var recovered = await reader.WriteLookupAsync(new WriteLookup(operation!, snapshot.Session), token);
     if (recovered.Outcome.Status != WriteStatus.Committed || recovered.Receipt?.Effect is not DeliveryEffectWordInserted
         || !events.SequenceEqual(new[] { "grant", "insert", "receipt" }))
         throw new Exception("Delivery did not finish exactly once");
@@ -199,7 +199,7 @@ try
     File.WriteAllText(manuscript, "[@lantern]");
     var packWork = new HomeWorkShare(model.PackDefaults, new HomePackSourceDocument(manuscript));
     var reviewPack = await engine.RunHomeAsync(packWork, token, file);
-    if (reviewPack.Result is not HomeResultPack { Pack: var pack } || !File.Exists(pack.Path))
+    if (reviewPack.Result is not HomeResultPack { Pack.Handoff: { } pack } || !File.Exists(pack.Path))
         throw new Exception($"Missing staged pack: {reviewPack.Status}");
     if (pack.Uploads is not [{ Confirmation: null, Destination.Length: > 0, Review.Length: > 0 }])
         throw new Exception("Expected the offline upload explanation.");

@@ -33,6 +33,8 @@ struct Facts {
     /// The variables outside the attributes only English has.
     shared: BTreeSet<String>,
     own_name: Option<String>,
+    /// A tool that could not write a letter left a question mark for it.
+    damaged: bool,
 }
 
 fn inline(expression: &InlineExpression<&str>, facts: &mut Facts) {
@@ -110,8 +112,15 @@ fn placeable(expression: &Expression<&str>, facts: &mut Facts) {
 
 fn pattern(pattern: &Pattern<&str>, facts: &mut Facts) {
     for element in &pattern.elements {
-        if let PatternElement::Placeable { expression } = element {
-            placeable(expression, facts);
+        match element {
+            PatternElement::Placeable { expression } => placeable(expression, facts),
+            PatternElement::TextElement { value } => {
+                facts.damaged |= value.contains("??")
+                    || value
+                        .split('?')
+                        .skip(1)
+                        .any(|rest| rest.starts_with(char::is_alphabetic));
+            }
         }
     }
 }
@@ -246,6 +255,9 @@ pub fn problems(english: &str, translation: &str, tag: &str) -> Vec<String> {
             found.push(format!("{id}: a language keeps its own name in every language"));
             continue;
         }
+        if facts.damaged && !source.damaged {
+            found.push(format!("{id}: question marks stand where letters were lost"));
+        }
         for attribute in &facts.attributes {
             if ENGLISH_ONLY.contains(&attribute.as_str()) {
                 found.push(format!("{id}: .{attribute} is English's alone"));
@@ -357,6 +369,14 @@ language-name-fr = Französisch
                 "open: refers to -brand, which ru lacks",
             ]
         );
+    }
+
+    #[test]
+    fn lost_letters_are_named_and_questions_are_not() {
+        let check = |text: &str| problems("ask = Allow?\n", &format!("ask = {text}\n"), "ja").len();
+        assert_eq!(check("許可しますか? はい"), 0);
+        assert_eq!(check("??"), 1);
+        assert_eq!(check("A?adir"), 1);
     }
 
     #[test]

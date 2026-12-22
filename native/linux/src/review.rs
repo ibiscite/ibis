@@ -117,7 +117,8 @@ pub fn present(parent: &impl IsA<gtk::Widget>, changes: &ChangeSet, words: &Home
         .content_width(560)
         .follows_content_size(true)
         .child(&view)
-        .default_widget(&apply_button)
+        .default_widget(&cancel)
+        .focus_widget(&cancel)
         .build();
     cancel.connect_clicked(glib::clone!(
         #[weak]
@@ -189,7 +190,10 @@ mod tests {
         let count = calls.clone();
         present(&window, &changes(2), &words, move || count.set(count.get() + 1));
         let dialog = window.visible_dialog().unwrap();
-        let apply = dialog.default_widget().and_downcast::<gtk::Button>().unwrap();
+        let cancel = dialog.default_widget().and_downcast::<gtk::Button>().unwrap();
+        assert_eq!(cancel.label().as_deref(), Some(words.cancel.as_str()));
+        let apply = cancel.next_sibling().and_downcast::<gtk::Button>().unwrap();
+        assert!(apply.has_css_class("suggested-action"));
         apply.emit_clicked();
         apply.emit_clicked();
         assert_eq!(calls.get(), 1);

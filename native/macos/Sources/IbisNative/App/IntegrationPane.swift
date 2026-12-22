@@ -8,12 +8,14 @@ final class IntegrationPane: ObservableObject {
     static let word = IntegrationPane(.wordStatus)
     static let obsidian = IntegrationPane(.obsidianStatus)
     static let libreOffice = IntegrationPane(.libreOfficeStatus)
+    static let googleDocs = IntegrationPane(.googleDocsStatus)
 
     static func forApp(_ app: WritingApp) -> IntegrationPane {
         switch app {
         case .word: word
         case .obsidian: obsidian
         case .libreOffice: libreOffice
+        case .googleDocs: googleDocs
         }
     }
 
@@ -32,9 +34,9 @@ final class IntegrationPane: ObservableObject {
 
     static func start(engine: EngineClient) {
         word.run = { try await WordPane.shared.perform($0, before: $1, engine: engine) }
-        for pane in [obsidian, libreOffice] {
+        for pane in [obsidian, libreOffice, googleDocs] {
             pane.run = { action, _ in
-                try await engine.integration(IntegrationRequest(
+                try await engine.requestSystemIntegration(IntegrationRequest(
                     action: action, language: PickerWords.language, placementBlocked: nil, serverReady: nil))
             }
         }

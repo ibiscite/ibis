@@ -1,6 +1,7 @@
 //! The shell's side of the picker connection: typed turns over the engine's
 //! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
 mod relay;
+mod requests;
 
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
@@ -10,28 +11,25 @@ use ibis_core::contract::home::{
 };
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction,
-    PickerActionId, PickerChangeFormatRequest, PickerDeliverRequest, PickerDeliveryReceiptRequest, PickerDragRequest,
-    PickerDragResult, PickerFormatMenu, PickerFormatMenuRequest, PickerFormatPreviewRequest, PickerFormatPreviewResult,
-    PickerFormsRequest, PickerIntent, PickerOpenRequest, PickerOpenResult, PickerPeek, PickerPeekRequest,
-    PickerPracticeOpenRequest, PickerPracticeRequest, PickerPracticeResult, PickerPresentation, PickerRow,
-    PickerScreen, PickerState, PickerWhyFormat, PickerWhyFormatRequest, ShellError,
+    PickerActionId, PickerChangeFormatRequest, PickerDeliverRequest, PickerDeliveryReceiptRequest, PickerFormatMenu,
+    PickerFormatMenuRequest, PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent,
+    PickerOpenRequest, PickerOpenResult, PickerPeek, PickerPeekRequest, PickerPracticeOpenRequest,
+    PickerPracticeRequest, PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState,
+    PickerWhyFormat, PickerWhyFormatRequest, ShellError,
 };
 use ibis_core::contract::settings::{
-    Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest,
-    SettingsBackupResult, SettingsChangeRequest, SettingsDetailRequest, SettingsFile, SettingsFileRequest,
-    SettingsReadRequest, SettingsResult, ZoteroPresence,
+    Preference, PreferenceValue, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest,
+    SettingsResult, ZoteroPresence,
 };
 use ibis_core::contract::system_actions::{
-    AiAdditionState, CitationReview, IntegrationAction, IntegrationRequest, IntegrationResult, MaintenanceRequest,
-    MaintenanceResult, RecentAction, SystemAction, SystemActionRequest, SystemActionResult, SystemCitation,
-    SystemReferenceChange, SystemReferenceChanged,
+    AiAdditionState, CitationReview, IntegrationAction, IntegrationRequest, IntegrationResult, RecentAction,
+    SystemAction, SystemActionRequest, SystemActionResult, SystemCitation, SystemReferenceChange,
+    SystemReferenceChanged,
 };
 use ibis_core::contract::{ErrorCode, ItemRef};
 use ibis_core::destination::CopyReason;
-use ibis_engine::settings::detail::SettingsDetailResult;
 use ibis_engine::{ShellRow, catalogue, shell_methods};
 pub use relay::{Completion, Notice, shutdown};
-use serde::Serialize;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::io;
@@ -81,7 +79,7 @@ impl Process {
             app: None,
         };
         if catalogue::language() != ibis_core::contract::Language::default() {
-            stream.call::<shell_methods::Hello>(&ibis_core::contract::picker::PickerHelloRequest {
+            stream.request_picker_hello(&ibis_core::contract::picker::PickerHelloRequest {
                 language: catalogue::language(),
             })?;
         }
@@ -202,52 +200,13 @@ fn date(date_text: Option<&str>) -> Option<&str> {
 }
 
 impl Stream {
-    pub fn drag(&mut self, request: &PickerDragRequest) -> io::Result<PickerDragResult> {
-        self.call::<shell_methods::Drag>(request)
-    }
-
-    pub fn settings_detail(&mut self, request: &SettingsDetailRequest) -> io::Result<SettingsDetailResult> {
-        self.call::<shell_methods::SettingsDetail>(request)
-    }
-
-    pub fn updates(
-        &mut self,
-        request: &ibis_core::contract::settings::UpdatesRequest,
-    ) -> io::Result<ibis_core::contract::settings::UpdatesResult> {
-        self.call::<shell_methods::Updates>(request)
-    }
-
-    pub fn change_settings(&mut self, request: &SettingsChangeRequest) -> io::Result<SettingsResult> {
-        self.call::<shell_methods::SettingsChange>(request)
-    }
-
-    pub fn backup_settings(&mut self, file: String, importing: bool) -> io::Result<SettingsBackupResult> {
-        let request = SettingsBackupRequest { file };
-        if importing {
-            self.call::<shell_methods::SettingsImport>(&request)
-        } else {
-            self.call::<shell_methods::SettingsExport>(&request)
-        }
-    }
-
     pub fn integration(&mut self, action: IntegrationAction) -> io::Result<IntegrationResult> {
-        self.call::<shell_methods::Integration>(&IntegrationRequest {
+        self.request_system_integration(&IntegrationRequest {
             language: catalogue::language(),
             action,
             server_ready: None,
             placement_blocked: None,
         })
-    }
-
-    pub fn maintain(&mut self, request: &MaintenanceRequest) -> io::Result<MaintenanceResult> {
-        self.call::<shell_methods::Maintenance>(request)
-    }
-
-    pub fn ai_settings(&mut self, request: Option<&SettingsAiChangeRequest>) -> io::Result<SettingsAiResult> {
-        match request {
-            Some(request) => self.call::<shell_methods::SettingsAiChange>(request),
-            None => self.call::<shell_methods::SettingsAi>(&SettingsAiRequest {}),
-        }
     }
 
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
@@ -280,46 +239,46 @@ impl Stream {
                 Ok(Reply::ChangesResynced)
             }
             Turn::ReadSettings => self
-                .call::<shell_methods::SettingsRead>(&SettingsReadRequest::Read {})
+                .request_settings_read(&SettingsReadRequest::Read {})
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::SetPreference(key, value) => self
-                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::Set { key, value })
+                .request_settings_change(&SettingsChangeRequest::Set { key, value })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::SetEditorEndpoint(on) => self
-                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::SetEditorEndpoint { on })
+                .request_settings_change(&SettingsChangeRequest::SetEditorEndpoint { on })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::ChooseWritingPlaces(places) => self
-                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ChooseWritingPlaces { places })
+                .request_settings_change(&SettingsChangeRequest::ChooseWritingPlaces { places })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::SetUnpaywallEmail(email) => self
-                .change_settings(&SettingsChangeRequest::SetUnpaywallEmail { email })
+                .request_settings_change(&SettingsChangeRequest::SetUnpaywallEmail { email })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::SetKey(command, binding) => self
-                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::SetKey { command, binding })
+                .request_settings_change(&SettingsChangeRequest::SetKey { command, binding })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::OpenSettingsFile => self
-                .call::<shell_methods::SettingsFile>(&SettingsFileRequest {})
+                .request_settings_file(&SettingsFileRequest {})
                 .map(Reply::SettingsFile),
             Turn::ResetSettings => self
-                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ResetAll {})
+                .request_settings_change(&SettingsChangeRequest::ResetAll {})
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::ClearHistory => self
-                .change_settings(&SettingsChangeRequest::ClearHistory {})
+                .request_settings_change(&SettingsChangeRequest::ClearHistory {})
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::PauseAi(paused) => self
-                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::PauseAi { paused })
+                .request_settings_change(&SettingsChangeRequest::PauseAi { paused })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::UndoReset(token) => self
-                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::UndoReset { token })
+                .request_settings_change(&SettingsChangeRequest::UndoReset { token })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::InputUsed(action, mouse) => self.act(&PickerIntent::InputUsed { action, mouse }),
@@ -329,7 +288,7 @@ impl Stream {
                 feedback: NoticeFeedback::Shown,
             }),
             Turn::Discover => {
-                let result = self.call::<shell_methods::SettingsRead>(&SettingsReadRequest::Discover {})?;
+                let result = self.request_settings_read(&SettingsReadRequest::Discover {})?;
                 self.zotero = result.zotero_presence;
                 self.previous_zotero = result.previous_nightly_zotero.is_some();
                 Ok(Reply::Settings(Box::new(result)))
@@ -341,20 +300,20 @@ impl Stream {
                     Turn::RestoreNightly => SettingsChangeRequest::RestoreNightly {},
                     _ => unreachable!(),
                 };
-                let saved = self.call::<shell_methods::SettingsChange>(&request)?;
+                let saved = self.request_settings_change(&request)?;
                 self.open(self.editor.clone(), None, false, false, false)
                     .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
             Turn::Edit(intent) => self.act(&intent),
-            Turn::Forms(request) => self.call::<shell_methods::Forms>(&request).map(Reply::Forms),
+            Turn::Forms(request) => self.request_picker_forms(&request).map(Reply::Forms),
             Turn::PracticeOpen => self
-                .call::<shell_methods::PracticeOpen>(&PickerPracticeOpenRequest {
+                .request_picker_practice_open(&PickerPracticeOpenRequest {
                     language: catalogue::language(),
                 })
                 .map(Box::new)
                 .map(Reply::Practice),
             Turn::Practice(request) => self
-                .call::<shell_methods::Practice>(&request)
+                .request_picker_practice(&request)
                 .map(Box::new)
                 .map(Reply::Practice),
             Turn::Search(query) => self.act(&PickerIntent::Type { query }),
@@ -363,22 +322,22 @@ impl Stream {
             Turn::RunPalette(item) => self.act(&PickerIntent::RunPalette { item }),
             Turn::UseFormat(id) => self.act(&PickerIntent::UseFormat { id: Some(id) }),
             Turn::FormatMenu(generation, request) => self
-                .call::<shell_methods::FormatMenu>(&request)
+                .request_picker_format_menu(&request)
                 .map(|result| Reply::FormatMenu(generation, request, result)),
             Turn::FormatPreview(generation, request) => self
-                .call::<shell_methods::FormatPreview>(&request)
+                .request_picker_format_preview(&request)
                 .map(|result| Reply::FormatPreview(generation, request, result)),
             Turn::WhyFormat(request) => self
-                .call::<shell_methods::WhyFormat>(&request)
+                .request_picker_why_format(&request)
                 .map(|result| Reply::WhyFormat(request, result)),
             Turn::Peek(request) => self
-                .call::<shell_methods::Peek>(&request)
+                .request_picker_peek(&request)
                 .map(|result| Reply::Peek(request, result)),
             Turn::Diagnostics(facts) => self
-                .call::<shell_methods::Diagnostics>(&DiagnosticsRequest { shell: Some(facts) })
+                .request_diagnostics_report(&DiagnosticsRequest { shell: Some(facts) })
                 .map(|report| Reply::Diagnostics(report.text)),
             Turn::ChangeFormat(request) => self
-                .call::<shell_methods::ChangeFormat>(&request)
+                .request_picker_change_format(&request)
                 .map(Box::new)
                 .map(Reply::State),
             Turn::Copy(preview, delivery, intent) => {
@@ -414,7 +373,7 @@ impl Stream {
         if !self.subscribed {
             self.subscribe()?;
         }
-        let opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
+        let opened = self.request_library_open(&PickerOpenRequest {
             app_run: editor.is_none().then(|| app_run().to_owned()),
             history_document: None,
             editor: editor.clone(),
@@ -440,7 +399,7 @@ impl Stream {
         if matches!(intent, PickerIntent::Dismiss) {
             self.editor = None;
         }
-        self.call::<shell_methods::Act>(intent)
+        self.request_picker_act(intent)
             .map(|state| Reply::State(Box::new(state)))
     }
 
@@ -491,7 +450,7 @@ impl Stream {
         &mut self,
         append: &ibis_core::contract::picker::ProjectAppendUndo,
     ) -> io::Result<ibis_core::contract::picker::ProjectUndoResult> {
-        self.call::<shell_methods::ProjectUndo>(&ibis_core::contract::picker::ProjectUndoRequest {
+        self.request_picker_project_undo(&ibis_core::contract::picker::ProjectUndoRequest {
             project: append.project.clone(),
             token: append.token.clone(),
             language: catalogue::language(),
@@ -551,7 +510,7 @@ impl Stream {
         self.call::<shell_methods::HomeCancel>(&HomeJobRequest { id })
     }
 
-    pub(crate) fn call<M: ShellRow>(&mut self, params: &impl Serialize) -> io::Result<M::Result> {
+    pub(crate) fn call<M: ShellRow>(&mut self, params: &M::Params) -> io::Result<M::Result> {
         let until = Instant::now() + M::METHOD.deadline().duration();
         self.id += 1;
         let request = json!({ "jsonrpc": "2.0", "id": self.id, "method": M::METHOD.as_str(), "params": params });
@@ -563,7 +522,7 @@ impl Stream {
     }
 
     pub fn subscribe_desktop(&mut self) -> io::Result<()> {
-        let snapshot: ChangeSnapshot = self.call::<shell_methods::ChangesSubscribe>(&Subscribe {
+        let snapshot: ChangeSnapshot = self.request_changes_subscribe(&Subscribe {
             desktop: true,
             ..Subscribe::default()
         })?;
@@ -589,7 +548,7 @@ impl Stream {
     }
 
     pub fn subscribe(&mut self) -> io::Result<()> {
-        let snapshot: ChangeSnapshot = self.call::<shell_methods::ChangesSubscribe>(&Subscribe::default())?;
+        let snapshot: ChangeSnapshot = self.request_changes_subscribe(&Subscribe::default())?;
         self.session = snapshot.session;
         self.subscribed = true;
         Ok(())
@@ -611,7 +570,7 @@ impl Stream {
     }
 
     pub fn lookup(&mut self, delivery: DeliveryId, session: Option<String>) -> io::Result<Option<DeliveryReceipt>> {
-        self.call::<shell_methods::WriteLookup>(&ibis_core::contract::write::WriteLookup {
+        self.request_write_lookup(&ibis_core::contract::write::WriteLookup {
             operation: delivery.into(),
             session,
         })
@@ -634,7 +593,7 @@ impl Stream {
                 self.channel.close();
                 return Err(transport_error(error));
             }
-            return self.call::<shell_methods::DeliveryReceipt>(&request).map(Some);
+            return self.request_picker_delivery_receipt(&request).map(Some);
         }
         self.editor = None;
         if self.exchange::<bool>(ack, until)? {
@@ -710,8 +669,7 @@ fn app_run() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ibis_core::contract::diagnostics::DiagnosticsReport;
-    use ibis_core::contract::picker::{PickerDeliverResult, PickerLibraryCondition};
+    use ibis_core::contract::picker::PickerLibraryCondition;
     use ibis_core::contract::preview::PreviewReply;
 
     #[test]
@@ -801,10 +759,13 @@ mod tests {
     /// this picker's own types, and refusals reach it as refusals.
     #[test]
     fn captured_shell_replies_decode_into_the_picker_types() {
-        use ibis_core::contract::picker::ProjectUndoResult;
-        use ibis_core::contract::settings::{
-            SettingsBackupResult, SettingsCatalogueResult, SettingsLicencesResult, WelcomeLookupResult,
-        };
+        struct Captured(Value, u64);
+        impl ibis_engine::ShellVisitor for Captured {
+            type Output = io::Result<()>;
+            fn visit<M: ShellRow>(self) -> Self::Output {
+                decode::<M::Result>(self.0, self.1).map(drop)
+            }
+        }
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shell-replies");
         let files = std::fs::read_dir(&folder)
             .unwrap_or_else(|error| panic!("no captured shell replies in {}: {error}", folder.display()));
@@ -834,42 +795,9 @@ mod tests {
 
         // Every reply to a method this picker sends decodes, or is refused as a refusal.
         for ((name, index), (method, id, reply)) in &turns {
-            let decoded = match method.as_str() {
-                "settings/read" | "settings/change" => decode::<SettingsResult>(reply.clone(), *id).map(drop),
-                "settings/ai" | "settings/ai-change" => decode::<SettingsAiResult>(reply.clone(), *id).map(drop),
-                "settings/file" => decode::<SettingsFile>(reply.clone(), *id).map(drop),
-                "app/updates" => decode::<ibis_core::contract::settings::UpdatesResult>(reply.clone(), *id).map(drop),
-                "settings/catalogue" => decode::<SettingsCatalogueResult>(reply.clone(), *id).map(drop),
-                "settings/detail" => decode::<SettingsDetailResult>(reply.clone(), *id).map(drop),
-                "settings/licences" => decode::<SettingsLicencesResult>(reply.clone(), *id).map(drop),
-                "settings/import" | "settings/export" => decode::<SettingsBackupResult>(reply.clone(), *id).map(drop),
-                "welcome/lookup" => decode::<WelcomeLookupResult>(reply.clone(), *id).map(drop),
-                "library/open" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
-                "changes/subscribe" => {
-                    decode::<ibis_core::contract::events::ChangeSnapshot>(reply.clone(), *id).map(drop)
-                }
-                "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),
-                "picker/format-menu" => decode::<PickerFormatMenu>(reply.clone(), *id).map(drop),
-                "picker/format-preview" => decode::<PickerFormatPreviewResult>(reply.clone(), *id).map(drop),
-                "picker/why-format" => decode::<PickerWhyFormat>(reply.clone(), *id).map(drop),
-                "picker/drag" => decode::<PickerDragResult>(reply.clone(), *id).map(drop),
-                "picker/peek" => decode::<PickerPeek>(reply.clone(), *id).map(drop),
-                method if method.starts_with("preview/") => decode::<PreviewReply>(reply.clone(), *id).map(drop),
-                "diagnostics/report" => decode::<DiagnosticsReport>(reply.clone(), *id).map(drop),
-                "picker/change-format" => decode::<PickerState>(reply.clone(), *id).map(drop),
-                "write/lookup" => decode::<ibis_core::contract::write::WriteResolution>(reply.clone(), *id).map(drop),
-                "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
-                "picker/project-undo" => decode::<ProjectUndoResult>(reply.clone(), *id).map(drop),
-                "system/action" => decode::<SystemActionResult>(reply.clone(), *id).map(drop),
-                "system/reference-change" => decode::<SystemReferenceChanged>(reply.clone(), *id).map(drop),
-                "system/integration" => decode::<IntegrationResult>(reply.clone(), *id).map(drop),
-                "system/maintenance" => decode::<MaintenanceResult>(reply.clone(), *id).map(drop),
-                "home/model" => decode::<HomeModel>(reply.clone(), *id).map(drop),
-                "home/browse" => decode::<HomeLibraryView>(reply.clone(), *id).map(drop),
-                "home/overview" => decode::<HomeLibraryOverview>(reply.clone(), *id).map(drop),
-                "home/start" | "home/cancel" => decode::<HomeJobState>(reply.clone(), *id).map(drop),
-                _ => continue,
-            };
+            let decoded = ibis_engine::ShellMethod::parse(method)
+                .unwrap_or_else(|| panic!("unknown shell method {method}"))
+                .visit(Captured(reply.clone(), *id));
             match decoded {
                 Err(error) if reply.get("error").is_some() => {
                     assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{name} turn {index}");

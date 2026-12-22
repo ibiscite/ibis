@@ -568,7 +568,7 @@ public sealed partial class PickerWindow
                         if (!IsCurrent(source, input) || !AppWindow.IsVisible)
                             return;
                         // A queued Add may have cleared the field before its draft was drawn.
-                        var state = await client.ReadPickerAsync(closing.Token);
+                        var state = await client.PickerFormatAsync(new(), closing.Token);
                         ApplyReply(state, source, input);
                         if (IsCurrent(source, input) && AppWindow.IsVisible)
                             EscapePicker(waitForDraft: false);
@@ -653,7 +653,7 @@ public sealed partial class PickerWindow
         if (!await ValidateDeliveryInput(engine, source, input, query))
             return;
 
-        var state = await engine.ActAsync(intent, closing.Token);
+        var state = await engine.PickerActAsync(intent, closing.Token);
         ApplyReply(state, source, input);
         if (!IsCurrent(source, input) || !AppWindow.IsVisible ||
             (state.HeldReturn is null && shownState?.Revision != state.Revision))
