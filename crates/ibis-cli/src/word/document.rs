@@ -194,6 +194,7 @@ impl Problem {
             Self::Switched => "Another document came to the front; nothing more was changed.".to_owned(),
             Self::Changed => "The document changed while Ibis worked. Try again.".to_owned(),
             Self::ChangeUnconfirmed => "Word didn’t confirm the change. Check the document before retrying.".to_owned(),
+            Self::Refused(reason) if reason == "no-citations" => "This document has no citations yet.".to_owned(),
             Self::Refused(reason) if reason == "no-style" => {
                 "This document has no Ibis citations yet, so there is nothing to update.".to_owned()
             }
@@ -306,6 +307,9 @@ fn run_steps(
     fields: &mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>,
 ) -> Result<Outcome, Problem> {
     let snapshot = document.read()?;
+    if matches!(command, Command::Refresh) && !restyle && snapshot.fields.is_empty() {
+        return Err(Problem::Refused("no-citations".into()));
+    }
     if !matches!(command, Command::Refresh | Command::Revise(..)) {
         document.capture_placement(matches!(command, Command::Bibliography))?;
     }

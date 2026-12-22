@@ -1007,6 +1007,11 @@ fn read_locator(entry: &Map<String, Value>) -> Option<Option<Locator>> {
 }
 
 impl Field {
+    /// The CSL style a document's stored preferences name.
+    pub fn document_style(prefs: &str, app: FieldsApp) -> Option<String> {
+        Prefs::read(prefs, app, None).map(|prefs| prefs.style)
+    }
+
     /// Items in stored order, even when the style sorts their displayed text.
     pub fn citation_locators(code: &str) -> Option<Vec<(String, Option<Locator>)>> {
         let Read::Citation { json, .. } = Read::parse(code)? else {

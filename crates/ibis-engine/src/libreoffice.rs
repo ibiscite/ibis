@@ -220,6 +220,7 @@ const WORDS: &[&str] = &[
     "step-insert",
     "step-bibliography",
     "step-refresh",
+    "step-locator",
     "not-writer",
     "no-ibis",
     "no-picker",
@@ -273,7 +274,8 @@ fn extension() -> Vec<u8> {
     let word = |id: &str| crate::catalogue::say(language, id, &[]);
     for (key, id) in [
         ("step-restyle", "picker-word-restyle"),
-        ("step-locator", "obsidian-edit-citation"),
+        ("style", "word-pane-style"),
+        ("refusal-no-citations", "home-document-no-citations"),
         ("apply", "picker-apply"),
         ("cancel", "word-pane-cancel"),
         ("refusal-invalid-locator", "problem-invalid-locator"),
@@ -302,8 +304,6 @@ fn extension() -> Vec<u8> {
         let key = format!("refusal-{reason}");
         words.insert(key.clone(), word(&format!("word-pane-{key}")).into());
     }
-    let restyle = xml(word("picker-word-restyle"));
-    let locator = xml(word("obsidian-edit-citation"));
     let version = version();
     // JSON strings and this object of strings are also Python literals.
     let ibis = std::env::current_exe()
@@ -325,8 +325,8 @@ fn extension() -> Vec<u8> {
                 .replace("@TITLE@", &xml(title.clone()))
                 .replace("@ADD_CITATION@", &xml(say("add-citation")))
                 .replace("@ADD_BIBLIOGRAPHY@", &xml(say("add-bibliography")))
-                .replace("@RESTYLE@", &restyle)
-                .replace("@LOCATOR@", &locator)
+                .replace("@RESTYLE@", &xml(say("restyle")))
+                .replace("@LOCATOR@", &xml(say("locator")))
                 .replace("@REFRESH@", &xml(say("refresh")));
             (*name, text)
         })

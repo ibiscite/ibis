@@ -535,7 +535,12 @@ fn a_restyle_between_text_and_notes_says_where_citations_go_and_prefs_must_be_zo
     let (engine, _folder) = open(None);
     let mut request = word_fixture("apa");
     request.style = Some("chicago-notes-bibliography".into());
-    assert!(answer(&engine, &request).notes);
+    let restyled = answer(&engine, &request);
+    assert!(restyled.notes);
+    assert_eq!(
+        Field::document_style(&restyled.prefs, FieldsApp::Word).as_deref(),
+        Some("chicago-notes-bibliography")
+    );
     // With no citation yet, the preferences follow the style.
     request.fields.retain(|field| field.id == "bib");
     let notes = answer(&engine, &request);
