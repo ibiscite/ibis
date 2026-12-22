@@ -14,6 +14,7 @@ import threading
 
 from com.sun.star.awt.MessageBoxButtons import BUTTONS_OK
 from com.sun.star.awt.MessageBoxType import INFOBOX
+from com.sun.star.awt.PosSize import POS
 from ibis_writer import Writer, WriterError
 # Ibis writes this module when it builds the add-on: the words shown in Writer,
 # in the person's Ibis language (the rest come from `ibis`), and the `ibis`
@@ -79,7 +80,7 @@ def writer_document():
     return document
 
 
-def dialog(title, entries=None, label=None, term=None, text=""):
+def dialog(title, entries=None, caption=None, selected=None, label=None, term=None, text=""):
     context = XSCRIPTCONTEXT.getComponentContext()  # noqa: F821
 
     def create(kind):
@@ -95,7 +96,7 @@ def dialog(title, entries=None, label=None, term=None, text=""):
             setattr(item, key, value)
         model.insertByName(name, item)
 
-    control("label", "FixedText", 8, 7, 224, Label=label or WORDS[title])
+    control("label", "FixedText", 8, 7, 224, Label=label or WORDS[caption or title])
     if entries:
         control("value", "ListBox", 8, 23, 224, Dropdown=True, StringItemList=tuple(entries))
     else:
@@ -108,11 +109,15 @@ def dialog(title, entries=None, label=None, term=None, text=""):
         window.setModel(model)
         parent = writer_document().getCurrentController().getFrame().getContainerWindow()
         window.createPeer(create("Toolkit"), parent)
+        # A new dialog opens in the window's corner; LibreOffice's own open in the middle.
+        outer, inner = parent.getPosSize(), window.getPosSize()
+        window.setPosSize(max(0, (outer.Width - inner.Width) // 2), max(0, (outer.Height - inner.Height) // 2),
+                          0, 0, POS)
         value = window.getControl("value")
-        if entries:
-            value.selectItemPos(0, True)
+        if selected is not None:
+            value.selectItemPos(selected, True)
         value.setFocus()
-        if not window.execute():
+        if not window.execute() or entries and value.getSelectedItemPos() < 0:
             raise WriterError("cancelled")
         return value.getSelectedItemPos() if entries else value.getText()
     finally:
@@ -152,7 +157,7 @@ def edit(command, *args):
         "write": writer.apply,
         "after": writer.after,
     }
-    failed = None
+    failed, embedded_kept = None, False
     undo = None
     try:
         process = subprocess.Popen(
@@ -189,6 +194,7 @@ def edit(command, *args):
             elif "failed" in message:
                 failed = message["failed"]
             elif "done" in message:
+                embedded_kept = bool(message["done"].get("unresolved"))
                 break
         else:
             failed = failed or "unfinished"
@@ -210,6 +216,8 @@ def edit(command, *args):
         return
     if failed:
         say(WORDS.get(failed, WORDS["unfinished"]))
+    elif embedded_kept:
+        say(WORDS["embedded-kept"])
 
 
 # The Ibis picker sends a citation here, and `ibis` holds what it chose.
@@ -234,6 +242,10 @@ def refresh(*_):
     edit("refresh")
 
 
+def refresh_library(*_):
+    edit("refresh-library")
+
+
 # Opens the Ibis picker over Writer; its Enter comes back through `insert`.
 def add_citation(*_):
     if writer_document() is None:
@@ -254,4 +266,4 @@ def add_citation(*_):
         say(WORDS["no-picker"])
 
 
-g_exportedScripts = (add_citation, add_bibliography, refresh, insert, locator, restyle)
+g_exportedScripts = (add_citation, add_bibliography, refresh, refresh_library, insert, locator, restyle)

@@ -210,7 +210,8 @@ fn a_citation_joins_a_document_that_keeps_them_in_its_own_style() {
         Outcome::Written {
             written: 1,
             kept: 0,
-            changed: 0
+            changed: 0,
+            unresolved: 0,
         }
     );
     assert_eq!(paper.fields.len(), 2);
@@ -236,6 +237,45 @@ fn a_document_that_changes_meanwhile_keeps_no_empty_field() {
 }
 
 #[test]
+fn a_correction_in_the_library_reaches_the_document_only_when_asked() {
+    let folder = tempfile::tempdir().unwrap();
+    let library = folder.path().join("invented.bib");
+    let read = |year: &str| {
+        let entry = format!("@article{{tide,title={{Invented Tides}},author={{Vale, Mira}},year={{{year}}}}}\n");
+        std::fs::write(&library, entry).unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        engine.open_file_id(&library, &Cancellation::default()).unwrap();
+        engine
+    };
+    let mut paper = Paper::new();
+    let insert = Command::Insert(cite("tide"));
+    run(&mut paper, insert, Some("apa"), false, &mut ask(&read("2024"))).unwrap();
+    let corrected = read("2025");
+    run(&mut paper, Command::Refresh, None, false, &mut ask(&corrected)).unwrap();
+    assert_eq!(paper.fields[0].1, "(Vale, 2024)");
+    run(
+        &mut paper,
+        Command::RefreshFromLibrary,
+        None,
+        false,
+        &mut ask(&corrected),
+    )
+    .unwrap();
+    assert_eq!(paper.fields[0].1, "(Vale, 2025)");
+    // A reference the library lost keeps the details in the document.
+    let kept = run(
+        &mut paper,
+        Command::RefreshFromLibrary,
+        None,
+        false,
+        &mut ask(&engine()),
+    )
+    .unwrap();
+    assert!(matches!(kept, Outcome::Written { unresolved: 1, .. }), "{kept:?}");
+    assert_eq!(paper.fields[0].1, "(Vale, 2025)");
+}
+
+#[test]
 fn a_bibliography_lists_what_the_document_cites() {
     let engine = engine();
     let mut paper = Paper::new();
@@ -252,7 +292,8 @@ fn a_bibliography_lists_what_the_document_cites() {
         Outcome::Written {
             written: 0,
             kept: 0,
-            changed: 0
+            changed: 0,
+            unresolved: 0,
         }
     );
 }

@@ -3281,9 +3281,10 @@ fn picker_announcements_name_citation_edits_once_per_occurrence() {
     assert_eq!(reset["keep_count"], false);
     assert!(reset["count"].is_null() && reset["selection"].is_null());
 
-    let repeated = act(json!({"intent":"repeat","occurrence":added["citation"][0]["occurrence"]}));
+    let repeated = act(json!({"intent":"repeat","occurrence":added["citation"][0]["edit_target"]["occurrence"]}));
     assert_eq!(repeated["announcement"]["citation"], cited);
-    let remove = json!({"intent":"remove","item":item,"occurrence":repeated["citation"][1]["occurrence"]});
+    let remove =
+        json!({"intent":"remove","item":item,"occurrence":repeated["citation"][1]["edit_target"]["occurrence"]});
     let removed = act(remove);
     let notice = &removed["screen"]["notice"];
     assert_eq!(notice["kind"], "removal");
@@ -3487,8 +3488,12 @@ fn the_diagnostics_report_keeps_refusals_and_never_library_text() {
 
     let result = &report["result"];
     assert_eq!(result["engine"], "private", "{report}");
-    assert_eq!(result["sources"].as_array().map(Vec::len), Some(1), "{report}");
-    assert_eq!(result["sources"][0]["references"], 1, "{report}");
+    // The chosen file, and Ibis's own library that it is linked into.
+    let kinds = result["sources"].as_array().unwrap().iter().map(|source| {
+        assert_eq!(source["references"], 1, "{report}");
+        source["kind"].as_str().unwrap()
+    });
+    assert_eq!(kinds.collect::<Vec<_>>(), ["snapshot", "file"], "{report}");
     assert_eq!(result["problems"][0]["method"], "picker/forms", "{report}");
     assert_ne!(result["problems"][0]["code"], "cancelled", "{report}");
     let raw = report.to_string();
@@ -4018,7 +4023,10 @@ fn interrupt_word(mode: &str, restart: bool) {
         shell.next += 1;
         let log = home.config().join(PICKER_PROFILE).join("deliveries.json");
         wait_for("durable claim", READINESS_TIMEOUT, || std::fs::metadata(&log)).unwrap();
-        if phase != BeforeGrant {
+        let mut unread = None;
+        if phase == BeforeGrant {
+            unread = Some(shell.output);
+        } else {
             let reply = read_response_frame(&mut shell.output).unwrap().unwrap();
             assert!(reply["result"]["word"].is_object(), "{reply}");
             if phase != BeforeAck {
@@ -4058,7 +4066,16 @@ fn interrupt_word(mode: &str, restart: bool) {
             if phase != AfterReceipt {
                 std::thread::sleep(Duration::from_millis(100));
                 assert!(next.0.try_wait().unwrap().is_none());
-                assert!(home.endpoint().connect(Path::new(IBIS)).is_err(), "{phase:?}");
+                if home.endpoint().connect(Path::new(IBIS)).is_ok() {
+                    // The daemon can die between its claim and its reply. Then
+                    // nothing fences the successor, and Word must hold no grant.
+                    let mut output = unread.take().expect("only an unread grant can be lost");
+                    let reply = read_response_frame(&mut output).ok().flatten();
+                    assert!(
+                        reply.as_ref().is_none_or(|reply| reply["error"].is_object()),
+                        "{reply:?}"
+                    );
+                }
             }
             Some(next)
         } else {
@@ -5829,6 +5846,125 @@ fn integration_vault_switches_are_localized_validated_and_refreshed() {
     engine.close();
 }
 
+/// The version of the Writer add-on this Ibis carries.
+fn writer_addon_version(home: &Home) -> String {
+    let status = home
+        .command()
+        .args(["--json", "libreoffice", "status"])
+        .output()
+        .unwrap();
+    let status: Value = serde_json::from_slice(&status.stdout).unwrap();
+    status["version"].as_str().unwrap().to_owned()
+}
+
+fn unpack_writer_addon(profile: &Path, version: &str) {
+    let unpacked = profile.join("uno_packages/cache/uno_packages/example/ibis.oxt");
+    let description =
+        format!(r#"<description><identifier value="org.ibiscite.ibis"/><version value="{version}"/></description>"#);
+    for (name, text) in [
+        ("description.xml", description.as_str()),
+        ("python/ibis.py", "invented"),
+        ("python/pythonpath/ibis_writer.py", "invented"),
+        ("python/pythonpath/ibis_build.py", "invented"),
+    ] {
+        let path = unpacked.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+}
+
+fn register_writer_addon(profile: &Path, revoked: bool) {
+    let registry =
+        profile.join("uno_packages/cache/registry/com.sun.star.comp.deployment.bundle.PackageRegistryBackend");
+    std::fs::create_dir_all(&registry).unwrap();
+    std::fs::write(
+        registry.join("backenddb.xml"),
+        format!(r#"<extension-backend-db><extension url="vnd.sun.star.expand:$UNO_USER_PACKAGES_CACHE/uno_packages/example/ibis.oxt" revoked="{revoked}"/></extension-backend-db>"#),
+    )
+    .unwrap();
+}
+
+/// Writer's add-on inserts the citation itself, so a desktop that has not let
+/// Ibis send keys still gets a live citation, not a copy.
+#[cfg(target_os = "linux")]
+#[test]
+fn writer_takes_a_citation_without_permission_to_paste() {
+    use std::os::unix::fs::PermissionsExt;
+    for (settings, claims, shown, sent) in [
+        ("{}", true, "paste", true),
+        // Writer never answered: the citation is copied, with the reason.
+        ("{}", false, "paste", false),
+        // Someone who turned paste off keeps a copy.
+        (r#"{"paste":false}"#, true, "copy", false),
+        // Plain-text citations are pasted, never inserted as fields.
+        (r#"{"word_fields":false}"#, true, "copy", false),
+    ] {
+        let home = Home::new();
+        let own = home.config().join(PICKER_PROFILE);
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join("settings.json"), settings).unwrap();
+        let profile = home.0.path().join("writer");
+        unpack_writer_addon(&profile, &writer_addon_version(&home));
+        register_writer_addon(&profile, false);
+        // Claiming a citation takes its request away, as the add-on does.
+        let program = home.0.path().join("invented-soffice");
+        let warmed = home.0.path().join("warmed");
+        let claim = if claims { "rm" } else { "true" };
+        let request = own.join("libreoffice/request.json");
+        std::fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\ncase \"$1\" in *'insert()'*) touch '{}';; *) {claim} '{}';; esac\n",
+                warmed.display(),
+                request.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut picker = PrivateEngine::spawn(
+            home.command()
+                .env("IBIS_LIBREOFFICE_PROFILE", &profile)
+                .env("IBIS_LIBREOFFICE_PROGRAM", &program)
+                .arg("__picker_stdio"),
+        );
+        picker.call(
+            "library/open",
+            json!({
+                "app":"soffice.bin", "file":home.library(), "language":"en-US",
+                "presentation":{"copy":"paste-unavailable","paste_ready":false}
+            }),
+        );
+        let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+        let screen = &state["screen"];
+        assert_eq!(screen["delivery_plan"]["action"], shown, "{settings}");
+        assert_eq!(
+            screen["delivery_plan"]["title"] == "Insert Editable Citation",
+            shown == "paste",
+            "{settings}"
+        );
+        let grant = picker.call(
+            "picker/deliver",
+            json!({
+                "ticket":screen["preview"]["ticket"], "content_hash":screen["preview"]["content_hash"],
+                "intent":{"action":"return","shown":shown,"refusal":"paste-unavailable"},
+                "delivery":"0123456789abcdef0123456789abcdef"
+            }),
+        );
+        assert_eq!(
+            grant["destination_send"].is_string(),
+            sent,
+            "{settings} {claims}: {grant}"
+        );
+        // Ibis never asks this desktop to send keys.
+        assert_eq!(grant["plan"]["action"], "copy", "{grant}");
+        write_frame(&mut picker.input, &json!("written")).unwrap();
+        assert!(!request.exists());
+        // Opening over Writer loads the add-on ahead of Return, unless paste is off.
+        assert_eq!(warmed.exists(), settings != r#"{"paste":false}"#, "{settings}");
+        picker.close();
+    }
+}
+
 #[test]
 fn integration_writer_recovers_from_a_refused_launch_and_checks_again_after_consent() {
     let home = Home::new();
@@ -5863,48 +5999,19 @@ fn integration_writer_recovers_from_a_refused_launch_and_checks_again_after_cons
         .read_to_string(&mut menu)
         .unwrap();
     assert!(menu.contains("Añadir cita"));
-    let installed = profile.join("uno_packages/cache/uno_packages/example/ibis.oxt");
-    std::fs::create_dir_all(&installed).unwrap();
-    let install = |version: &str| {
-        std::fs::write(
-            installed.join("description.xml"),
-            format!(
-                r#"<description><identifier value="org.ibiscite.ibis"/><version value="{version}"/></description>"#
-            ),
-        )
-        .unwrap()
-    };
-    for name in [
-        "python/ibis.py",
-        "python/pythonpath/ibis_writer.py",
-        "python/pythonpath/ibis_build.py",
-    ] {
-        let path = installed.join(name);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, "invented").unwrap();
-    }
+    let install = |version: &str| unpack_writer_addon(&profile, version);
     install("0.0.1");
     assert_eq!(
         engine.call(method, status.clone()),
         offered,
         "an unpacked cache is not consent"
     );
-    let registry =
-        profile.join("uno_packages/cache/registry/com.sun.star.comp.deployment.bundle.PackageRegistryBackend");
-    std::fs::create_dir_all(&registry).unwrap();
-    let register = |revoked| {
-        std::fs::write(
-        registry.join("backenddb.xml"),
-        format!(r#"<extension-backend-db><extension url="vnd.sun.star.expand:$UNO_USER_PACKAGES_CACHE/uno_packages/example/ibis.oxt" revoked="{revoked}"/></extension-backend-db>"#)
-    ).unwrap()
-    };
-    register(true);
+    register_writer_addon(&profile, true);
     assert_eq!(engine.call(method, status.clone()), offered);
-    register(false);
+    register_writer_addon(&profile, false);
     let update = engine.call(method, status.clone());
     assert_ne!(update["button"]["label"], offered["button"]["label"]);
-    let version = ibis_core::VERSION.split(['-', '+']).next().unwrap();
-    install(&format!("{version}.1"));
+    install(&writer_addon_version(&home));
     let ready = engine.call(method, status.clone());
     assert!(ready["button"].is_null());
     assert_eq!(

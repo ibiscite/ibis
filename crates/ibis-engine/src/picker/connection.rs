@@ -121,6 +121,35 @@ impl Selection {
     }
 }
 
+/// Ibis's own library with what its linked source says now, for a command
+/// that promises current details without a picker opening first. `engine`
+/// must be a fresh one.
+pub fn current_library(
+    engine: Engine,
+    path: &Path,
+    cancel: &Cancellation,
+) -> Result<crate::library::store::LocalLibrary, EngineError> {
+    let saved = settings::load(path);
+    let choice = saved.cites().map_err(settings::SettingsError::code)?;
+    let Some(source) = choice
+        .portable
+        .library
+        .clone()
+        .filter(|_| choice.portable.search_library())
+    else {
+        return crate::library::store::LocalLibrary::open_in(&settings::library_root(path)?);
+    };
+    let selection = Selection::new(source, Some(choice));
+    let mut engine = selection.configure(engine.with_online_settings(path.to_owned()));
+    if let settings::LibrarySetting::Zotero(libraries) = &selection.source {
+        let cache = Arc::<crate::service::sources::picker::Cache>::default();
+        cache.read_current(&mut engine, libraries.libraries(), selection.profile(), cancel)?;
+    } else {
+        super::open_library(&engine, &selection.source, true, None, cancel)?;
+    }
+    engine.observed_library(path, cancel)
+}
+
 /// One pending read per connection. The worker's identity is independent of
 /// the visible opening revision, which can change when another opening joins.
 struct Loading {
@@ -1244,7 +1273,8 @@ impl<'a> Connection<'a> {
                     // capture their paste policy when opening the picker.
                     if crate::SYSTEM == System::Linux {
                         let refusal = self.opening_paste_refusal(settings.portable.paste());
-                        self.session.set_paste_refusal(refusal);
+                        let writer = delivery::writer_ready(self.target.as_ref(), settings.portable.paste);
+                        self.session.set_paste_refusal(refusal, writer);
                     }
                 }
                 saved.recent_copies = history.recent_copies(&self.settings);
@@ -1969,6 +1999,12 @@ impl<'a> Connection<'a> {
             .unwrap_or_default();
         self.session.set_choices(&self.engine, choices);
         let refusal = self.opening_paste_refusal(saved.cites().is_ok_and(|saved| saved.portable.paste()));
+        let writer_ready = saved
+            .cites()
+            .is_ok_and(|saved| delivery::writer_ready(self.target.as_ref(), saved.portable.paste));
+        if writer_ready && completing.is_none() {
+            crate::libreoffice::warm();
+        }
         let language = opening.language;
         let presentation = opening.presentation.clone().unwrap_or_default();
         let history_document = self.history_document.clone();
@@ -1987,6 +2023,7 @@ impl<'a> Connection<'a> {
             language,
             |scope, mut pending| {
                 pending.paste_refusal = refusal;
+                pending.writer_ready = writer_ready;
                 pending.history_document = history_document;
                 pending.presentation = presentation;
                 if let Some(failure) = degraded {
@@ -2188,7 +2225,7 @@ impl<'a> Connection<'a> {
         let before = matches!(
             intent,
             PickerIntent::Type { .. }
-                | PickerIntent::OpenPalette
+                | PickerIntent::OpenPalette { .. }
                 | PickerIntent::InputUsed { mouse: false, .. }
                 | PickerIntent::NoticeContext { .. }
         )
@@ -2341,7 +2378,7 @@ impl<'a> Connection<'a> {
         {
             return Err(ErrorCode::BadInput.into());
         }
-        let approved = assistant::decide(&self.settings, &id, decision, |proposal| {
+        let approved = assistant::decide(&self.engine, &self.settings, &id, decision, |proposal| {
             if !self.session.can_review_output(proposal.kind) {
                 return Err(ErrorCode::BadInput.into());
             }

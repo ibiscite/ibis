@@ -151,6 +151,7 @@ case "$system:$command" in
     if [[ $command == smoke ]]; then
       exec python native/windows/qualification/check-picker.py "$windows_app"
     fi
+    dotnet run --project native/windows/ContractTests
     exec python -c '
 import subprocess, sys
 for check in ("tray-menu", "picker-commands"):

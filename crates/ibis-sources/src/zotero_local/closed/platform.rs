@@ -83,17 +83,26 @@ fn process_list(
     pids: impl IntoIterator<Item = Result<u32, ClosedError>>,
     name: impl Fn(u32) -> Result<Vec<u8>, ClosedError>,
 ) -> Result<(), ClosedError> {
-    let (mut init, mut own) = (false, false);
+    let (mut init, mut own, mut complete) = (false, false, true);
     for (index, pid) in pids.into_iter().enumerate() {
         control.check()?;
         let pid = pid?;
         if index >= MAX_PROCESSES || pid == 0 {
             return Err(ClosedError::ProcessCheck);
         }
-        let name = name(pid)?;
+        // A process can exit between enumeration and reading its name.
+        // Keep looking for positive evidence, but never infer absence from a gap.
+        let name = match name(pid) {
+            Err(ClosedError::ProcessCheck) => {
+                complete = false;
+                continue;
+            }
+            other => other?,
+        };
         let name = name.trim_ascii();
         if name.is_empty() || name.contains(&0) {
-            return Err(ClosedError::ProcessCheck);
+            complete = false;
+            continue;
         }
         if name.eq_ignore_ascii_case(b"zotero") || name.eq_ignore_ascii_case(b"zotero-bin") {
             return Err(ClosedError::Running);
@@ -102,7 +111,7 @@ fn process_list(
         own |= pid == std::process::id();
     }
     control.check()?;
-    if init && own {
+    if complete && init && own {
         Ok(())
     } else {
         Err(ClosedError::ProcessCheck)
@@ -751,6 +760,23 @@ mod tests {
             assert_eq!(scan(&[me, init], name), Err(ClosedError::Running));
         }
         assert_eq!(scan(&[me, init], b"zotero-mcp"), Ok(()));
+    }
+
+    #[test]
+    fn a_disappearing_process_cannot_mask_a_running_zotero() {
+        let scan = |last: &[u8]| {
+            process_list(
+                &control(),
+                [Ok(1), Ok(std::process::id()), Ok(42), Ok(43)],
+                |pid| match pid {
+                    42 => Err(ClosedError::ProcessCheck),
+                    43 => Ok(last.to_vec()),
+                    _ => Ok(b"ibis".to_vec()),
+                },
+            )
+        };
+        assert_eq!(scan(b"zotero"), Err(ClosedError::Running));
+        assert_eq!(scan(b"other"), Err(ClosedError::ProcessCheck));
     }
 
     #[test]

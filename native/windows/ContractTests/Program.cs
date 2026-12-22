@@ -37,6 +37,7 @@ snip["code"] = 499;
 if (SnipResult.Token(snip, "current") is not null)
     throw new Exception("Cancelled snip accepted.");
 CheckTaggedReplies();
+await CheckPickerReplies();
 CheckHighContrastEvents();
 await CheckReaderShare();
 if (args is ["--reader-share"])
@@ -76,12 +77,6 @@ try
     if (await engine.SystemActionAsync(new SystemActionPickerLink(cold.Target), token)
         is not SystemActionResultText { Text: "Invented Book" })
         throw new Exception("The URL did not seed the picker.");
-    foreach (string header in new[] { "Content-Length: 16777217", "Content-Length: 3", "Content-Length: -1" })
-    {
-        try { await PickerEngine.ReadFrameAsync(new MemoryStream(System.Text.Encoding.ASCII.GetBytes(header + "\r\n\r\n{}"))); }
-        catch (IOException) { continue; }
-        throw new Exception("Accepted an invalid or truncated response.");
-    }
     using (var daemon = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(binary, "daemon")
            { UseShellExecute = false, CreateNoWindow = true })!)
     {
@@ -306,6 +301,49 @@ static async Task CheckReaderShare()
     }
 }
 
+static async Task CheckPickerReplies()
+{
+    static T Read<T>(string json) => JsonSerializer.Deserialize(json, EngineReader.For<T>()) ?? throw new JsonException();
+    static void Reject<T>(string json)
+    {
+        try { Read<T>(json); }
+        catch (JsonException) { return; }
+        throw new Exception($"Accepted a malformed {typeof(T).Name}.");
+    }
+
+    const string backup = """
+        {"offer":{"text":"Invented backup","saved_at":17,"identity":"source","changes":[],"copy_fingerprint":"copy"},"name":"Test"}
+        """;
+    if (Read<SettingsBackupFolder>(backup).Offer is not { Identity: "source", CopyFingerprint: "copy" })
+        throw new Exception("Lost the backup identity.");
+    Reject<SettingsBackupFolder>(backup.Replace("identity", "missing"));
+
+    const string login = """
+        {"login_unconfirmed":"customised","login_on":"on","customised_text":"Changed","login_off":"off"}
+        """;
+    if (Read<SettingsRecommendedState>(login) is not { LoginOff: RecommendedState.Off,
+        LoginOn: RecommendedState.On, LoginUnconfirmed: RecommendedState.Customised })
+        throw new Exception("Lost a login choice.");
+    Reject<SettingsRecommendedState>(login.Replace("customised", "future"));
+    Reject<SettingsRecommendedState>(login.Replace("login_unconfirmed", "missing"));
+
+    const string receipt = """
+        {"copied_text":"Vale, p. 7","text":"Copied","show":true,"effect":{"reason":null,"outcome":"copied"},"counts_for_login":true}
+        """;
+    if (Read<DeliveryReceipt>(receipt) is not { CopiedText: "Vale, p. 7", CountsForLogin: true, Effect: DeliveryEffectCopied })
+        throw new Exception("Lost copied text or login eligibility.");
+    Reject<DeliveryReceipt>(receipt.Replace("copied", "future"));
+    Reject<DeliveryReceipt>(receipt.Replace("counts_for_login", "missing"));
+    Reject<DeliveryReceipt>(receipt[..^1]);
+
+    foreach (string frame in new[] { "Content-Len", "Content-Length: 16777217\r\n\r\n", "Content-Length: 3\r\n\r\n{}", "Content-Length: -1\r\n\r\n" })
+    {
+        try { await PickerEngine.ReadFrameAsync(new MemoryStream(System.Text.Encoding.ASCII.GetBytes(frame))); }
+        catch (IOException) { continue; }
+        throw new Exception("Accepted an invalid or truncated response.");
+    }
+}
+
 static void CheckTaggedReplies()
 {
     // Exercise the generated reader directly, including an array of findings with its own tag.
@@ -340,6 +378,11 @@ static void CheckTaggedReplies()
 
 static void CheckPreviewReplies()
 {
+    // A PDF inch spans 96 logical pixels at any raster resolution.
+    foreach (uint scale in new uint[] { 1000, 2000 })
+        if (Math.Abs(72 * scale / 1000 * PreviewScale.DipPerPixel(scale) - 96) > 0.001)
+            throw new Exception("PDF tiles do not cover the same page as the search highlights.");
+
     using var opened = JsonDocument.Parse("""
         {"jsonrpc":"2.0","id":7,"result":{"job":42,"kind":"started"}}
         """);

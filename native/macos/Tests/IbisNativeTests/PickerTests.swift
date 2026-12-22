@@ -331,7 +331,9 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.added.count == 2 }
         let second = try XCTUnwrap(store.added.last?.target)
         XCTAssertNotEqual(first.occurrence, second.occurrence)
-        store.edit(second)
+        store.closeCitationDetails()
+        XCTAssertTrue(store.run(.page))
+        XCTAssertEqual(store.editingTarget, second)
         store.changeLocator(second, value: "24")
         store.reorder(second, by: -1)
         try await eventually { store.settled && store.added.first?.target == second }

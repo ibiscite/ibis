@@ -277,7 +277,7 @@ public sealed partial class PickerWindow
 }
 
 /// <summary>Measures native footer controls and flows them onto additional lines as needed.</summary>
-// ibis-exception WIN-FOOTER
+// CommandBar moves actions into a menu and hides the delivery target when narrow; delete this once a stock panel wraps both groups.
 public sealed partial class PickerFooter : Panel
 {
     private readonly List<List<FrameworkElement>> rows = [];
@@ -292,9 +292,11 @@ public sealed partial class PickerFooter : Panel
         rows.Clear();
         foreach (var child in Children.OfType<FrameworkElement>())
         {
+            // Measure collapsed buttons too so WinUI can invalidate the panel
+            // when a loading screen gives way to its recovery actions.
+            child.Measure(new Size(available.Width, double.PositiveInfinity));
             if (child.Visibility != Visibility.Visible)
                 continue;
-            child.Measure(new Size(available.Width, double.PositiveInfinity));
             var size = child.DesiredSize;
             if (rows.Count == 0 || rowWidth + gap + size.Width > available.Width)
             {

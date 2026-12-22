@@ -933,9 +933,10 @@ export function mountPane(page, office, word, host, platform) {
     const details = chosenDetails();
     let state = await library.act({ intent: "add" });
     library.showQuery(state.query ?? "");
-    const entry = state.citation.filter((one) => one.added && sameItem(one.row.id, item)).at(-1);
-    if (details && entry) {
-      state = await library.act({ intent: "details", item, occurrence: entry.occurrence, details: { ...entry.details, ...details } });
+    const target = state.screen.actions.find((action) => action.id === "page")?.edit_target;
+    if (details && target && sameItem(target.item, item)) {
+      const entry = state.citation[target.index];
+      state = await library.act({ intent: "details", target, details: { ...entry.details, ...details } });
     }
     clearDetails();
     return state;

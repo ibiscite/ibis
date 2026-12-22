@@ -4,7 +4,6 @@ import shutil
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 from shots import DOCUMENT_TITLE, capture_window, check, review_document, show_window, wait
 
@@ -223,7 +222,7 @@ def main():
     module = check.load_driver()
     driver = module.Windows()
     for theme in ("light", "dark") if args.shots else (None,):
-        with tempfile.TemporaryDirectory(prefix="ibis-winui-home-") as profile:
+        with check.TestProfile(prefix="ibis-winui-home-") as profile:
             environment = check.profile_environment(profile)
             settings = [("interface_language", "en-US")]
             if theme:

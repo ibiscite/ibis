@@ -22,6 +22,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub enum State {
     #[serde(rename = "no-libreoffice")]
     NoLibreOffice,
+    /// LibreOffice came without its Python support, which the add-on's macros need.
+    NeedsPython,
     Needed,
     Outdated,
     Ready,
@@ -30,7 +32,7 @@ pub enum State {
 /// What `status` reports.
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct Status {
-    /// `no-libreoffice`, `needed`, `outdated` or `ready`, as Settings names its states.
+    /// `no-libreoffice`, `needs-python`, `needed`, `outdated` or `ready`, as Settings names its states.
     pub state: State,
     /// The add-on's version in LibreOffice, when it is there.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -44,6 +46,7 @@ pub fn status() -> Status {
     let version = version();
     let state = match (program(), &installed) {
         (None, _) => State::NoLibreOffice,
+        (Some(program), _) if lacks_python(&program) => State::NeedsPython,
         (_, None) => State::Needed,
         (_, Some(installed)) if installed != &version => State::Outdated,
         _ => State::Ready,
@@ -56,11 +59,20 @@ pub fn status() -> Status {
 }
 
 /// Hand the extension to LibreOffice. Only its own prompt installs it.
-pub fn setup() -> Result<(), (ibis_core::contract::ErrorCode, &'static str)> {
-    let program = program().ok_or((ErrorCode::NotFound, "LibreOffice is not installed here."))?;
-    let file = save_extension()?;
+pub fn setup() -> Result<(), (ErrorCode, String)> {
+    let program = program().ok_or_else(|| (ErrorCode::NotFound, "LibreOffice is not installed here.".to_owned()))?;
+    if lacks_python(&program) {
+        return Err((
+            ErrorCode::NotFound,
+            crate::catalogue::text(NEEDS_PYTHON_MESSAGE, None, &[]).unwrap_or_default(),
+        ));
+    }
+    let file = save_extension().map_err(|(code, message)| (code, message.to_owned()))?;
     if !run(&program, &[&file.to_string_lossy()]) {
-        return Err((ErrorCode::Internal, "LibreOffice did not open the Ibis add-on."));
+        return Err((
+            ErrorCode::Internal,
+            "LibreOffice did not open the Ibis add-on.".to_owned(),
+        ));
     }
     Ok(())
 }
@@ -220,6 +232,7 @@ const WORDS: &[&str] = &[
     "step-insert",
     "step-bibliography",
     "step-refresh",
+    "step-locator",
     "not-writer",
     "no-ibis",
     "no-picker",
@@ -273,7 +286,10 @@ fn extension() -> Vec<u8> {
     let word = |id: &str| crate::catalogue::say(language, id, &[]);
     for (key, id) in [
         ("step-restyle", "picker-word-restyle"),
-        ("step-locator", "obsidian-edit-citation"),
+        ("style", "word-pane-style"),
+        ("step-refresh-library", "word-pane-refresh-library"),
+        ("embedded-kept", "word-pane-embedded-kept"),
+        ("refusal-no-citations", "home-document-no-citations"),
         ("apply", "picker-apply"),
         ("cancel", "word-pane-cancel"),
         ("refusal-invalid-locator", "problem-invalid-locator"),
@@ -302,8 +318,6 @@ fn extension() -> Vec<u8> {
         let key = format!("refusal-{reason}");
         words.insert(key.clone(), word(&format!("word-pane-{key}")).into());
     }
-    let restyle = xml(word("picker-word-restyle"));
-    let locator = xml(word("obsidian-edit-citation"));
     let version = version();
     // JSON strings and this object of strings are also Python literals.
     let ibis = std::env::current_exe()
@@ -325,9 +339,10 @@ fn extension() -> Vec<u8> {
                 .replace("@TITLE@", &xml(title.clone()))
                 .replace("@ADD_CITATION@", &xml(say("add-citation")))
                 .replace("@ADD_BIBLIOGRAPHY@", &xml(say("add-bibliography")))
-                .replace("@RESTYLE@", &restyle)
-                .replace("@LOCATOR@", &locator)
-                .replace("@REFRESH@", &xml(say("refresh")));
+                .replace("@RESTYLE@", &xml(say("restyle")))
+                .replace("@LOCATOR@", &xml(say("locator")))
+                .replace("@REFRESH@", &xml(say("refresh")))
+                .replace("@REFRESH_LIBRARY@", &xml(word("word-pane-refresh-library")));
             (*name, text)
         })
         .chain([("python/pythonpath/ibis_build.py", module)]);
@@ -344,7 +359,7 @@ fn extension() -> Vec<u8> {
 fn version() -> String {
     let version = ibis_core::VERSION;
     let release = version.find(['-', '+']).map_or(version, |end| &version[..end]);
-    format!("{release}.2")
+    format!("{release}.3")
 }
 
 /// LibreOffice's `soffice` here, if it is installed where its installers put it.
@@ -378,6 +393,19 @@ fn program() -> Option<PathBuf> {
         places.extend(opt.into_iter().rev());
     }
     places.into_iter().find(|path| path.is_file())
+}
+
+/// The message shown when LibreOffice has no Python support.
+pub const NEEDS_PYTHON_MESSAGE: &str = "settings-libreoffice-python";
+
+/// Debian and Ubuntu package LibreOffice's Python support separately, and
+/// LibreOffice refuses the add-on without it. Only a real program folder can
+/// answer; a wrapper script elsewhere says nothing.
+fn lacks_python(program: &Path) -> bool {
+    let program = std::fs::canonicalize(program).unwrap_or_else(|_| program.to_owned());
+    cfg!(target_os = "linux")
+        && program.with_file_name("soffice.bin").is_file()
+        && !program.with_file_name("pythonscript.py").is_file()
 }
 
 /// LibreOffice's user profile, which lists the extensions the person installed.
@@ -544,11 +572,28 @@ pub fn script(function: &str) -> String {
     format!("vnd.sun.star.script:{FILE}|python|ibis.py${function}?language=Python&location=user:uno_packages")
 }
 
+/// Whether this Ibis's own add-on is in LibreOffice, so a citation can go straight in.
+pub(crate) fn ready() -> bool {
+    program().is_some() && installed().is_some_and(|installed| installed == version())
+}
+
+/// Have an open Writer load the add-on before it is needed. The first command
+/// after LibreOffice starts loads Python, which takes longer than a citation
+/// waits to be claimed. `insert` without a token does nothing. Only Linux is
+/// known to pass this on without bringing LibreOffice to the front.
+pub(crate) fn warm() {
+    if cfg!(target_os = "linux")
+        && let Some(program) = program()
+    {
+        run(&program, &[script("insert()").as_str()]);
+    }
+}
+
 /// A claim means Writer took the request, but insertion can still fail.
 /// Only an unsent or successfully withdrawn request allows a normal paste.
 pub fn cite(citation: &PickerWordCitation) -> Option<DestinationSend> {
     let program = program()?;
-    if installed()? != version() {
+    if !ready() {
         return None;
     }
     send(&program, &request_path()?, citation, CLAIM)
@@ -597,6 +642,25 @@ fn run(program: &Path, arguments: &[&str]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_libreoffice_without_python_support_is_told_apart() {
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("program/soffice");
+        std::fs::create_dir(program.parent().unwrap()).unwrap();
+        std::fs::write(&program, "").unwrap();
+        // A wrapper alone says nothing about LibreOffice.
+        assert!(!lacks_python(&program));
+        std::fs::write(program.with_file_name("soffice.bin"), "").unwrap();
+        assert!(lacks_python(&program));
+        // Distributions link their command to the program folder.
+        let link = folder.path().join("soffice");
+        std::os::unix::fs::symlink(&program, &link).unwrap();
+        assert!(lacks_python(&link));
+        std::fs::write(program.with_file_name("pythonscript.py"), "").unwrap();
+        assert!(!lacks_python(&link));
+    }
 
     #[test]
     fn the_add_on_names_this_version_and_its_files() {

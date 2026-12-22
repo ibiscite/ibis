@@ -131,6 +131,25 @@ pub(super) fn opening_refusal(
     .err()
 }
 
+/// Whether the app in front is a Writer whose Ibis add-on is ready. The add-on
+/// inserts the citation itself, so it needs no permission to send keys; only
+/// someone who turned paste off keeps a copy.
+pub(super) fn writer_ready(app: Option<&AppId>, paste: Option<bool>) -> bool {
+    app.is_some_and(|app| inserts_in_writer(app, paste)) && crate::libreoffice::ready()
+}
+
+fn inserts_in_writer(app: &AppId, paste: Option<bool>) -> bool {
+    paste != Some(false) && app.system == crate::SYSTEM && citation_host(app) == Some(CitationHost::Writer)
+}
+
+/// Whether nothing but sending the paste keys is refused.
+pub(super) fn only_keys_refused(reason: Option<CopyReason>) -> bool {
+    matches!(
+        reason,
+        None | Some(CopyReason::PasteOff | CopyReason::PasteUnavailable | CopyReason::AccessibilityRequired)
+    )
+}
+
 pub(super) fn plan(
     language: Language,
     system: System,
@@ -576,13 +595,25 @@ pub(super) fn deliver(
         };
         // Claim before even an engine-side effect (LyX, Writer, project append).
         let word_fields = saved.is_none_or(|settings| settings.portable.word_fields());
-        let route = context.write_plan(plan.action, request.intent, word_fields);
+        // The button offered the insert, and the add-on can do it without a paste.
+        let inserts = matches!(
+            request.intent,
+            DeliveryIntent::Return {
+                shown: DeliveryAction::Paste,
+                ..
+            }
+        ) && only_keys_refused(reason)
+            && context
+                .destination
+                .is_some_and(|(app, _)| inserts_in_writer(app, saved.and_then(|settings| settings.portable.paste)));
+        let action = if inserts { DeliveryAction::Paste } else { plan.action };
+        let route = context.write_plan(action, request.intent, word_fields);
         let word = (bibliography.is_none() && matches!(route, Write::Word | Write::Pane { fields: true }))
             .then(|| checked.citation().word_citation())
             .flatten();
         let held_for_word = word.is_some() || matches!(route, Write::Pane { .. });
         let claims = crate::delivered::Deliveries::beside(settings_path);
-        let target = if held_for_word || plan.action != DeliveryAction::Copy {
+        let target = if held_for_word || action != DeliveryAction::Copy {
             WriteTarget::Document
         } else {
             WriteTarget::Clipboard

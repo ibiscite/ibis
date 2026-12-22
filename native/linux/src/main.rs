@@ -38,11 +38,11 @@ use ibis_core::contract::home::{HomeReference, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryIntent, DestinationSend, NoticeFeedback, NoticePrompt, PasteUncertainty,
     PickerAction, PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest,
-    PickerDeliveryReceiptRequest, PickerDragRequest, PickerEffect, PickerEmptyKind, PickerEnterAction, PickerEntry,
-    PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent, PickerLibraryCondition, PickerLocator,
-    PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek, PickerPeekRequest,
-    PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerSection, PickerSectionKind, PickerShelf,
-    PickerState, PickerStayRule, PickerSuggestionKind, TrayLibraryCommand,
+    PickerDeliveryReceiptRequest, PickerDragRequest, PickerEditTarget, PickerEffect, PickerEmptyKind,
+    PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
+    PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek,
+    PickerPeekRequest, PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerSection,
+    PickerSectionKind, PickerShelf, PickerState, PickerStayRule, PickerSuggestionKind, TrayLibraryCommand,
 };
 use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
@@ -721,6 +721,8 @@ impl PickerApplication {
         let surface = window.upcast_ref::<gtk::Window>().surface();
         let state = Rc::downgrade(self);
         let app = app.downgrade();
+        // The desktop's question takes the focus; that is no click away.
+        let mut asking = self.window.borrow().as_ref().map(|window| Outside::new(&window.picker));
         glib::spawn_future_local(async move {
             let parent = match surface {
                 Some(surface) => shortcut::Parent::export(surface).await,
@@ -744,6 +746,7 @@ impl PickerApplication {
                     break;
                 };
                 if !matches!(update, Ok(Event::WaitingForApproval)) {
+                    asking.take();
                     parent.take();
                 }
                 match update {
@@ -1177,6 +1180,17 @@ impl PickerApplication {
                 if editor.is_none() {
                     window.picker.delivery.focus.capture(&window.window);
                 }
+                // Welcome asks for the shortcut where it is first tried; without
+                // Welcome, or if that closed early, the picker asks as it appears.
+                window.window.connect_map({
+                    let owner = Rc::downgrade(self);
+                    let app = app.downgrade();
+                    move |window| {
+                        if let (Some(owner), Some(app)) = (owner.upgrade(), app.upgrade()) {
+                            owner.start_shortcut(&app, window);
+                        }
+                    }
+                });
                 if may_show_welcome {
                     let owner = Rc::downgrade(self);
                     let weak_window = Rc::downgrade(&window);
@@ -1195,16 +1209,20 @@ impl PickerApplication {
                                     owner.shortcut_status.borrow().as_deref(),
                                 );
                                 welcome.apply_login_default_once();
-                                owner.start_shortcut(&app, welcome.window());
+                                let owner = Rc::downgrade(&owner);
+                                let app = app.downgrade();
+                                welcome.connect_practice(move |welcome| {
+                                    if let (Some(owner), Some(app)) = (owner.upgrade(), app.upgrade()) {
+                                        owner.start_shortcut(&app, welcome);
+                                    }
+                                });
                             } else {
                                 window.present(token.as_deref());
-                                owner.start_shortcut(&app, &window.window);
                             }
                         }
                     })));
                 } else {
                     window.present(token);
-                    self.start_shortcut(app, &window.window);
                 }
                 window.picker.start(true);
                 if editor.is_none()
@@ -1303,6 +1321,24 @@ struct ReturnTarget {
     press: Option<u64>,
 }
 
+/// A system window is open for the picker, which stays until this is dropped.
+struct Outside(std::rc::Weak<Picker>);
+
+impl Outside {
+    fn new(picker: &Rc<Picker>) -> Self {
+        picker.outside.set(picker.outside.get() + 1);
+        Self(Rc::downgrade(picker))
+    }
+}
+
+impl Drop for Outside {
+    fn drop(&mut self) {
+        if let Some(picker) = self.0.upgrade() {
+            picker.outside.set(picker.outside.get().saturating_sub(1));
+        }
+    }
+}
+
 enum Input {
     /// A summon of the open window: opens again on the same connection.
     Open(Option<String>),
@@ -1332,7 +1368,7 @@ enum Input {
     Discover,
     Command(PickerActionId),
     Edit(PickerIntent),
-    EditReference(ItemRef, Option<u64>),
+    EditReference(PickerEditTarget),
     StartPractice,
     /// Welcome's Try it page: practice over sample papers, whatever the picker shows.
     WelcomePractice,
@@ -3338,16 +3374,27 @@ impl Picker {
         if self.practice.get() {
             return;
         }
+        let target = self.focused_citation();
         self.format.dismiss();
         self.close_details();
         self.search.grab_focus_without_selecting();
-        self.enqueue(Input::RecordUse(Some(PickerActionId::Actions), mouse));
         let intent = if self.palette.borrow().is_some() {
             PickerIntent::ClosePalette
         } else {
-            PickerIntent::OpenPalette
+            PickerIntent::OpenPalette { target }
         };
+        self.enqueue(Input::RecordUse(Some(PickerActionId::Actions), mouse));
         self.enqueue(Input::Edit(intent));
+    }
+
+    fn focused_citation(&self) -> Option<PickerEditTarget> {
+        if !self.references_shown.get() {
+            return None;
+        }
+        self.entries
+            .borrow()
+            .get(self.details_selection.get())
+            .map(|entry| entry.edit_target.clone())
     }
 
     fn cancel_return(&self) {
@@ -3601,15 +3648,16 @@ impl Picker {
                     self.applying_query.set(false);
                     Turn::PracticeOpen
                 }
-                Input::EditReference(item, occurrence) => {
-                    let Some(index) = self
+                Input::EditReference(target) => {
+                    let index = target.index;
+                    if !self
                         .entries
                         .borrow()
-                        .iter()
-                        .position(|entry| entry.row.id == item && entry.occurrence == occurrence)
-                    else {
+                        .get(index)
+                        .is_some_and(|entry| entry.edit_target == target)
+                    {
                         continue;
-                    };
+                    }
                     let Some(ticket) = self.ticket.borrow().as_ref().map(|preview| PickerFormsRequest {
                         ticket: preview.ticket.clone(),
                         content_hash: preview.content_hash.clone(),
@@ -3622,18 +3670,18 @@ impl Picker {
                 }
                 Input::Command(command) => match command {
                     PickerActionId::Page => {
-                        if self.close_details() {
+                        let focused = self.focused_citation();
+                        if focused.is_none() && self.close_details() {
                             continue;
                         }
-                        let actions = self.row_actions.borrow();
-                        let target = actions
-                            .iter()
-                            .find(|action| action.id == command)
-                            .and_then(|action| action.edit_item.as_ref());
-                        if let Some(entry) = self.entries.borrow().iter().find(|entry| Some(&entry.row.id) == target) {
-                            self.pending
-                                .borrow_mut()
-                                .push_front(Input::EditReference(entry.row.id.clone(), entry.occurrence));
+                        if let Some(target) = focused.or_else(|| {
+                            self.row_actions
+                                .borrow()
+                                .iter()
+                                .find(|action| action.id == command)
+                                .and_then(|action| action.edit_target.clone())
+                        }) {
+                            self.pending.borrow_mut().push_front(Input::EditReference(target));
                         }
                         continue;
                     }
@@ -5243,11 +5291,9 @@ impl Picker {
                 let dialog = gtk::FileDialog::builder().initial_name(name).build();
                 let window = self.search.root().and_downcast::<gtk::Window>();
                 let picker = Rc::downgrade(self);
-                self.outside.set(self.outside.get() + 1);
+                let outside = Outside::new(self);
                 dialog.save(window.as_ref(), gio::Cancellable::NONE, move |chosen| {
-                    if let Some(picker) = picker.upgrade() {
-                        picker.outside.set(picker.outside.get().saturating_sub(1));
-                    }
+                    drop(outside);
                     let destination = chosen
                         .ok()
                         .and_then(|file| file.path())
@@ -5446,13 +5492,6 @@ impl Picker {
                 feedback: NoticeFeedback::Answered,
             }));
         }
-        if notice.command == Some(PickerActionId::Page)
-            && let Some(status) = notice.status
-            && let Some(item) = status.item
-        {
-            self.enqueue(Input::EditReference(item, status.occurrence));
-            return;
-        }
         match notice.command {
             // Answered above; running it again would answer twice.
             Some(PickerActionId::RespondToNotice) | None => {}
@@ -5544,11 +5583,9 @@ impl Picker {
             .initial_name("references.zip")
             .build();
         let picker = Rc::downgrade(self);
-        self.outside.set(self.outside.get() + 1);
+        let outside = Outside::new(self);
         save.save(Some(&window), gio::Cancellable::NONE, move |response| {
-            if let Some(picker) = picker.upgrade() {
-                picker.outside.set(picker.outside.get().saturating_sub(1));
-            }
+            drop(outside);
             if let Some(picker) = picker.upgrade()
                 && let Some(file) = response
                     .ok()
@@ -5803,7 +5840,7 @@ impl Picker {
         let folder = file
             .and_then(|file| std::path::Path::new(file).parent().map(gio::File::for_path))
             .filter(|folder| folder.query_exists(gio::Cancellable::NONE));
-        self.outside.set(self.outside.get() + 1);
+        let outside = Outside::new(self);
         settings::choose_file(
             &window,
             &self.library_extensions.borrow(),
@@ -5812,7 +5849,7 @@ impl Picker {
                 #[weak(rename_to = picker)]
                 self,
                 move |choice| {
-                    picker.outside.set(picker.outside.get().saturating_sub(1));
+                    drop(outside);
                     match choice {
                         settings::FileChoice::Selected(path) => picker.choose_source(path),
                         settings::FileChoice::Unavailable => {
@@ -6154,7 +6191,7 @@ impl Picker {
         }
         let shelf = self.shelf.borrow().clone();
         match shelf {
-            Some(PickerShelf::Edit { item, occurrence }) => self.enqueue(Input::EditReference(item, occurrence)),
+            Some(PickerShelf::Edit { target }) => self.enqueue(Input::EditReference(target)),
             Some(PickerShelf::References {}) => self.show_references(0),
             None => {}
         }
@@ -6176,7 +6213,7 @@ impl Picker {
             glib::clone!(
                 #[weak(rename_to = picker)]
                 self,
-                move |item, occurrence| picker.enqueue(Input::EditReference(item, occurrence))
+                move |target| picker.enqueue(Input::EditReference(target))
             ),
             glib::clone!(
                 #[weak(rename_to = picker)]
@@ -6290,7 +6327,7 @@ impl Picker {
                 }
             ),
         );
-        if let Some(occurrence) = entry.occurrence.filter(|_| entries.len() == 1) {
+        if let Some(occurrence) = entry.edit_target.occurrence.filter(|_| entries.len() == 1) {
             let actions = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
             if let Some(label) = self.repeat_reference.borrow().as_deref() {
                 let repeat = gtk::Button::with_label(label);
@@ -6756,8 +6793,12 @@ fn runs_from_empty(id: PickerActionId) -> bool {
 fn restored_selection(previous: &[PickerEntry], entries: &[PickerEntry], index: usize) -> usize {
     previous
         .get(index)
-        .and_then(|entry| entry.occurrence)
-        .and_then(|id| entries.iter().position(|entry| entry.occurrence == Some(id)))
+        .and_then(|entry| entry.edit_target.occurrence)
+        .and_then(|id| {
+            entries
+                .iter()
+                .position(|entry| entry.edit_target.occurrence == Some(id))
+        })
         .unwrap_or_else(|| index.min(entries.len().saturating_sub(1)))
 }
 
@@ -6875,7 +6916,12 @@ mod tests {
             row: invented_row("2024"),
             details: Default::default(),
             added: true,
-            occurrence: Some(id),
+            edit_target: PickerEditTarget {
+                item: invented_row("2024").id,
+                index: 0,
+                revision: 1,
+                occurrence: Some(id),
+            },
             note: None,
         };
         let before = [entry(7), entry(9), entry(12)];
@@ -6915,7 +6961,7 @@ mod tests {
         picker.run_command(PickerActionId::Actions);
         assert!(matches!(
             picker.pending.borrow().back(),
-            Some(Input::Edit(PickerIntent::OpenPalette))
+            Some(Input::Edit(PickerIntent::OpenPalette { target: None }))
         ));
         picker.run_command(PickerActionId::Library);
         assert!(matches!(picker.pending.borrow().back(), Some(Input::Discover)));
@@ -6956,7 +7002,12 @@ mod tests {
             row: invented_row("2024"),
             details: Default::default(),
             added: true,
-            occurrence: Some(42),
+            edit_target: PickerEditTarget {
+                item: invented_row("2024").id,
+                index: 0,
+                revision: 1,
+                occurrence: Some(42),
+            },
             note: None,
         };
         let item = entry.row.id.clone();
@@ -6988,17 +7039,11 @@ mod tests {
             .into_iter()
             .zip([CitationForm::AuthorOnly, CitationForm::YearOnly])
         {
-            let PickerIntent::Details {
-                item: actual,
-                details,
-                occurrence,
-                ..
-            } = intent
-            else {
+            let PickerIntent::Details { target, details, .. } = intent else {
                 panic!("expected citation details")
             };
-            assert_eq!(actual, item);
-            assert_eq!(occurrence, Some(42));
+            assert_eq!(target, entry.edit_target);
+            assert_eq!(target.item, item);
             assert_eq!(details.form, Some(expected));
         }
     }

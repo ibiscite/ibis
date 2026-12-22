@@ -23,11 +23,11 @@ impl LocalLibrary {
     /// A repeated or moved import is a refresh. Detaching stops observation
     /// and leaves both the record and the evidence needed to recognize it.
     pub fn import(&mut self, source: &LoadedLibrary, cancel: &Cancellation) -> Result<(), EngineError> {
-        let imported = self.ingest(source, cancel)?;
+        let imported = self.ingest(source, true, cancel)?;
         self.publish(imported.snapshot)
     }
 
-    fn ingest(&mut self, source: &LoadedLibrary, cancel: &Cancellation) -> Result<Imported, EngineError> {
+    fn ingest(&mut self, source: &LoadedLibrary, keep: bool, cancel: &Cancellation) -> Result<Imported, EngineError> {
         cancel.check()?;
         if source.cut_short || !source.damaged_keys.is_empty() {
             return Err(review(ErrorReason::DamagedEntry));
@@ -36,13 +36,15 @@ impl LocalLibrary {
             return Err(review(ErrorReason::DuplicateKey));
         }
         let file = (!matches!(source.kind, LibraryKind::Zotero | LibraryKind::ZoteroWeb)).then_some(&source.library);
-        self.apply(&source.snapshot, file, cancel)
+        self.apply(&source.snapshot, file, keep, cancel)
     }
 
+    /// Without `keep` the answer is the library as it would be, and nothing is saved.
     fn apply(
         &mut self,
         snapshot: &Snapshot,
         file: Option<&LibraryId>,
+        keep: bool,
         cancel: &Cancellation,
     ) -> Result<Imported, EngineError> {
         let private = file.is_none();
@@ -173,7 +175,18 @@ impl LocalLibrary {
             if let Some(candidate) = by_doi {
                 consider(candidate)?;
             }
-            if direct.is_none() && !private {
+            if let Some(&direct) = direct
+                && !private
+            {
+                // Entries that exchanged keys: a citation must not follow the key to another work.
+                let digest = Fingerprint::of_bytes(encoded.as_bytes());
+                if prior
+                    .get(&(true, scope.to_owned(), digest.as_str().to_owned()))
+                    .is_some_and(|owner| owner.is_some_and(|owner| owner != direct))
+                {
+                    return Err(review(ErrorReason::AdditionDuplicate));
+                }
+            } else if !private {
                 let digest = Fingerprint::of_bytes(encoded.as_bytes());
                 for (same_scope, name) in [(true, scope), (false, external.as_str())] {
                     if let Some(candidate) = prior.get(&(same_scope, name.to_owned(), digest.as_str().to_owned())) {
@@ -214,7 +227,7 @@ impl LocalLibrary {
                 record.aliases.clear();
                 record
             };
-            keys.assign(&mut record, observed)?;
+            keys.assign(&mut record, observed, private)?;
             if let Some(doi) = identifier {
                 dois.insert(doi, Some(index));
             }
@@ -251,15 +264,36 @@ impl LocalLibrary {
             .into_iter()
             .map(|(i, external)| (objects[i].id().clone(), external))
             .collect();
+        // Deleted in Zotero, or outside the libraries chosen now: Ibis keeps
+        // the record for documents that cite it, and stops offering it.
+        if private {
+            let mut index = 0..;
+            objects.retain(|_| !index.next().is_some_and(|index| bases.contains_key(&index)));
+        }
         let snapshot = merge::snapshot(&tx, objects)?;
         cancel.check()?;
-        tx.commit().map_err(unavailable)?;
+        if keep {
+            tx.commit().map_err(unavailable)?;
+        }
         Ok(Imported {
             snapshot,
             refs,
             missing: !bases.is_empty(),
         })
     }
+}
+
+fn provider(state: &State) -> Result<Snapshot, EngineError> {
+    state
+        .index
+        .snapshot()
+        .merged_many(&[], |id| {
+            state
+                .libraries
+                .get(id)
+                .is_some_and(|info| matches!(info.kind, LibraryKind::Zotero | LibraryKind::ZoteroWeb))
+        })
+        .map_err(unavailable)
 }
 
 struct Imported {
@@ -296,7 +330,7 @@ impl Binding {
             snapshot,
             refs,
             missing,
-        } = local.ingest(file, cancel)?;
+        } = local.ingest(file, true, cancel)?;
         let saved = LoadedLibrary::new(local.id, LibraryKind::Snapshot, SourceCapability::SNAPSHOT, snapshot);
         let children = children(&file.snapshot, &refs);
         let children = Snapshot::new(children).map_err(unavailable)?;
@@ -355,7 +389,7 @@ impl State {
     fn bind_desktop_refs(&mut self, refs: &HashMap<ItemRef, ItemRef>) {
         self.desktop_refs = Arc::new(
             refs.iter()
-                .map(|(local, external)| (external.opaque_reference(), local.opaque_reference()))
+                .map(|(local, external)| (external.opaque_reference(), local.clone()))
                 .collect(),
         );
     }
@@ -370,7 +404,16 @@ impl State {
 impl Engine {
     pub(crate) fn picker_reference(&self, query: &str) -> Option<String> {
         query.strip_prefix("id:")?;
-        self.state().ok()?.desktop_refs.get(query).cloned()
+        Some(self.state().ok()?.desktop_refs.get(query)?.opaque_reference())
+    }
+
+    /// Ibis's own ID for a reference that a process without this link, such as
+    /// an assistant's, names by its source's.
+    pub(crate) fn linked_reference(&self, id: &ItemRef) -> ItemRef {
+        self.state()
+            .ok()
+            .and_then(|state| state.desktop_refs.get(&id.opaque_reference()).cloned())
+            .unwrap_or_else(|| id.clone())
     }
 
     // A document check sees provider IDs. Match only the active binding,
@@ -408,17 +451,8 @@ impl Engine {
             return Ok(());
         }
         let mut local = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
-        let provider = state
-            .index
-            .snapshot()
-            .merged_many(&[], |id| {
-                state
-                    .libraries
-                    .get(id)
-                    .is_some_and(|info| matches!(info.kind, LibraryKind::Zotero | LibraryKind::ZoteroWeb))
-            })
-            .map_err(unavailable)?;
-        let imported = local.apply(&provider, None, &Cancellation::default())?;
+        let provider = provider(&state)?;
+        let imported = local.apply(&provider, None, true, &Cancellation::default())?;
         let children = Snapshot::new(children(&provider, &imported.refs)).map_err(unavailable)?;
         let mut next = (*state).clone();
         next.bind_desktop_refs(&imported.refs);
@@ -442,6 +476,20 @@ impl Engine {
         next.index = Arc::new(SnapshotIndex::updated(snapshot, &state.index));
         *self.shared.state.write().map_err(unavailable)? = Arc::new(next);
         self.shared.notify()
+    }
+
+    /// The person's library as the source open here has it now. Only the app
+    /// saves what a source reports: a command reading beside it could put an
+    /// older answer over a newer one.
+    pub(crate) fn observed_library(&self, settings: &Path, cancel: &Cancellation) -> Result<LocalLibrary, EngineError> {
+        let mut local = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
+        let registry = self.shared.sources.recover_lock();
+        let seen = match registry.slots.values().next() {
+            Some(slot) => local.ingest(&slot.loaded, false, cancel)?,
+            None => local.apply(&provider(&*self.state()?)?, None, false, cancel)?,
+        };
+        local.publish(seen.snapshot)?;
+        Ok(local)
     }
 
     /// Called only after the asynchronous opening has won the selection
@@ -545,6 +593,24 @@ mod tests {
     }
 
     #[test]
+    fn entries_that_exchange_keys_never_exchange_their_citations() {
+        let home = TestHome::new().unwrap();
+        let mut library = LocalLibrary::open_in(&home.config_dir()).unwrap();
+        let path = home.path().join("invented.bib");
+        let mut import = |first: &str, second: &str| {
+            let text = format!("@book{{one,title={{{first}}}}}\n@book{{two,title={{{second}}}}}");
+            std::fs::write(&path, text).unwrap();
+            library.import(&ibis_sources::load_file(&path).unwrap(), &Cancellation::default())
+        };
+        import("Tides", "Lanterns").unwrap();
+        assert_eq!(
+            import("Lanterns", "Tides").unwrap_err().reason,
+            Some(ErrorReason::AdditionDuplicate)
+        );
+        import("Tides", "Lanterns, revised").unwrap();
+    }
+
+    #[test]
     fn manager_refresh_after_moving_an_export_preserves_the_last_import_base() {
         let home = TestHome::new().unwrap();
         let mut library = LocalLibrary::open_in(&home.config_dir()).unwrap();
@@ -595,6 +661,40 @@ mod tests {
             .query_row("SELECT data FROM objects", [], |r| r.get(0))
             .unwrap();
         assert!(raw.contains("chosen") && !raw.contains("suggestion") && !raw.contains("Invented"));
+    }
+
+    #[test]
+    fn copies_that_share_a_zotero_key_both_open_and_a_deleted_one_is_no_longer_offered() {
+        let home = TestHome::new().unwrap();
+        let mut library = LocalLibrary::open_in(&home.config_dir()).unwrap();
+        let copy = |place: &str| {
+            LibraryObject::Record(Record {
+                id: ItemRef {
+                    library: LibraryId::digest(place.as_bytes()),
+                    key: "ITEM0001".into(),
+                },
+                csl: serde_json::from_value(json!({"title": "Invented Tides", "type": "book"})).unwrap(),
+                citation_keys: vec![CitationKey {
+                    value: "tides".into(),
+                    source: CitationKeySource::BetterBibtex,
+                }],
+                aliases: vec![],
+                identifiers: vec![],
+                warnings: vec![],
+                added_at: None,
+            })
+        };
+        let mut read = |objects: Vec<LibraryObject>| {
+            let seen = Snapshot::new(objects).unwrap();
+            let library = library.apply(&seen, None, true, &Cancellation::default()).unwrap();
+            library.snapshot
+        };
+        let both = read(vec![copy("mine"), copy("group")]);
+        assert_eq!(both.objects().len(), 2);
+        assert!(both.unique_key_owner("tides").is_some());
+        let group = read(vec![copy("group")]);
+        assert_eq!(group.objects().len(), 1);
+        assert_eq!(read(vec![copy("mine"), copy("group")]), both);
     }
 
     #[test]
@@ -693,16 +793,28 @@ mod tests {
         engine.accept_file_reload(read).unwrap();
         assert_eq!(engine.accept_file_reload(stale).unwrap_err().code, ErrorCode::Cancelled);
         assert_eq!(engine.snapshot().unwrap().unique_key_owner("renamed"), Some(id));
+        let current = || {
+            let engine = Engine::new().unwrap().without_file_watches();
+            crate::picker::connection::current_library(engine, &settings, cancel)
+                .unwrap()
+                .engine()
+                .snapshot()
+                .unwrap()
+        };
+        // A document command reads the file's correction and leaves saving it to the app.
+        write("corrected");
+        assert_eq!(current().unique_key_owner("corrected"), Some(id));
         write("abandoned");
         let read = engine.prepare_file_reload(&path, cancel).unwrap();
         choose(false);
+        assert!(!current().has_key("abandoned"));
         assert_eq!(engine.accept_file_reload(read).unwrap_err().code, ErrorCode::Cancelled);
         let detached = Engine::new().unwrap();
         detached.open_committed(&settings).unwrap();
         let after = detached.snapshot().unwrap();
         assert_eq!(after.objects().len(), 1);
         assert_eq!(after.unique_key_owner("renamed"), Some(id));
-        assert!(!after.has_key("abandoned"));
+        assert!(!after.has_key("corrected") && !after.has_key("abandoned"));
         assert!(detached.picker_file_uri(id, cancel).is_none());
     }
 }

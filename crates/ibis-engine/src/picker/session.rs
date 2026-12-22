@@ -112,6 +112,12 @@ pub struct PickerSession {
     chosen: Option<ItemRef>,
     added: Vec<Added>,
     next_occurrence: u64,
+    focused_occurrence: Option<u64>,
+    // Input-use reports and preview replies can land between focus and the edit.
+    passive_since: Option<u64>,
+    /// A native editor may send several keystrokes before the first reply,
+    /// including one that promotes a suggestion to an added occurrence.
+    editing: Option<(PickerEditTarget, u64)>,
     keep_order: bool,
     undo: Option<PickerUndo>,
     redo: Option<PickerUndo>,
@@ -373,8 +379,9 @@ impl PickerSession {
         }
     }
 
-    pub(super) fn set_paste_refusal(&mut self, refusal: Option<CopyReason>) {
+    pub(super) fn set_paste_refusal(&mut self, refusal: Option<CopyReason>, writer_ready: bool) {
         self.opening.paste_refusal = refusal;
+        self.opening.writer_ready = writer_ready;
     }
 
     pub(super) fn delivery_refusal(&self) -> Option<CopyReason> {
@@ -608,6 +615,7 @@ impl PickerSession {
     pub fn delivered(&mut self) {
         self.held_return = None;
         self.prepared_reference_list = None;
+        self.passive_since = None;
         self.revision += 1;
         self.format_previews.clear();
         self.peeks = peek::Peeks::default();
@@ -858,6 +866,10 @@ impl PickerSession {
                 self.notice_tip = None;
             }
         }
+        let passive = intent.is_passive();
+        if !passive && !matches!(intent, Details { .. }) {
+            self.editing = None;
+        }
         match intent {
             NoticeContext {
                 offers,
@@ -925,6 +937,7 @@ impl PickerSession {
                 let was_palette = self.palette_input().is_some();
                 let previous = std::mem::replace(&mut self.query, query);
                 if self.palette_input().is_none() {
+                    self.focused_occurrence = None;
                     self.online.reset();
                     if self.choices.remember_search && self.opening.searchable() && !self.is_editor() {
                         self.last_search.clone_from(&self.query);
@@ -941,13 +954,19 @@ impl PickerSession {
                     self.notice_memory.retire(NoticePrompt::ShorthandTip);
                 }
             }
-            OpenPalette if !self.practice && self.palette_input().is_none() => {
+            OpenPalette { target } if !self.practice && self.palette_input().is_none() => {
+                if let Some(target) = target {
+                    if !self.current_target(&target) {
+                        return Ok(self.state(engine));
+                    }
+                    self.focused_occurrence = target.occurrence;
+                }
                 self.clear_suggestion();
                 self.palette_source_query = std::mem::take(&mut self.query);
                 self.palette_from_key = true;
                 self.palette_feedback = None;
             }
-            OpenPalette => {}
+            OpenPalette { .. } => {}
             ClosePalette if self.palette_input().is_some() => {
                 self.close_palette(engine)?;
             }
@@ -978,6 +997,7 @@ impl PickerSession {
                         self.palette_highlight = Some(item);
                     }
                 } else if self.rows().any(|row| row.id == item) {
+                    self.focused_occurrence = None;
                     self.highlight = Some(item.clone());
                     self.chosen = Some(item);
                 }
@@ -1008,6 +1028,7 @@ impl PickerSession {
                 } else {
                     let rows: Vec<_> = self.rows().map(|row| row.id.clone()).collect();
                     if let Some(item) = moved(&rows, self.highlight.as_ref(), step) {
+                        self.focused_occurrence = None;
                         self.highlight = Some(item.clone());
                         self.chosen = Some(item);
                     }
@@ -1056,6 +1077,7 @@ impl PickerSession {
                     let row = entry.row.clone();
                     self.save_undo();
                     self.stage(row, PickerDetails::default());
+                    self.focused_occurrence = Some(self.next_occurrence);
                 }
             }
             Remove { item, occurrence } => {
@@ -1076,27 +1098,37 @@ impl PickerSession {
                 }
             }
             Details {
-                item,
-                occurrence,
+                target,
                 details,
                 keep_search,
             } => {
+                let occurrence = if self.current_target(&target) {
+                    if target.occurrence.is_none() {
+                        self.add_pending(engine, keep_search == Some(true))?;
+                    }
+                    self.added
+                        .get(target.index)
+                        .filter(|entry| entry.row.id == target.item)
+                        .map(|entry| entry.occurrence)
+                } else {
+                    self.editing
+                        .as_ref()
+                        .filter(|(active, _)| active == &target)
+                        .map(|(_, id)| *id)
+                };
                 let mut details = tidy(details);
                 if self.is_editor() {
                     details.form = None;
                 }
-                if let Some(index) = self.added_index(&item, occurrence) {
-                    let current = &mut self.added[index].details;
-                    if *current != details {
+                if let Some(id) = occurrence
+                    && let Some(entry) = self.added.get_mut(target.index)
+                    && entry.occurrence == id
+                    && entry.row.id == target.item
+                {
+                    self.editing = Some((target, id));
+                    if entry.details != details {
                         self.redo = None;
-                    }
-                    *current = details;
-                } else if occurrence.is_none() && self.pending().iter().any(|entry| entry.row.id == item) {
-                    // Changing a typed or highlighted reference keeps it and
-                    // every other reference typed beside it.
-                    self.add_pending(engine, keep_search == Some(true))?;
-                    if let Some(index) = self.added_index(&item, None) {
-                        self.added[index].details = details;
+                        entry.details = details;
                     }
                 }
             }
@@ -1194,7 +1226,10 @@ impl PickerSession {
         }
         // Toggle, details and history can change which rows are visible without a search.
         self.move_hidden_highlight_to_shelf();
-        Ok(self.state(engine))
+        let since = passive.then_some(self.passive_since.unwrap_or(self.revision));
+        let state = self.state(engine);
+        self.passive_since = since;
+        Ok(state)
     }
 
     pub(super) fn set_refresh_problem(&mut self, status: Option<PickerStatus>) {
@@ -1461,6 +1496,14 @@ impl PickerSession {
         }
     }
 
+    fn current_target(&self, target: &PickerEditTarget) -> bool {
+        (self.passive_since.unwrap_or(self.revision)..=self.revision).contains(&target.revision)
+            && self
+                .pending()
+                .get(target.index)
+                .is_some_and(|entry| entry.row.id == target.item && entry.edit_target.occurrence == target.occurrence)
+    }
+
     /// The citation as it stands: what was added, then each finished typed
     /// reference, then the highlighted one while a reference is being typed or
     /// the citation would otherwise be empty.
@@ -1475,20 +1518,31 @@ impl PickerSession {
         let mut entries: Vec<_> = self
             .added
             .iter()
-            .map(|entry| PickerEntry {
+            .enumerate()
+            .map(|(index, entry)| PickerEntry {
                 row: entry.row.clone(),
                 details: entry.details.clone(),
                 added: true,
-                occurrence: Some(entry.occurrence),
+                edit_target: PickerEditTarget {
+                    index,
+                    item: entry.row.id.clone(),
+                    revision: self.revision,
+                    occurrence: Some(entry.occurrence),
+                },
                 note: None,
             })
             .collect();
         let has = |entries: &[PickerEntry], id: &ItemRef| entries.iter().any(|entry| &entry.row.id == id);
-        let proposed = |row: &PickerRow, details| PickerEntry {
+        let proposed = |index, row: &PickerRow, details| PickerEntry {
             row: row.clone(),
             details,
             added: false,
-            occurrence: None,
+            edit_target: PickerEditTarget {
+                index,
+                item: row.id.clone(),
+                revision: self.revision,
+                occurrence: None,
+            },
             note: None,
         };
         let segments = self.found.iter().flat_map(|found| &found.segments);
@@ -1506,7 +1560,7 @@ impl PickerSession {
                 .chain(segment.row.as_ref().filter(|_| segment.complete))
             {
                 if !has(&entries, &row.id) {
-                    entries.push(proposed(row, details.clone()));
+                    entries.push(proposed(entries.len(), row, details.clone()));
                 }
             }
         }
@@ -1532,7 +1586,7 @@ impl PickerSession {
                 .filter(|segment| !segment.complete)
                 .and_then(|segment| segment.row.as_ref());
             decided = self.chosen.as_ref() == Some(&row.id) || best.is_some_and(|best| best.id == row.id);
-            entries.push(proposed(row, self.typed_details(&row.id)));
+            entries.push(proposed(entries.len(), row, self.typed_details(&row.id)));
         }
         (entries, decided)
     }
@@ -1792,6 +1846,7 @@ impl PickerSession {
         if self.wake.is_none() {
             self.take_suggestion();
         }
+        self.passive_since = None;
         self.revision += 1;
         self.format_previews.clear();
         self.peeks = peek::Peeks::default();
@@ -1901,20 +1956,32 @@ impl PickerSession {
                 shares,
             )
         };
-        if super::delivery::word_paste(
-            &delivery_plan,
-            self.opening.target_app.as_ref(),
-            self.choices.word_fields,
-        ) && preview
-            .as_ref()
-            .and_then(|preview| {
-                engine
-                    .citations()
-                    .prepared(SessionId::PICKER, &preview.ticket, &preview.content_hash)
-                    .ok()
-            })
-            .is_some_and(|citation| citation.word_citation().is_some())
+        let writer = self.opening.writer_ready
+            && self.choices.word_fields
+            && offers_delivery
+            && !shares
+            && !self.is_editor()
+            && super::delivery::only_keys_refused(self.delivery_refusal());
+        if (writer
+            || super::delivery::word_paste(
+                &delivery_plan,
+                self.opening.target_app.as_ref(),
+                self.choices.word_fields,
+            ))
+            && preview
+                .as_ref()
+                .and_then(|preview| {
+                    engine
+                        .citations()
+                        .prepared(SessionId::PICKER, &preview.ticket, &preview.content_hash)
+                        .ok()
+                })
+                .is_some_and(|citation| citation.word_citation().is_some())
         {
+            if writer {
+                delivery_plan =
+                    super::delivery::plan(language, crate::SYSTEM, self.delivery_target(), None, false, false);
+            }
             super::delivery::label_word_field(&mut delivery_plan, language);
         }
         use ibis_core::destination::CopyReason;
@@ -2126,6 +2193,12 @@ impl PickerSession {
             }),
             keep_order: self.keep_order,
             reference: self.reference_target(),
+            focused: problem
+                .as_ref()
+                .and_then(|status| status.occurrence)
+                .or(self.focused_occurrence)
+                .and_then(|id| entries.iter().find(|entry| entry.edit_target.occurrence == Some(id)))
+                .map(|entry| &entry.edit_target),
             entries: &entries,
             can_keep_order: self.can_keep_order(),
             can_undo: self.undo.is_some(),

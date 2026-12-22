@@ -7,7 +7,7 @@ namespace IbisPicker;
 
 public sealed partial class PreviewWindow : Window
 {
-    private const double DipPerMillipoint = 4d / 3000;
+    private const double DipPerMillipoint = PreviewScale.DipPerMillipoint;
     private const uint TileSize = 768;
     private WinPreviewTarget target;
     private string? initialPage, initialFind;

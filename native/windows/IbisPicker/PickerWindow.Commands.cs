@@ -269,8 +269,10 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.Page:
                 // The same key folds the open citation away again.
-                if (!CloseDetails())
-                    EditDetails(Action(id)?.EditItem);
+                if (mode == PickerMode.Editor)
+                    CloseDetails();
+                else
+                    EditDetails(FocusedCitation() ?? Action(id)?.EditTarget);
                 break;
             case PickerActionId.Peek:
                 TogglePeek();
@@ -522,7 +524,7 @@ public sealed partial class PickerWindow
                     if (action.Id == PickerActionId.Actions && Search.IsEnabled && !Practicing)
                     {
                         ReportInputUsed(mouse: false, action.Id);
-                        SubmitAct(palette is null ? new PickerIntentOpenPalette() : new PickerIntentClosePalette());
+                        SubmitAct(palette is null ? new PickerIntentOpenPalette(FocusedCitation()) : new PickerIntentClosePalette());
                         Search.Focus(FocusState.Programmatic);
                     }
                     else
@@ -642,7 +644,7 @@ public sealed partial class PickerWindow
             return false;
 
         if (!args.KeyStatus.WasKeyDown)
-            SubmitAct(new PickerIntentRemove(last.Row.Id, Occurrence: last.Occurrence));
+            SubmitAct(new PickerIntentRemove(last.Row.Id, Occurrence: last.EditTarget.Occurrence));
         return true;
     }
 
@@ -727,9 +729,12 @@ public sealed partial class PickerWindow
         };
         item.Text = action.Label;
         item.KeyboardAcceleratorTextOverride = PickerKeys.Shown(action) ?? "";
+        var edit = FocusedCitation() ?? action.EditTarget;
         RunAfterMenu(item, () =>
         {
-            if (CanRun(action.Id) && (reference is null || CurrentRow(reference, revision)))
+            if (action.Id == PickerActionId.Page)
+                EditDetails(edit);
+            else if (CanRun(action.Id) && (reference is null || CurrentRow(reference, revision)))
                 Run(action.Id);
         });
         return item;
@@ -804,8 +809,8 @@ public sealed partial class PickerWindow
         switch (shown.Command)
         {
             // A correction names the particular occurrence to edit, even if the editor is open.
-            case PickerActionId.Page when shown.Status is { } status:
-                EditDetails(status.Item, status.Occurrence);
+            case PickerActionId.Page:
+                EditDetails(Action(PickerActionId.Page)?.EditTarget);
                 return;
             case PickerActionId.RespondToNotice when shown.AssistantOutput is { } output:
                 ReviewAssistantOutput(output, shown.ActionLabel);

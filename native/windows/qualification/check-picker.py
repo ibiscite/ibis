@@ -33,6 +33,20 @@ class Refused(Exception):
     """The check would have had to send keys to a window that is not Ibis's."""
 
 
+class TestProfile(tempfile.TemporaryDirectory):
+    """The detached engine may still be releasing its files after job termination."""
+
+    def cleanup(self):
+        deadline = monotonic() + 5
+        while True:
+            try:
+                return super().cleanup()
+            except PermissionError as error:
+                if error.winerror != 32 or monotonic() >= deadline:
+                    raise
+                sleep(.1)
+
+
 def load_driver():
     script = Path(__file__).with_name("win32.py")
     spec = importlib.util.spec_from_file_location("ibis_win32", script)
@@ -75,7 +89,7 @@ def main():
     system = sys.getwindowsversion()
     print(f"Windows {system.major}.{system.minor} build {system.build}, {platform.machine()}", flush=True)
     require_picker_closed()
-    with tempfile.TemporaryDirectory(prefix="ibis-winui-proof-") as profile:
+    with TestProfile(prefix="ibis-winui-proof-") as profile:
         environment = profile_environment(profile)
         save_fixture(executable.with_name("ibis.exe"), fixture, environment)
         if args.command_palette:
@@ -383,7 +397,8 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
 
     def expect_reference_menu(query):
         invoke("ReadReferenceMenu")
-        send(lambda: press(ESCAPE))
+        send(lambda: press(ESCAPE))  # Copy submenu
+        send(lambda: press(ESCAPE))  # Reference Actions
         wait(lambda: focused(snapshot(), query), "Reference Actions to return to the same search")
 
     def expect_page(value):

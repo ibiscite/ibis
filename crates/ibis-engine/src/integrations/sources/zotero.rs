@@ -62,7 +62,7 @@ impl Local<'_> {
             return self.source.refresh_discovered(
                 port,
                 Ok(found),
-                Some(cache),
+                Some(ibis_sources::zotero_local::closed::ClosedReader::for_fixture(cache)),
                 reload,
                 Arc::new(cancelled),
                 &mut self.on_full,

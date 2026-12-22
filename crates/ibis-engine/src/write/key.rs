@@ -218,11 +218,14 @@ impl ImportKeys {
         self.0.extend(record.lookup_keys().map(str::to_ascii_lowercase));
     }
 
-    pub(crate) fn assign(&mut self, record: &mut Record, observed: &Record) -> Result<(), EngineError> {
+    /// In a file the key is the entry's name, so a second owner is refused.
+    /// In Zotero (`shared`) copies of a work often carry one key, as in a
+    /// group: the first keeps it and the next gets its own.
+    pub(crate) fn assign(&mut self, record: &mut Record, observed: &Record, shared: bool) -> Result<(), EngineError> {
         let taken = |key: &str| self.0.contains(&key.to_ascii_lowercase());
         if record.citation_keys.is_empty() {
             let value = match observed.citation_key() {
-                Ok(Some(key)) => key.to_owned(),
+                Ok(Some(key)) if !shared || !taken(key) => key.to_owned(),
                 _ => citation_key(&CitableFields::new(record.csl.to_map()), taken).ok_or(ErrorCode::ResourceLimit)?,
             };
             if taken(&value) {
@@ -236,6 +239,9 @@ impl ImportKeys {
         for claim in observed.lookup_keys().filter(|key| usable_citation_key(key)) {
             if !record.answers_to(claim) {
                 if taken(claim) {
+                    if shared {
+                        continue;
+                    }
                     return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::AmbiguousKey));
                 }
                 record.aliases.push(claim.to_owned());

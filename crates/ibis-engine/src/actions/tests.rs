@@ -20,6 +20,8 @@ fn declared_actions() {
     // paths. Give the whole table one private profile, even under cargo test.
     if std::env::var_os("IBIS_ACTION_TEST_CHILD").is_none() {
         let home = crate::test_support::TestHome::new().unwrap();
+        // One AI app is installed here, whatever this computer has.
+        std::fs::create_dir(home.path().join(".cursor")).unwrap();
         let result = home
             .command(std::env::current_exe().unwrap())
             .env("IBIS_ACTION_TEST_CHILD", "1")

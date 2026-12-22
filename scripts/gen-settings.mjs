@@ -1,3 +1,4 @@
+import { uniqueNames } from "./gen-contract.mjs";
 import { fieldName as swift } from "./gen-swift.mjs";
 
 // The settings declaration is compiled into native values. The schema defines
@@ -51,16 +52,22 @@ function mapType(type, windows) {
 }
 
 function declaration(name, type, windows) {
+  const member = windows ? pascal : swift;
+  const checkFields = (scope, fields) => uniqueNames(scope, fields.map(({ key }) => key), member);
   const swiftField = ({ key, type }) => `${swift(key)}: ${mapType(type, false)}`;
   const csharpFields = (fields) => fields.map(({ key, type }) => `${mapType(type, true)} ${pascal(key)}`).join(", ");
   switch (type.kind) {
     case "enum":
+      uniqueNames(name, type.ids, member);
       return windows ? `internal enum ${name} { ${type.ids.map(pascal).join(", ")} }`
         : `enum ${name}: String, Hashable, Sendable {\n${type.ids.map((id) => `    case ${swift(id)} = ${quoted(id)}`).join("\n")}\n}`;
     case "record":
+      checkFields(name, type.fields);
       return windows ? `internal sealed record ${name}(${csharpFields(type.fields)});`
         : `struct ${name}: Hashable, Sendable {\n${type.fields.map((field) => `    let ${swiftField(field)}`).join("\n")}\n}`;
     case "union": {
+      uniqueNames(name, type.variants.map(({ tag }) => tag), member);
+      for (const { tag, fields } of type.variants) checkFields(name + "." + tag, fields);
       const handlers = type.variants.map(({ tag }) => `System.Action<${pascal(tag)}> on${pascal(tag)}`).join(", ");
       const cases = type.variants.map(({ tag, fields }) => windows
         ? `    internal sealed record ${pascal(tag)}${fields.length ? `(${csharpFields(fields)})` : ""} : ${name} {
@@ -127,11 +134,11 @@ function swiftAccessors(pages) {
   const seen = new Set();
   const access = (name, path) => {
     const property = swift(name);
-    if (seen.has(property)) return [];
-    seen.add(property);
+    if (seen.has(name)) return [];
+    seen.add(name);
     return [`    static let ${property} = ${path}`];
   };
-  return pages.flatMap((page, pageIndex) => {
+  const accessors = pages.flatMap((page, pageIndex) => {
     const pagePath = `pages[${pageIndex}]`;
     return [
       ...access(`${page.id}-page`, pagePath),
@@ -139,6 +146,8 @@ function swiftAccessors(pages) {
         access(row.id, `${pagePath}.groups[${groupIndex}].rows[${rowIndex}]`))),
     ];
   });
+  uniqueNames("SettingsDeclaration", [...seen], swift);
+  return accessors;
 }
 
 /**

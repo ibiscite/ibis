@@ -860,11 +860,7 @@ pub struct PickerScreen {
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum PickerShelf {
     References {},
-    Edit {
-        item: ItemRef,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        occurrence: Option<u64>,
-    },
+    Edit { target: PickerEditTarget },
 }
 
 /// The surfaces to try in order after native controls pass Escape to Ibis.
@@ -1198,9 +1194,9 @@ pub struct PickerAction {
     /// The bound engine edit, when the command does not need native handling.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub intent: Option<Box<PickerIntent>>,
-    /// The citation entry to edit. Explicit occurrence controls keep their own target.
+    /// The same bound edit as the corresponding citation row.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub edit_item: Option<ItemRef>,
+    pub edit_target: Option<PickerEditTarget>,
     pub short_label: String,
     pub description: String,
     pub accessible_name: String,
@@ -1268,6 +1264,17 @@ pub struct PickerDetails {
     pub form: Option<CitationForm>,
 }
 
+/// An editor can open only on this row of this picker reply.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerEditTarget {
+    pub revision: u64,
+    pub index: usize,
+    pub item: ItemRef,
+    /// None only for an unstaged search suggestion.
+    pub occurrence: Option<u64>,
+}
+
 /// One reference of the citation Return delivers.
 #[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerEntry {
@@ -1275,9 +1282,7 @@ pub struct PickerEntry {
     pub details: PickerDetails,
     /// Added with Tab or by hand, rather than only typed or highlighted.
     pub added: bool,
-    /// Session-local identity of an added occurrence. A search suggestion has none.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub occurrence: Option<u64>,
+    pub edit_target: PickerEditTarget,
     /// The locator as the row shows it, such as "p. 417".
     pub note: Option<String>,
 }
@@ -1289,7 +1294,10 @@ pub enum PickerIntent {
     Type {
         query: String,
     },
-    OpenPalette,
+    OpenPalette {
+        /// The focused citation row, when Commands opens from the shelf.
+        target: Option<PickerEditTarget>,
+    },
     ClosePalette,
     RemoveFilter {
         query: String,
@@ -1371,9 +1379,7 @@ pub enum PickerIntent {
         step: i32,
     },
     Details {
-        item: ItemRef,
-        /// Omit when editing from search, including a reference yet to be added.
-        occurrence: Option<u64>,
+        target: PickerEditTarget,
         details: PickerDetails,
         #[serde(skip_serializing_if = "Option::is_none")]
         keep_search: Option<bool>,
@@ -1498,7 +1504,7 @@ macro_rules! adjacent_picker_inputs {
 
 adjacent_picker_inputs! {
     Type as "type" [],
-    Details as "details" [item => prior_item, occurrence => prior_occurrence, keep_search => prior_keep_search],
+    Details as "details" [target => prior_target, keep_search => prior_keep_search],
     NoticeContext as "notice-context" [],
     Presentation as "presentation" [],
 }

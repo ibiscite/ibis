@@ -85,6 +85,12 @@ final class PickerStore: ObservableObject {
     var performNoticeOffer: ((NoticePrompt) -> Void)?
     /// The reference whose page and details are open in the popover.
     @Published private(set) var editingTarget: CitationTarget?
+    var focusedReference: CitationTarget?
+
+    var focusedEdit: PickerEditTarget? {
+        guard citationDetailsOpen, let focus = editingTarget ?? focusedReference else { return nil }
+        return entry(focus)?.editTarget
+    }
     private var promotedEditingOccurrence: UInt64?
     var editing: ItemRef? { editingTarget?.item }
     @Published private(set) var libraryUndo: SettingsUndo?
@@ -352,7 +358,7 @@ final class PickerStore: ObservableObject {
     func entry(_ item: ItemRef) -> PickerEntry? { citation.first { $0.row.id == item } }
     func entry(_ target: CitationTarget) -> PickerEntry? {
         let occurrence = target.occurrence ?? (target == editingTarget ? promotedEditingOccurrence : nil)
-        return citation.first { $0.row.id == target.item && (occurrence == nil || $0.occurrence == occurrence) }
+        return citation.first { $0.row.id == target.item && $0.occurrence == occurrence }
     }
 
     func citationTarget(for entry: PickerEntry) -> CitationTarget {
@@ -1258,7 +1264,7 @@ final class PickerStore: ObservableObject {
             pendingReturn = nil
             heldReturn = nil
         }
-        if case let .details(details, _, _, _) = intent, let target = intent.detailsTarget { sentDetails[target] = details }
+        if case let .details(details, _, _) = intent, let target = intent.detailsTarget { sentDetails[target] = details }
         let searchStarted: ContinuousClock.Instant? = if case .type = intent { Diagnostics.timingStart() } else { nil }
         if let last = outbox.last, intent.replacesAdjacent(last.intent) {
             outbox[outbox.count - 1] = (intent, delivery, searchStarted)
@@ -1431,7 +1437,10 @@ final class PickerStore: ObservableObject {
             }
         }
         if let editingTarget, editingTarget.occurrence == nil, promotedEditingOccurrence == nil {
-            promotedEditingOccurrence = next.citation.first { $0.row.id == editingTarget.item }?.occurrence
+            if let previous = entry(editingTarget), let index = Int(exactly: previous.editTarget.index),
+               next.citation.indices.contains(index), next.citation[index].row.id == editingTarget.item {
+                promotedEditingOccurrence = next.citation[index].occurrence
+            }
         }
         state = next
         scheduleNoticeExpiry(next.screen.notice)
@@ -1574,7 +1583,7 @@ final class PickerStore: ObservableObject {
     func changeDetails(_ item: CitationTarget, to details: PickerDetails, keepSearch: Bool = false) {
         guard let entry = entry(item), details != self.details(for: item) else { return }
         if !entry.added, !keepSearch { query = "" }
-        send(.details(details: details, item: item.item, keepSearch: keepSearch ? true : nil, occurrence: entry.occurrence))
+        send(.details(details: details, keepSearch: keepSearch ? true : nil, target: entry.editTarget))
     }
 
     /// A new kind on a blank locator is kept until a value is typed; with a value it is sent.
@@ -2008,7 +2017,7 @@ final class PickerStore: ObservableObject {
         // The references take the arrows and Delete, so the search gives up the keyboard.
         panel?.makeFirstResponder(nil)
         citationDetailsOpen = true
-        if case let .edit(item, occurrence) = shelf { edit(CitationTarget(item: item, occurrence: occurrence)) }
+        if case let .edit(target) = shelf { edit(target) }
         refreshPeek()
     }
 
@@ -2090,10 +2099,11 @@ final class PickerStore: ObservableObject {
         return true
     }
 
-    /// ⌘L: the page and details of the reference Return would cite last.
-    func edit(_ item: ItemRef? = nil) {
-        let entry = if let item { self.entry(item) } else { citation.last }
-        if let entry { edit(entry.target) }
+    func edit(_ target: PickerEditTarget?) {
+        guard let target, target.revision == state?.revision,
+              let index = Int(exactly: target.index), citation.indices.contains(index),
+              citation[index].editTarget == target else { return }
+        edit(citation[index].target)
     }
 
     func edit(_ target: CitationTarget) {
@@ -2196,6 +2206,7 @@ struct CitationTarget: Hashable {
 }
 
 extension PickerEntry {
+    var occurrence: UInt64? { editTarget.occurrence }
     var target: CitationTarget { CitationTarget(item: row.id, occurrence: occurrence) }
 }
 
@@ -2234,7 +2245,7 @@ private extension PickerIntent {
     }
 
     var detailsTarget: CitationTarget? {
-        if case let .details(_, item, _, occurrence) = self { return CitationTarget(item: item, occurrence: occurrence) }
+        if case let .details(_, _, target) = self { return CitationTarget(item: target.item, occurrence: target.occurrence) }
         return nil
     }
 

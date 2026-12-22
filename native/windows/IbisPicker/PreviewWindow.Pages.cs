@@ -225,7 +225,7 @@ public sealed partial class PreviewWindow
             return;
 
         uint scale = (uint)Math.Clamp(Math.Round(zoom * (rasterScale ?? 1) * 4000 / 3), 1, 16000);
-        double dipPerPixel = 1000 * DipPerMillipoint / scale;
+        double dipPerPixel = PreviewScale.DipPerPixel(scale);
         uint Pixels(int n) => (uint)Math.Max(1, ((long)n * scale + 500000) / 1000000);
         uint Start(double dip, uint limit) => Math.Min((uint)(dip / dipPerPixel) / TileSize * TileSize,
             (limit - 1) / TileSize * TileSize);

@@ -309,6 +309,7 @@ fn open_result(
             reference_list: None,
             history_document: None,
             paste_refusal: None,
+            writer_ready: false,
             presentation: PickerPresentation::default(),
         },
     );
@@ -425,6 +426,8 @@ pub struct PickerOpening {
     pub(crate) reference_list: Option<reference_list::AppReferenceList>,
     pub(crate) history_document: Option<PickerHistoryDocument>,
     pub(crate) paste_refusal: Option<CopyReason>,
+    /// Writer is in front and its Ibis add-on can insert without a paste.
+    pub(crate) writer_ready: bool,
     pub(crate) presentation: PickerPresentation,
     editor_form: Option<CitationForm>,
 }
@@ -1335,7 +1338,7 @@ fn preview(
             .info
             .citation_index
             .and_then(|index| entries.get(index))
-            .and_then(|entry| entry.occurrence);
+            .and_then(|entry| entry.edit_target.occurrence);
         let item = problem.info.item.map(|item| *item);
         PickerStatus {
             kind: PickerStatusKind::Citation,

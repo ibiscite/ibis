@@ -31,13 +31,14 @@ pub(super) fn command() -> Command {
                 .subcommand_required(true)
                 .subcommand(
                     Command::new("insert")
-                        .arg(Arg::new("token").required(true))
+                        .arg(Arg::new("token").required(true).hide(true))
                         .about("The citation the picker sent, at the cursor"),
                 )
                 .subcommand(Command::new("bibliography").about("A bibliography at the cursor"))
                 .subcommand(Command::new("restyle"))
                 .subcommand(Command::new("locator"))
-                .subcommand(Command::new("refresh").about("Every citation and bibliography brought up to date")),
+                .subcommand(Command::new("refresh").about("Every citation and bibliography brought up to date"))
+                .subcommand(Command::new("refresh-library").about("The same, with details from the current library")),
         )
 }
 
@@ -95,6 +96,9 @@ fn report(status: &Status, json: bool, output: &mut impl Write) -> Result<(), Fa
     } else {
         match status.state {
             State::NoLibreOffice => "LibreOffice is not installed here.".to_owned(),
+            State::NeedsPython => {
+                ibis_engine::catalogue::text(libreoffice::NEEDS_PYTHON_MESSAGE, None, &[]).unwrap_or_default()
+            }
             State::Needed => "The Ibis add-on is not in LibreOffice yet. Run `ibis libreoffice setup`.".to_owned(),
             State::Outdated => "An older Ibis add-on is in LibreOffice. Run `ibis libreoffice setup`.".to_owned(),
             State::Ready => format!("The Ibis add-on {} is in LibreOffice.", status.version),
@@ -143,11 +147,22 @@ fn change(
                     _ => None,
                 })
                 .collect();
-            let index = writer.choose("step-restyle", choices.iter().map(|(name, _)| name.as_str()).collect())?;
+            // The list starts on the document's own style, so Apply alone changes nothing.
+            let current = writer.read()?.prefs.map(|prefs| {
+                let current = ibis_engine::Field::document_style(&prefs, FieldsApp::Libreoffice);
+                choices.iter().position(|(_, style)| Some(style) == current.as_ref())
+            });
+            let index = writer.choose(
+                "step-restyle",
+                "style",
+                choices.iter().map(|(name, _)| name.as_str()).collect(),
+                current.unwrap_or(Some(0)),
+            )?;
             style = Some(choices[index].1.clone());
             Edit::Refresh
         }
         "locator" => writer.revise()?,
+        "refresh-library" => Edit::RefreshFromLibrary,
         _ => Edit::Refresh,
     };
     let libraries = Libraries::new(engine, matches, defaults);
@@ -171,8 +186,17 @@ struct Writer<'a, R, W> {
 }
 
 impl<R: BufRead, W: Write> Writer<'_, R, W> {
-    fn choose(&mut self, title: &str, entries: Vec<&str>) -> Result<usize, Problem> {
-        let index = self.ask(json!({"action":"dialog","title":title,"entries":entries}))?;
+    /// `title` and `caption` name the add-on's words; `selected` is what the list starts on.
+    fn choose(
+        &mut self,
+        title: &str,
+        caption: &str,
+        entries: Vec<&str>,
+        selected: Option<usize>,
+    ) -> Result<usize, Problem> {
+        let index = self.ask(json!({
+            "action":"dialog", "title":title, "caption":caption, "entries":entries, "selected":selected,
+        }))?;
         index
             .as_u64()
             .and_then(|n| usize::try_from(n).ok())
@@ -189,7 +213,12 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
         let index = if items.len() == 1 {
             0
         } else {
-            self.choose("step-locator", items.iter().map(|(title, _)| title.as_str()).collect())?
+            self.choose(
+                "step-locator",
+                "step-locator",
+                items.iter().map(|(title, _)| title.as_str()).collect(),
+                Some(0),
+            )?
         };
         let (title, old) = &items[index];
         let term = old.as_ref().map_or(ibis_core::contract::LocatorTerm::Page, |l| l.term);
