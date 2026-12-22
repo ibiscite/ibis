@@ -7,7 +7,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using System.ComponentModel;
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Windows.Graphics;
@@ -941,24 +940,6 @@ public sealed partial class PickerWindow : Window
     /// <summary>The engine sent the rows and left the highlighted citation to format next.</summary>
     private bool PreviewPending => !Practicing && shownState?.Screen.PreviewPending == true;
 
-    /// <summary>
-    /// Once the typed and moved turns are done, ask for the citation they left pending, so fast typing
-    /// and arrowing never wait on citation formatting.
-    /// </summary>
-    private bool NextPreviewTurn([NotNullWhen(true)] out Func<PickerEngine, Task>? turn)
-    {
-        turn = null;
-        if (!PreviewPending || askedForPreview)
-            return false;
-        askedForPreview = true;
-        long source = libraryRevision;
-        long input = inputRevision;
-        turn = engine => Act(engine, new PickerIntentPreview(), source, input);
-        return true;
-    }
-
-    private bool askedForPreview;
-
     private async void Enqueue(Func<PickerEngine, Task> turn, PickerIntent? intent = null)
     {
         if (engine is null || closing.IsCancellationRequested)
@@ -974,20 +955,12 @@ public sealed partial class PickerWindow : Window
         running = true;
         try
         {
-            while (!closing.IsCancellationRequested && engine is { } connected)
+            while (!closing.IsCancellationRequested && engine is { } connected && turns.First is { } first)
             {
-                Func<PickerEngine, Task>? next;
-                if (turns.First is { } first)
-                {
-                    next = first.Value.Run;
-                    turns.RemoveFirst();
-                    askedForPreview = false;
-                }
-                else if (!NextPreviewTurn(out next))
-                    break;
+                turns.RemoveFirst();
                 try
                 {
-                    await next(connected);
+                    await first.Value.Run(connected);
                 }
                 catch (PickerRequestException refusal)
                 {

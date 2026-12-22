@@ -14,7 +14,11 @@ use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How long a shell sends nothing before its pending citation is formatted. A
+/// key waiting in the shell arrives sooner, so fast typing never waits on one.
+const PREVIEW_QUIET: Duration = Duration::from_millis(15);
 
 fn frame_limit(start: Instant, limit: Option<Instant>) -> Instant {
     let until = start + Deadline::Read.duration();
@@ -321,7 +325,8 @@ fn serve(
         }
         // Never put notifications between a grant and its acknowledgement
         // or spend a held write's receipt budget on them.
-        if lease.limit().is_none() && start.is_none() {
+        let free = lease.limit().is_none() && start.is_none();
+        if free {
             for change in picker.drain_changes() {
                 send(
                     &crate::server::changed(&change),
@@ -329,7 +334,17 @@ fn serve(
                 )?;
             }
         }
-        let event = next(&events, started_by(start, lease.limit()))?;
+        let event = if free && picker.owes_preview() {
+            match events.recv_timeout(PREVIEW_QUIET) {
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    picker.send_preview();
+                    continue;
+                }
+                event => event.map_err(|_| io::ErrorKind::BrokenPipe)?,
+            }
+        } else {
+            next(&events, started_by(start, lease.limit()))?
+        };
         let frame = match event {
             Event::Changes => continue,
             Event::Start(begin) => {

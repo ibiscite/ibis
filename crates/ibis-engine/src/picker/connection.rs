@@ -500,8 +500,10 @@ pub struct Connection<'a> {
     site: Option<AppId>,
     session: PickerSession,
     pending: Option<(Instant, Delivered)>,
-    /// The shell asks for each citation preview after the rows (`rows_first`).
+    /// Typing and moving answer with the rows; the citation follows (`rows_first`).
     rows_first: bool,
+    /// A citation formatted by `send_preview`, for the next drain.
+    pushed: Option<PickerState>,
     home: crate::home::Session,
     preview: crate::preview::shell::Shell,
     preview_picker_open: bool,
@@ -573,6 +575,7 @@ impl<'a> Connection<'a> {
             session: PickerSession::default(),
             pending: None,
             rows_first: false,
+            pushed: None,
             home: crate::home::Session::default(),
             preview: Default::default(),
             preview_picker_open: false,
@@ -594,6 +597,19 @@ impl<'a> Connection<'a> {
         })
     }
 
+    /// The last reply left its citation pending and this shell listens for
+    /// changes, so `send_preview` is due once the shell stops sending.
+    pub fn owes_preview(&self) -> bool {
+        self.changes.is_some() && self.practice.is_none() && self.session.owes_preview
+    }
+
+    /// Format the pending citation and queue it with the other changes.
+    pub fn send_preview(&mut self) {
+        self.session.owes_preview = false;
+        let _speaking = crate::catalogue::speak(self.language);
+        self.pushed = self.act_announced(PickerIntent::Preview).ok();
+    }
+
     pub fn drain_changes(&mut self) -> std::collections::VecDeque<ibis_core::contract::events::Change> {
         use ibis_core::contract::{events::Event, preview::PreviewReply};
         if self.changes.is_none() {
@@ -601,6 +617,9 @@ impl<'a> Connection<'a> {
         }
         let _speaking = crate::catalogue::speak(self.language);
         let mut events = Vec::new();
+        if let Some(state) = self.pushed.take() {
+            events.push((state.revision, Event::Picker { state: Arc::new(state) }));
+        }
         if let Some((revision, suggestion)) = self.session.take_suggestion() {
             events.push((revision, Event::Suggestion { suggestion }));
         }
@@ -1094,12 +1113,7 @@ impl<'a> Connection<'a> {
             ShellMethod::Practice => answer::<shell_methods::Practice>(params, |request| {
                 self.practice.as_mut().ok_or(ErrorCode::BadInput)?.act(request)
             }),
-            ShellMethod::Act => answer::<shell_methods::Act>(params, |intent| {
-                let change = Change::from(&intent);
-                let mut state = self.act(intent)?;
-                self.session.announcements.update(&mut state, change, self.language);
-                Ok(state)
-            }),
+            ShellMethod::Act => answer::<shell_methods::Act>(params, |intent| self.act_announced(intent)),
             ShellMethod::Format => answer::<shell_methods::Format>(params, |_| {
                 let mut state = self.read_format()?;
                 self.session
@@ -2188,6 +2202,13 @@ impl<'a> Connection<'a> {
         Ok(result)
     }
 
+    fn act_announced(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
+        let change = Change::from(&intent);
+        let mut state = self.act(intent)?;
+        self.session.announcements.update(&mut state, change, self.language);
+        Ok(state)
+    }
+
     fn act(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
         // Some connection-owned intents never reach the session.
         self.session.observe_input(&intent);
@@ -2278,7 +2299,7 @@ impl<'a> Connection<'a> {
                 self.start_check(&source, whole);
             }
         }
-        // Typing and moving answer with the rows; the shell asks for the citation.
+        // Typing and moving answer with the rows, and the citation follows.
         self.session.defer_preview(
             self.rows_first
                 && matches!(

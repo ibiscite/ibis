@@ -148,6 +148,9 @@ export function pickerSession(opening, call, unavailable, { follow, suggestions 
             latestState = opened.state.revision;
             changed(opened.state);
           }
+        } else if (event.kind === "picker" && event.state.revision > latestState) {
+          latestState = event.state.revision;
+          changed(event.state);
         } else if (suggestions && event.kind === "word-suggestion" && event.opening === opened?.revision) {
           const state = await act({ intent: "presentation", presentation: { word_pane: true } });
           if (!signal.aborted && state.revision === latestState) changed(state);

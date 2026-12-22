@@ -76,7 +76,7 @@ impl Shell {
             if frame["method"] == "ibis/changed" {
                 let change = &mut frame["params"];
                 match change["event"]["kind"].as_str() {
-                    Some("opened" | "word-suggestion") if change["session"].is_string() => {
+                    Some("opened" | "picker" | "word-suggestion") if change["session"].is_string() => {
                         change.as_object_mut()?.remove("session");
                         if notify.as_ref().is_some_and(|tx| tx.try_send(change.take()).is_err()) {
                             notify = None;
@@ -254,7 +254,6 @@ fn allowed(frame: &Value) -> bool {
                 | "highlight"
                 | "clear-search"
                 | "start-over"
-                | "preview"
                 | "add"
                 | "remove"
                 | "toggle-highlighted"

@@ -1677,10 +1677,6 @@ struct Picker {
     search_started: Cell<Option<Instant>>,
     loading: Cell<Option<u64>>,
     ticket: RefCell<Option<Preview>>,
-    /// The rows came first: the highlighted row's citation is still to be formatted.
-    preview_pending: Cell<bool>,
-    /// The pending citation has been asked for since the last other turn.
-    preview_asked: Cell<bool>,
     palette: RefCell<Option<PickerPalette>>,
     submit_keys: RefCell<Vec<Binding>>,
     online_result: RefCell<Option<String>>,
@@ -2221,8 +2217,6 @@ impl Picker {
             search_started: Cell::new(None),
             loading: Cell::new(None),
             ticket: RefCell::new(None),
-            preview_pending: Cell::new(false),
-            preview_asked: Cell::new(false),
             palette: RefCell::new(None),
             submit_keys: RefCell::new(Vec::new()),
             online_result: RefCell::new(None),
@@ -3650,15 +3644,9 @@ impl Picker {
         loop {
             let input = self.pending.borrow_mut().pop_front();
             let Some(input) = input else {
-                // Typing and arrows are done: format the citation their rows left pending.
-                if self.preview_pending.get() && !self.preview_asked.replace(true) {
-                    self.request(Turn::Edit(PickerIntent::Preview), stream);
-                } else {
-                    self.stream.set(Some(stream));
-                }
+                self.stream.set(Some(stream));
                 return;
             };
-            self.preview_asked.set(false);
             let mut return_started = None;
             let turn = match input {
                 Input::Open(_) | Input::Reload => Turn::Open {
@@ -3674,6 +3662,16 @@ impl Picker {
                 },
                 Input::Worker(change) => {
                     use ibis_core::contract::events::Event;
+                    if let Event::Picker { state } = change.event {
+                        if change.revision > self.revision.get()
+                            && !self.practice.get()
+                            && let Some(state) = std::sync::Arc::into_inner(state)
+                        {
+                            self.present_reply(state, stream, None);
+                            return;
+                        }
+                        continue;
+                    }
                     if change.revision == self.revision.get() && !self.practice.get() && self.search.is_mapped() {
                         match change.event {
                             Event::Peek { item, peek, .. } if self.peek.borrow().as_ref() == Some(&item) => {
@@ -4152,10 +4150,7 @@ impl Picker {
             && editing.is_none()
         {
             self.ticket.take();
-            // Return and Copy stay live while the pending citation is formatted: they wait for it.
-            if !matches!(turn, Turn::Edit(PickerIntent::Preview)) {
-                self.copy.set_sensitive(false);
-            }
+            self.copy.set_sensitive(false);
         }
         let picker = Rc::downgrade(self);
         glib::spawn_future_local(async move {
@@ -5066,7 +5061,6 @@ impl Picker {
         self.suggestion.update(offered);
         self.fit_frame();
         self.ticket.replace(ticket);
-        self.preview_pending.set(pending);
         self.stream.set(Some(stream));
         if let Some(effect) = state.effect {
             self.perform_effect(effect);
