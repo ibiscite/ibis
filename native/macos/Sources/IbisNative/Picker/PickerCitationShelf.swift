@@ -151,7 +151,11 @@ struct PickerCitationDetails: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(height: max(1, min(listHeight, available)))
-                .onChange(of: currentReference) { _, item in if let item { scroll.scrollTo(item) } }
+                .onChange(of: currentReference, initial: true) { _, item in
+                    store.focusedReference = item
+                    if let item { scroll.scrollTo(item) }
+                }
+                .onDisappear { store.focusedReference = nil }
             }
         }
         .padding(.top, store.searchVisible ? 0 : scale.spacing)
@@ -200,10 +204,10 @@ struct PickerCitationDetails: View {
                           added: entry.added, note: entry.note, number: nil, density: store.density,
                           showItemType: store.showItemType, marksColumns: index == 0,
                           actions: RowActions(toggle: entry.added ? { remove(item) } : nil,
-                                              page: { store.edit(item) }, removes: true))
+                                              page: { store.edit(entry.editTarget) }, removes: true))
                     .onTapGesture {
                         selectedReference = item
-                        store.edit(item)
+                        store.edit(entry.editTarget)
                     }
                     .contextMenu { CitationReferenceActions(store: store, item: item) }
                     .id(item)

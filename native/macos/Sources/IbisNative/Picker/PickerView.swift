@@ -434,7 +434,7 @@ private struct ResultsList: View {
                          actions: referenceActions ? RowActions(toggle: {
                                 if !added { store.reportButton(.toggle) }
                                 store.toggle(row.id)
-                            }, peek: { store.togglePeek(row.id) }, page: added ? { store.edit(row.id) } : nil,
+                            }, peek: { store.togglePeek(row.id) }, page: store.action(.page)?.editTarget?.item == row.id ? { _ = store.run(.page) } : nil,
                             toggleKey: store.key(for: .toggle), peekKey: store.key(for: .peek),
                             fileDrag: store.offersReferenceFile(row.id) ? { store.referenceFileDrag(row.id) } : nil) : RowActions())
             .onTapGesture { click(row) }

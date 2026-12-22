@@ -383,7 +383,8 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
 
     def expect_reference_menu(query):
         invoke("ReadReferenceMenu")
-        send(lambda: press(ESCAPE))
+        send(lambda: press(ESCAPE))  # Copy submenu
+        send(lambda: press(ESCAPE))  # Reference Actions
         wait(lambda: focused(snapshot(), query), "Reference Actions to return to the same search")
 
     def expect_page(value):

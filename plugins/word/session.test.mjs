@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deadlineMs } from "./deadlines.generated.mjs";
+import { replacesAdjacentPickerInput } from "./picker-inputs.generated.mjs";
 import { pickerEdit, pickerSession } from "./session.mjs";
 
 test("Tab stages a completed search and Shift+Return only toggles a highlighted work", () => {
@@ -184,4 +185,13 @@ test("the grant and held write each spend one deadline, including their final fr
   }), { code: "timed-out" });
   assert.equal(writes, 1);
   assert.equal(budgets["picker/delivery-receipt"], undefined);
+});
+
+test("locator typing only replaces edits of the same bound citation row", () => {
+  const target = { index: 1, item: { library: "invented", key: "vale" }, occurrence: 4, revision: 9 };
+  const edit = { intent: "details", target };
+  assert.ok(replacesAdjacentPickerInput(edit, structuredClone(edit)));
+  for (const change of [{ index: 0 }, { occurrence: 3 }, { revision: 8 }, { item: { ...target.item, key: "fen" } }]) {
+    assert.equal(replacesAdjacentPickerInput(edit, { ...edit, target: { ...target, ...change } }), false);
+  }
 });

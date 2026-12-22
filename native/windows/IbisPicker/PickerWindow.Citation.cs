@@ -157,7 +157,7 @@ public sealed partial class PickerWindow
         switch (state.Screen.Shelf)
         {
             case PickerShelfEdit edit:
-                EditDetails(edit.Item, edit.Occurrence);
+                EditDetails(edit.Target);
                 break;
             case PickerShelfReferences:
                 ShowReferences(state);
@@ -184,11 +184,11 @@ public sealed partial class PickerWindow
         var entries = state.Citation;
         int? focused = null;
         if ((Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Layout.XamlRoot) as Button)?.Tag
-            is ValueTuple<int, ItemRef, ulong?> selection)
+            is PickerEditTarget selection)
         {
-            int index = Array.FindIndex(entries, entry => entry.Row.Id == selection.Item2 &&
-                entry.Occurrence == selection.Item3);
-            focused = index >= 0 ? index : selection.Item1;
+            int index = Array.FindIndex(entries, entry => entry.Row.Id == selection.Item &&
+                entry.EditTarget.Occurrence == selection.Occurrence);
+            focused = index >= 0 ? index : (int)selection.Index;
         }
         var list = new StackPanel { Spacing = DesignTokens.GapTight };
         for (int index = 0; index < entries.Length; index++)
@@ -198,8 +198,8 @@ public sealed partial class PickerWindow
             var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
             TrackFlyout(menu);
             var item = entry.Row.Id;
-            menu.Items.Add(MenuItem(SettingsDeclaration.Text("editPage"), () => EditDetails(item, entry.Occurrence)));
-            if (entry.Occurrence is { } occurrence)
+            menu.Items.Add(MenuItem(SettingsDeclaration.Text("editPage"), () => EditDetails(entry.EditTarget)));
+            if (entry.EditTarget.Occurrence is { } occurrence)
             {
                 if (state.Screen.RepeatReference is { } label)
                     menu.Items.Add(MenuItem(label, () => SubmitAct(new PickerIntentRepeat(occurrence))));
@@ -227,25 +227,25 @@ public sealed partial class PickerWindow
             line.Children.Add(text);
             var row = new Button
             {
-                Content = line, ContextFlyout = menu, Tag = (index, item, entry.Occurrence),
+                Content = line, ContextFlyout = menu, Tag = entry.EditTarget,
                 Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Padding = new Thickness(DesignTokens.GapGroup, DesignTokens.GapTight, DesignTokens.GapGroup, DesignTokens.GapTight),
             };
-            row.Click += (_, _) => EditDetails(item, entry.Occurrence);
+            row.Click += (_, _) => EditDetails(entry.EditTarget);
             AutomationProperties.SetName(row, title);
             var host = new Grid();
             host.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             host.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             host.Children.Add(row);
-            if (entry.Occurrence is { } added)
+            if (entry.EditTarget.Occurrence is { } added)
             {
                 var remove = new Button
                 {
                     Content = new FontIcon { Glyph = "\uE738", FontSize = 14 },
                     Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
-                    VerticalAlignment = VerticalAlignment.Center, Opacity = 0, Tag = (index, item, entry.Occurrence),
+                    VerticalAlignment = VerticalAlignment.Center, Opacity = 0, Tag = entry.EditTarget,
                 };
                 string label = SettingsDeclaration.Text("remove");
                 AutomationProperties.SetName(remove, $"{label} {title}");
@@ -281,22 +281,23 @@ public sealed partial class PickerWindow
 
     private bool CloseDetails() => detailsOpen && SetMode(PickerMode.Results);
 
-    private void EditDetails(ItemRef? item = null, ulong? occurrence = null)
-    {
-        if (InputPending || shownState is not { } state || catalog is null)
-            return;
-        var entry = item is null ? state.Citation.LastOrDefault() : state.Citation.FirstOrDefault(
-            entry => entry.Row.Id == item && (occurrence is null || entry.Occurrence == occurrence));
-        if (entry is null)
-            return;
+    private PickerEditTarget? FocusedCitation() =>
+        mode == PickerMode.References &&
+        Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Layout.XamlRoot) is Button { Tag: PickerEditTarget target }
+            ? target : null;
 
-        var id = entry.Row.Id;
-        occurrence = entry.Occurrence;
+    private void EditDetails(PickerEditTarget? target)
+    {
+        if (InputPending || shownState is not { } state || catalog is null || target is null ||
+            target.Index >= (ulong)state.Citation.Length || state.Citation[(int)target.Index].EditTarget != target)
+            return;
+        var entry = state.Citation[(int)target.Index];
+        var id = target.Item;
+        var occurrence = target.Occurrence;
         requestedForms = null;
         editor = new CitationDetailsEditor(entry, catalog.Locators, details =>
         {
-            bool provisional = occurrence is null && shownState?.Citation.Any(entry => entry.Row.Id == id && !entry.Added) == true;
-            SubmitAct(new PickerIntentDetails(details, id, Occurrence: occurrence), clearSearch: provisional);
+            SubmitAct(new PickerIntentDetails(details, target), clearSearch: occurrence is null);
         }, () => CloseDetails());
         if (state.Citation.Length == 1 && occurrence is { } added)
         {
@@ -346,9 +347,9 @@ public sealed partial class PickerWindow
     {
         if (editor is not { } editing || catalog is not { } choices)
             return;
-        int index = Array.FindIndex(state.Citation, entry => entry.Row.Id == editing.Item &&
-            (editing.Occurrence is null || entry.Occurrence == editing.Occurrence));
-        if (index < 0)
+        int index = (int)editing.Target.Index;
+        if (index >= state.Citation.Length || state.Citation[index].Row.Id != editing.Target.Item ||
+            (editing.Target.Occurrence is { } id && state.Citation[index].EditTarget.Occurrence != id))
         {
             CloseDetails();
             return;
@@ -361,7 +362,7 @@ public sealed partial class PickerWindow
             // An invalid form can prevent the engine from issuing a ticket for examples.
             // Its edit fix can still return this reference to the format's default form.
             editing.ShowForms(state.Screen.Notice?.Status is { Cause: PickerProblemKind.InvalidCitation, Fix: PickerFix.EditCitation } problem &&
-                problem.Item == editing.Item && (problem.Occurrence is null || problem.Occurrence == state.Citation[index].Occurrence) &&
+                problem.Item == editing.Target.Item && (problem.Occurrence is null || problem.Occurrence == state.Citation[index].EditTarget.Occurrence) &&
                 state.Forms.Contains(CitationForm.Normal)
                 ? choices.Forms.Where(option => option.Form == current || option.Form == CitationForm.Normal).ToArray()
                 : []);

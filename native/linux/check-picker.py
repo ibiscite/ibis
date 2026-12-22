@@ -729,6 +729,47 @@ def bibliography_delivery(frame, citation, reopen, _app):
         print(f"Verified the {source} copied the bibliography in plain text, HTML and RTF.")
 
 
+def repeated_page(frame, _citation, _reopen, _app):
+    search = named(frame, say("picker-search-label"))
+    title = "Lantern gardens and the rhythm of imaginary cities"
+    type_text("lantern 12")
+    wait(lambda: selected(frame, title), "Lantern was not selected")
+    key("Tab")
+
+    def shelf():
+        return next((node for node in walk(frame) if node.getRole() == pyatspi.ROLE_PUSH_BUTTON
+                     and "Vale" in plain(node.name) and "12" in plain(node.name)), None)
+
+    def locator():
+        return next((node for node in walk(frame) if plain(node.name) == say("locator-page")
+                     and node.getState().contains(pyatspi.STATE_FOCUSED)), None)
+
+    wait(lambda: search.queryText().getText(0, -1) == "" and shelf(), "Lantern was not added")
+    key("ctrl+l")
+    wait(locator, "the shortcut did not open the original")
+    click(frame, say("picker-native-repeat-reference"))
+    wait(lambda: not locator() and shelf(), "Repeat did not close the editor")
+    for route, expected, value in [("ctrl+l", "", "47"), ("Menu", "47", "51"), ("ctrl+k", "51", "63")]:
+        if route != "ctrl+l":
+            assert shelf().queryAction().doAction(0)
+            wait(lambda: selected(frame, title), "the shelf did not open")
+            key("Down")
+        key(route)
+        if route == "Menu":
+            click(frame, say("picker-native-edit-page"))
+        elif route == "ctrl+k":
+            type_text("edit page")
+            wait(lambda: selected(frame, say("picker-native-edit-page")), "Page missing in Commands")
+            key("Return")
+        field = wait(locator, route + " did not focus the locator")
+        assert field.queryText().getText(0, -1) == expected, (route, field.queryText().getText(0, -1), expected)
+        key("ctrl+a")
+        type_text(value)
+        key("Return")
+        wait(lambda: shelf() and value in plain(shelf().name), route + " lost a page")
+        print(route, plain(shelf().name), flush=True)
+
+
 def details_and_headings(frame, _citation, _reopen, _app):
     search = named(frame, say("picker-search-label"))
     title = "Lantern gardens and the rhythm of imaginary cities"
@@ -1236,6 +1277,7 @@ if __name__ == "__main__":
                     ))
                     exercise(build, library, row_menu_keys, "app.quit", text_scale=2)
                 exercise(build, "website/sample.bib", details_and_headings, "app.quit")
+                exercise(build, "website/sample.bib", repeated_page, "app.quit")
                 if os.environ.get("IBIS_PDFIUM") or build.with_name("libpdfium.so").is_file():
                     exercise(build, "native-macos/Tidal Notebook.bib", preview_attachment, "app.quit")
                 resume_draft(build)

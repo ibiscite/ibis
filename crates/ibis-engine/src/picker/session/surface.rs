@@ -45,8 +45,7 @@ impl Surface {
         match entries {
             [] => None,
             [entry] => Some(PickerShelf::Edit {
-                item: entry.row.id.clone(),
-                occurrence: entry.occurrence,
+                target: entry.edit_target.clone(),
             }),
             _ => Some(PickerShelf::References {}),
         }

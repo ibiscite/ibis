@@ -35,15 +35,6 @@ fn closed_reader_copies_and_reads_synthetic_database() {
     assert_eq!(read_fixture(source.path()).map(|s| s.schema_version), Ok(129));
 }
 
-/// Only this test can open the invented database. A real Zotero process on
-/// the machine has no bearing on it. Keep the deadline and cancellation checks.
-fn fixture_reader(cache: &Path) -> ClosedReader {
-    ClosedReader {
-        check_closed: Control::check,
-        ..ClosedReader::new(cache)
-    }
-}
-
 #[test]
 fn closed_and_committed_reads_only_load_selected_library_payloads() {
     let source = fixture();
@@ -66,7 +57,7 @@ fn closed_and_committed_reads_only_load_selected_library_payloads() {
         ",
     );
     let cache = tempfile::tempdir().unwrap();
-    let reader = fixture_reader(cache.path());
+    let reader = ClosedReader::for_fixture(cache.path());
     let personal = reader
         .read_selected(source.path(), vec![Library::User], Arc::new(|| false))
         .unwrap();
@@ -96,7 +87,7 @@ fn closed_and_committed_reads_only_load_selected_library_payloads() {
 fn annotations_are_refused_if_zotero_starts_during_the_source_check() {
     let source = fixture();
     let cache = tempfile::tempdir().unwrap();
-    fixture_reader(cache.path()).read(source.path()).unwrap();
+    ClosedReader::for_fixture(cache.path()).read(source.path()).unwrap();
     let mut checks = 0;
     let result = private_copy::Store::query_annotations(
         cache.path(),
@@ -138,7 +129,7 @@ fn newest_highlight_uses_the_closed_copy_and_stays_in_the_selected_libraries() {
     ",
     );
     let cache = tempfile::tempdir().unwrap();
-    let reader = fixture_reader(cache.path());
+    let reader = ClosedReader::for_fixture(cache.path());
     reader.read(source.path()).unwrap();
     use ibis_core::zotero::Library;
     let read = |libraries| {
@@ -186,7 +177,7 @@ fn an_items_annotations_come_in_reading_order_from_its_own_library_only() {
     ",
     );
     let cache = tempfile::tempdir().unwrap();
-    let reader = fixture_reader(cache.path());
+    let reader = ClosedReader::for_fixture(cache.path());
     reader.read(source.path()).unwrap();
     use crate::zotero_local::AnnotationKind;
     use ibis_core::zotero::Library;
