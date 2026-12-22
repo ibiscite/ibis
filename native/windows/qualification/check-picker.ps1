@@ -261,10 +261,15 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $scrollPercent = if ($page -and $page.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref]$scroll)) {
                 $scroll.Current.VerticalScrollPercent
             }
+            $noteInView = $false
             $preview = @{}
             foreach ($part in 'Sentence', 'Heading', 'Bibliography', 'Note', 'Unavailable') {
                 $item = Find-PopupId "FormatPreview$part"
                 if (-not $item) { continue }
+                if ($part -eq 'Note' -and $page) {
+                    $bounds = $item.Current.BoundingRectangle
+                    $noteInView = -not $bounds.IsEmpty -and $page.Current.BoundingRectangle.Contains($bounds)
+                }
                 $text = $null
                 if ($item.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$text)) {
                     $preview[$part] = $text.DocumentRange.GetText(-1).TrimEnd([char[]]"`r`n")
@@ -276,6 +281,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                       query = $value.Current.Value; searchFocused = $filter.Current.HasKeyboardFocus
                       choiceStatus = $(if ($choice) { $choice.Current.ItemStatus })
                       pageFocused = [bool]($page -and $page.Current.HasKeyboardFocus); scrollPercent = $scrollPercent
+                      noteInView = $noteInView
                       empty = [bool](Find-PopupId 'FormatNoMatches')
                       saveError = [bool](Find-PopupId 'FormatError')
                       searchError = [bool](Find-PopupId 'FormatSearchError') }

@@ -83,7 +83,9 @@ def exercise(app, environment, module, driver, pictures):
 
             def bottom():
                 state = popover()
-                if state.get("scrollPercent") is not None and state["scrollPercent"] >= 100:
+                # A short note can fit entirely, with no vertical scroll range.
+                percent = state.get("scrollPercent")
+                if state.get("noteInView") or (percent is not None and percent >= 100):
                     return state["preview"]
 
             return wait(process, bottom, "End to reach the bottom of the sample")
