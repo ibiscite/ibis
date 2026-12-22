@@ -200,9 +200,17 @@ export function csharpBindings(schemas, adjacent, actionIds) {
     "",
     "internal static class EngineRequests",
     "{",
-    ...calls.filter(({ turn }) => turn !== "held").map(({ member, params, result }) =>
+    ...calls.filter(({ turn, method }) => turn !== "held" && !method.startsWith("preview/")).map(({ member, params, result }) =>
       `    internal static Task<${result}> ${member}Async(this PickerEngine client, ${params} request, CancellationToken cancellation) =>\n` +
       `        client.CallAsync(EngineMethods.${member}, request, cancellation);`),
+    "}",
+    "",
+    "internal abstract class PreviewRequests",
+    "{",
+    "    protected abstract Task<PreviewWireReply> Call<T>(EngineMethod<T, PreviewWireReply> method, T request, CancellationToken token);",
+    ...calls.filter(({ method }) => method.startsWith("preview/")).map(({ member, params, result }) =>
+      `    protected Task<${result}> ${member}Async(${params} request, CancellationToken token) =>\n` +
+      `        Call(EngineMethods.${member}, request, token);`),
     "}",
     "",
     "// Computed members that shells add in partial records never reach the wire.",

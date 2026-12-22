@@ -37,9 +37,9 @@ internal sealed class PreviewFailure(PreviewWireReplyFailure failure) : IOExcept
     internal PreviewWireReplyFailure Failure { get; } = failure;
 }
 
-internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn)
+internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : PreviewRequests
 {
-    private async Task<PreviewWireReply> Call<T>(EngineMethod<T, PreviewWireReply> method, T parameters,
+    protected override async Task<PreviewWireReply> Call<T>(EngineMethod<T, PreviewWireReply> method, T parameters,
         CancellationToken token)
     {
         PreviewWireReply? reply = null;
@@ -63,7 +63,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn)
                 try
                 {
                     // Cancel also retires an open or tile that crossed this request on the pipe.
-                    await Empty(EngineMethods.PreviewCancel, new(started.Job), CancellationToken.None);
+                    await Empty(PreviewCancelAsync(new(started.Job), CancellationToken.None));
                     await completion.WaitAsync(TimeSpan.FromSeconds(5));
                 }
                 catch (Exception cleanup) when (PickerWindow.IsEngineError(cleanup) ||
@@ -93,12 +93,12 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn)
     internal static WinPreviewHit Hit(PreviewWireHit hit) => new(Place(hit.Place), hit.Rects.Select(Rect).ToArray(), hit.Snippet);
 
     internal async Task<WinPreviewShortcuts> Keys(CancellationToken token) =>
-        await Call(EngineMethods.PreviewKeys, new(), token) is PreviewWireReplyKeys keys
+        await PreviewKeysAsync(new(), token) is PreviewWireReplyKeys keys
             ? new(keys.Shortcuts.Select(key => new WinPreviewShortcut(key.Id, key.Title, key.Key, key.Label)).ToArray())
             : throw InvalidReply();
 
     internal async Task<PreviewWireReplyWords> Words(CancellationToken token) =>
-        await Call(EngineMethods.PreviewWords, new(), token) is PreviewWireReplyWords words
+        await PreviewWordsAsync(new(), token) is PreviewWireReplyWords words
             ? words
             : throw InvalidReply();
 
@@ -112,7 +112,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn)
             { Key: { } key } => new PreviewWireTargetRequestKey(key),
             _ => throw InvalidReply(),
         };
-        if (await Call(EngineMethods.PreviewOpen, new(source, LibraryFile: libraryFile, Printed: printed,
+        if (await PreviewOpenAsync(new(source, LibraryFile: libraryFile, Printed: printed,
             Peek: peek, Handoff: handoff), token) is not PreviewWireReplyOpen { Value: not null } opened)
             throw InvalidReply();
         var doc = opened.Value;
@@ -135,27 +135,27 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn)
     }
 
     internal async Task<WinPreviewPage> Page(ulong doc, uint page, CancellationToken token) =>
-        await Call(EngineMethods.PreviewPage, new(doc, page), token) is PreviewWireReplyPage { Value: not null } result
+        await PreviewPageAsync(new(doc, page), token) is PreviewWireReplyPage { Value: not null } result
             ? Page(result.Value) : throw InvalidReply();
 
     internal async Task<WinPreviewOutline> Outline(ulong doc, CancellationToken token) =>
-        await Call(EngineMethods.PreviewOutline, new(doc), token) is PreviewWireReplyOutline { Value: not null } result
+        await PreviewOutlineAsync(new(doc), token) is PreviewWireReplyOutline { Value: not null } result
             ? new(result.Value.Entries.Select(entry => new WinPreviewBookmark(entry.Title,
                 checked((uint)entry.Level), Place(entry.Place))).ToArray(), result.Value.Inferred) : throw InvalidReply();
 
     internal async Task<PdfRenderPageText> Text(ulong doc, uint page, CancellationToken token) =>
-        await Call(EngineMethods.PreviewText, new(doc, page), token) is PreviewWireReplyText { Value: not null } result
+        await PreviewTextAsync(new(doc, page), token) is PreviewWireReplyText { Value: not null } result
             ? result.Value : throw InvalidReply();
 
     internal async Task<WinPreviewFind> Find(ulong doc, string query, uint from, CancellationToken token,
         PreviewWireFindMode mode = PreviewWireFindMode.Text) =>
-        await Call(EngineMethods.PreviewFind, new(doc, mode, query, from), token) is PreviewWireReplyHits { Value: not null } result
+        await PreviewFindAsync(new(doc, mode, query, from), token) is PreviewWireReplyHits { Value: not null } result
             ? new(result.Value.Hits.Select(Hit).ToArray(), checked((uint)result.Value.SearchedPages), result.Value.Done)
             : throw InvalidReply();
 
     internal async Task<WinPreviewSelection> Select(ulong doc, WinPreviewPoint from, WinPreviewPoint to, bool region,
         CancellationToken token) =>
-        await Call(EngineMethods.PreviewSelect, new(doc, new(from.Page, from.X, from.Y),
+        await PreviewSelectAsync(new(doc, new(from.Page, from.X, from.Y),
             region ? PreviewWireSelectionMode.Region : PreviewWireSelectionMode.Text, new(to.Page, to.X, to.Y)),
             token) is PreviewWireReplySelection { Value: not null } result
             ? new(result.Value.Id, result.Value.Text, result.Value.RectsByPage.Select(rects =>
@@ -164,28 +164,28 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn)
 
     internal async Task<PreviewWireEffect> Act(ulong doc, string action, uint? page, uint? fromPage, ulong? selection,
         CancellationToken token, string? note = null, PreviewWireReview? review = null) =>
-        await Call(EngineMethods.PreviewAct, new(PreviewWireActionConverter.Parse(action) ?? throw InvalidReply(),
+        await PreviewActAsync(new(PreviewWireActionConverter.Parse(action) ?? throw InvalidReply(),
             doc, FromPage: fromPage, Page: page, Selection: selection, Note: note, Review: review), token) is PreviewWireReplyEffect { Value: not null } result ? result.Value : throw InvalidReply();
 
-    private async Task Empty<T>(EngineMethod<T, PreviewWireReply> method, T parameters, CancellationToken token)
+    private static async Task Empty(Task<PreviewWireReply> reply)
     {
-        if (await Call(method, parameters, token) is not PreviewWireReplyEmpty)
+        if (await reply is not PreviewWireReplyEmpty)
             throw InvalidReply();
     }
 
     internal Task Place(ulong doc, WinPreviewPlace place, string? printed, CancellationToken token) =>
-        Empty(EngineMethods.PreviewPlace, new(doc, place.Page, printed, place.Y), token);
+        Empty(PreviewPlaceAsync(new(doc, place.Page, printed, place.Y), token));
 
     internal Task Release(ulong doc, ulong lease) =>
-        Empty(EngineMethods.PreviewRelease, new(doc, lease), CancellationToken.None);
+        Empty(PreviewReleaseAsync(new(doc, lease), CancellationToken.None));
 
     internal Task Close(ulong doc, CancellationToken token) =>
-        Empty(EngineMethods.PreviewClose, new(doc), token);
+        Empty(PreviewCloseAsync(new(doc), token));
 
     internal async Task<WriteableBitmap> Tile(ulong doc, uint page, uint scale, WinPreviewClip? clip, CancellationToken token, bool prefetch = false)
     {
         var region = clip is null ? null : new PdfRenderPixelRect(clip.Height, clip.Width, clip.X, clip.Y);
-        if (await Call(EngineMethods.PreviewTile, new(doc, page, scale, region, prefetch), token) is not PreviewWireReplyTile { Value: not null } result)
+        if (await PreviewTileAsync(new(doc, page, scale, region, prefetch), token) is not PreviewWireReplyTile { Value: not null } result)
             throw InvalidReply();
         var tile = result.Value;
         try

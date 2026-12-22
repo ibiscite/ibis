@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::PixelRect;
 pub use ibis_core::contract::preview::*;
 
-#[derive(Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 #[schemars(rename = "PreviewWireTargetRequest")]
 pub enum PreviewTargetRequest {
@@ -138,7 +138,7 @@ pub enum PreviewAction {
     Zotero,
 }
 
-#[derive(Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PreviewWireActRequest")]
 pub struct PreviewActRequest {
@@ -152,8 +152,23 @@ pub struct PreviewActRequest {
     pub review: Option<PreviewReview>,
 }
 
+impl PreviewActRequest {
+    pub fn new(doc: u64, action: PreviewAction) -> Self {
+        Self {
+            doc,
+            action,
+            page: None,
+            from_page: None,
+            print_pages: None,
+            selection: None,
+            note: None,
+            review: None,
+        }
+    }
+}
+
 /// Half-open UTF-16 positions from native text controls. Only OCR can be edited.
-#[derive(Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PreviewWireReview")]
 pub struct PreviewReview {

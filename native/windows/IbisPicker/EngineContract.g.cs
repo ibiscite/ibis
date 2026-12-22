@@ -433,34 +433,6 @@ internal static class EngineRequests
         client.CallAsync(EngineMethods.PickerPeek, request, cancellation);
     internal static Task<PickerDragResult> PickerDragAsync(this PickerEngine client, PickerDragRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.PickerDrag, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewOpenAsync(this PickerEngine client, PreviewWireOpenRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewOpen, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewPageAsync(this PickerEngine client, PreviewWirePageRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewPage, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewOutlineAsync(this PickerEngine client, PreviewWireDocRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewOutline, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewTileAsync(this PickerEngine client, PreviewWireTileRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewTile, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewReleaseAsync(this PickerEngine client, PreviewWireReleaseRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewRelease, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewTextAsync(this PickerEngine client, PreviewWirePageRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewText, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewFindAsync(this PickerEngine client, PreviewWireFindRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewFind, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewSelectAsync(this PickerEngine client, PreviewWireSelectRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewSelect, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewActAsync(this PickerEngine client, PreviewWireActRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewAct, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewPlaceAsync(this PickerEngine client, PreviewWirePlaceRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewPlace, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewCloseAsync(this PickerEngine client, PreviewWireDocRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewClose, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewCancelAsync(this PickerEngine client, PreviewWireJobRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewCancel, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewKeysAsync(this PickerEngine client, PreviewWireCatalogueRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewKeys, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewWordsAsync(this PickerEngine client, PreviewWireCatalogueRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewWords, request, cancellation);
     internal static Task<PickerState> PickerChangeFormatAsync(this PickerEngine client, PickerChangeFormatRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.PickerChangeFormat, request, cancellation);
     internal static Task<FormDetails> PickerFormsAsync(this PickerEngine client, PickerFormsRequest request, CancellationToken cancellation) =>
@@ -527,6 +499,39 @@ internal static class EngineRequests
         client.CallAsync(EngineMethods.HomeStart, request, cancellation);
     internal static Task<HomeJobState> HomeCancelAsync(this PickerEngine client, HomeJobRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.HomeCancel, request, cancellation);
+}
+
+internal abstract class PreviewRequests
+{
+    protected abstract Task<PreviewWireReply> Call<T>(EngineMethod<T, PreviewWireReply> method, T request, CancellationToken token);
+    protected Task<PreviewWireReply> PreviewOpenAsync(PreviewWireOpenRequest request, CancellationToken token) =>
+        Call(EngineMethods.PreviewOpen, request, token);
+    protected Task<PreviewWireReply> PreviewPageAsync(PreviewWirePageRequest request, CancellationToken token) =>
+        Call(EngineMethods.PreviewPage, request, token);
+    protected Task<PreviewWireReply> PreviewOutlineAsync(PreviewWireDocRequest request, CancellationToken token) =>
+        Call(EngineMethods.PreviewOutline, request, token);
+    protected Task<PreviewWireReply> PreviewTileAsync(PreviewWireTileRequest request, CancellationToken token) =>
+        Call(EngineMethods.PreviewTile, request, token);
+    protected Task<PreviewWireReply> PreviewReleaseAsync(PreviewWireReleaseRequest request, CancellationToken token) =>
+        Call(EngineMethods.PreviewRelease, request, token);
+    protected Task<PreviewWireReply> PreviewTextAsync(PreviewWirePageRequest request, CancellationToken token) =>
+        Call(EngineMethods.PreviewText, request, token);
+    protected Task<PreviewWireReply> PreviewFindAsync(PreviewWireFindRequest request, CancellationToken token) =>
+        Call(EngineMethods.PreviewFind, request, token);
+    protected Task<PreviewWireReply> PreviewSelectAsync(PreviewWireSelectRequest request, CancellationToken token) =>
+        Call(EngineMethods.PreviewSelect, request, token);
+    protected Task<PreviewWireReply> PreviewActAsync(PreviewWireActRequest request, CancellationToken token) =>
+        Call(EngineMethods.PreviewAct, request, token);
+    protected Task<PreviewWireReply> PreviewPlaceAsync(PreviewWirePlaceRequest request, CancellationToken token) =>
+        Call(EngineMethods.PreviewPlace, request, token);
+    protected Task<PreviewWireReply> PreviewCloseAsync(PreviewWireDocRequest request, CancellationToken token) =>
+        Call(EngineMethods.PreviewClose, request, token);
+    protected Task<PreviewWireReply> PreviewCancelAsync(PreviewWireJobRequest request, CancellationToken token) =>
+        Call(EngineMethods.PreviewCancel, request, token);
+    protected Task<PreviewWireReply> PreviewKeysAsync(PreviewWireCatalogueRequest request, CancellationToken token) =>
+        Call(EngineMethods.PreviewKeys, request, token);
+    protected Task<PreviewWireReply> PreviewWordsAsync(PreviewWireCatalogueRequest request, CancellationToken token) =>
+        Call(EngineMethods.PreviewWords, request, token);
 }
 
 // Computed members that shells add in partial records never reach the wire.
