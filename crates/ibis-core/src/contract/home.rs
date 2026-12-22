@@ -2,7 +2,7 @@
 //! that starts it. Scoped job events carry progress and the final result.
 
 use super::change::EntryFields;
-use super::{ItemRef, Language, Place};
+use super::{Fingerprint, ItemRef, Language, Place};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +29,7 @@ pub struct HomeModel {
     pub exports: Vec<HomeExport>,
     pub styles: Vec<super::settings::SettingsCatalogueOption>,
     pub document_extensions: Vec<String>,
+    pub library_import_extensions: Vec<String>,
     pub words: HomeWords,
     /// Synced cloud folders on this computer. A pack saved in one can be
     /// shared as a link by that service, from the system share menu.
@@ -215,6 +216,12 @@ pub enum HomeWork {
     Upload {
         confirmation: String,
     },
+    ZoteroCollection {
+        revision: u64,
+        path: String,
+        library: super::LibraryId,
+        confirm: Option<super::Fingerprint>,
+    },
     ArchiveLink {
         revision: u64,
         url: String,
@@ -225,6 +232,9 @@ pub enum HomeWork {
     /// Check every DOI and ISBN of the open library, ask ORCID for fuller
     /// names and Unpaywall for free copies, as far as each is switched on.
     CheckLibrary {},
+    LibraryChange {
+        change: HomeLibraryChange,
+    },
     /// A finding's `Rename` fix: write `to` for `from` on `line`, then check
     /// the document again offline. The report carries the change's `undo`.
     RenameKey {
@@ -347,6 +357,151 @@ pub enum HomeResult {
         path: String,
         message: String,
     },
+    LibraryChanged {
+        item: Option<ItemRef>,
+    },
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomeBrowseRequest {
+    pub language: Language,
+    pub query: HomeLibraryQuery,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomeLibraryQuery {
+    pub query: String,
+    pub trash: bool,
+    pub collection: Option<String>,
+    pub saved_search: Option<String>,
+    pub selected: Option<ItemRef>,
+    pub sort: Option<HomeLibrarySort>,
+    pub pdf: Option<HomeLibraryPdf>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum HomeLibrarySort {
+    DateAdded,
+    Title,
+    Author,
+    Year,
+    Relevance,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum HomeLibraryPdf {
+    With,
+    Without,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct HomeLibraryView {
+    pub query: HomeLibraryQuery,
+    pub rows: Vec<HomeLibraryRow>,
+    pub selected: Option<HomeLibraryRow>,
+    pub collections: Vec<HomeLibraryChoice>,
+    pub saved_searches: Vec<HomeLibraryChoice>,
+    pub summary: String,
+    pub words: HomeLibraryWords,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeLibraryRow {
+    pub item: ItemRef,
+    pub revision: Fingerprint,
+    pub title: String,
+    pub author: String,
+    pub year: String,
+    pub notes: String,
+    pub has_pdf: bool,
+    pub collections: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct HomeLibraryChoice {
+    pub id: String,
+    pub title: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct HomeLibraryWords {
+    pub search: String,
+    pub add: String,
+    pub save: String,
+    pub edit: String,
+    pub title: String,
+    pub author: String,
+    pub year: String,
+    pub notes: String,
+    pub cite: String,
+    pub trash: String,
+    pub move_to_trash: String,
+    pub restore: String,
+    pub collections: String,
+    pub new_collection: String,
+    pub add_to_collection: String,
+    pub saved_searches: String,
+    pub save_search: String,
+    pub name: String,
+    pub all: String,
+    pub sort: String,
+    pub date_added: String,
+    pub relevance: String,
+    pub with_pdf: String,
+    pub without_pdf: String,
+    pub import_files: String,
+    pub back: String,
+    pub cancel: String,
+    pub documents: String,
+    pub empty: String,
+    pub pdf: String,
+    pub refresh: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum HomeLibraryChange {
+    Add {
+        title: String,
+        author: String,
+        year: String,
+        notes: String,
+    },
+    Edit {
+        item: ItemRef,
+        revision: Fingerprint,
+        title: String,
+        author: String,
+        year: String,
+        notes: String,
+    },
+    Trash {
+        item: ItemRef,
+        revision: Fingerprint,
+    },
+    Restore {
+        item: ItemRef,
+        revision: Fingerprint,
+    },
+    CreateCollection {
+        name: String,
+    },
+    AddToCollection {
+        item: ItemRef,
+        revision: Fingerprint,
+        collection: String,
+    },
+    SaveSearch {
+        name: String,
+        query: HomeLibraryQuery,
+    },
+    ImportFiles {
+        paths: Vec<String>,
+    },
 }
 
 /// A turn in the local Library. Commands and field order belong to the
@@ -421,14 +576,14 @@ pub struct HomeOverviewRequest {
     pub language: Language,
     /// The library the window works on, when the shell chose one.
     pub library_file: Option<String>,
-    pub browse: Option<HomeLibraryQuery>,
+    pub browse: Option<HomeSourceQuery>,
 }
 
 /// Send the returned query back unchanged to refresh. Paging supplies a
 /// new offset without a selection. Item identity takes priority over offset.
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct HomeLibraryQuery {
+pub struct HomeSourceQuery {
     pub text: String,
     pub year: Option<String>,
     pub offset: usize,
@@ -437,18 +592,18 @@ pub struct HomeLibraryQuery {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HomeBrowsePage {
-    pub query: HomeLibraryQuery,
+    pub query: HomeSourceQuery,
     pub years: Vec<String>,
     pub matches: String,
     pub previous: Option<usize>,
     pub next: Option<usize>,
-    pub rows: Vec<HomeLibraryRow>,
+    pub rows: Vec<HomeSourceRow>,
     pub peek: Option<String>,
     pub actions: Vec<HomeAction>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct HomeLibraryRow {
+pub struct HomeSourceRow {
     pub item: ItemRef,
     pub title: String,
     pub byline: String,
@@ -506,6 +661,8 @@ pub struct HomeDocumentTools {
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomeReport {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<HomeAction>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tools: Option<Box<HomeDocumentTools>>,
     pub message: String,
@@ -606,6 +763,12 @@ pub enum HomeTarget {
     },
     OpenLink {
         url: String,
+    },
+    ZoteroCollection {
+        path: String,
+        library: super::LibraryId,
+        name: String,
+        confirm: Option<super::Fingerprint>,
     },
     Archive {
         url: String,

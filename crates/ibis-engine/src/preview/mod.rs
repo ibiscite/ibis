@@ -41,10 +41,11 @@ pub struct PreviewAttachment {
     pub availability: TextAvailability,
 }
 
-/// Identity stays stable across edits. The content digest below identifies the
+/// The attachment is stable across edits. The content digest identifies the
 /// bytes in the child. Neither is an attachment ID suitable for quoting.
 #[derive(Debug, Clone)]
 pub struct PreviewSource {
+    /// Attachment identity for finding an already open Reader window.
     pub identity: Fingerprint,
     /// Switcher token for this library revision. A standalone file has none.
     pub selected: Option<Fingerprint>,
@@ -57,6 +58,17 @@ pub struct PreviewSource {
     pub path: PathBuf,
     pub stamp: Option<ibis_sources::pdf::PdfStamp>,
     pub attachments: Vec<PreviewAttachment>,
+}
+
+impl PreviewSource {
+    pub(crate) fn place_key(&self) -> Fingerprint {
+        if self.reference.is_none() {
+            // The place store scopes this key to the revision, even when the file moves.
+            Fingerprint::of_bytes(b"ibis standalone pdf")
+        } else {
+            self.identity.clone()
+        }
+    }
 }
 
 pub struct PreviewDocument {
@@ -101,7 +113,6 @@ pub enum PreviewWork {
         profile: Option<String>,
     },
     Contents,
-    Print,
     ReadPage(u32),
     Labels,
     Inspect {
@@ -113,6 +124,7 @@ pub enum PreviewWork {
     Outline,
     Text(u32),
     Objects(u32),
+    Print(Option<Vec<u32>>),
     Tile {
         tile: Tile,
         prefetch: bool,
@@ -126,8 +138,8 @@ pub enum PreviewResult {
     Contents { entries: Vec<Bookmark>, inferred: bool },
     Text(PageText),
     Objects(Vec<ObjectBounds>),
+    Print(tempfile::NamedTempFile),
     Tile(TileLease),
-    Print(tempfile::TempPath),
     Reading(PageInfo, Option<PageText>, String),
     Labels(Vec<Option<String>>),
     Inspected(Vec<(PageInfo, Option<PageText>)>),
@@ -145,8 +157,8 @@ struct Shared {
 }
 
 struct Document {
-    snapshot: Arc<Vec<u8>>,
     revision: Fingerprint,
+    snapshot: Arc<Vec<u8>>,
     cache: Arc<Mutex<cache::Cache>>,
     renderer: Mutex<Option<Renderer>>,
 }
@@ -186,8 +198,8 @@ impl Shared {
         deadline: Instant,
     ) -> Result<(Arc<Document>, PreviewDocument), PreviewError> {
         let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
-        let (source, bytes) = engine.preview_snapshot(target, cancel)?;
-        let revision = Fingerprint::of_bytes(&bytes);
+        let (source, revision, bytes) = engine.preview_snapshot(target, cancel)?;
+        let bytes = Arc::new(bytes);
         if stopped() {
             cancel.check()?;
             return Err(RenderError::Timeout.into());
@@ -203,8 +215,8 @@ impl Shared {
             let slot = docs.entry(revision.as_str().to_owned()).or_default();
             slot.upgrade().unwrap_or_else(|| {
                 let doc = Arc::new(Document {
-                    snapshot: Arc::new(bytes),
                     revision: revision.clone(),
+                    snapshot: bytes.clone(),
                     cache: self.cache.clone(),
                     renderer: Mutex::default(),
                 });
@@ -277,13 +289,22 @@ impl Document {
         cancel: &Cancellation,
         deadline: Instant,
     ) -> Result<PreviewResult, PreviewError> {
+        cancel.check()?;
+        if matches!(task, PreviewWork::Print(None)) {
+            return stage_print(&self.snapshot, cancel);
+        }
         let mut guard = self.renderer.recover_lock();
         let renderer = guard.as_mut().ok_or(PreviewError::Stale)?;
         cancel.check()?;
         let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
         let request = match task {
-            PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } => return Err(PreviewError::Stale),
-            PreviewWork::Print => return stage_print(&self.snapshot, cancel).map(PreviewResult::Print),
+            PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } | PreviewWork::Print(None) => {
+                return Err(PreviewError::Stale);
+            }
+            PreviewWork::Print(Some(pages)) => {
+                let output = renderer.call(Request::Export(pages), &stopped)?;
+                return stage_print(&output.bytes, cancel);
+            }
             PreviewWork::Labels => {
                 let n = renderer.pages() as usize;
                 let labels = engine
@@ -399,20 +420,18 @@ impl Document {
     }
 }
 
-/// Stage only the frozen revision. A cancelled job drops its private file.
-fn stage_print(snapshot: &[u8], cancel: &Cancellation) -> Result<tempfile::TempPath, PreviewError> {
-    use std::io::Write;
-    cancel.check()?;
+fn stage_print(bytes: &[u8], cancel: &Cancellation) -> Result<PreviewResult, PreviewError> {
+    use std::io::Write as _;
     let mut file = tempfile::Builder::new()
         .prefix("ibis-print-")
         .suffix(".pdf")
         .tempfile()
         .map_err(|_| PreviewError::Cache)?;
-    for chunk in snapshot.chunks(64 * 1024) {
+    for chunk in bytes.chunks(64 * 1024) {
         cancel.check()?;
         file.write_all(chunk).map_err(|_| PreviewError::Cache)?;
     }
-    Ok(file.into_temp_path())
+    Ok(PreviewResult::Print(file))
 }
 
 fn inferred_headings(page: u32, words: &PageText, entries: &mut Vec<Bookmark>) {

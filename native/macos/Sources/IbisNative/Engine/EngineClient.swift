@@ -136,8 +136,14 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    func homeBrowse(_ language: Language, query: HomeLibraryQuery) async throws -> HomeLibraryView {
+        try await onQueue {
+            try self.read(HomeBrowseMethod.self, HomeBrowseRequest(language: language, query: query), restoring: false)
+        }
+    }
+
     /// The Library page's account of the library: a quick read, never a window job.
-    func homeOverview(_ language: Language, libraryFile: URL?, browse: HomeLibraryQuery?) async throws -> HomeLibraryOverview {
+    func homeOverview(_ language: Language, libraryFile: URL?, browse: HomeSourceQuery?) async throws -> HomeLibraryOverview {
         try await onQueue {
             try self.read(HomeOverviewMethod.self,
                           HomeOverviewRequest(browse: browse, language: language, libraryFile: libraryFile?.path), restoring: false)
@@ -325,7 +331,7 @@ final class EngineClient: @unchecked Sendable {
                 home.continuation.finish()
                 self.home = nil
             }
-        case .settings: settingsListener?.yield(())
+        case .settings, .library: settingsListener?.yield(())
         case .preview(let job, let reply) where change.session == changeCursor?.session && change.revision == job:
             previews[job]?.complete(reply)
         case .peek(let includePdf, let item, let peek) where change.session == changeCursor?.session:
@@ -790,6 +796,7 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue {
             guard let socket = self.socket, !self.restoredSession else { throw LinkError.changed }
             let app = self.lastOpening?.app
+            let lookup = WriteLookup(operation: request.delivery, session: self.changeCursor?.session)
             do {
                 var heldUntil: ContinuousClock.Instant?
                 var effectAt: ContinuousClock.Instant?
@@ -879,6 +886,13 @@ final class EngineClient: @unchecked Sendable {
                     return receipt
                 } catch {
                     self.socket = nil
+                    // Only read the durable result. Never resend the grant or receipt.
+                    let recovery = self.separateConnection()
+                    if let link = try? recovery.connect(restoring: false),
+                       let reply = try? recovery.exchange(WriteLookupMethod.self, lookup, on: link),
+                       let receipt = reply.receipt {
+                        return receipt
+                    }
                     let word: PickerWord
                     switch (facts.wordRefused == true, facts.effect) {
                     case (_, .copied(.clipboardChanged)): word = .deliveryClipboardChanged

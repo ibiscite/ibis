@@ -291,13 +291,7 @@ pub fn clear_append(append: &ProjectAppendUndo) {
 
 /// Show the additions that need review or confirmation.
 pub fn set_ai_additions(additions: &AiAdditionState) {
-    let label = if additions.count > 0 {
-        Some(additions.label.clone())
-    } else if additions.confirmation.is_some() {
-        Some(crate::word("ai-add-review"))
-    } else {
-        None
-    };
+    let label = (additions.count > 0).then(|| additions.label.clone());
     change(|state| state.ai_additions = label);
 }
 

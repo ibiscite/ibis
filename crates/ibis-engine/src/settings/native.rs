@@ -1327,6 +1327,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
             settings.device.pause_ai,
             backup_folder.as_ref(),
         ),
+        first_run: super::first_run(file, settings),
         unpaywall_email: portable.unpaywall_email.clone(),
         kept_bib: settings.device.kept_bib.as_ref().map(|file| file.display().to_string()),
         editor_endpoint: SettingsEditorEndpoint {
@@ -1560,19 +1561,19 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
                 }
                 return change_device(owner, |settings| {
                     let device = &mut settings.device;
-                    if key == "attachment_text" {
-                        device.attachment_text = ids;
+                    let (selected, other) = if key == "attachment_text" {
+                        (&mut device.attachment_text, &mut device.attachment_text_once)
                     } else {
-                        device.attachment_text_once = ids;
-                    }
-                    device.attachment_text_grants.retain(|id, _| {
-                        device.attachment_text.contains(id) || device.attachment_text_once.contains(id)
-                    });
-                    for id in device.attachment_text.iter().chain(&device.attachment_text_once) {
-                        device
-                            .attachment_text_grants
-                            .entry(id.clone())
-                            .or_insert_with(|| super::agent_access::attribution(SettingsGrantActor::CommandLine));
+                        (&mut device.attachment_text_once, &mut device.attachment_text)
+                    };
+                    other.retain(|id| !ids.contains(id));
+                    *selected = ids;
+                    device.attachment_text_grants.retain(|id, _| other.contains(id));
+                    for id in selected {
+                        device.attachment_text_grants.insert(
+                            id.clone(),
+                            super::agent_access::attribution(SettingsGrantActor::CommandLine),
+                        );
                     }
                 });
             }
@@ -2278,6 +2279,22 @@ mod tests {
         assert!(!backup.contains("attachment_text_outside_library"), "{backup}");
         let off = change(SettingsChangeRequest::SetOutsideFiles { enabled: false }).unwrap();
         assert!(!off.outside_files);
+    }
+
+    #[test]
+    fn welcome_requires_no_choice_and_an_empty_built_in_library() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("settings.json");
+        let mut settings = Settings::default();
+        assert!(result(&settings, &file, None).unwrap().first_run);
+        settings.portable.library = Some(LibrarySetting::Bibtex(directory.path().join("invented.bib")));
+        assert!(!result(&settings, &file, None).unwrap().first_run);
+        settings.portable.library = None;
+        let mut library = crate::library::store::LocalLibrary::open_in(directory.path()).unwrap();
+        assert!(result(&settings, &file, None).unwrap().first_run);
+        let fields = serde_json::from_value(serde_json::json!({"type":"book","title":"Invented tides"})).unwrap();
+        library.add(fields, None, None).unwrap().published.unwrap();
+        assert!(!result(&settings, &file, None).unwrap().first_run);
     }
 
     #[test]

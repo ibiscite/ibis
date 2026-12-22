@@ -43,6 +43,7 @@ export default {
   "start": "The private LibreOffice instance didn’t start.",
   "step-bibliography": "Add Bibliography",
   "step-insert": "Add Citation",
+  "step-locator": "Edit Citation",
   "step-refresh": "Refresh Citations",
   "unfinished": "LibreOffice didn’t finish the change. Check the document, then try again."
 };

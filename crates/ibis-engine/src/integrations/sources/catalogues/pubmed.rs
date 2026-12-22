@@ -26,23 +26,33 @@ pub(super) fn record(http: &Http, pmid: &str, cancel: &Cancellation) -> Result<V
         }
     }
     cancel.check()?;
+    summary(http, "pubmed", pmid)
+}
+
+pub(super) fn summary(http: &Http, db: &str, uid: &str) -> Result<Value, EngineError> {
     let mut endpoint = http.endpoint("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi")?;
     endpoint
         .query_pairs_mut()
-        .append_pair("db", "pubmed")
-        .append_pair("id", pmid)
+        .append_pair("db", db)
+        .append_pair("id", uid)
         .append_pair("retmode", "json");
     let summary = metadata(http, &endpoint, JSON)?;
-    from_summary(&summary, pmid)
+    from_summary(&summary, db, uid)
 }
 
-fn from_summary(summary: &Value, pmid: &str) -> Result<Value, EngineError> {
+fn from_summary(summary: &Value, db: &str, uid: &str) -> Result<Value, EngineError> {
     let result = summary["result"].as_object().ok_or_else(service)?;
     let record = result
-        .get(pmid)
-        .filter(|record| record["uid"].as_str() == Some(pmid))
+        .get(uid)
+        .filter(|record| record["uid"].as_str() == Some(uid))
         .ok_or_else(not_found)?;
-    let mut item = json!({"type": "article-journal", "title": record["title"], "PMID": pmid});
+    let mut item = json!({"type": "article-journal", "title": record["title"]});
+    if db == "pmc" {
+        item["PMCID"] = json!(format!("PMC{uid}"));
+        item["URL"] = json!(format!("https://pmc.ncbi.nlm.nih.gov/articles/PMC{uid}/"));
+    } else {
+        item["PMID"] = json!(uid);
+    }
     for (from, to) in [
         ("fulljournalname", "container-title"),
         ("source", "container-title-short"),
@@ -98,7 +108,7 @@ fn from_summary(summary: &Value, pmid: &str) -> Result<Value, EngineError> {
     {
         item["DOI"] = json!(doi);
     }
-    normalize_record(item, &format!("pmid:{pmid}"))
+    normalize_record(item, &format!("{}:{uid}", if db == "pmc" { "pmcid" } else { "pmid" }))
 }
 
 /// A PubMed summary name, "Family Initials" with an optional suffix such as

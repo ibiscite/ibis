@@ -10,8 +10,10 @@ from functools import cmp_to_key
 import secrets
 
 import uno
+import unohelper
 from com.sun.star.beans import PropertyValue
 from com.sun.star.beans.PropertyAttribute import REMOVABLE
+from com.sun.star.document import XUndoAction
 from com.sun.star.text.ControlCharacter import PARAGRAPH_BREAK
 
 
@@ -36,16 +38,49 @@ def entries(container):
     return (container.getByIndex(index) for index in range(container.getCount()))
 
 
+def read_prefs(properties):
+    return [[prop.Name, properties.getPropertyValue(prop.Name)]
+            for prop in properties.getPropertySetInfo().getProperties()
+            if prop.Name.startswith(PREF) and prop.Name[len(PREF):].isdecimal()]
+
+
+def set_prefs(properties, prefs):
+    for name, _ in read_prefs(properties):
+        properties.removeProperty(name)
+    for name, value in prefs:
+        properties.addProperty(name, REMOVABLE, value)
+
+
+class UndoPreferences(unohelper.Base, XUndoAction):
+    # Writer does not record user-defined properties in its text undo.
+
+    Title = ""  # The enclosing undo context supplies the localized title.
+
+    def __init__(self, properties, before, after):
+        self.properties = properties
+        self.before = before
+        self.after = after
+
+    def undo(self):
+        set_prefs(self.properties, self.before)
+
+    def redo(self):
+        set_prefs(self.properties, self.after)
+
+
 class Writer:
     """`at` names a body paragraph for the headless runner; `live` puts new
     fields at the cursor in the document's window instead."""
 
-    def __init__(self, document, at=None, live=False):
+    def __init__(self, document, at=None, live=False, context=None):
         self.document = document
+        self.context = context or uno.getComponentContext()
         self.body = document.getText()
         self.at = at
         self.live = live
+        self.undo_title = ""
         self.properties = document.getDocumentProperties().getUserDefinedProperties()
+        self.snapshot = None
         if live:
             self.controller = document.getCurrentController()
             view = self.controller.getViewCursor()
@@ -69,7 +104,8 @@ class Writer:
         located = []
         for prefix, contents in ((CITATION, self.document.getReferenceMarks()),
                                  (BIBLIOGRAPHY, self.document.getTextSections())):
-            for code in contents.getElementNames():
+            # After Undo Writer can list the same mark name twice.
+            for code in dict.fromkeys(contents.getElementNames()):
                 if not code.startswith(prefix):
                     continue
                 obj = contents.getByName(code)
@@ -97,13 +133,16 @@ class Writer:
             prefix = f"{story}{note}." if note else story
             yield {"id": f"{prefix}{counts[key]}", "code": obj.Name, "text": anchor.String, "note": note}, obj
 
-    def pref_names(self):
-        return [prop.Name for prop in self.properties.getPropertySetInfo().getProperties()
-                if prop.Name.startswith(PREF) and prop.Name[len(PREF):].isdecimal()]
-
     def read(self):
-        return {"properties": [[name, self.properties.getPropertyValue(name)] for name in self.pref_names()],
-                "fields": [field for field, _ in self.fields()]}
+        self.snapshot = {"properties": read_prefs(self.properties),
+                         "fields": [field for field, _ in self.fields()]}
+        return self.snapshot
+
+    def check(self):
+        if self.snapshot != self.read():
+            raise WriterError("field-changed")
+        if self.document.isReadonly():
+            raise WriterError("read-only")
 
     def cursor(self):
         """Where a new field goes in the open window: the end of the selection,
@@ -121,13 +160,25 @@ class Writer:
             raise WriterError("selection")
         return text.createTextCursorByRange(end)
 
+    def selected(self):
+        cursor = self.cursor()
+        text = cursor.getText()
+        for field, obj in self.fields():
+            anchor = obj.getAnchor()
+            if (field["code"].startswith(CITATION) and text == anchor.getText()
+                    and text.compareRegionStarts(anchor, cursor) >= 0
+                    and text.compareRegionEnds(anchor, cursor) <= 0):
+                return field
+        raise WriterError("selection")
+
     def placeholder(self, name, bibliography, footnote, heading=None):
+        self.check()
         if self.live:
             cursor = self.cursor()
         else:
             cursor = self.paragraph_cursor()
         with self.without_tracking():
-            return self.place(cursor, name, bibliography, footnote, heading if self.live else None)
+            return self.place(cursor, name, bibliography, footnote, heading)
 
     def paragraph_cursor(self):
         paragraphs = []
@@ -148,10 +199,17 @@ class Writer:
         return self.body.createTextCursorByRange(paragraphs[self.at - 1 if self.at else -1].getEnd())
 
     def place(self, cursor, name, bibliography, footnote, heading=None):
+        section = cursor.TextSection
+        if not bibliography and section and section.Name.startswith(BIBLIOGRAPHY):
+            # Rebuilding the bibliography would also erase the new citation.
+            raise WriterError("selection")
         text = cursor.getText()
         name += " RND" + secrets.token_hex(5)
         if bibliography:
-            cursor = self.under_heading(cursor, heading if text == self.body else None)
+            # A note's position in the manuscript is its body reference.
+            if text != self.body:
+                cursor = self.body.createTextCursorByRange(text.getAnchor().getEnd())
+            cursor = self.under_heading(cursor, heading)
         elif footnote and text == self.body:
             note = self.document.createInstance(TEXT + "Footnote")
             text.insertTextContent(cursor, note, False)
@@ -163,6 +221,7 @@ class Writer:
             if before.String and not before.String.isspace() and before.String not in "([{“‘":
                 text.insertString(cursor, " ", False)
                 cursor.collapseToEnd()
+        self.placeholder_name = name
         self.attach(cursor, name, bibliography)
         return next(field["id"] for field, _ in self.fields() if field["code"] == name)
 
@@ -205,11 +264,36 @@ class Writer:
         cursor.ParaStyleName = "Standard"
         return cursor
 
+    def convert(self, notes):
+        # Move marks in reading order. Keep other text in a shared note.
+        self.check()
+        with self.without_tracking():
+            self.move_marks(notes)
+
+    def move_marks(self, notes):
+        for field, obj in list(self.fields()):
+            if not field["code"].startswith(CITATION) or bool(field["note"]) == notes:
+                continue
+            anchor = obj.getAnchor()
+            source = anchor.getText()
+            if notes:
+                note = self.document.createInstance(TEXT + "Footnote")
+                source.insertTextContent(anchor, note, True)
+                target = note.createTextCursor()
+            else:
+                target = self.body.createTextCursorByRange(source.getAnchor().getStart())
+                if source.String == field["text"]:
+                    source.dispose()
+                else:
+                    anchor.String = ""
+            target.String = field["text"]
+            self.attach(target, field["code"], False)
+
     def remove(self, id):
         """Takes out a placeholder that is still empty, and the note made for it,
         or the heading and lines made for a bibliography."""
         for field, obj in self.fields():
-            if field["id"] != id or field["text"]:
+            if field["id"] != id or field["text"] or field["code"] != self.placeholder_name:
                 continue
             text = obj.getAnchor().getText()
             with self.without_tracking():
@@ -236,20 +320,20 @@ class Writer:
                 return
 
     def apply(self, prefs, edits):
-        """Writes each edit into a field that still has the code it was read
-        with, then the preference pieces. Returns the ids it skipped."""
+        self.check()
         with self.without_tracking():
             fields = {field["id"]: (field, obj) for field, obj in self.fields()}
-            changed = []
             for edit in edits:
-                field, obj = fields.get(edit["id"], (None, None))
-                if field is None or field["code"] != edit["expect"]:
-                    changed.append(edit["id"])
-                    continue
-                self.write(obj, edit)
+                if edit["id"] not in fields or fields[edit["id"]][0]["code"] != edit["expect"]:
+                    raise WriterError("field-changed")
+            for edit in edits:
+                self.write(fields[edit["id"]][1], edit)
             if prefs is not None:
-                self.set_prefs(prefs)
-            return changed
+                before = read_prefs(self.properties)
+                set_prefs(self.properties, prefs)
+                if self.live:
+                    self.document.getUndoManager().addUndoAction(UndoPreferences(self.properties, before, prefs))
+            return []
 
     def attach(self, cursor, name, bibliography):
         obj = self.document.createInstance(TEXT + ("TextSection" if bibliography else "ReferenceMark"))
@@ -268,9 +352,16 @@ class Writer:
             # A reference mark's name is fixed once attached. Delete its code
             # while retaining the existing text and character formatting.
             controller = self.document.getCurrentController()
-            dispatch = self.document.createInstance("com.sun.star.frame.DispatchHelper")
+            dispatch = self.context.ServiceManager.createInstanceWithContext(
+                "com.sun.star.frame.DispatchHelper", self.context)
+            marks = self.document.getReferenceMarks()
+            old = obj.Name
+            if any(name != old and name.startswith(old) for name in marks.getElementNames()):
+                raise WriterError("field-changed")
             dispatch.executeDispatch(controller.getFrame(), ".uno:DeleteFields", "", 0,
-                                     (property_value("TypeName", "SetRef"), property_value("NamePrefix", obj.Name)))
+                                     (property_value("TypeName", "SetRef"), property_value("NamePrefix", old)))
+            if marks.hasByName(old):
+                raise WriterError("field-changed")
         else:
             if bibliography or not cursor.String:
                 obj.dispose()
@@ -312,19 +403,5 @@ class Writer:
             cursor.gotoRange(span, True)
 
     def save(self, prefs, edits):
-        with self.without_tracking():
-            fields = {field["id"]: (field, obj) for field, obj in self.fields()}
-            for edit in edits:
-                field, obj = fields[edit["id"]]
-                if field["code"] != edit["expect"]:
-                    raise WriterError("field-changed")
-                self.write(obj, edit)
-            if prefs is not None:
-                self.set_prefs(prefs)
+        self.apply(prefs, edits)
         self.document.store()
-
-    def set_prefs(self, prefs):
-        for name in self.pref_names():
-            self.properties.removeProperty(name)
-        for name, value in prefs:
-            self.properties.addProperty(name, REMOVABLE, value)

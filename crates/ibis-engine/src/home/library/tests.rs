@@ -88,7 +88,7 @@ fn a_reference_survives_reopen_rename_trash_and_restore() {
     assert_eq!(w.page.rows[0].id, id);
     w.page.rows[0].selected = true;
     w.run(Restore);
-    let library = store::load(&w.path).unwrap();
+    let library = read(&LocalLibrary::connect(dir.path()).unwrap()).unwrap();
     let item = &library.items[&id];
     assert!(!item.trash);
     assert_eq!(item.collection, "A collection");
@@ -113,7 +113,7 @@ fn preview_and_undo_are_atomic_when_another_window_edits_a_row() {
     edit_other("New sky");
     w.run(Apply);
     assert!(
-        store::load(&w.path)
+        read(&LocalLibrary::connect(dir.path()).unwrap())
             .unwrap()
             .items
             .values()
@@ -124,7 +124,7 @@ fn preview_and_undo_are_atomic_when_another_window_edits_a_row() {
     w.run(Apply);
     w.run(Undo);
     assert!(
-        store::load(&w.path)
+        read(&LocalLibrary::connect(dir.path()).unwrap())
             .unwrap()
             .items
             .values()
@@ -134,7 +134,7 @@ fn preview_and_undo_are_atomic_when_another_window_edits_a_row() {
     w.run(Apply);
     edit_other("Another sky");
     w.run(Undo);
-    let library = store::load(&w.path).unwrap();
+    let library = read(&LocalLibrary::connect(dir.path()).unwrap()).unwrap();
     assert!(library.items.values().all(|i| i.collection == "North"));
     assert!(
         library
@@ -181,4 +181,85 @@ fn saved_source_search_rechecks_new_imports_and_reports_disconnection() {
     w.run(OpenSearch);
     assert!(w.page.rows.is_empty());
     assert!(w.page.message.unwrap().contains("unavailable"));
+}
+
+#[test]
+fn the_editor_and_picker_share_one_library_and_one_merge_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut window = Window::open(dir.path());
+    let settings = crate::settings::Settings::default();
+    assert!(crate::settings::first_run(&window.path, &settings));
+    window.add("Invented currents");
+    assert!(!crate::settings::first_run(&window.path, &settings));
+    window.add("Invented estuaries");
+    let mut local = LocalLibrary::open_in(dir.path()).unwrap();
+    let before = read(&local).unwrap();
+    assert_eq!(before.items.len(), 2);
+    let ids: Vec<_> = window
+        .page
+        .rows
+        .iter_mut()
+        .map(|row| {
+            row.selected = true;
+            before.items[&row.id].record.id.clone()
+        })
+        .collect();
+    window.run(Merge);
+    window.run(Preview);
+    window.run(Apply);
+    local.refresh().unwrap();
+    let snapshot = local.engine().snapshot().unwrap();
+    assert_eq!(snapshot.objects().len(), 1);
+    assert_eq!(local.review().unwrap().resolve(&ids[1]), Some(&ids[0]));
+    for item in before.items.values() {
+        assert_eq!(snapshot.unique_key_owner(&key(&item.record)), Some(&ids[0]));
+    }
+    let page = super::super::browse(
+        HomeBrowseRequest {
+            language: Language::English,
+            query: HomeLibraryQuery::default(),
+        },
+        &window.path,
+    )
+    .unwrap();
+    assert_eq!(page.rows.len(), 1);
+    assert_eq!(page.rows[0].item, ids[0]);
+    let file = dir.path().join("invented.bib");
+    let mut chosen = settings;
+    chosen.portable.library = Some(LibrarySetting::Bibtex(file));
+    assert!(!crate::settings::first_run(&window.path, &chosen));
+}
+
+#[test]
+fn batch_undo_preserves_other_collection_memberships() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut window = Window::open(dir.path());
+    window.add("Amber hills");
+    let local = LocalLibrary::open_in(dir.path()).unwrap();
+    let id = read(&local).unwrap().items.into_values().next().unwrap().record.id;
+    for name in ["East", "West"] {
+        merge::save(
+            &local.db,
+            &LibraryObject::Collection(Collection {
+                id: ItemRef {
+                    library: local.id.clone(),
+                    key: random_id().unwrap(),
+                },
+                name: name.into(),
+                parent: None,
+                items: vec![id.clone()],
+            }),
+        )
+        .unwrap();
+    }
+    let before = read(&local).unwrap().items[&id.key].memberships.clone();
+    assert_eq!(before.len(), 2);
+    let mut window = Window::open(dir.path());
+    window.batch();
+    window.run(Apply);
+    let after = read(&local).unwrap().items[&id.key].memberships.clone();
+    assert!(after.iter().any(|(_, name)| name == "North"));
+    assert!(after.contains(&before[1]));
+    window.run(Undo);
+    assert_eq!(read(&local).unwrap().items[&id.key].memberships, before);
 }

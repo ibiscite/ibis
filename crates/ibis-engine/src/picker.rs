@@ -58,7 +58,7 @@ pub fn capture_policy(request: &PickerCapturePolicyRequest, settings: &Path) -> 
         .ok_or_else(|| ErrorCode::SourceUnavailable.into())
 }
 
-/// The library an opening reads: the file it names, else the saved one.
+/// A one-shot file takes precedence over the optional refresh source.
 fn open_library_setting(
     request: &PickerOpenRequest,
     saved: Option<&settings::Settings>,
@@ -309,6 +309,7 @@ fn open_result(
             reference_list: None,
             history_document: None,
             paste_refusal: None,
+            writer_ready: false,
             presentation: PickerPresentation::default(),
         },
     );
@@ -325,6 +326,7 @@ fn open_result(
             .ok()
             .map(|saved| settings::declaration::tray_paste(language, saved.portable.paste())),
         revision: state.revision,
+        first_run: source.is_none() && loaded.cites().is_ok_and(|saved| settings::first_run(path, saved)),
         libraries: library.into_iter().collect(),
         status: problem.into_iter().collect(),
         format_scope,
@@ -424,6 +426,8 @@ pub struct PickerOpening {
     pub(crate) reference_list: Option<reference_list::AppReferenceList>,
     pub(crate) history_document: Option<PickerHistoryDocument>,
     pub(crate) paste_refusal: Option<CopyReason>,
+    /// Writer is in front and its Ibis add-on can insert without a paste.
+    pub(crate) writer_ready: bool,
     pub(crate) presentation: PickerPresentation,
     editor_form: Option<CitationForm>,
 }
@@ -1064,7 +1068,7 @@ pub(crate) fn search(
             &crate::request::SearchRequest {
                 display: None,
                 context: None,
-                query: query.to_owned(),
+                query: engine.picker_reference(query).unwrap_or_else(|| query.to_owned()),
                 limit: 50,
                 libraries: None,
                 tag: None,

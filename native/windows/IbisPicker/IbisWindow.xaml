@@ -20,7 +20,7 @@
         <NavigationView.MenuItems>
             <NavigationViewItem x:Name="LibraryItem" Icon="Library" IsEnabled="False" />
             <NavigationViewItem x:Name="CitedItem" Icon="Clock" IsEnabled="False" />
-            <NavigationViewItemHeader x:Name="DocumentsHeader" />
+            <NavigationViewItem x:Name="DocumentsItem" Icon="Folder" IsEnabled="False" />
             <NavigationViewItem x:Name="DocumentItem" Icon="Document" Visibility="Collapsed" />
             <NavigationViewItem x:Name="ChooseItem" Icon="Add" SelectsOnInvoked="False" IsEnabled="False" />
         </NavigationView.MenuItems>
@@ -157,33 +157,36 @@
             <ScrollViewer x:Name="LibraryScroll" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollMode="Disabled" TabFocusNavigation="Local">
                 <StackPanel Spacing="{StaticResource GapGroup}">
+                    <StackPanel x:Name="LibraryBrowser" Spacing="{StaticResource GapRelated}" />
                     <StackPanel x:Name="LocalLibrary" Spacing="{StaticResource GapRelated}" />
-                    <StackPanel x:Name="LibrarySource" Spacing="{StaticResource GapRelated}" Visibility="Collapsed"
-                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                                CornerRadius="{ThemeResource ControlCornerRadius}" Padding="{StaticResource PickerCardInset}">
-                        <TextBlock x:Name="LibraryName" Style="{ThemeResource BodyStrongTextBlockStyle}"
-                                   TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.HeadingLevel="Level2" />
-                        <TextBlock x:Name="LibraryLocation" TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <local:PickerFooter>
-                            <TextBlock x:Name="LibraryReferences" TextWrapping="Wrap" />
-                            <TextBlock x:Name="LibraryChecked" Grid.Column="1" TextWrapping="Wrap"
-                                       AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        </local:PickerFooter>
-                        <InfoBar x:Name="LibraryProblem" Severity="Warning" IsClosable="False" />
-                        <local:PickerFooter x:Name="LibraryActions" />
+                    <StackPanel x:Name="LibrarySources" Spacing="{StaticResource GapGroup}" Visibility="Collapsed">
+                        <StackPanel x:Name="LibrarySource" Spacing="{StaticResource GapRelated}"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                    CornerRadius="{ThemeResource ControlCornerRadius}" Padding="{StaticResource PickerCardInset}">
+                            <TextBlock x:Name="LibraryName" Style="{ThemeResource BodyStrongTextBlockStyle}"
+                                       TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.HeadingLevel="Level2" />
+                            <TextBlock x:Name="LibraryLocation" TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <local:PickerFooter>
+                                <TextBlock x:Name="LibraryReferences" TextWrapping="Wrap" />
+                                <TextBlock x:Name="LibraryChecked" Grid.Column="1" TextWrapping="Wrap"
+                                           AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </local:PickerFooter>
+                            <InfoBar x:Name="LibraryProblem" Severity="Warning" IsClosable="False" />
+                            <local:PickerFooter x:Name="LibraryActions" />
+                        </StackPanel>
+                        <StackPanel x:Name="LibraryReport" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
+                            <TextBlock x:Name="LibraryReportMessage" Style="{ThemeResource BodyStrongTextBlockStyle}"
+                                       TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                       AutomationProperties.LiveSetting="Polite" />
+                            <StackPanel x:Name="LibraryFindings" Spacing="{StaticResource GapTight}" />
+                            <TextBlock x:Name="LibraryReportNote" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <ContentPresenter x:Name="LibraryPreview" />
+                        </StackPanel>
                     </StackPanel>
-                    <StackPanel x:Name="LibraryReport" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
-                        <TextBlock x:Name="LibraryReportMessage" Style="{ThemeResource BodyStrongTextBlockStyle}"
-                                   TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                                   AutomationProperties.LiveSetting="Polite" />
-                        <StackPanel x:Name="LibraryFindings" Spacing="{StaticResource GapTight}" />
-                        <TextBlock x:Name="LibraryReportNote" TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <ContentPresenter x:Name="LibraryPreview" />
-                    </StackPanel>
-                    <StackPanel x:Name="LibraryBrowser" Visibility="Collapsed" Spacing="{StaticResource GapRelated}">
+                    <StackPanel x:Name="SourceBrowser" Visibility="Collapsed" Spacing="{StaticResource GapRelated}">
                         <AutoSuggestBox x:Name="LibrarySearch" QueryIcon="Find" QuerySubmitted="LibrarySearchSubmitted" />
                         <local:PickerFooter>
                             <ComboBox x:Name="LibraryYear" SelectionChanged="LibraryYearChanged" />
@@ -193,7 +196,7 @@
                         </local:PickerFooter>
                         <ListView x:Name="LibraryRows" MaxHeight="270" SelectionChanged="LibraryRowSelected">
                             <ListView.ItemTemplate>
-                                <DataTemplate x:DataType="local:HomeLibraryRow">
+                                <DataTemplate x:DataType="local:HomeSourceRow">
                                     <StackPanel AutomationProperties.Name="{x:Bind Title}" AutomationProperties.HelpText="{x:Bind Byline}">
                                         <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" />
                                         <TextBlock Text="{x:Bind Byline}" TextWrapping="Wrap"

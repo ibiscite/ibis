@@ -1,155 +1,157 @@
 // SPDX-License-Identifier: MIT
-// Apps Script stand-in shared by the field and packaged sidebar tests.
+// Exercise the shipped Apps Script against the Docs v1 wire shape. A batch
+// mutates a private copy and enters history only if every request succeeds.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-class Text {
-  constructor(parent, value) {
-    this.parent = parent;
-    this.value = value;
-    this.styles = value.split("").map(() => ({}));
-  }
-  getType() { return "text"; }
-  asText() { return this; }
-  getParent() { return this.parent; }
-  getText() { return this.value; }
-  insertText(offset, value) {
-    assert.ok(offset >= 0 && offset <= this.value.length);
-    this.value = this.value.slice(0, offset) + value + this.value.slice(offset);
-    this.styles.splice(offset, 0, ...value.split("").map(() => ({ ...this.styles[offset - 1] })));
-    return this;
-  }
-  deleteText(from, end) {
-    assert.ok(from >= 0 && end < this.value.length && from <= end);
-    this.value = this.value.slice(0, from) + this.value.slice(end + 1);
-    this.styles.splice(from, end + 1 - from);
-    return this;
-  }
-  set(key, from, end, value) {
-    assert.ok(from >= 0 && end < this.value.length && from <= end);
-    for (let i = from; i <= end; i++) this.styles[i][key] = value;
-    return this;
-  }
-  setLinkUrl(...args) { return this.set("link", ...args); }
-  setItalic(...args) { return this.set("italic", ...args); }
-  setBold(...args) { return this.set("bold", ...args); }
-  setUnderline(...args) { return this.set("underline", ...args); }
-  setTextAlignment(...args) { return this.set("alignment", ...args); }
-}
-
-class Paragraph {
-  constructor(parent, value) {
-    this.parent = parent;
-    this.setText(value);
-  }
-  getType() { return "paragraph"; }
-  getParent() { return this.parent; }
-  getText() { return this.children.map(child => child.value).join(""); }
-  setText(value) {
-    this.text = new Text(this, value);
-    this.children = [this.text];
-    return this;
-  }
-  appendText(value) {
-    const text = new Text(this, value);
-    this.children.push(text);
-    return text;
-  }
-  editAsText() {
-    // Simulate Docs coalescing adjacent Text nodes when editing a line.
-    for (const child of this.children.splice(1)) {
-      this.text.value += child.value;
-      this.text.styles.push(...child.styles);
-    }
-    return new Proxy(this.text, {});
-  }
-  getNumChildren() { return this.children.length; }
-  getChild(i) { return this.children[i]; }
-  getChildIndex(child) { assert.ok(this.children.includes(child)); return this.children.indexOf(child); }
-  asParagraph() { return this; }
-  setHeading(value) { this.heading = value; return this; }
-  setIndentStart(value) { this.start = value; return this; }
-  setIndentFirstLine(value) { this.first = value; return this; }
-  removeFromParent() {
-    const index = this.parent.getChildIndex(this);
-    assert.ok(index + 1 < this.parent.getNumChildren());
-    this.parent.lines.splice(index, 1);
-  }
-}
-
-class Body {
-  lines = [];
-  getType() { return "body"; }
-  getNumChildren() { return this.lines.length; }
-  getChild(i) { return this.lines[i]; }
-  getChildIndex(p) { assert.ok(this.lines.includes(p)); return this.lines.indexOf(p); }
-  insertParagraph(i, value) {
-    const p = new Paragraph(this, value);
-    this.lines.splice(i, 0, p);
-    return p;
-  }
-}
-
-class Range {
-  parts = [];
-  addElement(element, first, last) {
-    element.getParent().getChildIndex(element);
-    const partial = first !== undefined;
-    if (partial) assert.ok(first >= 0 && first <= last && last < element.value.length);
-    this.parts.push({
-      getElement: () => element, isPartial: () => partial,
-      getStartOffset: () => first ?? -1, getEndOffsetInclusive: () => last ?? -1,
-    });
-    return this;
-  }
-  build() { return this; }
-  getRangeElements() { return this.parts; }
-}
-
-class Properties {
-  values = {};
-  getProperty(key) { return this.values[key] ?? null; }
-  getProperties() { return { ...this.values }; }
-  setProperty(key, value) { assert.ok(Buffer.byteLength(value) <= 9 * 1024); this.values[key] = value; }
-  setProperties(values) { for (const [key, value] of Object.entries(values)) this.setProperty(key, value); }
-  deleteProperty(key) { delete this.values[key]; }
-}
-
 export class FakeDoc {
-  body = new Body();
-  named = new Map();
-  store = new Properties();
-  user = new Properties();
+  id = "invented-doc";
+  tab = "invented-tab";
+  revision = 1;
+  history = [];
+  batches = [];
   writes = 0;
   constructor(text = "", offset = text.length, source = readFileSync(new URL("Code.js", import.meta.url), "utf8")) {
-    this.line = this.body.insertParagraph(0, text).getChild(0);
-    this.at(this.line, offset);
+    this.data = { text: " " + text + "\n", names: {}, notes: {}, marks: {} };
+    this.offset = offset;
     this.context = vm.createContext({
-      DocumentApp: {
-        getActiveDocument: () => this,
-        ElementType: { TEXT: "text", PARAGRAPH: "paragraph", BODY_SECTION: "body" },
-        ParagraphHeading: { HEADING1: "heading1" },
-        TextAlignment: { NORMAL: "normal", SUPERSCRIPT: "super", SUBSCRIPT: "sub" },
+      DocumentApp: { getActiveDocument: () => this, ElementType: { TEXT: 1, PARAGRAPH: 2, BODY_SECTION: 3 } },
+      Docs: { Documents: {
+        get: () => this.get(),
+        batchUpdate: (body, id) => this.batch(structuredClone(body), id),
+      } },
+      Utilities: {
+        Charset: { UTF_8: "utf8" },
+        base64EncodeWebSafe: s => Buffer.from(s).toString("base64url"),
+        base64DecodeWebSafe: s => Buffer.from(s, "base64url"),
+        newBlob: bytes => ({ getDataAsString: () => bytes.toString() }),
       },
-      PropertiesService: { getDocumentProperties: () => this.store, getUserProperties: () => this.user },
-      LockService: { getDocumentLock: () => ({ waitLock() {}, releaseLock() {} }) },
-      Utilities: { newBlob: value => ({ getBytes: () => Buffer.from(value) }) },
     });
     vm.runInContext(source, this.context);
   }
-  getActiveTab() { return this; }
-  getId() { return "invented-tab"; }
-  asDocumentTab() { return this; }
-  getBody() { return this.body; }
-  getCursor() { return this.cursor; }
-  setCursor(position) { this.cursor = position; }
-  newPosition(text, offset) { return { getElement: () => text, getOffset: () => offset }; }
-  at(text, offset) { this.setCursor(this.newPosition(text, offset)); }
-  newRange() { return new Range(); }
-  getNamedRanges() { return [...this.named.values()]; }
-  addNamedRange(name, range) {
-    assert.ok(!this.named.has(name));
-    this.named.set(name, { getName: () => name, getRange: () => range, remove: () => this.named.delete(name) });
+  get line() { return { value: this.data.text.slice(1).split("\n")[0] }; }
+  getId() { return this.id; }
+  getActiveTab() { return { getId: () => this.tab }; }
+  getCursor() {
+    if (this.offset == null) return null;
+    const body = { getType: () => 3, getChildIndex: () => 0 };
+    const p = { getType: () => 2, getChildIndex: () => 0, getParent: () => body };
+    return { getElement: () => ({ getType: () => 1, getParent: () => p }), getOffset: () => this.offset };
   }
+  get() {
+    const { text, names, notes, marks } = this.data;
+    let pos = 1;
+    const content = text.slice(1, -1).split("\n").map(line => {
+      const startIndex = pos;
+      const elements = (line + "\n").split("").map(ch => {
+        const at = pos++;
+        return { startIndex: at, endIndex: pos, ...(marks[at] ?
+          { footnoteReference: { footnoteId: marks[at] } } : { textRun: { content: ch } }) };
+      });
+      return { startIndex, endIndex: pos, paragraph: { elements } };
+    });
+    const footnotes = Object.fromEntries(Object.entries(notes).map(([id, content]) =>
+      [id, { content: [{ paragraph: { elements: [{ textRun: { content } }] } }] }]));
+    const namedRanges = Object.fromEntries(Object.entries(names).map(([id, range]) => [id, { namedRanges: [range] }]));
+    return { documentId: this.id, revisionId: String(this.revision),
+      tabs: [{ tabId: this.tab, documentTab: { body: { content }, footnotes, namedRanges } }] };
+  }
+  undo() {
+    this.data = this.history.pop();
+    this.revision++;
+  }
+  batch({ writeControl, requests }, id) {
+    assert.equal(id, this.id);
+    assert.equal(writeControl.requiredRevisionId, String(this.revision));
+    const next = structuredClone(this.data);
+    const replies = requests.map(request => {
+      const [method, value] = Object.entries(request)[0];
+      const at = value.location || value.range;
+      if (at) assert.equal(at.tabId, this.tab);
+      if (method === "deleteNamedRange") delete next.names[value.namedRangeId];
+      else if (method === "createNamedRange") {
+        assert.ok(value.name.length <= 256 && at.startIndex >= 1 && at.endIndex <= next.text.length);
+        const namedRangeId = crypto.randomUUID();
+        next.names[namedRangeId] = { namedRangeId, name: value.name, ranges: [at] };
+      } else if (method === "updateParagraphStyle" || method === "updateTextStyle") {
+        assert.ok(at.endIndex > at.startIndex);
+      } else {
+        assert.ok(["insertText", "deleteContentRange", "createFootnote"].includes(method));
+        const start = at.index ?? at.startIndex, end = at.endIndex ?? start;
+        const story = at.segmentId ? next.notes[at.segmentId] : next.text;
+        assert.ok(start >= 1 && end < story.length);
+        const insert = value.text ?? (method === "createFootnote" ? "\ufffc" : "");
+        const result = story.slice(0, start) + insert + story.slice(end);
+        if (at.segmentId) next.notes[at.segmentId] = result;
+        else {
+          next.text = result;
+          const marks = {};
+          for (const [key, note] of Object.entries(next.marks)) {
+            if (+key < start) marks[key] = note;
+            else if (+key >= end) marks[+key + start - end + insert.length] = note;
+            else delete next.notes[note];
+          }
+          next.marks = marks;
+          if (method === "createFootnote") {
+            const footnoteId = crypto.randomUUID();
+            marks[start] = footnoteId;
+            next.notes[footnoteId] = " \n";
+            return { createFootnote: { footnoteId } };
+          }
+        }
+      }
+      if (this.reject === method) throw Error("denied");
+      return {};
+    });
+    this.batches.push(requests);
+    this.history.push(this.data);
+    this.data = next;
+    this.offset = this.line.value.length;
+    return { replies, writeControl: { requiredRevisionId: String(++this.revision) } };
+  }
+}
+
+export async function mountSidebar(html, doc, events, fetch) {
+  const script = {
+    withSuccessHandler(resolve) {
+      return { withFailureHandler(reject) {
+        return new Proxy({}, { get: (_, name) => (...args) => {
+          events.push(name);
+          try {
+            const result = structuredClone(doc.context[name](...structuredClone(args)));
+            if (doc.loseReply && name === "applyEdits") reject(new Error("disconnected"));
+            else resolve(result);
+          }
+          catch (error) { reject(error); }
+        } });
+      } };
+    },
+  };
+  class Element {
+    value = "";
+    children = [];
+    add(option) { this.append(option); }
+    get options() { return this.children; }
+    get childElementCount() { return this.children.length; }
+    append(...items) { this.children.push(...items); }
+    replaceChildren(...items) { this.children = items; }
+    setAttribute(name, value) { this[name] = value; }
+    removeAttribute(name) { delete this[name]; }
+    focus() { document.activeElement = this; }
+    select() {}
+    scrollIntoView() {}
+  }
+  const elements = Object.fromEntries([...html.matchAll(/ id="([\w-]+)"/g)].map(([, id]) => [id, new Element()]));
+  const main = { hidden: true };
+  const document = {
+    documentElement: {}, body: new Element(), getElementById: id => elements[id],
+    createElement: () => new Element(), querySelector: () => main, querySelectorAll: () => [],
+  };
+  await vm.runInNewContext(html.split('<script type="module">')[1].split("</script>")[0], {
+    document, google: { script: { run: script } }, crypto, performance, AbortController, TextDecoderStream, setTimeout, clearTimeout,
+    Option: class { constructor(title, value) { this.title = title; this.value = value; } },
+    fetch,
+  });
+  return { elements, main, document };
 }

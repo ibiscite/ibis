@@ -203,6 +203,9 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::ChangeFormat => decode::<PickerChangeFormatRequest, PickerState>(turn),
                 ShellMethod::Forms => decode::<PickerFormsRequest, FormDetails>(turn),
                 ShellMethod::Deliver => decode::<PickerDeliverRequest, PickerDeliverResult>(turn),
+                ShellMethod::WriteLookup => {
+                    decode::<ibis_core::contract::write::WriteLookup, ibis_core::contract::write::WriteResolution>(turn)
+                }
                 ShellMethod::DeliveryReceipt => decode::<PickerDeliveryReceiptRequest, DeliveryReceipt>(turn),
                 ShellMethod::ProjectUndo => decode::<ProjectUndoRequest, ProjectUndoResult>(turn),
                 ShellMethod::Bib => {
@@ -236,6 +239,7 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::Diagnostics => decode::<DiagnosticsRequest, DiagnosticsReport>(turn),
                 ShellMethod::Feedback => decode::<FeedbackRequest, FeedbackLink>(turn),
                 ShellMethod::HomeModel => decode::<HomeReadRequest, HomeModel>(turn),
+                ShellMethod::HomeBrowse => decode::<HomeBrowseRequest, HomeLibraryView>(turn),
                 ShellMethod::HomeLibrary => decode::<
                     ibis_core::contract::home::HomeLibraryRequest,
                     ibis_core::contract::home::HomeLibraryPage,

@@ -137,7 +137,7 @@ impl PreviewSession {
             + if opening
                 || matches!(
                     work,
-                    PreviewWork::Print | PreviewWork::Labels | PreviewWork::ReadPage(_)
+                    PreviewWork::Print(_) | PreviewWork::Labels | PreviewWork::ReadPage(_)
                 )
             {
                 OPEN_TIME

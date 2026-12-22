@@ -19,9 +19,14 @@ impl Proposals {
 
     /// A process may stop between publishing to the library and settling the
     /// journal. Resolve only entries in that interval, under the write lock.
-    pub(super) fn recover(&self, mut entries: Vec<Proposal>, zotero_root: &str) -> Result<Vec<Proposal>, WriteError> {
+    pub(super) fn recover(
+        &self,
+        mut entries: Vec<Proposal>,
+        settings: &Path,
+        zotero_root: &str,
+    ) -> Result<Vec<Proposal>, WriteError> {
         for proposal in &mut entries {
-            if proposal.status == Status::Pending && proposal.unverified.is_none() {
+            if proposal.status == Status::Pending && proposal.source.is_none() {
                 proposal.status = Status::Rejected;
                 self.save(proposal)?;
                 continue;
@@ -37,8 +42,14 @@ impl Proposals {
                             .entry(key)
                             .is_ok_and(|current| Fingerprint::of_bytes(current.text().as_bytes()) == *entry))
                     }),
-                (Destination::Zotero { server, zotero, .. }, Some(Receipt::Zotero { key, .. })) => {
-                    zotero::existing(zotero_root, server, *zotero, key).map(|version| version.is_some())
+                (Destination::Zotero { route, zotero, .. }, Some(Receipt::Zotero { key, version, .. })) => {
+                    // Absence cannot disprove a delayed commit. A later edit
+                    // must never become our version for Undo.
+                    if !matches!(zotero::existing(settings,zotero_root, route, *zotero, key), Ok(Some(seen)) if seen == *version)
+                    {
+                        continue;
+                    }
+                    Ok(true)
                 }
                 _ => continue,
             };
@@ -59,77 +70,129 @@ impl Proposals {
     }
 }
 
+const PAGE: usize = 100;
+
+fn verified(proposal: &Proposal) -> bool {
+    proposal.status == Status::Applied && proposal.source.is_some() && proposal.unverified.is_none()
+}
+
+fn evidence(proposal: &Proposal) -> String {
+    let fields = CitableFields::new(proposal.fields.clone());
+    let author = ["author", "editor"]
+        .iter()
+        .find_map(|role| fields.names(role).first())
+        .and_then(|name| name.family.as_deref().or(name.literal.as_deref()))
+        .map(clean_label);
+    let year = Identity::read(|field| proposal.fields.get(field), vec![]).year;
+    let identifier = ["DOI", "ISBN", "PMID"]
+        .iter()
+        .find_map(|key| proposal.fields.get(*key)?.as_str())
+        .map(clean_label);
+    [author, year.map(|year| year.to_string()), identifier]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> Result<AiAdditionState, WriteError> {
     let store = Proposals::beside(settings_path);
     let entries = store.list()?;
     let entries = if entries.iter().any(|proposal| {
-        proposal.status == Status::Writing || proposal.status == Status::Pending && proposal.unverified.is_none()
+        proposal.status == Status::Writing || proposal.status == Status::Pending && proposal.source.is_none()
     }) {
         let _lock = store.lock()?;
-        store.recover(store.list()?, &zotero::root(ibis_sources::zotero_source::DEFAULT_PORT))?
+        store.recover(
+            store.list()?,
+            settings_path,
+            &zotero::root(ibis_sources::zotero_source::DEFAULT_PORT),
+        )?
     } else {
         entries
     };
     let loaded = settings::load(settings_path);
     let saved = loaded.cites().ok();
     let word = |id, vars: &[(&str, &str)]| crate::catalogue::text_in(language, id, None, vars).unwrap_or_default();
-    const PAGE: usize = 100;
+
     let applied = entries
         .iter()
         .filter(|proposal| proposal.status == Status::Applied && proposal.source.is_some());
-    let count = applied.clone().count();
-    let offset = (offset.min(count.saturating_sub(1)) / PAGE) * PAGE;
+    let applied_count = applied.clone().count();
+    let offset = (offset.min(applied_count.saturating_sub(1)) / PAGE) * PAGE;
+    let mut ids = Vec::new();
     let unreviewed = applied
         .skip(offset)
         .take(PAGE)
         .filter_map(|proposal| {
             let source = proposal.source.as_ref()?;
+            if verified(proposal) {
+                ids.push(proposal.id.clone());
+            }
+            let reason = proposal
+                .unverified
+                .map_or_else(|| word("ai-add-verified", &[]), |reason| reason.message(language));
+            let detail = [
+                source.name.as_str(),
+                proposal.target.name(),
+                &evidence(proposal),
+                &reason,
+            ]
+            .into_iter()
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
             Some(AiAddition {
                 id: proposal.id.clone(),
                 title: clean_label(proposal.title()),
-                app: source.name.clone(),
-                library: proposal.target.name().to_owned(),
+                detail,
             })
         })
         .collect();
-    let confirmation = entries
+    let mut pending = entries
         .iter()
         .rev()
         .filter(|proposal| proposal.status == Status::Pending)
-        .find_map(|proposal| {
-            let source = proposal.source.as_ref()?;
-            permission(saved, &source.app).ok()?;
-            let reason = proposal.unverified?.message(language);
-            let title = clean_label(proposal.title());
-            Some(AiAdditionConfirmation {
-                id: proposal.id.clone(),
-                title: word("ai-add-confirm-title", &[("app", &source.name)]),
-                explanation: word(
-                    "ai-add-confirm-message",
-                    &[
-                        ("reference", &title),
-                        ("library", proposal.target.name()),
-                        ("reason", &reason),
-                    ],
-                ),
-            })
+        .filter(|proposal| {
+            proposal
+                .source
+                .as_ref()
+                .is_some_and(|source| permission(saved, &source.app).is_ok())
         });
+    let count = applied_count + pending.clone().count();
+    let confirmation = pending.next().and_then(|proposal| {
+        let source = proposal.source.as_ref()?;
+        let reason = proposal
+            .unverified
+            .map_or_else(|| word("ai-add-verified", &[]), |reason| reason.message(language));
+        let title = [clean_label(proposal.title()), evidence(proposal)]
+            .into_iter()
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        Some(AiAdditionConfirmation {
+            id: proposal.id.clone(),
+            title: word("ai-add-confirm-title", &[("app", &source.name)]),
+            explanation: word(
+                "ai-add-confirm-message",
+                &[
+                    ("reference", &title),
+                    ("library", proposal.target.name()),
+                    ("reason", &reason),
+                ],
+            ),
+        })
+    });
     let receipt = entries
         .iter()
         .rev()
         .filter(|proposal| proposal.status == Status::Applied && !proposal.notified)
         .find_map(|proposal| {
             let source = proposal.source.as_ref()?;
-            let fields = CitableFields::new(proposal.fields.clone());
-            let author = ["author", "editor"]
-                .iter()
-                .find_map(|role| fields.names(role).first())
-                .and_then(|name| name.family.as_deref().or(name.literal.as_deref()));
-            let year = Identity::read(|field| proposal.fields.get(field), vec![]).year;
-            let reference = match (author, year) {
-                (Some(author), Some(year)) => format!("{author} {year}"),
-                (Some(author), None) => author.to_owned(),
-                _ => clean_label(proposal.title()),
+            let reference = evidence(proposal);
+            let reference = if reference.is_empty() {
+                clean_label(proposal.title())
+            } else {
+                reference
             };
             Some(AiAdditionReceipt {
                 id: proposal.id.clone(),
@@ -137,11 +200,15 @@ pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> 
             })
         });
     Ok(AiAdditionState {
-        label: crate::catalogue::counted_in(language, "ai-add-review-count", &[], &[("count", count)])
-            .unwrap_or_default(),
+        label: if count == 0 {
+            word("ai-add-reviewed", &[])
+        } else {
+            crate::catalogue::counted_in(language, "ai-add-review-count", &[], &[("count", count)]).unwrap_or_default()
+        },
+        keep_all: (!ids.is_empty()).then_some(AiAdditionDecision::KeepAll { ids }),
         count,
         previous: offset.checked_sub(PAGE),
-        next: (offset + PAGE < count).then_some(offset + PAGE),
+        next: (offset + PAGE < applied_count).then_some(offset + PAGE),
         unreviewed,
         confirmation,
         receipt,
@@ -150,8 +217,8 @@ pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> 
     })
 }
 
-pub(crate) fn authorize_zotero(settings: &Path) -> Result<(), WriteError> {
-    zotero::authorize(settings)
+pub(crate) fn authorize_zotero(_settings: &Path) -> Result<(), WriteError> {
+    zotero::authorize()
 }
 
 impl Engine {
@@ -172,7 +239,7 @@ impl Engine {
         match decision {
             Add { id } => {
                 let mut proposal = store.get(&id)?;
-                if proposal.status != Status::Pending || proposal.unverified.is_none() {
+                if proposal.status != Status::Pending || proposal.source.is_none() {
                     return Err(WriteProblem::Decided.into());
                 }
                 let result = (|| {
@@ -196,18 +263,26 @@ impl Engine {
                 }
                 Ok(())
             }
-            KeepAll {} => {
-                for proposal in store
-                    .list()?
-                    .into_iter()
-                    .filter(|proposal| proposal.status == Status::Applied)
-                {
-                    store.decide(&proposal.id, Status::Kept)?;
+            KeepAll { ids } => {
+                // Validate the whole displayed batch under the journal lock.
+                // Never include arrivals since the page was drawn.
+                if ids.len() > PAGE || ids.iter().any(|id| !store.get(id).is_ok_and(|p| verified(&p))) {
+                    return Err(WriteProblem::Decided.into());
+                }
+                for id in ids {
+                    store.decide(&id, Status::Kept)?;
                 }
                 Ok(())
             }
             Remove { id } => {
-                if store.get(&id)?.source.is_none() {
+                if !matches!(
+                    store.get(&id)?,
+                    Proposal {
+                        source: Some(_),
+                        status: Status::Applied,
+                        ..
+                    }
+                ) {
                     return Err(WriteProblem::Decided.into());
                 }
                 self.remove_addition(settings, &store, &id, cancel).map(|_| ())
@@ -255,18 +330,19 @@ impl Engine {
                 bib::remove_appended(store, file, receipt, cancel)?;
             }
             (
-                Destination::Zotero { zotero, server, .. },
+                Destination::Zotero { zotero, route, .. },
                 Some(Receipt::Zotero {
                     key,
                     version,
                     attachment,
+                    attachment_version,
                 }),
             ) => {
-                zotero::authorized(settings, &self.zotero_root(), server)?.remove(
+                zotero::connect(settings, &self.zotero_root(), route, *zotero)?.remove(
                     *zotero,
                     key,
                     *version,
-                    attachment.as_deref(),
+                    attachment.as_deref().zip(*attachment_version),
                 )?;
             }
             _ => return Err(WriteProblem::Invalid.into()),

@@ -39,7 +39,7 @@ pub(super) fn passages(
     let Some(mark) = add else {
         return read(settings, &doc.source.identity, &doc.revision, doc.pages);
     };
-    let mut db = store::open(settings)?;
+    let mut db = store::LocalLibrary::connect(&crate::settings::library_root(settings)?)?.db;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS passages(
         attachment TEXT NOT NULL, revision TEXT NOT NULL, id TEXT NOT NULL, data BLOB NOT NULL,
@@ -75,14 +75,9 @@ pub(crate) fn read(
     revision: &Fingerprint,
     count: u32,
 ) -> Result<Vec<Passage>, EngineError> {
-    use rusqlite::OpenFlags;
-    let path = store::directory(settings)?.join("library.sqlite");
-    if !path.try_exists().map_err(store::unavailable)? {
+    let Some(db) = store::LocalLibrary::existing(&crate::settings::library_root(settings)?)? else {
         return Ok(Vec::new());
-    }
-    let db =
-        rusqlite::Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW)
-            .map_err(store::unavailable)?;
+    };
     if !db.table_exists(None, "passages").map_err(store::unavailable)? {
         return Ok(Vec::new());
     }

@@ -77,12 +77,18 @@ fn platform_preferences_and_default_are_discovered_from_synthetic_roots() {
 }
 
 #[test]
-fn missing_registry_uses_the_platform_data_default() {
+fn missing_configuration_does_not_infer_a_profile_from_a_database() {
     let sandbox = Sandbox::new();
-    let result = discover(&DiscoveryRoots::new(Platform::Linux, sandbox.0.clone(), None));
-    assert!(result.warnings.is_empty());
-    assert_eq!(result.directories.len(), 1);
-    assert_eq!(result.directories[0].path(), sandbox.0.join("Zotero"));
+    let roots = DiscoveryRoots::new(Platform::Linux, sandbox.0.clone(), None);
+    sandbox.write(&sandbox.0.join("Zotero/zotero.sqlite"), "invented");
+    assert!(discover(&roots).directories.is_empty());
+    sandbox.write(
+        &sandbox.0.join(".zotero/zotero/profiles.ini"),
+        "[Profile0]\nName=Work\nIsRelative=1\nPath=missing\n",
+    );
+    let found = discover(&roots);
+    assert!(found.directories.is_empty());
+    assert!(!found.warnings.is_empty());
 }
 
 #[test]

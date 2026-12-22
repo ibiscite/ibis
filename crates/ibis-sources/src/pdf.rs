@@ -192,6 +192,8 @@ pub struct PdfReader {
     index: Option<PdfIndex>,
     /// The platform's page helper: on-device text recognition and page images.
     ocr: Option<PathBuf>,
+    #[cfg(target_os = "linux")]
+    ocr_language: String,
     /// Where page images are kept.
     images: Option<PathBuf>,
     /// Tests only: the child's arguments in place of the extractor's.
@@ -212,6 +214,8 @@ impl PdfReader {
             memory: MAX_MEMORY_BYTES,
             index: None,
             ocr: None,
+            #[cfg(target_os = "linux")]
+            ocr_language: String::new(),
             images: None,
             #[cfg(test)]
             arguments: None,
@@ -221,6 +225,12 @@ impl PdfReader {
     pub fn with_index(mut self, root: PathBuf, ocr: Option<PathBuf>) -> Self {
         self.ocr = ocr;
         self.index = Some(PdfIndex::new(root, self.clone()));
+        self
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn with_ocr_language(mut self, language: String) -> Self {
+        self.ocr_language = language;
         self
     }
 
@@ -325,6 +335,7 @@ impl PdfReader {
                 Ok(text)
             }
             Answer::Refused(Refusal::NoText) => Ok(String::new()),
+            Answer::Refused(Refusal::Unavailable) => Err(Refusal::Unavailable),
             _ => Err(Refusal::Damaged),
         }
     }
@@ -518,6 +529,10 @@ impl PdfReader {
         // No environment: the child needs none of the person's settings,
         // tokens or paths. Windows needs its system folder to start a process.
         command.env_clear();
+        #[cfg(target_os = "linux")]
+        if matches!(ask, Ask::Ocr(_)) {
+            command.env("IBIS_OCR_LANGUAGE", &self.ocr_language);
+        }
         #[cfg(windows)]
         if let Some(root) = std::env::var_os("SystemRoot") {
             command.env("SystemRoot", root);

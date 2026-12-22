@@ -94,7 +94,12 @@ impl Pairing {
         }
     }
 
-    pub fn pair(&self, origin: &str, show: impl FnOnce(&PairingNotice) -> bool) -> Result<String, ConsentError> {
+    pub fn pair(
+        &self,
+        origin: &str,
+        show: impl FnOnce(&PairingNotice) -> bool,
+        revoke: impl FnOnce(),
+    ) -> Result<String, ConsentError> {
         use ConsentError::*;
         let notice = pairing_notice(origin).ok_or(Denied)?;
         let (tx, rx) = mpsc::channel();
@@ -109,8 +114,25 @@ impl Pairing {
         let mut pending = self.pending.lock().map_err(|_| Denied)?;
         *pending = None;
         let token = allowed.then(random_key).flatten();
-        *self.token.lock().map_err(|_| Denied)? = token.clone();
+        let mut saved = self.token.lock().map_err(|_| Denied)?;
+        *saved = None;
+        revoke();
+        *saved = token.clone();
         token.ok_or(Denied)
+    }
+
+    /// Only the current grant can disconnect its own sessions.
+    pub fn disconnect(&self, header: Option<&[u8]>, revoke: impl FnOnce()) -> bool {
+        self.token.lock().is_ok_and(|mut saved| {
+            if saved
+                .take_if(|token| header == Some(format!("Bearer {token}").as_bytes()))
+                .is_none()
+            {
+                return false;
+            }
+            revoke();
+            true
+        })
     }
 
     pub fn accepts(&self, header: Option<&[u8]>) -> bool {
@@ -128,18 +150,25 @@ fn only_the_current_native_answer_grants_access_and_denial_revokes_it() {
     let pairing = Pairing::default();
     let origin = "https://invented.googleusercontent.com";
     let grant = |allow| {
-        pairing.pair(origin, |notice| {
-            assert!(matches!(pairing.pair(origin, |_| panic!()), Err(ConsentError::Pending)));
-            pairing.answer(Answer {
-                id: "stale".into(),
-                allow: true,
-            });
-            pairing.answer(Answer {
-                id: notice.id.clone(),
-                allow,
-            });
-            true
-        })
+        pairing.pair(
+            origin,
+            |notice| {
+                assert!(matches!(
+                    pairing.pair(origin, |_| panic!(), || panic!()),
+                    Err(ConsentError::Pending)
+                ));
+                pairing.answer(Answer {
+                    id: "stale".into(),
+                    allow: true,
+                });
+                pairing.answer(Answer {
+                    id: notice.id.clone(),
+                    allow,
+                });
+                true
+            },
+            || {},
+        )
     };
     let token = grant(true).unwrap();
     let header = format!("Bearer {token}");

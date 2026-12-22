@@ -127,8 +127,8 @@ try
     string desktopLibrary = choices.Libraries.Single().Id;
     await engine.CallAsync(EngineMethods.SystemSpotlightChange, new SpotlightChangeRequest(true, desktopLibrary), token);
     using var provider = new PickerEngine(binary, useDaemon: false);
-    var hits = (SystemActionResultReferences)await provider.SystemActionAsync(new SystemActionDesktopSearch("lantern"), token);
-    var resolved = (SystemActionResultText)await engine.SystemActionAsync(new SystemActionSpotlightOpen(hits.References.Single().Id), token);
+    var hits = (SystemActionResultDesktopResults)await provider.SystemActionAsync(new SystemActionDesktopSearch("lantern"), token);
+    var resolved = (SystemActionResultText)await engine.SystemActionAsync(new SystemActionSpotlightOpen(hits.Rows.Single().Id), token);
     var selected = await engine.ReadHomeOverviewAsync(token, page.Query with { Text = "lantern", Selected = row.Item });
     if (selected.Page?.Actions.FirstOrDefault()?.Target is not HomeTargetCopyCitation copy || copy.Item != row.Item)
         throw new Exception("Library lost the selected item in the action round trip.");
@@ -158,6 +158,7 @@ try
         throw new Exception("Open Reference did not return the highlighted work's link.");
     var preview = (await engine.ActAsync(new PickerIntentPreview(), token)).Screen.Preview!;
     var events = new List<string>();
+    string? operation = null;
     var result = await engine.DeliverAsync(preview, new DeliveryIntentReturn(DeliveryAction.Paste), grant =>
     {
         if (grant.Word is null) throw new Exception("Expected a Word grant.");
@@ -167,13 +168,22 @@ try
     {
         // This turn would be read as the acknowledgement if Held had not gone first.
         await engine.ReadSettingsAsync(cancellation);
+        string path = Directory.GetFiles(home.FullName, "deliveries.json", SearchOption.AllDirectories).Single();
+        using var pending = JsonDocument.Parse(File.ReadAllText(path));
+        var outcome = pending.RootElement.GetProperty("entries")[0].GetProperty("outcome");
+        operation = outcome.GetProperty("operation").GetString();
+        if (outcome.GetProperty("status").GetString() != "unknown")
+            throw new Exception("Word was reported written before insertion");
         events.Add("insert");
         return new DeliveryEffectWordInserted();
     });
     if (result?.Effect is not DeliveryEffectWordInserted) throw new Exception("Missing receipt");
     events.Add("receipt");
-    if (!events.SequenceEqual(new[] { "grant", "insert", "receipt" }))
-        throw new Exception("Word callbacks ran out of order.");
+    using var reader = new PickerEngine(binary, useDaemon: false);
+    var recovered = await reader.CallAsync(EngineMethods.WriteLookup, new WriteLookup(operation!, snapshot.Session), token);
+    if (recovered.Outcome.Status != WriteStatus.Committed || recovered.Receipt?.Effect is not DeliveryEffectWordInserted
+        || !events.SequenceEqual(new[] { "grant", "insert", "receipt" }))
+        throw new Exception("Delivery did not finish exactly once");
 
     foreach (var credentialTarget in new SettingsDetailTarget[] {
         new SettingsDetailTargetZoteroWeb(), new SettingsDetailTargetOnlineServices() })

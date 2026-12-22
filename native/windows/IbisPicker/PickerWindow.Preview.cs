@@ -8,7 +8,7 @@ public sealed partial class PickerWindow
     private readonly List<RecentPreview> recentPreviews = [];
     private readonly HashSet<PreviewWindow> previewWindows = [];
     private readonly Dictionary<(WinPreviewTarget Target, string? Library), PreviewWindow> previewRequests = [];
-    private readonly Dictionary<string, PreviewWindow> previewDocuments = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Identity, string Revision), PreviewWindow> previewDocuments = [];
     private PreviewWindow? pickerPreview;
     private WinPreviewShortcut[] previewKeys = [];
 
@@ -45,20 +45,15 @@ public sealed partial class PickerWindow
             var origin = usesPicker && EnsureEngine() ? engine : null;
             Func<Func<PickerEngine, Task>, Task>? turn = origin is null ? null : work => PreviewTurn(origin, work);
             Action? refresh = origin is null ? null : () => RefreshPreviewCitation(origin);
-            if (previewRequests.TryGetValue(request, out var existing))
-            {
-                existing.Reopen(origin, turn, refresh, printed, find, cite, target, libraryFile, anchor: handoff, peek: peek);
-                FocusPreview(existing, origin);
-                return;
-            }
-
             var reader = new PreviewWindow(target, printed, find, libraryFile, turn, refresh,
                 doc => RememberPreview(target, doc.Title, libraryFile), origin,
                 (candidate, doc) =>
                 {
                     if (string.IsNullOrEmpty(doc.Identity))
                         return true;
-                    if (previewDocuments.TryGetValue(doc.Identity, out var matching) && !ReferenceEquals(candidate, matching))
+                    var documentKey = (doc.Identity, doc.Anchor.Revision);
+                    if (handoff is null && previewDocuments.TryGetValue(documentKey, out var matching) &&
+                        !ReferenceEquals(candidate, matching))
                     {
                         previewRequests[request] = matching;
                         var matchingOrigin = origin ?? (AppWindow.IsVisible && ReferenceEquals(matching, pickerPreview) ? engine : null);
@@ -73,10 +68,10 @@ public sealed partial class PickerWindow
                         candidate.Close();
                         return false;
                     }
-                    foreach (string identity in previewDocuments.Where(entry => ReferenceEquals(entry.Value, candidate))
+                    foreach (var identity in previewDocuments.Where(entry => ReferenceEquals(entry.Value, candidate))
                         .Select(entry => entry.Key).ToArray())
                         previewDocuments.Remove(identity);
-                    previewDocuments[doc.Identity] = candidate;
+                    previewDocuments[documentKey] = candidate;
                     if (doc.Reference is { } item)
                         previewRequests.TryAdd((WinPreviewTarget.Reference(item), libraryFile), candidate);
                     return true;
@@ -90,7 +85,7 @@ public sealed partial class PickerWindow
                 foreach (var requestKey in previewRequests.Where(entry => ReferenceEquals(entry.Value, reader))
                     .Select(entry => entry.Key).ToArray())
                     previewRequests.Remove(requestKey);
-                foreach (string identity in previewDocuments.Where(entry => ReferenceEquals(entry.Value, reader))
+                foreach (var identity in previewDocuments.Where(entry => ReferenceEquals(entry.Value, reader))
                     .Select(entry => entry.Key).ToArray())
                     previewDocuments.Remove(identity);
                 if (!ReferenceEquals(pickerPreview, reader))

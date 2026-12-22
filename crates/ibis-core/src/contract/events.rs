@@ -1,6 +1,6 @@
 //! Snapshots and subsequent ID-less ibis/changed notifications.
 use super::home::HomeJobState;
-use super::picker::{DeliveryAck, DeliveryEffect, DeliveryId, PickerOpenResult};
+use super::picker::{DeliveryAck, PickerOpenResult};
 use super::settings::Preferences;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -42,6 +42,8 @@ pub enum Event {
     Library {
         libraries: usize,
         objects: usize,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        sync: Option<SyncHealth>,
     },
     Settings {
         preferences: Preferences,
@@ -71,9 +73,8 @@ pub enum Event {
         job: Arc<HomeJobState>,
     },
     Delivery {
-        delivery: DeliveryId,
-        ack: DeliveryAck,
-        effect: Option<DeliveryEffect>,
+        ack: Option<DeliveryAck>,
+        outcome: super::write::WriteOutcome,
     },
     Preview {
         job: u64,
@@ -89,4 +90,31 @@ pub enum Event {
     },
     /// Call changes/subscribe again. Never replay an outstanding write.
     Resync {},
+}
+
+/// The committed folder status. No paths, device identifiers or item data.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SyncHealth {
+    pub local_saved: usize,
+    pub last_folder_write: Option<u64>,
+    pub last_peer_acknowledgement: Option<u64>,
+    pub waiting_for_peers: usize,
+    pub outstanding_files: usize,
+    pub conflicts: usize,
+    pub not_syncing_since: Option<u64>,
+    pub compacted_through: Option<i64>,
+    pub problem: Option<SyncProblem>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SyncProblem {
+    Folder,
+    Waiting,
+    Format,
+    Damaged,
+    Fork,
+    Limit,
+    Rejoin,
+    Review,
 }

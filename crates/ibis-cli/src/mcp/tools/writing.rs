@@ -11,7 +11,7 @@ pub(super) const TOOLS: &[Tool] = &[
     Tool {
         name: "add_reference",
         title: "Add a reference",
-        description: "Add a new reference by DOI, arXiv ID, ISBN, or PubMed ID. A verified match is added immediately. Supplied metadata the catalogue cannot verify needs confirmation in Ibis. Existing references never change.",
+        description: "mcp-add-description",
         input: || {
             json!({
                 "type":"object",
@@ -30,7 +30,7 @@ pub(super) const TOOLS: &[Tool] = &[
     Tool {
         name: "project_append",
         title: "Append a reference to a project bibliography",
-        description: "Append a library reference to a saved project's append-enabled .bib file. Use the exact project name, and a ref from search. Ibis asks for confirmation if the record cannot be verified.",
+        description: "mcp-append-description",
         input: || {
             json!({
                 "type":"object",

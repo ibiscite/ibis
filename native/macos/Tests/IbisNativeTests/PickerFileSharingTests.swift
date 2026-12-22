@@ -46,13 +46,18 @@ final class PickerFileSharingTests: XCTestCase {
 
         let drag = picker.referenceFileDrag(atlas)
         XCTAssertTrue(drag.hasItemConformingToTypeIdentifier(UTType.pdf.identifier))
+        XCTAssertFalse(drag.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier))
         let data: Data = try await withCheckedThrowingContinuation { continuation in
-            drag.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, error in
-                if let data { continuation.resume(returning: data) }
-                else { continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
+            drag.loadFileRepresentation(forTypeIdentifier: UTType.pdf.identifier) { url, error in
+                do {
+                    guard let url else { throw error ?? CocoaError(.fileReadUnknown) }
+                    XCTAssertNotEqual(url.standardizedFileURL, pdf.standardizedFileURL)
+                    continuation.resume(returning: try Data(contentsOf: url))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
             }
         }
-        let dragged = URL(dataRepresentation: data, relativeTo: nil)
-        XCTAssertEqual(dragged?.standardizedFileURL, pdf.standardizedFileURL)
+        XCTAssertEqual(data, try Data(contentsOf: pdf))
     }
 }

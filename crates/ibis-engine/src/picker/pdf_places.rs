@@ -8,6 +8,7 @@
 //! is on and removed when it is turned off. The last process to write wins.
 
 use ibis_core::contract::picker::{PickerPdfPlace, PickerPdfPlaceRequest};
+use ibis_core::contract::preview::PreviewPlace;
 use ibis_core::contract::{Fingerprint, ItemRef};
 use ibis_os::atomic_file::AtomicFile;
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,15 @@ struct Place {
     page: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     offset: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reader: Option<ReaderPosition>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReaderPosition {
+    revision: Fingerprint,
+    place: PreviewPlace,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -74,26 +84,76 @@ impl PdfPlaces {
     }
 
     /// What is remembered for `key`. A PDF with page labels has no offset.
+    #[cfg(test)]
     pub(crate) fn place(&self, key: &Fingerprint, labeled: bool) -> PickerPdfPlace {
         let found = self.read().places.into_iter().find(|place| &place.key == key);
         answer(key, found.as_ref(), labeled)
     }
 
-    /// Remember the page being read and learn from a typed printed page.
+    pub(crate) fn reader_place(
+        &self,
+        key: &Fingerprint,
+        revision: &Fingerprint,
+    ) -> Option<(PreviewPlace, Option<i32>)> {
+        self.read().places.into_iter().find_map(|saved| {
+            let reader = saved.reader?;
+            (&saved.key == key && &reader.revision == revision).then_some((reader.place, saved.offset))
+        })
+    }
+
+    pub(crate) fn remember_reader(
+        &self,
+        request: &PickerPdfPlaceRequest,
+        labeled: bool,
+        revision: &Fingerprint,
+        place: PreviewPlace,
+    ) -> io::Result<PickerPdfPlace> {
+        self.save(
+            request,
+            labeled,
+            Some(ReaderPosition {
+                revision: revision.clone(),
+                place,
+            }),
+        )
+    }
+
+    #[cfg(test)]
     pub(crate) fn remember(&self, request: &PickerPdfPlaceRequest, labeled: bool) -> io::Result<PickerPdfPlace> {
+        self.save(request, labeled, None)
+    }
+
+    fn save(
+        &self,
+        request: &PickerPdfPlaceRequest,
+        labeled: bool,
+        reader: Option<ReaderPosition>,
+    ) -> io::Result<PickerPdfPlace> {
         if !(1..=MAX_PAGE).contains(&request.page) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let mut file = self.read();
-        let at = file.places.iter().position(|place| place.key == request.key);
+        let at = file.places.iter().position(|place| {
+            place.key == request.key
+                && reader.as_ref().is_none_or(|position| {
+                    place
+                        .reader
+                        .as_ref()
+                        .is_some_and(|saved| saved.revision == position.revision)
+                })
+        });
         let mut place = at.map_or_else(
             || Place {
                 key: request.key.clone(),
                 page: None,
                 offset: None,
+                reader: None,
             },
             |at| file.places.remove(at),
         );
+        if let Some(reader) = reader {
+            place.reader = Some(reader);
+        }
         place.page = Some(request.page);
         if !labeled
             && let Some(offset) = request
@@ -178,6 +238,30 @@ mod tests {
     }
 
     #[test]
+    fn reader_position_reopens_only_on_its_saved_revision() {
+        let folder = tempfile::tempdir().unwrap();
+        let config = folder.path().join("settings.json");
+        let chapter = key(&item("invented-chapter"), "ATTACH01");
+        let revision = Fingerprint::of_bytes(b"invented edition one");
+        let replacement = Fingerprint::of_bytes(b"invented edition two");
+        let position = PreviewPlace { page: 5, y: 72_000 };
+        PdfPlaces::beside(&config)
+            .remember_reader(&request(&chapter, 5, typed(5, "17")), false, &revision, position)
+            .unwrap();
+        let reopened = PdfPlaces::beside(&config);
+        assert_eq!(reopened.reader_place(&chapter, &revision), Some((position, Some(12))));
+        assert_eq!(reopened.reader_place(&chapter, &replacement), None);
+        let beginning = PreviewPlace { page: 1, y: 0 };
+        reopened
+            .remember_reader(&request(&chapter, 1, None), false, &replacement, beginning)
+            .unwrap();
+        assert_eq!(reopened.reader_place(&chapter, &replacement), Some((beginning, None)));
+        assert_eq!(reopened.reader_place(&chapter, &revision), Some((position, Some(12))));
+        reopened.forget().unwrap();
+        assert_eq!(reopened.reader_place(&chapter, &revision), None);
+    }
+
+    #[test]
     fn a_typed_page_number_teaches_the_offset_and_a_later_one_updates_it() {
         let folder = tempfile::tempdir().unwrap();
         let places = PdfPlaces::beside(&folder.path().join("settings.json"));
@@ -243,16 +327,22 @@ mod tests {
     fn the_last_page_and_offset_outlive_the_session_and_stay_bounded() {
         let folder = tempfile::tempdir().unwrap();
         let settings = folder.path().join("settings.json");
-        let chapter = key(&item("invented-chapter"), "ATTACH01");
-        let other = key(&item("invented-chapter"), "ATTACH02");
-        assert_ne!(chapter, other, "each attachment has its own place");
+        let bytes = Fingerprint::of_bytes(b"%PDF-invented common bytes");
+        let reference = item("invented-chapter");
+        let chapter = key(&reference, "ATTACH01");
+        let next_attachment = key(&reference, "ATTACH02");
+        let other = key(&item("another-chapter"), "ATTACH01");
+        let position = PreviewPlace { page: 7, y: 30_000 };
+        assert_ne!(chapter, next_attachment, "each attachment has its own place");
+        assert_ne!(chapter, other, "shared PDF bytes still have a place per reference");
         PdfPlaces::beside(&settings)
-            .remember(&request(&chapter, 7, typed(7, "221")), false)
+            .remember_reader(&request(&chapter, 7, typed(7, "221")), false, &bytes, position)
             .unwrap();
 
-        let reopened = PdfPlaces::beside(&settings).place(&chapter, false);
-        assert_eq!((reopened.page, reopened.offset), (Some(7), Some(214)));
-        assert_eq!(PdfPlaces::beside(&settings).place(&other, false).page, None);
+        let reopened = PdfPlaces::beside(&settings);
+        assert_eq!(reopened.reader_place(&chapter, &bytes), Some((position, Some(214))));
+        assert_eq!(reopened.reader_place(&next_attachment, &bytes), None);
+        assert_eq!(reopened.reader_place(&other, &bytes), None);
         let saved = fs::read_to_string(settings.with_file_name("pdf-places.json")).unwrap();
         assert!(!saved.contains("invented-chapter") && !saved.contains("ATTACH01"));
 

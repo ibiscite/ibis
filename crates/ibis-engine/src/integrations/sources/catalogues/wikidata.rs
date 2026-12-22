@@ -33,17 +33,6 @@ fn digits(id: &str) -> Option<&str> {
     (!id.starts_with('0') && id.parse::<u64>().is_ok() && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
 }
 
-pub(super) fn record(http: &Http, id: &str, cancel: &Cancellation) -> Result<Value, EngineError> {
-    let data = entities(http, id, "info|claims|labels")?;
-    cancel.check()?;
-    project(&data, |ids| {
-        let reply = entities(http, ids, "labels");
-        cancel.check()?;
-        // The item is still citable if names from linked items are unavailable.
-        Ok(reply.unwrap_or_default())
-    })
-}
-
 fn entities(http: &Http, ids: &str, props: &str) -> Result<Value, EngineError> {
     let mut endpoint = http.endpoint("https://www.wikidata.org/w/api.php")?;
     endpoint.query_pairs_mut().extend_pairs([
@@ -55,12 +44,14 @@ fn entities(http: &Http, ids: &str, props: &str) -> Result<Value, EngineError> {
     metadata(http, &endpoint, JSON)
 }
 
-fn project(data: &Value, read_labels: impl FnOnce(&str) -> Result<Value, EngineError>) -> Result<Value, EngineError> {
-    // wbgetentities resolves redirects, so use the returned item's canonical QID.
+pub(super) fn record(http: &Http, qid: &str, cancel: &Cancellation) -> Result<Value, EngineError> {
+    let data = entities(http, qid, "info|claims|labels")?;
+    cancel.check()?;
+    // Wikibase keys the single requested item by its requested QID, even after a redirect.
     let item = data["entities"]
         .as_object()
         .filter(|entities| entities.len() == 1)
-        .and_then(|entities| entities.values().next())
+        .and_then(|entities| entities.get(qid))
         .filter(|item| item["type"] == "item")
         .ok_or_else(not_found)?;
     let id = entity_id(item).ok_or_else(not_found)?;
@@ -123,7 +114,11 @@ fn project(data: &Value, read_labels: impl FnOnce(&str) -> Result<Value, EngineE
     let labels = if ids.is_empty() {
         Value::Null
     } else {
-        read_labels(&ids.into_iter().take(50).collect::<Vec<_>>().join("|"))?
+        let ids = ids.into_iter().take(50).collect::<Vec<_>>().join("|");
+        // The item is still citable if names from linked items are unavailable.
+        let labels = entities(http, &ids, "labels").unwrap_or_default();
+        cancel.check()?;
+        labels
     };
     for (field, id) in related {
         if let Some(name) = label(&labels["entities"][id]) {
@@ -158,11 +153,13 @@ fn archive_metadata(record: &mut Value, claim: &Value, url: &str) {
             });
         std::iter::once(&claim["qualifiers"]).chain(evidence)
     };
-    // Keep the archive's URL and capture date from the same set of snaks.
-    let archived = groups().find_map(|snaks| {
-        let url = snak_values(snaks, "P1065").find_map(public_link)?;
-        Some((url, snak_values(snaks, "P2960").find_map(date)))
-    });
+    // Prefer a dated capture and keep its URL and date from the same set of snaks.
+    let archived = groups()
+        .filter_map(|snaks| {
+            let url = snak_values(snaks, "P1065").find_map(public_link)?;
+            Some((url, snak_values(snaks, "P2960").find_map(date)))
+        })
+        .min_by_key(|(_, date)| date.is_none());
     if let Some((url, archived)) = archived {
         record["archive-url"] = json!(url);
         if let Some(archived) = archived {
@@ -245,7 +242,3 @@ fn date(value: &Value) -> Option<Value> {
     let parts = [i64::from(year), i64::from(month), i64::from(day)];
     Some(json!({"date-parts": [&parts[..(precision.min(11) as usize - 8)]]}))
 }
-
-#[cfg(test)]
-#[path = "../../../online/tests/wikidata.rs"]
-mod tests;

@@ -154,6 +154,31 @@ impl Cache {
         Ok(false)
     }
 
+    /// Read what Zotero holds now, from the saved copy on when there is one.
+    /// The copy itself is the app's to replace.
+    pub(crate) fn read_current(
+        &self,
+        engine: &mut Engine,
+        libraries: &[Library],
+        profile: Option<&str>,
+        cancel: &Cancellation,
+    ) -> Result<(), EngineError> {
+        let key = Key::new(engine, libraries, profile).ok_or(ErrorCode::Internal)?;
+        self.restore(engine, &key);
+        if !self.use_snapshot(engine, libraries, profile) {
+            return engine.read_zotero(false, Some(libraries), profile, cancel);
+        }
+        let check = self.check(engine, cancel, true, true)?;
+        if let Some(read) = check.read {
+            engine.accept_zotero_reload(read)?;
+        }
+        if check.healthy {
+            Ok(())
+        } else {
+            Err(ErrorCode::SourceUnavailable.into())
+        }
+    }
+
     /// Take a matching publication without waiting for a reader or disk preload.
     pub(crate) fn use_snapshot(&self, engine: &mut Engine, libraries: &[Library], profile: Option<&str>) -> bool {
         let Some(saved) = Key::new(engine, libraries, profile).and_then(|key| self.matching(&key)) else {
@@ -315,7 +340,8 @@ impl Cache {
         let Some(key) = Key::new(engine, &source.libraries(), source.profile()) else {
             return;
         };
-        if !state.zotero_ready
+        if !state.manager.is_empty()
+            || !state.zotero_ready
             || key
                 .libraries
                 .iter()
@@ -323,6 +349,18 @@ impl Cache {
         {
             return;
         }
+        // Only the provider's own rows may enter the shared cache.
+        let state = if state.libraries.values().any(|info| info.kind != LibraryKind::Zotero) {
+            let Ok(filtered) = State::replacement(&state, vec![], |info| info.kind != LibraryKind::Zotero) else {
+                return;
+            };
+            Arc::new(State {
+                accepted: state.accepted.clone(),
+                ..filtered
+            })
+        } else {
+            state
+        };
         let next = Arc::new(Publication {
             at,
             restored: false,
@@ -444,6 +482,8 @@ impl Publication {
         }
         let state = State {
             accepted: Arc::new(()),
+            manager: Arc::default(),
+            desktop_refs: Arc::default(),
             zotero_generation: 0,
             zotero_ready: true,
             zotero_reread: false,

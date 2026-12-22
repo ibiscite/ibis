@@ -177,7 +177,7 @@ public sealed partial class PickerWindow
         Clipboard.SetContent(package);
     }
 
-    /// <summary>Opens the Ibis window, or brings it forward, at This Document.</summary>
+    /// <summary>Opens My Library or brings the existing Ibis window forward.</summary>
     private IbisWindow? OpenIbisWindow(bool citedSinceOpening = false)
     {
         if (closing.IsCancellationRequested)

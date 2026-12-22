@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml.Controls;
 using System.Drawing.Printing;
 using Windows.Data.Pdf;
 using Windows.Graphics.Imaging;
@@ -9,6 +10,24 @@ namespace IbisPicker;
 
 public sealed partial class PreviewWindow
 {
+    private readonly AppBarButton print;
+    private bool printing;
+
+    private async Task Print()
+    {
+        if (printing || dialogOpen)
+            return;
+        printing = true;
+        UpdateActions();
+        try { await RunAction("print"); }
+        finally
+        {
+            printing = false;
+            if (!lifetime.IsCancellationRequested)
+                UpdateActions();
+        }
+    }
+
     private sealed record PrintOwner(nint Handle) : Forms.IWin32Window;
 
     private async Task PrintAsync(string path)

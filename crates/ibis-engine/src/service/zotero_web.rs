@@ -6,7 +6,7 @@
 //! so it searches offline and opens at once. A sync asks zotero.org only what
 //! changed, at most every few minutes unless the person asks, and a failed
 //! sync keeps the copy, with the reason in the library's health.
-//! Read-only: writes stay in Zotero.
+//! A write also verifies Online actions and the current scoped grant.
 
 use super::{Engine, State, error};
 use crate::Cancellation;
@@ -144,6 +144,72 @@ pub(crate) fn web_error(failure: WebError) -> EngineError {
             EngineError::because(SourceUnavailable, ErrorReason::OnlineService)
         }
     }
+}
+
+/// Only the account ID is retained with the destination. Re-read the
+/// native key and current scope on every execution, including Undo.
+pub(crate) fn write_key(
+    settings: &std::path::Path,
+    target: WebLibrary,
+) -> Result<(u64, String), crate::write::WriteError> {
+    use crate::write::WriteProblem;
+    if crate::settings::test_profile()
+        || cfg!(test)
+        || !crate::settings::load(settings)
+            .cites()
+            .is_ok_and(|saved| saved.portable.online_actions())
+    {
+        return Err(WriteProblem::LookupOff.into());
+    }
+    let secret = ibis_os::secrets::read(accounts::ZOTERO)?;
+    let key = secret
+        .as_deref()
+        .and_then(valid_key)
+        .ok_or(WriteProblem::ZoteroAuthorization)?;
+    let response = crate::online::http::Http::shared()
+        .zotero_web("keys/current", key, None)
+        .map_err(|_| WriteProblem::ZoteroWrite)?;
+    if response.status != 200 {
+        return Err(WriteProblem::ZoteroAuthorization.into());
+    }
+    let data: serde_json::Value =
+        serde_json::from_slice(&response.body).map_err(|_| WriteProblem::ZoteroAuthorization)?;
+    let account = write_scope(&data, target)?;
+    Ok((account, key.into()))
+}
+
+fn write_scope(data: &serde_json::Value, target: WebLibrary) -> Result<u64, crate::write::WriteProblem> {
+    use crate::write::WriteProblem;
+    let account = data["userID"]
+        .as_u64()
+        .filter(|id| (1..=i64::MAX as u64).contains(id))
+        .ok_or(WriteProblem::ZoteroAuthorization)?;
+    let access = &data["access"];
+    let grant = match target {
+        WebLibrary::User(id) if id == account => &access["user"],
+        WebLibrary::Group(id) if (1..=i64::MAX as u64).contains(&id) => {
+            let groups = &access["groups"];
+            groups.get(id.to_string()).unwrap_or(&groups["all"])
+        }
+        _ => return Err(WriteProblem::ZoteroAuthorization),
+    };
+    if grant["library"] != true || grant["write"] != true {
+        return Err(WriteProblem::ZoteroReadOnly);
+    }
+    Ok(account)
+}
+
+#[cfg(test)]
+#[test]
+fn writing_requires_the_exact_account_and_group_grant() {
+    use serde_json::json;
+    let mut current = json!({"userID":475,"access":{"user":{"library":true,"write":true},"groups":{"all":{"library":true,"write":true},"42":{"library":true,"write":false}}}});
+    assert!(write_scope(&current, WebLibrary::User(476)).is_err());
+    assert!(write_scope(&current, WebLibrary::Group(42)).is_err());
+    current["access"]["groups"]["42"]["write"] = json!(true);
+    assert_eq!(write_scope(&current, WebLibrary::Group(42)), Ok(475));
+    current["access"]["groups"]["42"]["library"] = json!(false);
+    assert!(write_scope(&current, WebLibrary::Group(42)).is_err());
 }
 
 struct Transport<'a> {

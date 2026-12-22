@@ -7,9 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import vm from "node:vm";
-import { FakeDoc } from "./fake.mjs";
-import { citations, documentStyle, fields, run, survey } from "../word/client.mjs";
+import { FakeDoc, mountSidebar } from "./fake.mjs";
+import { citations, documentStyle, fields, run, survey, returnToWord } from "../word/client.mjs";
 import { googleDocument } from "./gdocs.mjs";
+import { pickerSession } from "../word/session.mjs";
 
 const folder = mkdtempSync(join(tmpdir(), "ibis-google-docs-"));
 after(() => rmSync(folder, { recursive: true, force: true }));
@@ -31,6 +32,14 @@ class Doc extends FakeDoc {
         this.beforeWrite?.();
       }
       return structuredClone(this.context[name](...structuredClone(args)));
+    }, async (method, params) => {
+      if (method === "fields") return ibis(params);
+      assert.equal(method, "placement");
+      const { insert, at } = params;
+      const steps = insert.kind === "bibliography" ? [
+        { step: "paragraph-after" }, { step: "paragraph-before", text: insert.heading, style: -2 },
+      ] : !insert.footnote && at.preceding && !/\s/.test(at.preceding) ? [{ step: "insert-text", text: " " }] : [];
+      return [...steps, { step: "insert-field", ...insert }];
     });
   }
   command(command, values = {}) {
@@ -39,57 +48,156 @@ class Doc extends FakeDoc {
   insert(key = "vale2024", page) { return this.command("insert", { key, page }); }
 }
 
+test("a fresh tab can read a copy without properties and cannot commit the source snapshot", async () => {
+  const doc = new Doc();
+  await doc.insert();
+  const original = await citations(doc.adapter());
+  const old = doc.context.readDocument();
+  doc.id = "another-document";
+  assert.equal(doc.context.applyEdits(old, null, old.prefs, [], null), false);
+  doc.tab = "another-tab";
+  assert.deepEqual(await citations(doc.adapter()), original);
+  delete doc.data.names[Object.keys(doc.data.names).at(-1)];
+  await assert.rejects(doc.command("refresh"), /missing/);
+});
+
+test("notes and text restyle through the same refresh and retain the page", async () => {
+  const doc = new Doc();
+  await doc.command("insert", { key: "vale2024", page: "7", style: "chicago-notes-bibliography" });
+  assert.equal((await citations(doc.adapter()))[0].note, 1);
+  assert.equal((await doc.command("refresh")).written, 0);
+  await doc.command("refresh", { style: "apa", defaultStyle: false });
+  assert.equal(doc.line.value, "(Vale, 2024, p. 7)");
+});
+
+test("the shared placement steps, bibliography formatting and metadata undo together", async () => {
+  const doc = new Doc("📚");
+  await doc.insert();
+  const before = await doc.adapter().read();
+  await doc.command("bibliography");
+  const batch = doc.batches.at(-1);
+  assert.ok(batch.some(r => r.updateParagraphStyle?.paragraphStyle.namedStyleType === "HEADING_1"));
+  assert.ok(batch.some(r => r.updateParagraphStyle?.paragraphStyle.indentStart.magnitude === 36));
+  assert.ok(batch.some(r => r.updateTextStyle?.textStyle.italic));
+  assert.equal((await doc.command("refresh")).written, 0);
+  doc.undo();
+  assert.deepEqual(await doc.adapter().read(), before);
+});
+
+test("stale caret, tab, revision and rejected batch leave surrounding Unicode and ranges alone", async () => {
+  const doc = new Doc("📚 Atlas", 2);
+  for (const change of [() => doc.offset++, () => doc.tab += "x", () => doc.revision++]) {
+    doc.beforeWrite = change;
+    await assert.rejects(doc.insert(), /changed/);
+  }
+  doc.beforeWrite = null;
+  doc.reject = "createNamedRange";
+  await assert.rejects(doc.insert(), /denied/);
+  assert.equal(doc.line.value, "📚 Atlas");
+  assert.equal(doc.history.length, 0);
+  assert.deepEqual(doc.data.names, {});
+});
+
+test("a rejected footnote fill removes only the staged blank mark", async () => {
+  const doc = new Doc("📚");
+  doc.reject = "createNamedRange";
+  await assert.rejects(doc.command("insert", { key: "vale2024", style: "chicago-notes-bibliography" }), /denied/);
+  assert.equal(doc.line.value, "📚");
+  assert.deepEqual(doc.data.notes, {});
+});
+
+test("numbering includes unrelated notes and insertion before an existing reference", async () => {
+  const doc = new Doc("A. B.");
+  doc.data.marks[2] = "other";
+  doc.data.notes.other = " Leave me alone.\n";
+  await doc.command("insert", { key: "vale2024", style: "chicago-notes-bibliography" });
+  doc.offset = 2;
+  await doc.insert("fen2023");
+  assert.deepEqual((await citations(doc.adapter())).map(c => c.note), [2, 3]);
+  assert.equal(doc.data.notes.other, " Leave me alone.\n");
+  assert.equal((await doc.command("refresh")).written, 0);
+});
+
+for (const name of ["ibis-apa", "notes"]) {
+  test(name + " Word fields survive a Docs copy, restyle, Undo, locator edit and return", async () => {
+    const file = new URL("../../fixtures/zotero/word/" + name + ".json", import.meta.url);
+    const original = JSON.parse(readFileSync(file, "utf8"));
+    original.name = "Invented.docx";
+    const doc = new Doc(original.fields.map(f => f.note ? "\ufffc" : f.text.replaceAll("\r", "\n")).join("\n"));
+    for (const f of original.fields.filter(f => f.note)) {
+      doc.data.marks[doc.data.text.indexOf("\ufffc", 1 + Object.keys(doc.data.marks).length * 2)] = f.id;
+      doc.data.notes[f.id] = " " + f.text + "\n";
+    }
+    const mismatch = structuredClone(original);
+    mismatch.fields[0].text += "!";
+    await assert.rejects(doc.adapter().importWord(mismatch), /missing/);
+    assert.equal(doc.batches.length, 0);
+    await doc.adapter().importWord(original);
+    doc.id = "copied";
+    const before = await doc.adapter().read();
+    assert.equal((await doc.command("refresh")).written, 0);
+    const style = name === "notes" ? "apa" : "chicago-notes-bibliography";
+    await doc.command("refresh", { style, defaultStyle: false });
+    assert.equal(await documentStyle(doc.adapter()), style);
+    assert.equal((await doc.command("refresh")).written, 0);
+    doc.undo();
+    if (name !== "notes") doc.undo(); // The separate blank-reference batch.
+    assert.deepEqual(await doc.adapter().read(), before);
+    const [, second] = await citations(doc.adapter());
+    await doc.command("revise", { original: second, field: second.id, index: 0, page: "41" });
+    const returned = await doc.adapter().read();
+    let result;
+    const word = { read: () => original, apply: (_, answer) => { result = answer; return {}; } };
+    await returnToWord(word, returned, ibis);
+    assert.ok(result.edits[1].text.includes("41"));
+    assert.ok(result.edits.at(-1).code.startsWith(" ADDIN ZOTERO_BIBL "));
+    assert.deepEqual(result.edits.map(e => e.expect), original.fields.map(f => f.code));
+    original.fields[0].text += "!";
+    await assert.rejects(returnToWord(word, returned, ibis), /changed/);
+  });
+}
+
 test("insert at the caret creates one named citation and leaves the caret after it", async () => {
   const doc = new Doc();
   await doc.insert("vale2024", "7");
   assert.equal(doc.line.value, "(Vale, 2024, p. 7)");
-  assert.equal(doc.cursor.getOffset(), doc.line.value.length);
+  assert.equal(doc.offset, doc.line.value.length);
   const [item] = await citations(doc.adapter());
   assert.equal(item.items[0].locator, "7");
-  assert.ok(doc.named.has("ibis_" + item.id));
+  assert.ok(Object.values(doc.data.names).some(r => r.name.startsWith("ibis_" + item.id + ".")));
   assert.match(item.code, /^ZOTERO_ITEM CSL_CITATION /);
   assert.equal(doc.writes, 1);
 });
 
-test("inserting inside a linked, styled run preserves both sides and clears inherited formatting", async () => {
+test("inserting inside a linked, styled run clears formatting only inside the insertion", async () => {
   const doc = new Doc("Weather shifted.", 7);
-  doc.line.setLinkUrl(0, 15, "https://example.org/sky").setBold(0, 15, true);
   await doc.insert();
   assert.equal(doc.line.value, "Weather (Vale, 2024) shifted.");
-  for (const pos of [0, 6, doc.line.value.length - 1]) {
-    assert.equal(doc.line.styles[pos].link, "https://example.org/sky");
-    assert.equal(doc.line.styles[pos].bold, true);
-  }
-  for (const pos of [7, 8]) {
-    assert.equal(doc.line.styles[pos].link, null);
-    assert.equal(doc.line.styles[pos].bold, false);
-  }
+  const styles = doc.batches[0].filter(r => r.updateTextStyle).map(r => r.updateTextStyle);
+  assert.equal(styles[0].range.startIndex, 8);
+  assert.equal(styles.at(-1).range.endIndex, 8 + " (Vale, 2024)".length);
+  assert.ok(styles.every(s => s.fields.includes("link") && !s.textStyle.link && !s.textStyle.bold));
 });
 
 test("paragraph and child offsets survive split text, a page edit and a fresh read", async () => {
-  const doc = new Doc("📚 Notes");
-  const p = doc.line.getParent();
-  p.appendText(" end.").setItalic(0, 4, true);
-  doc.at(p, 1);
+  const doc = new Doc("📚 Notes end.");
+  const prefix = "📚 Notes";
+  doc.getCursor = () => {
+    const p = { getType: () => 2, getParent: () => ({ getType: () => 3, getChildIndex: () => 0 }),
+      getChild: () => ({ getType: () => 1, asText: () => ({ getText: () => prefix }) }) };
+    return { getElement: () => p, getOffset: () => 1 };
+  };
   await doc.insert();
-  assert.equal(p.getText(), "📚 Notes (Vale, 2024) end.");
-  assert.equal(doc.cursor.getOffset(), "📚 Notes (Vale, 2024)".length);
+  assert.equal(doc.line.value, "📚 Notes (Vale, 2024) end.");
   const [original] = await citations(doc.adapter());
-
-  // A citation can come back split across two Text children on reload.
-  const cut = doc.line.value.indexOf("2024");
-  doc.line.deleteText(cut, doc.line.value.length - 1);
-  const year = p.appendText("2024)");
-  p.appendText(" end.").setItalic(0, 4, true);
-  doc.named.clear();
-  doc.addNamedRange("ibis_" + original.id, doc.newRange()
-    .addElement(doc.line, "📚 Notes ".length, cut - 1).addElement(year).build());
-  doc.at(year, 2);
+  delete doc.getCursor;
+  doc.offset = doc.line.value.indexOf("2024") + 2;
   await assert.rejects(doc.insert(), /caret/);
-  doc.at(doc.line, 0);
+  doc.offset = 0;
   await doc.command("revise", { original, field: original.id, index: 0, page: "9" });
-  assert.equal(p.getText(), "📚 Notes (Vale, 2024, p. 9) end.");
-  assert.equal(doc.line.styles.at(-1).italic, true);
+  assert.equal(doc.line.value, "📚 Notes (Vale, 2024, p. 9) end.");
+  assert.ok(doc.batches.at(-1).every(r => !r.updateTextStyle ||
+    r.updateTextStyle.range.endIndex <= doc.line.value.indexOf(" end.") + 1));
   assert.equal((await citations(doc.adapter()))[0].text, "(Vale, 2024, p. 9)");
   assert.equal(doc.writes, 2);
 });
@@ -111,10 +219,19 @@ test("two citations, zero edits on refresh, then a page edit keeps the other ran
   assert.equal(second.text, "(Fen, 2023)");
 });
 
+test("a CSL sub verbo locator reopens with its picker term", async () => {
+  const doc = new Doc();
+  await doc.insert();
+  const [first] = await citations(doc.adapter());
+  await doc.command("revise", { original: first, field: first.id, index: 0, locator: { term: "sub-verbo", value: "fog" } });
+  const [original] = await citations(doc.adapter());
+  assert.equal(original.items[0].label, "sub-verbo");
+});
+
 test("insertions are read in document order even when made backwards", async () => {
   const doc = new Doc("A. B.");
   await doc.insert();
-  doc.at(doc.line, 1);
+  doc.offset = 1;
   await doc.insert("fen2023");
   assert.deepEqual((await citations(doc.adapter())).map(c => c.text), ["(Fen, 2023)", "(Vale, 2024)"]);
   assert.equal(doc.line.value, "A (Fen, 2023). B. (Vale, 2024)");
@@ -126,12 +243,15 @@ test("bibliography uses one range under its heading with italics and hanging ind
   await doc.insert("fen2023");
   await doc.command("bibliography");
   assert.equal(doc.writes, 3);
-  const [, heading, ...entries] = doc.body.lines;
-  assert.equal(heading.getText(), "References");
-  assert.equal(heading.heading, "heading1");
+  const [, heading, ...entries] = doc.data.text.trimEnd().split("\n");
+  assert.equal(heading, "References");
   assert.equal(entries.length, 2);
-  assert.ok(entries.every(p => p.start === 36 && p.first === 0));
-  assert.ok(entries.some(p => p.text.styles[p.getText().indexOf("Lanterns")]?.italic));
+  const batch = doc.batches.at(-1);
+  const styles = batch.filter(r => r.updateParagraphStyle).map(r => r.updateParagraphStyle.paragraphStyle);
+  assert.ok(styles.some(s => s.namedStyleType === "HEADING_1"));
+  assert.ok(styles.some(s => s.indentStart.magnitude === 36 && s.indentFirstLine.magnitude === 0));
+  assert.ok(batch.some(r => r.updateTextStyle?.textStyle.italic &&
+    doc.data.text.slice(r.updateTextStyle.range.startIndex, r.updateTextStyle.range.endIndex).includes("Lanterns")));
   assert.equal((await survey(doc.adapter())).bibliography, "bibl");
   assert.equal((await doc.command("refresh")).written, 0);
   await assert.rejects(doc.command("bibliography"), /bibl/);
@@ -148,42 +268,57 @@ test("APA to Chicago author-date rewrites two citations and the list in one writ
   assert.equal(doc.writes, 4);
   assert.equal(doc.line.value, "(Vale 2024) (Fen 2023)");
   assert.equal(await documentStyle(doc.adapter()), "chicago-author-date");
-  assert.equal(doc.body.lines.length, 4);
+  assert.equal(doc.data.text.trimEnd().split("\n").length, 4);
   assert.equal((await doc.command("refresh")).written, 0);
   assert.equal(doc.writes, 4);
 });
 
-test("a hand edit is kept and named by the engine", async () => {
+test("Keep preserves the hand-edited named range and Restore replaces only that range", async () => {
   const doc = new Doc();
   await doc.insert();
   const [first] = await citations(doc.adapter());
-  doc.line.value = doc.line.value.replace("Vale", "Reed");
+  doc.data.text = doc.data.text.replace("Vale", "Reed");
   const result = await doc.command("refresh");
   assert.deepEqual(result.kept, [{ id: first.id, reason: "edited" }]);
   assert.equal(doc.line.value, "(Reed, 2024)");
   assert.equal(doc.writes, 1);
+  const range = doc.context.readDocument().fields[0].from;
+  const [manual] = await citations(doc.adapter());
+  await doc.command("keep", { field: first.id, original: manual });
+  assert.equal(doc.context.readDocument().fields[0].from, range);
+  assert.equal(doc.line.value, "(Reed, 2024)");
+  await assert.rejects(doc.command("restore", { field: first.id, original: manual }), { word: "actionCitationChanged" });
+  const [kept] = await citations(doc.adapter());
+  await doc.command("restore", { field: first.id, original: kept });
+  assert.equal(doc.line.value, "(Vale, 2024)");
 });
 
-test("a deleted range loses its orphan code, leaving unrelated properties and other tabs alone", async () => {
+test("deleting a citation clears the bibliography without touching unrelated ranges", async () => {
   const doc = new Doc();
   await doc.insert();
   await doc.command("bibliography");
   const [item] = await citations(doc.adapter());
-  doc.named.delete("ibis_" + item.id);
-  doc.line.deleteText(0, doc.line.value.length - 1);
-  doc.store.setProperty("ibis.other.code.example.0", "other");
-  doc.store.setProperty("foreign", "keep");
+  const length = doc.line.value.length;
+  doc.data.text = " " + doc.data.text.slice(length + 1);
+  for (const [key, named] of Object.entries(doc.data.names)) {
+    if (named.name.startsWith("ibis_" + item.id)) delete doc.data.names[key];
+    else {
+      named.ranges[0].startIndex -= length;
+      named.ranges[0].endIndex -= length;
+    }
+  }
+  doc.data.names.foreign = { name: "other" };
   await doc.command("refresh");
-  assert.equal(doc.named.size, 0);
-  assert.equal(doc.body.lines.at(-1).getText(), "");
-  assert.equal(Object.keys(doc.store.values).filter(k => k.startsWith("ibis.invented-tab.code.")).length, 0);
-  assert.equal(doc.store.values.foreign, "keep");
-  assert.equal(doc.store.values["ibis.other.code.example.0"], "other");
+  assert.equal(doc.context.readDocument().fields.length, 0);
+  assert.equal(doc.data.names.foreign.name, "other");
+  assert.ok(!doc.data.text.includes("Lanterns"));
+  assert.ok(doc.batches.flat().every(r => !r.deleteNamedRange ||
+    r.deleteNamedRange.tabsCriteria.tabIds[0] === doc.tab));
 });
 
-test("missing properties and a changed document stop the write without replacing text", async () => {
+test("missing metadata and a changed document stop the write without replacing text", async () => {
   const doc = new Doc("Map");
-  doc.beforeWrite = () => { doc.line.deleteText(0, 2).insertText(0, "Atlas"); };
+  doc.beforeWrite = () => { doc.data.text = " Atlas\n"; doc.revision++; };
   let started = false;
   await assert.rejects(run("insert", { key: "vale2024", style: "apa" }, doc.adapter(), ibis, () => {
     started = true;
@@ -191,16 +326,16 @@ test("missing properties and a changed document stop the write without replacing
   }), /changed/);
   assert.equal(started, false);
   assert.equal(doc.line.value, "Atlas");
-  assert.equal(doc.named.size, 0);
+  assert.deepEqual(doc.data.names, {});
   doc.beforeWrite = null;
-  doc.at(doc.line, 5);
+  doc.offset = 5;
   await doc.insert();
-  const intact = doc.store.getProperties();
-  delete doc.store.values["ibis.invented-tab.ZOTERO_PREF_1"];
-  await assert.rejects(doc.command("refresh"), /missing/);
-  doc.store.values = intact;
-  delete doc.store.values[Object.keys(intact).find(key => key.includes(".code."))];
-  await assert.rejects(doc.command("refresh"), /missing/);
+  const intact = structuredClone(doc.data.names);
+  for (const key of [Object.keys(intact)[0], Object.keys(intact).at(-1)]) {
+    doc.data.names = structuredClone(intact);
+    delete doc.data.names[key];
+    await assert.rejects(doc.command("refresh"), /missing/);
+  }
   assert.equal(doc.writes, 2);
 });
 
@@ -215,42 +350,76 @@ test("a virtual placeholder spends no write permission until Apps Script is call
   assert.deepEqual(events, ["begin", "apply"]);
 });
 
-test("note styles and unknown references leave no placeholder", async () => {
+test("unknown references leave no placeholder for either placement", async () => {
   const doc = new Doc();
-  await assert.rejects(doc.command("insert", { key: "vale2024", style: "chicago-notes-bibliography" }), /style-cannot-write/);
-  await assert.rejects(doc.insert("missing"));
+  for (const style of ["apa", "chicago-notes-bibliography"]) {
+    await assert.rejects(doc.command("insert", { key: "missing", style }));
+  }
   assert.equal(doc.writes, 0);
   assert.equal(doc.line.value, "");
 });
 
-test("Unicode property pieces reassemble and overflow is refused before any text changes", async () => {
-  const doc = new Doc();
+test("Unicode range pieces reassemble and overflow is refused before any text changes", () => {
+  const doc = new Doc("x");
   const code = "🌤".repeat(5500);
-  const changes = doc.context.changes_(doc.context.context_(), { orphans: [] }, null, [{ id: "large", code }]).changes;
-  assert.equal(Object.keys(changes).length, 3);
-  doc.store.setProperties(changes);
-  assert.equal(Object.values(changes).join(""), code);
-  const full = new Doc();
-  for (let i = 0; i < 64; i++) full.store.setProperty("other" + i, "x".repeat(8000));
-  await assert.rejects(full.insert(), /storage/);
-  assert.equal(full.line.value, "");
+  const field = { id: "large", code, from: 1, to: 2 };
+  const requests = [];
+  doc.context.anchor_(requests, doc.tab, field, "prefs", null);
+  assert.ok(requests.length > 1);
+  doc.batch({ requests, writeControl: { requiredRevisionId: "1" } }, doc.id);
+  assert.equal(doc.context.readDocument().fields[0].code, code);
+  assert.throws(() => doc.context.anchor_([], doc.tab, { ...field, id: "x".repeat(256) }, "prefs", null), /storage/);
+  assert.equal(doc.line.value, "x");
 });
 
-test("tokens are user properties only", () => {
+test("a lost Docs reply is uncertain only once the host write starts", async () => {
   const doc = new Doc();
-  const invented = "a".repeat(64);
-  assert.equal(doc.context.pairingToken(), null);
-  doc.context.savePairing(invented);
-  doc.context.clearPairing("b".repeat(64));
-  assert.equal(doc.context.pairingToken(), invented);
-  doc.context.clearPairing(invented);
-  assert.equal(doc.context.pairingToken(), null);
-  assert.deepEqual(doc.store.values, {});
+  let began = false;
+  await assert.rejects(run("insert", { style: "apa", key: "absent" }, doc.adapter(), ibis,
+    () => { began = true; }));
+  assert.equal(began, false);
+  const before = [];
+  const adapter = googleDocument(async name => {
+    before.push(name);
+    if (name === "applyEdits") throw Error("lost reply");
+    return structuredClone(doc.context[name]());
+  }, async () => [{ step: "insert-field" }]);
+  await assert.rejects(run("insert", { style: "apa", key: "vale2024" }, adapter, ibis,
+    () => before.push("begin")), /lost reply/);
+  assert.deepEqual(before, ["readDocument", "begin", "applyEdits"]);
 });
 
-test("build inlines the real client, session and words with no browser imports", () => {
+test("a lost reply after a Docs commit leaves one citation and one unknown receipt across reconnect", async () => {
+  const doc = new Doc();
+  const receipts = [];
+  const delivery = "c".repeat(32);
+  const call = async (_, { frame, acknowledge }) => {
+    if (acknowledge) return null;
+    if (frame.method === "picker/delivery-receipt") receipts.push(frame.params);
+    const result = frame.method === "library/open" ? { state: { revision: 1 } } : { word: {} };
+    return { jsonrpc: "2.0", id: frame.id, result };
+  };
+  const session = pickerSession(() => ({ language: "en-US" }), call, "unavailable");
+  const adapter = googleDocument(async (name, ...args) => {
+    const result = structuredClone(doc.context[name](...structuredClone(args)));
+    if (name === "applyEdits") throw Error("lost reply");
+    return result;
+  }, async () => [{ step: "insert-field" }]);
+  await assert.rejects(session.deliver({ delivery }, (_, beginWrite) =>
+    run("insert", { style: "apa", key: "vale2024" }, adapter, ibis, beginWrite)), { unconfirmed: true });
+  session.close();
+  await session.open();
+  assert.equal((await doc.command("refresh")).written, 0);
+  assert.equal(doc.batches.length, 1);
+  assert.equal(doc.line.value, "(Vale, 2024)");
+  assert.equal(receipts.length, 1);
+  assert.equal(receipts[0].delivery, delivery);
+  assert.deepEqual(receipts[0].effect, { outcome: "unknown", uncertainty: "word-field" });
+});
+
+test("the packaged sidebar forgets expired permission and reconnects only on request", async () => {
   const dir = join(folder, "build");
-  execFileSync(process.execPath, [join(import.meta.dirname, "build.mjs"), "en-US", dir], { env: { ...process.env, IBIS: binary } });
+  execFileSync(process.execPath, [join(import.meta.dirname, "build.mjs"), "en-US", dir], { env: { ...process.env, IBIS: binary }, stdio: "inherit" });
   assert.deepEqual(readdirSync(dir).sort(), ["Code.js", "appsscript.json", "sidebar.html"]);
   const html = readFileSync(join(dir, "sidebar.html"), "utf8");
   const js = html.split('<script type="module">')[1].split("</script>")[0];
@@ -258,6 +427,52 @@ test("build inlines the real client, session and words with no browser imports",
   for (const value of ["function run(", "function pickerSession(", "function googleDocument(", "Connect to Ibis"]) assert.ok(js.includes(value));
   new vm.Script(js);
   new vm.Script(readFileSync(join(dir, "Code.js"), "utf8"));
+  const doc = new FakeDoc("", 0, readFileSync(join(dir, "Code.js"), "utf8"));
+  const events = [], requests = [];
+  let expired = false, changes;
+  const { elements, main, document } = await mountSidebar(html, doc, events, (url, options) => {
+    const { method, params } = JSON.parse(options.body);
+    requests.push(method ?? "pair");
+    const ok = data => Response.json({ ok: true, data });
+    if (url.endsWith("/pair")) return ok({ token: "invented" });
+    assert.equal(options.headers.Authorization, "Bearer invented");
+    if (expired) return Response.json({ ok: false, error: "token" }, { status: 401 });
+    if (method === "styles") return ok({ styles: [{ id: "apa", title: "APA" }] });
+    if (method === "changes") return new Response(new ReadableStream({ start(controller) { changes = controller; } }));
+    if (method === "disconnect") return ok(null);
+    const { id, method: turn } = params.frame;
+    const state = { revision: id, screen: { sections: [], actions: [] }, citation: [], status: [] };
+    return ok({ id, jsonrpc: "2.0", result: turn === "library/open" ? { state } : state });
+  });
+  const { connect, query, disconnect } = elements;
+  assert.deepEqual(events, []);
+  await connect.onclick();
+  assert.equal(main.hidden, false, elements.status.textContent);
+  assert.equal(document.activeElement, query);
+  assert.deepEqual(events, ["readDocument"]);
+  assert.equal(doc.context.pairingToken, undefined);
+  assert.equal(doc.context.savePairing, undefined);
+  assert.deepEqual(doc.data.names, {});
+  // A lost stream closes the picker, while the sidebar grant remains usable.
+  const first = changes;
+  first.error(Error("interrupted"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(main.hidden, false);
+  query.value = "Lantern";
+  await query.oninput();
+  assert.notEqual(changes, first);
+  expired = true;
+  query.value = "Invented";
+  await query.oninput();
+  assert.equal(main.hidden, true);
+  assert.equal(document.activeElement, connect);
+  assert.equal(query.value, "");
+  assert.equal(requests.filter(method => method === "pair").length, 1);
+  expired = false;
+  await connect.onclick();
+  await disconnect.onclick();
+  assert.equal(requests.at(-1), "disconnect");
+  assert.equal(main.hidden, true);
 });
 
 test("the ping probe accepts messages only from the pinned popup and sidebar windows", async () => {

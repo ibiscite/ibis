@@ -697,14 +697,14 @@ rows! {
             palette: [],
             facts: [ReadsApp],
         }
-        /// Save references and mint missing keys in a project's CSL-JSON reference set, or forget a former key.
+        /// Edit a project's CSL-JSON reference set or review and create a Zotero collection from a manuscript.
         ReferenceSet "reference-set": ReferenceSetRequest => ReferenceSetResult {
-            action: ReferenceSet Direct,
-            deadline: Read,
+            action: ReferenceSet Review,
+            deadline: Change,
             answer: answers::reference_set,
             reply: Reply::ReferenceSet,
             needs: Nothing,
-            network: Offline,
+            network: OptIn,
             palette: [],
             facts: [],
         }
@@ -967,6 +967,8 @@ rows! {
         Forms "picker/forms": PickerFormsRequest => FormDetails { action: Forms Direct, turn: Read, deadline: Read }
         /// Copy or paste the previewed citation; held open until the shell's native write ends.
         Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult { action: Deliver(Deliver) Held, turn: Held, deadline: Delivery }
+        /// Reconcile one operation after a lost reply, without repeating it.
+        WriteLookup "write/lookup": ibis_core::contract::write::WriteLookup => ibis_core::contract::write::WriteResolution { turn: Read, deadline: Read }
         /// The receipt for the native effect, in the picker's words.
         DeliveryReceipt "picker/delivery-receipt": PickerDeliveryReceiptRequest => ibis_core::contract::picker::DeliveryReceipt { turn: Change, deadline: HeldWrite }
         /// Check, tidy, merge, add to or extract a .bib file: each write is previewed as one change set, applied when confirmed and undone exactly.
@@ -1017,6 +1019,8 @@ rows! {
         Feedback "app/feedback": ibis_core::contract::diagnostics::FeedbackRequest => ibis_core::contract::diagnostics::FeedbackLink { action: Feedback Direct, turn: Read, deadline: Read }
         /// The window's sections, supported files and controls.
         HomeModel "home/model": HomeReadRequest => ibis_core::contract::home::HomeModel { action: HomeModel Direct, turn: Read, deadline: Read }
+        /// Browse committed local references and resolve the selected item.
+        HomeBrowse "home/browse": ibis_core::contract::home::HomeBrowseRequest => ibis_core::contract::home::HomeLibraryView { action: HomeBrowse Direct, turn: Read, deadline: Read }
         /// The Library page the window starts on with no document.
         HomeOverview "home/overview": ibis_core::contract::home::HomeOverviewRequest => ibis_core::contract::home::HomeLibraryOverview { action: HomeOverview Direct, turn: Read, deadline: Read }
         /// Browse and review changes to the local library.
@@ -1168,6 +1172,7 @@ mod tests {
                     method,
                     Lookup
                         | AddLookup
+                        | ReferenceSet
                         | UndoLookup
                         | RetractionCheck
                         | DeadLinkCheck

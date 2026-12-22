@@ -84,6 +84,7 @@ const FULL_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(120
 struct Selection {
     source: settings::LibrarySetting,
     zotero: Option<LocalChoice>,
+    explicit: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -100,7 +101,11 @@ impl Selection {
                 .and_then(|saved| saved.device.zotero_better_bibtex)
                 .unwrap_or(true),
         });
-        Self { source, zotero }
+        Self {
+            source,
+            zotero,
+            explicit: false,
+        }
     }
 
     fn profile(&self) -> Option<&str> {
@@ -114,6 +119,35 @@ impl Selection {
             engine
         }
     }
+}
+
+/// Ibis's own library with what its linked source says now, for a command
+/// that promises current details without a picker opening first. `engine`
+/// must be a fresh one.
+pub fn current_library(
+    engine: Engine,
+    path: &Path,
+    cancel: &Cancellation,
+) -> Result<crate::library::store::LocalLibrary, EngineError> {
+    let saved = settings::load(path);
+    let choice = saved.cites().map_err(settings::SettingsError::code)?;
+    let Some(source) = choice
+        .portable
+        .library
+        .clone()
+        .filter(|_| choice.portable.search_library())
+    else {
+        return crate::library::store::LocalLibrary::open_in(&settings::library_root(path)?);
+    };
+    let selection = Selection::new(source, Some(choice));
+    let mut engine = selection.configure(engine.with_online_settings(path.to_owned()));
+    if let settings::LibrarySetting::Zotero(libraries) = &selection.source {
+        let cache = Arc::<crate::service::sources::picker::Cache>::default();
+        cache.read_current(&mut engine, libraries.libraries(), selection.profile(), cancel)?;
+    } else {
+        super::open_library(&engine, &selection.source, true, None, cancel)?;
+    }
+    engine.observed_library(path, cancel)
 }
 
 /// One pending read per connection. The worker's identity is independent of
@@ -229,6 +263,7 @@ struct History {
     citations: Mutex<CitationHistory>,
     formats: Mutex<Vec<String>>,
     app_runs: Arc<super::reference_list::AppRuns>,
+    checked_documents: crate::home::CheckedDocuments,
 }
 
 struct CitationHistory {
@@ -261,6 +296,7 @@ impl History {
             }),
             formats: Mutex::default(),
             app_runs: Arc::default(),
+            checked_documents: Default::default(),
         };
         if let Ok(saved) = loaded.cites() {
             for entry in &saved.device.app_outputs {
@@ -299,6 +335,7 @@ impl History {
             if !enabled {
                 history.recent.clear();
                 self.app_runs.forget();
+                self.checked_documents.clear();
             }
         }
         history
@@ -312,6 +349,7 @@ impl History {
         let mut history = self.citations.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         history.recent.clear();
         self.app_runs.forget();
+        self.checked_documents.clear();
         self.refs.forget()
     }
 
@@ -568,7 +606,7 @@ impl<'a> Connection<'a> {
         }
         for include_pdf in [false, true] {
             if let Some((revision, item, mut peek)) = self.session.take_peek(include_pdf) {
-                peek.history = self.reference_history(&item);
+                self.show_peek_history(&item, &mut peek, true);
                 events.push((
                     revision,
                     Event::Peek {
@@ -762,6 +800,9 @@ impl<'a> Connection<'a> {
     /// prepared reads also check the exact publication they started from.
     fn take_found(&mut self, whole: bool) -> bool {
         let web_changed = self.engine.accept_web().unwrap_or(false);
+        if web_changed && let Err(failure) = self.engine.accept_manager(&self.settings) {
+            self.retained_failure = Some(failure);
+        }
         let found = {
             let mut slot = self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if !whole && matches!(&*slot, Some(Found::Zotero(check, _)) if check.full && check.healthy) {
@@ -781,8 +822,14 @@ impl<'a> Connection<'a> {
                     if self.engine.accept_zotero_reload(read).is_err() {
                         return false;
                     }
-                    if check.healthy && check.observed {
-                        self.services.checks.zotero.remember(&self.engine, at);
+                    if check.healthy {
+                        if check.observed {
+                            self.services.checks.zotero.remember(&self.engine, at);
+                        }
+                        if let Err(failure) = self.engine.accept_manager(&self.settings) {
+                            self.retained_failure = Some(failure);
+                            return true;
+                        }
                     }
                     true
                 } else {
@@ -820,7 +867,18 @@ impl<'a> Connection<'a> {
         let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
         let engine = (self.services.engine)()?;
         let cancel = Cancellation::default();
-        crate::system_actions::open(&engine, saved, file, &cancel)?;
+        // A default picker opening records committed identities, including
+        // imports. An explicit file opening keeps its own source identities.
+        let committed = file
+            .is_none()
+            .then(|| engine.open_committed(&self.settings))
+            .transpose()?;
+        if !committed
+            .as_ref()
+            .is_some_and(|library| draft.items.iter().all(|(item, _)| &item.library == library))
+        {
+            crate::system_actions::open(&engine, saved, file, &cancel)?;
+        }
         let snapshot = engine.snapshot()?;
         if draft.items.iter().any(|(item, _)| snapshot.get(item).is_none()) {
             return Err(ErrorCode::NotFound.into());
@@ -918,6 +976,14 @@ impl<'a> Connection<'a> {
             ShellMethod::CapturePolicy => answer::<shell_methods::CapturePolicy>(params, |request| {
                 super::capture_policy(&request, &self.settings)
             }),
+            ShellMethod::WriteLookup => answer::<shell_methods::WriteLookup>(params, |request| {
+                delivery::resolve_write(
+                    &self.settings,
+                    request,
+                    self.language,
+                    &self.owner().view().settings.portable,
+                )
+            }),
             ShellMethod::DeliveryReceipt => answer::<shell_methods::DeliveryReceipt>(params, |request| {
                 let Some((id, expected, ..)) = &self.last_delivery else {
                     return Err(ErrorCode::BadInput.into());
@@ -925,14 +991,15 @@ impl<'a> Connection<'a> {
                 if *id != request.delivery || !expected.accepts(request.effect) {
                     return Err(ErrorCode::BadInput.into());
                 }
-                let ack = if let Some((until, _)) = &self.pending {
-                    if Instant::now() >= *until {
-                        return Err(ErrorCode::TimedOut.into());
-                    }
-                    crate::delivered::Deliveries::beside(&self.settings)
+                if self.pending.as_ref().is_some_and(|(until, _)| Instant::now() >= *until) {
+                    return Err(ErrorCode::TimedOut.into());
+                }
+                // A decline or direct send already settled at the grant.
+                if !matches!(expected, delivery::Expected::Failed | delivery::Expected::Sent(..)) {
+                    let outcome = crate::delivered::Deliveries::beside(&self.settings)
                         .finish(id, request.effect)
                         .map_err(|_| ErrorCode::SourceUnavailable)?;
-                    if let Some((_, delivered)) = self.pending.take() {
+                    let ack = if let Some((_, delivered)) = self.pending.take() {
                         match request.effect {
                             DeliveryEffect::WriteFailed {} => self.session.forget_preview(),
                             DeliveryEffect::Unknown { .. } => {
@@ -945,15 +1012,13 @@ impl<'a> Connection<'a> {
                                 self.keep();
                             }
                         }
+                        DeliveryAck::Held
+                    } else {
+                        DeliveryAck::Written
+                    };
+                    if let Some(changes) = &self.changes {
+                        changes.delivery(Some(ack), outcome);
                     }
-                    DeliveryAck::Held
-                } else if matches!(expected, delivery::Expected::Failed) {
-                    DeliveryAck::Declined
-                } else {
-                    DeliveryAck::Written
-                };
-                if let Some(changes) = &self.changes {
-                    changes.delivery(request.delivery.clone(), ack, Some(request.effect));
                 }
                 let (delivered_text, project_notice) = self
                     .last_delivery
@@ -971,10 +1036,14 @@ impl<'a> Connection<'a> {
             }),
             ShellMethod::Bib => answer::<shell_methods::Bib>(params, |request| {
                 let engine = self.home.addition_engine(&request)?;
-                engine
+                let result = engine
                     .as_ref()
                     .unwrap_or(&self.engine)
-                    .bib(&request, &Cancellation::default())
+                    .bib(&request, &Cancellation::default())?;
+                if let Some(outcome) = result.outcome(&request) {
+                    self.record_write(outcome)?;
+                }
+                Ok(result)
             }),
             ShellMethod::ProjectUndo => answer::<shell_methods::ProjectUndo>(params, |request| {
                 let store = crate::write::Proposals::beside(&self.settings);
@@ -982,6 +1051,15 @@ impl<'a> Connection<'a> {
                     crate::write::bib::undo(&store, &target.path, &request.token, &Cancellation::default())
                 });
                 let undone = result.is_ok();
+                let mutation = match &result {
+                    Ok(()) => crate::ProjectMutation::Undone,
+                    Err(error) => crate::ProjectMutation::Refused {
+                        problem: error.problem().clone(),
+                    },
+                };
+                if let Some(outcome) = mutation.outcome(request.token.as_str()) {
+                    self.record_write(outcome)?;
+                }
                 let message = match result {
                     Ok(()) => crate::catalogue::say(
                         request.language,
@@ -1040,8 +1118,8 @@ impl<'a> Connection<'a> {
                 let item = request.item.clone();
                 let include_history = request.include_pdf == Some(true);
                 let mut reply = self.session.peek(&self.engine, request)?;
-                if include_history && !reply.pending {
-                    reply.history = self.reference_history(&item);
+                if !reply.pending {
+                    self.show_peek_history(&item, &mut reply, include_history);
                 }
                 Ok(reply)
             }),
@@ -1196,7 +1274,8 @@ impl<'a> Connection<'a> {
                     // capture their paste policy when opening the picker.
                     if crate::SYSTEM == System::Linux {
                         let refusal = self.opening_paste_refusal(settings.portable.paste());
-                        self.session.set_paste_refusal(refusal);
+                        let writer = delivery::writer_ready(self.target.as_ref(), settings.portable.paste);
+                        self.session.set_paste_refusal(refusal, writer);
                     }
                 }
                 saved.recent_copies = history.recent_copies(&self.settings);
@@ -1228,7 +1307,21 @@ impl<'a> Connection<'a> {
             }),
             ShellMethod::Maintenance => answer::<shell_methods::Maintenance>(params, crate::system_actions::maintain),
             ShellMethod::SystemReferenceChange => answer::<shell_methods::SystemReferenceChange>(params, |request| {
-                crate::system_actions::change_reference(request, &self.settings, self.services.engine)
+                use ibis_core::contract::system_actions::{AiAdditionDecision as Decision, SystemReferenceChange};
+                let proposal = match &request {
+                    SystemReferenceChange::ReviewAiAddition {
+                        decision: Decision::Add { id } | Decision::Remove { id },
+                    } => Some(id.clone()),
+                    _ => None,
+                };
+                let result = crate::system_actions::change_reference(request, &self.settings, self.services.engine);
+                if let Some(id) = proposal
+                    && let Ok(proposal) = crate::write::Proposals::beside(&self.settings).get(&id)
+                    && let Some(outcome) = proposal.outcome()
+                {
+                    self.record_write(outcome)?;
+                }
+                result
             }),
             ShellMethod::SpotlightChange => answer::<shell_methods::SpotlightChange>(params, |request| {
                 crate::system_actions::change_spotlight(request, &self.owner(), self.services.engine)
@@ -1279,6 +1372,7 @@ impl<'a> Connection<'a> {
                 let answer = crate::online::lookup(
                     &self.engine,
                     crate::online::LookupRequest {
+                        related: None,
                         identifier,
                         pdf: None,
                         style: None,
@@ -1301,6 +1395,9 @@ impl<'a> Connection<'a> {
             ShellMethod::HomeModel => {
                 answer::<shell_methods::HomeModel>(params, |request| Ok(crate::home::model(request)))
             }
+            ShellMethod::HomeBrowse => {
+                answer::<shell_methods::HomeBrowse>(params, |request| crate::home::browse(request, &self.settings))
+            }
             ShellMethod::HomeLibrary => {
                 answer::<shell_methods::HomeLibrary>(params, |request| self.home.library.turn(&self.settings, request))
             }
@@ -1311,6 +1408,7 @@ impl<'a> Connection<'a> {
                 let opening = matches!(request.work, ibis_core::contract::home::HomeWork::CitedSinceOpening {})
                     .then(|| self.history().opening_groups(&self.settings));
                 let changes = self.changes.as_ref().ok_or(ErrorCode::BadInput)?;
+                self.home.checked_documents = self.history().checked_documents.clone();
                 self.home.start(
                     request,
                     self.services.engine,
@@ -1333,6 +1431,18 @@ impl<'a> Connection<'a> {
             crate::kept::check(&self.engine, self.owner().view().settings.device.kept_bib.as_deref());
         }
         Ok(Turned::Reply(result.map_err(|error| self.refusal(error))))
+    }
+
+    fn record_write(&self, outcome: crate::write::WriteOutcome) -> Result<(), EngineError> {
+        let changes = self.changes.as_deref();
+        if crate::delivered::Deliveries::beside(&self.settings)
+            .record(outcome.clone(), changes.map(|changes| changes.session()), true)
+            .map_err(|_| ErrorCode::SourceUnavailable)?
+            && let Some(changes) = changes
+        {
+            changes.delivery(None, outcome);
+        }
+        Ok(())
     }
 
     fn owner(&self) -> Arc<Owner> {
@@ -1432,10 +1542,14 @@ impl<'a> Connection<'a> {
         self.services.histories.of(&self.settings)
     }
 
-    fn reference_history(&self, item: &ItemRef) -> Option<Vec<String>> {
+    fn show_peek_history(&self, item: &ItemRef, peek: &mut PickerPeek, include_deliveries: bool) {
         let history = self.history();
-        if !history.citation_history(&self.settings).enabled {
-            return None;
+        if !history.enabled(&self.settings) {
+            return;
+        }
+        history.checked_documents.show(&self.engine, self.language, item, peek);
+        if !include_deliveries {
+            return;
         }
         let groups = history.refs.lock();
         let titles = groups
@@ -1461,7 +1575,7 @@ impl<'a> Connection<'a> {
                 )
             })
             .collect::<Vec<_>>();
-        (!titles.is_empty()).then_some(titles)
+        peek.history = (!titles.is_empty()).then_some(titles);
     }
 
     /// What Settings may say about the library this connection read last.
@@ -1493,7 +1607,11 @@ impl<'a> Connection<'a> {
     fn open(&mut self, request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
         let saved = settings::load(&self.settings);
         let choice = saved.cites().ok();
-        let selection = super::open_library_setting(&request, choice)?.map(|source| Selection::new(source, choice));
+        let selection = super::open_library_setting(&request, choice)?.map(|source| {
+            let mut selection = Selection::new(source, choice);
+            selection.explicit = request.file.is_some();
+            selection
+        });
         let join = self
             .loading
             .as_ref()
@@ -1626,7 +1744,7 @@ impl<'a> Connection<'a> {
         Ok(result)
     }
 
-    /// Only a matching selection can supply rows.
+    /// Explicit file openings stay scoped to the named file.
     fn read_library(
         &mut self,
         selection: Option<&Selection>,
@@ -1655,11 +1773,9 @@ impl<'a> Connection<'a> {
                     selection.profile(),
                 )
             {
+                self.engine.accept_manager(&self.settings)?;
                 self.selection = Some(selection.clone());
             }
-        }
-        if selection.is_none() {
-            crate::library::store::load(&self.settings)?.publish(&self.engine)?;
         }
         if let Some(selection) = selection {
             if reload || self.selection.is_none() {
@@ -1667,6 +1783,8 @@ impl<'a> Connection<'a> {
             }
             self.take_found(whole);
             self.start_check(&selection.source, whole);
+        } else {
+            self.engine.open_committed(&self.settings)?;
         }
         Ok(Library::Read {
             error: None,
@@ -1748,7 +1866,24 @@ impl<'a> Connection<'a> {
         } = self.loading.take()?;
         let source = selection.source.clone();
         let whole = opening.resume.as_ref().is_none_or(|resume| resume.citation.is_empty());
-        let library = self.take_up(selection, completion.read, whole);
+        let read = completion.read.and_then(|loaded| {
+            if !selection.explicit {
+                let saved = settings::load(&self.settings);
+                let choice = saved.cites().map_err(settings::SettingsError::code)?;
+                if !choice.portable.search_library()
+                    || choice.portable.library.as_ref() != Some(&selection.source)
+                    || Selection::new(selection.source.clone(), Some(choice)) != selection
+                {
+                    return Err(ErrorCode::Cancelled.into());
+                }
+                match selection.source {
+                    settings::LibrarySetting::Bibtex(_) => loaded.engine.accept_import(&self.settings)?,
+                    _ => loaded.engine.accept_manager(&self.settings)?,
+                }
+            }
+            Ok(loaded)
+        });
+        let library = self.take_up(selection, read, whole);
         let result = self.finish_open(Some(&source), library, &mut opening, Some(revision));
         if let Some(changes) = &self.changes {
             changes.opened(result);
@@ -1770,6 +1905,22 @@ impl<'a> Connection<'a> {
                 self.selection = Some(selection);
                 Library::Read {
                     error: None,
+                    degraded: None,
+                }
+            }
+            Err(failure) if !selection.explicit && self.selection.is_none() && failure.code != ErrorCode::Cancelled => {
+                if self.engine.open_committed(&self.settings).is_ok()
+                    && self.engine.snapshot().is_ok_and(|s| !s.objects().is_empty())
+                {
+                    self.retained_failure = Some(failure);
+                    return Library::Read {
+                        error: None,
+                        degraded: Some(failure),
+                    };
+                }
+                self.selection = None;
+                Library::Read {
+                    error: Some(failure),
                     degraded: None,
                 }
             }
@@ -1849,6 +2000,12 @@ impl<'a> Connection<'a> {
             .unwrap_or_default();
         self.session.set_choices(&self.engine, choices);
         let refusal = self.opening_paste_refusal(saved.cites().is_ok_and(|saved| saved.portable.paste()));
+        let writer_ready = saved
+            .cites()
+            .is_ok_and(|saved| delivery::writer_ready(self.target.as_ref(), saved.portable.paste));
+        if writer_ready && completing.is_none() {
+            crate::libreoffice::warm();
+        }
         let language = opening.language;
         let presentation = opening.presentation.clone().unwrap_or_default();
         let history_document = self.history_document.clone();
@@ -1867,6 +2024,7 @@ impl<'a> Connection<'a> {
             language,
             |scope, mut pending| {
                 pending.paste_refusal = refusal;
+                pending.writer_ready = writer_ready;
                 pending.history_document = history_document;
                 pending.presentation = presentation;
                 if let Some(failure) = degraded {
@@ -2221,7 +2379,7 @@ impl<'a> Connection<'a> {
         {
             return Err(ErrorCode::BadInput.into());
         }
-        let approved = assistant::decide(&self.settings, &id, decision, |proposal| {
+        let approved = assistant::decide(&self.engine, &self.settings, &id, decision, |proposal| {
             if !self.session.can_review_output(proposal.kind) {
                 return Err(ErrorCode::BadInput.into());
             }
@@ -2425,16 +2583,15 @@ impl<'a> Connection<'a> {
         }
         result.manual_adding = settings::agent_access::adding_enabled(saved, settings::agent_access::MANUAL);
         for app in &mut result.apps {
-            app.adding_enabled = settings::agent_access::adding_enabled(saved, &app.id);
+            let id = if app.managed {
+                app.id.as_str()
+            } else {
+                settings::agent_access::MANUAL
+            };
+            app.adding_enabled = app.connected && settings::agent_access::adding_enabled(saved, id);
             app.activity = activity(&self.settings, &app.id);
-            app.search_enabled = app.connected && (!app.managed || !saved.device.ai_search_denied.contains(&app.id));
-            app.outputs_enabled = app.connected
-                && app.managed
-                && !saved
-                    .device
-                    .ai_grants
-                    .get(&app.id)
-                    .is_some_and(|grants| grants.outputs_denied);
+            app.search_enabled = app.connected && settings::agent_access::search_enabled(saved, id);
+            app.outputs_enabled = app.connected && settings::agent_access::outputs_enabled(saved, id);
             if let Some(grants) = saved.device.ai_grants.get(&app.id) {
                 app.search_grant = grants.search.filter(|_| app.search_enabled);
                 app.outputs_grant = grants.outputs.filter(|_| app.outputs_enabled);
@@ -2548,6 +2705,7 @@ impl<'a> Connection<'a> {
             &self.settings,
             request,
             delivery::Context {
+                session: self.changes.as_ref().map(|changes| changes.session()),
                 until,
                 system: crate::SYSTEM,
                 destination: target.map(|app| (app, self.target_identity.as_deref())),
@@ -2623,6 +2781,16 @@ impl<'a> Connection<'a> {
                 Ok(accepted)
             },
         );
+        if let Some(changes) = &self.changes
+            && let Ok((Ok(ack), _)) = &delivered
+            && let Ok(Some(outcome)) =
+                crate::delivered::Deliveries::beside(&self.settings).lookup(&ibis_core::contract::write::WriteLookup {
+                    operation: delivery.clone().into(),
+                    session: Some(changes.session().into()),
+                })
+        {
+            changes.delivery(Some(*ack), outcome);
+        }
         let for_editor = editor.is_some();
         if editor_finished {
             self.end_editor_delivery();
@@ -2645,9 +2813,6 @@ impl<'a> Connection<'a> {
                 }
                 let ack = copied?;
                 self.last_delivery = delivered_text;
-                if let Some(changes) = &self.changes {
-                    changes.delivery(delivery.clone(), ack, None);
-                }
                 if ack != DeliveryAck::Declined {
                     let citation = citation_text.map(|citation| {
                         let bibliography = self

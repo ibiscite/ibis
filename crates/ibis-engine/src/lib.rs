@@ -85,9 +85,6 @@ mod integrations;
 pub mod keys;
 
 pub mod settings;
-pub mod sync {
-    pub mod health;
-}
 pub mod settings_backup;
 mod system_actions;
 pub use system_actions::{WordReport, WordState, WordStatus, picker_link};
@@ -120,6 +117,7 @@ pub mod recents;
 pub mod citations;
 pub mod library;
 pub mod picker;
+pub mod sync;
 
 /// Library changes agents propose and the person confirms (decision 0055).
 pub mod write;

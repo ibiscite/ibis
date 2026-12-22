@@ -109,9 +109,8 @@ impl Http {
     pub(crate) fn related_works(
         &self,
         doi: &str,
-        direction: crate::service::verification::RelatedDirection,
+        direction: RelatedDirection,
     ) -> Result<(Vec<String>, bool), EngineError> {
-        use crate::service::verification::RelatedDirection;
         const LIMIT: usize = 25;
         let mut endpoint = self.endpoint("https://api.openalex.org/works/https://doi.org/")?;
         doi_path(&mut endpoint, doi)?;
@@ -226,4 +225,68 @@ fn project(work: &Value) -> Result<(Value, Option<String>), EngineError> {
         .map(str::to_owned);
     let id = doi.as_deref().or_else(|| work["id"].as_str()).ok_or_else(service)?;
     Ok((normalize_record(record, id)?, open_pdf))
+}
+
+/// One bounded page, from a validated work ID only. OpenAlex names its
+/// filters from the perspective of the returned works.
+pub(super) fn related(
+    http: &Http,
+    digits: &str,
+    direction: RelatedDirection,
+) -> Result<LookupRelatedWorks, EngineError> {
+    let endpoint = related_endpoint(http, digits, direction)?;
+    related_page(&metadata(http, &endpoint, JSON)?, digits, direction)
+}
+
+fn related_endpoint(http: &Http, digits: &str, direction: RelatedDirection) -> Result<url::Url, EngineError> {
+    let filter = match direction {
+        RelatedDirection::References => "cited_by",
+        RelatedDirection::CitedBy => "cites",
+    };
+    let mut endpoint = http.endpoint("https://api.openalex.org/works")?;
+    endpoint
+        .query_pairs_mut()
+        .append_pair("filter", &format!("{filter}:W{digits}"))
+        .append_pair("per_page", "5")
+        .append_pair("select", OPENALEX_FIELDS);
+    Ok(endpoint)
+}
+
+fn related_page(reply: &Value, digits: &str, direction: RelatedDirection) -> Result<LookupRelatedWorks, EngineError> {
+    let mut seen = std::collections::HashSet::new();
+    let records = reply["results"]
+        .as_array()
+        .ok_or_else(service)?
+        .iter()
+        .take(5)
+        .filter_map(|work| project(work).ok().map(|(record, _)| record))
+        .filter(|record| seen.insert(record["id"].to_string()))
+        .collect();
+    Ok(LookupRelatedWorks {
+        source: OnlineService::Openalex,
+        work: format!("W{digits}"),
+        direction,
+        records,
+    })
+}
+
+#[test]
+fn related_pages_label_both_directions_and_deduplicate_identical_works() {
+    let http = Http::shared().allowing(&Cancellation::default(), [OnlineService::Openalex].into(), None);
+    let work = json!({"id":"https://openalex.org/W88","title":"Imaginary Harbours"});
+    let reply = json!({"results":[work,work]});
+    for (direction, filter) in [
+        (RelatedDirection::References, "cited_by"),
+        (RelatedDirection::CitedBy, "cites"),
+    ] {
+        let url = related_endpoint(&http, "42", direction).unwrap();
+        assert!(
+            url.query_pairs()
+                .any(|(name, value)| name == "filter" && value == format!("{filter}:W42"))
+        );
+        let page = related_page(&reply, "42", direction).unwrap();
+        assert_eq!(page.source, OnlineService::Openalex);
+        assert_eq!(page.records.len(), 1);
+        assert_eq!(page.records[0]["title"], "Imaginary Harbours");
+    }
 }

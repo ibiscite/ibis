@@ -67,7 +67,7 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   await chmod(program, 0o755);
   const env = {
     ...process.env, HOME: folder, IBIS_TEST_PROBE: join(folder, "probe.json"), IBIS_CONFIG_DIR: config, XDG_RUNTIME_DIR: runtime,
-    IBIS_LIBREOFFICE_PROGRAM: program, IBIS_LIBREOFFICE_PROFILE: join(profile, "user"), USER: userInfo().username,
+    IBIS_TEST_PROFILE: "1", IBIS_LIBREOFFICE_PROGRAM: program, IBIS_LIBREOFFICE_PROFILE: join(profile, "user"), USER: userInfo().username,
   };
   // The picker sends the resolved reference, including the CSL snapshot.
   const found = (query) => {
@@ -103,15 +103,15 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   const script = (oxt, fn) => execFileSync(program,
     [`vnd.sun.star.script:${oxt}|python|${oxt.replace(".oxt", ".py")}$${fn}?language=Python&location=user:uno_packages`],
     { env, timeout: 30_000 });
-  const look = async () => {
+  const look = async (fn = "probe") => {
     await rm(probe, { force: true });
-    script("probe.oxt", "probe");
+    script("probe.oxt", fn);
     return JSON.parse(await until(() => readFile(probe, "utf8").catch(() => ""), "the probe"));
   };
   // A script URL handed over before LibreOffice is up would start a second one.
   await until(() => existsSync(join(profile, ".lock")), "LibreOffice starting", 90);
   await wait(5000);
-  await look();
+  const draftBeforeCitation = await look();
 
   // The person types on at the end of the text, where the citation goes.
   script("probe.oxt", "end");
@@ -119,12 +119,17 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   // In Ibis's own settings folder, readable by this person only.
   const request = join(settings, "libreoffice", "request.json");
   await mkdir(join(settings, "libreoffice"), { mode: 0o700 });
-  const send = (reference) => writeFile(request, JSON.stringify({
+  let serial = 0;
+  const token = () => String(serial).padStart(32, "0");
+  const insert = () => script("ibis.oxt", `insert(${token()})`);
+  const send = (reference, style = "apa") => writeFile(request, JSON.stringify({
+    token: String(++serial).padStart(32, "0"),
     sent: Math.floor(Date.now() / 1000),
-    citation: { style: "apa", references: [reference] },
+    citation: { style, references: [reference] },
   }), { mode: 0o600 });
-  await send({ ...found("Lanterns"), locator: { term: "page", value: "7" } });
-  script("ibis.oxt", "insert");
+  const vale = found("Lanterns");
+  await send({ ...vale, locator: { term: "page", value: "7" } });
+  insert();
   const cited = await until(async () => {
     const now = await look();
     return now.marks.length === 1 && now;
@@ -136,10 +141,14 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   // The citation is taken once. With none waiting, as after the picker took one
   // back to paste it, `insert` says nothing: a message would block the next step.
   assert.equal(existsSync(request), false);
-  script("ibis.oxt", "insert");
+  insert();
   assert.deepEqual(await look(), cited);
   // Edit › Undo names the step as the Ibis menu does.
   assert.equal(cited.steps[0], "Add Citation");
+  script("probe.oxt", "undo");
+  assert.deepEqual(await look(), draftBeforeCitation, "one Undo restores both the text and document style");
+  script("probe.oxt", "redo");
+  assert.deepEqual(await look(), cited, "one Redo restores both the text and document style");
 
   // The Ibis menu's Add Bibliography, then Refresh after the library changed.
   script("ibis.oxt", "add_bibliography");
@@ -152,14 +161,21 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   assert.deepEqual(listed.headings, ["References"]);
   assert.deepEqual(listed.indents, [[1270, -1270]]);
   assert.equal(listed.steps[0], "Add Bibliography");
+  assert.deepEqual(await look("cite_in_bibliography"), { error: "selection" });
+  assert.deepEqual(await look(), listed);
   // A second citation updates the bibliography in the same step.
-  script("probe.oxt", "end");
+  script("probe.oxt", "start");
+  const late = token();
   await send(found("Clouds"));
-  script("ibis.oxt", "insert");
+  script("ibis.oxt", `insert(${late})`);
+  assert.deepEqual(await look(), listed);
+  assert.ok(existsSync(request));
+  insert();
   const both = await until(async () => {
     const now = await look();
     return now.marks.length === 2 && /Clouds/.test(now.sections[0]?.text ?? "") && now;
   }, "the second citation");
+  assert.match(both.text, /^\(Fen, 2023\)Lanterns/);
   assert.match(both.sections[0].text, /^Fen, R\. \(2023\)\. Clouds over Invented Hills/);
   assert.deepEqual(both.indents, [[1270, -1270], [1270, -1270]]);
 
@@ -177,6 +193,36 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   const undone = await look();
   assert.equal(undone.marks[0].text, "(Vale, 2024, p. 7)");
   assert.deepEqual(undone.headings, [], "the heading went with the bibliography");
+
+  script("probe.oxt", "edit_citation");
+  const edited = await look();
+  assert.equal(edited.marks[0].text, "(Vale manually corrected, 2024, p. 7)");
+  const data = { ...JSON.parse(vale.item_data), title: "Lanterns of the North, revised" };
+  script("probe.oxt", "start");
+  await send({ ...vale, item_data: JSON.stringify(data) });
+  insert();
+  const revised = await until(async () => {
+    const now = await look();
+    return now.marks.find((mark) => mark.text === edited.marks[0].text && mark.name.includes(data.title)) && now;
+  }, "the metadata update in the manually edited citation");
+  assert.equal(revised.marks.length, 2);
+  script("probe.oxt", "undo");
+  assert.deepEqual(await look(), edited);
+  script("probe.oxt", "undo"); // Undo the manual correction.
+  script("probe.oxt", "undo");
+  const original = await look();
+  assert.equal(original.prefs, 0);
+  assert.equal(original.marks.length, 0);
+
+  // Typing continues in the note. The bibliography still belongs in the body.
+  script("probe.oxt", "end");
+  await send({ ...found("Lanterns"), locator: { term: "page", value: "41" } }, "chicago-notes-bibliography");
+  insert();
+  const noted = await look();
+  assert.match(noted.marks[0].text, /41/);
+  assert.doesNotMatch(noted.text, /Vale/);
+  script("ibis.oxt", "add_bibliography");
+  assert.match((await look()).text, /Lanterns of the North/);
 });
 
 /** A test-only extension with `probe` and `undo` scripts. */
@@ -223,18 +269,54 @@ def probe(*_):
         section = paragraph.TextSection
         if section and section.Name.startswith("ZOTERO_BIBL") and paragraph.getString():
             out["indents"].append([paragraph.ParaLeftMargin, paragraph.ParaFirstLineIndent])
+    publish(out)
+
+def publish(out):
     path = os.environ["IBIS_TEST_PROBE"]
     with open(path + ".part", "w") as file:
         json.dump(out, file)
     os.replace(path + ".part", path)
 
+def cite_in_bibliography(*_):
+    from ibis_writer import BIBLIOGRAPHY, CITATION, Writer, WriterError
+
+    doc = document()
+    sections = doc.getTextSections()
+    name = next(name for name in sections.getElementNames() if name.startswith(BIBLIOGRAPHY))
+    cursor = doc.getCurrentController().getViewCursor()
+    cursor.gotoRange(sections.getByName(name).getAnchor().getStart(), False)
+    cursor.goRight(1, False)
+    try:
+        writer = Writer(doc, live=True)
+        writer.read()
+        writer.placeholder(CITATION + "fixture", False, False)
+    except WriterError as error:
+        publish({"error": str(error)})
+    else:
+        publish({"error": None})
+
 def undo(*_):
     document().getUndoManager().undo()
+
+def redo(*_):
+    document().getUndoManager().redo()
 
 def end(*_):
     document().getCurrentController().getViewCursor().gotoEnd(False)
 
-g_exportedScripts = (probe, undo, end)
+def start(*_):
+    doc = document()
+    doc.getCurrentController().getViewCursor().gotoRange(doc.getText().getStart(), False)
+
+def edit_citation(*_):
+    doc = document()
+    mark = doc.getReferenceMarks().getByIndex(0)
+    cursor = doc.getText().createTextCursorByRange(mark.getAnchor().getStart())
+    cursor.goRight(1, False)
+    cursor.goRight(4, True)
+    cursor.setString("Vale manually corrected")
+
+g_exportedScripts = (probe, cite_in_bibliography, undo, redo, end, start, edit_citation)
 `);
   const oxt = join(folder, "probe.oxt");
   execFileSync("python3", ["-m", "zipfile", "-c", oxt, join(root, "META-INF"), join(root, "description.xml"), join(root, "python")]);

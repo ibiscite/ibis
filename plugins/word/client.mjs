@@ -19,7 +19,7 @@ export class TimedOut extends Error {
  * when the server sent headers or trickles out the JSON one byte at a time. */
 export async function engineCall(method, params, send, unavailable, budget) {
   const name = method === "picker" ? params.frame?.method ?? "picker/deliver"
-    : method === "placement" ? "fields" : method;
+    : ["placement", "field-review", "disconnect"].includes(method) ? "fields" : method;
   const ms = budget ?? deadlineMs[name];
   if (ms === undefined) throw new Error(unavailable);
   if (ms <= 0) throw new TimedOut(unavailable);
@@ -53,9 +53,15 @@ export const PREF_PIECE = 255;
 /** Preferences stored in pieces, as Zotero stores them: `[[name, value], …]`. */
 export function prefPieces(prefs) {
   const pieces = [];
-  for (let at = 0; at < prefs.length; at += PREF_PIECE) {
-    pieces.push([`${PREF}${pieces.length + 1}`, prefs.slice(at, at + PREF_PIECE)]);
+  let piece = "";
+  for (const character of prefs) {
+    if (piece.length + character.length > PREF_PIECE) {
+      pieces.push([`${PREF}${pieces.length + 1}`, piece]);
+      piece = "";
+    }
+    piece += character;
   }
+  if (piece) pieces.push([`${PREF}${pieces.length + 1}`, piece]);
   return pieces;
 }
 
@@ -103,19 +109,21 @@ function desktopEdit(edit, oldText) {
 /** Ask `ibis call fields` with the given library options. */
 export async function fields(command, options, params) {
   // The Office task pane loads this module in a browser.
-  const { execFileSync } = await import("node:child_process");
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
   let out;
   try {
-    out = execFileSync(command, ["call", "fields", "--stdin", "--json", ...options], {
-      input: JSON.stringify(params),
+    const request = promisify(execFile)(command, ["call", "fields", "--stdin", "--json", ...options], {
       encoding: "utf8",
       maxBuffer: 64 << 20,
       timeout: deadlineMs.fields,
       killSignal: "SIGKILL",
-      stdio: ["pipe", "pipe", "pipe"],
     });
+    request.child.stdin.on("error", () => {}); // Early exit is reported by execFile.
+    request.child.stdin.end(JSON.stringify(params));
+    out = (await request).stdout;
   } catch (failure) {
-    if (failure.code === "ETIMEDOUT") throw new TimedOut(english.actionEngineUnavailable);
+    if (failure.killed) throw new TimedOut(english.actionEngineUnavailable);
     if (!failure.stdout) throw new WordActionError("actionEngineUnavailable");
     out = failure.stdout;
   }
@@ -170,7 +178,7 @@ export async function desktop(adapter) {
       process.exitCode = launched.status ?? 1;
       return;
     }
-    if (command !== "edit") throw new WordActionError("actionUnknownCommand", { command });
+    if (command !== "edit" && command !== "return-docs") throw new WordActionError("actionUnknownCommand", { command });
     let name = null;
     const doc = {
       read() {
@@ -187,11 +195,51 @@ export async function desktop(adapter) {
         return { written: edits.length - changed.length, changed, kept: answer.kept };
       },
     };
-    console.log(JSON.stringify(await run(command, values, doc, (params) => fields(ibis, options, params))));
+    const call = params => fields(ibis, options, params);
+    if (command === "return-docs") {
+      const { readFileSync } = await import("node:fs");
+      let data;
+      try { data = JSON.parse(readFileSync(0, "utf8")); }
+      catch { throw new WordActionError("actionEngineInvalidReply"); }
+      console.log(JSON.stringify(await returnToWord(doc, data, call)));
+    } else console.log(JSON.stringify(await run(command, values, doc, call)));
   } catch (failure) {
     console.error(failure.message);
     process.exitCode = 1;
   }
+}
+
+export async function returnToWord(doc, data, ibis) {
+  const original = await doc.read();
+  const reject = () => { throw new WordActionError("actionDocumentChanged"); };
+  if (data?.source !== await wordSource(original) || !data.prefs ||
+      !original.fields.length || data.fields?.length !== original.fields.length) reject();
+  const fields = original.fields.map((field, i) => {
+    const next = data.fields[i];
+    if (field.note !== next.note || isBibliography(field) !== isBibliography(next)) reject();
+    if (!isBibliography(field)) {
+      const id = citationData(field)?.citationID;
+      if (!id || id !== citationData(next)?.citationID) reject();
+    }
+    return { ...next, id: field.id };
+  });
+  const answer = await ask(ibis, request("word", { fields, prefs: data.prefs }));
+  if (answer.edits.length !== fields.length) reject();
+  for (const edit of answer.edits) {
+    const field = original.fields.find(f => f.id === edit.id);
+    if (!field || (edit.code_only && edit.text !== field.text)) reject();
+    edit.expect = field.code;
+  }
+  return store(doc, original, answer);
+}
+
+// Bind the file exchange to the original Word document and its exact fields.
+// Only the digest travels with the copy, never the local document name.
+export async function wordSource({ name, prefs, fields }) {
+  const bytes = new TextEncoder().encode(JSON.stringify([name, prefs,
+    fields.map(({ id, code, text, note }) => [id, code, text, note])]));
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, "0")).join("");
 }
 
 function cite(values) {
@@ -230,9 +278,13 @@ export async function documentStyle(doc) {
  * bibliography field's id, or null when it has none.
  */
 export async function survey(doc) {
-  const { fields, others } = await doc.read();
-  const bibliography = fields.find(({ code }) => code.trimStart().replace(/^ADDIN /, "").startsWith("ZOTERO_BIBL"));
-  return { citations: listCitations(fields), bibliography: bibliography?.id ?? null, others: others ?? {} };
+  const { fields, others, caret } = await doc.read({ selection: true });
+  const bibliography = fields.find(isBibliography);
+  return { caret, citations: listCitations(fields), bibliography: bibliography?.id ?? null, others: others ?? {} };
+}
+
+function isBibliography({ code }) {
+  return code.trimStart().replace(/^ADDIN /, "").startsWith("ZOTERO_BIBL ");
 }
 
 export async function citations(doc) {
@@ -264,13 +316,10 @@ function listCitations(fields) {
         uri: Array.isArray(item?.uris) && typeof item.uris[0] === "string" ? item.uris[0] : undefined,
         csl: item?.itemData && typeof item.itemData === "object" && !Array.isArray(item.itemData) ? item.itemData : undefined,
         locator: ["string", "number"].includes(typeof item?.locator) ? item.locator : "",
-        label: typeof item?.label === "string" ? item.label : "page",
+        label: typeof item?.label === "string" ? item.label.trim().replaceAll(" ", "-") : "page",
         missing: !item?.itemData || typeof item.itemData !== "object" || Array.isArray(item.itemData),
       }));
-      const { plainCitation, custom, dontUpdate } = data?.properties ?? {};
-      const edited = (typeof plainCitation === "string" && plainCitation !== field.text) || Boolean(custom);
-      const missing = !items.length || items.some((item) => item.missing);
-      return { ...field, items, edited, missing, locked: dontUpdate === true };
+      return { ...field, items };
     });
 }
 
@@ -346,7 +395,9 @@ export function checkUnchanged(now, snapshot) {
 // that document: a change anywhere meanwhile leaves everything as it is.
 async function store(doc, snapshot, answer, beginWrite) {
   checkUnchanged(await doc.read(), snapshot);
-  return doc.apply(snapshot, answer, beginWrite);
+  const result = await doc.apply(snapshot, answer, beginWrite);
+  if (answer.unresolved) result.unresolved = answer.unresolved;
+  return result;
 }
 
 // Compose revisions against the engine's proposed writes, then check and
@@ -441,6 +492,12 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
       throw failure;
     }
   }
+  if (command === "review-bibliography") {
+    const field = snapshot.fields.find(isBibliography);
+    if (!field) throw new WordActionError("actionNeedField");
+    const answer = await ask(ibis, request(app, snapshot, style, { [field.id]: { "edit-bibliography": {} } }));
+    return { snapshot, field: field.id, entries: answer.entries ?? [] };
+  }
   if (command === "edit") {
     if (!snapshot.fields.some(({ id, code }) => id === values.field && code.includes("ZOTERO_ITEM CSL_CITATION "))) {
       throw new WordActionError("actionNeedField");
@@ -448,8 +505,11 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
     set = { [values.field]: { citation: cite(values) } };
   } else if (command === "revise") {
     return revise(doc, snapshot, ibis, style, values.field, values.revisions ?? [values]);
-  } else if (command === "fix") {
-    set = { [values.field]: "fix" };
+  } else if (command === "keep" || command === "restore") {
+    set = { [values.field]: command };
+  } else if (command === "edit-bibliography") {
+    checkUnchanged(snapshot, values.snapshot);
+    set = { [values.field]: { "edit-bibliography": { [values.uri]: values.text } } };
   } else if (command === "language") {
     // Zotero keeps the citation language in the document's preferences.
     const prefs = snapshot.prefs ?? (await ask(ibis, request(app, snapshot, style))).prefs;
@@ -462,15 +522,19 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
   } else if (command !== "refresh") {
     throw new WordActionError("actionUnknownCommand", { command });
   }
-  const answer = await ask(ibis, request(app, snapshot, style, set));
+  const update = (document) => ask(ibis, {
+    ...request(app, document, style, set),
+    ...(values.currentLibrary ? { current_library: true } : {}),
+  });
+  const answer = await update(snapshot);
   if (command !== "refresh" || !misplaced(snapshot, answer.notes)) return store(doc, snapshot, answer);
   // A restyle between note and in-text styles: move the citations, as Zotero
   // does, then ask again, since note numbers and places changed.
   if (!doc.convert) throw new WordActionError("actionStylePlacement");
   checkUnchanged(await doc.read(), snapshot);
-  await doc.convert(answer.notes);
+  await doc.convert(answer.notes, style);
   const moved = await doc.read();
-  return store(doc, moved, await ask(ibis, request(app, moved, style)));
+  return store(doc, moved, await update(moved));
 }
 
 /** Turn every citation and bibliography into plain text; returns how many. */
@@ -498,6 +562,7 @@ export function withLocale(prefs, locale) {
 const DOCUMENT_OPTIONS = {
   includeUrl: "includeURL",
   journalAbbreviations: "automaticJournalAbbreviations",
+  delayUpdates: "delayCitationUpdates",
 };
 const PREFS_ELEMENT = /(<prefs(?=[\s/>])[^>]*?)(?:\/>|>([\s\S]*?)<\/prefs\s*>)/;
 const PREF_ELEMENTS = /<!--[\s\S]*?-->|<pref(?=\s)[^>]*>(?:\s*<\/pref\s*>)?/g;
@@ -507,7 +572,7 @@ function prefAttribute(element, name) {
   return element.match(new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`))?.[2];
 }
 
-/** The document's rendering options. Older documents can omit either one. */
+/** The document's rendering options. Absent preferences are off. */
 export async function documentOptions(doc) {
   const { prefs } = await doc.read();
   const body = prefs?.match(PREFS_ELEMENT)?.[2] ?? "";
@@ -564,4 +629,44 @@ export async function citeClues(doc, scan, selected, ibis, newStyle) {
       selected.map(({ index, references }) => [`clue-${index}`, { citation: references }]),
     )));
   });
+}
+
+/** One entry at a time, using the engine's style order and the exact document
+ * revision that supplied the list. The host owns the write and Undo. */
+export function bibliographyEditor(container, review, words, save) {
+  const doc = container.ownerDocument;
+  const select = doc.createElement("select");
+  select.setAttribute("aria-label", words.editBibliography);
+  const input = doc.createElement("textarea");
+  input.setAttribute("aria-label", words.entryText);
+  input.rows = 4;
+  for (const [uri, original] of review.entries) {
+    const option = doc.createElement("option");
+    option.value = uri;
+    option.textContent = original;
+    select.append(option);
+  }
+  function button(label, action) {
+    const button = doc.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.onclick = action;
+    return button;
+  }
+  const write = text => save({ snapshot: review.snapshot, field: review.field, uri: select.value, text });
+  const restore = button(words.restoreEntry, () => write(null));
+  const omit = button(words.omitEntry, () => write(""));
+  const apply = button(words.save, () => write(input.value));
+  const cancel = button(words.cancel, () => container.replaceChildren());
+  input.oninput = () => { apply.disabled = !input.value.trim() || /[\r\n]/.test(input.value); };
+  select.onchange = () => {
+    const [, original, custom] = review.entries[select.selectedIndex];
+    input.value = custom ?? original;
+    restore.disabled = custom == null;
+    omit.disabled = custom === "" || review.entries.filter(([, , value]) => value !== "").length < 2;
+    input.oninput();
+  };
+  select.onchange();
+  container.replaceChildren(select, input, apply, omit, restore, cancel);
+  select.focus();
 }

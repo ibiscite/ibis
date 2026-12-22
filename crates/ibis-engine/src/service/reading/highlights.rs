@@ -66,7 +66,8 @@ impl Engine {
         // Resolve through the same attachment grant as Preview. Never look
         // up private annotations by an item key or a bare content hash.
         if let Some(settings) = &self.online_settings
-            && crate::library::store::directory(settings)?
+            && crate::settings::library_root(settings)?
+                .join(ibis_os::paths::PROFILE)
                 .join("library.sqlite")
                 .try_exists()
                 .map_err(crate::library::store::unavailable)?
@@ -75,8 +76,7 @@ impl Engine {
                 item: ItemSelector::Id(id.clone()),
                 attachment: None,
             };
-            if let Ok((source, bytes)) = self.preview_snapshot(target, cancel) {
-                let revision = Fingerprint::of_bytes(&bytes);
+            if let Ok((source, revision, _)) = self.preview_snapshot(target, cancel) {
                 let marks = crate::preview::passages::read(
                     settings,
                     &source.identity,
@@ -101,13 +101,18 @@ impl Engine {
                 }
             }
         }
-        if let Some(library) = state.libraries.get(&id.library).and_then(|info| info.zotero) {
+        let provider = state.counterpart(id);
+        if let Some(library) = state.libraries.get(&provider.library).and_then(|info| info.zotero) {
             let (reading, port) = self.zotero_reading()?;
             let annotations = reading
-                .annotations(&mut ibis_sources::zotero_source::LocalZotero::on_port(port), id, {
-                    let cancel = cancel.clone();
-                    Arc::new(move || cancel.is_cancelled())
-                })
+                .annotations(
+                    &mut ibis_sources::zotero_source::LocalZotero::on_port(port),
+                    provider,
+                    {
+                        let cancel = cancel.clone();
+                        Arc::new(move || cancel.is_cancelled())
+                    },
+                )
                 .map_err(sources::zotero_error)?;
             found.extend(annotations.iter().map(|mark| entry(mark, library)));
         }

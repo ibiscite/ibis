@@ -99,11 +99,14 @@ private struct HomeRoot: View {
     }
 
     private var title: String {
-        if store.section == .thisDocument, let document = store.document { return document.name }
+        if store.section == .thisDocument {
+            return store.document?.name ?? PickerWords.text(.app)
+        }
         return store.model?.sections.first { $0.section == store.section }?.title ?? PickerWords.text(.app)
     }
 
     private var subtitle: String {
+        if store.section == .library { return store.library?.summary ?? "" }
         guard store.section == .thisDocument, store.document != nil else { return "" }
         return store.reports[.thisDocument]?.message ?? ""
     }
@@ -129,10 +132,18 @@ private struct HomeRoot: View {
                 }
                 Button(words.share, systemImage: "square.and.arrow.up", action: store.shareShown)
                     .help(words.share)
-                    .disabled(store.busy)
+                    .disabled(store.busy || store.section == .library)
                 Button(words.copyBibliography, systemImage: "document.on.document", action: store.copyBibliography)
                     .help(words.copyBibliography)
                     .disabled(store.bibliography == nil)
+                if store.section == .library, let overview = store.overview, !overview.actions.isEmpty {
+                    Menu {
+                        HomeActionList(store: store, actions: overview.actions)
+                    } label: {
+                        Label(overview.name, systemImage: "ellipsis.circle")
+                    }
+                    .disabled(store.busy)
+                }
                 if store.section == .thisDocument, let document = store.document {
                     Menu {
                         if let tools = store.reports[.thisDocument]?.tools, !tools.exports.isEmpty {

@@ -10,7 +10,7 @@ use super::{Ask, PdfInput, PdfReader, Refusal, whole};
 use ibis_core::contract::Fingerprint;
 use ibis_os::atomic_file::AtomicFile;
 use std::fs;
-use std::io::Read;
+use std::io::{Cursor, Read};
 use std::ops::RangeInclusive;
 use std::path::Path;
 use std::sync::Arc;
@@ -26,7 +26,6 @@ pub const MAX_PAGE_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_ASPECT: u32 = 8;
 /// Images kept at most; the oldest go first.
 const MAX_KEPT: usize = 256;
-const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// A page drawn as a PNG.
 #[derive(Clone, PartialEq, Eq)]
@@ -75,7 +74,7 @@ impl PdfReader {
             let content = Fingerprint::of_bytes(&bytes);
             root.join(format!("{}-{page}-{width}.png", content.as_str()))
         });
-        if let Some(image) = kept.as_deref().and_then(|kept| cached(kept, width)) {
+        if let Some(image) = kept.as_deref().and_then(|kept| cached(kept, width, &*cancelled)) {
             return Ok(image);
         }
         let png = self.run_raw(
@@ -84,7 +83,7 @@ impl PdfReader {
             Instant::now(),
             &*cancelled,
         )?;
-        let image = checked(png, width)?;
+        let image = checked(png, width, &*cancelled)?;
         if let Some(kept) = kept {
             keep(&kept, &image.png);
         }
@@ -93,30 +92,39 @@ impl PdfReader {
 }
 
 /// The helper's answer once it is a PNG of the asked width within bounds.
-fn checked(png: Vec<u8>, width: u32) -> Result<PageImage, Refusal> {
+fn checked(png: Vec<u8>, width: u32, cancelled: &dyn Fn() -> bool) -> Result<PageImage, Refusal> {
     if png.len() > MAX_PAGE_IMAGE_BYTES {
         return Err(Refusal::TooLarge);
     }
-    let number = |at: usize| {
-        png.get(at..at + 4)
-            .and_then(|bytes| bytes.try_into().ok())
-            .map(u32::from_be_bytes)
-    };
-    // The signature, then the IHDR chunk: its length, name, width and height.
-    let (Some(13), Some(found), Some(height)) = (number(8), number(16), number(20)) else {
-        return Err(Refusal::Damaged);
-    };
-    if !png.starts_with(SIGNATURE)
-        || png.get(12..16) != Some(b"IHDR".as_slice())
-        || found != width
-        || !(1..=width * MAX_ASPECT).contains(&height)
-    {
+    let mut decoder = png::Decoder::new(Cursor::new(&png));
+    decoder.set_limits(png::Limits {
+        bytes: MAX_PAGE_IMAGE_BYTES,
+    });
+    decoder.set_ignore_text_chunk(true);
+    decoder.set_ignore_iccp_chunk(true);
+    let header = decoder.read_header_info().map_err(|_| Refusal::Damaged)?;
+    let height = header.height;
+    if header.width != width || !(1..=width * MAX_ASPECT).contains(&height) {
         return Err(Refusal::Damaged);
     }
+    let mut reader = decoder.read_info().map_err(|_| Refusal::Damaged)?;
+    if reader.info().animation_control.is_some() {
+        return Err(Refusal::Damaged);
+    }
+    // Validate the image data and end chunk without allocating a pixel canvas.
+    loop {
+        if cancelled() {
+            return Err(Refusal::TimedOut);
+        }
+        if reader.next_interlaced_row().map_err(|_| Refusal::Damaged)?.is_none() {
+            break;
+        }
+    }
+    reader.finish().map_err(|_| Refusal::Damaged)?;
     Ok(PageImage { width, height, png })
 }
 
-fn cached(path: &Path, width: u32) -> Option<PageImage> {
+fn cached(path: &Path, width: u32, cancelled: &dyn Fn() -> bool) -> Option<PageImage> {
     let metadata = fs::symlink_metadata(path).ok()?;
     if !metadata.is_file() || metadata.len() > MAX_PAGE_IMAGE_BYTES as u64 {
         return None;
@@ -124,10 +132,10 @@ fn cached(path: &Path, width: u32) -> Option<PageImage> {
     let mut png = Vec::new();
     fs::File::open(path)
         .ok()?
-        .take(MAX_PAGE_IMAGE_BYTES as u64)
+        .take(MAX_PAGE_IMAGE_BYTES as u64 + 1)
         .read_to_end(&mut png)
         .ok()?;
-    checked(png, width).ok()
+    checked(png, width, cancelled).ok()
 }
 
 /// Keep an image; a cache that cannot be written only costs a redraw.
@@ -162,15 +170,14 @@ mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
-    /// A PNG's signature and IHDR chunk, enough for the checks.
-    fn png(width: u32, height: u32) -> Vec<u8> {
-        let mut png = SIGNATURE.to_vec();
-        png.extend(13u32.to_be_bytes());
-        png.extend(b"IHDR");
-        png.extend(width.to_be_bytes());
-        png.extend(height.to_be_bytes());
-        png.extend([8, 2, 0, 0, 0]);
-        png
+    fn png(width: u32, height: u32) -> Result<Vec<u8>, png::EncodingError> {
+        let mut png = Vec::new();
+        let mut encoder = png::Encoder::new(&mut png, width, height);
+        encoder.set_color(png::ColorType::Grayscale);
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(&vec![0; (width * height) as usize])?;
+        writer.finish()?;
+        Ok(png)
     }
 
     #[test]
@@ -180,7 +187,7 @@ mod tests {
         let pdf = scratch.join("invented.pdf");
         fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
         let helper = scratch.join("invented-helper");
-        let image = png(1600, 2070);
+        let image = png(1600, 2070).unwrap();
         let escaped: String = image.iter().map(|byte| format!("\\{byte:03o}")).collect();
         // The helper must be asked for the clamped width.
         fs::write(
@@ -204,8 +211,11 @@ mod tests {
             reader.page_image(&pdf, 4, 1600, Arc::new(|| false)),
             Err(Refusal::Unavailable)
         );
-        assert_eq!(checked(png(800, 1), 1600), Err(Refusal::Damaged));
-        assert_eq!(checked(b"not a png".to_vec(), 800), Err(Refusal::Damaged));
+        let small = png(800, 1).unwrap();
+        assert_eq!(checked(small.clone(), 1600, &|| false), Err(Refusal::Damaged));
+        assert_eq!(checked(b"not a png".to_vec(), 800, &|| false), Err(Refusal::Damaged));
+        assert_eq!(checked(small[..33].to_vec(), 800, &|| false), Err(Refusal::Damaged));
+        assert_eq!(checked(small, 800, &|| true), Err(Refusal::TimedOut));
         assert_eq!(
             PdfReader::new(scratch.join("unused")).page_image(&pdf, 1, 800, Arc::new(|| false)),
             Err(Refusal::Unavailable)

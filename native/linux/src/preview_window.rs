@@ -101,7 +101,11 @@ struct Reader {
     thumbnails: tokio::sync::Semaphore,
     indicator: gtk::Label,
     status: gtk::Label,
+    retry_page: gtk::Button,
+    page_error: Cell<Option<u32>>,
     cite: gtk::Button,
+    print: gtk::Button,
+    handoff: gtk::Button,
     zotero: gtk::Button,
     back: gtk::Button,
     forward: gtk::Button,
@@ -131,9 +135,7 @@ struct Reader {
     cited_page: Cell<Option<u32>>,
     history: RefCell<(Vec<PreviewPlace>, Vec<PreviewPlace>)>,
     picker_updated: Box<dyn Fn()>,
-    targets: RefCell<Vec<(Value, Option<String>)>>,
-    identity: RefCell<Option<String>>,
-    follow: RefCell<Option<(Option<String>, Option<String>)>>,
+    document_key: RefCell<Option<(ibis_core::contract::Fingerprint, ibis_core::contract::Fingerprint)>>,
     follow_generation: Cell<u64>,
 }
 
@@ -306,7 +308,7 @@ fn recovery_label(uri: &str) -> &'static str {
     if uri.starts_with("zotero:") {
         "preview-open-zotero"
     } else {
-        "picker-native-open-library"
+        "preview-open-in"
     }
 }
 
@@ -462,18 +464,6 @@ pub fn open(
     Location { printed, query, anchor }: Location,
     picker_updated: impl Fn() + 'static,
 ) {
-    if anchor.is_none()
-        && let Some(opened) = find_reader(|reader| {
-            reader
-                .targets
-                .borrow()
-                .iter()
-                .any(|(known_target, known_library)| known_target == &target && known_library == &library_file)
-        })
-    {
-        opened.focus_request(printed, query);
-        return;
-    }
     let resolve_before_presenting = find_reader(|_| true).is_some();
     let window = adw::ApplicationWindow::builder()
         .application(app)
@@ -505,9 +495,13 @@ pub fn open(
     zotero.set_visible(false);
     header.pack_end(&zotero);
     let share = button("document-send-symbolic", "preview-share");
+    let print = button("document-print-symbolic", "preview-print");
     let find_button = button("edit-find-symbolic", "preview-find");
     let handoff = button("document-open-symbolic", "preview-open-in");
+    print.set_sensitive(false);
+    handoff.set_sensitive(false);
     header.pack_end(&share);
+    header.pack_end(&print);
     header.pack_end(&handoff);
     header.pack_end(&find_button);
 
@@ -552,7 +546,13 @@ pub fn open(
         find_bar.append(&control);
     }
     let status = gtk::Label::builder().wrap(true).visible(false).build();
+    let retry_page = gtk::Button::builder()
+        .label(word("preview-retry"))
+        .halign(gtk::Align::Center)
+        .visible(false)
+        .build();
     let indicator = gtk::Label::new(Some(&word("preview-loading")));
+    let go_to = button("go-jump-symbolic", "preview-go-to-page");
     let toolbar = gtk::Box::builder()
         .spacing(design::GAP_RELATED)
         .halign(gtk::Align::Center)
@@ -561,6 +561,7 @@ pub fn open(
     let next_page = button("go-down-symbolic", "preview-next-page");
     toolbar.append(&previous_page);
     toolbar.append(&indicator);
+    toolbar.append(&go_to);
     toolbar.append(&next_page);
     let change_selection = gtk::Box::builder()
         .spacing(design::GAP_RELATED)
@@ -571,6 +572,7 @@ pub fn open(
         find_bar.clone().upcast::<gtk::Widget>(),
         scroll.clone().upcast(),
         status.clone().upcast(),
+        retry_page.clone().upcast(),
         toolbar.upcast(),
         change_selection.clone().upcast(),
     ] {
@@ -603,7 +605,11 @@ pub fn open(
         thumbnails: tokio::sync::Semaphore::new(2),
         indicator,
         status,
+        retry_page: retry_page.clone(),
+        page_error: Cell::new(None),
         cite,
+        print: print.clone(),
+        handoff: handoff.clone(),
         zotero,
         back,
         forward,
@@ -633,9 +639,7 @@ pub fn open(
         cited_page: Cell::new(None),
         history: RefCell::default(),
         picker_updated: Box::new(picker_updated),
-        targets: RefCell::new(vec![(target.clone(), library_file.clone())]),
-        identity: RefCell::default(),
-        follow: RefCell::default(),
+        document_key: RefCell::default(),
         follow_generation: Cell::new(0),
     });
     OPEN_READERS.with(|readers| readers.borrow_mut().push(Rc::downgrade(&reader)));
@@ -668,20 +672,7 @@ pub fn open(
         .build();
     menu.update_property(&[gtk::accessible::Property::Label(&word("preview-window"))]);
     header.pack_end(&menu);
-    let go = gtk::Button::with_label(&word("preview-go-to-page"));
-    tools.append(&go);
-    let menu_panel = popover.downgrade();
-    reader.connect(go, move |reader| {
-        if let Some(panel) = menu_panel.upgrade() {
-            panel.popdown();
-        }
-        reader.go_to_page();
-    });
-    for (key, action) in [
-        ("preview-page-text", "read-page"),
-        ("preview-passages", "passages"),
-        ("preview-print", "print"),
-    ] {
+    for (key, action) in [("preview-page-text", "read-page"), ("preview-passages", "passages")] {
         let control = gtk::Button::with_label(&word(key));
         tools.append(&control);
         let popover = popover.downgrade();
@@ -693,18 +684,16 @@ pub fn open(
         });
     }
     reader.connect(share, |reader| reader.act("share", None));
+    reader.connect(print, |reader| reader.print());
     reader.connect(find_button, |reader| reader.show_find());
-    let fallback = target
-        .get("path")
-        .and_then(serde_json::Value::as_str)
-        .map(|path| gio::File::for_path(path).uri().to_string());
-    reader.connect(handoff, move |reader| {
-        if reader.doc.get().is_some() {
-            reader.act("open", None);
-        } else if let (Some(uri), Some(window)) = (&fallback, reader.window.upgrade()) {
-            gtk::UriLauncher::new(uri).launch(Some(&window), gio::Cancellable::NONE, |_| {});
-        }
+    reader.connect(go_to, |reader| reader.go_to_page());
+    reader.connect(retry_page, |reader| {
+        let Some(page) = reader.page_error.get() else { return };
+        reader.flow.borrow_mut().failed.remove(&page);
+        reader.materialize();
+        reader.schedule_tiles();
     });
+    reader.connect(handoff, |reader| reader.act("open", None));
     reader.connect(previous, |reader| reader.step_match(-1));
     reader.connect(next, |reader| reader.step_match(1));
     reader.connect(previous_page, |reader| reader.step_page(-1));
@@ -789,7 +778,17 @@ pub fn open(
         alive.open.set(false);
         if let Some(doc) = alive.doc.take() {
             let client = alive.client.clone();
-            glib::spawn_future_local(async move { client.close(doc).await });
+            let place = alive.place.get();
+            glib::spawn_future_local(async move {
+                let _ = client
+                    .request(
+                        "preview/place",
+                        json!({ "doc": doc, "page": place.page, "y": place.y }),
+                        || true,
+                    )
+                    .await;
+                client.close(doc).await;
+            });
         }
         glib::Propagation::Proceed
     });
@@ -851,33 +850,27 @@ impl Reader {
                 reader.client.close(opened.doc).await;
                 return;
             }
+            let key = (opened.identity.clone(), opened.anchor.revision.clone());
             if anchor.is_none()
                 && let Some(existing) = find_reader(|existing| {
-                    !Rc::ptr_eq(existing, &reader)
-                        && existing.identity.borrow().as_deref() == Some(opened.identity.as_str())
+                    !Rc::ptr_eq(existing, &reader) && existing.document_key.borrow().as_ref() == Some(&key)
                 })
             {
-                existing.targets.borrow_mut().push((target, library_file));
-                let pending = reader.follow.take();
                 if let Some(window) = reader.window.upgrade() {
                     window.close();
                 }
-                if let Some((printed, query)) = pending {
-                    existing.focus_request(printed, query);
-                } else {
-                    if printed.is_some() {
-                        if let Some(missing) = opened.requested_missing {
-                            existing.say(&word_with("preview-no-printed-page", &[("page", &missing)]));
-                        } else {
-                            existing.navigate(opened.anchor.place, true);
-                        }
+                if printed.is_some() {
+                    if let Some(missing) = opened.requested_missing {
+                        existing.say(&word_with("preview-no-printed-page", &[("page", &missing)]));
+                    } else {
+                        existing.navigate(opened.anchor.place, true);
                     }
-                    existing.focus_request(None, query);
                 }
+                existing.focus_request(query);
                 reader.client.close(opened.doc).await;
                 return;
             }
-            reader.identity.replace(Some(opened.identity.as_str().to_owned()));
+            reader.document_key.replace(Some(key));
             crate::tray::remember_preview(opened.title.clone(), target, library_file);
             reader.doc.set(Some(opened.doc));
             reader.page_count.set(opened.pages);
@@ -898,6 +891,8 @@ impl Reader {
                 .scroll
                 .update_property(&[gtk::accessible::Property::Label(&opened.title)]);
             reader.cite.set_sensitive(opened.reference.is_some());
+            reader.print.set_sensitive(true);
+            reader.handoff.set_sensitive(true);
             reader.zotero.set_visible(opened.zotero);
             if let Some(hit) = opened.anchor.hit {
                 reader.hits.replace(vec![hit]);
@@ -932,107 +927,121 @@ impl Reader {
                     content.append(&jump);
                 }
             }
-            if let Some((printed, query)) = reader.follow.take() {
-                reader.focus_request(printed, query);
-            } else if let Some(query) = query {
+            if let Some(query) = query {
                 reader.start_query(&query);
             }
         });
     }
 
-    fn go_to_page(self: &Rc<Self>) {
-        let Some(window) = self.window.upgrade() else { return };
-        let reader = self.clone();
-        glib::spawn_future_local(async move {
-            let title = word("preview-go-to-page");
-            let dialog = adw::AlertDialog::new(Some(&title), None);
-            let entry = gtk::Entry::builder().activates_default(true).max_length(128).build();
-            entry.update_property(&[gtk::accessible::Property::Label(&word("reader-printed-page"))]);
-            dialog.set_extra_child(Some(&entry));
-            dialog.add_response("cancel", &word("settings-cancel"));
-            dialog.add_response("go", &title);
-            dialog.set_close_response("cancel");
-            dialog.set_default_response(Some("go"));
-            if dialog.choose_future(Some(&window)).await == "go" && !entry.text().trim().is_empty() {
-                reader.focus_request(Some(entry.text().trim().to_string()), None);
-            }
-        });
-    }
-
-    fn focus_request(self: &Rc<Self>, printed: Option<String>, query: Option<String>) {
+    fn focus_request(self: &Rc<Self>, query: Option<String>) {
         if let Some(window) = self.window.upgrade() {
             window.present();
         }
-        if printed.is_none() && query.is_none() {
-            return;
+        if let Some(query) = query {
+            self.start_query(&query);
         }
-        let Some(doc) = self.doc.get() else {
-            self.follow.replace(Some((printed, query)));
-            return;
-        };
-        let generation = self.follow_generation.get() + 1;
-        self.follow_generation.set(generation);
-        let Some(label) = printed else {
-            if let Some(query) = query {
-                self.start_query(&query);
+    }
+
+    async fn printed_pages(
+        &self,
+        doc: u64,
+        label: &str,
+        current: impl Fn() -> bool + Copy,
+    ) -> std::io::Result<Vec<PreviewPlace>> {
+        let mut places = Vec::new();
+        let mut from = 0;
+        loop {
+            let reply = self
+                .client
+                .request(
+                    "preview/find",
+                    json!({ "doc": doc, "query": label, "mode": "printed-page", "from": from }),
+                    current,
+                )
+                .await?;
+            let Reply::Hits { value: found } = reply else {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            };
+            places.extend(found.hits.into_iter().map(|hit| hit.place));
+            if found.done || found.searched_pages <= from {
+                return Ok(places);
             }
+            from = found.searched_pages;
+        }
+    }
+
+    fn go_to_page(self: &Rc<Self>) {
+        let (Some(doc), Some(window)) = (self.doc.get(), self.window.upgrade()) else {
             return;
         };
+        let title = word("preview-go-to-page");
+        let dialog = adw::AlertDialog::new(Some(&title), None);
+        dialog.add_response("cancel", &word("home-cancel"));
+        dialog.add_response("go", &title);
+        dialog.set_close_response("cancel");
+        dialog.set_default_response(Some("go"));
+        let field_label = word("reader-printed-page");
+        let entry = gtk::Entry::builder()
+            .placeholder_text(&field_label)
+            .activates_default(true)
+            .max_length(128)
+            .build();
+        entry.update_property(&[gtk::accessible::Property::Label(&field_label)]);
+        dialog.set_extra_child(Some(&entry));
         let reader = self.clone();
         glib::spawn_future_local(async move {
+            if dialog.choose_future(Some(&window)).await != "go" {
+                return;
+            }
+            let label = entry.text().trim().to_owned();
+            if label.is_empty() {
+                return;
+            }
+            let generation = reader.follow_generation.get() + 1;
+            reader.follow_generation.set(generation);
             let current = || reader.open.get() && reader.follow_generation.get() == generation;
-            let printed_query = format!("p. {label}");
-            let mut places = Vec::new();
-            let mut from = 0;
-            loop {
-                let result = reader
-                    .client
-                    .request(
-                        "preview/find",
-                        json!({ "doc": doc, "query": printed_query, "from": from }),
-                        current,
-                    )
-                    .await;
-                let Ok(Reply::Hits { value: found }) = result else {
-                    return;
+            let result = reader.printed_pages(doc, &label, current).await;
+            if !current() {
+                return;
+            }
+            let Ok(mut places) = result else {
+                reader.say(&word("picker-native-request-failed"));
+                return;
+            };
+            if let [place] = places.as_slice() {
+                reader.navigate(*place, true);
+                return;
+            }
+            let missing = places.is_empty();
+            let message = missing.then(|| word_with("preview-no-printed-page", &[("page", &label)]));
+            if missing
+                && let Ok(page) = label.parse::<u32>()
+                && (1..=reader.page_count.get()).contains(&page)
+            {
+                places.push(PreviewPlace { page, y: 0 });
+            }
+            let choices = adw::AlertDialog::new(Some(&title), message.as_deref());
+            choices.add_response("cancel", &word("home-cancel"));
+            choices.set_close_response("cancel");
+            let list = column();
+            for place in places {
+                let key = if missing {
+                    "preview-go-to-pdf-page"
+                } else {
+                    "preview-pdf-page"
                 };
-                if !current() {
-                    return;
-                }
-                places.extend(found.hits.into_iter().map(|hit| hit.place));
-                if found.done || found.searched_pages <= from {
-                    break;
-                }
-                from = found.searched_pages;
-            }
-            match places.as_slice() {
-                [] => reader.say(&word_with("preview-no-printed-page", &[("page", &label)])),
-                [place] => reader.navigate(*place, true),
-                _ => {
-                    let Some(window) = reader.window.upgrade() else { return };
-                    let title = word("preview-go-to-page");
-                    let dialog = adw::AlertDialog::new(Some(&title), None);
-                    let labels: Vec<_> = places
-                        .iter()
-                        .map(|place| word_with("preview-pdf-page", &[("page", &place.page.to_string())]))
-                        .collect();
-                    let choices = gtk::DropDown::from_strings(&labels.iter().map(String::as_str).collect::<Vec<_>>());
-                    choices.update_property(&[gtk::accessible::Property::Label(&title)]);
-                    dialog.set_extra_child(Some(&choices));
-                    dialog.add_response("cancel", &word("settings-cancel"));
-                    dialog.add_response("go", &title);
-                    dialog.set_close_response("cancel");
-                    if dialog.choose_future(Some(&window)).await == "go"
-                        && current()
-                        && let Some(place) = places.get(choices.selected() as usize)
-                    {
-                        reader.navigate(*place, true);
+                let button = gtk::Button::with_label(&word_with(key, &[("page", &place.page.to_string())]));
+                let dialog = choices.downgrade();
+                reader.connect(button.clone(), move |reader| {
+                    if let Some(dialog) = dialog.upgrade() {
+                        dialog.close();
                     }
-                }
+                    reader.navigate(place, true);
+                });
+                list.append(&button);
             }
-            if let Some(query) = query {
-                reader.start_query(&query);
-            }
+            choices.set_extra_child(Some(&scroller(&list)));
+            choices.present(Some(&window));
         });
     }
 
@@ -1302,7 +1311,7 @@ impl Reader {
         self.page_selection.set_selected(place.page.saturating_sub(1));
         if previous.page != place.page {
             self.page_revision.set(self.page_revision.get() + 1);
-            self.status.set_visible(false);
+            self.say("");
         }
         let page = self.flow.borrow().loaded.get(&place.page).cloned();
         if let Some(slot) = page {
@@ -1460,7 +1469,8 @@ impl Reader {
     fn fail_page(self: &Rc<Self>, number: u32, message: &str) {
         self.flow.borrow_mut().failed.insert(number);
         if self.place.get().page == number {
-            self.error(message);
+            self.indicator.set_text("");
+            self.report_page_error(number, message);
             self.apply_jump();
         }
     }
@@ -1604,6 +1614,7 @@ impl Reader {
             visible.sort_by_key(|(number, _, _, _)| *number);
             for (physical, page, y, height) in visible {
                 let clips = page.visible_tiles(x.value(), y, x.page_size().max(1.0), height);
+                let mut drawn = !clips.is_empty();
                 for clip in clips {
                     let tile = reader
                         .client
@@ -1613,9 +1624,15 @@ impl Reader {
                         return;
                     }
                     if !tile.is_ok_and(|(clip, bytes)| page.show_tile(clip, bytes)) {
-                        reader.say(&word("preview-page-failed"));
+                        drawn = false;
+                        if physical == reader.place.get().page {
+                            reader.report_page_error(physical, "preview-page-failed");
+                        }
                         break;
                     }
+                }
+                if drawn && reader.page_error.get() == Some(physical) {
+                    reader.say("");
                 }
             }
         });
@@ -1733,7 +1750,7 @@ impl Reader {
                     .client
                     .request(
                         "preview/find",
-                        json!({ "doc": doc, "query": query, "from": from }),
+                        json!({ "doc": doc, "query": query, "mode": "text", "from": from }),
                         current,
                     )
                     .await;
@@ -1883,21 +1900,12 @@ impl Reader {
                 _ => return reader.say(&word("picker-native-request-failed")),
             };
             match effect {
-                Effect::Print { path, lease } => {
-                    let result = gtk::PrintDialog::new()
-                        .print_file_future(Some(&window), None, &gio::File::for_path(path))
-                        .await;
+                Effect::Print { lease, .. } => {
                     let _ = reader
                         .client
                         .request("preview/release", json!({"doc":doc,"lease":lease}), || true)
                         .await;
-                    if let Err(e) = result
-                        && !e.matches(gtk::DialogError::Dismissed)
-                        && !e.matches(gtk::DialogError::Cancelled)
-                        && !e.matches(gio::IOErrorEnum::Cancelled)
-                    {
-                        reader.say(&word("preview-error-print"));
-                    }
+                    reader.say(&word("preview-error-print"));
                 }
                 Effect::Review { id, scanned, text } => reader.review(doc, id, Some((text, scanned))),
                 Effect::Passages { pages, text } => {
@@ -2051,6 +2059,93 @@ impl Reader {
         let _ = row.first_child().map(|entry| entry.grab_focus());
     }
 
+    fn print(self: &Rc<Self>) {
+        let (Some(doc), Some(window)) = (self.doc.get(), self.window.upgrade()) else {
+            return;
+        };
+        self.print.set_sensitive(false);
+        let reader = self.clone();
+        glib::spawn_future_local(async move {
+            if let Err(error) = reader.print_document(doc, &window).await
+                && reader.open.get()
+                && !error.matches(gtk::DialogError::Dismissed)
+                && !error.matches(gtk::DialogError::Cancelled)
+                && !error.matches(gio::IOErrorEnum::Cancelled)
+            {
+                reader.say(&word("picker-native-request-failed"));
+            }
+            if reader.open.get() {
+                reader.print.set_sensitive(true);
+            }
+        });
+    }
+
+    async fn print_document(&self, doc: u64, window: &adw::ApplicationWindow) -> Result<(), glib::Error> {
+        let dialog = gtk::PrintDialog::builder()
+            .modal(true)
+            .title(word("preview-print"))
+            .build();
+        let setup = dialog.setup_future(Some(window)).await?;
+        let cancelled = || glib::Error::new(gtk::DialogError::Cancelled, "");
+        let failed = || glib::Error::new(gtk::DialogError::Failed, "");
+        if !self.open.get() {
+            return Err(cancelled());
+        }
+        let settings = setup.print_settings();
+        let count = self.page_count.get() as i32;
+        let pages: Option<Vec<u32>> = match settings.print_pages() {
+            gtk::PrintPages::All => None,
+            gtk::PrintPages::Current => Some(vec![self.place.get().page]),
+            gtk::PrintPages::Ranges => {
+                let mut included = vec![false; count as usize];
+                for range in settings.page_ranges() {
+                    let end = if range.end() < 0 {
+                        count - 1
+                    } else {
+                        range.end().min(count - 1)
+                    };
+                    for index in range.start().max(0)..=end {
+                        included[index as usize] = true;
+                    }
+                }
+                Some(
+                    included
+                        .into_iter()
+                        .enumerate()
+                        .filter_map(|(index, print)| print.then_some(index as u32 + 1))
+                        .collect(),
+                )
+            }
+            _ => return Err(failed()),
+        };
+        // A print backend receives the already-selected physical pages. Reset the
+        // range so a backend that also supports ranges does not apply it twice.
+        settings.set_print_pages(gtk::PrintPages::All);
+        settings.unset("page-ranges");
+        let effect = self
+            .client
+            .act(json!({"doc": doc, "action": "print", "print_pages": pages}), || {
+                self.open.get()
+            })
+            .await
+            .map_err(|_| failed())?;
+        let Effect::Print { path, lease } = effect else {
+            return Err(failed());
+        };
+        let result = if self.open.get() {
+            dialog
+                .print_file_future(Some(window), Some(&setup), &gio::File::for_path(path))
+                .await
+        } else {
+            Err(cancelled())
+        };
+        let _ = self
+            .client
+            .request("preview/release", json!({"doc":doc,"lease":lease}), || true)
+            .await;
+        result
+    }
+
     fn share(self: &Rc<Self>, window: &adw::ApplicationWindow, path: &str, name: &str) {
         let file = gio::File::for_path(path);
         let share = adw::Dialog::builder()
@@ -2068,22 +2163,12 @@ impl Reader {
         let save = gtk::Button::with_label(&word("preview-save-as"));
         view.append(&save);
         let drag = gtk::DragSource::builder().actions(gdk::DragAction::COPY).build();
-        let staged = Rc::new(RefCell::new(None::<DragCopy>));
-        let prepared = staged.clone();
+        let staged = file.clone();
         drag.connect_prepare(move |_, _, _| {
-            let prepared = prepared.borrow();
-            let source = prepared.as_ref()?;
-            let files = gdk::FileList::from_array(&[gio::File::for_path(&source.path)]);
+            let files = gdk::FileList::from_array(std::slice::from_ref(&staged));
             Some(gdk::ContentProvider::for_value(&files.to_value()))
         });
         label.add_controller(drag);
-        let copy_from = path.to_owned();
-        let copy_name = name.to_owned();
-        glib::spawn_future_local(async move {
-            if let Ok(Some(copy)) = gio::spawn_blocking(move || DragCopy::stage(&copy_from, &copy_name)).await {
-                staged.replace(Some(copy));
-            }
-        });
         let save_file = file.clone();
         let window_weak = window.downgrade();
         let name = name.to_owned();
@@ -2117,40 +2202,22 @@ impl Reader {
         share.present(Some(window));
     }
 
-    fn error(&self, key: &str) {
-        self.indicator.set_text("");
-        self.say(&word(key));
+    fn report_page_error(&self, page: u32, key: &str) {
+        if self.page_error.get() != Some(page) {
+            self.say(&word(key));
+            self.page_error.set(Some(page));
+            self.retry_page.set_visible(true);
+        }
     }
 
     fn say(&self, text: &str) {
+        self.page_error.set(None);
+        self.retry_page.set_visible(false);
         self.status.set_text(text);
         self.status.set_visible(!text.is_empty());
-        self.status.announce(text, gtk::AccessibleAnnouncementPriority::Low);
-    }
-}
-
-/// A drag never transfers the original attachment. The receiving program may
-/// open its copy after the drag ends, so keep it until the share control closes.
-struct DragCopy {
-    directory: std::path::PathBuf,
-    path: std::path::PathBuf,
-}
-
-impl DragCopy {
-    fn stage(source: &str, name: &str) -> Option<Self> {
-        let name = std::path::Path::new(name).file_name()?;
-        let directory = glib::mkdtemp(std::env::temp_dir().join("ibis-share-XXXXXX"))?;
-        let path = directory.join(name);
-        let copy = Self { directory, path };
-        std::fs::copy(source, &copy.path).ok()?;
-        Some(copy)
-    }
-}
-
-impl Drop for DragCopy {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
-        let _ = std::fs::remove_dir(&self.directory);
+        if !text.is_empty() {
+            self.status.announce(text, gtk::AccessibleAnnouncementPriority::Low);
+        }
     }
 }
 

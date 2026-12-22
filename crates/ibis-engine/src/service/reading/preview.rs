@@ -8,7 +8,7 @@ impl Engine {
         &self,
         target: PreviewTarget,
         cancel: &Cancellation,
-    ) -> Result<(PreviewSource, Vec<u8>), PreviewError> {
+    ) -> Result<(PreviewSource, Fingerprint, Vec<u8>), PreviewError> {
         let stopped: Arc<dyn Fn() -> bool + Send + Sync> = {
             let cancel = cancel.clone();
             Arc::new(move || cancel.is_cancelled())
@@ -184,8 +184,9 @@ impl Engine {
         {
             return Err(PreviewError::Stale);
         }
-        cancel.check()?;
         source.stamp = Some(stamp);
-        Ok((source, bytes))
+        let revision = Fingerprint::of_bytes(&bytes);
+        cancel.check()?;
+        Ok((source, revision, bytes))
     }
 }

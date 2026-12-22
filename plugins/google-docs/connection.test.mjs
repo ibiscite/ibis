@@ -9,8 +9,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import test from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
-import vm from "node:vm";
-import { FakeDoc } from "./fake.mjs";
+import { FakeDoc, mountSidebar } from "./fake.mjs";
 
 test("a paired sidebar searches an isolated library and delivers a real field through loopback", { timeout: 60000 }, async t => {
   const root = mkdtempSync(join(tmpdir(), "ibis-docs-session-"));
@@ -71,59 +70,22 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   // Run the bundled event handlers. Chrome supplies Origin, Apps Script
   // serializes arguments/results, and the app answers on its own pipe.
   const output = join(root, "addon");
-  execFileSync(process.execPath, [join(import.meta.dirname, "build.mjs"), "en-US", output], { env });
+  execFileSync(process.execPath, [join(import.meta.dirname, "build.mjs"), "en-US", output], { env, stdio: "inherit" });
   const html = readFileSync(join(output, "sidebar.html"), "utf8");
   assert.doesNotMatch(html, /import\("node:/);
   const doc = new FakeDoc("", 0, readFileSync(join(output, "Code.js"), "utf8"));
+  let authorization;
   const events = [], sessions = new Set(), traffic = [];
-  let loseReply = false;
-  const script = {
-    withSuccessHandler(resolve) {
-      return { withFailureHandler(reject) {
-        return new Proxy({}, { get: (_, name) => (...args) => {
-          events.push(name);
-          try {
-            const result = structuredClone(doc.context[name](...structuredClone(args)));
-            if (loseReply && name === "applyEdits") reject(new Error("disconnected"));
-            else resolve(result);
-          }
-          catch (error) { reject(error); }
-        } });
-      } };
-    },
-  };
-  class Element {
-    value = "";
-    children = [];
-    get options() { return this.children; }
-    get childElementCount() { return this.children.length; }
-    append(...items) { this.children.push(...items); }
-    replaceChildren(...items) { this.children = items; }
-    setAttribute(name, value) { this[name] = value; }
-    removeAttribute(name) { delete this[name]; }
-    focus() {}
-    select() {}
-    scrollIntoView() {}
-  }
-  const elements = Object.fromEntries([...html.matchAll(/ id="(\w+)"/g)].map(([, id]) => [id, new Element()]));
-  const main = { hidden: true };
-  const document = {
-    documentElement: {}, body: new Element(), getElementById: id => elements[id],
-    createElement: () => new Element(), querySelector: () => main, querySelectorAll: () => [],
-  };
-  await vm.runInNewContext(html.split('<script type="module">')[1].split("</script>")[0], {
-    document, google: { script: { run: script } }, crypto, performance, AbortController, TextDecoderStream, setTimeout, clearTimeout,
-    Option: class { constructor(title, value) { this.title = title; this.value = value; } },
-    fetch: (url, options) => {
-      assert.ok(url.startsWith(base + "/"));
-      const { method, params } = JSON.parse(options.body);
-      traffic.push(params?.frame?.method ?? method);
-      if (params?.acknowledge) events.push(params.acknowledge);
-      if (params?.frame?.method === "picker/delivery-receipt") events.push(params.frame.params.effect.outcome);
-      // Count attached sessions. An opening refused with 401 never attaches.
-      if (method === "changes") sessions.add(params.session);
-      return http(url.slice(base.length), { ...options, headers: { ...options.headers, Origin: origin } });
-    },
+  const { elements, main, document } = await mountSidebar(html, doc, events, (url, options) => {
+    assert.ok(url.startsWith(base + "/"));
+    const { method, params } = JSON.parse(options.body);
+    authorization = options.headers.Authorization;
+    traffic.push(params?.frame?.params?.intent ?? params?.frame?.method ?? method);
+    if (params?.acknowledge) events.push(params.acknowledge);
+    if (params?.frame?.method === "picker/delivery-receipt") events.push(params.frame.params.effect.outcome);
+    // Count attached sessions. An opening refused with 401 never attaches.
+    if (method === "changes") sessions.add(params.session);
+    return http(url.slice(base.length), { ...options, headers: { ...options.headers, Origin: origin } });
   });
   const { connect, query, results, insert, status, citations, bibliography, refresh, style } = elements;
   async function answerPairing(start, allow) {
@@ -135,14 +97,17 @@ test("a paired sidebar searches an isolated library and delivers a real field th
     return paired;
   }
   await answerPairing(connect.onclick, false);
-  assert.equal(doc.context.pairingToken(), null);
+  assert.equal(authorization, undefined);
+  assert.equal(document.activeElement, connect);
   assert.equal(main.hidden, true);
   await answerPairing(connect.onclick, true);
   assert.equal(main.hidden, false, status.textContent);
   assert.equal(style.value, "apa");
   assert.equal(sessions.size, 1);
   assert.equal(traffic.filter(method => method === "changes").length, 1);
-  const paired = { ...headers, Authorization: "Bearer " + doc.context.pairingToken() };
+  assert.equal(document.activeElement, query);
+  assert.ok(!events.includes("savePairing") && !events.includes("pairingToken"));
+  const paired = { ...headers, Authorization: authorization };
   for (const call of [
     { method: "changes", params: { session: "unrelated-session-001" } },
     { method: "picker", params: { frame: { method: "changes/subscribe", params: { desktop: true } } } },
@@ -156,8 +121,19 @@ test("a paired sidebar searches an isolated library and delivers a real field th
     const denied = await http("/rpc", { method: "POST", headers: paired, body: JSON.stringify(call) });
     assert.equal(denied.status, 403);
   }
+  const count = traffic.length;
+  query.oncompositionstart();
+  query.value = "灯";
+  await query.oninput({ isComposing: true });
+  for (const key of ["ArrowUp", "ArrowDown", "Enter", "Escape"]) {
+    await query.onkeydown({ key, preventDefault: assert.fail });
+  }
+  assert.equal(traffic.length, count);
+  assert.equal(query.value, "灯");
   query.value = "Lanterns";
+  await query.oncompositionend();
   await query.oninput();
+  assert.equal(traffic.slice(count).filter(turn => turn === "type").length, 1);
   // The initial library can finish loading after the first keystroke.
   const found = () => results.children.some(row => row.textContent === "Lanterns of the North");
   for (let i = 0; i < 100 && !found(); i++) await pause(50);
@@ -180,9 +156,9 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   page.value = "7";
   await save.onclick();
   assert.equal(doc.line.value, "(Vale, 2024, p. 7)", status.textContent);
-  doc.at(doc.line, doc.line.value.length);
+  doc.offset = doc.line.value.length;
   await bibliography.onclick();
-  assert.ok(doc.named.has("ibis_bibl"), status.textContent);
+  assert.ok(doc.context.readDocument().fields.some(f => f.id === "bibl"), status.textContent);
   await refresh.onclick();
   assert.equal(status.textContent, "No updates needed.");
   assert.ok(style.options.some(option => option.value === "chicago-author-date"));
@@ -193,32 +169,41 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   // never be described as a definite failure or automatically replayed.
   query.value = "Lanterns";
   await query.oninput();
-  doc.setCursor(null);
+  doc.offset = null;
   events.length = 0;
   await insert.onclick();
   assert.deepEqual(events, ["held", "readDocument", "write-failed"]);
   assert.equal(query.value, "Lanterns");
-  doc.at(doc.line, doc.line.value.length);
-  loseReply = true;
+  doc.offset = doc.line.value.length;
+  doc.loseReply = true;
   events.length = 0;
   await insert.onclick();
   assert.deepEqual(events, ["held", "readDocument", "applyEdits", "unknown"]);
   assert.match(status.textContent, /Check your document/);
   assert.equal(query.value, "Lanterns");
-  loseReply = false;
+  doc.loseReply = false;
   // A second grant revokes this sidebar's token. Its next connection must
   // open a fresh picker even when the old session still exists.
   const other = await answerPairing(() => post("/pair", {}), true);
   assert.equal(other.status, 200);
   await other.json();
-  await query.oninput();
+  for (let i = 0; i < 100 && !main.hidden; i++) await pause(25);
   assert.equal(main.hidden, true);
+  assert.equal(document.activeElement, connect);
+  assert.equal(results.childElementCount, 0);
   assert.equal(connect.hidden, false);
-  assert.equal(doc.context.pairingToken(), null);
+  assert.equal(doc.context.pairingToken, undefined);
+  assert.equal(query.value, "");
   await answerPairing(connect.onclick, true);
   assert.equal(main.hidden, false, status.textContent);
   assert.equal(style.value, "chicago-author-date");
   assert.equal(sessions.size, 2);
+  const current = { ...headers, Authorization: authorization };
+  await elements.disconnect.onclick();
+  assert.equal(main.hidden, true);
+  assert.equal(connect.hidden, false);
+  const denied = await http("/rpc", { method: "POST", headers: current, body: "{}" });
+  assert.equal(denied.status, 401);
 });
 
 test("standalone ping answers the two exact spike origins on loopback", { timeout: 20000 }, async t => {

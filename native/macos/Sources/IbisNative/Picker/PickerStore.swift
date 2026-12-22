@@ -738,7 +738,7 @@ final class PickerStore: ObservableObject {
                 let opened = try await openPicker(request)
                 try Task.checkCancellation()
                 libraryLoading = opened.libraries.first?.condition == .loading
-                let sources = opened.libraries.isEmpty && ReviewState.requested == nil
+                let sources = opened.firstRun && ReviewState.requested == nil
                     ? try? await engine.discoverZotero() : nil
                 try Task.checkCancellation()
                 discoveredZotero = sources?.zoteroPresence
@@ -2070,13 +2070,6 @@ final class PickerStore: ObservableObject {
             Task {
                 do { completion(try await file.value, false, nil) }
                 catch { completion(nil, false, error) }
-            }
-            return nil
-        }
-        provider.registerDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier, visibility: .all) { completion in
-            Task {
-                do { completion(try await file.value.dataRepresentation, nil) }
-                catch { completion(nil, error) }
             }
             return nil
         }

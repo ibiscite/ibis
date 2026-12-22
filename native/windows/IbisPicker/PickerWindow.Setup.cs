@@ -68,7 +68,7 @@ public sealed partial class PickerWindow
                     return;
 
                 ConfirmSettings(state);
-                if (!offeredWelcome && !fromShortcut && state.Libraries.Length == 0)
+                if (!offeredWelcome && !fromShortcut && state.FirstRun)
                 {
                     OpenIbisWindow();
                     ShowWelcome(forceForeground);

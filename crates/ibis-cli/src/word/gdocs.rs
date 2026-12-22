@@ -180,39 +180,47 @@ fn handle(
                 return Err(denied());
             }
             let token = pairing
-                .pair(origin, |notice| {
-                    output
-                        .lock()
-                        .is_ok_and(|mut pipe| writeln!(pipe, "{}", json!(notice)).and_then(|()| pipe.flush()).is_ok())
-                })
+                .pair(
+                    origin,
+                    |notice| {
+                        output.lock().is_ok_and(|mut pipe| {
+                            writeln!(pipe, "{}", json!(notice)).and_then(|()| pipe.flush()).is_ok()
+                        })
+                    },
+                    || libraries.shells.revoke(),
+                )
                 .map_err(|error| match error {
                     google_docs::ConsentError::Pending => refuse("409 Conflict", "pending"),
                     google_docs::ConsentError::Denied => denied(),
                 })?;
-            libraries.shells.revoke();
             Ok(json!({ "token": token }))
         }
         (Some("POST"), Some("/rpc")) => {
-            if !pairing.accepts(only(&request, "authorization")) {
+            let authorization = only(&request, "authorization");
+            if !pairing.accepts(authorization) {
                 return Err(refuse("401 Unauthorized", "token"));
             }
             let call = json_body(reader, &request)?;
-            // Of the Word pane's methods the sidebar needs only styles and
-            // its own fields. Pairing does not grant PDF or lookup access.
+            // Reading the body can outlive a grant. Recheck before dispatch.
+            if !pairing.accepts(authorization) {
+                return Err(refuse("401 Unauthorized", "token"));
+            }
+            // Pairing does not grant PDF or lookup access.
             match call["method"].as_str() {
+                Some("disconnect") => {
+                    // A newer grant may have replaced this one while the body arrived.
+                    if !pairing.disconnect(authorization, || libraries.shells.revoke()) {
+                        return Err(refuse("401 Unauthorized", "token"));
+                    }
+                    return Ok(Value::Null);
+                }
                 Some("changes") => {
                     let bearer = only(&request, "authorization").ok_or_else(denied)?;
                     *changes = Some((libraries.shells.follow(&call["params"])?, bearer.to_vec()));
                     return Ok(Value::Null);
                 }
                 Some("picker") if !picker_turn(&call["params"]) => return Err(refuse(FORBIDDEN, "picker-method")),
-                Some("styles") => {
-                    let mut page = pane_call(libraries, &call)?;
-                    let styles = page["styles"].as_array_mut().ok_or_else(denied)?;
-                    styles.retain(|style| ibis_engine::FieldsApp::GoogleDocs.can_place(style["format"] == "note"));
-                    return Ok(page);
-                }
-                Some("picker") => {}
+                Some("picker" | "field-review" | "styles" | "placement") => {}
                 Some("fields") if call["params"]["app"] == "google-docs" => {}
                 _ => return Err(refuse(FORBIDDEN, "rpc-method")),
             }
@@ -379,10 +387,23 @@ mod tests {
         .unwrap();
         let offered = styles["styles"].as_array().unwrap();
         assert!(offered.iter().any(|style| style["id"] == "chicago-author-date"));
-        assert!(!offered.iter().any(|style| style["format"] == "note"));
+        assert!(offered.iter().any(|style| style["format"] == "note"));
         assert_eq!(send(&header.repeat(2)), Err("token"));
-        assert_ne!(answer(&pairing, true).unwrap(), token);
+        assert_eq!(answer(&pairing, false), Err("pairing"));
         assert_eq!(send(&header), Err("token"));
+        let rotated = answer(&pairing, true).unwrap();
+        assert_ne!(rotated, token);
+        let disconnect = |bearer: &str| {
+            send_request(
+                &request("/rpc", bearer, r#"{"method":"disconnect"}"#),
+                &pairing,
+                &Mutex::default(),
+            )
+        };
+        assert_eq!(disconnect(&header), Err("token"));
+        let current = format!("Authorization: Bearer {}\r\n", rotated["token"].as_str().unwrap());
+        assert_eq!(disconnect(&current), Ok(Value::Null));
+        assert_eq!(send(&current), Err("token"));
     }
 
     #[test]
@@ -410,6 +431,14 @@ mod tests {
                 &Mutex::default(),
             )
         };
+        for footnote in [false, true] {
+            let steps = send(json!({"method":"placement", "params":{
+                "at":{"selection":"caret","paragraph":{"text":"A"},"preceding":"A","outline":[]},
+                "insert":{"kind":"citation","code":"invented","footnote":footnote}
+            }}))
+            .unwrap();
+            assert_eq!(steps[0]["step"], if footnote { "insert-field" } else { "insert-text" });
+        }
         for method in [
             "read",
             "lookup",
@@ -453,6 +482,8 @@ mod tests {
         assert!(!picker_turn(&json!({"acknowledge":"held","editor":true})));
         assert!(!picker_turn(&json!({"acknowledge":"held","libraryChanged":1})));
         assert!(picker_turn(&json!({"acknowledge":"held"})));
+        assert!(picker_turn(&json!({"frame":{"method":"picker/delivery-receipt",
+            "params":{"attempted_paste":false, "effect":{"outcome":"write-failed"}}}})));
         assert!(!picker_turn(&json!({"libraryChanged":1})));
         assert!(picker_turn(
             &json!({"frame":{"method":"library/open","params":{"presentation":{"word_pane":true}}}})

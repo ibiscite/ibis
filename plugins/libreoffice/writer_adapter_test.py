@@ -20,6 +20,8 @@ class WriterAdapterTest(unittest.TestCase):
         self.story.compareRegionStarts.side_effect = lambda left, right: left - right
         self.writer = Writer(self.document, live=True)
         self.writer.place = Mock(return_value="b1")
+        self.document.isReadonly.return_value = False
+        self.writer.read()
 
     def test_changed_selection_with_same_end_is_refused(self):
         self.view.getStart.return_value = 3

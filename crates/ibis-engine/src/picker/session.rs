@@ -372,8 +372,9 @@ impl PickerSession {
         }
     }
 
-    pub(super) fn set_paste_refusal(&mut self, refusal: Option<CopyReason>) {
+    pub(super) fn set_paste_refusal(&mut self, refusal: Option<CopyReason>, writer_ready: bool) {
         self.opening.paste_refusal = refusal;
+        self.opening.writer_ready = writer_ready;
     }
 
     pub(super) fn delivery_refusal(&self) -> Option<CopyReason> {
@@ -468,6 +469,7 @@ impl PickerSession {
                 problem
             };
             receipt.show = true;
+            receipt.needs_attention = true;
             receipt.copied_text = None;
         }
         self.notices.set_receipt(receipt, Instant::now());
@@ -1948,20 +1950,32 @@ impl PickerSession {
                 shares,
             )
         };
-        if super::delivery::word_paste(
-            &delivery_plan,
-            self.opening.target_app.as_ref(),
-            self.choices.word_fields,
-        ) && preview
-            .as_ref()
-            .and_then(|preview| {
-                engine
-                    .citations()
-                    .prepared(SessionId::PICKER, &preview.ticket, &preview.content_hash)
-                    .ok()
-            })
-            .is_some_and(|citation| citation.word_citation().is_some())
+        let writer = self.opening.writer_ready
+            && self.choices.word_fields
+            && offers_delivery
+            && !shares
+            && !self.is_editor()
+            && super::delivery::only_keys_refused(self.delivery_refusal());
+        if (writer
+            || super::delivery::word_paste(
+                &delivery_plan,
+                self.opening.target_app.as_ref(),
+                self.choices.word_fields,
+            ))
+            && preview
+                .as_ref()
+                .and_then(|preview| {
+                    engine
+                        .citations()
+                        .prepared(SessionId::PICKER, &preview.ticket, &preview.content_hash)
+                        .ok()
+                })
+                .is_some_and(|citation| citation.word_citation().is_some())
         {
+            if writer {
+                delivery_plan =
+                    super::delivery::plan(language, crate::SYSTEM, self.delivery_target(), None, false, false);
+            }
             super::delivery::label_word_field(&mut delivery_plan, language);
         }
         use ibis_core::destination::CopyReason;

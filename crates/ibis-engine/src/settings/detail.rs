@@ -232,20 +232,28 @@ pub(crate) fn read(
                     .button("picker-native-copy-diagnostics", Effect::CopyDiagnostics {}),
             ],
         ),
-        Target::PauseAi {} => Page::new(
-            "settings-pause-ai",
-            vec![
-                Row::new("pause", crate::catalogue::say(None, "settings-pause-ai", &[]))
-                    .key("pause_ai")
-                    .help(crate::catalogue::say(None, "settings-permission-ai-line", &[]))
-                    .toggle(
-                        saved.pause_ai,
-                        Some(change(Change::PauseAi {
-                            paused: !saved.pause_ai,
-                        })),
-                    ),
-            ],
-        ),
+        Target::PauseAi {} => {
+            let (state, action) = if saved.pause_ai {
+                ("settings-state-paused", "settings-resume-ai")
+            } else {
+                ("settings-state-on", "settings-pause-ai")
+            };
+            Page::new(
+                "settings-ai-access",
+                vec![
+                    Row::new("access", crate::catalogue::say(None, "settings-ai-access", &[]))
+                        .key("pause_ai")
+                        .help(crate::catalogue::say(None, "settings-permission-ai-line", &[]))
+                        .value(crate::catalogue::say(None, state, &[]))
+                        .button(
+                            action,
+                            change(Change::PauseAi {
+                                paused: !saved.pause_ai,
+                            }),
+                        ),
+                ],
+            )
+        }
         Target::OnlineGrant {} => permission(
             "settings-online-actions",
             "settings-permission-online-line",
@@ -1020,10 +1028,13 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
                 .button("settings-connection-open", open())
         };
         if grants_only {
+            if result.paused || !app.connected {
+                continue;
+            }
             if app.search_enabled {
                 rows.push(row("search", &result.search, app.search_grant));
             }
-            if app.connected && app.adding_enabled {
+            if app.adding_enabled {
                 rows.push(row("adding", &crate::catalogue::say(None, "ai-add-setting", &[]), None));
             }
             if app.outputs_enabled {
@@ -1044,25 +1055,13 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
                 );
             }
         } else {
-            let mut app_row = Row::new(&app.id, &app.name)
-                .help(&app.status)
-                .button("settings-connection-open", open());
+            let button = if app.preview.is_some() {
+                "ai-apps-connect"
+            } else {
+                "settings-connection-open"
+            };
+            let mut app_row = Row::new(&app.id, &app.name).help(&app.status).button(button, open());
             app_row.timestamp = app.activity.first().map(|request| request.time);
-            if let Some(action) = &app.action
-                && matches!(
-                    action.request.operation,
-                    SettingsAiOperation::Connect | SettingsAiOperation::Remove
-                )
-                && app.preview.is_none()
-            {
-                app_row.controls.push(Control::Button {
-                    label: action.label.clone(),
-                    action: Effect::Agent {
-                        request: action.request.clone(),
-                    },
-                    main: false,
-                });
-            }
             rows.push(app_row);
         }
     }
@@ -1071,7 +1070,9 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
             "empty",
             crate::catalogue::say(
                 None,
-                if grants_only {
+                if grants_only && result.paused {
+                    "settings-ai-paused"
+                } else if grants_only {
                     "settings-permission-ai-needed"
                 } else {
                     "ai-apps-empty"
@@ -1086,10 +1087,12 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
                 .help(crate::catalogue::say(None, "ai-add-setting-line", &[]))
                 .toggle(
                     result.manual_adding,
-                    Some(change(Change::SetAiAdding {
-                        app: crate::settings::agent_access::MANUAL.into(),
-                        enabled: !result.manual_adding,
-                    })),
+                    (!result.paused).then(|| {
+                        change(Change::SetAiAdding {
+                            app: crate::settings::agent_access::MANUAL.into(),
+                            enabled: !result.manual_adding,
+                        })
+                    }),
                 ),
         );
         rows.push(
@@ -1111,7 +1114,7 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
         result
             .libraries
             .iter()
-            .filter(|library| library.grant != SettingsAttachmentGrant::Off)
+            .filter(|library| !result.paused && library.grant != SettingsAttachmentGrant::Off)
             .map(|library| {
                 Row::new(library.id.as_str(), &library.name)
                     .grant(library.granted)
@@ -1204,7 +1207,15 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
         .position(|app| app.id == id)
         .ok_or(ErrorCode::NotFound)?;
     let app = result.apps.swap_remove(index);
-    let mut status = Row::new("connection", &app.name).help(app.status);
+    let mut status = Row::new("connection", &app.name).help(if result.paused {
+        format!(
+            "{} {}",
+            app.status,
+            crate::catalogue::say(None, "settings-ai-paused", &[])
+        )
+    } else {
+        app.status
+    });
     status.value = app.preview;
     if let Some(action) = app.action {
         status.controls.push(Control::Button {
@@ -1232,25 +1243,29 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
             rows: vec![status],
         }],
     };
-    page.groups[0].rows.push(
-        Row::new("adding", crate::catalogue::say(None, "ai-add-setting", &[]))
-            .help(crate::catalogue::say(None, "ai-add-setting-line", &[]))
-            .key(&format!("ai_grants.{id}.adding_denied"))
-            .toggle(
-                app.adding_enabled,
-                Some(change(Change::SetAiAdding {
-                    app: id.to_owned(),
-                    enabled: !app.adding_enabled,
-                })),
-            ),
-    );
+    if app.connected && app.managed {
+        page.groups[0].rows.push(
+            Row::new("adding", crate::catalogue::say(None, "ai-add-setting", &[]))
+                .help(crate::catalogue::say(None, "ai-add-setting-line", &[]))
+                .key(&format!("ai_grants.{id}.adding_denied"))
+                .toggle(
+                    app.adding_enabled,
+                    (!result.paused).then(|| {
+                        change(Change::SetAiAdding {
+                            app: id.to_owned(),
+                            enabled: !app.adding_enabled,
+                        })
+                    }),
+                ),
+        );
+    }
     if app.connected {
         let mut search = Row::new("search", &result.search)
             .key("ai_search_denied")
             .grant(app.search_grant)
             .toggle(
                 app.search_enabled,
-                app.managed.then(|| {
+                (app.managed && !result.paused).then(|| {
                     change(Change::SetAiSearch {
                         app: id.to_owned(),
                         enabled: !app.search_enabled,
@@ -1268,7 +1283,7 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
                 .key(&format!("ai_grants.{id}.outputs_denied"))
                 .toggle(
                     app.outputs_enabled,
-                    app.managed.then(|| {
+                    (app.managed && !result.paused).then(|| {
                         change(Change::SetAiOutputs {
                             app: id.to_owned(),
                             enabled: !app.outputs_enabled,
@@ -1281,7 +1296,7 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
                 .key("online_actions")
                 .value(crate::catalogue::say(
                     None,
-                    if online {
+                    if online && !result.paused {
                         "settings-permission-on"
                     } else {
                         "settings-permission-off"
@@ -1308,6 +1323,18 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
             enabled: !result.log_queries,
         })),
     )];
+    if app.activity.is_empty() && app.search_enabled && !result.paused {
+        activity.push(
+            Row::new("test", crate::catalogue::say(None, "ai-apps-test", &[]))
+                .help(crate::catalogue::say(None, "ai-apps-test-help", &[]))
+                .button(
+                    "picker-native-copy",
+                    Effect::Copy {
+                        text: crate::catalogue::say(None, "ai-apps-test-prompt", &[]),
+                    },
+                ),
+        );
+    }
     if !app.activity.is_empty() {
         activity.push(Row::new("clear", &result.clear).controls(vec![Control::Button {
             label: result.clear,
@@ -1316,7 +1343,16 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
         }]));
     }
     for (index, event) in app.activity.into_iter().enumerate() {
-        let mut row = Row::new(&format!("event-{index}"), event.tool);
+        let result_word = crate::catalogue::say(
+            None,
+            if event.succeeded {
+                "ai-apps-success"
+            } else {
+                "ai-apps-failure"
+            },
+            &[],
+        );
+        let mut row = Row::new(&format!("event-{index}"), format!("{} · {result_word}", event.tool));
         row.help = event.library.map(|id| {
             result
                 .libraries
@@ -1852,5 +1888,32 @@ mod online_services_tests {
         };
         assert!(!usable(false));
         assert!(usable(true));
+    }
+}
+
+#[test]
+fn ai_access_reports_current_state_and_offers_the_opposite_action() {
+    let directory = tempfile::tempdir().unwrap();
+    let owner = super::Owner::open(directory.path().join("settings.json"));
+    let engine = crate::Engine::new().unwrap();
+    for paused in [false, true] {
+        let saved = super::native::change_settings(Change::PauseAi { paused }, &owner, None, |_, _| Ok(0)).unwrap();
+        let page = read(
+            SettingsDetailRequest {
+                target: Target::PauseAi {},
+                query: None,
+            },
+            saved,
+            &[],
+            &engine,
+            &owner.sync,
+            || unreachable!(),
+        )
+        .unwrap();
+        let row = &page.groups[0].rows[0];
+        assert_eq!(row.value.as_deref(), Some(if paused { "Paused" } else { "On" }));
+        assert!(matches!(&row.controls[..], [Control::Button {
+            action: Effect::Change { request: Change::PauseAi { paused: next }, .. }, ..
+        }] if *next != paused));
     }
 }

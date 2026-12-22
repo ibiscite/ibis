@@ -36,6 +36,7 @@ pub struct Settings {
     split: adw::NavigationSplitView,
     shortcut: adw::ActionRow,
     pub library: LibraryRow,
+    search_grants: gtk::Box,
     preferences: Vec<Rc<PreferenceRow>>,
     sample: gtk::ListBox,
     paste_access: Option<PasteAccess>,
@@ -230,6 +231,7 @@ impl Settings {
         let select = Rc::new(select);
         let mut shortcut = None;
         let mut library = None;
+        let search_grants = crate::system_search::grants();
         let mut preferences = Vec::new();
         let sample = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::None)
@@ -521,6 +523,9 @@ impl Settings {
                     };
                     place(rendered.upcast_ref());
                     drawn = true;
+                    if row.id == RowId::SearchLibrary {
+                        place(search_grants.upcast_ref());
+                    }
                     if matches!(row.control, Control::Library)
                         && let Some(library) = &library
                     {
@@ -564,6 +569,7 @@ impl Settings {
             window,
             split,
             shortcut: shortcut.expect("the Linux Settings declaration has an opening shortcut"),
+            search_grants,
             library: library.expect("the Linux Settings declaration has a library"),
             preferences,
             sample,
@@ -714,6 +720,7 @@ impl Settings {
             row.set_subtitle(state.file.note.as_deref().unwrap_or(line));
         }
         self.library.saved(state);
+        crate::system_search::refresh(&self.search_grants);
     }
 
     /// The engine refused a change: the rows waiting for it say so and can be changed again.

@@ -4,8 +4,71 @@ import { TimedOut } from "./client.mjs";
 import { deadlineMs, deliveryAck } from "./deadlines.generated.mjs";
 import { replacesAdjacentPickerInput } from "./picker-inputs.generated.mjs";
 
+export function paneRequest(server, method, params, signal) {
+  return fetch("/rpc", {
+    signal, method: "POST", mode: "same-origin", redirect: "error",
+    headers: { "content-type": "application/json", "x-ibis-server": server },
+    body: JSON.stringify({ method, params }),
+  });
+}
+
+// Keep the platform's editing keys and IME candidate selection in the host.
+export function resultKey(event) {
+  if (event.isComposing || event.keyCode === 229) return null;
+  if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) return "commands";
+  if (event.key === "Enter" && !event.repeat && !event.altKey && !event.shiftKey) return "choose";
+  if (event.key === "Escape") return "clear";
+  if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return null;
+  if (event.key === "ArrowDown") return { intent: "move", step: 1 };
+  if (event.key === "ArrowUp") return { intent: "move", step: -1 };
+  return null;
+}
+
+// WebViews disagree on whether the last input precedes or follows compositionend.
+export function watchQuery(input, search) {
+  let committed, composing = false;
+  input.oncompositionstart = () => { composing = true; committed = undefined; };
+  input.oncompositioncancel = () => { composing = false; committed = undefined; };
+  input.oncompositionend = () => {
+    composing = false;
+    committed = input.value;
+    return search();
+  };
+  input.oninput = event => {
+    if (composing || event?.isComposing) return;
+    const duplicate = committed === input.value;
+    committed = undefined;
+    if (!duplicate) return search();
+  };
+  return () => composing;
+}
+
+// Buttons reflect the same actions as Return and the picker editing keys.
+export function showPickerActions(screen, insert, add) {
+  insert.disabled = screen.enter_action !== "deliver";
+  add.disabled = !screen.typed_add && !screen.actions.some(action => action.id === "toggle" && action.enabled);
+}
+
+export async function reviewCitations(listed, rpc) {
+  if (!listed.length) return [];
+  return rpc("field-review", listed.map(({ id, code, text }) => ({ id, code, text })));
+}
+
+// WebKit needs the write in the click itself. Supply its contents later,
+// after the engine has authorized the row or formatted the export.
+export async function copyText(text, denied) {
+  try {
+    const type = "text/plain";
+    await navigator.clipboard.write([new ClipboardItem({ [type]: text.then(value => new Blob([value], { type })) })]);
+  } catch (cause) {
+    await text;
+    throw new Error(denied, { cause });
+  }
+}
+
 /** Map browser keys to the edits offered by the picker. */
 export function pickerEdit(event, screen, text) {
+  if (event.isComposing || event.keyCode === 229) return null;
   const key = event.key === "Enter" ? "Return" : event.key;
   function pressed(chord) {
     if (chord?.key !== key) return false;
@@ -154,6 +217,10 @@ export function pickerSession(opening, call, unavailable, { follow, suggestions 
       return opened.state;
     }),
     act,
+    rowAction: (revision, item, action) => enqueue(() => {
+      if (revision !== latestState) throw Error(unavailable);
+      return send("picker/act", { intent: "row-action", item, action });
+    }),
     type: (query) => act({ intent: "type", query }),
     idle: () => waiting === 0,
     // Free the turn before asking for fields. The relay still fences

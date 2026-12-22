@@ -84,7 +84,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
     func settingsChanged(_ saved: SettingsResult) { model.settingsChanged(saved) }
 
     var libraryExtensions: [String] { model.saved?.libraryExtensions ?? [] }
-    static func isFirstRun(_ saved: SettingsResult) -> Bool { saved.libraries.isEmpty }
+    static func isFirstRun(_ saved: SettingsResult) -> Bool { saved.firstRun }
     func loadForReview() -> Bool { !model.busy && model.saved != nil }
     var reviewAnchors: [PickerStore.Anchor: CGRect] { setup.reviewAnchors }
 }

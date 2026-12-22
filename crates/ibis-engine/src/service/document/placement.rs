@@ -1,16 +1,5 @@
 //! Placement capabilities and the steps executed by the Word bridges.
-use super::FieldsApp;
 use serde::{Deserialize, Serialize};
-
-impl FieldsApp {
-    /// A Docs named range cannot anchor a citation in a footnote.
-    pub fn can_place(self, notes: bool) -> bool {
-        match self {
-            Self::Word | Self::Libreoffice => true,
-            Self::GoogleDocs => !notes,
-        }
-    }
-}
 
 #[derive(Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]

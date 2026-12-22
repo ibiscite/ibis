@@ -96,56 +96,53 @@ fn script(a: &[&str], b: &[&str]) -> Vec<Op> {
 }
 
 fn middle(a: &[&str], b: &[&str]) -> Option<Vec<Op>> {
+    if a.len().abs_diff(b.len()) > MAX_EDITS {
+        return None;
+    }
     let (n, m) = (a.len() as isize, b.len() as isize);
-    let max = (n + m) as usize;
-    let offset = max as isize + 1;
-    let mut v = vec![0isize; 2 * max + 3];
-    let mut trace: Vec<Vec<isize>> = Vec::new();
-    let index = |k: isize| (k + offset) as usize;
+    // Row d holds just the d + 1 reachable diagonals, -d, -d+2, …, d.
+    // At 4096 edits the entire trace takes at most 33 MiB regardless of file size.
+    let mut trace: Vec<Vec<u32>> = vec![vec![0]];
+    let step = |row: &[u32], d: isize, k: isize| {
+        let i = ((k + d) / 2) as usize;
+        if k == -d || k != d && row[i - 1] < row[i] {
+            (row[i] as isize, k + 1)
+        } else {
+            (row[i - 1] as isize, k - 1)
+        }
+    };
     'search: {
-        for d in 0..=max.min(MAX_EDITS) as isize {
-            trace.push(v.clone());
-            let mut k = -d;
-            while k <= d {
-                let mut x = if k == -d || k != d && v[index(k - 1)] < v[index(k + 1)] {
-                    v[index(k + 1)]
-                } else {
-                    v[index(k - 1)] + 1
-                };
+        // The common prefix has already been removed.
+        for d in 1..=(a.len() + b.len()).min(MAX_EDITS) as isize {
+            let mut row = Vec::with_capacity(d as usize + 1);
+            for k in (-d..=d).step_by(2) {
+                let (px, previous) = step(trace.last()?, d, k);
+                let mut x = px + isize::from(previous < k);
                 let mut y = x - k;
                 while x < n && y < m && a[x as usize] == b[y as usize] {
                     x += 1;
                     y += 1;
                 }
-                v[index(k)] = x;
                 if x >= n && y >= m {
                     break 'search;
                 }
-                k += 2;
+                row.push(u32::try_from(x).ok()?);
             }
+            trace.push(row);
         }
         return None;
     }
     let (mut x, mut y) = (n, m);
     let mut ops = Vec::new();
-    for (d, v) in trace.iter().enumerate().rev() {
-        let d = d as isize;
-        let k = x - y;
-        let previous = if k == -d || k != d && v[index(k - 1)] < v[index(k + 1)] {
-            k + 1
-        } else {
-            k - 1
-        };
-        let px = v[index(previous)];
+    for (d, row) in trace.iter().enumerate().rev() {
+        let (px, previous) = step(row, d as isize + 1, x - y);
         let py = px - previous;
         while x > px && y > py {
             ops.push(Op::Equal);
             x -= 1;
             y -= 1;
         }
-        if d > 0 {
-            ops.push(if x == px { Op::Insert } else { Op::Delete });
-        }
+        ops.push(if x == px { Op::Insert } else { Op::Delete });
         (x, y) = (px, py);
     }
     ops.reverse();
@@ -155,6 +152,20 @@ fn middle(a: &[&str], b: &[&str]) -> Option<Vec<Op>> {
 #[cfg(test)]
 mod tests {
     use super::unified;
+
+    #[test]
+    fn divergent_files_fall_back_to_one_replacement_with_context() {
+        let old = "old\n".repeat(30_000);
+        let new = "new\n".repeat(30_000);
+        assert_eq!(
+            unified("x", &format!("start\n{old}end"), &format!("start\n{new}end")),
+            format!(
+                "--- a/x\n+++ b/x\n@@ -1,30002 +1,30002 @@\n start\n{}{} end\n\\ No newline at end of file\n",
+                "-old\n".repeat(30_000),
+                "+new\n".repeat(30_000)
+            )
+        );
+    }
 
     #[test]
     fn a_changed_line_is_one_hunk_with_its_context() {

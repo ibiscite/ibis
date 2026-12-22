@@ -8,9 +8,16 @@ use std::fmt;
 
 /// The native identity is stable even when labels or languages change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Account {
+pub struct Account<'a> {
     pub service: &'static str,
-    pub name: &'static str,
+    pub name: &'a str,
+}
+
+pub fn ibis(name: &str) -> Account<'_> {
+    Account {
+        service: "com.ibiscite.ibis",
+        name,
+    }
 }
 
 /// Why the secret store could not be used.
@@ -43,17 +50,17 @@ impl fmt::Display for SecretError {
 impl std::error::Error for SecretError {}
 
 /// The secret kept for `account`, or `None` when there is none.
-pub fn read(account: Account) -> Result<Option<String>, SecretError> {
+pub fn read(account: Account<'_>) -> Result<Option<String>, SecretError> {
     platform::read(account)
 }
 
 /// Keep `secret` for `account`, replacing any kept before.
-pub fn write(account: Account, secret: &str) -> Result<(), SecretError> {
+pub fn write(account: Account<'_>, secret: &str) -> Result<(), SecretError> {
     platform::write(account, secret)
 }
 
 /// Forget the secret kept for `account`; nothing kept is not an error.
-pub fn delete(account: Account) -> Result<(), SecretError> {
+pub fn delete(account: Account<'_>) -> Result<(), SecretError> {
     platform::delete(account)
 }
 
@@ -78,7 +85,7 @@ mod platform {
         }
     }
 
-    pub fn read(account: Account) -> Result<Option<String>, SecretError> {
+    pub fn read(account: Account<'_>) -> Result<Option<String>, SecretError> {
         let _access = ACCESS.recover_lock();
         let _silent = SecKeychain::user_interaction_allowed()
             .map_err(|e| failed(&e))?
@@ -92,13 +99,13 @@ mod platform {
         }
     }
 
-    pub fn write(account: Account, secret: &str) -> Result<(), SecretError> {
+    pub fn write(account: Account<'_>, secret: &str) -> Result<(), SecretError> {
         let _access = ACCESS.recover_lock();
         passwords::set_generic_password(account.service, account.name, secret.as_bytes())
             .map_err(|error| failed(&error))
     }
 
-    pub fn delete(account: Account) -> Result<(), SecretError> {
+    pub fn delete(account: Account<'_>) -> Result<(), SecretError> {
         let _access = ACCESS.recover_lock();
         match passwords::delete_generic_password(account.service, account.name) {
             Err(error) if error.code() != NOT_FOUND => Err(failed(&error)),
@@ -121,11 +128,11 @@ mod platform {
         }
     }
 
-    fn entry(account: Account) -> Result<Entry, SecretError> {
+    fn entry(account: Account<'_>) -> Result<Entry, SecretError> {
         Entry::new(account.service, account.name).map_err(|_| SecretError::Failed)
     }
 
-    pub fn read(account: Account) -> Result<Option<String>, SecretError> {
+    pub fn read(account: Account<'_>) -> Result<Option<String>, SecretError> {
         match entry(account)?.get_password() {
             Ok(secret) => Ok(Some(secret)),
             Err(Error::NoEntry) => Ok(None),
@@ -133,11 +140,11 @@ mod platform {
         }
     }
 
-    pub fn write(account: Account, secret: &str) -> Result<(), SecretError> {
+    pub fn write(account: Account<'_>, secret: &str) -> Result<(), SecretError> {
         entry(account)?.set_password(secret).map_err(failed)
     }
 
-    pub fn delete(account: Account) -> Result<(), SecretError> {
+    pub fn delete(account: Account<'_>) -> Result<(), SecretError> {
         match entry(account)?.delete_credential() {
             Ok(()) | Err(Error::NoEntry) => Ok(()),
             Err(error) => Err(failed(error)),
@@ -152,13 +159,13 @@ mod platform;
 #[cfg(not(any(unix, windows)))]
 mod platform {
     use super::{Account, SecretError};
-    pub fn read(_: Account) -> Result<Option<String>, SecretError> {
+    pub fn read(_: Account<'_>) -> Result<Option<String>, SecretError> {
         Err(SecretError::Unavailable)
     }
-    pub fn write(_: Account, _: &str) -> Result<(), SecretError> {
+    pub fn write(_: Account<'_>, _: &str) -> Result<(), SecretError> {
         Err(SecretError::Unavailable)
     }
-    pub fn delete(_: Account) -> Result<(), SecretError> {
+    pub fn delete(_: Account<'_>) -> Result<(), SecretError> {
         Err(SecretError::Unavailable)
     }
 }

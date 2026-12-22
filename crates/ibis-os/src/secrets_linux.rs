@@ -35,7 +35,7 @@ enum Action<'a> {
     Delete,
 }
 
-fn run(account: Account, action: Action<'_>) -> Result<Option<String>, SecretError> {
+fn run(account: Account<'_>, action: Action<'_>) -> Result<Option<String>, SecretError> {
     // A single deadline includes connecting, unlocking, prompting and committing.
     // Dropping the operation closes its private connection and signal stream.
     let seconds = if matches!(action, Action::Read) { 3 } else { 120 };
@@ -60,7 +60,7 @@ async fn prompt(bus: &Connection, path: &OwnedObjectPath) -> Result<(), SecretEr
     if dismissed { Err(SecretError::Denied) } else { Ok(()) }
 }
 
-async fn operate(bus: &Connection, account: Account, action: Action<'_>) -> Result<Option<String>, SecretError> {
+async fn operate(bus: &Connection, account: Account<'_>, action: Action<'_>) -> Result<Option<String>, SecretError> {
     let service = Proxy::new(bus, BUS, ROOT, "org.freedesktop.Secret.Service").await?;
     let attrs = HashMap::from([("service", account.service), ("account", account.name)]);
     let (open, locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) = service.call("SearchItems", &(&attrs,)).await?;
@@ -116,15 +116,15 @@ async fn operate(bus: &Connection, account: Account, action: Action<'_>) -> Resu
     Ok(None)
 }
 
-pub fn read(account: Account) -> Result<Option<String>, SecretError> {
+pub fn read(account: Account<'_>) -> Result<Option<String>, SecretError> {
     run(account, Action::Read)
 }
 
-pub fn write(account: Account, secret: &str) -> Result<(), SecretError> {
+pub fn write(account: Account<'_>, secret: &str) -> Result<(), SecretError> {
     run(account, Action::Save(secret)).map(drop)
 }
 
-pub fn delete(account: Account) -> Result<(), SecretError> {
+pub fn delete(account: Account<'_>) -> Result<(), SecretError> {
     run(account, Action::Delete).map(drop)
 }
 
