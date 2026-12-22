@@ -8,6 +8,7 @@ use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, LazyBu
 
 mod catalogues;
 mod web_legal;
+mod wikidata;
 
 #[derive(Debug)]
 struct Request {
@@ -164,7 +165,7 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
         headers: headers.clone(),
         body,
     };
-    if let Some(reply) = catalogues::reply(path, target) {
+    if let Some(reply) = catalogues::reply(path, target).or_else(|| wikidata::reply(path, target)) {
         send_reply(socket, "200 OK", "", reply);
         return request;
     }
