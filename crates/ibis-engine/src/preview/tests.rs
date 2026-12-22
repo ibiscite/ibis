@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn print_staging_keeps_the_open_bytes_and_releases_them_after_use() {
-    let root = crate::test_support::scratch();
+    let root = crate::test_support::scratch().unwrap();
     let path = root.path().join("invented.pdf");
     let original = b"%PDF-1.7\nOpened revision";
     std::fs::write(&path, original).unwrap();
@@ -26,7 +26,7 @@ fn print_staging_keeps_the_open_bytes_and_releases_them_after_use() {
 
 #[test]
 fn standalone_copies_have_distinct_windows_and_share_a_revision_place() {
-    let root = crate::test_support::scratch();
+    let root = crate::test_support::scratch().unwrap();
     let engine = Engine::new().unwrap().without_file_watches();
     let open = |name| {
         let path = root.path().join(name);
