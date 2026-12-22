@@ -662,7 +662,6 @@ picker-native-app = Ibis
 picker-native-reset-position = 重置选取器位置
 picker-native-allow-paste = 允许粘贴…
 picker-native-use-references = 使用这些文献
-picker-native-copied-paste = 已拷贝。按 ⌘V 粘贴。
 picker-native-check-document = 检查“{ $name }”…
 picker-native-bibliography-copied = 已拷贝参考文献表。
 picker-native-bibliography-saved = 已保存参考文献表。

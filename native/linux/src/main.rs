@@ -36,13 +36,13 @@ use ibis_core::contract::citation::{DisplayTree, Script};
 use ibis_core::contract::diagnostics::ShellFacts;
 use ibis_core::contract::home::{HomeReference, HomeSection};
 use ibis_core::contract::picker::{
-    DeliveryAction, DeliveryEffect, DeliveryIntent, DestinationSend, NoticeFeedback, NoticePrompt, PasteUncertainty,
-    PickerAction, PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest,
-    PickerDeliveryReceiptRequest, PickerDragRequest, PickerEditTarget, PickerEffect, PickerEmptyKind,
-    PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
-    PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek,
-    PickerPeekRequest, PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerSection,
-    PickerSectionKind, PickerShelf, PickerState, PickerStayRule, PickerSuggestionKind, TrayLibraryCommand,
+    DeliveryAction, DeliveryEffect, DeliveryIntent, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
+    PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest, PickerDeliveryReceiptRequest,
+    PickerDragRequest, PickerEditTarget, PickerEffect, PickerEmptyKind, PickerEnterAction, PickerEntry,
+    PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent, PickerLibraryCondition, PickerLocator,
+    PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek, PickerPeekRequest,
+    PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerSection, PickerSectionKind, PickerShelf,
+    PickerState, PickerStayRule, PickerSuggestionKind, TrayLibraryCommand,
 };
 use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
@@ -1550,6 +1550,7 @@ struct Picker {
     escape_held: Cell<bool>,
     /// The pin and size on the engine's latest screen.
     keep_open: Cell<bool>,
+    copy_confirmation: RefCell<Option<String>>,
     screen_size: Cell<Option<PickerSize>>,
     /// A dialog of another process (the file chooser portal) is open over the picker.
     outside: Cell<u32>,
@@ -2117,6 +2118,7 @@ impl Picker {
             stay_rules: RefCell::default(),
             escape_held: Cell::default(),
             keep_open: Cell::new(false),
+            copy_confirmation: RefCell::default(),
             screen_size: Cell::default(),
             outside: Cell::new(0),
             search,
@@ -3097,6 +3099,7 @@ impl Picker {
 
     fn settings_saved(self: &Rc<Self>, state: &SettingsResult) {
         self.delivery.configured(state);
+        self.copy_confirmation.replace(state.copy_confirmation.clone());
         tray::settings(state);
         let saved = &state.preferences;
         let resize = self.picker_size.get() != saved.picker_size && self.screen_size.get().is_some();
@@ -4232,7 +4235,7 @@ impl Picker {
                             reason: if pasting {
                                 Some(CopyReason::PasteUnavailable)
                             } else {
-                                grant.plan.reason
+                                None
                             },
                         }
                     } else {
@@ -4293,10 +4296,6 @@ impl Picker {
                         let request = (!to_editor).then(|| PickerDeliveryReceiptRequest {
                             delivery,
                             effect,
-                            attempted_paste: pasting,
-                            target_label: grant.plan.target_label,
-                            language: catalogue::language(),
-                            word_refused: false,
                             word_automation_denied: false,
                         });
                         let receipt = stream.acknowledge(accepted, request);
@@ -4384,20 +4383,10 @@ impl Picker {
                             picker.connection_lost(false);
                         }
                     } else {
-                        let message = match effect {
-                            DeliveryEffect::Unknown { .. } => Some("picker-delivery-partial-input"),
-                            DeliveryEffect::PasteSent {} => Some("picker-delivery-app-unconfirmed-generic"),
-                            DeliveryEffect::DestinationSent { send, copied } => Some(match (send, copied) {
-                                (DestinationSend::Confirmed, true) => "picker-delivery-app-confirmed-generic",
-                                (DestinationSend::Confirmed, false) => "picker-delivery-sent-copy-failed",
-                                (DestinationSend::Unconfirmed, true) => "picker-delivery-app-unconfirmed-generic",
-                                (DestinationSend::Unconfirmed, false) => "picker-delivery-app-unconfirmed-copy-failed",
-                            }),
-                            _ => None,
-                        };
-                        if same_presentation && let Some(id) = message {
-                            let text = word(id);
-                            picker.receipt.show(&text, true);
+                        if same_presentation {
+                            picker
+                                .receipt
+                                .show(&ibis_engine::picker::disconnected_receipt(effect).text, true);
                         }
                         picker.connection_lost(false);
                     }
@@ -5371,6 +5360,7 @@ impl Picker {
     /// The one executor for what a reply asks: run a command, copy what a row command
     /// made, or open its PDF or Zotero item.
     fn perform_effect(self: &Rc<Self>, effect: PickerEffect) {
+        let copying = matches!(effect, PickerEffect::CopyCitation { .. } | PickerEffect::Copy { .. });
         let done = match effect {
             PickerEffect::Run { action } => {
                 self.run_effect_command(action);
@@ -5425,6 +5415,13 @@ impl Picker {
                 true
             }
         };
+        if done
+            && copying
+            && let Some(message) = self.copy_confirmation.borrow().as_ref()
+        {
+            self.search
+                .announce(message, gtk::AccessibleAnnouncementPriority::Medium);
+        }
         if !done {
             self.set_status(&word("picker-native-request-failed"));
         }

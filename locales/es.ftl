@@ -2751,7 +2751,6 @@ picker-native-reset-position = Restablecer posición del selector
 picker-native-quit = Salir de Ibis
 picker-native-allow-paste = Permitir el pegado…
 picker-native-use-references = Usar referencias
-picker-native-copied-paste = Copiado. Pulsa ⌘V para pegar.
 picker-native-check-document = Comprobar { $name }…
 picker-native-bibliography-copied = Bibliografía copiada.
 picker-native-bibliography-saved = Bibliografía guardada.

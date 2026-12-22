@@ -146,8 +146,7 @@ final class PickerTests: XCTestCase {
                 return 1
             }, nativePasteDecision: { _, _, _ in IbisPasted })
             var receipt: (String, DeliveryEffect)?
-            store.didReceiveDelivery = { text, effect, preview in
-                XCTAssertNil(preview)
+            store.didReceiveDelivery = { text, effect in
                 receipt = (text, effect)
             }
             store.present(app: word, name: "Word", pid: 42)

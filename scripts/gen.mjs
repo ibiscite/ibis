@@ -152,10 +152,8 @@ function nativeLayout({ tokens, collapse }, design) {
 export const WINDOWS_PICKER_WORDS = ["open", "choose", "settings", "quit", "about", "closeWindow", "settingsSearch", "settingsNoResults",
   "commandPalette", "commandPaletteHelp", "searchReferences", "openReference",
   "chooseLibraryFile", "openLibrary", "recentPickerCitations", "useZotero", "usePreviousZotero", "noLibrarySelected", "chooseHint",
-  "settingsReplaceLibrary", "missingShortcut", "tryAgain", "timedOut", "wordFieldUnconfirmed", "wordInsertFailed", "wordInserted", "disconnected", "invalidFrame", "noEngine",
-  "editorDeliveryUnconfirmed", "deliveryAppConfirmedGeneric", "deliveryAppUnconfirmedGeneric",
-  "deliveryCtrlHeld", "deliveryVHeld", "deliveryCtrlAndVHeld", "deliveryPartialInput",
-  "deliverySentCopyFailed", "deliveryAppUnconfirmedCopyFailed", "requestFailed", "done", "settingsSaveFailed",
+  "settingsReplaceLibrary", "missingShortcut", "tryAgain", "timedOut", "wordInsertFailed", "disconnected", "invalidFrame", "noEngine",
+  "editorDeliveryUnconfirmed", "requestFailed", "done", "settingsSaveFailed",
   "startupDisabledByUser", "startupDisabledByPolicy", "startupEnabledByPolicy", "startupReadFailed", "startupChangeFailed",
   "recordShortcut", "shortcutNotAssigned", "shortcutInvalid", "shortcutNeedsCtrlOrAlt", "shortcutAltGr",
   "shortcutReserved", "shortcutInUse", "shortcutNotSaved", "paste", "sampleReferences", "practiceConfirm", "practiceResult", "ownLibrary", "formatPreview", "formatPreviewUnavailable", "copyVersion", "versionCopied", "versionCopyFailed", "updateOfferTitle", "updateOfferBody",
@@ -256,10 +254,12 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
       }
     }
   }
+  const pickerSchema = JSON.parse(made("picker-schema.json"));
+  const minimum = pickerSchema.flatMap(({ minimum }) => minimum?.map(([, key]) => key) ?? []);
   const windowsWords = settingsWords("windows");
   for (const [language, words] of Object.entries(windowsWords)) {
     Object.assign(words, previewWords(language));
-    for (const id of WINDOWS_PICKER_WORDS) {
+    for (const id of new Set([...WINDOWS_PICKER_WORDS, ...minimum])) {
       const label = pickerWords[language][id];
       if (typeof label !== "string" || (Object.hasOwn(words, id) && words[id] !== label)) {
         throw new Error(`expected one picker word for ${language}: ${id}`);
@@ -269,7 +269,6 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   }
   const languages = JSON.parse(made("languages.json"));
   checkNativeLookups(read, Object.keys(languages), macWords, windowsWords, gtkWords);
-  const pickerSchema = JSON.parse(made("picker-schema.json"));
   // Settings declarations share a module with the contract, so they leave out
   // the types it already declares, such as the preference keys.
   const { types } = contractShapes(pickerSchema);

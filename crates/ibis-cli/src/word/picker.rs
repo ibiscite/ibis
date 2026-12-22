@@ -268,7 +268,14 @@ fn allowed(frame: &Value) -> bool {
             _ => false,
         },
         Some(ShellMethod::Deliver) => p["intent"]["action"] == "return",
-        Some(ShellMethod::DeliveryReceipt) => p["attempted_paste"] == false,
+        Some(ShellMethod::DeliveryReceipt) => {
+            p["word_automation_denied"] != true
+                && serde_json::from_value(p["effect"].clone()).is_ok_and(|effect| {
+                    [false, true]
+                        .into_iter()
+                        .any(|field| ibis_engine::picker::connection::held_effect(field, effect))
+                })
+        }
         _ => false,
     }
 }
