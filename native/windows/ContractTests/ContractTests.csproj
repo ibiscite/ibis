@@ -13,6 +13,7 @@
     <Compile Include="../IbisPicker/HighContrastEvents.cs" />
     <Compile Include="../IbisPicker/PickerLaunch.cs" />
     <Compile Include="../IbisPicker/PreviewScale.cs" />
+    <Compile Include="../IbisPicker/PreviewOpenQueue.cs" />
     <Compile Include="../IbisPicker/SnipResult.cs" />
     <Compile Include="../IbisPicker/ScreenSnip.cs" Condition="'$(OS)' == 'Windows_NT'" />
     <Compile Include="../IbisPicker/WindowsLoginItem.cs" Condition="'$(OS)' == 'Windows_NT'" />
