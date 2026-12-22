@@ -161,7 +161,7 @@ public sealed partial class IbisWindow
     private void AddLibraryFilter<T>(Panel group, string label, IEnumerable<(T Id, string Title)> choices, T selected,
         string all, Func<T, HomeLibraryQuery> update)
     {
-        var options = choices.Prepend((default(T)!, all)).ToArray();
+        var options = choices.Prepend((Id: default(T)!, Title: all)).ToArray();
         var box = new ComboBox { Header = label, MaxWidth = 220 };
         AutomationProperties.SetName(box, label);
         foreach (var (_, title) in options)
