@@ -27,7 +27,6 @@ version = 2
 confidence-threshold = 0.9
 unused-allowed-license = "allow"
 allow = [
-    "AGPL-3.0-or-later",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
@@ -44,12 +43,9 @@ allow = [
     "Zlib",
 ]
 
-# Test-only fuzz runtime; maintainer approval (2026-10-29):
-# [0002 Licence](docs/decisions/0002-licence.md)
-[[licenses.exceptions]]
-name = "libfuzzer-sys"
-version = "=0.4.13"
-allow = ["NCSA"]
+# Ibis's own crates are AGPL and never published. Nothing they depend on may be.
+[licenses.private]
+ignore = true
 
 [bans]
 multiple-versions = "warn"

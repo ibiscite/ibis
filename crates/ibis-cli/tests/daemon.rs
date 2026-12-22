@@ -3822,7 +3822,10 @@ fn interrupt_word(mode: &str, restart: bool) {
         shell.next += 1;
         let log = home.config().join(PICKER_PROFILE).join("deliveries.json");
         wait_for("durable claim", READINESS_TIMEOUT, || std::fs::metadata(&log)).unwrap();
-        if phase != BeforeGrant {
+        let mut unread = None;
+        if phase == BeforeGrant {
+            unread = Some(shell.output);
+        } else {
             let reply = read_response_frame(&mut shell.output).unwrap().unwrap();
             assert!(reply["result"]["word"].is_object(), "{reply}");
             if phase != BeforeAck {
@@ -3862,7 +3865,16 @@ fn interrupt_word(mode: &str, restart: bool) {
             if phase != AfterReceipt {
                 std::thread::sleep(Duration::from_millis(100));
                 assert!(next.0.try_wait().unwrap().is_none());
-                assert!(home.endpoint().connect(Path::new(IBIS)).is_err(), "{phase:?}");
+                if home.endpoint().connect(Path::new(IBIS)).is_ok() {
+                    // The daemon can die between its claim and its reply. Then
+                    // nothing fences the successor, and Word must hold no grant.
+                    let mut output = unread.take().expect("only an unread grant can be lost");
+                    let reply = read_response_frame(&mut output).ok().flatten();
+                    assert!(
+                        reply.as_ref().is_none_or(|reply| reply["error"].is_object()),
+                        "{reply:?}"
+                    );
+                }
             }
             Some(next)
         } else {

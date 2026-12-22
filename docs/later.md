@@ -18,7 +18,8 @@ are paused for 1.0.
 | 日本語 | [Japanese](../locales/glossary/ja.md) |
 
 The [language registry](../crates/ibis-core/src/contract/language.rs) defines
-each tag, name, direction and review status. Only a fluent human reviewer
+each tag, name, direction and review status, and `catalogue::source` bundles
+its words. Only a fluent human reviewer
 can change a language from `Machine` to `Reviewed`.
 
 ### Keeping the catalogues current
