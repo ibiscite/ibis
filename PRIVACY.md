@@ -146,6 +146,15 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   processes and shows the choices were once saved: if `apps.json` is then
   missing, Ibis pastes into no app until it is chosen again. [Backups](docs/moving-to-a-new-computer.md) exclude device-local
   choices and do not grant paste permission.
+- **Library sync folder review** checks the folder you select and looks for
+  the name of a settings backup. It does not open files, save the folder as a
+  destination, pair devices or publish changes. A settings backup is a separate
+  copy. Review another computer?s changes before applying them.
+  Use a separate private folder for library exchange. Anyone with folder
+  access could read or change shared records, earlier edits and PDFs.
+  Removing a local copy cannot erase another device?s history or a provider?s
+  backups. Saving locally, writing to a folder and receiving confirmation from
+  another device are separate events.
 - **Library identity:** `library-ids.key` contains a random private key that
   makes opaque IDs repeatable on one computer. Deleting it changes those IDs.
 - **Citation history:** engine-owned `recents.json` keeps up to 20 recent groups

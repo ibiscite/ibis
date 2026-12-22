@@ -11,7 +11,7 @@ internal static class SettingsUpdatesTests
         const string reply = """
             {"state":"available","text":"An invented update is available","checks":true,
              "version":"99.0.0","restart":false,"channel":"stable","available":true,
-             "menu_label":"Invented update"}
+             "menu_label":"Invented update","interval_seconds":3600}
             """;
         var offer = JsonSerializer.Deserialize(reply, EngineMethods.AppUpdates.Reply)
             ?? throw new InvalidOperationException("The generated updater reply was null.");
@@ -20,7 +20,11 @@ internal static class SettingsUpdatesTests
             || SettingsUpdates.HasUnattendedOffer(offer with { Checks = false }))
             throw new InvalidOperationException("The generated updater reply did not respect update ownership.");
 
-        if (!SettingsUpdates.OpensSettings("action=updates") || SettingsUpdates.OpensSettings("action=install")
+        Action updates = () => { };
+        Action sync = () => { };
+        if (App.Destination("action=updates", updates, sync) != updates
+            || App.Destination("action=sync", updates, sync) != sync
+            || App.Destination("action=sync&path=private", updates, sync) is not null
             || SettingsUpdates.CanNotify(AppNotificationSetting.DisabledForApplication)
             || !SettingsUpdates.CanNotify(AppNotificationSetting.Enabled))
             throw new InvalidOperationException("Notification denial and activation must be respected.");

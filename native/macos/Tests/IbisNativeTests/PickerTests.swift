@@ -94,7 +94,7 @@ final class PickerTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
-        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(), defaults: TestDefaults()) { _ in }
+        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem()) { _ in }
         let window = try XCTUnwrap(settings.window)
         let flags: NSEvent.ModifierFlags = [.control, .option, .shift, .command]
         let old = try OpeningShortcut.parse("Control+Alt+Shift+Command+F18")
@@ -161,6 +161,9 @@ final class PickerTests: XCTestCase {
             try await eventually { !store.isDelivering }
             if expected == .writeFailed {
                 XCTAssertNotNil(store.clientProblem)
+            } else if expected == .wordInserted {
+                XCTAssertNil(receipt, "Confirmed insertion needs no desktop notice")
+                XCTAssertNil(store.clientProblem)
             } else {
                 XCTAssertEqual(receipt?.1, expected)
             }

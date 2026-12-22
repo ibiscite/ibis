@@ -401,7 +401,14 @@ pub(super) fn receipt(
         );
     let show = !confirmation || preferences.show_copy_receipt();
     let copied_text = delivered_text.filter(|_| confirmation && show && preferences.show_copied_text());
+    let needs_attention = match effect {
+        DeliveryEffect::Copied { .. } => !confirmation,
+        DeliveryEffect::PasteSent {} | DeliveryEffect::WordInserted {} => false,
+        DeliveryEffect::DestinationSent { send, copied } => send != DestinationSend::Confirmed || !copied,
+        DeliveryEffect::Unknown { .. } | DeliveryEffect::WriteFailed {} => true,
+    };
     DeliveryReceipt {
+        needs_attention,
         effect,
         text,
         show,

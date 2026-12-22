@@ -43,31 +43,12 @@ checkbutton.ibis-menu-item:hover { background-color: alpha(currentColor, .07); }
 row.ibis-receipt { background-color: color-mix(in srgb, var(--success-bg-color) 18%, var(--card-bg-color)); }
 
 /* Text size, as Settings saves it: the Mac's 0.85 and 1.5 scales. */
-window.ibis-text-smaller { font-size: 85%; }
-window.ibis-text-larger { font-size: 150%; }
-
-/* Welcome practice follows the carousel's native motion preference. */
-.ibis-step { min-width: var(--ibis-gap-page); min-height: var(--ibis-gap-page); border-radius: 999px; font-weight: bold; font-size: 0.85em;
-  background-color: alpha(currentColor, .1); }
-.ibis-step.ibis-step-done { background-color: @success_bg_color; color: @success_fg_color; }
-.ibis-practice-page { padding: var(--ibis-gap-section); }
-.ibis-practice-page.ibis-landed { box-shadow: 0 0 0 2px alpha(@accent_bg_color, .5); }
-.ibis-serif { font-family: serif; }
-.ibis-landed-citation { font-family: serif; color: @accent_color; }
-.ibis-found { padding: var(--ibis-gap-related) var(--ibis-gap-group); border-radius: 999px; background-color: alpha(@success_bg_color, .15); }
+.ibis-text-smaller { font-size: 85%; }
+.ibis-text-larger { font-size: 150%; }
 
 /* The format chooser's preview page: the sentence that cites, then the entry, on paper. */
 .ibis-sample { font-family: serif; }
 .ibis-sample-heading { font-weight: bold; }
-
-/* Welcome's Recommended pill beside Use Zotero, as on the Mac. */
-.ibis-recommended {
-  padding: 0 var(--ibis-gap-related);
-  border-radius: 999px;
-  background-color: alpha(@accent_bg_color, 0.15);
-  color: @accent_color;
-  font-weight: bold;
-}
 
 .ibis-preview-paper {
   background: white;

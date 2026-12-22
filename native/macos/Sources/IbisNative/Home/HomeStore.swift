@@ -73,6 +73,8 @@ final class HomeStore: ObservableObject {
     @Published private(set) var receipt: ChangeReceipt?
     @Published private(set) var recentDocuments: [URL] = []
     weak var aiAdditions: AiAdditions?
+    @Published var syncPending = false
+    var reviewSync: (() -> Void)?
     @Published private(set) var packSource: HomePackSource?
     @Published private(set) var packTitle: String?
     @Published private(set) var reviewedPack: HomePack?

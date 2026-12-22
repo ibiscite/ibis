@@ -62,6 +62,10 @@ pub enum Event {
     Update {
         result: Arc<super::settings::UpdatesResult>,
     },
+    /// Desktop only. Never put library, file or device details on a lock screen.
+    SyncAttention {
+        needed: bool,
+    },
     WordSuggestion {
         opening: u64,
     },

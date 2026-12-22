@@ -4,13 +4,6 @@ import XCTest
 @testable import IbisNative
 
 final class WelcomeTests: XCTestCase {
-    func testWelcomeIsSevenPagesInThreeParts() {
-        XCTAssertEqual(SettingsDeclaration.onboarding.steps.map(\.id),
-                       [.hello, .library, .practice, .moves, .writing, .settings, .ready])
-        XCTAssertEqual(SettingsDeclaration.onboarding.parts.map(\.id), [.setUp, .practice, .yours])
-        XCTAssertTrue(SettingsDeclaration.onboarding.recommended.rows.contains { $0.id == .loginItem })
-    }
-
     @MainActor
     func testWelcomePracticeCompletesInsideIbis() async throws {
         let fixture = try Fixture()
@@ -31,9 +24,8 @@ final class WelcomeTests: XCTestCase {
         XCTAssertEqual(landed, store.practiceResult?.completed, "Welcome's Try it page gets the citation")
     }
 
-    /// First run is the engine's fact that the built-in library is empty and no source is chosen, so a chosen library ends it.
     @MainActor
-    func testTheWelcomeLoadsTheEngineSettingsAndEndsWithALibrary() async throws {
+    func testWelcomeLoadsEngineSettingsAndClosesWithEscape() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let fixture = try Fixture()
@@ -46,7 +38,8 @@ final class WelcomeTests: XCTestCase {
         var applied = 0
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, zoteroWeb: {}, tryPractice: {}) { _ in applied += 1 }
+                                    chooseLibrary: { _, _ in }, connectSource: {}, openLibrary: {},
+                                    tryPractice: {}, startCiting: {}) { _ in applied += 1 }
         welcome.showWindow(nil)
         defer { welcome.close() }
         try await eventually { welcome.loadForReview() }
@@ -61,7 +54,7 @@ final class WelcomeTests: XCTestCase {
         XCTAssertFalse(window.isVisible, "Escape closes the welcome")
     }
 
-    /// The Try it page records the shortcut in the Welcome window as Settings does.
+    /// The Writing step records the shortcut in the Welcome window as Settings does.
     @MainActor
     func testTheShortcutStepRecordsEveryKey() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
@@ -72,7 +65,8 @@ final class WelcomeTests: XCTestCase {
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, zoteroWeb: {}, tryPractice: {}) { _ in }
+                                    chooseLibrary: { _, _ in }, connectSource: {}, openLibrary: {},
+                                    tryPractice: {}, startCiting: {}) { _ in }
         let window = try XCTUnwrap(welcome.window)
 
         shortcuts.beginRecording()

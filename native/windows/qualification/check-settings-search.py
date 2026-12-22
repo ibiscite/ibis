@@ -174,14 +174,8 @@ def exercise(app, env, module, driver, pictures):
 
                 phase = "searching for Editable citations in Word"
                 find_hit(WORD_FIELDS)
-                wait(process, lambda: state().get("page") == "Microsoft Word", "the Microsoft Word subpage")
-                phase = "invoking Back after submitting search"
-                submit_query(WORD_FIELDS)
-                if not state(back=True).get("backFocused"):
-                    raise AssertionError("WinUI did not focus the Back button")
-                press(check.ENTER)
-                stays_on_page("Citing", WORD_FIELDS)
-                print("Later native category selection and Back stayed on Libraries and Citing", flush=True)
+                wait(process, lambda: state(target=WORD_FIELDS).get("targetFocused") and
+                     state().get("page") == "Editors", "Word option on Editors")
                 state(page="General")
             else:
                 phase = "saving Show authors"

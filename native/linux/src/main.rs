@@ -510,6 +510,29 @@ impl PickerApplication {
         ));
         app.add_action(&settings);
 
+        let sync = gio::SimpleAction::new_stateful("sync-review", None, &false.to_variant());
+        sync.connect_activate(glib::clone!(
+            #[weak(rename_to = state)]
+            self,
+            #[weak]
+            app,
+            move |_, _| {
+                if state.window.borrow().is_none() {
+                    state.show(&app, None, None, false);
+                }
+                app.activate_action("settings", None);
+                if let Some(window) = state.window.borrow().as_ref()
+                    && let Some(view) = window.picker.settings.get()
+                {
+                    view.open_detail(
+                        ibis_engine::settings::declaration::PageId::Libraries,
+                        ibis_core::contract::settings::SettingsDetailTarget::LibrarySync { folder: None },
+                    );
+                }
+            }
+        ));
+        app.add_action(&sync);
+
         let welcome = gio::SimpleAction::new("welcome", None);
         welcome.connect_activate(glib::clone!(
             #[weak(rename_to = state)]
@@ -525,6 +548,22 @@ impl PickerApplication {
             }
         ));
         app.add_action(&welcome);
+        let configure_shortcut = gio::SimpleAction::new("welcome-shortcut", None);
+        configure_shortcut.connect_activate(glib::clone!(
+            #[weak]
+            app,
+            #[weak(rename_to = state)]
+            self,
+            move |_, _| {
+                if let Some(window) = state.window.borrow().as_ref()
+                    && let Some(welcome) = window.picker.welcome.get().filter(|welcome| welcome.is_visible())
+                {
+                    state.configure_shortcut(&app, welcome.window());
+                }
+            }
+        ));
+        app.add_action(&configure_shortcut);
+
         let about = gio::SimpleAction::new("about", None);
         about.connect_activate(glib::clone!(
             #[weak]
@@ -652,15 +691,17 @@ impl PickerApplication {
         ));
         app.add_action(&shortcuts);
         // The Ibis window, from Actions, the tray and Ctrl+Shift+L.
-        let window = gio::SimpleAction::new("ibis-window", None);
-        window.connect_activate(glib::clone!(
-            #[weak]
-            app,
-            #[weak(rename_to = state)]
-            self,
-            move |_, _| state.show_ibis_window(&app, Vec::new(), None)
-        ));
-        app.add_action(&window);
+        for (name, section) in [("ibis-window", None), ("welcome-library", Some(HomeSection::Library))] {
+            let window = gio::SimpleAction::new(name, None);
+            window.connect_activate(glib::clone!(
+                #[weak]
+                app,
+                #[weak(rename_to = state)]
+                self,
+                move |_, _| state.show_ibis_window(&app, Vec::new(), section)
+            ));
+            app.add_action(&window);
+        }
         // Cited Since Opening and Add Reference: the picker steps aside for the Ibis window, as on the Mac and Windows.
         for (name, add) in [("cited-since-opening", false), ("add-reference", true)] {
             let action = gio::SimpleAction::new(name, None);
@@ -709,6 +750,23 @@ impl PickerApplication {
         app.set_accels_for_action("app.shortcuts", &["<Control>question"]);
     }
 
+    fn configure_shortcut(self: &Rc<Self>, app: &adw::Application, window: &impl IsA<gtk::Window>) {
+        if !self.shortcut_started.get() {
+            self.start_shortcut(app, window);
+            return;
+        }
+        let surface = window.upcast_ref::<gtk::Window>().surface();
+        let state = Rc::downgrade(self);
+        let app = app.downgrade();
+        glib::spawn_future_local(async move {
+            if !shortcut::change(surface).await
+                && let (Some(state), Some(app)) = (state.upgrade(), app.upgrade())
+            {
+                state.update_shortcut(&app, None, word("shortcuts-configure-failed"));
+            }
+        });
+    }
+
     fn start_shortcut(self: &Rc<Self>, app: &adw::Application, window: &impl IsA<gtk::Window>) {
         if self.shortcut_started.replace(true) {
             return;
@@ -730,12 +788,14 @@ impl PickerApplication {
             };
             let Some(parent) = parent else {
                 if let (Some(state), Some(app)) = (state.upgrade(), app.upgrade()) {
+                    state.shortcut_started.set(false);
                     state.update_shortcut(&app, None, word("shortcuts-parent-unavailable"));
                 }
                 return;
             };
             let Ok(mut updates) = shortcut::start(application_id(), &parent) else {
                 if let (Some(state), Some(app)) = (state.upgrade(), app.upgrade()) {
+                    state.shortcut_started.set(false);
                     state.update_shortcut(&app, None, word("shortcuts-failed"));
                 }
                 return;
@@ -764,10 +824,15 @@ impl PickerApplication {
                     }
                     Ok(Event::Activated(_)) => {}
                     Err(Failure::NeedsLauncher) => {
+                        state.shortcut_started.set(false);
                         state.update_shortcut(&app, None, word("shortcuts-open-from-launcher"));
                     }
-                    Err(Failure::Denied) => state.update_shortcut(&app, None, word("shortcuts-not-assigned")),
+                    Err(Failure::Denied) => {
+                        state.shortcut_started.set(false);
+                        state.update_shortcut(&app, None, word("shortcuts-not-assigned"));
+                    }
                     Err(Failure::Unavailable) => {
+                        state.shortcut_started.set(false);
                         state.update_shortcut(&app, None, word("shortcuts-refusal-unavailable"))
                     }
                 }
@@ -828,6 +893,7 @@ impl PickerApplication {
         glib::spawn_future_local(async move {
             let mut shown = None;
             let mut told = None;
+            let mut sync_pending = false;
             while owner.upgrade().is_some() {
                 let connected = gio::spawn_blocking(|| {
                     let (process, mut stream) = Process::start_picker()?;
@@ -852,6 +918,28 @@ impl PickerApplication {
                             match change.event {
                                 Event::Editor { request } => owner.editor_changed(&app, request, &mut shown),
                                 Event::AiAdditions { state } => tray::set_ai_additions(&state),
+                                Event::SyncAttention { needed } => {
+                                    if needed && !sync_pending && !app.windows().iter().any(|w| w.is_active()) {
+                                        let alert = gio::Notification::new(&word("sync-alert-title"));
+                                        alert.set_body(Some(&word("sync-alert-body")));
+                                        alert.set_default_action("app.sync-review");
+                                        app.send_notification(Some("sync"), &alert);
+                                    } else if !needed && sync_pending {
+                                        app.withdraw_notification("sync");
+                                    }
+                                    if let Some(action) = app
+                                        .lookup_action("sync-review")
+                                        .and_then(|action| action.downcast::<gio::SimpleAction>().ok())
+                                    {
+                                        action.set_state(&needed.to_variant());
+                                    }
+                                    if let Some(window) = owner.window.borrow().as_ref()
+                                        && let Some(settings) = window.picker.settings.get()
+                                    {
+                                        settings.refresh_sync();
+                                    }
+                                    sync_pending = needed;
+                                }
                                 Event::Update { result } => settings::updates::changed(&app, &result, &mut told),
                                 _ => {}
                             }
@@ -1203,19 +1291,12 @@ impl PickerApplication {
                             (owner.upgrade(), weak_window.upgrade(), app.upgrade())
                         {
                             if first_run {
-                                let welcome = window.picker.show_welcome(
+                                owner.show_ibis_window(&app, Vec::new(), Some(HomeSection::Library));
+                                window.picker.show_welcome(
                                     &window.window,
                                     owner.live_shortcut.borrow().as_deref(),
                                     owner.shortcut_status.borrow().as_deref(),
                                 );
-                                welcome.apply_login_default_once();
-                                let owner = Rc::downgrade(&owner);
-                                let app = app.downgrade();
-                                welcome.connect_practice(move |welcome| {
-                                    if let (Some(owner), Some(app)) = (owner.upgrade(), app.upgrade()) {
-                                        owner.start_shortcut(&app, welcome);
-                                    }
-                                });
                             } else {
                                 window.present(token.as_deref());
                             }
@@ -1351,7 +1432,6 @@ enum Input {
     SetPreference(Preference, PreferenceValue),
     SetEditorEndpoint(bool),
     ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),
-    UseRecommended(bool),
     SetUnpaywallEmail(Option<String>),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
@@ -1362,7 +1442,6 @@ enum Input {
     RecordUse(Option<PickerActionId>, bool),
     NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
-    CreateLibrary(String),
     ChooseZotero,
     RestoreNightly,
     Discover,
@@ -2738,7 +2817,6 @@ impl Picker {
                 if !picker.search.text().trim().is_empty()
                     && (keys::matches(&picker.typed_add_keys.borrow(), key, modifiers)
                         || (!picker.accept_row_input.get()
-                            && !picker.practice.get()
                             && picker.palette.borrow().is_none()
                             && keys::binding(key, modifiers) == ibis_engine::keys::TYPED_ADD))
                 {
@@ -2913,7 +2991,7 @@ impl Picker {
         shortcut: Option<&str>,
         status: Option<&str>,
     ) -> &settings::Welcome {
-        self.hide();
+        self.step_aside(window);
         let view = self.welcome.get_or_init(|| {
             settings::Welcome::new(
                 window,
@@ -2928,9 +3006,39 @@ impl Picker {
                     window,
                     #[weak(rename_to = picker)]
                     self,
-                    move || {
-                        window.present();
-                        picker.enqueue(Input::WelcomePractice);
+                    move |action| {
+                        use settings::WelcomeAction::*;
+                        match action {
+                            Practice => {
+                                window.present();
+                                picker.enqueue(Input::WelcomePractice);
+                            }
+                            Connect | Library | Finish => {
+                                if let Some(view) = picker.welcome.get() {
+                                    view.window().close();
+                                }
+                                picker.leave_practice();
+                                match action {
+                                    Connect => {
+                                        picker.show_settings(&window, None);
+                                        if let Some(view) = picker.settings.get() {
+                                            view.open_page(ibis_engine::settings::declaration::PageId::Libraries);
+                                        }
+                                    }
+                                    Library => {
+                                        if let Some(app) = window.application() {
+                                            app.activate_action("welcome-library", None);
+                                        }
+                                    }
+                                    Finish => {
+                                        picker.enqueue(Input::Open(None));
+                                        window.present();
+                                        picker.search.grab_focus();
+                                    }
+                                    Practice => unreachable!(),
+                                }
+                            }
+                        }
                     }
                 ),
                 glib::clone!(
@@ -2941,18 +3049,13 @@ impl Picker {
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
-                    move |on| picker.enqueue(Input::UseRecommended(on))
-                ),
-                glib::clone!(
-                    #[weak(rename_to = picker)]
-                    self,
                     move |key, value| picker.set_preference(key, value)
                 ),
             )
         });
         view.present(shortcut, status);
         self.leave_practice();
-        self.enqueue(Input::Discover);
+        self.enqueue(Input::ReadSettings);
         if self.process.borrow().is_none() {
             self.start(false);
         }
@@ -3094,7 +3197,6 @@ impl Picker {
             self.choose_library.set_sensitive(false);
             self.enqueue(match choice {
                 settings::LibraryChoice::File(path) => Input::ChooseLibrary(path),
-                settings::LibraryChoice::Create(path) => Input::CreateLibrary(path),
                 settings::LibraryChoice::Zotero => Input::ChooseZotero,
                 settings::LibraryChoice::PreviousZotero => Input::RestoreNightly,
                 settings::LibraryChoice::ZoteroWeb => return,
@@ -3615,7 +3717,6 @@ impl Picker {
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
                 Input::SetEditorEndpoint(on) => Turn::SetEditorEndpoint(on),
                 Input::ChooseWritingPlaces(places) => Turn::ChooseWritingPlaces(places),
-                Input::UseRecommended(on) => Turn::UseRecommended(on),
                 Input::SetUnpaywallEmail(email) => Turn::SetUnpaywallEmail(email),
                 Input::SetKey(command, binding) => Turn::SetKey(command, binding),
                 Input::OpenSettingsFile => Turn::OpenSettingsFile,
@@ -3627,7 +3728,6 @@ impl Picker {
                 Input::RecordUse(action, mouse) => Turn::InputUsed(action, mouse),
                 Input::NoticeShown(opening, prompt) => Turn::NoticeShown(opening, prompt),
                 Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
-                Input::CreateLibrary(path) => Turn::CreateLibrary(path),
                 Input::ChooseZotero => Turn::ChooseZotero,
                 Input::RestoreNightly => Turn::RestoreNightly,
                 Input::Discover => Turn::Discover,
@@ -3713,6 +3813,7 @@ impl Picker {
                     }
                     continue;
                 }
+                Input::Edit(PickerIntent::Add) if self.practice.get() => Turn::Practice(PickerPracticeRequest::Add),
                 Input::Edit(PickerIntent::Type { query }) if self.practice.get() => {
                     Turn::Practice(PickerPracticeRequest::Type { query })
                 }
@@ -3902,7 +4003,6 @@ impl Picker {
                         | Input::SetPreference(..)
                         | Input::SetEditorEndpoint(_)
                         | Input::ChooseWritingPlaces(_)
-                        | Input::UseRecommended(_)
                         | Input::SetUnpaywallEmail(_)
                         | Input::SetKey(..)
                         | Input::OpenSettingsFile
@@ -3997,10 +4097,7 @@ impl Picker {
             Turn::Open { editor, .. } => editor.clone(),
             _ => None,
         };
-        let choosing_library = matches!(
-            turn,
-            Turn::ChooseLibrary(_) | Turn::CreateLibrary(_) | Turn::ChooseZotero | Turn::RestoreNightly
-        );
+        let choosing_library = matches!(turn, Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::RestoreNightly);
         let opening_practice = matches!(turn, Turn::PracticeOpen);
         let resolving_enter = matches!(turn, Turn::Edit(PickerIntent::Enter { .. }));
         let searching = matches!(turn, Turn::Search(_));
@@ -4028,12 +4125,16 @@ impl Picker {
             Turn::Forms(request) => Some(request.item),
             _ => None,
         };
+        let writing = match &turn {
+            Turn::ChooseWritingPlaces(places) => Some(places.clone()),
+            _ => None,
+        };
+        let adding_practice = matches!(turn, Turn::Practice(PickerPracticeRequest::Add));
         let changing_preference = matches!(
             turn,
             Turn::SetPreference(..)
                 | Turn::SetEditorEndpoint(_)
                 | Turn::ChooseWritingPlaces(_)
-                | Turn::UseRecommended(_)
                 | Turn::SetUnpaywallEmail(_)
                 | Turn::SetKey(..)
                 | Turn::OpenSettingsFile
@@ -4071,6 +4172,11 @@ impl Picker {
                 picker.connection_lost(summoning);
                 return;
             };
+            if let Some(places) = writing
+                && let Some(view) = picker.welcome.get()
+            {
+                view.writing_finished(matches!(reply, Ok(Reply::Settings(_))).then_some(places));
+            }
             if !matches!(reply, Ok(Reply::Copy(..))) {
                 picker.return_delivering.take();
             }
@@ -4256,7 +4362,6 @@ impl Picker {
                         }
                         if same_presentation {
                             let project = grant.project_notice.as_deref();
-                            let show = receipt.show && matches!(receipt.effect, DeliveryEffect::WriteFailed { .. });
                             if hid
                                 && project.is_some()
                                 && let Some(app) = gio::Application::default()
@@ -4272,8 +4377,10 @@ impl Picker {
                                 let text = joined([&text, receipt.copied_text.as_deref().unwrap_or_default()], "\n");
                                 notice.set_body(Some(&text));
                                 app.send_notification(Some("delivery"), &notice);
-                            } else if show {
+                            } else if receipt.show && receipt.needs_attention {
                                 picker.receipt.show(&receipt.text, false);
+                            } else if receipt.show && hid && !picker.keep_open.get() {
+                                picker.search.announce(&receipt.text, gtk::AccessibleAnnouncementPriority::Medium);
                             }
                         }
                         if let Some(stream) = stream {
@@ -4360,16 +4467,8 @@ impl Picker {
                     } else if !current && matches!(state.effect, Some(PickerEffect::Run { .. })) {
                         state.effect = None;
                     }
-                    if sets_query
-                        && current
-                        && !picker.composing.get()
-                        && !picker.search_queued()
-                        && picker.format.reference_query() != state.query
-                    {
-                        picker.format.dismiss();
-                        picker.applying_query.set(true);
-                        picker.search.set_text(&state.query);
-                        picker.applying_query.set(false);
+                    if sets_query && current {
+                        picker.apply_reply_query(&state.query);
                     }
                     picker.present_reply(*state, stream, rows_started.filter(|_| current));
                 }
@@ -4378,6 +4477,9 @@ impl Picker {
                         picker.stream.set(Some(stream));
                         picker.next();
                         return;
+                    }
+                    if adding_practice && picker.search_revision.get() == submitted_revision {
+                        picker.apply_reply_query(&result.state.query);
                     }
                     if picker.search.text() == result.state.query {
                         let show = result
@@ -4411,6 +4513,9 @@ impl Picker {
                     {
                         let landed = Rc::clone(&picker);
                         glib::timeout_add_local_once(Duration::from_millis(450), move || {
+                            if !landed.practice.get() {
+                                return;
+                            }
                             landed.hide();
                             if let Some(window) = landed.search.root().and_downcast::<gtk::Window>() {
                                 window.set_visible(false);
@@ -4597,6 +4702,15 @@ impl Picker {
                 Err(_) => picker.connection_lost(summoning),
             }
         });
+    }
+
+    fn apply_reply_query(&self, query: &str) {
+        if !self.composing.get() && !self.search_queued() && self.format.reference_query() != query {
+            self.format.dismiss();
+            self.applying_query.set(true);
+            self.search.set_text(query);
+            self.applying_query.set(false);
+        }
     }
 
     fn present_reply(self: &Rc<Self>, mut state: PickerState, stream: Stream, rows_started: Option<Instant>) {
@@ -5930,30 +6044,11 @@ impl Picker {
             Appearance::Dark => adw::ColorScheme::ForceDark,
         });
         icons::use_accent(accent == Accent::Ibis);
-        if density == Density::Comfortable {
-            self.results.add_css_class("ibis-comfortable");
-        } else {
-            self.results.remove_css_class("ibis-comfortable");
-        }
         self.text_size.set(size);
         let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
             return;
         };
-        let class = match size {
-            TextSize::Smaller => Some("ibis-text-smaller"),
-            TextSize::Default => None,
-            TextSize::Larger => Some("ibis-text-larger"),
-        };
-        for known in ["ibis-text-smaller", "ibis-text-larger"] {
-            if Some(known) != class {
-                window.remove_css_class(known);
-            }
-        }
-        if let Some(class) = class
-            && !window.has_css_class(class)
-        {
-            window.add_css_class(class);
-        }
+        apply_result_style(&self.results, &window, density, size);
         self.fit_frame();
     }
 
@@ -6593,6 +6688,29 @@ fn joined<const N: usize>(parts: [&str; N], separator: &str) -> String {
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(separator)
+}
+
+fn apply_result_style(results: &gtk::ListBox, window: &impl IsA<gtk::Widget>, density: Density, size: TextSize) {
+    if density == Density::Comfortable {
+        results.add_css_class("ibis-comfortable");
+    } else {
+        results.remove_css_class("ibis-comfortable");
+    }
+    let class = match size {
+        TextSize::Smaller => Some("ibis-text-smaller"),
+        TextSize::Default => None,
+        TextSize::Larger => Some("ibis-text-larger"),
+    };
+    for known in ["ibis-text-smaller", "ibis-text-larger"] {
+        if Some(known) != class {
+            window.remove_css_class(known);
+        }
+    }
+    if let Some(class) = class
+        && !window.has_css_class(class)
+    {
+        window.add_css_class(class);
+    }
 }
 
 fn reference_row(row: &Row, note: Option<&str>, icon: Option<&str>, added: bool) -> (gtk::ListBoxRow, gtk::Box) {

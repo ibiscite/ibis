@@ -29,7 +29,6 @@ struct SettingsDisclosure<Label: View>: View {
 struct SettingsDetailContents: View {
     let target: SettingsDetailTarget
     @ObservedObject var model: SettingsModel
-    let fixLibrary: (PickerFix) -> Void
     let copyDiagnostics: () -> Void
     var title: ((String) -> Void)?
     @State private var detail: SettingsDetailResult?
@@ -184,10 +183,12 @@ struct SettingsDetailContents: View {
         switch control {
         case let .button(action, title, main):
             // Only the page's main action takes the accent, as System Settings marks it.
+            let button = Button(title) { perform(action) }
+                .accessibilityLabel(Text(verbatim: "\(title) · \(label)"))
             if main {
-                Button(title) { perform(action) }.buttonStyle(.borderedProminent)
+                button.buttonStyle(.borderedProminent)
             } else {
-                Button(title) { perform(action) }
+                button
             }
         case let .toggle(action, on):
             Toggle(label, isOn: Binding(get: { on }, set: { _ in
@@ -228,7 +229,6 @@ struct SettingsDetailContents: View {
             else { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         case let .openLink(url):
             if let url = URL(string: url) { NSWorkspace.shared.open(url) }
-        case let .library(_, fix): fixLibrary(fix)
         case let .pickFile(purpose): model.pickFile(purpose)
         case let .installUserPath(directory): model.apply(.installCli(directory: directory))
         }

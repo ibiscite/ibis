@@ -4,6 +4,7 @@ import Carbon
 import Combine
 import SwiftUI
 import UniformTypeIdentifiers
+import UserNotifications
 
 @main
 struct IbisApplication {
@@ -32,7 +33,7 @@ struct IbisApplication {
 }
 
 @MainActor
-private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValidation, UNUserNotificationCenterDelegate {
     private struct Launch {
         let file: URL?
         let show: Bool
@@ -136,7 +137,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let window = NativeSettingsWindow(
             engine: engine, shortcuts: shortcuts, loginItem: loginItem,
             libraries: libraries,
-            chooseLibrary: { [weak self] window, missing in self?.chooseLibrary(missing: missing, in: window) },
             reloadLibrary: { [weak self] in self?.reloadLibrary() },
             aiAdditions: aiAdditions,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
@@ -195,6 +195,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     /// Accepted toggles, so a launch still reading settings yields to one.
     private var toggleCount = 0
+    private var offeredWelcome = false
 
     private var welcome: WelcomeWindow {
         if let welcomeWindow { return welcomeWindow }
@@ -202,11 +203,16 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             engine: engine, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
             chooseLibrary: { [weak self] window, missing in self?.chooseLibraryFile(missing: missing, in: window) },
-            zoteroWeb: { [weak self] in self?.showZoteroWeb() },
+            connectSource: { [weak self] in
+                self?.activateAppWindow()
+                self?.settings.show(.libraries)
+            },
+            openLibrary: { [weak self] in self?.showHome(section: .library) },
             tryPractice: { [weak self] in
                 guard let self, !updates.restarting, !panel.pickerIsOpen else { return }
                 panel.summonPractice()
             },
+            startCiting: { [weak self] in self?.showPicker(for: .reopen) },
             applied: { [weak self] saved in
                 guard let self else { return }
                 store.applySettings(saved)
@@ -280,6 +286,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            UNUserNotificationCenter.current().delegate = self
+        }
         ibis_native_watch_own_copies()
         let loginItem = PickerOpening.launchedAsLoginItem(NSAppleEventManager.shared().currentAppleEvent)
         let afterUpdate = UpdateRelaunch.consume()
@@ -301,7 +310,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                     }
                 }
             }
-            editorRequests.start { [weak self] state in
+            editorRequests.start(sync: { [weak self] in self?.syncChanged($0) }) { [weak self] state in
                 self?.statusUpdates?.cancel()
                 self?.statusUpdates = Task { [weak self] in await self?.refreshStatus() }
                 self?.statusMenu.updateAiAdditions(label: state.label, count: Int(state.count))
@@ -372,7 +381,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         requests.forEach { _ = answerToggle($0) }
         updates.status?.changed = { [weak self] in self?.updateChanged() }
         if ReviewState.requested == nil {
-            updates.start(engine: engine) { [weak self] in self?.showSettings() }
+            updates.start(engine: engine)
             IntegrationPane.start(engine: engine.separateConnection())
             WordPane.shared.start(binary: engineBinary)
             GoogleDocs.start(binary: engineBinary)
@@ -438,8 +447,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return false
     }
 
-    /// Ibis opened by itself: the Welcome window on first run, when no library is
-    /// saved yet, and the picker otherwise. A library file given at launch is a library.
     private func open(for request: PickerOpening) {
         guard request.shouldShow else { return }
         guard launch.file == nil else { return showPicker(for: request) }
@@ -449,22 +456,18 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             // A toggle while the engine answered has already opened or closed Ibis.
             guard toggles == toggleCount else { return }
             if let saved { store.pickerPlacement = saved.preferences.pickerPlacement }
-            if let saved, WelcomeWindow.isFirstRun(saved), !panel.pickerIsOpen {
-                loginItem.applyDefaultOnce()
+            if let saved, !offeredWelcome, WelcomeWindow.isFirstRun(saved), !panel.pickerIsOpen {
+                offeredWelcome = true
+                showHome(section: .library)
                 showWelcome()
             } else { showPicker(for: request) }
         }
     }
 
     @objc private func showWelcome() {
-        presentWelcome()
-    }
-
-    private func presentWelcome(recordingShortcut: Bool = false) {
         guard !updates.restarting else { return }
         activateAppWindow()
         welcome.showWindow(nil)
-        if recordingShortcut { welcome.recordShortcut() }
     }
 
     private func showPicker(for request: PickerOpening) {
@@ -808,6 +811,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             }, dropPDF: { [weak self] in _ = self?.openDroppedDocument($0) }, lookup: { [weak self] text in
                 _ = self?.lookUpReference(text)
             })
+            home.syncPending = syncPending
+            home.reviewSync = { [weak self] in self?.showSyncReview() }
             home.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
             home.openPreview = { [weak self] item in
                 self?.showPreview(PreviewOpenRequest(target: .item(item)))
@@ -857,9 +862,52 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
     }
 
+    private func showSyncReview() {
+        activateAppWindow()
+        settings.show(.libraries, detail: .librarySync(folder: nil))
+    }
+
+    private var syncPending = false
+    private static let syncAlert = "ibis.sync"
+
+    private func syncChanged(_ needed: Bool) {
+        homeWindow?.store.syncPending = needed
+        settingsWindow?.refreshSync()
+        guard needed != syncPending, Bundle.main.bundleURL.pathExtension == "app" else { return }
+        syncPending = needed
+        let center = UNUserNotificationCenter.current()
+        guard needed else {
+            center.removePendingNotificationRequests(withIdentifiers: [Self.syncAlert])
+            center.removeDeliveredNotifications(withIdentifiers: [Self.syncAlert])
+            return
+        }
+        guard !NSApp.isActive else { return }
+        Task {
+            guard (try? await center.requestAuthorization(options: [.alert])) == true,
+                  syncPending, !NSApp.isActive else { return }
+            let content = UNMutableNotificationContent()
+            content.title = PickerWords.text(.syncAlertTitle)
+            content.body = PickerWords.text(.syncAlertBody)
+            try? await center.add(UNNotificationRequest(identifier: Self.syncAlert, content: content, trigger: nil))
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        let identifier = response.notification.request.identifier
+        await MainActor.run {
+            switch identifier {
+            case Self.syncAlert: showSyncReview()
+            case AppUpdates.notificationID: showSettings()
+            default: break
+            }
+        }
+    }
+
     @objc private func showSettings() {
         activateAppWindow()
-        settings.showWindow(nil)
+        settings.show(.general)
     }
 
     /// Settings at the zotero.org page: the key, its libraries and sync.
@@ -990,14 +1038,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     @objc private func toggle() {
         guard !updates.restarting else { return }
         toggleCount += 1
-        // On Welcome's practice pages, the shortcut opens the practice picker over sample papers.
-        if let welcomeWindow, welcomeWindow.answersShortcut {
-            if panel.pickerIsOpen {
-                panel.dismiss()
-            } else {
-                welcomeWindow.practiceOpened()
-                panel.summonPractice()
-            }
+        // On Welcome's practice step the shortcut opens the isolated sample picker.
+        if welcomeWindow?.answersShortcut == true {
+            panel.summonPractice()
             return
         }
         // In the Demo, the shortcut opens the demo's own picker over its document.

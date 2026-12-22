@@ -1601,6 +1601,19 @@ impl Home {
             self.page.append(editor);
         }
         let library = adw::PreferencesGroup::builder().title(&words.library).build();
+        if let Some(action) = gio::Application::default().and_then(|app| app.lookup_action("sync-review")) {
+            let review = adw::ActionRow::builder()
+                .title(word("sync-alert-title"))
+                .action_name("app.sync-review")
+                .activatable(true)
+                .build();
+            action
+                .bind_property("state", &review, "visible")
+                .transform_to(|_, value: glib::Variant| value.get::<bool>())
+                .sync_create()
+                .build();
+            library.add(&review);
+        }
         if let Some(overview) = self.overview.borrow().as_ref() {
             let row = adw::ActionRow::builder()
                 .title(glib::markup_escape_text(&overview.name).as_str())

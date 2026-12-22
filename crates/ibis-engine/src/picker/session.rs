@@ -224,13 +224,6 @@ impl PickerSession {
         (session, state)
     }
 
-    pub(super) fn practice_selection(&self) -> Option<&PickerRow> {
-        self.highlight
-            .as_ref()
-            .filter(|_| !self.blocked())
-            .and_then(|item| self.rows().find(|row| &row.id == item))
-    }
-
     /// Open over the current library and target, with any citation to take back.
     pub fn open(
         &mut self,
@@ -1592,7 +1585,7 @@ impl PickerSession {
     }
 
     /// Something typed names no reference: nothing is cited or added until it does.
-    fn blocked(&self) -> bool {
+    pub(super) fn blocked(&self) -> bool {
         self.opening.loading()
             || self
                 .found
@@ -2382,8 +2375,7 @@ impl PickerSession {
         screen.notice = if palette.is_some() { None } else { notice };
         // Every system and the Word pane decide Tab-to-add from this one rule.
         screen.typed_add = (palette.is_none()
-            && !self.practice
-            && self.opening.ready()
+            && (self.practice || self.opening.ready())
             && !self.blocked()
             && !self.query.trim().is_empty()
             && (highlight.is_some() || entries.iter().any(|entry| !entry.added)))

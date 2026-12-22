@@ -30,14 +30,13 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private SettingsResult? saved;
     private Action<SettingsEditorEndpoint?, bool>? showEditorEndpoint;
     private SettingsCard? libraryCard;
-    private Button? libraryAction;
+    private readonly TextBlock libraryStatus = new() { TextWrapping = TextWrapping.Wrap };
     private MenuFlyoutItem? reload;
     // The engine's Choose Library choices, the same on every system, after a discovery read.
     private SettingsLibrarySources? sources;
     private readonly List<MenuFlyoutItem> sourceItems = [];
     private StackPanel? foundPanel;
     private readonly List<(string File, SettingsCard Card, Button Use)> foundRows = [];
-    private ZoteroPresence? zotero;
     private bool editable;
     private bool connected;
     private bool checkedSources;
@@ -68,15 +67,11 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     internal bool Recording => recordingOpening || recording is not null;
     internal bool IsClosed => closed;
     internal string? LiveShortcut => opening.Label();
-    internal bool HasLibrary => saved?.Libraries.Length > 0;
     internal SettingsResult? Saved => saved;
     internal const string TypeSample = "Aa";
-    private Action? updateWelcome;
-    private bool sample;
-    internal bool LibraryChosen => editable && !choosing && (sample || saved?.Libraries.Length > 0);
-    internal bool ZoteroFound => zotero is not null and not ZoteroPresence.Absent;
     internal string? LibraryPath => saved?.Libraries.FirstOrDefault()?.File;
     internal Action? OnSaved { get; set; }
+    internal Action<bool>? WritingSaved { get; set; }
     internal Action<SettingsPageId>? Navigate { get; set; }
     internal Action<SettingsDetailTarget>? ShowDetail { get; set; }
     internal Action? CopyDiagnostics { get; set; }
@@ -97,7 +92,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
         Control? focus = null;
         InfoBar? warning = null;
-        bool library = false;
         var key = (row.Binding as SettingsBinding.Preference)?.Key;
         if (row.SettingsKey is { } fileKey)
         {
@@ -137,15 +131,13 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                         focus = updates.Channel(card, label, choice);
                     return;
                 }
-                if (choice.Style is SettingsChoiceStyle.Segmented or SettingsChoiceStyle.Swatches
-                    or SettingsChoiceStyle.Thumbnails or SettingsChoiceStyle.Samples)
+                if (choice.Style == SettingsChoiceStyle.Segmented)
                 {
-                    // Two or three choices side by side, as Windows Settings shows them; a look is shown, not named.
                     var segments = new Segmented { IsEnabled = false };
                     foreach (var option in choice.Options)
                         segments.Items.Add(new SegmentedItem
                         {
-                            Content = Look(choice.Style, option.Id, Text(option.Label)),
+                            Content = Text(option.Label),
                             Tag = option.Id,
                         });
                     AutomationProperties.SetName(segments, label);
@@ -200,8 +192,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             },
             onLibrary: _ =>
             {
-                card.Content = focus = LibraryButton(card);
-                library = true;
+                LibraryStatus(card);
             },
             onDetail: detail =>
             {
@@ -265,8 +256,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 }
                 if (row.Binding is SettingsBinding.OpenLink link)
                 {
-                    card.Content = focus = Button(Text(action.Button), async () =>
-                        await Windows.System.Launcher.LaunchUriAsync(new Uri(link.Url)));
+                    card.Content = focus = new HyperlinkButton { Content = Text(action.Button), NavigateUri = new Uri(link.Url) };
                     return;
                 }
                 var actionKey = ((SettingsBinding.Action)row.Binding).Key;
@@ -305,111 +295,8 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         parent.Children.Add(card);
         if (warning is not null)
             parent.Children.Add(warning);
-        if (library)
-            parent.Children.Add(FoundPanel());
         return new RenderedRow(card, focus);
     }
-
-    /// <summary>A choice's word, with the accent swatch or the small window it gives where the engine asks for one.</summary>
-    private static object Look(SettingsChoiceStyle style, string id, string word)
-    {
-        if (style == SettingsChoiceStyle.Segmented)
-            return word;
-        var text = new TextBlock { Text = word, HorizontalAlignment = HorizontalAlignment.Center };
-        if (style == SettingsChoiceStyle.Swatches)
-        {
-            var colour = id == "ibis"
-                ? Windows.UI.Color.FromArgb(255, 0xC2, 0x3A, 0x1C)
-                : new Windows.UI.ViewManagement.UISettings().GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent);
-            var dot = new Microsoft.UI.Xaml.Shapes.Ellipse
-            {
-                Width = 14,
-                Height = 14,
-                Fill = new Microsoft.UI.Xaml.Media.SolidColorBrush(colour),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            return new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated, Children = { dot, text } };
-        }
-        if (style == SettingsChoiceStyle.Samples)
-        {
-            // "Aa" at the size the choice gives; the word under it names it.
-            var sample = new TextBlock
-            {
-                Text = TypeSample,
-                FontSize = id switch { "smaller" => 13, "larger" => 19, _ => 16 },
-                Height = 26,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Bottom,
-            };
-            AutomationProperties.SetAccessibilityView(sample, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
-            return new StackPanel { Spacing = DesignTokens.GapTight, Margin = new Thickness(0, DesignTokens.GapTight, 0, DesignTokens.GapTight), Children = { sample, text } };
-        }
-        var picture = new Grid { Width = 56, Height = 36, CornerRadius = new CornerRadius(DesignTokens.RadiusControl) };
-        static Microsoft.UI.Xaml.Media.SolidColorBrush Shade(byte value, byte alpha = 255) =>
-            new(Windows.UI.Color.FromArgb(alpha, value, value, value));
-        var accent = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
-        if (id is "comfortable" or "compact")
-        {
-            // Result rows as the picker lists them, the first chosen: two lines each, or one.
-            picture.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"];
-            picture.BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"];
-            picture.BorderThickness = new Thickness(1);
-            bool compact = id == "compact";
-            var list = new Grid { Margin = new Thickness(DesignTokens.GapTight) };
-            for (int row = 0; row < (compact ? 4 : 2); row++)
-            {
-                list.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-                var item = new StackPanel
-                {
-                    Spacing = DesignTokens.GapTight,
-                    Padding = new Thickness(DesignTokens.GapTight, 0, 0, 0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                };
-                item.Children.Add(SampleStroke(DesignTokens.Control, Shade(0x80, 0xB0)));
-                if (!compact)
-                    item.Children.Add(SampleStroke(DesignTokens.GapPage, Shade(0x80, 0x60)));
-                if (row == 0)
-                {
-                    var selection = new Border
-                    {
-                        CornerRadius = new CornerRadius(DesignTokens.RadiusSmall),
-                        Background = accent,
-                        Opacity = 0.3,
-                    };
-                    Grid.SetRow(selection, row);
-                    list.Children.Add(selection);
-                }
-                Grid.SetRow(item, row);
-                list.Children.Add(item);
-            }
-            picture.Children.Add(list);
-            return new StackPanel { Spacing = DesignTokens.GapTight, Margin = new Thickness(0, DesignTokens.GapTight, 0, DesignTokens.GapTight), Children = { picture, text } };
-        }
-        picture.ColumnDefinitions.Add(new ColumnDefinition());
-        picture.ColumnDefinitions.Add(new ColumnDefinition());
-        // Light, dark, or light with its right half dark for following Windows.
-        var left = Shade(id == "dark" ? (byte)0x29 : (byte)0xF7);
-        var right = Shade(id == "light" ? (byte)0xF7 : (byte)0x29);
-        var halves = new[] { new Border { Background = left }, new Border { Background = right } };
-        Grid.SetColumn(halves[1], 1);
-        picture.Children.Add(halves[0]);
-        picture.Children.Add(halves[1]);
-        var lines = new StackPanel { Spacing = DesignTokens.GapTight, Margin = new Thickness(DesignTokens.GapRelated) };
-        foreach (var (length, coloured) in new[] { (26.0, false), (32.0, true), (20.0, false) })
-            lines.Children.Add(SampleStroke(length, coloured ? accent : Shade(0x80, 0x60)));
-        Grid.SetColumnSpan(lines, 2);
-        picture.Children.Add(lines);
-        return new StackPanel { Spacing = DesignTokens.GapTight, Margin = new Thickness(0, DesignTokens.GapTight, 0, DesignTokens.GapTight), Children = { picture, text } };
-    }
-
-    private static Border SampleStroke(double width, Microsoft.UI.Xaml.Media.Brush brush) => new()
-    {
-        Width = width,
-        Height = DesignTokens.GapTight,
-        CornerRadius = Themed.FullRadius(DesignTokens.GapTight),
-        HorizontalAlignment = HorizontalAlignment.Left,
-        Background = brush,
-    };
 
     private readonly List<(SettingsRowId Row, TextBlock State)> rowStates = [];
 
@@ -750,96 +637,12 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             Record(editable ? recording : null);
     }
 
-    /// <summary>Welcome presents the engine's choices directly. Sample only opts into the practice page.</summary>
-    internal void AddWelcomeLibraries(Panel parent)
-    {
-        var words = SettingsDeclaration.Onboarding;
-        var use = Choice(words.Zotero, "\uE8F1", words.HelloFound, () =>
-        {
-            if (saved?.Libraries.FirstOrDefault() is { File: null })
-            {
-                sample = false;
-                UpdateLibrary();
-            }
-            else
-                SubmitLibrary(new SettingsChangeRequestChooseZotero());
-        });
-        var recommended = new Border
-        {
-            CornerRadius = new CornerRadius(DesignTokens.RadiusCard),
-            Padding = new Thickness(DesignTokens.GapRelated, DesignTokens.GapTight,
-                DesignTokens.GapRelated, DesignTokens.GapTight),
-            Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["ControlFillColorSecondaryBrush"],
-            Child = new TextBlock { Text = Text("settings-welcome-recommended"),
-                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] },
-        };
-        use.Content = recommended;
-        var file = Choice(words.File, "\uE8A5", "settings-welcome-file-line", () =>
-            chooseFile(window, this, saved?.Libraries.FirstOrDefault() is { Fix.Id: PickerFix.LocateLibrary } missing ? missing.File : null));
-        var create = Choice(words.Create, "\uE8A7", "settings-welcome-create-line", Create);
-        var samples = Choice(words.Sample, "\uE735", "settings-welcome-sample-line", () =>
-        {
-            sample = true;
-            UpdateLibrary();
-        });
-        var restore = Choice("usePreviousZotero", "\uE81C", null, () => SubmitLibrary(new SettingsChangeRequestRestoreNightly()));
-        var retry = Choice("tryAgain", "\uE72C", null, reloadLibrary);
-        parent.Children.Add(FoundPanel());
-
-        updateWelcome = () =>
-        {
-            var source = saved?.Libraries.FirstOrDefault();
-            bool zoteroSaved = source is { File: null };
-            bool fileChosen = !sample && source?.File is not null;
-            use.Visibility = zoteroSaved || ZoteroFound ? Visibility.Visible : Visibility.Collapsed;
-            recommended.Visibility = zoteroSaved ? Visibility.Collapsed : Visibility.Visible;
-            file.Description = fileChosen ? source!.Name : Text("settings-welcome-file-line");
-            bool previousZotero = sources?.Sources.Any(offered => offered.Id == SettingsLibrarySourceId.PreviousZotero) == true;
-            restore.Visibility = previousZotero && source is null ? Visibility.Visible : Visibility.Collapsed;
-            retry.Visibility = !connected || source?.Fix?.Id == PickerFix.ReloadLibrary ? Visibility.Visible : Visibility.Collapsed;
-            retry.IsEnabled = !choosing;
-            foreach (var card in new[] { use, file, create, samples, restore })
-            {
-                card.IsEnabled = editable && !choosing;
-                bool selected = card == samples ? sample : card == file ? fileChosen : card == use && zoteroSaved && !sample;
-                card.ActionIcon = new FontIcon { Glyph = selected ? "\uE73E" : "\uE76C", FontSize = 14 };
-                AutomationProperties.SetItemStatus(card, selected ? Text("settings-welcome-done") : "");
-            }
-        };
-
-        SettingsCard Choice(string title, string glyph, string? line, Action choose)
-        {
-            var card = new SettingsCard
-            {
-                Header = Text(title), Description = line is null ? "" : Text(line),
-                HeaderIcon = new FontIcon { Glyph = glyph }, IsClickEnabled = true,
-            };
-            card.Click += (_, _) => choose();
-            parent.Children.Add(card);
-            return card;
-        }
-
-        void Create()
-        {
-            try
-            {
-                string name = Text("settings-welcome-filename");
-                if (LibraryFilePicker.SaveNew(window, "bib", Text(words.Create), name, Path.GetExtension(name)) is { } path)
-                    SubmitLibrary(new SettingsChangeRequestCreateFile(path));
-            }
-            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
-            {
-                ShowProblem(Text("requestFailed"));
-            }
-        }
-    }
-
-    private Button LibraryButton(SettingsCard card)
+    private void LibraryStatus(SettingsCard card)
     {
         libraryCard = card;
         card.HeaderIcon = new SymbolIcon(Symbol.Library);
-        libraryAction = new Button { IsEnabled = false };
-        libraryAction.Click += (_, _) => ChooseLibrary();
+        card.Content = libraryStatus;
+        AutomationProperties.SetLiveSetting(libraryStatus, AutomationLiveSetting.Polite);
         reload = AddChoice(Text("tryAgain"), reloadLibrary);
         libraryChoices.Closed += (_, _) =>
         {
@@ -848,11 +651,10 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             chooseFileAfterMenu = false;
             window.DispatcherQueue.TryEnqueue(() => chooseFile(window, this, null));
         };
-        return libraryAction;
     }
 
     /// <summary>Libraries other reference managers have open (JabRef), under the library row in
-    /// Welcome and Settings, each one click away. The engine fills them on a discovery read.</summary>
+    /// Welcome, each one click away. The engine fills them on a discovery read.</summary>
     private StackPanel FoundPanel()
     {
         var heading = new TextBlock
@@ -937,16 +739,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             chooseFile(window, this, missing);
         else if (sources is null && reload?.Visibility != Visibility.Visible)
             chooseFile(window, this, null);
-        else if (libraryAction is { } action)
+        else if (libraryCard is { } action)
             libraryChoices.ShowAt(action);
     }
-
-    /// <summary>Welcome's library choices, the same requests as the library menu.</summary>
-    internal void UseZotero() => SubmitLibrary(new SettingsChangeRequestChooseZotero());
-
-    internal void ChooseLibraryFile() => chooseFile(window, this, null);
-
-    internal void CreateLibrary(string file) => SubmitLibrary(new SettingsChangeRequestCreateFile(file));
 
     private void SubmitLibrary(SettingsChangeRequest request)
     {
@@ -966,7 +761,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     private void OfferRequestedChoice()
     {
-        if (!chooseWhenReady || !checkedSources || !editable || libraryAction is not { IsEnabled: true } button)
+        if (!chooseWhenReady || !checkedSources || !editable || libraryCard is not { IsEnabled: true } button)
             return;
         chooseWhenReady = false;
         window.DispatcherQueue.TryEnqueue(() =>
@@ -976,12 +771,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         });
     }
 
-    /// <summary>A library choice is on its way to the engine.</summary>
-    internal bool ChoosingLibrary => choosing;
-
-    /// <summary>The engine answered a library choice, saved or refused.</summary>
-    internal Action? OnLibraryChoiceFinished { get; set; }
-
     internal void FinishLibraryChoice(string? problem)
     {
         choosing = libraryRequestPending = false;
@@ -989,10 +778,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             return;
         ShowProblem(problem);
         UpdateLibrary();
-        OnLibraryChoiceFinished?.Invoke();
         window.DispatcherQueue.TryEnqueue(() =>
         {
-            if (!closed && libraryAction is { IsLoaded: true, IsEnabled: true } action)
+            if (!closed && libraryCard is { IsLoaded: true, IsEnabled: true } action)
                 action.Focus(FocusState.Programmatic);
         });
     }
@@ -1002,9 +790,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         if (closed)
             return;
 
-        if (state?.Libraries.FirstOrDefault() is { } source &&
-            (source.File != LibraryPath || saved?.Libraries.Length == 0 || libraryRequestPending))
-            sample = false;
         saved = state;
         editable = canEdit && state is not null;
         shortcutEditable = canSave && state is not null;
@@ -1023,7 +808,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         if (discovered)
         {
             checkedSources = true;
-            zotero = state?.ZoteroPresence;
             if (state?.LibrarySources is { } declared)
                 ShowSources(declared);
         }
@@ -1050,33 +834,33 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     private void UpdateLibrary()
     {
-        if (libraryAction is not { } action || libraryCard is not { } card)
+        if (libraryCard is not { } card)
         {
-            updateWelcome?.Invoke();
             ShowFound();
             return;
         }
 
         var source = saved?.Libraries.FirstOrDefault();
         card.Header = source?.Name ?? Text("noLibrarySelected");
-        card.Description = source?.Status ?? Text("chooseHint");
-        string label = !connected ? Text("tryAgain") : source?.Fix is { Id: PickerFix.LocateLibrary } locate
-            ? locate.Label : Text(source is null ? "choose" : "settingsReplaceLibrary");
-        action.Content = label;
-        AutomationProperties.SetName(action, label);
-        action.IsEnabled = !choosing && (!connected || (editable && saved is { LibraryExtensions.Length: > 0 }));
+        libraryStatus.Text = source?.Status ?? "";
+        libraryStatus.Visibility = source is null ? Visibility.Collapsed : Visibility.Visible;
         reload!.Visibility = source?.Fix is { Id: PickerFix.ReloadLibrary } ? Visibility.Visible : Visibility.Collapsed;
         if (source?.Fix is { Id: PickerFix.ReloadLibrary } fix)
         {
             reload.Text = fix.Label;
             AutomationProperties.SetName(reload, fix.Label);
         }
-        ShowFound();
     }
 
     internal void Complete(SettingsChangeRequest request, string? problem)
     {
-        if (request is SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetAppDelivery)
+        if (request is SettingsChangeRequestChooseWritingPlaces)
+        {
+            WritingSaved?.Invoke(problem is null);
+            WritingSaved = null;
+            ShowProblem(problem);
+        }
+        else if (request is SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetAppDelivery)
         {
             pendingPreferences = Math.Max(0, pendingPreferences - 1);
             if (!closed)

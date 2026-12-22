@@ -10,6 +10,7 @@ namespace IbisPicker;
 public sealed partial class PickerWindow
 {
     private WelcomeWindow? welcomeWindow;
+    private bool offeredWelcome;
     private SettingsWindow? settingsWindow;
     private CancellationTokenSource? libraryWatch;
     private string? changeSession;
@@ -33,7 +34,6 @@ public sealed partial class PickerWindow
             // Welcome's practice pages: the real shortcut opens the practice picker over sample papers.
             if (fromShortcut && welcome.WaitingForShortcut)
             {
-                welcome.PracticeOpened();
                 WelcomePractice();
             }
             else
@@ -68,11 +68,10 @@ public sealed partial class PickerWindow
                     return;
 
                 ConfirmSettings(state);
-                if (state.FirstRun)
+                if (!offeredWelcome && !fromShortcut && state.FirstRun)
                 {
+                    OpenIbisWindow();
                     ShowWelcome(forceForeground);
-                    if (pickerLink is null)
-                        await WindowsLoginItem.ApplyDefaultOnceAsync();
                 }
                 else if (query is null)
                     ShowSavedLibrary(forceForeground);
@@ -133,18 +132,15 @@ public sealed partial class PickerWindow
             return;
         }
 
-        var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost, WelcomePractice, ShowZoteroWeb);
+        offeredWelcome = true;
+        var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost,
+            WelcomePractice, () => ShowSettingsPage(SettingsPageId.Libraries),
+            () => OpenIbisWindow(), () => ShowPopup(forceForeground: true));
         welcomeWindow = window;
         ApplyAppearance(window);
-        window.DiscoveryPageChanged += UpdateLibraryWatch;
-        window.Closed += (_, _) =>
-        {
-            welcomeWindow = null;
-            UpdateLibraryWatch();
-        };
+        window.Closed += (_, _) => welcomeWindow = null;
         UpdateSettingsRows(discovered: libraryDiscovery is not null);
         BringForward(window, fromShortcut);
-        UpdateLibraryWatch();
     }
 
     internal void ShowUpdateSettings() => ShowSettingsPage(SettingsPageId.General);
@@ -211,7 +207,7 @@ public sealed partial class PickerWindow
     private void UpdateLibraryWatch()
     {
         bool discover = !closing.IsCancellationRequested &&
-            (welcomeWindow?.ShowsLibrarySetup == true || settingsWindow?.ShowsLibrarySetup == true);
+            settingsWindow?.ShowsLibrarySetup == true;
         if (discover && libraryWatch is null)
         {
             var watch = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
@@ -278,7 +274,7 @@ public sealed partial class PickerWindow
     }
 
     // Discovery also observes paths outside the selected library. Keep that
-    // watch only while its Settings or Welcome page is actually visible.
+    // watch only while its Libraries page is actually visible.
     private async Task WatchLibrarySetup(CancellationTokenSource watch)
     {
         using (watch)
@@ -535,7 +531,7 @@ public sealed partial class PickerWindow
 
     private void SubmitSettingsChange(SettingsRows origin, SettingsChangeRequest request)
     {
-        if (request is (SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or SettingsChangeRequestSetAppDelivery or
+        if (request is (SettingsChangeRequestSet or SettingsChangeRequestChooseWritingPlaces or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or SettingsChangeRequestSetAppDelivery or
             SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset or SettingsChangeRequestClearHistory)
             && ReferenceEquals(settingsWindow?.Rows, origin))
             preferencesChanged = true;
@@ -735,7 +731,7 @@ public sealed partial class PickerWindow
         {
             return refusal.Error.Text;
         }
-        if (request is SettingsChangeRequestPauseAi or SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or
+        if (request is SettingsChangeRequestPauseAi or SettingsChangeRequestSet or SettingsChangeRequestChooseWritingPlaces or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or
             SettingsChangeRequestSetShortcut or SettingsChangeRequestSetAppDelivery or
             SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset or SettingsChangeRequestClearHistory || closing.IsCancellationRequested)
             return null;

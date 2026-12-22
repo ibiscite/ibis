@@ -564,7 +564,7 @@ internal sealed class PickerEngine : IDisposable
         catch (IOException) when (held && !cancellation.IsCancellationRequested)
         {
             // The picker closed, but the failed acknowledgement prevented insertion.
-            return new DeliveryReceipt(false, new DeliveryEffectWriteFailed(), Show: true,
+            return new DeliveryReceipt(false, new DeliveryEffectWriteFailed(), NeedsAttention: true, Show: true,
                 Text: SettingsDeclaration.Text("wordInsertFailed"));
         }
         if (grant.Editor is not null)
@@ -606,7 +606,7 @@ internal sealed class PickerEngine : IDisposable
                 DeliveryEffectWordInserted => "wordInserted",
                 _ => "wordInsertFailed",
             };
-            return new DeliveryReceipt(false, effect, Show: true, Text: SettingsDeclaration.Text(word));
+            return new DeliveryReceipt(false, effect, NeedsAttention: true, Show: true, Text: SettingsDeclaration.Text(word));
         }
     }
 
@@ -620,7 +620,7 @@ internal sealed class PickerEngine : IDisposable
             (DestinationSend.Unconfirmed, false) => "deliveryAppUnconfirmedCopyFailed",
             _ => throw InvalidResponse("destination-send"),
         };
-        return new DeliveryReceipt(false, destination, Show: true, Text: SettingsDeclaration.Text(word));
+        return new DeliveryReceipt(false, destination, NeedsAttention: true, Show: true, Text: SettingsDeclaration.Text(word));
     }
 
     private static readonly bool TimingEnabled = Environment.GetEnvironmentVariable("IBIS_PICKER_TIMING") == "1";

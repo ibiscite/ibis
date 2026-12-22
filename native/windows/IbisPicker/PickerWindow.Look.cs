@@ -17,7 +17,9 @@ public sealed partial class PickerWindow
     private ItemsPresenter? resultsPresenter;
     private double fittedHeight;
 
-    private double TextFactor => textSize switch
+    private double TextFactor => ScaleFor(textSize);
+
+    internal static double ScaleFor(TextSize size) => size switch
     {
         TextSize.Smaller => 0.85,
         TextSize.Larger => 1.5,

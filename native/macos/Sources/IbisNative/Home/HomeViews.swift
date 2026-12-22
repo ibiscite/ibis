@@ -208,6 +208,9 @@ private struct HomeLibraryTools: View {
                 .disabled(store.libraryBusy)
             }
             Section(words.library) {
+                if store.syncPending, let review = store.reviewSync {
+                    Button(PickerWords.text(.syncAlertTitle), action: review)
+                }
                 if let overview = store.overview {
                     LabeledContent {
                         if let references = overview.references { Text(references) }

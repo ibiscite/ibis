@@ -799,10 +799,6 @@ pub(crate) mod destinations {
         DESTINATIONS.iter().rev().map(|module| module.row())
     }
 
-    pub(crate) fn word_row() -> Row {
-        destinations_word::Module.row()
-    }
-
     pub(crate) fn integration(request: IntegrationRequest) -> Result<IntegrationResult, EngineError> {
         use IntegrationAction::*;
         let id = match request.action {

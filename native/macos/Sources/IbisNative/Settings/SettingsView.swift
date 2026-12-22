@@ -15,7 +15,7 @@ struct SettingsRoot: View {
     let loginItem: LoginItem
     let libraries: LibrarySources
     let aiAdditions: AiAdditions?
-    let fixLibrary: (PickerFix) -> Void
+    let reloadLibrary: () -> Void
     @FocusState private var searchFocus: Bool
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var narrow = false
@@ -38,7 +38,7 @@ struct SettingsRoot: View {
                                 .disabled(model.busy)
                         } else {
                             SettingsDetailContents(
-                            target: target, model: model, fixLibrary: fixLibrary,
+                            target: target, model: model,
                             copyDiagnostics: {
                                 model.copyDiagnostics(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil)
                             },
@@ -52,7 +52,7 @@ struct SettingsRoot: View {
                     .environment(\.backgroundMaterial, nil)
                 } else {
                     SettingsPaneView(pane: model.pane, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                                 libraries: libraries, aiAdditions: aiAdditions, fixLibrary: fixLibrary)
+                                 libraries: libraries, aiAdditions: aiAdditions, reloadLibrary: reloadLibrary)
                     .id(model.pane)
                 }
                 if let undo = model.resetUndo {
@@ -73,17 +73,10 @@ struct SettingsRoot: View {
                              : detailTitle ?? model.pane.title)
             .onChange(of: model.details.last) { _, _ in detailTitle = nil }
             .toolbar {
-                if !model.details.isEmpty || model.pane.parent != nil {
+                if !model.details.isEmpty {
                     ToolbarItem(placement: .navigation) {
-                        Button {
-                            if !model.details.isEmpty {
-                                model.details.removeLast()
-                            } else if let parent = model.pane.parent {
-                                model.choose(parent)
-                            }
-                        } label: {
-                            let back = model.details.isEmpty ? model.pane.parent?.title : model.pane.title
-                            Label(back ?? model.pane.title, systemImage: "chevron.backward")
+                        Button { model.details.removeLast() } label: {
+                            Label(model.pane.title, systemImage: "chevron.backward")
                         }
                         .keyboardShortcut("[", modifiers: .command)
                     }
@@ -132,23 +125,22 @@ struct SettingsRoot: View {
         return List(selection: selection) {
             if !searchingSettings {
                 Section {
-                    ForEach(SettingsPane.allCases.filter { $0.parent == nil && $0 != .about }, id: \.self) { pane in
+                    ForEach(SettingsPane.allCases.filter { $0 != .about }, id: \.self) { pane in
                         sidebarLabel(pane)
-                        ForEach(SettingsPane.allCases.filter { $0.parent == pane }, id: \.self) { child in
-                            sidebarLabel(child)
-                        }
                     }
                 }
                 Section {
                     sidebarLabel(.about)
                 }
             } else {
+                Text(SettingsDeclaration.text("settings-matching", model.query)).font(.headline)
                 if model.searching {
                     ProgressView().controlSize(.small)
                 } else if let problem = model.searchProblem {
                     Text(problem).foregroundStyle(.secondary)
                 } else if model.matches.isEmpty {
                     Text(PickerWords.text(.settingsNoResults, model.query)).foregroundStyle(.secondary)
+                    Button(SettingsDeclaration.text("settings-clear-query")) { model.query = ""; searchFocus = true }
                 }
                 // Results group under their pane, as the sidebar groups panes,
                 // so a pane's name and icon are said once, not on every row.
@@ -171,10 +163,10 @@ struct SettingsRoot: View {
     private var matchGroups: [(root: SettingsPane, matches: [SettingsMatch])] {
         var groups: [(root: SettingsPane, matches: [SettingsMatch])] = []
         for match in model.matches {
-            if let index = groups.firstIndex(where: { $0.root == match.pane.root }) {
+            if let index = groups.firstIndex(where: { $0.root == match.pane }) {
                 groups[index].matches.append(match)
             } else {
-                groups.append((match.pane.root, [match]))
+                groups.append((match.pane, [match]))
             }
         }
         return groups
@@ -184,10 +176,6 @@ struct SettingsRoot: View {
         Button { model.reveal(match) } label: {
             VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                 Text(match.title).lineLimit(2)
-                // A setting on a page inside the pane names that page.
-                if match.pane != match.pane.root {
-                    Text(match.pane.title).macTextStyle(.caption).foregroundStyle(supportingInk)
-                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -203,10 +191,9 @@ struct SettingsRoot: View {
         Label {
             Text(pane.title)
         } icon: {
-            SettingsSidebarIcon(pane: pane)
+            Image(systemName: pane.symbol)
                 .anchor(.sidebarIcon(pane.rawValue), if: ReviewState.requested != nil)
         }
-        .padding(.leading, pane.parent == nil ? 0 : DesignTokens.gapSection)
         .anchor(.systemSelection, if: ReviewState.requested != nil && model.pane == pane)
         .tag(SidebarRow.pane(pane))
     }
@@ -221,7 +208,7 @@ private struct SettingsPaneView: View {
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
     let aiAdditions: AiAdditions?
-    let fixLibrary: (PickerFix) -> Void
+    let reloadLibrary: () -> Void
     @State private var flashed: SettingsReveal?
     @State private var confirmingPageReset = false
     /// Closed groups the person opened, or a search opened, on this page.
@@ -233,7 +220,6 @@ private struct SettingsPaneView: View {
         let changed = model.saved?.changedRows ?? []
         return pane.page.groups.contains { group in
             group.rows.contains { row in
-                if row.binding == .native(key: .loginItem) { return loginItem.status.isOn }
                 if row.binding == .native(key: .automaticUpdates) { return model.updates?.automatic == false }
                 return changed.contains(row.id)
             }
@@ -301,7 +287,7 @@ private struct SettingsPaneView: View {
                     }
                 }
                 if group.id == "appearance", let saved {
-                    Section { AppearancePreview(preferences: saved.preferences) }
+                    Section { AppearancePreview(preferences: saved.preferences, row: saved.appearanceSample) }
                 }
             }
             if pane == .shortcuts, !previewKeys.isEmpty {
@@ -345,7 +331,7 @@ private struct SettingsPaneView: View {
         .alert(SettingsDeclaration.text("settings-reset-page-confirm"), isPresented: $confirmingPageReset) {
             Button(SettingsDeclaration.text("settings-cancel"), role: .cancel) {}
             Button(SettingsDeclaration.text(pane.page.reset), role: .destructive) {
-                model.resetPage(pane, login: loginItem)
+                model.resetPage(pane)
             }
         }
         .onChange(of: revealable, initial: true) { _, target in
@@ -374,7 +360,7 @@ private struct SettingsPaneView: View {
         ForEach(rows, id: \.id) { row in
             let landing = model.revealed.flatMap { $0.row == row.id ? $0 : nil }
             SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                            libraries: libraries, fixLibrary: fixLibrary, focus: $focused)
+                            libraries: libraries, reloadLibrary: reloadLibrary, focus: $focused)
                 .frame(minHeight: MacLayout.settingsRowHeight)
                 .padding(.leading, follows(row, in: rows) ? DesignTokens.gapSection : 0)
                 .listRowBackground(flashed?.row == row.id ? Color.accentColor.opacity(MacLayout.flashOpacity) : nil)
@@ -477,20 +463,20 @@ struct SettingsRowView: View {
     @ObservedObject var shortcuts: OpeningShortcuts
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
-    let fixLibrary: (PickerFix) -> Void
+    let reloadLibrary: () -> Void
     let focus: FocusState<SettingsRowId?>.Binding
     @State private var confirmingReset = false
 
     /// Settings and Welcome draw declared rows with this one view.
     init(row: SettingsRow, model: SettingsModel, shortcuts: OpeningShortcuts, loginItem: LoginItem,
-         libraries: LibrarySources, fixLibrary: @escaping (PickerFix) -> Void,
+         libraries: LibrarySources, reloadLibrary: @escaping () -> Void,
          focus: FocusState<SettingsRowId?>.Binding) {
         self.row = row
         self.model = model
         self.shortcuts = shortcuts
         self.loginItem = loginItem
         self.libraries = libraries
-        self.fixLibrary = fixLibrary
+        self.reloadLibrary = reloadLibrary
         self.focus = focus
     }
 
@@ -549,7 +535,6 @@ struct SettingsRowView: View {
                     switch style {
                     case .segmented: picker.pickerStyle(.segmented)
                     case .menu: picker.pickerStyle(.menu)
-                    case .swatches, .thumbnails, .samples: SettingsLookPicker(options: options, selection: choice, style: style)
                     }
                 }
             }
@@ -581,7 +566,7 @@ struct SettingsRowView: View {
                     .modifier(revealFocus(activate: open))
             } else {
                 SettingsDetailContents(
-                    target: target, model: model, fixLibrary: fixLibrary,
+                    target: target, model: model,
                     copyDiagnostics: {
                         model.copyDiagnostics(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil)
                     }
@@ -595,10 +580,9 @@ struct SettingsRowView: View {
             if let state = statusState(states) { status(state) }
         case let .action(button):
             if case let .openLink(address) = row.binding, let url = URL(string: address) {
-                let activate = { _ = NSWorkspace.shared.open(url) }
                 LabeledContent {
-                    Button(SettingsDeclaration.text(button), action: activate)
-                        .modifier(revealFocus(activate: activate))
+                    Link(SettingsDeclaration.text(button), destination: url)
+                        .focused(focus, equals: row.id)
                 } label: { label }
             } else if case let .action(key) = row.binding {
                 actionRow(key, button: button)
@@ -717,16 +701,12 @@ struct SettingsRowView: View {
 
     @ViewBuilder private var library: some View {
         LabeledContent {
-            if libraries.saved == nil {
-                Button(PickerWords.text(.choose)) { fixLibrary(.chooseLibrary) }
-                    .focused(focus, equals: row.id)
-            } else if let saved = libraries.saved {
+            if let saved = libraries.saved {
                 SpotlightSettings(library: saved).focused(focus, equals: row.id)
             }
         } label: {
             SavedLibrarySummary(libraries: libraries)
         }
-        FoundLibraryRows(model: model, libraries: libraries)
     }
 
     /// The state macOS reports for a native status row.
@@ -767,7 +747,7 @@ struct SettingsRowView: View {
         case .resetSettings: confirmingReset = true
         case .repairIbis: model.maintain(.repair)
         case .removeIbis: model.maintain(.uninstall)
-        case .reloadLibrary: fixLibrary(.reloadLibrary)
+        case .reloadLibrary: reloadLibrary()
         case .openPage: if let target = row.target { model.choose(target) }
         case .openLanguageSettings:
             // Language & Region, where Applications sets Ibis's own language.
@@ -885,8 +865,6 @@ private struct SettingsUpdatesRow: View {
                     switch style {
                     case .segmented: picker.pickerStyle(.segmented).fixedSize()
                     case .menu: picker.pickerStyle(.menu)
-                    case .swatches, .thumbnails, .samples:
-                        SettingsLookPicker(options: options, selection: $updates.channel, style: style)
                     }
                 }
                 .labelsHidden()
@@ -927,34 +905,5 @@ private struct SettingsUpdatesRow: View {
                            progress: updates.stateID == "downloading", fraction: updates.fraction,
                            canAct: state.action.map { updates.canPerform($0.id) } ?? false,
                            perform: updates.perform)
-    }
-}
-
-/// A pane's symbol in white on a rounded square of its colour, as System
-/// Settings draws its sidebar: one shape and size for every pane.
-struct SettingsSidebarIcon: View {
-    let pane: SettingsPane
-
-    var body: some View {
-        Image(systemName: pane.symbol)
-            .imageScale(.small)
-            .fontWeight(.semibold)
-            .foregroundStyle(.white)
-            .frame(width: DesignTokens.iconLead, height: DesignTokens.iconLead)
-            .background(tint.gradient, in: RoundedRectangle(cornerRadius: DesignTokens.radiusSmall, style: .continuous))
-            .accessibilityHidden(true)
-    }
-
-    private var tint: Color {
-        let color: NSColor = switch pane.root {
-        case .general: .systemGray
-        case .libraries: .systemBrown
-        case .citing: .systemRed
-        case .shortcuts: .systemIndigo
-        case .ai: .systemPurple
-        case .about: .systemBlue
-        default: .systemGray
-        }
-        return Color(nsColor: color)
     }
 }
