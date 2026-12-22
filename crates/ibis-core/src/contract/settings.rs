@@ -1162,6 +1162,8 @@ pub struct SettingsRowState {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsResult {
+    /// A private announcement after a native copy without a delivery ticket.
+    pub copy_confirmation: Option<String>,
     /// An invented reference rendered with the current picker fields.
     pub appearance_sample: super::picker::PickerRow,
     pub tray_library: super::picker::TrayLibrary,

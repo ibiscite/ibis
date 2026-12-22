@@ -22,6 +22,7 @@ fn word_fixture(name: &str) -> FieldsRequest {
     let path = format!("{}/../../fixtures/zotero/word/{name}.json", env!("CARGO_MANIFEST_DIR"));
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     FieldsRequest {
+        adopt_zotero: false,
         current_library: false,
         app: FieldsApp::Word,
         prefs: Some(fixture["prefs"].as_str().unwrap().into()),
@@ -88,9 +89,38 @@ fn code_json(code: &str) -> Value {
 }
 
 #[test]
+fn zotero_fields_require_consent_before_any_host_can_write() {
+    let (engine, _folder) = open(None);
+    for app in [FieldsApp::Word, FieldsApp::Libreoffice] {
+        let mut request = word_fixture("apa");
+        request.app = app;
+        request.style = Some("chicago-author-date".into());
+        request.fields[0].code = request.fields[0].code.replace(
+            "urn:ibis:document:item-a",
+            "http://zotero.org/users/local/Invented/items/ABC12345",
+        );
+        request.fields[0].text = "Hand edit".into();
+        assert_eq!(refused(&engine, &request), FieldsRefusal::ZoteroConfirmation);
+        request.adopt_zotero = true;
+        let adopted = answer(&engine, &request);
+        let edit = &adopted.edits[0];
+        assert!(edit.code_only);
+        assert_eq!(edit.text, "Hand edit");
+        assert_eq!(
+            code_json(&edit.code)["citationItems"],
+            code_json(&request.fields[0].code)["citationItems"]
+        );
+        apply(&mut request, &adopted);
+        request.adopt_zotero = false;
+        assert!(answer(&engine, &request).edits.is_empty());
+    }
+}
+
+#[test]
 fn a_new_document_gets_zotero_fields_and_preferences() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
+        adopt_zotero: false,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -157,6 +187,7 @@ const JOURNALS: &str = "\
 
 fn journal_document() -> FieldsRequest {
     FieldsRequest {
+        adopt_zotero: false,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -240,6 +271,7 @@ fn document_preferences_use_item_journal_abbreviations() {
 fn a_locator_edit_keeps_the_citation_and_refreshes_its_text() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
+        adopt_zotero: false,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -464,6 +496,7 @@ fn a_kept_copy_gets_its_own_id_and_custom_text_stays() {
 fn a_new_citation_writes_every_citation_of_its_work_with_the_library_record() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
+        adopt_zotero: false,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -511,6 +544,7 @@ fn a_new_citation_writes_every_citation_of_its_work_with_the_library_record() {
 fn an_unsorted_citation_keeps_its_order() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
+        adopt_zotero: false,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -564,6 +598,7 @@ fn a_restyle_between_text_and_notes_says_where_citations_go_and_prefs_must_be_zo
 fn too_many_new_references_are_refused_before_any_is_looked_up() {
     let (engine, _folder) = open(None);
     let request = FieldsRequest {
+        adopt_zotero: false,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -583,6 +618,7 @@ fn too_many_new_references_are_refused_before_any_is_looked_up() {
 fn a_kept_citation_carries_the_newest_record_too() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
+        adopt_zotero: false,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -653,6 +689,7 @@ fn note_placement_and_kind_survive_a_restyle_and_prefs_must_parse() {
 fn the_item_limit_counts_the_citations_already_there() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
+        adopt_zotero: false,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -682,6 +719,7 @@ fn a_record_the_style_leaves_out_of_its_bibliography_is_still_cited() {
         "{LIBRARY}@misc{{tide2020, author = {{Smith-Jones, Aino}}, title = {{Tide street}}, year = {{2020}}}}\n"
     )));
     let request = FieldsRequest {
+        adopt_zotero: false,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,
@@ -707,6 +745,7 @@ fn a_record_the_style_leaves_out_of_its_bibliography_is_still_cited() {
 fn google_docs_named_ranges_refresh_without_word_or_reference_mark_wrappers() {
     let (engine, _folder) = open(Some(LIBRARY));
     let mut request = FieldsRequest {
+        adopt_zotero: false,
         current_library: false,
         app: FieldsApp::GoogleDocs,
         prefs: None,
@@ -1096,6 +1135,7 @@ fn local_fields_follow_restores_and_merges_preserving_manual_text() {
         engine
     };
     let mut request = FieldsRequest {
+        adopt_zotero: false,
         current_library: false,
         app: FieldsApp::Word,
         prefs: None,

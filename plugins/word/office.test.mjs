@@ -29,6 +29,24 @@ function ibis(params) {
   return fields(executable, ["--file", library], params);
 }
 
+test("a Zotero decision applies only to the fields shown when the pane asked", async () => {
+  let text = "Initial";
+  let writes = 0;
+  const doc = {
+    read: async () => ({ fields: [{ id: "b1", code: "original", text, note: 0 }] }),
+    apply: async () => { writes++; return {}; },
+  };
+  const request = async (params) => params.adopt_zotero
+    ? { outcome: "refreshed", edits: [] }
+    : { outcome: "refused", reason: "zotero-confirmation" };
+  const refresh = (confirmZotero) => run("refresh", { confirmZotero }, doc, request);
+  await assert.rejects(refresh(() => false), { word: "actionFieldsRefused" });
+  await assert.rejects(refresh(() => { text = "Changed"; return true; }), { word: "actionDocumentChanged" });
+  assert.equal(writes, 0);
+  await refresh(() => true);
+  assert.equal(writes, 1);
+});
+
 async function lookup(params) {
   const { stdout } = await promisify(execFile)(executable, [
     "call", "clues", "--file", library, "--params", JSON.stringify(params), "--json",

@@ -261,7 +261,7 @@ export function pickerSession(opening, call, unavailable, { follow, suggestions 
       } finally {
         clearTimeout(timer);
         await send("picker/delivery-receipt", {
-          delivery: request.delivery, effect, attempted_paste: false, language: opening().language,
+          delivery: request.delivery, effect,
         }, until).catch(error => { throw failure(error); });
       }
     }),
