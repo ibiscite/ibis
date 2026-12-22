@@ -919,9 +919,11 @@ def first_run(binary):
                 click(welcome, say("settings-welcome-try-open"))
 
                 def picker_frame():
+                    # The Library behind Welcome has the same title and search label.
                     return next((node for node in walk(desktop)
                                  if node.getRole() == pyatspi.ROLE_FRAME
                                  and node.getState().contains(pyatspi.STATE_SHOWING)
+                                 and not named(node, say("home-local-import"))
                                  and named(node, say("picker-search-label"))), None)
 
                 frame = wait(picker_frame, "Welcome did not open the picker")
