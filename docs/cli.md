@@ -1130,7 +1130,7 @@ with no match has empty candidates and `decided: false`.
 
 ### Online actions
 
-Turn on **Online actions** in **Settings → Permissions**, then each service
+Turn on **Online actions** in **Settings → Libraries**, then each service
 an action needs under **Settings › Online › Online services**: every service
 is off until switched on. The CLI and MCP read the same app settings. For a
 headless profile, set `"online_actions": true` and, for example,

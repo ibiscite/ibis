@@ -527,6 +527,19 @@ test("references added one by one are cited together, in order", { skip: !proces
   assert.equal(editor.value, "See [@dale2025; @taylor2026, pp. 3-4].");
 });
 
+test("an empty search that answers late keeps the results already shown", async () => {
+  const { opened, plugin } = await modal({ file: references });
+  let answer;
+  const slow = new Promise((resolve) => (answer = resolve));
+  plugin.lately = slow;
+  plugin.engine.call = async () => ({ hits: [{ item: { object: { data: { csl: { title: "Invented Lanterns" } } } } }] });
+  const empty = opened.getSuggestions("");
+  const typed = await opened.getSuggestions("lanterns");
+  assert.equal(typed[0].title, "Invented Lanterns");
+  answer([]);
+  assert.equal(await empty, typed);
+});
+
 test("Obsidian citation choices leave composition keys and the draft alone", async () => {
   const { opened, plugin } = await modal({ file: references });
   const [suggest] = plugin.suggests;
@@ -542,6 +555,12 @@ test("Obsidian citation choices leave composition keys and the draft alone", asy
   assert.deepEqual(opened.picks, [item]);
   await opened.selectSuggestion(null, event);
   assert.equal(opened.opened, true);
+
+  // Enter on a button above the list presses that button.
+  let pressed = 0;
+  opened.inputEl.ownerDocument = { activeElement: { tagName: "BUTTON", click: () => pressed++ } };
+  await opened.selectSuggestion(null, { key: "Enter" });
+  assert.deepEqual([pressed, opened.opened], [1, true]);
 
   const editor = { cm: { composing: true }, getLine: () => "See @synt" };
   assert.equal(suggest.onTrigger({ line: 0, ch: 9 }, editor), null);
