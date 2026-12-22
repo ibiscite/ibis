@@ -1146,6 +1146,7 @@ name = "ibis-core"
 version = "0.3.13"
 dependencies = [
  "fluent-langneg",
+ "jiff",
  "memchr",
  "percent-encoding",
  "proptest",
