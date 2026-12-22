@@ -50,6 +50,15 @@ fn only_the_manifest_icons_may_be_shown_and_kept_by_another_origin() {
     }
 }
 
+/// A browser sends the pane's requests as `Origin: null` under no-referrer.
+#[test]
+fn the_pane_may_name_its_own_origin_and_names_it_nowhere_else() {
+    let mut sent = Vec::new();
+    send(&mut sent, "200 OK", "text/html; charset=utf-8", b"").unwrap();
+    let page = String::from_utf8(sent).unwrap();
+    assert!(page.contains("Referrer-Policy: same-origin\r\n"));
+}
+
 #[test]
 fn word_serves_fluent_modules_and_licences_from_the_pane_origin() {
     let engine = Engine::new().unwrap().without_file_watches();
