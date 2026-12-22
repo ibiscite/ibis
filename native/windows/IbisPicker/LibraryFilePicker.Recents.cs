@@ -1,4 +1,7 @@
 using System.Runtime.InteropServices;
+using Windows.Win32;
+using Windows.Win32.UI.Shell;
+using Windows.Win32.UI.Shell.Common;
 
 namespace IbisPicker;
 
@@ -21,11 +24,12 @@ internal static partial class LibraryFilePicker
     private static bool Persistent(string path) =>
         Path.IsPathFullyQualified(path) && !path.StartsWith(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase);
 
-    internal static void RememberDocument(string path)
+    internal static unsafe void RememberDocument(string path)
     {
         sessionDocuments = sessionDocuments.Prepend(path).Distinct(StringComparer.OrdinalIgnoreCase).Take(RecentLimit).ToArray();
         if (UseShellHistory && Persistent(path))
-            SHAddToRecentDocs(3 /* SHARD_PATHW */, path);
+            fixed (char* name = path)
+                PInvoke.SHAddToRecentDocs((uint)SHARD.SHARD_PATHW, name);
     }
 
     internal static Task<RecentDocument[]> RecentDocumentsAsync(string[] extensions)
@@ -47,24 +51,17 @@ internal static partial class LibraryFilePicker
         try
         {
             lists = (IApplicationDocumentLists)new ApplicationDocumentLists();
-            lists.GetList(0 /* ADLT_RECENT */, RecentLimit, typeof(IObjectArray).GUID, out items);
+            lists.GetList<IObjectArray>(APPDOCLISTTYPE.ADLT_RECENT, RecentLimit, out items);
             items.GetCount(out uint count);
             for (uint i = 0; i < count; i++)
             {
-                IShellItem? item = null;
                 try
                 {
-                    items.GetAt(i, typeof(IShellItem).GUID, out item);
-                    item.GetDisplayName(FileSystemPath, out string path);
-                    paths.Add(path);
+                    items.GetAt(i, out IShellItem item);
+                    paths.Add(ReadPath(item));
                 }
                 // A shell link may be inaccessible or have no filesystem path.
                 catch (Exception error) when (error is COMException or IOException or UnauthorizedAccessException or InvalidCastException) { }
-                finally
-                {
-                    if (item is not null)
-                        Marshal.ReleaseComObject(item);
-                }
             }
         }
         catch (Exception error) when (error is COMException or UnauthorizedAccessException or IOException) { }
@@ -76,25 +73,5 @@ internal static partial class LibraryFilePicker
                 Marshal.ReleaseComObject(lists);
         }
         return paths;
-    }
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern void SHAddToRecentDocs(uint flags, string path);
-
-    [ComImport, Guid("86BEC222-30F2-47E0-9F25-60D11CD75C28")]
-    private class ApplicationDocumentLists { }
-
-    [ComImport, Guid("3C594F9F-9F30-47A1-979A-C9E83D3D0A06"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IApplicationDocumentLists
-    {
-        void SetAppID([MarshalAs(UnmanagedType.LPWStr)] string appID);
-        void GetList(int type, uint limit, in Guid iid, out IObjectArray items);
-    }
-
-    [ComImport, Guid("92CA9DCD-5622-4BBA-A805-5E9F541BD8C9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IObjectArray
-    {
-        void GetCount(out uint count);
-        void GetAt(uint index, in Guid iid, out IShellItem item);
     }
 }

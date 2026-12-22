@@ -116,6 +116,11 @@ def run_references(executable, environment):
         return picker_request(cli, environment, "system/action",
                               {"language": "en-US", "action": dict(action=name, **values)})
 
+    def require_private():
+        if action("desktop-search", query="invented")["rows"]:
+            raise AssertionError("An unshared library appeared in Command Palette")
+
+    require_private()
     library, = action("spotlight-libraries")["libraries"]
     picker_request(cli, environment, "system/spotlight-change", {"library": library["id"], "enabled": True})
     hits = action("desktop-search", query="invented")["rows"]
@@ -137,7 +142,33 @@ def run_references(executable, environment):
                 sleep(.2)
             else:
                 raise AssertionError(f"Expected {title} in picker PID {process.pid}")
-    print("Verified cold and forwarded reference selection.")
+    picker_request(cli, environment, "system/spotlight-change", {"library": library["id"], "enabled": False})
+    require_private()
+    # Stand in for the other copy while it owns Ctrl+Shift+Y. Closing it
+    # should let the chosen copy register the shortcut on its next summon.
+    if not driver.user32.RegisterHotKey(None, 1, 0x0006, 0x59):
+        raise Refused("The opening shortcut is already in use")
+    try:
+        link = "ibis://cite?q="
+        with open_picker(executable, environment, module, driver, link + "lantern") as (process, automation):
+            read = picker_snapshot(process, automation)
+            for query in ("lantern", "harbour"):
+                if query == "harbour":
+                    driver.user32.UnregisterHotKey(None, 1)
+                    subprocess.run([executable, link + query], env=environment, check=True, timeout=20)
+                deadline = monotonic() + 25
+                while monotonic() < deadline and process.poll() is None:
+                    if any(driver.owner(w) == process.pid and driver.title(w) == "Ibis Picker"
+                           and read(w).get("query") == query for w in driver.windows()):
+                        break
+                    sleep(.2)
+                else:
+                    raise AssertionError(f"Expected the link query {query} in the chosen picker")
+            if driver.user32.RegisterHotKey(None, 1, 0x0006, 0x59):
+                raise AssertionError("The picker did not reclaim the released shortcut")
+    finally:
+        driver.user32.UnregisterHotKey(None, 1)
+    print("Verified reference sharing, revocation, cold and forwarded links and shortcut recovery.")
     return 0
 
 
