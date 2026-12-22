@@ -3,11 +3,8 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <x:Double x:Key="GapTight">4</x:Double>
-    <Thickness x:Key="GapTightInset">4</Thickness>
     <x:Double x:Key="GapRelated">8</x:Double>
-    <Thickness x:Key="GapRelatedInset">8</Thickness>
     <x:Double x:Key="GapGroup">12</x:Double>
-    <Thickness x:Key="GapGroupInset">12</Thickness>
     <x:Double x:Key="GapSection">16</x:Double>
     <Thickness x:Key="GapSectionInset">16</Thickness>
     <x:Double x:Key="GapPage">24</x:Double>

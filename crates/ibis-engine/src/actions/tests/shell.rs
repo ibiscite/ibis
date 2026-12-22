@@ -88,6 +88,14 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
         &detail["groups"][0]["rows"][0]["controls"][0],
         json!({"kind":"button","main":true,"action":{"kind":"pick-file","purpose":"sync-folder"}}),
     );
+    let links = s.run(ShellMethod::SettingsDetail, json!({"target":{"kind":"about-links"}}));
+    let rows = links["groups"][0]["rows"].as_array().unwrap();
+    assert!(!rows.is_empty());
+    for row in rows {
+        assert_eq!(row["controls"][0]["label"], row["label"]);
+        assert_eq!(row["controls"][0]["action"]["kind"], "open-link");
+        assert_eq!(row["controls"][0]["action"]["url"], row["id"]);
+    }
     let ai = s.request::<SettingsAi>(json!({})).unwrap();
     assert!(!ai["apps"].as_array().unwrap().is_empty());
     let stale = s.request::<SettingsAiChange>(json!({"app":"invented","operation":"connect","revision":key}));

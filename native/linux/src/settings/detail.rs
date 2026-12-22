@@ -199,10 +199,16 @@ impl Content {
                     action: Effect::OpenLink { url },
                     ..
                 } => {
-                    let link = gtk::LinkButton::with_label(&url, &label);
-                    link.set_valign(gtk::Align::Center);
-                    card.add_suffix(&link);
-                    card.set_activatable_widget(Some(&link));
+                    if label == row.label {
+                        card.add_suffix(&gtk::Image::from_icon_name("external-link-symbolic"));
+                        card.set_activatable(true);
+                        card.connect_activated(move |_| launch(&url));
+                    } else {
+                        let link = gtk::LinkButton::with_label(&url, &label);
+                        link.set_valign(gtk::Align::Center);
+                        card.add_suffix(&link);
+                        card.set_activatable_widget(Some(&link));
+                    }
                 }
                 Control::Button { label, action, main } => {
                     let button = gtk::Button::with_label(&label);

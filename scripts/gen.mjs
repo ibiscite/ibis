@@ -128,7 +128,7 @@ function nativeLayout({ tokens, collapse }, design) {
   const xaml = roles("windows").map(([key, value]) => {
     const name = pascal(key);
     if (key.startsWith("RADIUS_")) return `    <CornerRadius x:Key="${name}">${value}</CornerRadius>\n`;
-    if (key.startsWith("GAP_")) return `    <x:Double x:Key="${name}">${value}</x:Double>\n    <Thickness x:Key="${name}Inset">${value}</Thickness>\n`;
+    if (key === "GAP_SECTION" || key === "GAP_PAGE") return `    <x:Double x:Key="${name}">${value}</x:Double>\n    <Thickness x:Key="${name}Inset">${value}</Thickness>\n`;
     return `    <x:Double x:Key="${name}">${value}</x:Double>\n`;
   }).join("");
   const windowsRoles = new Map(roles("windows").map(([key, value]) => [pascal(key), value]));
