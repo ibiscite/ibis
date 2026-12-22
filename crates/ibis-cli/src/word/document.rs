@@ -279,7 +279,7 @@ pub(crate) enum Outcome {
         /// Citations with a reference the current library does not have.
         #[serde(skip_serializing_if = "is_zero")]
         unresolved: usize,
-        /// The library could not be read, so the details are the last known ones.
+        /// The library could not be read, so the document kept its own details.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         outdated: bool,
     },

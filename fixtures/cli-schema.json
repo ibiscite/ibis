@@ -31250,7 +31250,7 @@
                 "type": "boolean"
               },
               "outdated": {
-                "description": "The current library could not be read, so these are the details Ibis last had.",
+                "description": "The current library could not be read, so the document's own details were used.",
                 "type": "boolean"
               },
               "prefs": {
@@ -35710,7 +35710,7 @@
                 "type": "boolean"
               },
               "outdated": {
-                "description": "The current library could not be read, so these are the details Ibis last had.",
+                "description": "The current library could not be read, so the document's own details were used.",
                 "type": "boolean"
               },
               "prefs": {

@@ -227,7 +227,7 @@ pub struct FieldsAnswer {
     /// Field IDs and zero-based citation positions kept on embedded data.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub unresolved: BTreeMap<String, Vec<usize>>,
-    /// The current library could not be read, so these are the details Ibis last had.
+    /// The current library could not be read, so the document's own details were used.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outdated: bool,
     /// Entries in style order: identity, generated text, optional override.
