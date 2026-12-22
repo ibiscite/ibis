@@ -194,10 +194,10 @@ public partial class App : Application
             {
                 if (!Path.IsPathFullyQualified(root) || Path.GetFullPath(root) != root ||
                     profile != Path.Combine(root, "config") || !Directory.Exists(profile))
-                    throw new InvalidOperationException("Invalid test directory");
+                    throw new InvalidOperationException();
                 for (var dir = new DirectoryInfo(profile); dir is not null; dir = dir.Parent)
                     if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                        throw new InvalidOperationException("Linked test directory");
+                        throw new InvalidOperationException();
             }
             var suffix = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(profile)));
             name += "." + suffix;
