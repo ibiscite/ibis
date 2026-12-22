@@ -227,7 +227,7 @@ impl LocalLibrary {
                 record.aliases.clear();
                 record
             };
-            keys.assign(&mut record, observed)?;
+            keys.assign(&mut record, observed, private)?;
             if let Some(doi) = identifier {
                 dois.insert(doi, Some(index));
             }
@@ -264,6 +264,12 @@ impl LocalLibrary {
             .into_iter()
             .map(|(i, external)| (objects[i].id().clone(), external))
             .collect();
+        // Deleted in Zotero, or outside the libraries chosen now: Ibis keeps
+        // the record for documents that cite it, and stops offering it.
+        if private {
+            let mut index = 0..;
+            objects.retain(|_| !index.next().is_some_and(|index| bases.contains_key(&index)));
+        }
         let snapshot = merge::snapshot(&tx, objects)?;
         cancel.check()?;
         if keep {
@@ -655,6 +661,40 @@ mod tests {
             .query_row("SELECT data FROM objects", [], |r| r.get(0))
             .unwrap();
         assert!(raw.contains("chosen") && !raw.contains("suggestion") && !raw.contains("Invented"));
+    }
+
+    #[test]
+    fn copies_that_share_a_zotero_key_both_open_and_a_deleted_one_is_no_longer_offered() {
+        let home = TestHome::new().unwrap();
+        let mut library = LocalLibrary::open_in(&home.config_dir()).unwrap();
+        let copy = |place: &str| {
+            LibraryObject::Record(Record {
+                id: ItemRef {
+                    library: LibraryId::digest(place.as_bytes()),
+                    key: "ITEM0001".into(),
+                },
+                csl: serde_json::from_value(json!({"title": "Invented Tides", "type": "book"})).unwrap(),
+                citation_keys: vec![CitationKey {
+                    value: "tides".into(),
+                    source: CitationKeySource::BetterBibtex,
+                }],
+                aliases: vec![],
+                identifiers: vec![],
+                warnings: vec![],
+                added_at: None,
+            })
+        };
+        let mut read = |objects: Vec<LibraryObject>| {
+            let seen = Snapshot::new(objects).unwrap();
+            let library = library.apply(&seen, None, true, &Cancellation::default()).unwrap();
+            library.snapshot
+        };
+        let both = read(vec![copy("mine"), copy("group")]);
+        assert_eq!(both.objects().len(), 2);
+        assert!(both.unique_key_owner("tides").is_some());
+        let group = read(vec![copy("group")]);
+        assert_eq!(group.objects().len(), 1);
+        assert_eq!(read(vec![copy("mine"), copy("group")]), both);
     }
 
     #[test]
