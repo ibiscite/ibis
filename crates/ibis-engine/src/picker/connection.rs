@@ -498,7 +498,7 @@ pub struct Connection<'a> {
     editors: Arc<Editors>,
     editor: Option<editors::Request>,
     editor_listener: Option<Attached>,
-    last_delivery: Option<(DeliveryId, delivery::Expected, String, Option<String>)>,
+    last_delivery: Option<delivery::Granted>,
     ai_files: Option<watches::Files>,
     ai_dirty: Arc<AtomicBool>,
     library_files: Option<watches::Files>,
@@ -962,13 +962,10 @@ impl<'a> Connection<'a> {
                     &self.owner().view().settings.portable,
                 )
             }),
-            ShellMethod::DeliveryReceipt => answer::<shell_methods::DeliveryReceipt>(params, |request| {
-                let Some((id, expected, ..)) = &self.last_delivery else {
-                    return Err(ErrorCode::BadInput.into());
-                };
-                if *id != request.delivery || !expected.accepts(request.effect) {
-                    return Err(ErrorCode::BadInput.into());
-                }
+            ShellMethod::DeliveryReceipt => answer::<shell_methods::DeliveryReceipt>(params, |mut request| {
+                let grant = self.last_delivery.as_ref().ok_or(ErrorCode::BadInput)?;
+                grant.validate(&mut request)?;
+                let delivery::Granted { id, expected, .. } = grant;
                 if self.pending.as_ref().is_some_and(|(until, _)| Instant::now() >= *until) {
                     return Err(ErrorCode::TimedOut.into());
                 }
@@ -998,17 +995,8 @@ impl<'a> Connection<'a> {
                         changes.delivery(Some(ack), outcome);
                     }
                 }
-                let (delivered_text, project_notice) = self
-                    .last_delivery
-                    .take()
-                    .map(|(_, _, text, notice)| (Some(text), notice))
-                    .unwrap_or_default();
-                let mut receipt = delivery::receipt(
-                    crate::SYSTEM,
-                    request,
-                    &self.owner().view().settings.portable,
-                    delivered_text,
-                );
+                let grant = self.last_delivery.take().ok_or(ErrorCode::BadInput)?;
+                let (mut receipt, project_notice) = grant.finish(request, &self.owner().view().settings.portable);
                 self.session.set_receipt(&mut receipt, project_notice);
                 Ok(receipt)
             }),
@@ -2651,7 +2639,7 @@ impl<'a> Connection<'a> {
             && !self.session.shares_references()
             && !self.session.has_prepared_reference_list();
         let mut citation_text = None;
-        let mut delivered_text = None;
+        let mut granted = None;
         let mut editor_finished = false;
         let mut pasting = false;
         let (session, target, site) = (&self.session, self.target.as_ref(), self.site.as_ref());
@@ -2726,12 +2714,14 @@ impl<'a> Connection<'a> {
                 if accepted == DeliveryAck::Held && result.word.is_none() && !session.word_pane() {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
-                delivered_text = Some((
-                    delivery.clone(),
-                    delivery::Expected::from_grant(&result, accepted),
-                    result.text.clone(),
-                    result.project_notice,
-                ));
+                granted = Some(delivery::Granted {
+                    id: delivery.clone(),
+                    expected: delivery::Expected::from_grant(&result, accepted),
+                    text: result.text.clone(),
+                    project_notice: result.project_notice,
+                    target_label: result.plan.target_label,
+                    language: self.language,
+                });
                 if (accepted != DeliveryAck::Declined || result.destination_send.is_some()) && remember_citation {
                     citation_text = Some(SystemCitation {
                         text: result.text,
@@ -2773,7 +2763,7 @@ impl<'a> Connection<'a> {
                     self.keep();
                 }
                 let ack = copied?;
-                self.last_delivery = delivered_text;
+                self.last_delivery = granted;
                 if ack != DeliveryAck::Declined {
                     let citation = citation_text.map(|citation| {
                         let bibliography = self

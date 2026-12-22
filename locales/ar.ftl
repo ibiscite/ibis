@@ -751,7 +751,6 @@ picker-native-app = Ibis
 picker-native-reset-position = أعد ضبط موضع المنتقي
 picker-native-allow-paste = اسمح باللصق…
 picker-native-use-references = استخدم المراجع
-picker-native-copied-paste = نُسخ. اضغط ⌘V للصق.
 picker-native-check-document = تحقّق من { $name }…
 picker-native-bibliography-copied = نُسخت قائمة المراجع.
 picker-native-bibliography-saved = حُفظت قائمة المراجع.

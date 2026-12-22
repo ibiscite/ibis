@@ -1,4 +1,4 @@
-use super::delivery::{Context, deliver, receipt};
+use super::delivery::{Context, ReceiptFacts, deliver, receipt};
 use super::*;
 use crate::format::FormatFrom;
 use ibis_core::destination::System;
@@ -2600,13 +2600,26 @@ fn picker_words_reject_transport_diagnostics() {
 }
 
 #[test]
+fn shells_can_report_an_effect_but_cannot_supply_the_paste_decision() {
+    let mut report = json!({"delivery":"a".repeat(32), "effect":{"outcome":"copied","reason":null}});
+    assert!(serde_json::from_value::<PickerDeliveryReceiptRequest>(report.clone()).is_ok());
+    for key in ["attempted_paste", "target_label", "language", "word_refused"] {
+        report[key] = json!(false);
+        assert!(
+            serde_json::from_value::<PickerDeliveryReceiptRequest>(report.clone()).is_err(),
+            "{key}"
+        );
+        report.as_object_mut().unwrap().remove(key);
+    }
+}
+
+#[test]
 fn delivery_receipts_name_the_effect_and_the_platform_key() {
     let preferences = settings::Portable::default();
     let copied = |system, reason, app: Option<&str>| {
         let text = receipt(
             system,
-            PickerDeliveryReceiptRequest {
-                delivery: "a".repeat(32).try_into().unwrap(),
+            ReceiptFacts {
                 language: Language::English,
                 effect: DeliveryEffect::Copied { reason },
                 target_label: app.map(str::to_owned),
@@ -2631,8 +2644,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
     assert_eq!(copied(System::Linux, None, None), "Copied. Press Ctrl+V to paste.");
     let mut sent = receipt(
         System::Windows,
-        PickerDeliveryReceiptRequest {
-            delivery: "a".repeat(32).try_into().unwrap(),
+        ReceiptFacts {
             effect: DeliveryEffect::PasteSent {},
             target_label: Some("Word".into()),
             attempted_paste: true,
@@ -2652,8 +2664,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
     assert_eq!(sent.text, "Invented project refusal");
     let mut uncertain = receipt(
         System::Windows,
-        PickerDeliveryReceiptRequest {
-            delivery: "a".repeat(32).try_into().unwrap(),
+        ReceiptFacts {
             effect: DeliveryEffect::Unknown {
                 uncertainty: PasteUncertainty::PartialInput,
             },
@@ -2691,8 +2702,7 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
             let decide = |effect, attempted_paste| {
                 receipt(
                     System::Macos,
-                    PickerDeliveryReceiptRequest {
-                        delivery: "a".repeat(32).try_into().unwrap(),
+                    ReceiptFacts {
                         effect,
                         target_label: Some("Invented Writer".into()),
                         attempted_paste,
@@ -2763,8 +2773,7 @@ fn word_automation_refused_by_macos_offers_its_setting() {
     let fallback = |system| {
         receipt(
             system,
-            PickerDeliveryReceiptRequest {
-                delivery: "a".repeat(32).try_into().unwrap(),
+            ReceiptFacts {
                 effect: DeliveryEffect::WriteFailed {},
                 target_label: Some("Word".into()),
                 attempted_paste: true,

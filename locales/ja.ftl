@@ -2680,7 +2680,6 @@ picker-native-reset-position = ピッカーの位置をリセット
 picker-native-quit = Ibisを終了
 picker-native-allow-paste = ペーストを許可…
 picker-native-use-references = 参考文献を使用
-picker-native-copied-paste = コピーしました。⌘Vでペーストできます。
 picker-native-check-document = { $name } を確認…
 picker-native-bibliography-copied = 文献リストをコピーしました。
 picker-native-bibliography-saved = 文献リストを保存しました。

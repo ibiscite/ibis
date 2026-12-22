@@ -631,11 +631,11 @@ mod tests {
         let id = json!("a".repeat(32));
         lease.hold(id.clone(), true, None);
         let until = lease.limit().unwrap();
-        let receipt = json!({"delivery":id,"attempted_paste":false,"language":"en-US",
+        let receipt = json!({"delivery":id,
                              "effect":{"outcome":"word-inserted"}});
         for invalid in [
             json!({"delivery":id}),
-            json!({"delivery":id,"attempted_paste":false,"language":"en-US","effect":{"outcome":"paste-sent"}}),
+            json!({"delivery":id,"effect":{"outcome":"paste-sent"}}),
         ] {
             assert!(!lease.matches(ShellMethod::DeliveryReceipt, &invalid));
             assert_eq!(lease.deadline(until, Deadline::Read), until);
