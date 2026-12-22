@@ -3,11 +3,12 @@
 #[cfg(target_os = "macos")]
 #[test]
 fn bundled_native_toggle_opens_a_private_request_for_its_app() {
-    use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+    use ibis_engine::test_support::TestHome;
+    use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
-    let fixture = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     // The app reports its own path with symlinks resolved (/var is /private/var).
-    let root = &fixture.path().canonicalize().unwrap_or_else(|error| panic!("{error}"));
+    let fixture = TestHome::new().unwrap_or_else(|error| panic!("{error}"));
+    let root = fixture.path();
     let open = root.join("open");
     fs::write(
         &open,
@@ -23,7 +24,7 @@ fn bundled_native_toggle_opens_a_private_request_for_its_app() {
     let bundled = macos.join("ibis");
     fs::copy(standalone, &bundled).unwrap_or_else(|error| panic!("{error}"));
 
-    let output = Command::new(bundled)
+    let output = fixture.command(bundled)
         .env("PATH", root)
         .env("TMPDIR", root)
         .args(["toggle", "--json"])

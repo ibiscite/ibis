@@ -161,7 +161,19 @@ class McpSelectionProof(unittest.TestCase):
                 [self.ibis, "mcp", "--file", str(csl), "--file", str(bib)],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                env={**os.environ, "IBIS_CONFIG_DIR": str(root / "config")},
+                env={
+                    **os.environ,
+                    "HOME": str(root),
+                    "USERPROFILE": str(root),
+                    "APPDATA": str(root),
+                    "LOCALAPPDATA": str(root),
+                    "XDG_CONFIG_HOME": str(root),
+                    "XDG_CACHE_HOME": str(root),
+                    "XDG_DATA_HOME": str(root),
+                    "XDG_RUNTIME_DIR": str(root),
+                    "IBIS_CONFIG_DIR": str(root / "config"),
+                    "IBIS_TEST_PROFILE": "1",
+                },
             ) as self.child:
                 self.ids = itertools.count(1)
                 self.replies = queue.Queue()

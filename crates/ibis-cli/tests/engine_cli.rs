@@ -5,7 +5,6 @@ use crate::readiness;
 use ibis_engine::test_support::TestHome;
 use readiness::{READINESS_TIMEOUT, wait_for};
 use serde_json::{Value, json};
-use std::process::Command;
 fn ibis(args: &[&str]) -> std::process::Output {
     TestHome::new()
         .unwrap()
