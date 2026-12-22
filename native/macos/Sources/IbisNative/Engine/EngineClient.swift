@@ -124,53 +124,9 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    func homeModel(_ language: Language) async throws -> HomeModel {
-        try await onQueue {
-            try self.read(HomeModelMethod.self, HomeReadRequest(language: language), restoring: false)
-        }
-    }
-
-    func homeBrowse(_ language: Language, query: HomeLibraryQuery) async throws -> HomeLibraryView {
-        try await onQueue {
-            try self.read(HomeBrowseMethod.self, HomeBrowseRequest(language: language, query: query), restoring: false)
-        }
-    }
-
-    /// The Library page's account of the library: a quick read, never a window job.
-    func homeOverview(_ language: Language, libraryFile: URL?, browse: HomeSourceQuery?) async throws -> HomeLibraryOverview {
-        try await onQueue {
-            try self.read(HomeOverviewMethod.self,
-                          HomeOverviewRequest(browse: browse, language: language, libraryFile: libraryFile?.path), restoring: false)
-        }
-    }
-
-    func homeLibrary(_ request: HomeLibraryRequest) async throws -> HomeLibraryPage {
-        try await onQueue {
-            let link = try self.connect(restoring: false)
-            return try self.homeTurn(HomeLibraryMethod.self, request, on: link)
-        }
-    }
-
     @discardableResult
     func changeReference(_ request: SystemReferenceChange) async throws -> SystemReferenceChanged {
-        try await onQueue {
-            let link = try self.connect(restoring: false)
-            return try self.homeTurn(SystemReferenceChangeMethod.self, request, on: link)
-        }
-    }
-
-    func undoProjectAppend(_ append: ProjectAppendUndo, language: Language) async throws -> ProjectUndoResult {
-        try await onQueue {
-            let request = ProjectUndoRequest(language: language, project: append.project, token: append.token)
-            return try self.exchange(PickerProjectUndoMethod.self, request, on: self.connect(restoring: false))
-        }
-    }
-
-    /// Previews, applies or undoes one change to a `.bib` file.
-    func bib(_ request: BibRequest) async throws -> BibResult {
-        try await onQueue {
-            try self.exchange(BibRunMethod.self, request, on: self.connect(restoring: false))
-        }
+        try await requestSystemReferenceChange(request)
     }
 
     func startHome(_ request: HomeStartRequest) async throws -> HomeJobs {

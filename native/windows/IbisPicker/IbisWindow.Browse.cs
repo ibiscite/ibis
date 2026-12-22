@@ -26,7 +26,7 @@ public sealed partial class IbisWindow
 
     private async Task ReadLibraryBrowseAsync(PickerEngine client)
     {
-        var view = await client.ReadHomeBrowseAsync(libraryQuery, closing.Token);
+        var view = await client.HomeBrowseAsync(new(client.InterfaceLanguage, libraryQuery), closing.Token);
         closing.Token.ThrowIfCancellationRequested();
         libraryView = view;
         libraryQuery = view.Query;

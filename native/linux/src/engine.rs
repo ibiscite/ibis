@@ -225,7 +225,7 @@ impl Stream {
             }
             Turn::CopyRecent(copy, file) => {
                 let action = SystemAction::Recent { copy };
-                match self.call::<shell_methods::SystemAction>(&SystemActionRequest {
+                match self.request_system_action(&SystemActionRequest {
                     file,
                     action,
                     language: catalogue::language(),
@@ -405,13 +405,13 @@ impl Stream {
 
     /// The Ibis window's sections and words.
     pub fn home_model(&mut self) -> io::Result<HomeModel> {
-        self.call::<shell_methods::HomeModel>(&HomeReadRequest {
+        self.request_home_model(&HomeReadRequest {
             language: catalogue::language(),
         })
     }
 
     pub fn home_browse(&mut self, query: HomeLibraryQuery) -> io::Result<HomeLibraryView> {
-        self.call::<shell_methods::HomeBrowse>(&HomeBrowseRequest {
+        self.request_home_browse(&HomeBrowseRequest {
             language: catalogue::language(),
             query,
         })
@@ -423,7 +423,7 @@ impl Stream {
         library_file: Option<String>,
         browse: Option<HomeSourceQuery>,
     ) -> io::Result<HomeLibraryOverview> {
-        self.call::<shell_methods::HomeOverview>(&HomeOverviewRequest {
+        self.request_home_overview(&HomeOverviewRequest {
             browse,
             language: catalogue::language(),
             library_file,
@@ -437,7 +437,7 @@ impl Stream {
         values: Vec<String>,
         selected: Vec<String>,
     ) -> io::Result<ibis_core::contract::home::HomeLibraryPage> {
-        self.call::<shell_methods::HomeLibrary>(&ibis_core::contract::home::HomeLibraryRequest {
+        self.request_home_library(&ibis_core::contract::home::HomeLibraryRequest {
             language: catalogue::language(),
             revision,
             command,
@@ -458,7 +458,7 @@ impl Stream {
     }
 
     pub fn ai_additions(&mut self, offset: usize) -> io::Result<AiAdditionState> {
-        let reply = self.call::<shell_methods::SystemAction>(&SystemActionRequest {
+        let reply = self.request_system_action(&SystemActionRequest {
             action: SystemAction::AiAdditions { offset },
             file: None,
             language: catalogue::language(),
@@ -470,7 +470,7 @@ impl Stream {
     }
 
     pub fn citation_review(&mut self, file: Option<String>, action: SystemAction) -> io::Result<CitationReview> {
-        match self.call::<shell_methods::SystemAction>(&SystemActionRequest {
+        match self.request_system_action(&SystemActionRequest {
             file,
             action,
             language: catalogue::language(),
@@ -481,7 +481,7 @@ impl Stream {
     }
 
     pub fn change_reference(&mut self, change: &SystemReferenceChange) -> io::Result<SystemReferenceChanged> {
-        self.call::<shell_methods::SystemReferenceChange>(change)
+        self.request_system_reference_change(change)
     }
 
     /// Check, preview, make or undo a change to a `.bib` file.
@@ -489,7 +489,7 @@ impl Stream {
         &mut self,
         request: &ibis_engine::request::BibRequest,
     ) -> io::Result<ibis_engine::write::bibtools::BibResult> {
-        self.call::<shell_methods::Bib>(request)
+        self.request_bib_run(request)
     }
 
     /// Start an Ibis window job on this connection.
@@ -499,7 +499,7 @@ impl Stream {
             self.subscribe()?;
             self.changes = Some(changes);
         }
-        self.call::<shell_methods::HomeStart>(&HomeStartRequest {
+        self.request_home_start(&HomeStartRequest {
             language: catalogue::language(),
             library_file,
             work,
@@ -507,7 +507,7 @@ impl Stream {
     }
 
     pub fn home_cancel(&mut self, id: u64) -> io::Result<HomeJobState> {
-        self.call::<shell_methods::HomeCancel>(&HomeJobRequest { id })
+        self.request_home_cancel(&HomeJobRequest { id })
     }
 
     pub(crate) fn call<M: ShellRow>(&mut self, params: &M::Params) -> io::Result<M::Result> {

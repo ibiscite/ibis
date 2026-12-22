@@ -138,7 +138,7 @@ public sealed partial class IbisWindow
                 change = new SystemReferenceChangeReviewAiAddition(new AiAdditionDecisionRemove(selected.Id));
             }
             if (change is not null)
-                await client.ChangeReferenceAsync(change, closing.Token);
+                await client.SystemReferenceChangeAsync(change, closing.Token);
             else if (!paging)
                 break;
         }

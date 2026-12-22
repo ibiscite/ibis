@@ -220,7 +220,7 @@ public sealed partial class PickerWindow
                 add.Click += (_, _) => Run(async client =>
                 {
                     var change = new SystemReferenceChangeAddVerifiedCitation((ulong)index, SettingsDeclaration.Language, review, file);
-                    var result = await client.ChangeReferenceAsync(change, closing.Token);
+                    var result = await client.SystemReferenceChangeAsync(change, closing.Token);
                     if (result.Review is { } updated)
                         review = updated;
                     else
