@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -1021,46 +1022,14 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         return toggle;
     }
 
-    private static bool Flag(SettingsPreferences state, SettingsPreference key) => key switch
-    {
-        SettingsPreference.Paste => state.Paste,
-        SettingsPreference.OnlineActions => state.OnlineActions,
-        SettingsPreference.GiveBackClipboard => state.GiveBackClipboard,
-        SettingsPreference.WordFields => state.WordFields,
-        SettingsPreference.RowAuthors => state.RowAuthors,
-        SettingsPreference.RowYear => state.RowYear,
-        SettingsPreference.RowVenue => state.RowVenue,
-        SettingsPreference.PreviewPanel => state.PreviewPanel,
-        SettingsPreference.SmallSurprises => state.SmallSurprises,
-        SettingsPreference.ShowTips => state.ShowTips,
-        SettingsPreference.ShowCopyReceipt => state.ShowCopyReceipt,
-        SettingsPreference.ShowCopiedText => state.ShowCopiedText,
-        SettingsPreference.MonochromeMenuBar => state.MonochromeMenuBar,
-        SettingsPreference.RecentCitations => state.RecentCitations,
-        SettingsPreference.LearnSearch => state.LearnSearch,
-        SettingsPreference.SearchLibrary => state.SearchLibrary,
-        SettingsPreference.DoubleClickSends => state.DoubleClickSends,
-        SettingsPreference.CommandsInSearch => state.CommandsInSearch,
-        SettingsPreference.ShowItemType => state.ShowItemType,
-        SettingsPreference.RememberSearch => state.RememberSearch,
-        SettingsPreference.RowCitekey => state.RowCitekey,
-        SettingsPreference.RowDoi => state.RowDoi,
-        SettingsPreference.RowTags => state.RowTags,
-        _ => false,
-    };
+    private static bool Flag(SettingsPreferences state, SettingsPreference key) => ValueOf(state, key).GetBoolean();
 
-    private static string Choice(SettingsPreferences state, SettingsPreference key) => key switch
-    {
-        SettingsPreference.Appearance => AppearanceConverter.Wire(state.Appearance),
-        SettingsPreference.Density => DensityConverter.Wire(state.Density),
-        SettingsPreference.TextSize => TextSizeConverter.Wire(state.TextSize),
-        SettingsPreference.Accent => AccentConverter.Wire(state.Accent),
-        SettingsPreference.InterfaceLanguage => InterfaceLanguageConverter.Wire(state.InterfaceLanguage),
-        SettingsPreference.BibliographyFormat => BibliographyFormatConverter.Wire(state.BibliographyFormat),
-        SettingsPreference.SearchIcon => SearchIconConverter.Wire(state.SearchIcon),
-        SettingsPreference.PickerSize => PickerSizeConverter.Wire(state.PickerSize),
-        _ => "",
-    };
+    private static string Choice(SettingsPreferences state, SettingsPreference key) => ValueOf(state, key).GetString() ?? "";
+
+    /// <summary>One row's saved value. Read by key, so a new preference needs no C#.</summary>
+    private static JsonElement ValueOf(SettingsPreferences state, SettingsPreference key) =>
+        JsonSerializer.SerializeToElement(state, EngineContractJson.Default.SettingsPreferences)
+            .GetProperty(SettingsPreferenceConverter.Wire(key));
 }
 
 /// <summary>What Settings needs from the window that owns the opening shortcut.</summary>
