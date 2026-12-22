@@ -109,6 +109,7 @@ struct CitationVerificationView: View {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity)
             }
         }
+        .buttonBorderShape(.capsule)
         .padding(scale.inset)
         .frame(maxWidth: .infinity, alignment: .leading)
         .task { await model.load() }

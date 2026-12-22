@@ -3649,7 +3649,7 @@ fn picker_connections_answer_the_shell_methods_and_refuse_the_rest() {
 
 #[cfg(unix)]
 #[test]
-fn a_picker_drains_an_older_daemon_that_does_not_know_picker_copy() {
+fn a_picker_drains_an_older_daemon() {
     use std::os::unix::net::UnixListener;
 
     let home = Home::new();
@@ -3661,10 +3661,7 @@ fn a_picker_drains_an_older_daemon_that_does_not_know_picker_copy() {
         stream.set_read_timeout(Some(READINESS_TIMEOUT)).unwrap();
         let mut reader = BufReader::new(stream.try_clone().unwrap());
         let hello = read_response_frame(&mut reader).unwrap().unwrap();
-        if !matches!(hello["mode"].as_str(), Some("rpc" | "cli")) {
-            // The older process closes the connection on an unknown mode.
-            return false;
-        }
+        assert_eq!(hello["mode"], "picker");
         write_frame(
             &mut stream,
             &json!({"different-build":{"protocol":1,"version":ibis_core::VERSION,"modified_ns":0,"bytes":0}}),
@@ -3674,13 +3671,12 @@ fn a_picker_drains_an_older_daemon_that_does_not_know_picker_copy() {
         drop(listener);
         std::fs::remove_file(socket).unwrap();
         write_frame(&mut stream, &json!("draining")).unwrap();
-        true
     });
 
     let mut engine = PrivateEngine::start_with_mode(&home, "__picker_daemon");
     let report = engine.call("diagnostics/report", json!({}));
     engine.close();
-    assert!(older.join().unwrap(), "the older daemon never received a drain");
+    older.join().unwrap();
     assert_eq!(report["engine"], "daemon", "{report}");
 }
 
@@ -3693,38 +3689,34 @@ fn a_broken_reply_closes_the_relay_without_replaying_a_change() {
         assert!(home.endpoint().connect(Path::new(IBIS)).is_err());
         let listener = UnixListener::bind(home.socket_path()).unwrap();
         let server = std::thread::spawn(move || {
-            let mut changes = 0;
-            for mode in ["rpc", "picker"] {
-                let (mut stream, _) = listener.accept().unwrap();
-                stream.set_read_timeout(Some(READINESS_TIMEOUT)).unwrap();
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let hello = read_response_frame(&mut reader).unwrap().unwrap();
-                assert_eq!(hello["mode"], mode);
-                write_frame(
-                    &mut stream,
-                    &json!({"ready":{"pid":1,"library_loads":0,"cli_connections":0,"mcp_sessions":0}}),
-                )
-                .unwrap();
-                if mode == "picker" {
-                    let request = read_response_frame(&mut reader).unwrap().unwrap();
-                    assert_eq!(request["method"], "picker/act");
-                    changes += 1;
-                    if oversized {
-                        stream.write_all(&[b'x'; 8193]).unwrap();
-                    } else {
-                        write_frame(&mut stream, &json!({"jsonrpc":"2.0","id":999,"result":{}})).unwrap();
-                    }
-                    assert!(reader.fill_buf().is_ok_and(<[u8]>::is_empty));
-                }
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(READINESS_TIMEOUT)).unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let hello = read_response_frame(&mut reader).unwrap().unwrap();
+            assert_eq!(hello["mode"], "picker");
+            write_frame(
+                &mut stream,
+                &json!({"ready":{"pid":1,"library_loads":0,"cli_connections":0,"mcp_sessions":0}}),
+            )
+            .unwrap();
+            let request = read_response_frame(&mut reader).unwrap().unwrap();
+            assert_eq!(request["method"], "picker/act");
+            if oversized {
+                stream.write_all(&[b'x'; 8193]).unwrap();
+            } else {
+                write_frame(&mut stream, &json!({"jsonrpc":"2.0","id":999,"result":{}})).unwrap();
             }
-            changes
+            // The relay closes without sending the change again, here or on a new connection.
+            assert!(reader.fill_buf().is_ok_and(<[u8]>::is_empty));
+            listener.set_nonblocking(true).unwrap();
+            listener
         });
         let mut shell = PrivateEngine::start_with_mode(&home, "__picker_daemon");
         let refused = shell.reply("picker/act", json!({"intent":"add"}));
         assert_eq!(refused["error"]["data"]["code"], "bad-input");
         assert!(read_response_frame(&mut shell.output).unwrap().is_none());
         shell.child.wait().unwrap();
-        assert_eq!(server.join().unwrap(), 1);
+        assert!(server.join().unwrap().accept().is_err());
     }
 }
 

@@ -856,7 +856,6 @@ enum PickerWord {
     case settingsWelcomeGetStarted
     case settingsWelcomeHelloFound
     case settingsWelcomeHomeMac
-    case settingsWelcomeIntroNote
     case settingsWelcomeLibraryFooter
     case settingsWelcomeLibraryLine
     case settingsWelcomeMovesLine
@@ -1926,7 +1925,6 @@ enum PickerWords {
             .settingsWelcomeGetStarted: "ابدأ",
             .settingsWelcomeHelloFound: "عثر Ibis على مكتبة Zotero الخاصة بك.",
             .settingsWelcomeHomeMac: "يبقى Ibis في شريط القائمة. اضغط اختصارك في أي تطبيق أو انقر على الطائر.",
-            .settingsWelcomeIntroNote: "احتفظ بمراجعك في Ibis أو استشهد من مكتبة تستخدمها بالفعل.",
             .settingsWelcomeLibraryFooter: "تابع لاستخدام Ibis دون اتصال. يمكنك ربط مصدر لاحقًا في الإعدادات.",
             .settingsWelcomeLibraryLine: "ابدأ بمكتبة فارغة أو اتصل بمصدر آخر.",
             .settingsWelcomeMovesLine: "جرّبها في منتقي التدريب. تعمل بالطريقة نفسها في مكتبتك.",
@@ -2928,7 +2926,6 @@ enum PickerWords {
             .settingsWelcomeGetStarted: "Get Started",
             .settingsWelcomeHelloFound: "Ibis found your Zotero library.",
             .settingsWelcomeHomeMac: "Ibis waits in the menu bar. Press your shortcut in any app, or click the bird.",
-            .settingsWelcomeIntroNote: "Keep references in Ibis or cite from a library you already use.",
             .settingsWelcomeLibraryFooter: "Continue to use Ibis offline. You can connect a source later in Settings.",
             .settingsWelcomeLibraryLine: "Start with an empty library or connect another source.",
             .settingsWelcomeMovesLine: "Try them in the practice picker. Each one works the same in your own library.",
@@ -3930,7 +3927,6 @@ enum PickerWords {
             .settingsWelcomeGetStarted: "Empezar",
             .settingsWelcomeHelloFound: "Ibis encontró tu biblioteca de Zotero.",
             .settingsWelcomeHomeMac: "Ibis está en la barra de menús. Pulsa el atajo en cualquier aplicación o haz clic en el pájaro.",
-            .settingsWelcomeIntroNote: "Guarda referencias en Ibis o cita desde una biblioteca que ya uses.",
             .settingsWelcomeLibraryFooter: "Continúa para usar Ibis sin conexión. Puedes conectar una fuente más tarde en Ajustes.",
             .settingsWelcomeLibraryLine: "Empieza con una biblioteca vacía o conecta otra fuente.",
             .settingsWelcomeMovesLine: "Pruébalos en el selector de práctica. Funcionan igual en tu biblioteca.",
@@ -4932,7 +4928,6 @@ enum PickerWords {
             .settingsWelcomeGetStarted: "はじめる",
             .settingsWelcomeHelloFound: "Zoteroライブラリが見つかりました。",
             .settingsWelcomeHomeMac: "Ibisはメニューバーで待機します。どのアプリからでもショートカットを押すか、鳥のアイコンをクリックしてください。",
-            .settingsWelcomeIntroNote: "Ibisに文献を保存するか、すでに使っているライブラリから引用できます。",
             .settingsWelcomeLibraryFooter: "そのまま進むと Ibis をオフラインで使えます。ソースは後から「設定」で接続できます。",
             .settingsWelcomeLibraryLine: "空のライブラリで始めるか、別のソースに接続します。",
             .settingsWelcomeMovesLine: "練習用ピッカーで試してください。自分のライブラリでも同じように操作できます。",
@@ -5934,7 +5929,6 @@ enum PickerWords {
             .settingsWelcomeGetStarted: "开始使用",
             .settingsWelcomeHelloFound: "Ibis 找到了你的 Zotero 文献库。",
             .settingsWelcomeHomeMac: "Ibis 在菜单栏中等候。在任意应用中按快捷键，或点按小鸟图标。",
-            .settingsWelcomeIntroNote: "你可以在 Ibis 中保存文献，也可以从已有的文献库中引用。",
             .settingsWelcomeLibraryFooter: "继续离线使用 Ibis。稍后可以在“设置”中连接来源。",
             .settingsWelcomeLibraryLine: "从空文献库开始，或连接其他来源。",
             .settingsWelcomeMovesLine: "在练习选取器中试一试。在你的文献库中也可以进行相同的操作。",

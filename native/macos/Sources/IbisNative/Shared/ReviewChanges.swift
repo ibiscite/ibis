@@ -90,7 +90,9 @@ struct ReviewChangesView: View {
             }
             Spacer()
             if changes.presentation != .diff && !changes.diff.isEmpty {
-                Toggle(words.showDiff, isOn: $showsDiff).toggleStyle(.switch)
+                // A form would spread a labelled switch across the row.
+                Text(words.showDiff).accessibilityHidden(true)
+                Toggle(words.showDiff, isOn: $showsDiff).toggleStyle(.switch).controlSize(.small).labelsHidden()
             }
         }
     }

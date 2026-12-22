@@ -14,6 +14,22 @@ pub(super) fn closed(control: &Control) -> Result<(), ClosedError> {
     if std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").try_exists().unwrap_or(true) {
         return Err(ClosedError::ProcessCheck);
     }
+    rescan(|| closed_now(control))
+}
+
+/// A process may exit between the listing and its own lookup, so an incomplete
+/// scan is taken again. Only a whole one establishes absence.
+fn rescan(scan: impl Fn() -> Result<(), ClosedError>) -> Result<(), ClosedError> {
+    for _ in 0..9 {
+        match scan() {
+            Err(ClosedError::ProcessCheck) => {}
+            result => return result,
+        }
+    }
+    scan()
+}
+
+fn closed_now(control: &Control) -> Result<(), ClosedError> {
     #[cfg(target_os = "linux")]
     {
         use nix::sys::statfs::{PROC_SUPER_MAGIC, statfs};
@@ -459,13 +475,30 @@ mod macos {
             .filter(|pid| *pid != 0)
             .map(|pid| u32::try_from(pid).map_err(|_| ClosedError::ProcessCheck));
         process_list(control, pids, |pid| {
-            let mut name = [0u8; 64];
-            // SAFETY: the PID came from libproc and the buffer is writable for the stated size.
-            let len = unsafe { libc::proc_name(pid as c_int, name.as_mut_ptr().cast(), name.len() as u32) };
-            if len <= 0 || len as usize >= name.len() {
+            // Unlike proc_name, the short form also names other users' processes;
+            // argument 1 includes one that has exited but isn't collected yet.
+            // SAFETY: proc_bsdshortinfo is plain old data; all zeroes is a valid value.
+            let mut info: libc::proc_bsdshortinfo = unsafe { std::mem::zeroed() };
+            let size = std::mem::size_of_val(&info) as c_int;
+            // SAFETY: the PID came from libproc and info is writable for the stated size.
+            let read = unsafe {
+                libc::proc_pidinfo(
+                    pid as c_int,
+                    libc::PROC_PIDT_SHORTBSDINFO,
+                    1,
+                    (&raw mut info).cast(),
+                    size,
+                )
+            };
+            if read != size {
                 return Err(ClosedError::ProcessCheck);
             }
-            Ok(name[..len as usize].to_vec())
+            Ok(info
+                .pbsi_comm
+                .iter()
+                .map(|byte| *byte as u8)
+                .take_while(|byte| *byte != 0)
+                .collect())
         })
     }
 

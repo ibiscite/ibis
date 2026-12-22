@@ -1954,7 +1954,7 @@ mod tests {
             });
             assert!(saved.shortcut.is_some());
             let restored = change(SettingsChangeRequest::ResetRow {
-                row: SettingsRowId::Shortcut,
+                row: SettingsRowId::GeneralShortcut,
             });
             assert!(restored.shortcut.is_none());
             assert!(restored.keys.iter().any(|key| key.command == Reload && key.custom));

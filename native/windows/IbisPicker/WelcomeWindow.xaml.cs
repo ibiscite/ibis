@@ -128,7 +128,6 @@ public sealed partial class WelcomeWindow : Window
                 }
                 break;
             case OnboardingStepId.Library:
-                teach.Children.Add(Secondary(SettingsDeclaration.Text(Words.HelloNote)));
                 LibraryChoices(panel);
                 break;
             case OnboardingStepId.Practice:

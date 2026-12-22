@@ -6,6 +6,7 @@
 //! `IBIS_REQUIRE_PANDOC=1` is set (as in CI), in which case it fails.
 #![cfg(test)]
 
+use ibis_engine::test_support::TestHome;
 use std::path::Path;
 use std::process::Command;
 
@@ -51,7 +52,9 @@ fn bibliography_from_csl_export_matches_original_bibtex() {
         return;
     }
     let bib = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/bibtex/fidelity.bib");
-    let export = Command::new(env!("CARGO_BIN_EXE_ibis"))
+    let home = TestHome::new().unwrap();
+    let export = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
         .args([
             "cite",
             "accents2021",
@@ -241,11 +244,13 @@ fn pandoc_filter_renders_what_the_bib_renders() {
     let bib = root.join("fixtures/bibtex/fidelity.bib");
     let filter = root.join("plugins/pandoc/_extensions/ibis/ibis.lua");
     let body = "See @particles2017 [p. 4] and [@conf2022; @chapter2022], @thesis2014 and @missing2001.\n";
+    let home = TestHome::new().unwrap();
     let render = |front: String| {
         let doc = Path::new(env!("CARGO_TARGET_TMPDIR")).join("filter-doc.md");
         std::fs::write(&doc, format!("---\n{front}nocite: ['@web2024']\n---\n{body}"))
             .unwrap_or_else(|e| panic!("{e}"));
-        let out = Command::new("pandoc")
+        let out = home
+            .command("pandoc")
             .env("IBIS", env!("CARGO_BIN_EXE_ibis"))
             .arg("--lua-filter")
             .arg(&filter)
