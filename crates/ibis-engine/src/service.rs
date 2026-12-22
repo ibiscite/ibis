@@ -28,7 +28,7 @@ use std::{
 #[path = "health.rs"]
 pub mod health;
 pub(crate) mod sources;
-pub use sources::{PreparedFileReload, PreparedZoteroReload};
+pub use sources::{LibraryView, PreparedFileReload, PreparedZoteroReload};
 
 pub(crate) mod formatting;
 pub use formatting::{Cancellation, Formatting};
@@ -460,6 +460,22 @@ pub struct Engine {
     #[cfg(test)]
     pub(crate) online_test_http: Option<Arc<crate::online::http::Http>>,
 }
+fn snapshot_libraries(snapshot: &Snapshot) -> BTreeMap<LibraryId, LibraryInfo> {
+    let mut libraries = BTreeMap::<LibraryId, LibraryInfo>::new();
+    for item in snapshot.objects() {
+        let id = item.object.id().library.clone();
+        libraries
+            .entry(id.clone())
+            .or_insert_with(|| {
+                // One snapshot holds every library here, so each takes its revision.
+                let revision = snapshot.fingerprints().full.clone();
+                LibraryInfo::clean(id, LibraryKind::Snapshot, SourceCapability::SNAPSHOT, revision)
+            })
+            .objects += 1;
+    }
+    libraries
+}
+
 impl Engine {
     /// Connections with different selections can reuse the same immutable file records.
     pub fn with_file_loads(mut self, loads: Arc<FileLoads>) -> Self {
@@ -605,18 +621,7 @@ impl Engine {
         self
     }
     pub fn from_snapshot(snapshot: Arc<Snapshot>) -> Self {
-        let mut libraries = BTreeMap::<LibraryId, LibraryInfo>::new();
-        for item in snapshot.objects() {
-            let id = item.object.id().library.clone();
-            libraries
-                .entry(id.clone())
-                .or_insert_with(|| {
-                    // One snapshot holds every library here, so each takes its revision.
-                    let revision = snapshot.fingerprints().full.clone();
-                    LibraryInfo::clean(id, LibraryKind::Snapshot, SourceCapability::SNAPSHOT, revision)
-                })
-                .objects += 1;
-        }
+        let libraries = snapshot_libraries(&snapshot);
         Self {
             formatting: Formatting::default(),
             shared: Arc::new(Shared::new(Arc::new(State {
@@ -665,9 +670,6 @@ impl Engine {
             LibraryObject::Record(record) => Ok(record.clone()),
             _ => Err(error(ErrorCode::NotFound)),
         }
-    }
-    pub(crate) fn search_index(&self) -> Result<Arc<SnapshotIndex>, EngineError> {
-        Ok(self.state()?.index.clone())
     }
     pub fn snapshot(&self) -> Result<Arc<Snapshot>, EngineError> {
         Ok(self.state()?.index.snapshot().clone())

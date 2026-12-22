@@ -68,14 +68,7 @@ fn open_library_setting(
         .file
         .as_ref()
         .map(|file| settings::LibrarySetting::Bibtex(PathBuf::from(file)))
-        .or_else(|| {
-            let saved = saved?;
-            saved
-                .portable
-                .search_library()
-                .then(|| saved.portable.library.clone())
-                .flatten()
-        });
+        .or_else(|| saved?.chosen().cloned());
     if matches!(&library, Some(settings::LibrarySetting::Bibtex(file)) if !file.is_absolute()) {
         return Err(ErrorCode::BadInput.into());
     }

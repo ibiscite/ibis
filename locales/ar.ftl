@@ -4307,6 +4307,7 @@ cli-search-narrow = ملاحظة: تُعرض أول { $count } نتيجة. اس�
 cli-file-name-invalid = تعذّر فتح { $path } لأن الاسم ليس نصًا صالحًا. غيّره.
 cli-app-settings-timeout = انتهت مهلة قراءة إعدادات Ibis. حاول مجددًا أو { -cli-name-library }.
 cli-chosen-library-unopened = تعذّر فتح المكتبة المختارة في { $app }: { $reason } أعد اختيارها هناك أو { -cli-name-library }.
+cli-chosen-library-saved = المكتبة المختارة في { $app } تحتاج إلى مراجعة، وقد لا تكون هذه النتيجة محدّثة. { $reason }
 cli-app-settings-missing = لم تُحدّد مكتبة ولا توجد إعدادات لتطبيق Ibis هنا. { -cli-name-library }.
 cli-app-formats-unreadable = تعذّرت قراءة التنسيقات المختارة في { $app }: { $reason }. افتح { $app } لإصلاح الإعدادات.
 cli-app-libraries-unreadable = تعذّرت قراءة المكتبات المختارة في { $app }: { $reason }. { $fix } أو { -cli-name-library }.

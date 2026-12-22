@@ -498,7 +498,7 @@ fn settings_stamp() -> Option<SystemTime> {
 /// The person's library with what its source says now, or nothing when the
 /// source cannot answer in time. The panes give up on a request after 20
 /// seconds, so half of that is left for the document.
-fn current_library() -> Option<ibis_engine::library::store::LocalLibrary> {
+fn current_library() -> Option<Engine> {
     let settings = settings_file()?;
     let cancel = Cancellation::default();
     let stop = cancel.clone();
@@ -641,7 +641,7 @@ impl<'a> Libraries<'a> {
             });
         own.then(|| {
             if let Some(library) = current_library() {
-                return library.engine().document_fields(request, &Cancellation::default());
+                return library.document_fields(request, &Cancellation::default());
             }
             // Ibis's saved copy can be older than the document, which keeps its own details.
             let mut kept = request.clone();

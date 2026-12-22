@@ -11,6 +11,30 @@ use ibis_core::identifier::record_doi;
 use rusqlite::{TransactionBehavior, params};
 use std::{collections::HashMap, time::SystemTime};
 
+/// Which identities and authority the reader needs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LibraryView {
+    App,
+    Document,
+    Command,
+    Granted,
+    Explicit,
+}
+
+impl LibraryView {
+    pub(crate) fn app(explicit: bool) -> Self {
+        if explicit { Self::Explicit } else { Self::App }
+    }
+
+    pub fn command(granted: bool) -> Self {
+        if granted { Self::Granted } else { Self::Command }
+    }
+
+    fn source_ids(self) -> bool {
+        matches!(self, Self::Command | Self::Granted)
+    }
+}
+
 fn review(reason: ErrorReason) -> EngineError {
     EngineError::because(ErrorCode::BadInput, reason)
 }
@@ -23,35 +47,48 @@ impl LocalLibrary {
     /// A repeated or moved import is a refresh. Detaching stops observation
     /// and leaves both the record and the evidence needed to recognize it.
     pub fn import(&mut self, source: &LoadedLibrary, cancel: &Cancellation) -> Result<(), EngineError> {
-        self.ingest(source, true, cancel)?;
+        self.ingest(source, LibraryView::App, cancel)?;
         self.publish(merge::committed(&self.db, &self.id)?)
     }
 
-    fn ingest(&mut self, source: &LoadedLibrary, keep: bool, cancel: &Cancellation) -> Result<Imported, EngineError> {
+    fn ingest(
+        &mut self,
+        source: &LoadedLibrary,
+        view: LibraryView,
+        cancel: &Cancellation,
+    ) -> Result<Imported, EngineError> {
         cancel.check()?;
-        if source.cut_short || !source.damaged_keys.is_empty() {
-            return Err(review(ErrorReason::DamagedEntry));
-        }
-        if !source.duplicate_keys.is_empty() {
-            return Err(review(ErrorReason::DuplicateKey));
+        // Saving a partial read would retire the entries it skipped. A command
+        // saves nothing, so it answers from the rest and warns as for any file.
+        if !view.source_ids() {
+            if source.cut_short || !source.damaged_keys.is_empty() {
+                return Err(review(ErrorReason::DamagedEntry));
+            }
+            if !source.duplicate_keys.is_empty() {
+                return Err(review(ErrorReason::DuplicateKey));
+            }
         }
         let file = (!matches!(source.kind, LibraryKind::Zotero | LibraryKind::ZoteroWeb)).then_some(&source.library);
-        self.apply(&source.snapshot, file, keep, cancel)
+        self.apply(&source.snapshot, file, view, cancel)
     }
 
-    /// Without `keep` the answer is the library as it would be, and nothing is saved.
+    /// Only the app commits an observation. Commands keep the source IDs and children.
     fn apply(
         &mut self,
-        snapshot: &Snapshot,
+        source: &Snapshot,
         file: Option<&LibraryId>,
-        keep: bool,
+        view: LibraryView,
         cancel: &Cancellation,
     ) -> Result<Imported, EngineError> {
         let private = file.is_none();
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(unavailable)?;
+        let keep = view == LibraryView::App;
+        let source_ids = view.source_ids();
+        let behavior = if source_ids {
+            TransactionBehavior::Deferred
+        } else {
+            TransactionBehavior::Immediate
+        };
+        let tx = self.db.transaction_with_behavior(behavior).map_err(unavailable)?;
         let mut objects = read_objects(&tx, &self.id)?;
         let mut ids = HashMap::new();
         let mut dois = HashMap::new();
@@ -142,13 +179,18 @@ impl LocalLibrary {
             }
         }
         let mut linked = HashMap::new();
-        for row in snapshot.objects() {
+        for row in source.objects() {
             cancel.check()?;
             let Some(observed) = row.object.as_record() else {
                 continue;
             };
             if file.is_some_and(|scope| scope != &observed.id.library) {
                 return Err(ErrorCode::BadInput.into());
+            }
+            // A grant covers this exact source link, never a match inferred
+            // from a DOI, a relocated file or an outbound copy.
+            if view == LibraryView::Granted && !links.contains_key(&observed.id) {
+                continue;
             }
             if let Some(&index) = copies.get(&observed.id) {
                 if links.get(&observed.id).is_some_and(|prior| *prior != index) {
@@ -194,6 +236,9 @@ impl LocalLibrary {
                     }
                 }
             }
+            if source_ids && matched.is_none() {
+                continue;
+            }
             let index = matched.unwrap_or(objects.len());
             if linked.insert(index, observed.id.clone()).is_some() {
                 return Err(review(ErrorReason::AdditionDuplicate));
@@ -213,7 +258,13 @@ impl LocalLibrary {
                     base = Some(serde_json::from_str(&previous).map_err(unavailable)?);
                 }
                 if let Some(base) = base {
-                    incoming.apply(&mut record, Some(&base))?;
+                    let saved = source_ids.then(|| record.clone());
+                    match (incoming.apply(&mut record, Some(&base)), saved) {
+                        // One field awaiting review in the app costs a command
+                        // only that record's news, never every other edit.
+                        (Err(_), Some(saved)) => record = saved,
+                        (applied, _) => applied?,
+                    }
                 }
                 record
             } else {
@@ -230,6 +281,10 @@ impl LocalLibrary {
             keys.assign(&mut record, observed, private)?;
             if let Some(doi) = identifier {
                 dois.insert(doi, Some(index));
+            }
+            if source_ids {
+                objects[index] = LibraryObject::Record(record);
+                continue;
             }
             let id = record.id.key.clone();
             let object = LibraryObject::Record(record);
@@ -260,7 +315,7 @@ impl LocalLibrary {
             )
             .map_err(unavailable)?;
         }
-        let refs = linked
+        let refs: HashMap<_, _> = linked
             .into_iter()
             .map(|(i, external)| (objects[i].id().clone(), external))
             .collect();
@@ -268,7 +323,28 @@ impl LocalLibrary {
         // keeps the record for documents that cite it, and stops offering it.
         let mut index = 0..;
         objects.retain(|_| !index.next().is_some_and(|index| bases.contains_key(&index)));
-        let snapshot = merge::snapshot(&tx, objects)?;
+        let mut snapshot = merge::snapshot(&tx, objects)?;
+        if source_ids {
+            let active: HashSet<_> = refs.values().collect();
+            let mut rows: Vec<_> = source
+                .objects()
+                .iter()
+                .filter(|row| !active.contains(row.object.id()))
+                .map(|row| row.object.clone())
+                .collect();
+            for row in snapshot.objects() {
+                let mut object = row.object.clone();
+                if let LibraryObject::Record(record) = &mut object
+                    && let Some(id) = refs.get(&record.id)
+                {
+                    record.id = id.clone();
+                } else if view == LibraryView::Granted {
+                    continue;
+                }
+                rows.push(object);
+            }
+            snapshot = Snapshot::new(rows).map_err(unavailable)?;
+        }
         cancel.check()?;
         if keep {
             tx.commit().map_err(unavailable)?;
@@ -319,7 +395,7 @@ impl Binding {
             return Err(ErrorCode::Cancelled.into());
         }
         let mut local = LocalLibrary::connect(&crate::settings::library_root(&self.settings)?)?;
-        let Imported { snapshot, refs } = local.ingest(file, true, cancel)?;
+        let Imported { snapshot, refs } = local.ingest(file, LibraryView::App, cancel)?;
         let saved = LoadedLibrary::new(local.id, LibraryKind::Snapshot, SourceCapability::SNAPSHOT, snapshot);
         let children = children(&file.snapshot, &refs);
         let children = Snapshot::new(children).map_err(unavailable)?;
@@ -338,6 +414,7 @@ impl Binding {
 
 fn children(source: &Snapshot, refs: &HashMap<ItemRef, ItemRef>) -> Vec<LibraryObject> {
     let parents: HashMap<_, _> = refs.iter().map(|(id, external)| (external, id)).collect();
+    let parent = |id: &ItemRef| parents.get(id).copied().cloned();
     let mut children = Vec::new();
     for row in source.objects() {
         let mut object = match &row.object {
@@ -345,24 +422,10 @@ fn children(source: &Snapshot, refs: &HashMap<ItemRef, ItemRef>) -> Vec<LibraryO
             object => object.clone(),
         };
         match &mut object {
-            LibraryObject::Attachment(a) => {
-                a.parent = a.parent.as_ref().and_then(|id| parents.get(id).copied().cloned())
-            }
-            LibraryObject::Note(n) => n.parent = n.parent.as_ref().and_then(|id| parents.get(id).copied().cloned()),
-            LibraryObject::Collection(c) => {
-                c.items = c
-                    .items
-                    .iter()
-                    .filter_map(|id| parents.get(id).copied().cloned())
-                    .collect()
-            }
-            LibraryObject::Tag(t) => {
-                t.items = t
-                    .items
-                    .iter()
-                    .filter_map(|id| parents.get(id).copied().cloned())
-                    .collect()
-            }
+            LibraryObject::Attachment(a) => a.parent = a.parent.as_ref().and_then(parent),
+            LibraryObject::Note(n) => n.parent = n.parent.as_ref().and_then(parent),
+            LibraryObject::Collection(c) => c.items = c.items.iter().filter_map(parent).collect(),
+            LibraryObject::Tag(t) => t.items = t.items.iter().filter_map(parent).collect(),
             _ => (),
         }
         children.push(object);
@@ -420,11 +483,22 @@ impl Engine {
             .unwrap_or_else(|| id.clone())
     }
 
-    pub(crate) fn open_committed(&self, settings: &Path) -> Result<LibraryId, EngineError> {
-        let local = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
-        let snapshot = merge::committed(&local.db, &local.id)?;
-        self.publish_committed(&local.id, &snapshot, None, crate::sync::folder::health(&local.db)?)?;
-        Ok(local.id)
+    pub fn open_chosen(
+        &self,
+        settings: &Path,
+        source: Option<&crate::settings::LibrarySetting>,
+        profile: Option<&str>,
+        view: LibraryView,
+        cancel: &Cancellation,
+    ) -> Result<Option<EngineError>, EngineError> {
+        let read = source.map(|source| crate::picker::open_library(self, source, false, profile, cancel));
+        let read_alone = read == Some(Ok(()));
+        match self.finish_chosen(settings, view, read, cancel) {
+            // A source the Library can't take yet still opens alone, so its
+            // problems can be seen and checked.
+            Err(error) if read_alone && error.code == ErrorCode::BadInput => Ok(Some(error)),
+            opened => opened,
+        }
     }
 
     /// Take up what the Library saved since a picker read its source, so one
@@ -447,70 +521,104 @@ impl Engine {
         Ok(())
     }
 
-    /// Attach provider handles to the publication, never to the identity
-    /// a picker, saved citation or reading place remembers.
-    pub(crate) fn accept_manager(&self, settings: &Path) -> Result<(), EngineError> {
+    /// Finish a chosen opening, including reads staged behind the picker's
+    /// selection guard. A failed source is a warning only with saved records.
+    pub(crate) fn finish_chosen(
+        &self,
+        settings: &Path,
+        view: LibraryView,
+        read: Option<Result<(), EngineError>>,
+        cancel: &Cancellation,
+    ) -> Result<Option<EngineError>, EngineError> {
+        use LibraryView::*;
+        if view == Explicit {
+            return read.transpose().map(|_| None);
+        }
+        let root = crate::settings::library_root(settings)?;
+        let saved = LocalLibrary::saved_at(&root);
+        let failure = read.transpose().err();
+        if let Some(error) = failure
+            && (view == Granted || error.code == ErrorCode::Cancelled || saved.is_none())
+        {
+            return Err(error);
+        }
+        let offline = read != Some(Ok(()));
+        let mut registry = self.shared.sources.recover_lock();
         let _publication = self.shared.publication.recover_lock();
         let state = self.state()?;
-        if !state.manager.is_empty() {
-            return Ok(());
+        let stamp = (saved, view, offline);
+        if registry
+            .observed
+            .as_ref()
+            .is_some_and(|(index, seen)| *seen == stamp && index.ptr_eq(&Arc::downgrade(&state.index)))
+        {
+            return Ok(failure);
         }
-        let mut local = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
-        let provider = provider(&state)?;
-        let imported = local.apply(&provider, None, true, &Cancellation::default())?;
-        let children = Snapshot::new(children(&provider, &imported.refs)).map_err(unavailable)?;
-        let mut next = (*state).clone();
-        next.bind_desktop_refs(&imported.refs);
-        let mut manager = imported.refs;
-        manager.extend(
-            manager
-                .iter()
-                .map(|(local, external)| (external.clone(), local.clone()))
-                .collect::<Vec<_>>(),
-        );
-        next.manager = Arc::new(manager);
-        let mut info = LibraryInfo::clean(
-            local.id.clone(),
-            LibraryKind::Snapshot,
-            SourceCapability::SNAPSHOT,
-            imported.snapshot.fingerprints().full.clone(),
-        );
-        info.objects = imported.snapshot.objects().len();
-        next.libraries.insert(local.id, info);
-        let snapshot = Arc::new(imported.snapshot.merged(&children, |_| true).map_err(unavailable)?);
-        next.index = Arc::new(SnapshotIndex::updated(snapshot, &state.index));
+        let slot = registry.slots.values().next();
+        let next = if offline {
+            if view == Granted {
+                return Err(ErrorCode::NotFound.into());
+            }
+            let local = LocalLibrary::connect(&root)?;
+            let snapshot = merge::committed(&local.db, &local.id)?;
+            if let Some(error) = failure
+                && !snapshot.objects().iter().any(|o| o.object.as_record().is_some())
+            {
+                return Err(error);
+            }
+            registry.binding = None;
+            let library = LoadedLibrary::new(local.id, LibraryKind::Snapshot, SourceCapability::SNAPSHOT, snapshot);
+            State::replacement(&state, vec![(info(&library), &library.snapshot)], |_| true)?
+        } else if view == App
+            && let Some(slot) = slot
+        {
+            let mut binding = Binding {
+                settings: settings.to_owned(),
+                refs: HashMap::new(),
+            };
+            let next = binding.project(&state, &slot.loaded, &slot.path, cancel)?;
+            registry.binding = Some(binding);
+            next
+        } else {
+            if saved.is_none() && matches!(view, Command | Granted) {
+                return Ok(None);
+            }
+            let mut local = LocalLibrary::connect(&root)?;
+            let Imported { mut snapshot, refs } = match slot {
+                Some(slot) => local.ingest(&slot.loaded, view, cancel)?,
+                None => local.apply(&provider(&state)?, None, view, cancel)?,
+            };
+            let mut next = (*state).clone();
+            if view == App {
+                let children = Snapshot::new(children(state.index.snapshot(), &refs)).map_err(unavailable)?;
+                next.bind_desktop_refs(&refs);
+                next.manager = Arc::new(
+                    refs.into_iter()
+                        .flat_map(|(a, b)| [(a.clone(), b.clone()), (b, a)])
+                        .collect(),
+                );
+                snapshot = snapshot.merged(&children, |_| true).map_err(unavailable)?;
+            }
+            next.libraries.remove(&local.id);
+            for (id, library) in snapshot_libraries(&snapshot) {
+                if let Some(original) = next.libraries.get_mut(&id) {
+                    original.revision = library.revision;
+                } else {
+                    next.libraries.insert(id, library);
+                }
+            }
+            next.index = Arc::new(SnapshotIndex::updated(Arc::new(snapshot), &state.index));
+            next
+        };
+        registry.observed = Some((Arc::downgrade(&next.index), stamp));
         *self.shared.state.write().map_err(unavailable)? = Arc::new(next);
-        self.shared.notify()
+        self.shared.notify()?;
+        Ok(failure)
     }
 
-    /// The person's library as the source open here has it now. Only the app
-    /// saves what a source reports: a command reading beside it could put an
-    /// older answer over a newer one.
-    pub(crate) fn observed_library(&self, settings: &Path, cancel: &Cancellation) -> Result<LocalLibrary, EngineError> {
-        let mut local = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
-        let registry = self.shared.sources.recover_lock();
-        let seen = match registry.slots.values().next() {
-            Some(slot) => local.ingest(&slot.loaded, false, cancel)?,
-            None => local.apply(&provider(&*self.state()?)?, None, false, cancel)?,
-        };
-        local.publish(seen.snapshot)?;
-        Ok(local)
-    }
-
-    /// Called only after the asynchronous opening has won the selection
-    /// guard. Discarded workers and proposed settings never import anything.
-    pub(crate) fn accept_import(&self, settings: &Path) -> Result<(), EngineError> {
-        let mut registry = self.shared.sources.recover_lock();
-        let slot = registry.slots.values().next().ok_or(ErrorCode::NotFound)?;
-        let _publication = self.shared.publication.recover_lock();
-        let mut binding = Binding {
-            settings: settings.to_owned(),
-            refs: HashMap::new(),
-        };
-        let next = binding.project(&*self.state()?, &slot.loaded, &slot.path, &Cancellation::default())?;
-        registry.binding = Some(binding);
-        *self.shared.state.write().map_err(unavailable)? = Arc::new(next);
-        self.shared.notify()
+    pub(crate) fn accept_source(&self, settings: &Path) -> Result<(), EngineError> {
+        self.finish_chosen(settings, LibraryView::App, Some(Ok(())), &Cancellation::default())
+            .map(|_| ())
     }
 
     /// File reads still prove the provider's ID and fingerprint against
@@ -572,6 +680,13 @@ mod tests {
         assert_eq!(record.citation_key(), Ok(Some("mine")));
         assert_eq!(record.csl["title"], "An edited tide");
         assert_eq!(record.csl["issued"]["date-parts"][0][0], 2026);
+        // A command answers with the edit, and the rest of the file is read as usual.
+        let clash = read("second", "Different", 2026, "@book{a,title={Rollback}}");
+        let shown = library.ingest(&clash, LibraryView::Command, cancel).unwrap().snapshot;
+        for (key, title) in [("mine", "An edited tide"), ("a", "Rollback")] {
+            let id = shown.unique_key_owner(key).unwrap();
+            assert_eq!(shown.get(id).unwrap().object.as_record().unwrap().csl["title"], title);
+        }
         for (observation, reason) in [
             (
                 read("second", "Different", 2026, "@book{a,title={Rollback}}"),
@@ -609,7 +724,9 @@ mod tests {
             )
             .unwrap();
             let file = ibis_sources::load_file(&path).unwrap();
-            let seen = library.ingest(&file, true, &Cancellation::default()).unwrap();
+            let seen = library
+                .ingest(&file, LibraryView::App, &Cancellation::default())
+                .unwrap();
             assert_eq!(seen.snapshot.objects().len(), 1);
             seen.snapshot.objects()[0].object.id().clone()
         };
@@ -714,7 +831,9 @@ mod tests {
         };
         let mut read = |objects: Vec<LibraryObject>| {
             let seen = Snapshot::new(objects).unwrap();
-            let library = library.apply(&seen, None, true, &Cancellation::default()).unwrap();
+            let library = library
+                .apply(&seen, None, LibraryView::App, &Cancellation::default())
+                .unwrap();
             library.snapshot
         };
         let both = read(vec![copy("mine"), copy("group")]);
@@ -755,7 +874,22 @@ mod tests {
                 snapshot,
             );
             engine.shared.install(info(&source), &source.snapshot, None).unwrap();
-            engine.accept_manager(&settings).unwrap();
+            if key == "claim" {
+                for view in [LibraryView::Command, LibraryView::Granted] {
+                    let command = Engine::new().unwrap();
+                    command.shared.install(info(&source), &source.snapshot, None).unwrap();
+                    command
+                        .finish_chosen(&settings, view, Some(Ok(())), &Cancellation::default())
+                        .unwrap();
+                    let shown = command.snapshot().unwrap();
+                    let record = shown.get(&id).unwrap().object.as_record().unwrap();
+                    assert_eq!(record.csl["title"], title);
+                    assert_eq!(record.citation_key(), Ok(Some("stable")));
+                    let saved = LocalLibrary::open_in(home.path()).unwrap();
+                    assert!(!saved.engine().snapshot().unwrap().has_key("claim"));
+                }
+            }
+            engine.accept_source(&settings).unwrap();
             let view = engine.snapshot().unwrap();
             assert_eq!(view.objects().len(), 1);
             let row = view.objects()[0].object.as_record().unwrap();
@@ -780,7 +914,9 @@ mod tests {
         assert_ne!(id, first);
         assert_eq!(observe("Revised currents", "claim"), first);
         let detached = Engine::new().unwrap();
-        detached.open_committed(&settings).unwrap();
+        detached
+            .open_chosen(&settings, None, None, LibraryView::Document, &Cancellation::default())
+            .unwrap();
         assert_eq!(detached.snapshot().unwrap().unique_key_owner("claim"), Some(&first));
     }
 
@@ -811,10 +947,43 @@ mod tests {
         let engine = Engine::new().unwrap().without_file_watches();
         let cancel = &Cancellation::default();
         engine.open_file_id(&path, cancel).unwrap();
-        engine.accept_import(&settings).unwrap();
+        engine.accept_source(&settings).unwrap();
         let first = engine.snapshot().unwrap();
         let id = first.unique_key_owner("start").unwrap();
         assert!(engine.picker_file_uri(id, cancel).is_some());
+        let warm = Engine::new()
+            .unwrap()
+            .with_file_loads(Arc::default())
+            .without_file_watches();
+        let chosen = crate::settings::LibrarySetting::Bibtex(path.clone());
+        let open = || {
+            warm.open_chosen(&settings, Some(&chosen), None, LibraryView::Command, cancel)
+                .unwrap();
+            warm.snapshot().unwrap()
+        };
+        let current = open();
+        assert!(Arc::ptr_eq(&current, &open()));
+        let mut local = LocalLibrary::open_in(home.path()).unwrap();
+        let row = first.get(id).unwrap();
+        let mut fields = row.object.as_record().unwrap().csl.clone();
+        fields.insert("title".into(), json!("Edited tide"));
+        local
+            .edit(id, &row.fingerprints.full, fields, None)
+            .unwrap()
+            .published
+            .unwrap();
+        let edited = open();
+        assert_eq!(
+            edited
+                .get(edited.unique_key_owner("start").unwrap())
+                .unwrap()
+                .object
+                .as_record()
+                .unwrap()
+                .csl["title"],
+            "Edited tide"
+        );
+        assert!(Arc::ptr_eq(&edited, &open()));
         write("renamed");
         let stale = engine.prepare_file_reload(&path, cancel).unwrap();
         let read = engine.prepare_file_reload(&path, cancel).unwrap();
@@ -825,7 +994,6 @@ mod tests {
             let engine = Engine::new().unwrap().without_file_watches();
             crate::picker::connection::current_library(engine, &settings, cancel)
                 .unwrap()
-                .engine()
                 .snapshot()
                 .unwrap()
         };
@@ -838,7 +1006,9 @@ mod tests {
         assert!(!current().has_key("abandoned"));
         assert_eq!(engine.accept_file_reload(read).unwrap_err().code, ErrorCode::Cancelled);
         let detached = Engine::new().unwrap();
-        detached.open_committed(&settings).unwrap();
+        detached
+            .open_chosen(&settings, None, None, LibraryView::Document, &Cancellation::default())
+            .unwrap();
         let after = detached.snapshot().unwrap();
         assert_eq!(after.objects().len(), 1);
         assert_eq!(after.unique_key_owner("renamed"), Some(id));
