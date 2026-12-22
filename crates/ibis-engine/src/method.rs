@@ -379,12 +379,6 @@ macro_rules! rows {
                     $(Self::$shell => Turn::$turn,)*
                 }
             }
-            /// Dispatch a captured wire turn through the same types as a live request.
-            pub fn visit<V: ShellVisitor>(self, visitor: V) -> V::Output {
-                match self {
-                    $(Self::$shell => visitor.visit::<shell_methods::$shell>(),)*
-                }
-            }
             pub fn params_schema(self) -> Value {
                 match self {
                     $(Self::$shell => schema_for!(<shell_methods::$shell as ShellRow>::Params).into(),)*
@@ -400,7 +394,6 @@ macro_rules! rows {
             pub fn schemas() -> Value {
                 Value::Array(vec![$(serde_json::json!({
                     "method": $shell_name,
-                    "rust": stringify!($shell),
                     "action": Self::$shell.action(),
                     "turn": Turn::$turn,
                     "deadline": Deadline::$deadline,
@@ -1088,15 +1081,10 @@ pub enum Turn {
     Held,
 }
 
-pub trait ShellVisitor {
-    type Output;
-    fn visit<M: ShellRow>(self) -> Self::Output;
-}
-
 /// Request and reply types for one shell method.
 pub trait ShellRow {
     const METHOD: ShellMethod;
-    type Params: DeserializeOwned + Serialize + JsonSchema;
+    type Params: DeserializeOwned + JsonSchema;
     type Result: DeserializeOwned + Serialize + JsonSchema;
 }
 
@@ -1134,7 +1122,6 @@ mod tests {
         for (method, row) in ShellMethod::ALL.into_iter().zip(rows) {
             assert_eq!(ShellMethod::parse(method.as_str()), Some(method));
             assert_eq!(row["method"], method.as_str());
-            assert_eq!(row["rust"], format!("{method:?}"));
             assert_eq!(row["deadline"], serde_json::to_value(method.deadline()).unwrap());
             assert_eq!(row["deadline_ms"], method.deadline().millis());
             assert_eq!(row["turn"], serde_json::to_value(method.turn()).unwrap());

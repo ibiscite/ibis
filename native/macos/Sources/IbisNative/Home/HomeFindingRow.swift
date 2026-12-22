@@ -6,11 +6,17 @@ struct HomeFindingRow: View {
     let index: Int
     let finding: HomeFinding
     let words: HomeWords
+    var primary = false
 
     var body: some View {
         LabeledContent {
             if let action = finding.action, store.inlineReview(at: index) == nil {
-                HomeActionButton(store: store, action: action, finding: index)
+                if primary {
+                    HomeActionButton(store: store, action: action, finding: index, compact: false)
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    HomeActionButton(store: store, action: action, finding: index)
+                }
             }
         } label: {
             Label {

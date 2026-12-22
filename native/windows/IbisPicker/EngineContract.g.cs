@@ -403,132 +403,6 @@ internal static class EngineMethods
     internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/select", "preview/act", "preview/place", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/browse", "home/overview", "home/library", "home/start", "home/cancel"];
 }
 
-internal static class EngineRequests
-{
-    internal static Task<PickerHelloResult> PickerHelloAsync(this PickerEngine client, PickerHelloRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PickerHello, request, cancellation);
-    internal static Task<ChangeSnapshot> ChangesSubscribeAsync(this PickerEngine client, Subscribe request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.ChangesSubscribe, request, cancellation);
-    internal static Task<PasteChoice> PickerCapturePolicyAsync(this PickerEngine client, PickerCapturePolicyRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PickerCapturePolicy, request, cancellation);
-    internal static Task<PickerOpenResult> LibraryOpenAsync(this PickerEngine client, PickerOpenRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.LibraryOpen, request, cancellation);
-    internal static Task<LibraryWatchResult> LibraryWatchAsync(this PickerEngine client, WatchRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.LibraryWatch, request, cancellation);
-    internal static Task<PickerPracticeResult> PickerPracticeOpenAsync(this PickerEngine client, PickerPracticeOpenRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PickerPracticeOpen, request, cancellation);
-    internal static Task<PickerPracticeResult> PickerPracticeAsync(this PickerEngine client, PickerPracticeRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PickerPractice, request, cancellation);
-    internal static Task<PickerState> PickerActAsync(this PickerEngine client, PickerIntent request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PickerAct, request, cancellation);
-    internal static Task<PickerState> PickerFormatAsync(this PickerEngine client, PickerFormatRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PickerFormat, request, cancellation);
-    internal static Task<PickerFormatMenu> PickerFormatMenuAsync(this PickerEngine client, PickerFormatMenuRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PickerFormatMenu, request, cancellation);
-    internal static Task<PickerFormatPreviewResult> PickerFormatPreviewAsync(this PickerEngine client, PickerFormatPreviewRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PickerFormatPreview, request, cancellation);
-    internal static Task<PickerWhyFormat> PickerWhyFormatAsync(this PickerEngine client, PickerWhyFormatRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PickerWhyFormat, request, cancellation);
-    internal static Task<PickerPeek> PickerPeekAsync(this PickerEngine client, PickerPeekRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PickerPeek, request, cancellation);
-    internal static Task<PickerDragResult> PickerDragAsync(this PickerEngine client, PickerDragRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PickerDrag, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewOpenAsync(this PickerEngine client, PreviewWireOpenRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewOpen, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewPageAsync(this PickerEngine client, PreviewWirePageRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewPage, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewOutlineAsync(this PickerEngine client, PreviewWireDocRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewOutline, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewTileAsync(this PickerEngine client, PreviewWireTileRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewTile, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewReleaseAsync(this PickerEngine client, PreviewWireReleaseRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewRelease, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewTextAsync(this PickerEngine client, PreviewWirePageRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewText, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewFindAsync(this PickerEngine client, PreviewWireFindRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewFind, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewSelectAsync(this PickerEngine client, PreviewWireSelectRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewSelect, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewActAsync(this PickerEngine client, PreviewWireActRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewAct, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewPlaceAsync(this PickerEngine client, PreviewWirePlaceRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewPlace, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewCloseAsync(this PickerEngine client, PreviewWireDocRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewClose, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewCancelAsync(this PickerEngine client, PreviewWireJobRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewCancel, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewKeysAsync(this PickerEngine client, PreviewWireCatalogueRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewKeys, request, cancellation);
-    internal static Task<PreviewWireReply> PreviewWordsAsync(this PickerEngine client, PreviewWireCatalogueRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PreviewWords, request, cancellation);
-    internal static Task<PickerState> PickerChangeFormatAsync(this PickerEngine client, PickerChangeFormatRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PickerChangeFormat, request, cancellation);
-    internal static Task<FormDetails> PickerFormsAsync(this PickerEngine client, PickerFormsRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PickerForms, request, cancellation);
-    internal static Task<WriteResolution> WriteLookupAsync(this PickerEngine client, WriteLookup request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.WriteLookup, request, cancellation);
-    internal static Task<DeliveryReceipt> PickerDeliveryReceiptAsync(this PickerEngine client, PickerDeliveryReceiptRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PickerDeliveryReceipt, request, cancellation);
-    internal static Task<BibResult> BibRunAsync(this PickerEngine client, BibRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.BibRun, request, cancellation);
-    internal static Task<ProjectUndoResult> PickerProjectUndoAsync(this PickerEngine client, ProjectUndoRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.PickerProjectUndo, request, cancellation);
-    internal static Task<SettingsResult> SettingsReadAsync(this PickerEngine client, SettingsReadRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.SettingsRead, request, cancellation);
-    internal static Task<SettingsWatchResult> SettingsWatchAsync(this PickerEngine client, WatchRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.SettingsWatch, request, cancellation);
-    internal static Task<SettingsResult> SettingsChangeAsync(this PickerEngine client, SettingsChangeRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.SettingsChange, request, cancellation);
-    internal static Task<SettingsAiResult> SettingsAiAsync(this PickerEngine client, SettingsAiRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.SettingsAi, request, cancellation);
-    internal static Task<SettingsAiResult> SettingsAiChangeAsync(this PickerEngine client, SettingsAiChangeRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.SettingsAiChange, request, cancellation);
-    internal static Task<SystemActionResult> SystemActionAsync(this PickerEngine client, SystemActionRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.SystemAction, request, cancellation);
-    internal static Task<SystemReferenceChanged> SystemReferenceChangeAsync(this PickerEngine client, SystemReferenceChange request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.SystemReferenceChange, request, cancellation);
-    internal static Task<SpotlightChangeResult> SystemSpotlightChangeAsync(this PickerEngine client, SpotlightChangeRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.SystemSpotlightChange, request, cancellation);
-    internal static Task<IntegrationResult> SystemIntegrationAsync(this PickerEngine client, IntegrationRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.SystemIntegration, request, cancellation);
-    internal static Task<MaintenanceResult> SystemMaintenanceAsync(this PickerEngine client, MaintenanceRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.SystemMaintenance, request, cancellation);
-    internal static Task<SettingsSearchResult> SettingsSearchAsync(this PickerEngine client, SettingsSearchRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.SettingsSearch, request, cancellation);
-    internal static Task<SettingsDetailResult> SettingsDetailAsync(this PickerEngine client, SettingsDetailRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.SettingsDetail, request, cancellation);
-    internal static Task<SettingsFile> SettingsFileAsync(this PickerEngine client, SettingsFileRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.SettingsFile, request, cancellation);
-    internal static Task<UpdatesResult> AppUpdatesAsync(this PickerEngine client, UpdatesRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.AppUpdates, request, cancellation);
-    internal static Task<SettingsCatalogueResult> SettingsCatalogueAsync(this PickerEngine client, SettingsCatalogueRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.SettingsCatalogue, request, cancellation);
-    internal static Task<SettingsLicencesResult> SettingsLicencesAsync(this PickerEngine client, SettingsLicencesRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.SettingsLicences, request, cancellation);
-    internal static Task<SettingsBackupResult> SettingsImportAsync(this PickerEngine client, SettingsBackupRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.SettingsImport, request, cancellation);
-    internal static Task<SettingsBackupResult> SettingsExportAsync(this PickerEngine client, SettingsBackupRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.SettingsExport, request, cancellation);
-    internal static Task<WelcomeLookupResult> WelcomeLookupAsync(this PickerEngine client, WelcomeLookupRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.WelcomeLookup, request, cancellation);
-    internal static Task<DiagnosticsReport> DiagnosticsReportAsync(this PickerEngine client, DiagnosticsRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.DiagnosticsReport, request, cancellation);
-    internal static Task<FeedbackLink> AppFeedbackAsync(this PickerEngine client, FeedbackRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.AppFeedback, request, cancellation);
-    internal static Task<HomeModel> HomeModelAsync(this PickerEngine client, HomeReadRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.HomeModel, request, cancellation);
-    internal static Task<HomeLibraryView> HomeBrowseAsync(this PickerEngine client, HomeBrowseRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.HomeBrowse, request, cancellation);
-    internal static Task<HomeLibraryOverview> HomeOverviewAsync(this PickerEngine client, HomeOverviewRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.HomeOverview, request, cancellation);
-    internal static Task<HomeLibraryPage> HomeLibraryAsync(this PickerEngine client, HomeLibraryRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.HomeLibrary, request, cancellation);
-    internal static Task<HomeJobState> HomeStartAsync(this PickerEngine client, HomeStartRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.HomeStart, request, cancellation);
-    internal static Task<HomeJobState> HomeCancelAsync(this PickerEngine client, HomeJobRequest request, CancellationToken cancellation) =>
-        client.CallAsync(EngineMethods.HomeCancel, request, cancellation);
-}
-
 // Computed members that shells add in partial records never reach the wire.
 [JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, IgnoreReadOnlyProperties = true)]
 [JsonSerializable(typeof(BibRequest))]
@@ -2292,6 +2166,10 @@ public sealed partial record HomeCitedGroup(
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("app")] string? App = null);
 
+public sealed partial record HomeCitedScope(
+    [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
+    [property: JsonPropertyName("title"), JsonRequired] string Title);
+
 public sealed partial record HomeCloudFolder(
     [property: JsonPropertyName("name"), JsonRequired] string Name,
     [property: JsonPropertyName("path"), JsonRequired] string Path,
@@ -2306,8 +2184,10 @@ public sealed partial record HomeDocumentTools(
     [property: JsonPropertyName("exports"), JsonRequired] HomeExport[] Exports,
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
     [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("review"), JsonRequired] HomeReview Review,
     [property: JsonPropertyName("summary"), JsonRequired] string Summary,
-    [property: JsonPropertyName("finish")] HomeSave? Finish = null);
+    [property: JsonPropertyName("finish")] HomeSave? Finish = null,
+    [property: JsonPropertyName("pack")] HomePackSource? Pack = null);
 
 public sealed partial record HomeExport(
     [property: JsonPropertyName("file"), JsonRequired] HomeSave File,
@@ -2396,6 +2276,13 @@ internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
     public override void Write(Utf8JsonWriter writer, HomeFindingKind value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record HomeHandoff(
+    [property: JsonPropertyName("filename"), JsonRequired] string Filename,
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("uploads"), JsonRequired] HomeUploadOffer[] Uploads,
+    [property: JsonPropertyName("html")] string? Html = null,
+    [property: JsonPropertyName("text")] string? Text = null);
 
 public sealed partial record HomeJobRequest(
     [property: JsonPropertyName("id"), JsonRequired] ulong Id);
@@ -2616,12 +2503,10 @@ public sealed partial record HomePack(
     [property: JsonPropertyName("exclusions"), JsonRequired] string[] Exclusions,
     [property: JsonPropertyName("filename"), JsonRequired] string Filename,
     [property: JsonPropertyName("files"), JsonRequired] string[] Files,
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
     [property: JsonPropertyName("summary"), JsonRequired] string Summary,
     [property: JsonPropertyName("titles"), JsonRequired] string[] Titles,
-    [property: JsonPropertyName("uploads"), JsonRequired] HomeUploadOffer[] Uploads,
-    [property: JsonPropertyName("html")] string? Html = null,
-    [property: JsonPropertyName("text")] string? Text = null);
+    [property: JsonPropertyName("acknowledge")] ulong? Acknowledge = null,
+    [property: JsonPropertyName("handoff")] HomeHandoff? Handoff = null);
 
 public sealed partial record HomePackOptions(
     [property: JsonPropertyName("folder"), JsonRequired] bool Folder,
@@ -2635,7 +2520,8 @@ public sealed partial record HomePackOptions(
 [JsonDerivedType(typeof(HomePackSourceDocument), "document")]
 [JsonDerivedType(typeof(HomePackSourceSelection), "selection")]
 public abstract partial record HomePackSource;
-public sealed partial record HomePackSourceDraft : HomePackSource;
+public sealed partial record HomePackSourceDraft(
+    [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items) : HomePackSource;
 public sealed partial record HomePackSourceDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomePackSource;
 public sealed partial record HomePackSourceSelection(
@@ -2683,7 +2569,8 @@ public sealed partial record HomeResultReport(
     [property: JsonPropertyName("report"), JsonRequired] HomeReport Report) : HomeResult;
 public sealed partial record HomeResultCited(
     [property: JsonPropertyName("groups"), JsonRequired] HomeCitedGroup[] Groups,
-    [property: JsonPropertyName("message"), JsonRequired] string Message) : HomeResult;
+    [property: JsonPropertyName("message"), JsonRequired] string Message,
+    [property: JsonPropertyName("scopes"), JsonRequired] HomeCitedScope[] Scopes) : HomeResult;
 public sealed partial record HomeResultCopied(
     [property: JsonPropertyName("message"), JsonRequired] string Message,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
@@ -2700,6 +2587,10 @@ public sealed partial record HomeResultLibrary(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeResult;
 public sealed partial record HomeResultLibraryChanged(
     [property: JsonPropertyName("item")] ItemRef? Item = null) : HomeResult;
+
+public sealed partial record HomeReview(
+    [property: JsonPropertyName("evidence"), JsonRequired] ReviewEvidence[] Evidence,
+    [property: JsonPropertyName("primary"), JsonRequired] ReviewAction Primary);
 
 public sealed partial record HomeSave(
     [property: JsonPropertyName("basename"), JsonRequired] string Basename,
@@ -2908,6 +2799,7 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkOpenReference), "open-reference")]
 [JsonDerivedType(typeof(HomeWorkExportReferences), "export-references")]
 [JsonDerivedType(typeof(HomeWorkShare), "share")]
+[JsonDerivedType(typeof(HomeWorkAcknowledgePack), "acknowledge-pack")]
 [JsonDerivedType(typeof(HomeWorkUpload), "upload")]
 [JsonDerivedType(typeof(HomeWorkZoteroCollection), "zotero-collection")]
 [JsonDerivedType(typeof(HomeWorkArchiveLink), "archive-link")]
@@ -2952,6 +2844,8 @@ public sealed partial record HomeWorkExportReferences(
 public sealed partial record HomeWorkShare(
     [property: JsonPropertyName("options"), JsonRequired] HomePackOptions Options,
     [property: JsonPropertyName("source"), JsonRequired] HomePackSource Source) : HomeWork;
+public sealed partial record HomeWorkAcknowledgePack(
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision) : HomeWork;
 public sealed partial record HomeWorkUpload(
     [property: JsonPropertyName("confirmation"), JsonRequired] string Confirmation) : HomeWork;
 public sealed partial record HomeWorkZoteroCollection(
@@ -5763,6 +5657,49 @@ public sealed partial record RenamedKey(
     [property: JsonPropertyName("cited_in"), JsonRequired] string[] CitedIn,
     [property: JsonPropertyName("key"), JsonRequired] string Key,
     [property: JsonPropertyName("new_key"), JsonRequired] string NewKey);
+
+public sealed partial record ReviewAction(
+    [property: JsonPropertyName("kind"), JsonRequired] ReviewKind Kind,
+    [property: JsonPropertyName("label"), JsonRequired] string Label);
+
+public sealed partial record ReviewEvidence(
+    [property: JsonPropertyName("primary"), JsonRequired] ReviewAction Primary,
+    [property: JsonPropertyName("next")] ReviewLink? Next = null,
+    [property: JsonPropertyName("previous")] ReviewLink? Previous = null);
+
+[JsonConverter(typeof(ReviewKindConverter))]
+public enum ReviewKind { ReviewNext, Finding, Recheck, Bibliography }
+
+internal sealed class ReviewKindConverter : JsonConverter<ReviewKind>
+{
+    internal static ReviewKind? Parse(string? wire) => wire switch
+    {
+        "review-next" => ReviewKind.ReviewNext,
+        "finding" => ReviewKind.Finding,
+        "recheck" => ReviewKind.Recheck,
+        "bibliography" => ReviewKind.Bibliography,
+        _ => null,
+    };
+
+    internal static string Wire(ReviewKind value) => value switch
+    {
+        ReviewKind.ReviewNext => "review-next",
+        ReviewKind.Finding => "finding",
+        ReviewKind.Recheck => "recheck",
+        ReviewKind.Bibliography => "bibliography",
+        _ => throw new JsonException($"Unknown ReviewKind {value}"),
+    };
+
+    public override ReviewKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown ReviewKind");
+
+    public override void Write(Utf8JsonWriter writer, ReviewKind value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record ReviewLink(
+    [property: JsonPropertyName("index"), JsonRequired] ulong Index,
+    [property: JsonPropertyName("label"), JsonRequired] string Label);
 
 [JsonConverter(typeof(ScriptConverter))]
 public enum Script { Normal, Subscript, Superscript }

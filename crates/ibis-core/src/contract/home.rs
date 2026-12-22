@@ -212,6 +212,10 @@ pub enum HomeWork {
         source: HomePackSource,
         options: HomePackOptions,
     },
+    /// Release this exact staged copy, without reading its sources again.
+    AcknowledgePack {
+        revision: u64,
+    },
     /// Consume one confirmation from the last review on this connection.
     Upload {
         confirmation: String,
@@ -277,7 +281,7 @@ pub struct HomeUploadOffer {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "source", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum HomePackSource {
-    Draft {},
+    Draft { items: Vec<ItemRef> },
     Document { path: String },
     Selection { items: Vec<ItemRef> },
 }
@@ -297,13 +301,21 @@ pub struct HomePackOptions {
 /// A later job must never replace it while a recipient can still read it.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomePack {
-    pub uploads: Vec<HomeUploadOffer>,
-    pub path: String,
+    pub acknowledge: Option<u64>,
+    pub handoff: Option<HomeHandoff>,
     pub filename: String,
     pub summary: String,
     pub titles: Vec<String>,
     pub files: Vec<String>,
     pub exclusions: Vec<String>,
+}
+
+/// Only returned once the review permits handing the pack to a recipient.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeHandoff {
+    pub filename: String,
+    pub uploads: Vec<HomeUploadOffer>,
+    pub path: String,
     /// Copy as a formatted list only when no extra files were requested.
     pub text: Option<String>,
     pub html: Option<String>,
@@ -337,6 +349,7 @@ pub enum HomeResult {
     },
     Cited {
         groups: Vec<HomeCitedGroup>,
+        scopes: Vec<HomeCitedScope>,
         message: String,
     },
     Copied {
@@ -650,7 +663,45 @@ pub struct HomeExport {
 
 /// Only a successful check has these controls, including a clean check.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeReview {
+    pub primary: ReviewAction,
+    /// One step per finding, in the same order as the report.
+    pub evidence: Vec<ReviewEvidence>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ReviewEvidence {
+    pub previous: Option<ReviewLink>,
+    pub next: Option<ReviewLink>,
+    pub primary: ReviewAction,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ReviewLink {
+    pub index: usize,
+    pub label: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ReviewAction {
+    pub kind: ReviewKind,
+    pub label: String,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReviewKind {
+    ReviewNext,
+    Finding,
+    Recheck,
+    Bibliography,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomeDocumentTools {
+    /// Offered independently of the export menu and the finished copy.
+    pub pack: Option<HomePackSource>,
+    pub review: HomeReview,
     pub path: String,
     pub summary: String,
     /// Bibliography in first-citation order.
@@ -819,6 +870,12 @@ pub enum HomeFindingKind {
     Identifier,
     Name,
     FreeCopy,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeCitedScope {
+    pub title: String,
+    pub items: Vec<ItemRef>,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

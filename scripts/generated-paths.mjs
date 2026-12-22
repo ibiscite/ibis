@@ -14,7 +14,6 @@ export const OUTPUTS = Object.freeze({
   windowsSettings: "native/windows/IbisPicker/SettingsContract.g.cs",
   macLayout: "native/macos/Sources/IbisNative/Picker/LayoutTokens.swift",
   windowsLayout: "native/windows/IbisPicker/LayoutTokens.g.cs",
-  linuxRequests: "native/linux/src/engine/requests.rs",
   linuxLayout: "native/linux/src/layout_tokens.rs",
   windowsDesign: "native/windows/IbisPicker/DesignTokens.g.xaml",
   windowsInsets: "native/windows/IbisPicker/DesignInsets.g.xaml",

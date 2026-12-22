@@ -125,17 +125,6 @@ impl Work {
             summary.push_str(" · ");
             summary.push_str(&self.words.counted("library-skipped", &[("count", skipped)]));
         }
-        let tools = HomeDocumentTools {
-            path: document.path.clone(),
-            summary,
-            exports: if items.is_empty() {
-                Vec::new()
-            } else {
-                exports(self.words, Some(path))
-            },
-            items,
-            finish,
-        };
         let additions = additions(Path::new(&document.path), &read.findings);
         let mut findings = self.findings(&document, read.findings, additions.as_ref(), true);
         if let Some(links) = &links {
@@ -208,6 +197,26 @@ impl Work {
                 caveat = Some(self.words.get("home-local-check"));
             }
         }
+        // Later checks can contribute earlier evidence. Keep ties in scan
+        // order, with findings that have no document location at the end.
+        findings.sort_by_key(|row| row.place.as_ref().map_or((usize::MAX, 0), |p| (p.line, p.column)));
+        let tools = HomeDocumentTools {
+            pack: (!items.is_empty()).then(|| HomePackSource::Document {
+                path: document.path.clone(),
+            }),
+            review: self
+                .words
+                .review(&findings, read.complete && !read.cites_everything && !items.is_empty()),
+            path: document.path.clone(),
+            summary,
+            exports: if items.is_empty() {
+                Vec::new()
+            } else {
+                exports(self.words, Some(path))
+            },
+            items,
+            finish,
+        };
         let summary = self.words.counted(
             "home-checked",
             &[("citations", read.citations), ("findings", findings.len())],

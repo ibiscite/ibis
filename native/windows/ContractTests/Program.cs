@@ -199,7 +199,7 @@ try
     File.WriteAllText(manuscript, "[@lantern]");
     var packWork = new HomeWorkShare(model.PackDefaults, new HomePackSourceDocument(manuscript));
     var reviewPack = await engine.RunHomeAsync(packWork, token, file);
-    if (reviewPack.Result is not HomeResultPack { Pack: var pack } || !File.Exists(pack.Path))
+    if (reviewPack.Result is not HomeResultPack { Pack.Handoff: { } pack } || !File.Exists(pack.Path))
         throw new Exception($"Missing staged pack: {reviewPack.Status}");
     if (pack.Uploads is not [{ Confirmation: null, Destination.Length: > 0, Review.Length: > 0 }])
         throw new Exception("Expected the offline upload explanation.");

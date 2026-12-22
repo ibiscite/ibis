@@ -85,7 +85,7 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
                 status.changed()
             }
             do {
-                let policy = try await engine.requestAppUpdates(request)
+                let policy = try await engine.updates(request)
                 applyPolicy(policy)
                 status.reportPolicyFailure(false)
                 try startIfNeeded()
@@ -101,7 +101,7 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
                 staged.failed(error)
                 // A failed write may have committed before its reply was lost.
                 // Reread once to reconcile and leave Check Now available for retry.
-                if let stored = try? await engine.requestAppUpdates(.read) {
+                if let stored = try? await engine.updates(.read) {
                     applyPolicy(stored)
                     do { try startIfNeeded() } catch { staged.failed(error) }
                 } else {

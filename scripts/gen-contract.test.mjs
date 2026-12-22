@@ -3,7 +3,7 @@ import test from "node:test";
 import { nativeSettings } from "./gen-settings.mjs";
 import { swiftBindings } from "./gen-swift.mjs";
 import { csharpBindings } from "./gen-csharp.mjs";
-import { checkActions, contractShapes, gtkRequests } from "./gen-contract.mjs";
+import { checkActions, contractShapes } from "./gen-contract.mjs";
 
 test("each action needs exactly one handler on its own route", () => {
   const shell = { method: "sample/run", action: "sample/run" };
@@ -28,14 +28,6 @@ const empty = { title: "Empty", type: "object", additionalProperties: false };
 const method = (name, result = empty) => ({
   method: name, turn: "read", deadline: "read", deadline_ms: 100, params: empty, result, error: empty,
 });
-test("GTK takes both types from the engine row and never sends a held turn as an ordinary call", () => {
-  const row = { ...method("sample/read-page"), rust: "Page" };
-  const code = gtkRequests([row, { ...method("sample/grant"), rust: "Grant", turn: "held" }]);
-  assert.match(code, /request_sample_read_page.*<Page as ShellRow>::Params.*<Page as ShellRow>::Result/);
-  assert.doesNotMatch(code, /Grant/);
-  assert.throws(() => gtkRequests([row, { ...row, method: "sample/read_page" }]), /read-page.*read_page/);
-});
-
 const tagged = (kind, field) => ({
   type: "object", properties: { kind: { const: kind }, [field]: { type: "string" } },
 });
@@ -44,17 +36,6 @@ for (const [language, emit] of [
   ["Swift", (rows, ids) => swiftBindings(rows, {}, [], ids, [])],
   ["C#", (rows, ids) => csharpBindings(rows, [], ids)],
 ]) {
-  test(language + " emits a typed call for an ordinary turn and keeps grants out of it", () => {
-    const code = emit([method("sample/read"), { ...method("sample/write"), turn: "held" }], []);
-    if (language === "Swift") {
-      assert.match(code, /func requestSampleRead\(_ request: Empty\) async throws -> Empty/);
-      assert.doesNotMatch(code, /func requestSampleWrite/);
-    } else {
-      assert.match(code, /Task<Empty> SampleReadAsync\(this PickerEngine client, Empty request,/);
-      assert.doesNotMatch(code, /SampleWriteAsync/);
-    }
-  });
-
   test(language + " refuses names that meet after conversion in the same scope", () => {
     const names = ["read-page", "read_page"];
     const collision = /read-page.*read_page|read_page.*read-page/;

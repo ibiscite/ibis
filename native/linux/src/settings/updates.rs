@@ -194,7 +194,7 @@ impl Updates {
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || {
                 let (_relay, mut stream) = Process::start()?;
-                let result = stream.request_app_updates(&request);
+                let result = stream.updates(&request);
                 let saved = if result.is_err()
                     && matches!(
                         request,
@@ -202,7 +202,7 @@ impl Updates {
                     ) {
                     Process::start()
                         .ok()
-                        .and_then(|(_relay, mut stream)| stream.request_app_updates(&UpdatesRequest::Read {}).ok())
+                        .and_then(|(_relay, mut stream)| stream.updates(&UpdatesRequest::Read {}).ok())
                 } else {
                     None
                 };

@@ -8,9 +8,9 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::home::{
-    HomeBrowsePage, HomeCitedGroup, HomeDocument, HomeExport, HomeJobState, HomeLibraryOverview, HomeLibraryPage,
-    HomeModel, HomePackOptions, HomePackSource, HomeReference, HomeReport, HomeResult, HomeSection, HomeSourceQuery,
-    HomeWords, HomeWork, LibraryCommand,
+    HomeBrowsePage, HomeCitedGroup, HomeCitedScope, HomeDocument, HomeExport, HomeJobState, HomeLibraryOverview,
+    HomeLibraryPage, HomeModel, HomePackOptions, HomePackSource, HomeReference, HomeReport, HomeResult, HomeSection,
+    HomeSourceQuery, HomeWords, HomeWork, LibraryCommand,
 };
 use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
 use ibis_core::contract::{Fingerprint, ItemRef};
@@ -107,6 +107,9 @@ struct Home {
     section: Cell<HomeSection>,
     document: RefCell<Option<HomeDocument>>,
     groups: RefCell<Vec<HomeCitedGroup>>,
+    scopes: RefCell<Vec<HomeCitedScope>>,
+    scope: Cell<usize>,
+    evidence: Cell<Option<usize>>,
     bibliographies: RefCell<[Option<Bibliography>; 4]>,
     styles: RefCell<[Option<String>; 4]>,
     cited_refresh_pending: Cell<bool>,
@@ -132,6 +135,7 @@ struct Home {
     busy: Cell<bool>,
     cancel_job: RefCell<Option<oneshot::Sender<()>>>,
     pending_share: RefCell<Option<HomePackSource>>,
+    pack_edit: RefCell<Option<(HomePackSource, HomePackOptions)>>,
     draft: RefCell<Vec<ItemRef>>,
     library_file: RefCell<Option<String>>,
     reviewing: RefCell<Option<Rc<InlineReview>>>,
@@ -262,6 +266,9 @@ impl IbisWindow {
             library: library::Browser::default(),
             document: RefCell::default(),
             groups: RefCell::default(),
+            scopes: RefCell::default(),
+            scope: Cell::default(),
+            evidence: Cell::default(),
             bibliographies: RefCell::default(),
             styles: RefCell::default(),
             cited_refresh_pending: Cell::new(false),
@@ -280,6 +287,7 @@ impl IbisWindow {
             busy: Cell::new(false),
             cancel_job: RefCell::default(),
             pending_share: RefCell::default(),
+            pack_edit: RefCell::default(),
             draft: RefCell::default(),
             library_file: RefCell::default(),
             reviewing: RefCell::default(),
@@ -376,11 +384,7 @@ impl Home {
         share.update_property(&[gtk::accessible::Property::Label(&title)]);
         self.on_click(&share, |home| {
             let items = home.draft.borrow().clone();
-            if items.is_empty() {
-                (home.hooks.open_picker)();
-            } else {
-                home.share_options(HomePackSource::Selection { items }, None);
-            }
+            home.share_options(HomePackSource::Draft { items }, None);
         });
         header.pack_end(&share);
         header.pack_end(&self.refresh);
@@ -633,6 +637,7 @@ impl Home {
             return;
         }
         self.groups.borrow_mut().clear();
+        self.scopes.borrow_mut().clear();
         if self.section.get() == HomeSection::Cited && self.model.borrow().is_some() {
             // A read already running is followed by this one.
             if self.busy.get() {
@@ -970,7 +975,10 @@ impl Home {
             return;
         }
         self.reviewing.take();
-        let share_work = matches!(work, HomeWork::Share { .. } | HomeWork::Upload { .. });
+        let share_work = matches!(
+            work,
+            HomeWork::Share { .. } | HomeWork::AcknowledgePack { .. } | HomeWork::Upload { .. }
+        );
         // A check or a new library changes what the Library page says.
         if matches!(work, HomeWork::CheckLibrary {} | HomeWork::StartReferences { .. }) {
             self.overview_stale.set(true);
@@ -1147,6 +1155,7 @@ impl Home {
                     crate::tray::set_append(append.clone());
                 }
                 if let Some(tools) = &report.tools {
+                    self.evidence.set(None);
                     bibliography_items.clone_from(&tools.items);
                     self.bibliographies.borrow_mut()[slot(destination)] = None;
                     if matches!(work, HomeWork::OpenDocument { .. }) {
@@ -1166,16 +1175,27 @@ impl Home {
             }
             HomeResult::Pack { pack } => {
                 self.end(destination);
-                if let HomeWork::Share { source, options } = work {
+                let edit = match work {
+                    HomeWork::Share { source, options } => Some((source, options)),
+                    HomeWork::AcknowledgePack { .. } => self.pack_edit.take(),
+                    _ => None,
+                };
+                if let Some((source, options)) = edit {
                     self.review_pack(pack, source, options);
                 }
                 return;
             }
-            HomeResult::Cited { groups, message } => {
+            HomeResult::Cited {
+                groups,
+                message,
+                scopes,
+            } => {
                 if groups.is_empty() {
                     say(message);
                 }
                 self.groups.replace(groups);
+                self.scopes.replace(scopes);
+                self.scope.set(0);
                 bibliography_items = self.cited_items();
             }
             HomeResult::Copied {
@@ -1919,7 +1939,7 @@ impl Home {
             share.set_halign(gtk::Align::Start);
             self.on_click(&share, |home| {
                 let items = home.draft.borrow().clone();
-                home.share_options(HomePackSource::Selection { items }, None);
+                home.share_options(HomePackSource::Draft { items }, None);
             });
             self.page.append(&share);
         } else if self.document.borrow().is_none() {
@@ -1951,14 +1971,10 @@ impl Home {
                 .and_then(|report| report.tools.as_deref())
                 .filter(|tools| tools.path == document.path);
             if let Some(tools) = tools {
-                if !tools.items.is_empty() {
-                    let path = document.path.clone();
+                if let Some(source) = tools.pack.clone() {
                     let share = button(&words.share_pack, false);
                     self.on_click(&share, move |home| {
-                        home.share_options(
-                            HomePackSource::Document { path: path.clone() },
-                            Some(HomeSection::ThisDocument),
-                        )
+                        home.share_options(source.clone(), Some(HomeSection::ThisDocument))
                     });
                     line.append(&share);
                 }
@@ -2028,15 +2044,11 @@ impl Home {
     }
 
     fn cited_items(&self) -> Vec<ItemRef> {
-        let groups = self.groups.borrow();
-        let mut seen = HashSet::new();
-        groups
-            .iter()
-            .flat_map(|group| &group.references)
-            .map(|reference| &reference.item)
-            .filter(|&item| seen.insert(item))
-            .cloned()
-            .collect()
+        self.scopes
+            .borrow()
+            .get(self.scope.get())
+            .map(|scope| scope.items.clone())
+            .unwrap_or_default()
     }
 
     fn receipt_row(self: &Rc<Self>, words: &ibis_core::contract::home::HomeWords, receipt: &Receipt) -> gtk::Widget {
@@ -2073,6 +2085,34 @@ impl Home {
         let group = adw::PreferencesGroup::new();
         group.add(&row);
         group.upcast()
+    }
+
+    fn cited_controls(
+        self: &Rc<Self>,
+        model: &HomeModel,
+        actions: &gio::SimpleActionGroup,
+        prefix: &str,
+        items: Vec<ItemRef>,
+    ) -> gtk::Box {
+        let words = &model.words;
+        let controls = buttons();
+        let selected = items.clone();
+        let share = button(&words.share_pack, false);
+        self.on_click(&share, move |home| {
+            home.share_options(
+                HomePackSource::Selection {
+                    items: selected.clone(),
+                },
+                Some(HomeSection::Cited),
+            )
+        });
+        controls.append(&share);
+        controls.append(
+            &self.export_menu(actions, words, prefix, &model.exports, move |home, export| {
+                home.export_references(items.clone(), export);
+            }),
+        );
+        controls
     }
 
     fn cited_section(self: &Rc<Self>, model: &HomeModel, actions: &gio::SimpleActionGroup) {
@@ -2125,9 +2165,28 @@ impl Home {
         let holder = adw::PreferencesGroup::new();
         holder.add(&history);
         self.page.append(&holder);
+        let scopes = self.scopes.borrow();
+        if scopes.len() > 1 {
+            let titles: Vec<_> = scopes.iter().map(|scope| scope.title.as_str()).collect();
+            let selection = adw::ComboRow::builder()
+                .title(&words.bibliography)
+                .model(&gtk::StringList::new(&titles))
+                .selected(self.scope.get() as u32)
+                .sensitive(!self.busy.get())
+                .build();
+            let home = Rc::downgrade(self);
+            selection.connect_selected_notify(move |row| {
+                if let Some(home) = home.upgrade() {
+                    home.scope.set(row.selected() as usize);
+                    home.review_bibliography(HomeSection::Cited, home.cited_items());
+                }
+            });
+            holder.add(&selection);
+        }
         let items = self.cited_items();
         if !items.is_empty() {
-            self.show_style(model, HomeSection::Cited, items);
+            self.show_style(model, HomeSection::Cited, items.clone());
+            self.page.append(&self.cited_controls(model, actions, "cited", items));
         }
         for (group_index, group) in self.groups.borrow().iter().enumerate() {
             let shown = adw::PreferencesGroup::builder().title(&group.title).build();
@@ -2137,29 +2196,7 @@ impl Home {
                 .iter()
                 .map(|reference| reference.item.clone())
                 .collect();
-            if !items.is_empty() && !model.exports.is_empty() {
-                let menu = self.export_menu(actions, words, &prefix, &model.exports, move |home, export| {
-                    home.export_references(items.clone(), export);
-                });
-                menu.add_css_class("flat");
-                shown.set_header_suffix(Some(&menu));
-            }
-            if !group.references.is_empty() {
-                let share = button(&words.share_pack, false);
-                share.set_halign(gtk::Align::Start);
-                let items: Vec<_> = group
-                    .references
-                    .iter()
-                    .map(|reference| reference.item.clone())
-                    .collect();
-                self.on_click(&share, move |home| {
-                    home.share_options(
-                        HomePackSource::Selection { items: items.clone() },
-                        Some(HomeSection::Cited),
-                    )
-                });
-                self.page.append(&share);
-            }
+            shown.set_header_suffix(Some(&self.cited_controls(model, actions, &prefix, items)));
             for (index, reference) in group.references.iter().enumerate() {
                 let row = adw::ActionRow::builder().title(&reference.title).title_lines(2).build();
                 let copy = gtk::Button::builder()
@@ -2183,6 +2220,16 @@ impl Home {
                     Some(&format!("home.{name}-preview")),
                 );
                 menu.append(Some(&words.open_reference), Some(&format!("home.{name}-open")));
+                menu.append(Some(&words.share_pack), Some(&format!("home.{name}-share")));
+                let selected = reference.item.clone();
+                self.action(actions, &format!("{name}-share"), move |home| {
+                    home.share_options(
+                        HomePackSource::Selection {
+                            items: vec![selected.clone()],
+                        },
+                        Some(HomeSection::Cited),
+                    );
+                });
                 Self::append_exports(&menu, &model.exports, &name, |action, export| {
                     let (item, export) = (reference.item.clone(), export.clone());
                     self.action(actions, action, move |home| {
