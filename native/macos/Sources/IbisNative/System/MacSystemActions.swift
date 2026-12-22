@@ -79,7 +79,7 @@ final class MacSystemActions {
     }
 
     func setSpotlight(_ library: LibraryId, enabled: Bool) async throws {
-        try await engine.changeSpotlight(.init(enabled: enabled, library: library))
+        _ = try await engine.requestSystemSpotlightChange(.init(enabled: enabled, library: library))
     }
 }
 
