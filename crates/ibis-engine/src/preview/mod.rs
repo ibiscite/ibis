@@ -117,7 +117,11 @@ pub enum PreviewWork {
         target: PreviewTarget,
         printed: Option<String>,
         quote: Option<String>,
-        library: Option<(std::path::PathBuf, crate::settings::LibrarySetting, crate::LibraryView)>,
+        library: Option<(
+            std::path::PathBuf,
+            Option<crate::settings::LibrarySetting>,
+            crate::LibraryView,
+        )>,
         profile: Option<String>,
     },
     Contents,

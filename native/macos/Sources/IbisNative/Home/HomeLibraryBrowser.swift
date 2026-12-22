@@ -118,14 +118,14 @@ struct HomeLibraryBrowser: View {
                 Spacer()
                 Menu {
                     Button(words.add) { editor = .reference(nil) }
-                        .disabled(library.query.trash)
+                        .disabled(!library.canAdd)
                     Button(words.importFiles, action: store.chooseLibraryFiles)
-                        .disabled(library.query.trash)
+                        .disabled(!library.canAdd)
                     Divider()
                     Button(words.newCollection) { editor = .collection }
                     Button(words.saveSearch) { editor = .savedSearch(store.displayedLibraryFilters.request()) }
                 } label: {
-                    Label(words.add, systemImage: "plus")
+                    Label(words.addMenu, systemImage: "plus")
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
@@ -173,7 +173,7 @@ struct HomeLibraryBrowser: View {
         let items = store.selectedItems
         let ids = items.map(\.item)
         Button(words.selectAll, action: store.selectAllLibraryItems)
-            .disabled(library.total == 0 || library.total > library.selectionLimit)
+            .disabled(!library.canSelectAll)
         if library.canUndo { Button(words.undo) { store.changeLibrary(.undo) } }
         if let group = library.collections.first(where: { $0.id == library.query.collection }),
            let revision = group.revision {
@@ -187,7 +187,9 @@ struct HomeLibraryBrowser: View {
                 Button(words.deletePermanently, role: .destructive) { purge = items }
             } else {
                 Button(words.cite) { store.copy(ids, app: nil) }
-                if ids.count == 1 { Button(words.open) { store.openReference(ids[0]) } }
+                if ids.count == 1, store.libraryRows.contains(where: { $0.item == ids[0] && $0.canOpen }) {
+                    Button(words.open) { store.openReference(ids[0]) }
+                }
                 Menu(words.export) {
                     HomeExportOptions(choices: store.model?.exports ?? []) { store.exportReferences(ids, choice: $0) }
                 }
@@ -240,8 +242,7 @@ struct HomeLibraryBrowser: View {
                 ForEach(library.savedSearches, id: \.id) { Text($0.title).tag(Optional($0.id)) }
             }
             Picker(words.sort, selection: Binding<HomeLibrarySort?>(
-                get: { library.query.sort ?? (library.query.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? .dateAdded : .relevance) },
+                get: { library.sort },
                 set: { store.setLibraryFilter(\.sort, to: $0) }
             )) {
                 Text(words.dateAdded).tag(Optional(HomeLibrarySort.dateAdded))
@@ -258,7 +259,7 @@ struct HomeLibraryBrowser: View {
         } label: {
             let saved = library.savedSearches.first { $0.id == library.query.savedSearch }?.title
             let collection = library.collections.first { $0.id == library.query.collection }?.title
-            Label(saved ?? (library.query.trash ? words.trash : collection ?? words.all),
+            Label(saved ?? (library.query.trash ? words.trash : collection ?? words.filter),
                   systemImage: "line.3.horizontal.decrease")
         }
         .menuStyle(.borderlessButton)

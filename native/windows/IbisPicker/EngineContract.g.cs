@@ -2559,6 +2559,7 @@ public sealed partial record HomeLibraryQuery(
 
 public sealed partial record HomeLibraryRow(
     [property: JsonPropertyName("author"), JsonRequired] string Author,
+    [property: JsonPropertyName("can_open"), JsonRequired] bool CanOpen,
     [property: JsonPropertyName("collections"), JsonRequired] string[] Collections,
     [property: JsonPropertyName("has_pdf"), JsonRequired] bool HasPdf,
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
@@ -2608,6 +2609,8 @@ public sealed partial record HomeLibrarySource(
     [property: JsonPropertyName("problem")] string? Problem = null);
 
 public sealed partial record HomeLibraryView(
+    [property: JsonPropertyName("can_add"), JsonRequired] bool CanAdd,
+    [property: JsonPropertyName("can_select_all"), JsonRequired] bool CanSelectAll,
     [property: JsonPropertyName("can_undo"), JsonRequired] bool CanUndo,
     [property: JsonPropertyName("collections"), JsonRequired] HomeLibraryChoice[] Collections,
     [property: JsonPropertyName("matches"), JsonRequired] string Matches,
@@ -2615,7 +2618,7 @@ public sealed partial record HomeLibraryView(
     [property: JsonPropertyName("rows"), JsonRequired] HomeLibraryRow[] Rows,
     [property: JsonPropertyName("saved_searches"), JsonRequired] HomeLibraryChoice[] SavedSearches,
     [property: JsonPropertyName("selection"), JsonRequired] HomeLibraryItem[] Selection,
-    [property: JsonPropertyName("selection_limit"), JsonRequired] ulong SelectionLimit,
+    [property: JsonPropertyName("sort"), JsonRequired] HomeLibrarySort Sort,
     [property: JsonPropertyName("sources"), JsonRequired] HomeLibrarySource[] Sources,
     [property: JsonPropertyName("total"), JsonRequired] ulong Total,
     [property: JsonPropertyName("words"), JsonRequired] HomeLibraryWords Words,
@@ -2624,6 +2627,7 @@ public sealed partial record HomeLibraryView(
 
 public sealed partial record HomeLibraryWords(
     [property: JsonPropertyName("add"), JsonRequired] string Add,
+    [property: JsonPropertyName("add_menu"), JsonRequired] string AddMenu,
     [property: JsonPropertyName("add_to_collection"), JsonRequired] string AddToCollection,
     [property: JsonPropertyName("all"), JsonRequired] string All,
     [property: JsonPropertyName("apply_venue"), JsonRequired] string ApplyVenue,
@@ -2642,6 +2646,7 @@ public sealed partial record HomeLibraryWords(
     [property: JsonPropertyName("empty"), JsonRequired] string Empty,
     [property: JsonPropertyName("export"), JsonRequired] string Export,
     [property: JsonPropertyName("files"), JsonRequired] string Files,
+    [property: JsonPropertyName("filter"), JsonRequired] string Filter,
     [property: JsonPropertyName("import_files"), JsonRequired] string ImportFiles,
     [property: JsonPropertyName("keep"), JsonRequired] string Keep,
     [property: JsonPropertyName("key"), JsonRequired] string Key,

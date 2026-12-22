@@ -19,7 +19,7 @@ public sealed partial class IbisWindow : Window
     private HomeModel? model;
     internal Action<ProjectAppendUndo?>? DidAppendProject { get; set; }
     private Func<PickerEngine, HomeWords, Task>? pendingCommand;
-    internal Action<ItemRef, string?>? OpenCitedPreview { get; set; }
+    internal Action<ItemRef, string?>? OpenReferencePreview { get; set; }
     private bool pendingCited;
     private readonly Queue<Func<PickerEngine, Task>> pendingDrops = new();
     private HomeDocument? document;
@@ -242,7 +242,7 @@ public sealed partial class IbisWindow : Window
     private void CitedPreviewClicked(object sender, RoutedEventArgs args)
     {
         if (sender is Button { DataContext: CitedReference reference })
-            OpenCitedPreview?.Invoke(reference.Item, BibFile);
+            OpenReferencePreview?.Invoke(reference.Item, BibFile);
     }
 
     private void ClearPreview()
@@ -861,8 +861,10 @@ public sealed partial class IbisWindow : Window
         DocumentsItem.IsEnabled = model is not null && (!busy || documents);
         LibraryHeader.Visibility = LibraryBrowser.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
         LibraryDocuments.Visibility = documents ? Visibility.Visible : Visibility.Collapsed;
-        LibraryScroll.Visibility = library || cited || documents ? Visibility.Visible : Visibility.Collapsed;
-        RefreshLibraryControls(library);
+        LibraryScroll.Visibility = cited || documents ? Visibility.Visible : Visibility.Collapsed;
+        LibrarySources.Visibility = library && librarySourceAvailable ? Visibility.Visible : Visibility.Collapsed;
+        LibraryCommands.IsEnabled = LibraryInspector.IsEnabled = !busy;
+        LibraryStatus.Visibility = LibraryStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         DocumentHeader.Visibility = reading ? Visibility.Visible : Visibility.Collapsed;
         Findings.Visibility = reading && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;
         Findings.IsEnabled = !busy;

@@ -432,7 +432,9 @@ pub struct HomeLibraryView {
     pub total: usize,
     pub can_undo: bool,
     pub selection: Vec<HomeLibraryItem>,
-    pub selection_limit: usize,
+    pub can_select_all: bool,
+    pub can_add: bool,
+    pub sort: HomeLibrarySort,
     pub query: HomeLibraryQuery,
     pub rows: Vec<HomeLibraryRow>,
     pub selected: Option<HomeLibraryRow>,
@@ -444,6 +446,7 @@ pub struct HomeLibraryView {
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomeLibraryRow {
+    pub can_open: bool,
     pub key: String,
     pub venue: String,
     pub sources: Vec<String>,
@@ -466,6 +469,8 @@ pub struct HomeLibraryChoice {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct HomeLibraryWords {
+    pub filter: String,
+    pub add_menu: String,
     pub key: String,
     pub venue: String,
     pub source: String,

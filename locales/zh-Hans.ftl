@@ -4315,6 +4315,7 @@ home-local-saved-searches = 已保存的搜索
 home-local-save-search = 保存搜索
 home-local-name = 名称
 home-local-all = 全部
+home-local-filter = 筛选
 home-local-sort = 排序
 home-local-date-added = 添加日期
 home-local-relevance = 相关性
