@@ -758,7 +758,6 @@ final class EngineClientTests: XCTestCase {
 
         _ = try await client.act(.add)
         fixture.stop(signal: SIGKILL)
-        try await Task.sleep(for: .milliseconds(30))
         // The added reference went with the old session: an intent is refused
         // rather than applied to a new, empty one, until the shell opens again.
         do {

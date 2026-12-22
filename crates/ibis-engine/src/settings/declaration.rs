@@ -2348,10 +2348,9 @@ impl Platform {
                 &[("name", choice.name())],
             ));
         }
-        catalogue::text_in(
+        catalogue::said(
             language,
             id,
-            None,
             &[
                 ("platform", self.id()),
                 ("value", VALUE),

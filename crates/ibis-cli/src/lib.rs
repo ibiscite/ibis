@@ -56,6 +56,8 @@ mod sources;
 mod toggle;
 mod uninstall;
 mod word;
+#[doc(hidden)]
+pub use word::picker::Shells as PaneShells;
 mod writings;
 mod zotero_web;
 

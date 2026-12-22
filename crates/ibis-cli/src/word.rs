@@ -28,7 +28,7 @@ pub(crate) mod document;
 pub(crate) mod gdocs;
 #[cfg(any(target_os = "macos", windows))]
 mod install;
-mod picker;
+pub(crate) mod picker;
 
 const PORT: u16 = 37477;
 const CERT: &str = "localhost.pem";
@@ -942,7 +942,7 @@ fn send(output: &mut impl Write, status: &str, kind: &str, body: &[u8]) -> io::R
     output.write_all(body)
 }
 
-pub(crate) struct Refusal {
+pub struct Refusal {
     status: &'static str,
     kind: &'static str,
 }
