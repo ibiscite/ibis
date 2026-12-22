@@ -328,121 +328,71 @@ impl EditorEndpoint {
     }
 }
 
-/// What each unset switch means. Choices with several values own theirs as
-/// their type's `Default`. These are the only place a default is written: the
-/// file names only choices that differ ([`unless_default`]), and the app reads
-/// the same values through its generated bindings.
-pub struct Defaults {
-    pub paste: bool,
-    pub online_actions: bool,
-    pub menu_bar: bool,
-    pub monochrome_menu_bar: bool,
-    pub recent_citations: bool,
-    pub learn_search: bool,
-    pub small_surprises: bool,
-    pub show_tips: bool,
-    pub show_copy_receipt: bool,
-    pub show_copied_text: bool,
-    pub give_back_clipboard: bool,
-    pub word_fields: bool,
-    pub row_authors: bool,
-    pub row_year: bool,
-    pub row_venue: bool,
-    pub row_citekey: bool,
-    pub row_doi: bool,
-    pub row_tags: bool,
-    pub search_library: bool,
-    pub double_click_sends: bool,
-    pub commands_in_search: bool,
-    pub remember_search: bool,
-    pub preview_panel: bool,
+// Rows show the Mac default for the menu bar. Other systems use a colour icon.
+macro_rules! preference_default {
+    (monochrome_menu_bar: bool($on:literal)) => {
+        cfg!(target_os = "macos") && $on
+    };
+    ($field:ident: bool($on:literal)) => {
+        $on
+    };
+    ($field:ident: $type:ident($style:ident)) => {
+        $type::DEFAULT
+    };
 }
 
-const MACOS_MONOCHROME_MENU_BAR_DEFAULT: bool = true;
+macro_rules! defaults {
+    ($($variant:ident $field:ident: $type:ident $control:tt $row:tt,)*) => {
+        pub struct Defaults {
+            pub menu_bar: bool,
+            $(pub $field: $type,)*
+        }
 
-pub const DEFAULTS: Defaults = Defaults {
-    paste: true,
-    online_actions: true,
-    menu_bar: true,
-    monochrome_menu_bar: cfg!(target_os = "macos") && MACOS_MONOCHROME_MENU_BAR_DEFAULT,
-    recent_citations: true,
-    learn_search: true,
-    small_surprises: true,
-    show_tips: true,
-    show_copy_receipt: true,
-    show_copied_text: true,
-    give_back_clipboard: true,
-    word_fields: true,
-    row_authors: true,
-    row_year: true,
-    row_venue: true,
-    row_citekey: false,
-    row_doi: false,
-    row_tags: false,
-    search_library: true,
-    double_click_sends: true,
-    commands_in_search: true,
-    remember_search: false,
-    preview_panel: false,
-};
+        pub const DEFAULTS: Defaults = Defaults {
+            menu_bar: true,
+            $($field: preference_default!($field: $type $control),)*
+        };
+    };
+}
+ibis_core::preference_table!(defaults);
 
 pub const fn paste_default(linux: bool) -> bool {
     DEFAULTS.paste && !linux
 }
 
-/// Every shell draws the item-type mark now, so it is on everywhere.
-pub const SHOW_ITEM_TYPE_DEFAULT: bool = true;
+pub const SHOW_ITEM_TYPE_DEFAULT: bool = DEFAULTS.show_item_type;
 
 /// A choice as the file stores it: nothing when it is the default.
 pub fn unless_default<T: PartialEq>(value: T, default: T) -> Option<T> {
     (value != default).then_some(value)
 }
 
-/// Each saved choice, or its default when unset, read the same way from the
-/// file and from its interface view.
+// Only these settings need more than a fallback to the declared default.
 macro_rules! resolved {
-    ($($owner:ty),*) => {$(
-        impl $owner {
-            pub fn paste(&self) -> bool { self.paste.unwrap_or(paste_default(cfg!(target_os = "linux"))) }
-            pub fn menu_bar(&self) -> bool { self.menu_bar.unwrap_or(DEFAULTS.menu_bar) }
-            pub fn monochrome_menu_bar(&self) -> bool {
-                self.monochrome_menu_bar.unwrap_or(DEFAULTS.monochrome_menu_bar)
-            }
-            pub fn recent_citations(&self) -> bool { self.recent_citations.unwrap_or(DEFAULTS.recent_citations) }
-            pub fn learn_search(&self) -> bool { self.learn_search.unwrap_or(DEFAULTS.learn_search) }
-            pub fn small_surprises(&self) -> bool { self.small_surprises.unwrap_or(DEFAULTS.small_surprises) }
-            pub fn show_tips(&self) -> bool { self.show_tips.unwrap_or(DEFAULTS.show_tips) }
-            pub fn show_copy_receipt(&self) -> bool { self.show_copy_receipt.unwrap_or(DEFAULTS.show_copy_receipt) }
-            pub fn show_copied_text(&self) -> bool { self.show_copied_text.unwrap_or(DEFAULTS.show_copied_text) }
-            pub fn row_authors(&self) -> bool { self.row_authors.unwrap_or(DEFAULTS.row_authors) }
-            pub fn row_year(&self) -> bool { self.row_year.unwrap_or(DEFAULTS.row_year) }
-            pub fn row_venue(&self) -> bool { self.row_venue.unwrap_or(DEFAULTS.row_venue) }
-            pub fn row_citekey(&self) -> bool { self.row_citekey.unwrap_or(DEFAULTS.row_citekey) }
-            pub fn row_doi(&self) -> bool { self.row_doi.unwrap_or(DEFAULTS.row_doi) }
-            pub fn row_tags(&self) -> bool { self.row_tags.unwrap_or(DEFAULTS.row_tags) }
-            pub fn search_library(&self) -> bool { self.search_library.unwrap_or(DEFAULTS.search_library) }
-            pub fn interface_language(&self) -> InterfaceLanguage { self.interface_language.as_deref().and_then(InterfaceLanguage::from_id).unwrap_or_default() }
-            pub fn bibliography_format(&self) -> BibliographyFormat { self.bibliography_format.unwrap_or_default() }
-            pub fn double_click_sends(&self) -> bool { self.double_click_sends.unwrap_or(DEFAULTS.double_click_sends) }
-            pub fn commands_in_search(&self) -> bool { self.commands_in_search.unwrap_or(DEFAULTS.commands_in_search) }
-            pub fn show_item_type(&self) -> bool { self.show_item_type.unwrap_or(SHOW_ITEM_TYPE_DEFAULT) }
-            pub fn remember_search(&self) -> bool { self.remember_search.unwrap_or(DEFAULTS.remember_search) }
-            pub fn picker_size(&self) -> PickerSize { self.picker_size.unwrap_or_default() }
-            pub fn search_icon(&self) -> SearchIcon { self.search_icon.unwrap_or_default() }
-            pub fn preview_panel(&self) -> bool { self.preview_panel.unwrap_or(DEFAULTS.preview_panel) }
-            pub fn give_back_clipboard(&self) -> bool {
-                self.give_back_clipboard.unwrap_or(DEFAULTS.give_back_clipboard)
-            }
-            pub fn word_fields(&self) -> bool { self.word_fields.unwrap_or(DEFAULTS.word_fields) }
-            pub fn density(&self) -> Density { self.density.unwrap_or_default() }
-            pub fn text_size(&self) -> TextSize { self.text_size.unwrap_or_default() }
-            pub fn appearance(&self) -> Appearance { self.appearance.unwrap_or_default() }
-            pub fn accent(&self) -> Accent { self.accent.unwrap_or_default() }
-            pub fn picker_placement(&self) -> OpeningPlacement { self.picker_placement.unwrap_or_default() }
+    (interface_language: InterfaceLanguage) => {
+        pub fn interface_language(&self) -> InterfaceLanguage {
+            self.interface_language
+                .as_deref()
+                .and_then(InterfaceLanguage::from_id)
+                .unwrap_or_default()
         }
-    )*};
+    };
+    (paste: bool) => {
+        pub fn paste(&self) -> bool {
+            self.paste.unwrap_or(paste_default(cfg!(target_os = "linux")))
+        }
+    };
+    (online_actions: bool) => {
+        pub fn online_actions(&self) -> bool {
+            self.online_actions.unwrap_or_else(online_default)
+        }
+    };
+    ($field:ident: $type:ident) => {
+        pub fn $field(&self) -> $type {
+            self.$field.unwrap_or(DEFAULTS.$field)
+        }
+    };
 }
-resolved!(Portable, Interface);
 
 /// Picker content size in logical pixels and optional top-left position as
 /// fractions of the display's usable width and height. Keys are native stable
@@ -507,124 +457,78 @@ pub struct Settings {
     pub unknown: serde_json::Map<String, Value>,
 }
 
-/// Choices that may travel to another computer in a backup.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default)]
-pub struct Portable {
-    pub schema_version: u32,
-    /// Quiet bird facts and milestones; absent means enabled.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub small_surprises: Option<bool>,
-    /// One "Did you know?" tip a day in the picker; absent means shown.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub show_tips: Option<bool>,
-    /// A receipt confirms each copy; absent means shown.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub show_copy_receipt: Option<bool>,
-    /// The copy receipt shows what was copied; absent means shown.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub show_copied_text: Option<bool>,
-    /// Explicit global shortcut per system; none stays unwritten.
-    #[serde(skip_serializing_if = "Shortcuts::is_empty")]
-    pub shortcut: Shortcuts,
-    /// Custom picker keys per command and system; defaults stay unwritten.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub keys: BTreeMap<ibis_core::contract::picker::PickerActionId, Shortcuts>,
-    /// Optional provider to refresh. Removing it leaves the Ibis library intact.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub library: Option<LibrarySetting>,
-    /// The default output: an id from the engine's `outputs` list, written
-    /// once chosen. An id this Ibis does not list means the engine's default;
-    /// anything but text reads as no choice, so the rest of the file is kept.
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "text_or_none")]
-    pub output: Option<String>,
-    /// Your format in Markdown, LaTeX and Typst apps: a key output's id
-    /// (decision 0042). `output` is your format everywhere else.
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "text_or_none")]
-    pub key_output: Option<String>,
-    /// Result row density. `None` means compact.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub density: Option<Density>,
-    /// Default position on the active display. `None` means Centre.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub picker_placement: Option<OpeningPlacement>,
-    /// Text size in the picker and Settings. `None` means the default size.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub text_size: Option<TextSize>,
-    /// Which details a result row shows under its title; absent means shown.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub row_authors: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub row_year: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub row_venue: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub row_citekey: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub row_doi: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub row_tags: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub search_library: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub interface_language: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub bibliography_format: Option<BibliographyFormat>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub pinned_styles: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub double_click_sends: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub commands_in_search: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub show_item_type: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub remember_search: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub picker_size: Option<PickerSize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub search_icon: Option<SearchIcon>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub citation_locale: Option<String>,
-    /// Whether Peek opens alongside the picker when a reference is highlighted.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub preview_panel: Option<bool>,
-    /// Whether Enter pastes into the app the picker was opened from. `None`
-    /// means on; `false` only copies.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub paste: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub online_actions: Option<bool>,
-    /// The online services switched on. A fresh profile uses the basic
-    /// lookups. An empty selection disables every service.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub online_services: Option<BTreeSet<ibis_core::contract::settings::OnlineService>>,
-    /// The email Unpaywall asks for. It is sent only to Unpaywall, and never
-    /// leaves in a backup or in diagnostics.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub unpaywall_email: Option<String>,
-    /// Whether a Mac paste puts back what was copied before. `None` means off.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub give_back_clipboard: Option<bool>,
-    /// Whether Enter in Word puts in a citation that updates; absent means on.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub word_fields: Option<bool>,
-    /// The menu bar item; absent means shown.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub menu_bar: Option<bool>,
-    /// Whether the menu bar or tray icon is drawn in one colour; absent means in colour.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub monochrome_menu_bar: Option<bool>,
-    /// Whether the picker remembers what was cited in each app; absent means on.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub recent_citations: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub learn_search: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub appearance: Option<Appearance>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub accent: Option<Accent>,
+macro_rules! portable {
+    ($($variant:ident $field:ident: $type:ident $control:tt $row:tt,)*) => {
+        /// Choices that may travel to another computer in a backup.
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+        #[serde(default)]
+        pub struct Portable {
+            pub schema_version: u32,
+            /// Explicit global shortcut per system; none stays unwritten.
+            #[serde(skip_serializing_if = "Shortcuts::is_empty")]
+            pub shortcut: Shortcuts,
+            /// Custom picker keys per command and system; defaults stay unwritten.
+            #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+            pub keys: BTreeMap<ibis_core::contract::picker::PickerActionId, Shortcuts>,
+            /// Optional provider to refresh. Removing it leaves the Ibis library intact.
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub library: Option<LibrarySetting>,
+            /// The default output: an id from the engine's `outputs` list, written
+            /// once chosen. An id this Ibis does not list means the engine's default;
+            /// anything but text reads as no choice, so the rest of the file is kept.
+            #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "text_or_none")]
+            pub output: Option<String>,
+            /// Your format in Markdown, LaTeX and Typst apps: a key output's id
+            /// (decision 0042). `output` is your format everywhere else.
+            #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "text_or_none")]
+            pub key_output: Option<String>,
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            pub pinned_styles: Vec<String>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub citation_locale: Option<String>,
+            /// The online services switched on. A fresh profile uses the basic
+            /// lookups. An empty selection disables every service.
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub online_services: Option<BTreeSet<ibis_core::contract::settings::OnlineService>>,
+            /// The email Unpaywall asks for. It is sent only to Unpaywall, and never
+            /// leaves in a backup or in diagnostics.
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub unpaywall_email: Option<String>,
+            /// The menu bar item; absent means shown.
+            #[serde(skip_serializing_if = "Option::is_none")]
+            pub menu_bar: Option<bool>,
+            $(
+                #[serde(skip_serializing_if = "Option::is_none")]
+                pub $field: Option<<$type as native::Saved>::As>,
+            )*
+        }
+
+        impl Default for Portable {
+            fn default() -> Self {
+                Self {
+                    schema_version: SCHEMA_VERSION,
+                    shortcut: Shortcuts::default(),
+                    keys: BTreeMap::new(),
+                    library: None,
+                    output: None,
+                    key_output: None,
+                    pinned_styles: Vec::new(),
+                    citation_locale: None,
+                    menu_bar: None,
+                    online_services: None,
+                    unpaywall_email: None,
+                    $($field: None,)*
+                }
+            }
+        }
+
+        impl Portable {
+            pub fn menu_bar(&self) -> bool { self.menu_bar.unwrap_or(DEFAULTS.menu_bar) }
+            $(resolved!($field: $type);)*
+        }
+    };
 }
+ibis_core::preference_table!(portable);
 
 /// Choices and capabilities that belong to this computer.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -793,10 +697,6 @@ fn online_default() -> bool {
 }
 
 impl Portable {
-    pub fn online_actions(&self) -> bool {
-        self.online_actions.unwrap_or_else(online_default)
-    }
-
     /// The selected services, independent of the Online actions switch.
     pub fn online_services(&self) -> BTreeSet<ibis_core::contract::settings::OnlineService> {
         self.online_services
@@ -874,57 +774,6 @@ impl Portable {
     }
 }
 
-impl Default for Portable {
-    fn default() -> Self {
-        Self {
-            schema_version: SCHEMA_VERSION,
-            appearance: None,
-            accent: None,
-            small_surprises: None,
-            show_tips: None,
-            show_copy_receipt: None,
-            show_copied_text: None,
-            shortcut: Shortcuts::default(),
-            keys: BTreeMap::new(),
-            library: None,
-            output: None,
-            key_output: None,
-            density: None,
-            picker_placement: None,
-            text_size: None,
-            row_authors: None,
-            row_year: None,
-            row_venue: None,
-            row_citekey: None,
-            row_doi: None,
-            row_tags: None,
-            search_library: None,
-            interface_language: None,
-            bibliography_format: None,
-            pinned_styles: Vec::new(),
-            double_click_sends: None,
-            commands_in_search: None,
-            show_item_type: None,
-            remember_search: None,
-            picker_size: None,
-            search_icon: None,
-            citation_locale: None,
-
-            preview_panel: None,
-            paste: None,
-            give_back_clipboard: None,
-            word_fields: None,
-            menu_bar: None,
-            monochrome_menu_bar: None,
-            recent_citations: None,
-            learn_search: None,
-            online_actions: None,
-            online_services: None,
-            unpaywall_email: None,
-        }
-    }
-}
-
 #[derive(Debug, Error)]
 pub enum SettingsError {
     #[error("settings.json changed while saving; try again")]
@@ -998,94 +847,44 @@ pub struct Loaded {
     pub from_backup: bool,
 }
 
-/// Interface preferences can be recovered without granting citation choices.
-#[derive(Debug, Clone, Default)]
-pub struct Interface {
-    pub shortcut: Option<String>,
-    pub update_checks: Option<bool>,
-    pub output: Option<String>,
-    pub key_output: Option<String>,
-    pub appearance: Option<Appearance>,
-    pub accent: Option<Accent>,
-    pub density: Option<Density>,
-    pub picker_placement: Option<OpeningPlacement>,
-    pub text_size: Option<TextSize>,
-    pub row_authors: Option<bool>,
-    pub row_year: Option<bool>,
-    pub row_venue: Option<bool>,
-    pub row_citekey: Option<bool>,
-    pub row_doi: Option<bool>,
-    pub row_tags: Option<bool>,
-    pub search_library: Option<bool>,
-    pub interface_language: Option<String>,
-    pub bibliography_format: Option<BibliographyFormat>,
-    pub double_click_sends: Option<bool>,
-    pub commands_in_search: Option<bool>,
-    pub show_item_type: Option<bool>,
-    pub remember_search: Option<bool>,
-    pub picker_size: Option<PickerSize>,
-    pub search_icon: Option<SearchIcon>,
-    pub preview_panel: Option<bool>,
-    pub paste: Option<bool>,
-    pub give_back_clipboard: Option<bool>,
-    pub word_fields: Option<bool>,
-    pub menu_bar: Option<bool>,
-    pub monochrome_menu_bar: Option<bool>,
-    pub recent_citations: Option<bool>,
-    pub learn_search: Option<bool>,
-    pub small_surprises: Option<bool>,
-    pub show_tips: Option<bool>,
-    pub show_copy_receipt: Option<bool>,
-    pub show_copied_text: Option<bool>,
-    pub delights: Option<Delights>,
-    pub picker_windows: BTreeMap<String, PickerWindow>,
-}
-impl From<&Settings> for Interface {
-    fn from(settings: &Settings) -> Self {
-        let portable = &settings.portable;
-        Self {
-            shortcut: portable.shortcut.here().map(str::to_owned),
-            update_checks: settings.device.update_checks,
-            output: crate::format::documents(settings).id,
-            key_output: portable.key_output.clone(),
-            appearance: portable.appearance,
-            accent: portable.accent,
-            density: portable.density,
-            picker_placement: portable.picker_placement,
-            text_size: portable.text_size,
-            row_authors: portable.row_authors,
-            row_year: portable.row_year,
-            row_venue: portable.row_venue,
-            row_citekey: portable.row_citekey,
-            row_doi: portable.row_doi,
-            row_tags: portable.row_tags,
-            search_library: portable.search_library,
-            interface_language: portable.interface_language.clone(),
-            bibliography_format: portable.bibliography_format,
-            double_click_sends: portable.double_click_sends,
-            commands_in_search: portable.commands_in_search,
-            show_item_type: portable.show_item_type,
-            remember_search: portable.remember_search,
-            picker_size: portable.picker_size,
-            search_icon: portable.search_icon,
-
-            preview_panel: portable.preview_panel,
-            paste: portable.paste,
-            give_back_clipboard: portable.give_back_clipboard,
-            word_fields: portable.word_fields,
-            menu_bar: portable.menu_bar,
-            monochrome_menu_bar: portable.monochrome_menu_bar,
-            recent_citations: portable.recent_citations,
-            learn_search: portable.learn_search,
-            small_surprises: portable.small_surprises,
-            show_tips: portable.show_tips,
-            show_copy_receipt: portable.show_copy_receipt,
-            show_copied_text: portable.show_copied_text,
-            delights: settings.device.delights.clone(),
-            picker_windows: settings.device.picker_windows.clone(),
+macro_rules! interface_preferences {
+    ($($variant:ident $field:ident: $type:ident $control:tt $row:tt,)*) => {
+        /// Interface preferences can be recovered without granting citation choices.
+        #[derive(Debug, Clone, Default)]
+        pub struct Interface {
+            pub shortcut: Option<String>,
+            pub update_checks: Option<bool>,
+            pub output: Option<String>,
+            pub key_output: Option<String>,
+            $(pub $field: Option<<$type as native::Saved>::As>,)*
+            pub menu_bar: Option<bool>,
+            pub delights: Option<Delights>,
+            pub picker_windows: BTreeMap<String, PickerWindow>,
         }
-    }
+        impl From<&Settings> for Interface {
+            fn from(settings: &Settings) -> Self {
+                let portable = &settings.portable;
+                Self {
+                    shortcut: portable.shortcut.here().map(str::to_owned),
+                    update_checks: settings.device.update_checks,
+                    output: crate::format::documents(settings).id,
+                    key_output: portable.key_output.clone(),
+                    $($field: portable.$field.clone(),)*
+                    menu_bar: portable.menu_bar,
+                    delights: settings.device.delights.clone(),
+                    picker_windows: settings.device.picker_windows.clone(),
+                }
+            }
+        }
+
+        impl Interface {
+            pub fn menu_bar(&self) -> bool { self.menu_bar.unwrap_or(DEFAULTS.menu_bar) }
+            $(resolved!($field: $type);)*
+        }
+    };
 }
+ibis_core::preference_table!(interface_preferences, interface);
+
 impl Loaded {
     /// Only a primary read may supply settings to citation and native effects.
     pub fn cites(&self) -> Result<&Settings, &SettingsError> {
@@ -1342,16 +1141,9 @@ fn write_editor_schema(path: &Path) -> Result<(), SettingsError> {
             property.insert("description".into(), Value::from(description));
             Ok::<_, SettingsError>(())
         };
-        macro_rules! describe_preferences {
-            ($($variant:ident $field:ident: $type:ty,)*) => {
-                $(
-                    describe(stringify!($field), declaration::help_line_id(
-                        ibis_core::contract::settings::Preference::$variant
-                    ))?;
-                )*
-            };
+        for &key in ibis_core::contract::settings::Preference::ALL {
+            describe(key.file_key(), declaration::help_line_id(key))?;
         }
-        ibis_core::preference_table!(describe_preferences);
         describe("shortcut", declaration::shortcut_help_line_id())?;
         describe("library", declaration::library_help_line_id())?;
         let keys = fields
