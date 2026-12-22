@@ -630,6 +630,8 @@ public sealed partial class PickerWindow
 
     private void SubmitReturn(Control? origin)
     {
+        // Return can arrive after the text changes but before TextChanged.
+        QueryChanged(Search, null);
         long input = inputRevision;
         long source = libraryRevision;
         var seen = InputPending ? null : shownState?.Highlight;

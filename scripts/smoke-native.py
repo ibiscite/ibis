@@ -450,6 +450,16 @@ def _journey_main(args):
             assert offer == "paste", "Ibis did not offer to paste into TextEdit"
             if report["paste_attempts"] == 1:
                 passed(f"the shortcut opens the picker from {editor} and searches the selection")
+                native.key(native.select_all)
+                native.text("zznosuchwork")
+                native.key("Return")
+                wait_for(lambda: native.ibis_focused("zznosuchwork") and not native.ibis_shows(JOURNEY_TITLE),
+                         "Return on a miss keeps the picker open")
+                assert native.document().get("text") == JOURNEY_DOCUMENT, "Return pasted the old result"
+                native.key(native.select_all)
+                native.text(JOURNEY_QUERY)
+                wait_for(lambda: native.ibis_focused(JOURNEY_QUERY) and native.ibis_shows(JOURNEY_TITLE),
+                         "the original reference after correcting the query")
             prime_clipboard(native)
             native.key("Return")
 

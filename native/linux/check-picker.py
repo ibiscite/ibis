@@ -1034,6 +1034,17 @@ def x11_paste(binary):
                 type_text("Synthetic signals")
                 wait(lambda: named(frame, "Paste into the previous app", pyatspi.ROLE_PUSH_BUTTON),
                      "the picker did not offer automatic paste into the captured X11 window")
+                before = clipboard()
+                key("ctrl+a")
+                type_text("zznosuchwork")
+                key("Return")
+                wait(lambda: named(frame, say("picker-no-matches-for", query="zznosuchwork")),
+                     "Return on a miss did not leave the picker open")
+                assert not editor_text() and clipboard() == before, "Return pasted the previous match"
+                key("ctrl+a")
+                type_text("Synthetic signals")
+                wait(lambda: named(frame, "Paste into the previous app", pyatspi.ROLE_PUSH_BUTTON),
+                     "missing paste after correcting the query")
                 key("Return")
                 wait(lambda: named(desktop, "Invented editor", pyatspi.ROLE_FRAME), "the editor disappeared")
                 wait(lambda: editor_text() == expected,

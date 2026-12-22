@@ -1527,6 +1527,13 @@ pub struct PickerResultAnnouncement {
     pub delay_ms: u32,
 }
 
+/// A shell consumes its pending press once, when loading ends. Zero means
+/// the press or answer has no revision. A newer edit can be visible before
+/// the engine receives it, so also require the live field to match.
+pub fn matches_held_return(press: u64, answer: u64, deliver: bool, same_query: bool) -> bool {
+    press != 0 && press == answer && deliver && same_query
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerState {
     #[serde(skip_serializing_if = "Option::is_none")]
