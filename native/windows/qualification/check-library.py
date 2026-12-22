@@ -5,7 +5,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
 
 from shots import DOCUMENT_TITLE, capture_window, check, review_document, show_window, wait
 
@@ -36,8 +35,14 @@ def exercise(app, environment, library, module, driver, pictures):
             def state():
                 return read(home, action="HomeLibraryState")
 
-            wait(process, lambda: state().get("start"), "the Library start page")
-            current = state()
+            def loaded(*flags):
+                # WinUI replaces the library buttons while the view loads. A
+                # snapshot can see Refresh enabled before the new buttons.
+                current = state()
+                return current.get("enabled") and all(current.get(flag) for flag in flags) and current
+
+            current = wait(process, lambda: loaded("start"),
+                           "the Library start page with Check Library enabled")
             assert current["enabled"] and current["file"] == library.stem, current
             assert current["checked"] == "Not checked yet" and current["references"], current
             assert current["tidy"] == (library.suffix.lower() == ".bib"), current
@@ -53,11 +58,7 @@ def exercise(app, environment, library, module, driver, pictures):
 
             wait(process, lambda: act("HomeSelectCited").get("selected"), "the native Cited item")
 
-            def loaded():
-                current = state()
-                return current.get("history") and current.get("ready") and current
-
-            current = wait(process, loaded, "the Cited history and library source")
+            current = wait(process, lambda: loaded("history", "ready"), "the Cited history and library source")
             assert not current.get("problem") and current["enabled"] and current["file"] == library.stem, current
             if library.suffix.lower() != ".bib":
                 assert not current["tidy"] and current["checked"] == "Checked today", current
@@ -96,7 +97,7 @@ def main():
     trials = [(theme, fixture) for theme in ("light", "dark")] if args.shots else [(None, fixture)]
     trials.append((None, check.ROOT / "fixtures/matrix/same-doi.json"))
     for theme, source in trials:
-        with tempfile.TemporaryDirectory(prefix="ibis-winui-library-") as profile:
+        with check.TestProfile(prefix="ibis-winui-library-") as profile:
             environment = check.profile_environment(profile)
             settings = [("interface_language", "en-US"), ("recent_citations", "true"), ("online_actions", "false")]
             if theme:

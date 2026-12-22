@@ -4,7 +4,6 @@ import hashlib
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 from time import monotonic, sleep
 
 from shots import DOCUMENT_TITLE, REVIEW, capture_window, check, review_document, show_window, wait
@@ -52,7 +51,12 @@ def exercise(app, env, module, driver, pictures):
                 if predicate(current):
                     return
                 seen.append((current.get("focusId"), current.get("focus")))
-                press(check.TAB)
+                # From a category, go back to search instead of walking every
+                # control on the selected page (Libraries alone has over 18).
+                if (current.get("focusId") or "").startswith("SettingsPage") and current.get("searchVisible"):
+                    press(check.SHIFT, check.TAB)
+                else:
+                    press(check.TAB)
                 sleep(.03)
             raise AssertionError(f"Tab could not reach {description}; saw {seen}")
 
@@ -69,22 +73,26 @@ def exercise(app, env, module, driver, pictures):
             driver.text(query)
             return start
 
-        def find_hit(label):
+        def search_for(label):
             focus_search()
+            # An earlier result list can contain the same label below its first
+            # entry. Let it close before using Down on the new query.
+            press(check.CTRL, 0x41)
+            press(check.BACKSPACE)
+            wait(process, lambda: not state(suggestion=label).get("suggestion"), "old search to clear")
             started = type_query(label.lower())
             wait(process, lambda: state(suggestion=label).get("suggestion"), label, interval=.01)
-            results_ms = (monotonic() - started) * 1000
+            return (monotonic() - started) * 1000
+
+        def find_hit(label):
+            results_ms = search_for(label)
             started = monotonic()
             press(DOWN)
             press(check.ENTER)
             return results_ms, started
 
         def submit_query(label):
-            focus_search()
-            press(check.CTRL, 0x41)
-            press(check.BACKSPACE)
-            type_query(label.lower())
-            wait(process, lambda: state(suggestion=label).get("suggestion"), label)
+            search_for(label)
             press(check.ENTER)
 
         def stays_on_page(page, suggestion):
@@ -231,7 +239,11 @@ def exercise(app, env, module, driver, pictures):
                 press(check.ENTER)
 
             phase = f"closing {layout} Settings"
-            wait(process, lambda: state(back=True).get("backFocused"), "focus on the title bar's Back button")
+            # Citing is a top-level page. Back only exists inside a detail.
+            wait(process, lambda: not state(suggestion=no_match).get("suggestion"), "no-match list to close")
+            if layout == "narrow" and state().get("searchVisible"):
+                press(check.ESCAPE)
+                wait(process, lambda: not state().get("searchVisible"), "the navigation pane to close")
             press(check.ESCAPE)
             wait(process, lambda: window not in driver.windows(), "Settings to close")
             window = show_window(driver, process, "Ibis Picker")
@@ -259,7 +271,7 @@ def main():
     with review_document() as document:
         for theme in ("light", "dark") if args.shots else ("light",):
             print(f"{theme} Settings search", flush=True)
-            with tempfile.TemporaryDirectory(prefix="ibis-winui-settings-search-") as profile:
+            with check.TestProfile(prefix="ibis-winui-settings-search-") as profile:
                 env = check.profile_environment(profile)
                 for key, value in (("appearance", theme), ("interface_language", "en-US"),
                                    ("paste", "false"), ("row_authors", "true"), ("online_actions", "true")):

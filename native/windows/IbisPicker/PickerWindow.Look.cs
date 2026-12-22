@@ -292,9 +292,11 @@ public sealed partial class PickerFooter : Panel
         rows.Clear();
         foreach (var child in Children.OfType<FrameworkElement>())
         {
+            // Measure collapsed buttons too so WinUI can invalidate the panel
+            // when a loading screen gives way to its recovery actions.
+            child.Measure(new Size(available.Width, double.PositiveInfinity));
             if (child.Visibility != Visibility.Visible)
                 continue;
-            child.Measure(new Size(available.Width, double.PositiveInfinity));
             var size = child.DesiredSize;
             if (rows.Count == 0 || rowWidth + gap + size.Width > available.Width)
             {

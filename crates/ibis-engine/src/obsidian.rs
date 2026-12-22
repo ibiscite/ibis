@@ -267,7 +267,7 @@ fn chosen_file() -> Option<PathBuf> {
 fn chosen() -> Vec<PathBuf> {
     chosen_file()
         .and_then(|path| fs::read_to_string(path).ok())
-        .and_then(|text| serde_json::from_str::<Vec<PathBuf>>(&text).ok())
+        .and_then(|text| serde_json::from_str::<Vec<PathBuf>>(without_bom(&text)).ok())
         .unwrap_or_default()
         .into_iter()
         .filter(|path| path.is_absolute())
@@ -316,7 +316,7 @@ fn describe(vault: &Path, open: bool) -> Vault {
 /// Whether the copy in `folder` names a later version than the plugin this Ibis carries.
 fn newer(folder: &Path) -> bool {
     let version = |text: &str| -> Option<Vec<u64>> {
-        let Value::Object(manifest) = serde_json::from_str::<Value>(text).ok()? else {
+        let Value::Object(manifest) = serde_json::from_str::<Value>(without_bom(text)).ok()? else {
             return None;
         };
         let version = manifest.get("version")?.as_str()?;
@@ -431,6 +431,20 @@ fn change_plugin(vault: &Path, on: bool) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn setup_reads_windows_utf8_files_and_keeps_other_plugins() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let vault = temp.path().join("Paper Ocean");
+        fs::create_dir_all(vault.join(".obsidian"))?;
+        let registry = serde_json::json!({"vaults":{"one":{"path":vault,"open":true}}});
+        fs::write(temp.path().join("obsidian.json"), format!("\u{feff}{registry}"))?;
+        assert_eq!(listed(Some(temp.path())), [(vault.clone(), true)]);
+        fs::write(enabled_list_path(&vault), "\u{feff}[\"other\"]")?;
+        change_plugin(&vault, true).unwrap();
+        assert_eq!(enabled_list(&vault).unwrap(), ["other", ID]);
+        Ok(())
+    }
 
     #[test]
     fn setup_does_not_replace_a_community_install_or_follow_relative_vaults() -> io::Result<()> {
