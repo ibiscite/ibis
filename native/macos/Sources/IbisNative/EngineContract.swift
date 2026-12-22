@@ -3005,6 +3005,8 @@ enum IntegrationAction: Codable, Hashable, Sendable {
     case updateVault(path: String)
     case libreOfficeStatus
     case addToLibreOffice
+    case googleDocsStatus
+    case disconnectGoogleDocs
 
     private enum CodingKeys: String, CodingKey {
         case action = "action"
@@ -3023,6 +3025,8 @@ enum IntegrationAction: Codable, Hashable, Sendable {
         case "update-vault": self = .updateVault(path: try container.decode(String.self, forKey: .path))
         case "libre-office-status": self = .libreOfficeStatus
         case "add-to-libre-office": self = .addToLibreOffice
+        case "google-docs-status": self = .googleDocsStatus
+        case "disconnect-google-docs": self = .disconnectGoogleDocs
         default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown IntegrationAction")
         }
     }
@@ -3051,6 +3055,10 @@ enum IntegrationAction: Codable, Hashable, Sendable {
             try container.encode("libre-office-status", forKey: .action)
         case .addToLibreOffice:
             try container.encode("add-to-libre-office", forKey: .action)
+        case .googleDocsStatus:
+            try container.encode("google-docs-status", forKey: .action)
+        case .disconnectGoogleDocs:
+            try container.encode("disconnect-google-docs", forKey: .action)
         }
     }
 }
@@ -3059,6 +3067,7 @@ struct IntegrationButton: Codable, Hashable, Sendable {
     let action: IntegrationAction
     let before: WordEffect?
     let label: String
+    let open: String?
     let progress: String?
 }
 

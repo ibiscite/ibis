@@ -83,6 +83,7 @@ pub enum WritingApp {
     Word,
     Obsidian,
     LibreOffice,
+    GoogleDocs,
 }
 
 /// What a row draws. Each shell has one renderer per kind.
@@ -2857,7 +2858,6 @@ mod tests {
     fn settings_and_welcome_on_each_platform() {
         for platform in Platform::ALL {
             let declaration = compile(platform, Language::English).unwrap();
-            google_docs_install_link(&declaration);
             paste_controls(platform, &declaration);
             shortcut_control(platform, &declaration);
             row_help(&declaration);
@@ -2868,15 +2868,6 @@ mod tests {
                 assert!(declaration.words.contains_key(item.label), "{}", item.label);
             }
         }
-    }
-
-    fn google_docs_install_link(declaration: &Declaration) {
-        let mut found = rows(declaration).filter(|row| row.id == RowId::ConnectionGoogleDocs);
-        let row = found.next().unwrap();
-        assert!(found.next().is_none());
-        assert_eq!(declaration.words[row.label], "Google Docs");
-        assert!(matches!(row.control, Control::Action { button } if declaration.words[button] == "Add to Google Docs"));
-        assert!(matches!(row.binding, Binding::OpenLink { url } if url.starts_with("https://")));
     }
 
     fn action_destinations(platform: Platform, declaration: &Declaration) {
@@ -3047,29 +3038,28 @@ mod tests {
         let apps: Vec<_> = welcome
             .integrations
             .iter()
-            .filter_map(|row| {
+            .map(|row| {
                 let settings = rows(declaration).find(|r| r.id == row.id).unwrap();
                 assert_eq!(
                     serde_json::to_value(settings).unwrap(),
                     serde_json::to_value(row).unwrap()
                 );
                 match row.control {
-                    Control::Integration { app } => Some(app),
-                    Control::Action { .. } if row.id == RowId::ConnectionGoogleDocs => None,
+                    Control::Integration { app } => app,
                     _ => panic!("missing integration"),
                 }
             })
             .collect();
-        assert!(
-            welcome
-                .integrations
-                .iter()
-                .any(|row| row.id == RowId::ConnectionGoogleDocs)
-        );
+        let all = [
+            WritingApp::Word,
+            WritingApp::Obsidian,
+            WritingApp::LibreOffice,
+            WritingApp::GoogleDocs,
+        ];
         let expected = if matches!(platform, Platform::Linux) {
-            vec![WritingApp::Obsidian, WritingApp::LibreOffice]
+            &all[1..]
         } else {
-            vec![WritingApp::Word, WritingApp::Obsidian, WritingApp::LibreOffice]
+            &all[..]
         };
         assert_eq!(apps, expected);
         assert_eq!(welcome.library.id, RowId::Library);

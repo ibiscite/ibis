@@ -1,9 +1,32 @@
-//! A Google Docs grant belongs to this running app. Only a native answer
-//! to the current notice can issue one. Closing Ibis revokes it.
-use crate::catalogue;
+//! The Google Docs connection lasts until the person disconnects it. Only a
+//! native answer to the current notice can issue one. The settings file holds
+//! a hash of its random key, so reading the file does not give access, and a
+//! Disconnect in Settings reaches the running listener at its next request.
+use crate::{
+    catalogue,
+    settings::{self, SettingsError},
+};
+use ibis_core::contract::Fingerprint;
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
+
+/// The one connected sidebar. It stays on this computer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Grant {
+    origin: String,
+    key: Fingerprint,
+}
+
+impl Grant {
+    fn accepts(&self, origin: &str, header: Option<&[u8]>) -> bool {
+        self.origin == origin
+            && header
+                .and_then(|header| header.strip_prefix(b"Bearer "))
+                .is_some_and(|key| Fingerprint::of_bytes(key) == self.key)
+    }
+}
 
 #[cfg(test)]
 #[test]
@@ -76,15 +99,23 @@ pub struct Answer {
 pub enum ConsentError {
     Pending,
     Denied,
+    /// Allowed, but this computer could not keep the connection.
+    Unsaved,
 }
 
-#[derive(Default)]
 pub struct Pairing {
+    settings: PathBuf,
     pending: Mutex<Option<(String, mpsc::Sender<bool>)>>,
-    token: Mutex<Option<String>>,
 }
 
 impl Pairing {
+    pub fn new(settings: PathBuf) -> Self {
+        Self {
+            settings,
+            pending: Mutex::default(),
+        }
+    }
+
     pub fn answer(&self, answer: Answer) {
         if let Ok(pending) = self.pending.lock()
             && let Some((id, reply)) = pending.as_ref()
@@ -94,6 +125,8 @@ impl Pairing {
         }
     }
 
+    /// An allowed request replaces the connection and ends its sessions.
+    /// A denied one leaves the connection as it was.
     pub fn pair(
         &self,
         origin: &str,
@@ -113,41 +146,64 @@ impl Pairing {
         let allowed = show(&notice) && rx.recv_timeout(Duration::from_secs(60)) == Ok(true);
         let mut pending = self.pending.lock().map_err(|_| Denied)?;
         *pending = None;
-        let token = allowed.then(random_key).flatten();
-        let mut saved = self.token.lock().map_err(|_| Denied)?;
-        *saved = None;
+        let key = allowed.then(random_key).flatten().ok_or(Denied)?;
+        settings::transaction(&self.settings, |saved| {
+            saved.device.google_docs = Some(Grant {
+                origin: origin.to_owned(),
+                key: Fingerprint::of_bytes(key.as_bytes()),
+            });
+            Ok::<_, SettingsError>(())
+        })
+        .map_err(|_| Unsaved)?;
         revoke();
-        *saved = token.clone();
-        token.ok_or(Denied)
+        Ok(key)
     }
 
-    /// Only the current grant can disconnect its own sessions.
-    pub fn disconnect(&self, header: Option<&[u8]>, revoke: impl FnOnce()) -> bool {
-        self.token.lock().is_ok_and(|mut saved| {
-            if saved
-                .take_if(|token| header == Some(format!("Bearer {token}").as_bytes()))
-                .is_none()
-            {
-                return false;
-            }
+    /// Only the current key can disconnect its own sessions.
+    pub fn disconnect(
+        &self,
+        origin: &str,
+        header: Option<&[u8]>,
+        revoke: impl FnOnce(),
+    ) -> Result<bool, SettingsError> {
+        let (_, ended) = settings::transaction(&self.settings, |saved| {
+            Ok::<_, SettingsError>(
+                saved
+                    .device
+                    .google_docs
+                    .take_if(|grant| grant.accepts(origin, header))
+                    .is_some(),
+            )
+        })?;
+        if ended {
             revoke();
-            true
-        })
+        }
+        Ok(ended)
     }
 
-    pub fn accepts(&self, header: Option<&[u8]>) -> bool {
-        self.token.lock().is_ok_and(|saved| {
-            saved
-                .as_ref()
-                .is_some_and(|token| header == Some(format!("Bearer {token}").as_bytes()))
-        })
+    /// Settings that cannot be read are an error, not a refusal: the sidebar
+    /// forgets a refused key.
+    pub fn accepts(&self, origin: &str, header: Option<&[u8]>) -> Result<bool, SettingsError> {
+        let loaded = settings::load(&self.settings);
+        match loaded.problem {
+            Some(problem) => Err(problem),
+            None => Ok(loaded
+                .settings
+                .device
+                .google_docs
+                .is_some_and(|grant| grant.accepts(origin, header))),
+        }
     }
 }
 
 #[cfg(test)]
 #[test]
-fn only_the_current_native_answer_grants_access_and_denial_revokes_it() {
-    let pairing = Pairing::default();
+#[allow(clippy::unwrap_used)]
+fn a_connection_outlives_the_app_until_either_side_disconnects() {
+    use ibis_core::contract::system_actions::{IntegrationAction, IntegrationRequest};
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("settings.json");
+    let pairing = Pairing::new(path.clone());
     let origin = "https://invented.googleusercontent.com";
     let grant = |allow| {
         pairing.pair(
@@ -167,13 +223,61 @@ fn only_the_current_native_answer_grants_access_and_denial_revokes_it() {
                 });
                 true
             },
-            || {},
+            || assert!(allow, "a denial ends no session"),
         )
     };
-    let token = grant(true).unwrap();
-    let header = format!("Bearer {token}");
-    assert!(pairing.accepts(Some(header.as_bytes())));
+    let accepts = |origin: &str, key: &str| {
+        // Each check starts from the file, as a restarted app does.
+        Pairing::new(path.clone())
+            .accepts(origin, Some(format!("Bearer {key}").as_bytes()))
+            .unwrap()
+    };
+    let key = grant(true).unwrap();
+    assert!(accepts(origin, &key));
+    assert!(!accepts("https://other.googleusercontent.com", &key));
+    assert!(!std::fs::read_to_string(&path).unwrap().contains(&key));
     assert!(grant(false).is_err());
-    assert!(!pairing.accepts(Some(header.as_bytes())));
+    assert!(accepts(origin, &key));
+
+    let replaced = grant(true).unwrap();
+    assert!(!accepts(origin, &key));
+
+    // Settings ends the connection of a listener that is still running.
+    let owner = settings::Owner::open(path.clone());
+    let turn = |action| {
+        crate::system_actions::integration(
+            IntegrationRequest {
+                language: catalogue::language(),
+                action,
+                server_ready: None,
+                placement_blocked: None,
+            },
+            &owner,
+        )
+        .unwrap()
+        .button
+        .unwrap()
+    };
+    let button = turn(IntegrationAction::GoogleDocsStatus {});
+    assert_eq!(button.action, IntegrationAction::DisconnectGoogleDocs {});
+    assert!(button.open.is_none());
+    assert!(turn(button.action).open.unwrap().starts_with("https://"));
+    assert!(!accepts(origin, &replaced));
+    drop(owner);
+
+    let replaced = grant(true).unwrap();
+    let end = |key: &str| {
+        pairing
+            .disconnect(origin, Some(format!("Bearer {key}").as_bytes()), || {})
+            .unwrap()
+    };
+    assert!(!end(&key));
+    assert!(accepts(origin, &replaced));
+    assert!(end(&replaced));
+    assert!(!accepts(origin, &replaced));
+
+    std::fs::write(&path, "{").unwrap();
+    assert!(pairing.accepts(origin, None).is_err());
+    assert!(matches!(grant(true), Err(ConsentError::Unsaved)));
     assert!(serde_json::from_str::<Answer>(r#"{"id":"a","allow":true,"extra":1}"#).is_err());
 }

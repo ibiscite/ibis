@@ -636,6 +636,9 @@ pub struct Device {
     /// Stops requests from assistant connections that use this profile.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pause_ai: bool,
+    /// The connected Google Docs sidebar, until the person disconnects it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub google_docs: Option<crate::google_docs::Grant>,
     #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub ai_search_denied: std::collections::BTreeSet<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -1679,7 +1682,7 @@ fn update(path: &Path, change: impl FnOnce(&mut Settings)) -> Result<Settings, S
 
 /// One checked read/change/write transaction, shared by CLI and app commands.
 /// Refused edits publish nothing, and concurrent Ibis processes cannot lose edits.
-fn transaction<T, E: From<SettingsError>>(
+pub(crate) fn transaction<T, E: From<SettingsError>>(
     path: &Path,
     change: impl FnOnce(&mut Settings) -> Result<T, E>,
 ) -> Result<(Settings, T), E> {

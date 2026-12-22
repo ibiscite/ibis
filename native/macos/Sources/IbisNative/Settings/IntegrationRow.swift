@@ -9,7 +9,10 @@ struct IntegrationRow: View {
             if pane.busy {
                 ProgressView().controlSize(.small)
             } else if let button = pane.result?.button {
-                Button(button.label) { pane.ask(button.action, before: button.before, progress: button.progress) }
+                Button(button.label) {
+                    if let page = button.open.flatMap(URL.init(string:)) { NSWorkspace.shared.open(page) }
+                    pane.ask(button.action, before: button.before, progress: button.progress)
+                }
             }
         } label: {
             Text(SettingsDeclaration.text(row.label))

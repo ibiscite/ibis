@@ -391,6 +391,8 @@ pub enum IntegrationAction {
     UpdateVault { path: String },
     LibreOfficeStatus {},
     AddToLibreOffice {},
+    GoogleDocsStatus {},
+    DisconnectGoogleDocs {},
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -400,6 +402,8 @@ pub struct IntegrationButton {
     pub progress: Option<String>,
     /// Run this locally before asking the engine for the new state.
     pub before: Option<WordEffect>,
+    /// Open this page in the browser before asking the engine.
+    pub open: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
