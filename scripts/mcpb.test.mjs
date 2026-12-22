@@ -51,8 +51,11 @@ test("tar reads a local archive even when its absolute path includes a drive let
     const archive = "ibis-Windows.tar.gz";
     writeFileSync(join(work, "LICENSE"), "invented licence");
     execFileSync("tar", ["-czf", archive, "LICENSE"], { cwd: work });
+    // Git Bash tar also treats the backslash before "target" as a tab.
+    const out = join(work, "target");
+    mkdirSync(out);
     // Reaching the second notice proves the first was extracted.
-    assert.throws(() => bundle(join(work, "out.mcpb"), VERSION, [join(work, archive)]), /ENOENT.*NOTICE\.md/);
+    assert.throws(() => bundle(join(out, "out.mcpb"), VERSION, [join(work, archive)]), /ENOENT.*NOTICE\.md/);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
