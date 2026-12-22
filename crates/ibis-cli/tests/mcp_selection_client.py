@@ -166,7 +166,9 @@ class McpSelectionProof(unittest.TestCase):
                     "HOME": str(root),
                     "USERPROFILE": str(root),
                     "APPDATA": str(root),
-                    "LOCALAPPDATA": str(root),
+                    # Without a Windows cache, MCP serves in the child and
+                    # releases the fixture as soon as the client exits.
+                    "LOCALAPPDATA": "" if os.name == "nt" else str(root),
                     "XDG_CONFIG_HOME": str(root),
                     "XDG_CACHE_HOME": str(root),
                     "XDG_DATA_HOME": str(root),
