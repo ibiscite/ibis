@@ -85,10 +85,10 @@ try
             using var picker = new PickerEngine(binary, useDaemon: true);
             using var watcher = new PickerEngine(binary, useDaemon: true);
             await picker.SubscribeAsync(null, token);
-            var initial = await watcher.WatchLibrariesAsync(0, token);
+            var initial = await watcher.LibraryWatchAsync(new(0), token);
             using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var wait = watcher.WatchLibrariesAsync(initial.Generation, cancel.Token);
-            var settings = picker.ReadSettingsAsync(token);
+            var wait = watcher.LibraryWatchAsync(new(initial.Generation), cancel.Token);
+            var settings = picker.SettingsReadAsync(new SettingsReadRequestRead(), token);
             cancel.Cancel();
             try { await wait; throw new Exception("The library watch survived cancellation."); }
             catch (OperationCanceledException) { }
@@ -118,14 +118,14 @@ try
         [], local.Fields.Select(field => field.Value).ToArray(), create.Command), token);
     if (form.Fields.Length == 0 || !form.Buttons.Any(button => button.Command == LibraryCommand.Save))
         throw new Exception("The local Library command did not open an editor.");
-    await engine.ChangeSettingsAsync(new SettingsChangeRequestChooseFile(file), token);
+    await engine.SettingsChangeAsync(new SettingsChangeRequestChooseFile(file), token);
     await update.Task.WaitAsync(token);
     var overview = await engine.ReadHomeOverviewAsync(token);
     if (overview.Path != file || overview.Page is not { Rows: [var row] } page)
         throw new Exception("Home did not return the selected library.");
     var choices = (SystemActionResultSpotlightLibraries)await engine.SystemActionAsync(new SystemActionSpotlightLibraries(), token);
     string desktopLibrary = choices.Libraries.Single().Id;
-    await engine.CallAsync(EngineMethods.SystemSpotlightChange, new SpotlightChangeRequest(true, desktopLibrary), token);
+    await engine.SystemSpotlightChangeAsync(new SpotlightChangeRequest(true, desktopLibrary), token);
     using var provider = new PickerEngine(binary, useDaemon: false);
     var hits = (SystemActionResultDesktopResults)await provider.SystemActionAsync(new SystemActionDesktopSearch("lantern"), token);
     var resolved = (SystemActionResultText)await engine.SystemActionAsync(new SystemActionSpotlightOpen(hits.Rows.Single().Id), token);
@@ -167,7 +167,7 @@ try
     }, _ => throw new Exception("Unexpected paste"), token, async (_, cancellation) =>
     {
         // This turn would be read as the acknowledgement if Held had not gone first.
-        await engine.ReadSettingsAsync(cancellation);
+        await engine.SettingsReadAsync(new SettingsReadRequestRead(), cancellation);
         string path = Directory.GetFiles(home.FullName, "deliveries.json", SearchOption.AllDirectories).Single();
         using var pending = JsonDocument.Parse(File.ReadAllText(path));
         var outcome = pending.RootElement.GetProperty("entries")[0].GetProperty("outcome");

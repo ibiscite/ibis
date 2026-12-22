@@ -4,6 +4,8 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
 
 namespace IbisPicker;
 
@@ -225,8 +227,14 @@ public sealed partial class PickerWindow
         string text = "";
         try
         {
-            var content = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
-            if (content.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text))
+            var content = Clipboard.GetContent();
+            if (content.Contains(StandardDataFormats.StorageItems))
+            {
+                var items = await content.GetStorageItemsAsync();
+                if (items.Count == 1 && items[0] is StorageFile file)
+                    text = file.Path;
+            }
+            else if (content.Contains(StandardDataFormats.Text))
                 text = await content.GetTextAsync();
         }
         catch (Exception) { return; }

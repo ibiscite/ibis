@@ -18,18 +18,16 @@ use ibis_core::contract::picker::{
     PickerWhyFormat, PickerWhyFormatRequest, ShellError,
 };
 use ibis_core::contract::settings::{
-    Preference, PreferenceValue, SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsBackupRequest,
-    SettingsBackupResult, SettingsChangeRequest, SettingsDetailRequest, SettingsFile, SettingsFileRequest,
-    SettingsReadRequest, SettingsResult, ZoteroPresence,
+    Preference, PreferenceValue, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest,
+    SettingsResult, ZoteroPresence,
 };
 use ibis_core::contract::system_actions::{
-    AiAdditionState, CitationReview, IntegrationAction, IntegrationRequest, IntegrationResult, MaintenanceRequest,
-    MaintenanceResult, RecentAction, SystemAction, SystemActionRequest, SystemActionResult, SystemCitation,
-    SystemReferenceChange, SystemReferenceChanged,
+    AiAdditionState, CitationReview, IntegrationAction, IntegrationRequest, IntegrationResult, RecentAction,
+    SystemAction, SystemActionRequest, SystemActionResult, SystemCitation, SystemReferenceChange,
+    SystemReferenceChanged,
 };
 use ibis_core::contract::{ErrorCode, ItemRef};
 use ibis_core::destination::CopyReason;
-use ibis_engine::settings::detail::SettingsDetailResult;
 use ibis_engine::{ShellRow, catalogue, shell_methods};
 pub use relay::{Completion, Notice, shutdown};
 use serde_json::{Value, json};
@@ -202,41 +200,13 @@ fn date(date_text: Option<&str>) -> Option<&str> {
 }
 
 impl Stream {
-    pub fn settings_detail(&mut self, request: &SettingsDetailRequest) -> io::Result<SettingsDetailResult> {
-        self.call::<shell_methods::SettingsDetail>(request)
-    }
-
-    pub fn change_settings(&mut self, request: &SettingsChangeRequest) -> io::Result<SettingsResult> {
-        self.call::<shell_methods::SettingsChange>(request)
-    }
-
-    pub fn backup_settings(&mut self, file: String, importing: bool) -> io::Result<SettingsBackupResult> {
-        let request = SettingsBackupRequest { file };
-        if importing {
-            self.call::<shell_methods::SettingsImport>(&request)
-        } else {
-            self.call::<shell_methods::SettingsExport>(&request)
-        }
-    }
-
     pub fn integration(&mut self, action: IntegrationAction) -> io::Result<IntegrationResult> {
-        self.call::<shell_methods::Integration>(&IntegrationRequest {
+        self.request_system_integration(&IntegrationRequest {
             language: catalogue::language(),
             action,
             server_ready: None,
             placement_blocked: None,
         })
-    }
-
-    pub fn maintain(&mut self, request: &MaintenanceRequest) -> io::Result<MaintenanceResult> {
-        self.call::<shell_methods::Maintenance>(request)
-    }
-
-    pub fn ai_settings(&mut self, request: Option<&SettingsAiChangeRequest>) -> io::Result<SettingsAiResult> {
-        match request {
-            Some(request) => self.call::<shell_methods::SettingsAiChange>(request),
-            None => self.call::<shell_methods::SettingsAi>(&SettingsAiRequest {}),
-        }
     }
 
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
@@ -269,46 +239,46 @@ impl Stream {
                 Ok(Reply::ChangesResynced)
             }
             Turn::ReadSettings => self
-                .call::<shell_methods::SettingsRead>(&SettingsReadRequest::Read {})
+                .request_settings_read(&SettingsReadRequest::Read {})
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::SetPreference(key, value) => self
-                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::Set { key, value })
+                .request_settings_change(&SettingsChangeRequest::Set { key, value })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::SetEditorEndpoint(on) => self
-                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::SetEditorEndpoint { on })
+                .request_settings_change(&SettingsChangeRequest::SetEditorEndpoint { on })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::ChooseWritingPlaces(places) => self
-                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ChooseWritingPlaces { places })
+                .request_settings_change(&SettingsChangeRequest::ChooseWritingPlaces { places })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::SetUnpaywallEmail(email) => self
-                .change_settings(&SettingsChangeRequest::SetUnpaywallEmail { email })
+                .request_settings_change(&SettingsChangeRequest::SetUnpaywallEmail { email })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::SetKey(command, binding) => self
-                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::SetKey { command, binding })
+                .request_settings_change(&SettingsChangeRequest::SetKey { command, binding })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::OpenSettingsFile => self
-                .call::<shell_methods::SettingsFile>(&SettingsFileRequest {})
+                .request_settings_file(&SettingsFileRequest {})
                 .map(Reply::SettingsFile),
             Turn::ResetSettings => self
-                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ResetAll {})
+                .request_settings_change(&SettingsChangeRequest::ResetAll {})
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::ClearHistory => self
-                .change_settings(&SettingsChangeRequest::ClearHistory {})
+                .request_settings_change(&SettingsChangeRequest::ClearHistory {})
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::PauseAi(paused) => self
-                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::PauseAi { paused })
+                .request_settings_change(&SettingsChangeRequest::PauseAi { paused })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::UndoReset(token) => self
-                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::UndoReset { token })
+                .request_settings_change(&SettingsChangeRequest::UndoReset { token })
                 .map(Box::new)
                 .map(Reply::Settings),
             Turn::InputUsed(action, mouse) => self.act(&PickerIntent::InputUsed { action, mouse }),
@@ -318,7 +288,7 @@ impl Stream {
                 feedback: NoticeFeedback::Shown,
             }),
             Turn::Discover => {
-                let result = self.call::<shell_methods::SettingsRead>(&SettingsReadRequest::Discover {})?;
+                let result = self.request_settings_read(&SettingsReadRequest::Discover {})?;
                 self.zotero = result.zotero_presence;
                 self.previous_zotero = result.previous_nightly_zotero.is_some();
                 Ok(Reply::Settings(Box::new(result)))
@@ -330,7 +300,7 @@ impl Stream {
                     Turn::RestoreNightly => SettingsChangeRequest::RestoreNightly {},
                     _ => unreachable!(),
                 };
-                let saved = self.call::<shell_methods::SettingsChange>(&request)?;
+                let saved = self.request_settings_change(&request)?;
                 self.open(self.editor.clone(), None, false, false, false)
                     .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
@@ -364,7 +334,7 @@ impl Stream {
                 .request_picker_peek(&request)
                 .map(|result| Reply::Peek(request, result)),
             Turn::Diagnostics(facts) => self
-                .call::<shell_methods::Diagnostics>(&DiagnosticsRequest { shell: Some(facts) })
+                .request_diagnostics_report(&DiagnosticsRequest { shell: Some(facts) })
                 .map(|report| Reply::Diagnostics(report.text)),
             Turn::ChangeFormat(request) => self
                 .request_picker_change_format(&request)

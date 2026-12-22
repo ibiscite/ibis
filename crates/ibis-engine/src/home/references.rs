@@ -12,12 +12,12 @@ use ibis_core::destination::AppId;
 use ibis_os::atomic_file::AtomicFile;
 use std::{fs, io, path::PathBuf, time::Duration};
 
-pub(crate) fn pack_stage() -> io::Result<PathBuf> {
+/// Removes staged packs older than a day and returns their folder, which it does not create.
+pub(crate) fn clear_old_packs() -> io::Result<PathBuf> {
     let root = crate::identity::cache_dir()
         .ok_or(io::ErrorKind::NotFound)?
         .join("staged-packs");
-    ibis_os::paths::private_folder(&root)?;
-    for entry in fs::read_dir(&root)?.flatten() {
+    for entry in fs::read_dir(&root).into_iter().flatten().flatten() {
         if entry.file_name().to_string_lossy().starts_with("ibis-pack-")
             && entry.file_type().is_ok_and(|kind| kind.is_dir())
             && entry
@@ -282,8 +282,11 @@ impl Work {
         if !choice.folder {
             filename.push_str(".zip");
         }
-        let stage = pack_stage()
-            .and_then(|root| tempfile::Builder::new().prefix("ibis-pack-").tempdir_in(root))
+        let stage = clear_old_packs()
+            .and_then(|root| {
+                ibis_os::paths::private_folder(&root)?;
+                tempfile::Builder::new().prefix("ibis-pack-").tempdir_in(root)
+            })
             .map_err(|_| self.words.get("picker-native-request-failed"))?;
         let path = stage.path().join(&filename);
         let mut review = crate::service::PackReview::default();
