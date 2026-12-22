@@ -482,10 +482,6 @@ fn locator_terms(language: Language) -> Vec<(String, String)> {
 pub fn word_pane_words(language: Language) -> WordPaneWords {
     let mut words = plugin_words("word-pane-", language);
     words.insert(
-        "libraryKept".into(),
-        PluginWord::Text(crate::catalogue::say(language, "app-library-not-refreshed", &[])),
-    );
-    words.insert(
         "defaultStyle".into(),
         PluginWord::Text(crate::outputs::DEFAULT_STYLE.into()),
     );

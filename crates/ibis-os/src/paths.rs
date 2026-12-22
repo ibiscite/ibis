@@ -19,32 +19,6 @@ pub const PROFILE: &str = if cfg!(target_os = "macos") {
     "com.ibiscite.ibis.nightly"
 };
 
-pub fn test_profile() -> bool {
-    std::env::var_os("IBIS_TEST_PROFILE").is_some_and(|value| value == "1" || value == "shots")
-}
-
-/// A desktop check must never fall back to the installed profile in a child.
-fn isolated_dir(root: &Path, config: PathBuf) -> Option<PathBuf> {
-    if !test_profile()
-        || !root.is_absolute()
-        || config != root.join("config")
-        || root.components().any(|part| part == std::path::Component::ParentDir)
-    {
-        return None;
-    }
-    for path in config.ancestors() {
-        let metadata = fs::symlink_metadata(path).ok()?;
-        if !metadata.is_dir() {
-            return None;
-        }
-        #[cfg(windows)]
-        if std::os::windows::fs::MetadataExt::file_attributes(&metadata) & 0x400 != 0 {
-            return None; // Reparse point, including a junction.
-        }
-    }
-    Some(config)
-}
-
 /// The settings root for the current platform, with an explicit override.
 pub fn config_dir() -> Option<PathBuf> {
     let var = |name: &str| {
@@ -52,9 +26,6 @@ pub fn config_dir() -> Option<PathBuf> {
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
     };
-    if let Some(root) = std::env::var_os("IBIS_TEST_ROOT") {
-        return isolated_dir(Path::new(&root), var("IBIS_CONFIG_DIR")?);
-    }
     if let Some(config) = var("IBIS_CONFIG_DIR").filter(|path| path.is_absolute()) {
         Some(config)
     } else if cfg!(target_os = "macos") {

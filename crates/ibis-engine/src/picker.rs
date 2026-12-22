@@ -15,6 +15,7 @@ use std::sync::Arc;
 mod actions;
 mod announcements;
 pub mod assistant;
+pub(crate) mod commands;
 pub mod connection;
 mod delivery;
 pub mod design;

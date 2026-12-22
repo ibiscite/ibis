@@ -499,12 +499,6 @@ public sealed partial class PickerWindow
 
     private nint PopupWindowMessage(nint hwnd, uint message, nuint key, nint data, nuint id, nuint reference)
     {
-        if (message == 0x0016 && key != 0) // WM_ENDSESSION, confirmed sign-out or shutdown
-        {
-            Close();
-            return 0;
-        }
-
         if (message == NonClientSize && key != 0)
             // No Win32 frame: without a title bar Windows still draws a 3 px dialog bevel and, on Windows 10, a
             // blank strip above. The client area is the whole window; DWM keeps the shadow and the Windows 11

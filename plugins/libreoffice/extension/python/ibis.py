@@ -157,7 +157,7 @@ def edit(command, *args):
         "write": writer.apply,
         "after": writer.after,
     }
-    failed, warning = None, None
+    failed, embedded_kept = None, False
     undo = None
     try:
         process = subprocess.Popen(
@@ -194,8 +194,7 @@ def edit(command, *args):
             elif "failed" in message:
                 failed = message["failed"]
             elif "done" in message:
-                done = message["done"]
-                warning = "library-kept" if done.get("outdated") else "embedded-kept" if done.get("unresolved") else None
+                embedded_kept = bool(message["done"].get("unresolved"))
                 break
         else:
             failed = failed or "unfinished"
@@ -217,8 +216,8 @@ def edit(command, *args):
         return
     if failed:
         say(WORDS.get(failed, WORDS["unfinished"]))
-    elif warning:
-        say(WORDS[warning])
+    elif embedded_kept:
+        say(WORDS["embedded-kept"])
 
 
 # The Ibis picker sends a citation here, and `ibis` holds what it chose.

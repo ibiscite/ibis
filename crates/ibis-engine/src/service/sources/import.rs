@@ -23,8 +23,8 @@ impl LocalLibrary {
     /// A repeated or moved import is a refresh. Detaching stops observation
     /// and leaves both the record and the evidence needed to recognize it.
     pub fn import(&mut self, source: &LoadedLibrary, cancel: &Cancellation) -> Result<(), EngineError> {
-        self.ingest(source, true, cancel)?;
-        self.publish(merge::committed(&self.db, &self.id)?)
+        let imported = self.ingest(source, true, cancel)?;
+        self.publish(imported.snapshot)
     }
 
     fn ingest(&mut self, source: &LoadedLibrary, keep: bool, cancel: &Cancellation) -> Result<Imported, EngineError> {
@@ -264,16 +264,22 @@ impl LocalLibrary {
             .into_iter()
             .map(|(i, external)| (objects[i].id().clone(), external))
             .collect();
-        // Gone from the source, or outside the libraries chosen now: Ibis
-        // keeps the record for documents that cite it, and stops offering it.
-        let mut index = 0..;
-        objects.retain(|_| !index.next().is_some_and(|index| bases.contains_key(&index)));
+        // Deleted in Zotero, or outside the libraries chosen now: Ibis keeps
+        // the record for documents that cite it, and stops offering it.
+        if private {
+            let mut index = 0..;
+            objects.retain(|_| !index.next().is_some_and(|index| bases.contains_key(&index)));
+        }
         let snapshot = merge::snapshot(&tx, objects)?;
         cancel.check()?;
         if keep {
             tx.commit().map_err(unavailable)?;
         }
-        Ok(Imported { snapshot, refs })
+        Ok(Imported {
+            snapshot,
+            refs,
+            missing: !bases.is_empty(),
+        })
     }
 }
 
@@ -293,6 +299,7 @@ fn provider(state: &State) -> Result<Snapshot, EngineError> {
 struct Imported {
     snapshot: Snapshot,
     refs: HashMap<ItemRef, ItemRef>,
+    missing: bool,
 }
 
 /// A picker may observe one file. Only that live binding may resolve its
@@ -319,11 +326,19 @@ impl Binding {
             return Err(ErrorCode::Cancelled.into());
         }
         let mut local = LocalLibrary::connect(&crate::settings::library_root(&self.settings)?)?;
-        let Imported { snapshot, refs } = local.ingest(file, true, cancel)?;
+        let Imported {
+            snapshot,
+            refs,
+            missing,
+        } = local.ingest(file, true, cancel)?;
         let saved = LoadedLibrary::new(local.id, LibraryKind::Snapshot, SourceCapability::SNAPSHOT, snapshot);
         let children = children(&file.snapshot, &refs);
         let children = Snapshot::new(children).map_err(unavailable)?;
         let mut source = info(file);
+        if missing {
+            source.refresh_error = Some(ErrorCode::SourceUnavailable);
+            source.refresh_reason = Some(ErrorReason::AdditionChanged);
+        }
         source.watch_warning = state.libraries.get(&file.library).and_then(|old| old.watch_warning);
         let mut next = State::replacement(
             state,
@@ -575,29 +590,6 @@ mod tests {
             library.refresh().unwrap();
             assert_eq!(library.engine().snapshot().unwrap(), current);
         }
-    }
-
-    #[test]
-    fn a_corrected_entry_without_a_key_is_offered_once_and_the_cited_one_is_kept() {
-        let home = TestHome::new().unwrap();
-        let mut library = LocalLibrary::open_in(&home.config_dir()).unwrap();
-        let path = home.path().join("invented.ris");
-        let mut observe = |year: u16| {
-            std::fs::write(
-                &path,
-                format!("TY  - BOOK\nTI  - Invented Tides\nPY  - {year}\nER  - \n"),
-            )
-            .unwrap();
-            let file = ibis_sources::load_file(&path).unwrap();
-            let seen = library.ingest(&file, true, &Cancellation::default()).unwrap();
-            assert_eq!(seen.snapshot.objects().len(), 1);
-            seen.snapshot.objects()[0].object.id().clone()
-        };
-        let cited = observe(2024);
-        let corrected = observe(2025);
-        assert_ne!(cited, corrected);
-        let kept = merge::committed(&library.db, &library.id).unwrap();
-        assert!(kept.get(&cited).is_some() && kept.get(&corrected).is_some());
     }
 
     #[test]

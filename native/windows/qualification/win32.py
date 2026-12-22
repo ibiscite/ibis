@@ -74,8 +74,6 @@ class Windows:
         HWND, UINT = wintypes.HWND, wintypes.UINT
         self.Visitor = ctypes.WINFUNCTYPE(wintypes.BOOL, HWND, wintypes.LPARAM)
         for function, arguments, result in (
-                (user32.GetClipboardOwner, [], HWND),
-                (user32.FindWindowExW, [HWND, HWND, wintypes.LPCWSTR, wintypes.LPCWSTR], HWND),
                 (user32.EnumWindows, [self.Visitor, wintypes.LPARAM], wintypes.BOOL),
                 (user32.GetWindowThreadProcessId, [HWND, ctypes.POINTER(wintypes.DWORD)], wintypes.DWORD),
                 (user32.GetWindowTextW, [HWND, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
@@ -197,56 +195,3 @@ class Windows:
 
     def text(self, text):
         self.send([(ord(character), up) for character in text for up in (False, True)], unicode=True)
-
-
-class Notepad:
-    original = "The orchard lanterns "
-
-    def __init__(self, driver, env):
-        from pathlib import Path
-        import subprocess
-        from shots import wait
-        self.driver = driver
-        self.path = Path(env["HOME"]) / "IbisOrchard.txt"
-        self.path.write_text(self.original)
-        self.process = subprocess.Popen([Path(env["SYSTEMROOT"]) / "System32/notepad.exe", self.path], env=env)
-        try:
-            self.window = wait(self.process, lambda: next((w for w in driver.windows()
-                if driver.owner(w) == self.process.pid and driver.kind(w) == "Notepad"
-                and self.path.stem in driver.title(w)), None), "owned Notepad document")
-            self.edit = driver.user32.FindWindowExW(self.window, None, "Edit", None)
-            wait(self.process, self.matches, "original Notepad text")
-            self.press(0x11, 0x23)  # Ctrl+End
-        except BaseException:
-            self.stop()
-            raise
-
-    def matches(self, suffix=""):
-        d = self.driver
-        if self.process.poll() is not None or d.owner(self.window) != self.process.pid or d.owner(self.edit) != self.process.pid:
-            raise RuntimeError("Lost the owned Notepad document")
-        if d.foreground() != self.window or self.path.stem not in d.title(self.window):
-            return False
-        text = ctypes.create_unicode_buffer(512)
-        d.message(self.edit, 0x000D, len(text), ctypes.addressof(text))  # WM_GETTEXT
-        return text.value == self.original + suffix
-
-    def press(self, *keys, suffix=""):
-        if not self.matches(suffix):
-            raise RuntimeError("Notepad lost focus or the text changed")
-        self.driver.send([(k, False) for k in keys] + [(k, True) for k in reversed(keys)])
-
-    def close(self):
-        # Win10 Notepad still marks the document modified after Undo.
-        from shots import wait
-        self.press(0x11, 0x53)
-        wait(self.process, lambda: self.matches() and not self.driver.message(self.edit, 0xB8),
-             "Notepad to clear its modified flag")
-        self.driver.message(self.window, 0x0010)
-        if self.process.wait(timeout=5) or self.path.read_text() != self.original:
-            raise AssertionError("Notepad did not save the original document")
-
-    def stop(self):
-        if self.process.poll() is None:
-            self.process.terminate()
-            self.process.wait(timeout=5)

@@ -137,11 +137,11 @@ def recover(binary, app, window, frame, environment, citation, reopen):
     runtime = environment["XDG_RUNTIME_DIR"]
     daemon = wait(lambda: daemon_pid(runtime), "the picker did not start a warm daemon")
     os.kill(daemon, signal.SIGTERM)
-    # The app's shared relay can start the next one at once and stay, or restart with it.
-    wait(lambda: daemon_pid(runtime) != daemon, "the warm daemon did not exit")
+    wait(lambda: daemon_pid(runtime) is None, "the warm daemon did not exit")
+    old_relays = engine_child(app)
     subprocess.run([binary], env=environment, check=True, timeout=5)
     wait(lambda: (pid := daemon_pid(runtime)) and pid != daemon, "summoning did not restart the daemon")
-    wait(lambda: len(engine_child(app)) == 1,
+    wait(lambda: len(relays := engine_child(app)) == 1 and relays != old_relays,
          "the picker did not restart with a single relay")
     output("xdotool", "windowactivate", "--sync", window)
     # Shown again, the window has a new accessible frame.
@@ -372,10 +372,8 @@ def row_menu_keys(frame, _citation, _reopen, _app):
                            "Down did not focus another named row action")
         if destination == "picker-native-copy":
             key("Right")
-            # A GNOME submenu opens on its title row, which leads back.
-            wait(lambda: any(node.getRole() == pyatspi.ROLE_MENU_ITEM and plain(node.name) == say("picker-native-copy-key")
-                             and node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(app)),
-                 "Right did not open the Copy submenu")
+            current = wait(lambda: (name := focused_item()) and name != say(destination) and name,
+                           "Right did not enter the Copy submenu")
     key("Return")
     wait(lambda: clipboard() == expected_key, "Return did not copy the bottom row's citation key")
     wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "the row action did not return to Search")
@@ -925,8 +923,8 @@ def first_run(binary):
                     return next((node for node in walk(desktop)
                                  if node.getRole() == pyatspi.ROLE_FRAME
                                  and node.getState().contains(pyatspi.STATE_SHOWING)
-                                 # The Library window has the picker's title and search label.
-                                 and named(node, say("picker-results"), pyatspi.ROLE_LIST)), None)
+                                 and not named(node, say("home-local-import"))
+                                 and named(node, say("picker-search-label"))), None)
 
                 frame = wait(picker_frame, "Welcome did not open the picker")
                 wait(lambda: named(frame, say("picker-sample-card-line")), "the practice picker did not show sample help")

@@ -680,16 +680,14 @@ export function mountPane(page, office, word, host, platform) {
     };
   }
 
-  function report({ written, kept, changed, unresolved, outdated }) {
+  function report({ written, kept, changed, unresolved }) {
     const parts = [words.writeResult(written)];
     if (kept.length) parts.push(words.kept(kept.length));
     if (changed.length) parts.push(words.changed);
     // A citation that appears in the document needs no banner.
-    if (outdated) parts.push(words.libraryKept);
     if (unresolved) parts.push(words.embeddedKept);
-    const warn = outdated || unresolved || kept.length || changed.length;
-    if (written && !warn) return tell("");
-    tell(parts.join(" "), warn ? "warning" : "info");
+    if (written && !kept.length && !changed.length && !unresolved) return tell("");
+    tell(parts.join(" "), unresolved || kept.length || changed.length ? "warning" : "info");
   }
 
   // Remove a preparatory quotation when the citation is refused before its write starts.

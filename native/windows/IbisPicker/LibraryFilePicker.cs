@@ -64,15 +64,14 @@ internal static partial class LibraryFilePicker
                 folder = Path.GetDirectoryName(folder);
 
             bool recovering = folder is not null;
-            folder ??= Environment.GetEnvironmentVariable("IBIS_TEST_ROOT") ??
-                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            folder ??= Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
             if (folder.Length != 0)
             {
                 var shellItem = typeof(IShellItem).GUID;
                 SHCreateItemFromParsingName(folder, 0, in shellItem, out var start);
                 try
                 {
-                    if (recovering || WindowsLoginItem.TestProfile)
+                    if (recovering)
                         dialog.SetFolder(start);
                     else
                         dialog.SetDefaultFolder(start);

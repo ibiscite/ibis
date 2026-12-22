@@ -1,12 +1,13 @@
 //! The application theme and the artwork exported to the desktop tray.
 use crate::layout_tokens::{self as layout, design};
 use gtk::{gdk, gdk_pixbuf::Pixbuf, gio, glib};
-use ibis_core::contract::picker::{PickerActionId, PickerRowKind};
+use ibis_core::contract::picker::PickerRowKind;
 use std::{cell::Cell, fs, path::PathBuf};
 
 const THEME: &str = "/org/ibiscite/Ibis/icons";
 pub const SYMBOLIC_NAME: &str = concat!(env!("IBIS_GTK_APPLICATION_ID"), "-symbolic");
 const MARK: &[u8] = include_bytes!("../../../brand/exports/png/ibis-mark-512.png");
+const MARK_ON_DARK: &[u8] = include_bytes!("../../../brand/exports/png/ibis-mark-on-dark-512.png");
 
 pub fn register() {
     gio::resources_register_include!("icons.gresource").expect("register Ibis icon resource");
@@ -145,6 +146,35 @@ fn apply_accent() {
     });
 }
 
+/// The bird at a size of its own, redrawn when the style turns dark or light.
+pub fn mark_image(size: i32) -> gtk::Image {
+    // An image draws its paintable at icon size unless told the mark's own size.
+    let image = gtk::Image::builder()
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .pixel_size(size)
+        .build();
+    let style = adw::StyleManager::default();
+    let update = move |image: &gtk::Image, dark| {
+        let artwork = if dark { MARK_ON_DARK } else { MARK };
+        let mark = scale_mark(artwork, size);
+        let texture = gdk::MemoryTexture::new(
+            mark.width(),
+            mark.height(),
+            gdk::MemoryFormat::R8g8b8a8,
+            &mark.read_pixel_bytes(),
+            mark.rowstride() as usize,
+        );
+        image.set_paintable(Some(&texture));
+    };
+    update(&image, style.is_dark());
+    style.connect_dark_notify(glib::clone!(
+        #[weak]
+        image,
+        move |style| update(&image, style.is_dark())
+    ));
+    image
+}
+
 fn scale_mark(artwork: &'static [u8], size: i32) -> Pixbuf {
     let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_static(artwork));
     Pixbuf::from_stream_at_scale(&stream, size, size, true, gio::Cancellable::NONE).expect("load embedded Ibis mark")
@@ -215,76 +245,6 @@ impl Drop for PanelTheme {
     fn drop(&mut self) {
         let _ = fs::remove_file(self.0.join(format!("{SYMBOLIC_NAME}.svg")));
         let _ = fs::remove_dir(&self.0);
-    }
-}
-
-/// The icon a command shows in Commands, chosen by what it does.
-pub fn command_icon(id: PickerActionId) -> &'static str {
-    match id {
-        PickerActionId::RespondToNotice => "view-refresh-symbolic",
-        PickerActionId::DismissNotice => "window-close-symbolic",
-        PickerActionId::Toggle => "list-add-symbolic",
-        PickerActionId::Page => "document-edit-symbolic",
-        PickerActionId::Peek => "view-reveal-symbolic",
-        PickerActionId::QuickLookPdf => "x-office-document-symbolic",
-        PickerActionId::Format => "preferences-desktop-font-symbolic",
-        PickerActionId::WhyFormat => "help-about-symbolic",
-        PickerActionId::KeepOrder => "view-sort-ascending-symbolic",
-        PickerActionId::Undo => "edit-undo-symbolic",
-        PickerActionId::Redo => "edit-redo-symbolic",
-        PickerActionId::StartOver => "edit-clear-all-symbolic",
-        PickerActionId::ReopenLast => "document-open-recent-symbolic",
-        PickerActionId::RowMenu => "view-more-symbolic",
-        PickerActionId::Library => "accessories-dictionary-symbolic",
-        PickerActionId::OpenIbisWindow => "window-new-symbolic",
-        PickerActionId::ShareReferences => "send-to-symbolic",
-        PickerActionId::VerifyCitations => "object-select-symbolic",
-        PickerActionId::OpenSource => "document-open-symbolic",
-        PickerActionId::OpenReference => "document-open-symbolic",
-        PickerActionId::OpenAtPage => "x-office-document-symbolic",
-        PickerActionId::RevealInZotero => "folder-open-symbolic",
-        PickerActionId::LocateLibrary => "folder-open-symbolic",
-        PickerActionId::ChooseLibrary => "accessories-dictionary-symbolic",
-        PickerActionId::Reload => "view-refresh-symbolic",
-        PickerActionId::LargerText => "zoom-in-symbolic",
-        PickerActionId::SmallerText => "zoom-out-symbolic",
-        PickerActionId::ResetTextSize => "zoom-original-symbolic",
-        PickerActionId::Settings => "emblem-system-symbolic",
-        PickerActionId::Actions => "view-more-symbolic",
-        PickerActionId::KeyboardHelp => "input-keyboard-symbolic",
-        PickerActionId::LargerPicker => "view-fullscreen-symbolic",
-        PickerActionId::Copy => "edit-copy-symbolic",
-        PickerActionId::DeliverBibliography => "view-list-bullet-symbolic",
-        PickerActionId::Deliver => "edit-paste-symbolic",
-        PickerActionId::ReferenceList => "view-list-bullet-symbolic",
-        PickerActionId::ClearSearch => "edit-clear-symbolic",
-        PickerActionId::SearchFromScreen => "edit-find-symbolic",
-        PickerActionId::Practice => "help-about-symbolic",
-        PickerActionId::FocusFooter => "go-bottom-symbolic",
-        PickerActionId::AllowPaste => "security-high-symbolic",
-        PickerActionId::AllowFileAccess => "folder-symbolic",
-        PickerActionId::LookupOnline => "web-browser-symbolic",
-        PickerActionId::EnableOnlineLookup => "web-browser-symbolic",
-        PickerActionId::RetractionCheck => "dialog-warning-symbolic",
-        PickerActionId::FindFreeCopy => "changes-allow-symbolic",
-        PickerActionId::DeadLinkCheck => "insert-link-symbolic",
-        PickerActionId::ArchiveLink => "document-save-symbolic",
-        PickerActionId::SaveArchiveLink => "document-save-symbolic",
-        PickerActionId::AddLookupBibtex => "list-add-symbolic",
-        PickerActionId::AddLookupZotero => "list-add-symbolic",
-        PickerActionId::UndoLookup => "edit-undo-symbolic",
-        PickerActionId::CopyOnlineResult => "edit-copy-symbolic",
-        PickerActionId::WordBibliography => "view-list-bullet-symbolic",
-        PickerActionId::WordRefresh => "view-refresh-symbolic",
-        PickerActionId::WordRestyle => "preferences-desktop-appearance-symbolic",
-        PickerActionId::CitationDetails => "text-x-generic-symbolic",
-        PickerActionId::SortRelevance => "view-sort-descending-symbolic",
-        PickerActionId::SortYear => "x-office-calendar-symbolic",
-        PickerActionId::SortDateAdded => "document-open-recent-symbolic",
-        PickerActionId::AddReference => "list-add-symbolic",
-        PickerActionId::CitedSinceOpening => "document-open-recent-symbolic",
-        PickerActionId::KeepOpen => "view-pin-symbolic",
-        PickerActionId::ResetPosition => "view-restore-symbolic",
     }
 }
 

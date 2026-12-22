@@ -18,7 +18,6 @@ namespace IbisPicker;
 public sealed partial class PickerWindow : Window
 {
     private readonly CancellationTokenSource closing = new();
-    internal CancellationToken Lifetime => closing.Token;
     private readonly LinkedList<(Func<PickerEngine, Task> Run, PickerIntent? Intent)> turns = new();
     private readonly UISettings appearance = new();
     private readonly Windows.UI.ViewManagement.AccessibilitySettings accessibility = new();
@@ -100,34 +99,27 @@ public sealed partial class PickerWindow : Window
                 dispatcher.TryEnqueue(HideIfInactive);
             }
         };
-        Closed += (_, _) => Shutdown();
+        Closed += (_, _) =>
+        {
+            closing.Cancel();
+            foreach (var preview in previewWindows.ToArray())
+                preview.Close();
+            ReleasePopupShortcut();
+            appearance.TextScaleFactorChanged -= TextScaleChanged;
+            appearance.ColorValuesChanged -= ContrastChanged;
+            if (layoutRoot is not null)
+                layoutRoot.Changed -= ViewportChanged;
+            CloseSetupWindows();
+            turns.Clear();
+            engine?.Dispose();
+            practiceEngine?.Dispose();
+        };
         if (connectServices)
         {
             StartSettingsWatch();
             _ = ObserveDesktop();
             _ = LoadPreviewKeys();
         }
-    }
-
-    // The picker owns the tray even when hidden. WinUI exits when this last window closes.
-    private void Shutdown()
-    {
-        closing.Cancel();
-        noticeTimer?.Stop();
-        HoldNumbers(false);
-        CancelResultAnnouncement();
-        appearance.TextScaleFactorChanged -= TextScaleChanged;
-        appearance.ColorValuesChanged -= ContrastChanged;
-        if (layoutRoot is not null)
-            layoutRoot.Changed -= ViewportChanged;
-
-        foreach (var preview in previewWindows.ToArray())
-            preview.Close();
-        CloseSetupWindows();
-        turns.Clear();
-        engine?.Dispose();
-        practiceEngine?.Dispose();
-        ReleasePopupShortcut();
     }
 
     private static int Pixels(double effective, double scale) => (int)Math.Ceiling(effective * scale);
@@ -1234,7 +1226,7 @@ public sealed partial class PickerWindow : Window
     private void SetNoticeTimer(PickerNotice? current)
     {
         noticeTimer?.Stop();
-        if (closing.IsCancellationRequested || !AppWindow.IsVisible || current?.RemainingMs is not { } ms || pausedNotice == current.Id)
+        if (!AppWindow.IsVisible || current?.RemainingMs is not { } ms || pausedNotice == current.Id)
             return;
 
         if (noticeTimer is null)
@@ -1243,8 +1235,7 @@ public sealed partial class PickerWindow : Window
             noticeTimer.IsRepeating = false;
             noticeTimer.Tick += (_, _) =>
             {
-                // A queued tick can outlive the picker's AppWindow.
-                if (!closing.IsCancellationRequested && notice is { } shown && pausedNotice != shown.Id && AppWindow.IsVisible)
+                if (notice is { } shown && pausedNotice != shown.Id && AppWindow.IsVisible)
                     RefreshNotice(new PickerIntentRefreshNotice());
             };
         }
@@ -1254,8 +1245,6 @@ public sealed partial class PickerWindow : Window
 
     private void NoticeInteractionChanged()
     {
-        if (closing.IsCancellationRequested)
-            return;
         bool focused = false;
         if (Layout.XamlRoot is { } root)
         {

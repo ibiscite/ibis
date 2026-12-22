@@ -12,45 +12,30 @@ LIBRARY_TITLE = "Invented Orchard Lantern Register"
 LIBRARY_NOTES = "An invented note about lantern light on orchard rows."
 
 
-def controls(driver, process, read):
-    def owns_foreground(window):
-        return window and driver.foreground() == window and driver.owner(window) == process.pid
-
-    def require_foreground(window):
-        if not owns_foreground(window):
-            raise check.Refused("The check stopped before acting on a window outside Ibis")
-
-    def press(window, *keys):
-        require_foreground(window)
-        driver.send([(key, False) for key in keys] + [(key, True) for key in reversed(keys)])
-
-    def act(window, action, **options):
-        require_foreground(window)
-        return read(window, action=action, **options).get("ready")
-
-    def file_dialog():
-        candidate = driver.foreground()
-        return candidate if owns_foreground(candidate) and driver.kind(candidate) == "#32770" else None
-
-    def file_name(path):
-        dialog = wait(process, file_dialog, "the native document picker")
-        press(dialog, 0x12, 0x4E)  # Alt+N focuses File name in the English Windows dialog.
-        wait(process, lambda: act(dialog, "HomeDocumentDialog"), "the file-name field")
-        press(dialog, check.CTRL, 0x41)
-        require_foreground(dialog)
-        driver.text(str(path))
-        press(dialog, check.ENTER)
-
-    return require_foreground, press, act, file_name
-
-
 def exercise(app, environment, document, unreadable, module, driver, pictures, *, reopen=False):
     with review_document() as foreground:
         show_window(driver, foreground, DOCUMENT_TITLE)
         with check.open_picker(app, environment, module, driver) as (process, automation):
             read = check.picker_snapshot(process, automation)
 
-            require_foreground, press, act, file_name = controls(driver, process, read)
+            def owns_foreground(window):
+                return window and driver.foreground() == window and driver.owner(window) == process.pid
+
+            def require_foreground(window):
+                if not owns_foreground(window):
+                    raise check.Refused("The check stopped before acting on a window outside Ibis")
+
+            def press(window, *keys):
+                require_foreground(window)
+                driver.send([(key, False) for key in keys] + [(key, True) for key in reversed(keys)])
+
+            def act(window, action):
+                require_foreground(window)
+                return read(window, action=action).get("ready")
+
+            def file_dialog():
+                candidate = driver.foreground()
+                return candidate if owns_foreground(candidate) and driver.kind(candidate) == "#32770" else None
 
             def checked(home, page=14):
                 result = read(home, action="HomeReport")
@@ -71,7 +56,13 @@ def exercise(app, environment, document, unreadable, module, driver, pictures, *
                 if picture is not None:
                     capture_window(home, process.pid, picture)
                 press(home, check.ENTER)
-                file_name(path)
+                dialog = wait(process, file_dialog, "the native document picker")
+                press(dialog, 0x12, 0x4E)  # Alt+N focuses File name in the English Windows dialog.
+                wait(process, lambda: act(dialog, "HomeDocumentDialog"), "the file-name field")
+                press(dialog, check.CTRL, 0x41)
+                require_foreground(dialog)
+                driver.text(str(path))
+                press(dialog, check.ENTER)
 
             def library_focus(home, control):
                 wait(process, lambda: read(home, action="HomeLibraryFocus", reviewQuery={"id": control}).get("ready"),
@@ -215,193 +206,15 @@ def exercise(app, environment, document, unreadable, module, driver, pictures, *
                  "the restored Library selection after returning from This Document")
 
 
-def journey(app, env, step):
-    module = check.load_driver()
-    try:
-        driver = module.Windows()
-        check.require_picker_closed(env)
-    except (module.Unavailable, subprocess.CalledProcessError) as error:
-        raise check.native_check.Unavailable() from error
-    if any(driver.kind(w) == "Notepad" for w in driver.windows(visible=False)):
-        raise check.native_check.Unavailable()
-    sequence = driver.user32.GetClipboardSequenceNumber
-    shortcut = (check.CTRL, check.SHIFT, 0x59)
-    library = Path(env["HOME"]) / "Lanterns.bib"
-
-    def window(title):
-        def front():
-            w = driver.foreground()
-            return w if w and driver.owner(w) == process.pid and driver.title(w) == title else None
-        return wait(process, front, title)
-
-    def search(*, library_ready=False):
-        picker = window("Ibis Picker")
-        # During a reopen Search accepts typing before the command bindings arrive.
-        def ready():
-            state = read(picker)
-            return state.get("focus") == "Search" and (not library_ready or state.get("libraryReady"))
-        wait(process, ready, "Search focus and picker commands")
-        return picker
-
-    def exited():
-        if code := process.wait(timeout=10):
-            raise AssertionError(f"Ibis did not quit normally (exit {code})")
-
-    with step("welcome"):
-        before = sequence()
-        with check.open_picker(app, env, module, driver) as (process, automation):
-            read = check.picker_snapshot(process, automation)
-            require, press, act, file_name = controls(driver, process, read)
-            welcome = show_window(driver, process, "Welcome to Ibis")
-
-            def page(number, *, practiced=False):
-                def ready():
-                    state = read(welcome, action="ReadWelcome")
-                    return (state.get("step") == number and state.get("fills")
-                            and (not practiced or state.get("practiced")))
-                wait(process, ready, f"visible Welcome page {number}")
-                if not practiced and number == 2:
-                    press(welcome, *shortcut)
-                else:
-                    wait(process, lambda: act(welcome, "WelcomeNext"), "Continue")
-                    press(welcome, check.ENTER)
-
-            page(1)
-            page(2)
-            picker = search()
-            require(picker)
-            driver.text("shannon")
-            wait(process, lambda: read(picker).get("preview") == "(Shannon, 1948) [Sample]", "practice preview")
-            press(picker, check.ENTER)
-            window("Welcome to Ibis")
-            wait(process, lambda: picker not in driver.windows(), "practice to close")
-            page(2, practiced=True)
-            page(3)
-            if sequence() != before:
-                raise AssertionError("Practice changed the clipboard")
-            picker = search()
-            press(picker, check.CTRL, 0x4B)
-            wait(process, lambda: read(picker).get("query") == "", "command search")
-            require(picker)
-            driver.text("add reference")
-            wait(process, lambda: read(picker, action="ReadAddPalette").get("chosen"), "Add Reference")
-            press(picker, check.ENTER)
-            home = window("Ibis")
-            wait(process, lambda: act(home, "StartReferences"), "Start a References File")
-            file_name(library)
-            wait(process, library.is_file, "new references file")
-            wait(process, lambda: read(home, action="ReferenceReady").get("ready"), "selected file")
-            press(home, check.ESCAPE)
-            if driver.owner(picker) != process.pid or picker in driver.windows():
-                raise check.Refused("Expected the owned, hidden picker")
-            driver.message(picker, 0x0010)  # WM_CLOSE
-            exited()
-        if library.read_bytes():
-            raise AssertionError("Expected an empty new library")
-        library.write_bytes((check.ROOT / "fixtures/matrix/bibtex.bib").read_bytes())
-
-    with check.open_picker(app, env, module, driver) as (process, automation):
-        read = check.picker_snapshot(process, automation)
-        require, press, act, _ = controls(driver, process, read)
-        editor = None
-        try:
-            with step("shortcut"):
-                picker = show_window(driver, process, "Ibis Picker")
-                search()
-                press(picker, check.ESCAPE)
-                wait(process, lambda: picker not in driver.windows(), "picker to hide")
-                editor = module.Notepad(driver, env)
-                editor.press(*shortcut)
-                picker = search()
-            with step("search"):
-                require(picker)
-                driver.text("lantern")
-                citation = "(Vale & Øster, 2024)"
-
-                def selected():
-                    state = read(picker)
-                    return (state.get("focus") == "Search" and state.get("query") == "lantern" and
-                            state.get("selected") == [check.TITLES[1]] and state.get("preview") == citation)
-                wait(process, selected, "selected reference and preview")
-            with step("cite"):
-                before = sequence()
-                if not act(picker, "KeepClipboard") or sequence() != before:
-                    raise check.native_check.Unavailable()
-                try:
-                    press(picker, check.ENTER)
-                    wait(process, lambda: editor.matches(citation), "one citation in Notepad")
-                finally:
-                    if driver.owner(driver.user32.GetClipboardOwner()) != process.pid:
-                        raise check.Refused("Clipboard ownership changed")
-                    if not read(picker, action="RestoreClipboard", reviewQuery=citation).get("ready"):
-                        raise AssertionError("Clipboard restoration failed")
-            with step("undo"):
-                editor.press(check.CTRL, 0x5A, suffix=citation)
-                wait(process, editor.matches, "one Undo in Notepad")
-            with step("home"):
-                editor.press(*shortcut)
-                picker = search(library_ready=True)
-                press(picker, check.CTRL, check.SHIFT, 0x4C)
-                home = wait(process, lambda: next((w for w in driver.windows()
-                    if driver.owner(w) == process.pid and driver.title(w) == "Ibis"), None), "Ibis window")
-                if driver.foreground() != home and not editor.matches():
-                    raise check.Refused("Lost foreground while opening Ibis")
-                show_window(driver, process, "Ibis")
-                wait(process, lambda: act(home, "HomeLibraryFocus", reviewQuery={"id": "LibraryAdd"}),
-                     "Add in My Library")
-                press(home, 0x12, 0x73)
-                wait(process, lambda: home not in driver.windows(), "Home to close")
-            with step("settings"):
-                wait(process, editor.matches, "Notepad foreground")
-                editor.press(*shortcut)
-                picker = search(library_ready=True)
-                press(picker, check.CTRL, 0xBC)
-                settings = window("Ibis Settings")
-                wait(process, lambda: read(settings, settingsPage="General").get("settings"), "Open Ibis")
-                press(settings, check.ESCAPE)
-                wait(process, lambda: settings not in driver.windows(), "Settings to close")
-                # Settings.Closed queues focus restoration after its HWND disappears.
-                picker = search(library_ready=True)
-            with step("quit"):
-                require(picker)
-                # Explorer's version 4 callback for icon 1, WM_CONTEXTMENU at (0, 0).
-                if not driver.user32.PostMessageW(picker, 0x8001, 0, 0x1007B):
-                    raise AssertionError("Could not open the tray menu")
-                menu = wait(process, lambda: next((w for w in driver.windows()
-                    if driver.owner(w) == process.pid and driver.kind(w) == "#32768"), None), "Ibis tray menu")
-                handle = driver.message(menu, 0x01E1)  # MN_GETHMENU
-                last = driver.user32.GetMenuItemCount(handle) - 1
-                press(picker, 0x26)  # Up selects Quit, the last menu item.
-                wait(process, lambda: driver.user32.GetMenuState(handle, last, 0x0400) == 0x0080,
-                     "Quit highlighted by position")
-                if picker not in driver.windows():
-                    raise AssertionError("Picker hid before Quit")
-                press(picker, check.ENTER)
-                exited()
-                wait(editor.process, editor.matches, "Notepad after quitting Ibis")
-                editor.close()
-                editor = None
-        finally:
-            if editor:
-                editor.stop()
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path, help="path to the staged IbisPicker.exe")
-    parser.add_argument("--try", dest="bash", nargs="?", const="", help="build and run the new-user check")
     parser.add_argument("--shots", type=Path, help="save the start and checked views in light and dark")
     args = parser.parse_args()
     if sys.platform != "win32":
         parser.error("the WinUI journey runs in an interactive Windows session")
     app = args.app.resolve()
     cli = app.with_name("ibis.exe")
-    if args.bash is not None:
-        if args.shots:
-            parser.error("Use dev.sh shots for captures")
-        artifacts = [app, app.with_suffix(".dll"), cli, app.with_name("ibis_native_ffi.dll")]
-        sys.exit(check.native_check.run("windows", "win32", artifacts, lambda env, step: journey(app, env, step),
-                                        build=[args.bash, "scripts/dev.sh", "build"] if args.bash else None))
     if app.name != "IbisPicker.exe" or not app.is_file() or not cli.is_file():
         parser.error("pass the staged IbisPicker.exe with its engine beside it")
 

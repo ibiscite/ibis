@@ -1,12 +1,13 @@
 //! Picker intents select from typed identifiers, the highlighted reference or
 //! the last lookup result. The picker never performs a request while drawing.
 use super::*;
-use crate::method::{Row, methods};
+use crate::method::methods;
 use crate::online::{
     AddRequest, AddUndo, Added, AdditionPreview, ArchiveRequest, CheckOnlineRequest, CheckScope, Destination,
     LookupRequest, UndoRequest,
 };
 use crate::picker::RowDetails;
+use crate::picker::commands::{self, Run, command};
 use ibis_core::contract::Fingerprint;
 use ibis_core::contract::picker::{PickerAddition, PickerAdditionReview};
 use ibis_core::identifier::Identifier;
@@ -118,12 +119,7 @@ impl Online {
             choose_bibtex_label: words("picker-online-choose-bibtex"),
             destinations: actions
                 .iter()
-                .filter(|action| {
-                    matches!(
-                        action.id,
-                        PickerActionId::AddLookupBibtex | PickerActionId::AddLookupZotero
-                    ) && action.enabled
-                })
+                .filter(|action| action.enabled && command(action.id).destination.is_some())
                 .cloned()
                 .collect(),
             review: self.review.as_ref().map(|(_, preview)| PickerAdditionReview {
@@ -260,7 +256,6 @@ impl PickerSession {
     }
 
     pub(super) fn offered_online(&self, engine: &Engine) -> Vec<PickerActionId> {
-        use PickerActionId::*;
         if self.practice {
             return Vec::new();
         }
@@ -271,43 +266,23 @@ impl PickerSession {
             .as_ref()
             .is_some_and(|lookup| !lookup.saved && !lookup.existing)
             && self.online.review.is_none();
-        [
-            (
-                LookupOnline,
-                inputs.lookup.is_some() && self.online.lookup.is_none() && !methods::Lookup::PALETTE.is_empty(),
-            ),
-            (EnableOnlineLookup, self.awaiting_lookup_consent()),
-            (
-                RetractionCheck,
-                inputs.doi.is_some() && !methods::RetractionCheck::PALETTE.is_empty(),
-            ),
-            (
-                FindFreeCopy,
-                inputs.doi.is_some() && !methods::OpenAccess::PALETTE.is_empty(),
-            ),
-            (
-                DeadLinkCheck,
-                inputs.url.is_some() && !methods::DeadLinkCheck::PALETTE.is_empty(),
-            ),
-            (
-                ArchiveLink,
-                inputs.url.is_some() && !methods::ArchiveLink::PALETTE.is_empty(),
-            ),
-            (
-                SaveArchiveLink,
-                inputs.url.is_some() && !methods::ArchiveLink::PALETTE.is_empty(),
-            ),
-            (AddLookupBibtex, unsaved && inputs.bibtex.is_some()),
-            (AddLookupZotero, unsaved),
-            (UndoLookup, self.online.undo.is_some()),
-            (
-                CopyOnlineResult,
-                self.online.result.as_ref().is_some_and(|(_, copy)| *copy),
-            ),
-        ]
-        .into_iter()
-        .filter_map(|(id, offered)| offered.then_some(id))
-        .collect()
+        let facts = commands::OnlineFacts {
+            lookup: inputs.lookup.is_some() && self.online.lookup.is_none(),
+            consent: self.awaiting_lookup_consent(),
+            doi: inputs.doi.is_some(),
+            url: inputs.url.is_some(),
+            unsaved,
+            bibtex: inputs.bibtex.is_some(),
+            undo: self.online.undo.is_some(),
+            copy: self.online.result.as_ref().is_some_and(|(_, copy)| *copy),
+        };
+        let mut offered: Vec<_> = commands::ALL
+            .iter()
+            .copied()
+            .filter(|&id| command(id).online.is_some_and(|when| when(&facts)))
+            .collect();
+        offered.sort_by_key(|&id| command(id).rank);
+        offered
     }
 
     pub(super) fn run_online(&mut self, engine: &Engine, command: PickerActionId) -> Result<(), EngineError> {
@@ -320,7 +295,7 @@ impl PickerSession {
         } else {
             command
         };
-        if self.practice || !PickerActionId::ONLINE.contains(&command) || command == PickerActionId::CopyOnlineResult {
+        if self.practice || !matches!(commands::command(command).run, Run::Online) {
             return Err(ErrorCode::BadInput.into());
         }
         if command == PickerActionId::LookupOnline

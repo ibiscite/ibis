@@ -8,7 +8,6 @@ namespace IbisPicker;
 
 internal static class WindowsLoginItem
 {
-    internal static bool TestProfile => Environment.GetEnvironmentVariable("IBIS_TEST_PROFILE") is "1" or "shots";
     internal const string StartupArgument = "--startup";
     private const string Name = "Ibis";
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -28,11 +27,6 @@ internal static class WindowsLoginItem
 
     internal static async Task UpdateAsync(bool? requested = null)
     {
-        if (TestProfile)
-        {
-            Changed?.Invoke(new(null));
-            return;
-        }
         await Gate.WaitAsync();
         try
         {

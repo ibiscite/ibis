@@ -95,7 +95,7 @@ pub struct PickerSession {
     palette_from_key: bool,
     palette_rows: Vec<ItemRef>,
     palette_highlight: Option<ItemRef>,
-    palette_commands: HashMap<ItemRef, (PickerActionId, PickerEffect)>,
+    palette_commands: HashMap<ItemRef, (PickerActionId, PickerEffect, Option<PickerIntent>)>,
     palette_feedback: Option<String>,
     found: Option<PickerSearchResult>,
     highlight: Option<ItemRef>,
@@ -147,6 +147,7 @@ pub struct PickerSession {
     notice_prompt: Option<NoticePrompt>,
     notices: notice::Notices,
     pub(super) assistant_notice: Option<PickerNotice>,
+    pub(super) shown_output: Option<Fingerprint>,
     choices: PickerChoices,
     surface: surface::Surface,
     online: online::Online,
@@ -1055,12 +1056,20 @@ impl PickerSession {
                     }
                 }
             }
-            Toggle { item } => self.toggle(&item),
+            Toggle {
+                item,
+                target: Some(target),
+            } => {
+                if target.item == item && self.current_target(&target) {
+                    self.toggle(&item, target.occurrence);
+                }
+            }
+            Toggle { item, target: None } => self.toggle(&item, None),
             ToggleHighlighted => {
                 if self.palette_input().is_none()
                     && let Some(item) = self.reference_target().map(|row| row.id.clone())
                 {
-                    self.toggle(&item);
+                    self.toggle(&item, None);
                 }
             }
             Repeat { occurrence } => {
@@ -1124,6 +1133,10 @@ impl PickerSession {
                         entry.details = details;
                     }
                 }
+            }
+            ToggleKeepOrder {} => {
+                self.save_undo();
+                self.keep_order = !self.keep_order;
             }
             KeepOrder { on } => {
                 self.save_undo();
@@ -1212,6 +1225,7 @@ impl PickerSession {
                 self.palette_feedback = None;
                 self.search(engine)?;
             }
+            ToggleKeepOpen {} => self.surface.keep_open = !self.surface.keep_open,
             SetKeepOpen { on } => self.surface.keep_open = on,
             ToggleLargerPicker {} => self.surface.larger = !self.surface.larger,
             RefreshNotice {} => {}
@@ -1381,10 +1395,13 @@ impl PickerSession {
         }
     }
 
-    fn toggle(&mut self, item: &ItemRef) {
+    fn toggle(&mut self, item: &ItemRef, occurrence: Option<u64>) {
         if self.lookup_item(item) {
             self.set_remark(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
-        } else if let Some(index) = self.added_index(item, None) {
+        } else if let Some(index) = self
+            .added_index(item, occurrence.or(self.focused_occurrence))
+            .or_else(|| self.added_index(item, None))
+        {
             self.remove_added(index);
         } else {
             let Some(row) = self.rows().find(|row| &row.id == item).cloned() else {
@@ -2123,6 +2140,10 @@ impl PickerSession {
             &self.notice_memory,
         );
         self.notices.shown(notice.as_mut().filter(|_| input.is_none()), now);
+        self.shown_output = notice
+            .as_ref()
+            .and_then(|notice| notice.assistant_output.as_ref())
+            .map(|output| output.id.clone());
         if let Some(notice) = notice.as_mut() {
             notice.opening = self.notice_generation;
             notice::resolve_action_label(notice, language);
@@ -2208,6 +2229,7 @@ impl PickerSession {
             citation_problem: problem.as_ref(),
             keys: &self.choices.keys,
             online: &online,
+            sort: self.sort,
             text_size: self.choices.text_size,
             surface: &self.surface,
             size: self.choices.picker_size,
@@ -2236,7 +2258,13 @@ impl PickerSession {
                         (Some(uri), page) => PickerEffect::Open { uri, page },
                         (None, _) => PickerEffect::Run { action: action.id },
                     };
-                    (row.id.clone(), (action.id, effect))
+                    let cmd = super::commands::command(action.id);
+                    let intent = match cmd.run {
+                        super::commands::Run::Connection(_) => None,
+                        _ if cmd.via_palette => cmd.intent(screen.row_menu_target.as_ref(), None),
+                        _ => action.intent.as_deref().cloned(),
+                    };
+                    (row.id.clone(), (action.id, effect, intent))
                 })
                 .collect();
             let selected = self
@@ -2249,7 +2277,7 @@ impl PickerSession {
             let action = highlight
                 .as_ref()
                 .and_then(|id| self.palette_commands.get(id))
-                .map(|(action, _)| *action);
+                .map(|(action, ..)| *action);
             reads_as = if rows.is_empty() {
                 Some(crate::catalogue::say(language, "palette-no-actions", &[]))
             } else {
@@ -2294,17 +2322,18 @@ impl PickerSession {
                 })
                 .collect();
             screen.sort = self.sort;
-            screen.sort_options = [
-                (PickerSort::Relevance, "picker-sort-relevance"),
-                (PickerSort::Year, "picker-sort-year"),
-                (PickerSort::DateAdded, "picker-sort-date-added"),
-            ]
-            .into_iter()
-            .map(|(value, id)| PickerSortOption {
-                value,
-                label: crate::catalogue::say(language, id, &[]),
-            })
-            .collect();
+            screen.sort_options = screen
+                .actions
+                .iter()
+                .filter_map(|action| match super::commands::command(action.id).run {
+                    super::commands::Run::Sort(value, id) => Some((value, id)),
+                    _ => None,
+                })
+                .map(|(value, id)| PickerSortOption {
+                    value,
+                    label: crate::catalogue::say(language, id, &[]),
+                })
+                .collect();
         }
         // Once rows or commands show, the window stays tall until the picker is put away.
         self.expanded |= !self.added.is_empty() || (!sections.is_empty() && (palette.is_some() || !search_empty));
@@ -2326,11 +2355,7 @@ impl PickerSession {
             }
         }
         if palette.is_none() && !self.practice && self.opening.ready() {
-            screen.row_menus = self.row_menus(engine, &sections);
-            for menu in &mut screen.row_menus {
-                menu.actions
-                    .retain(|id| screen.actions.iter().any(|action| action.id == *id && action.enabled));
-            }
+            screen.row_menus = self.row_menus(engine, &sections, &screen.actions);
             if sections.is_empty() {
                 screen.no_match_actions = self.no_match_actions(&screen.actions);
             }

@@ -15,8 +15,12 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     public string Shortcut => PickerKeys.Shown(command) ?? "";
     public string? Refusal => command?.Refusal?.Text;
     public Visibility ReferenceVisibility => Toggles ? Visibility.Visible : Visibility.Collapsed;
-    public string Glyph { get; } = row.Command is { } action ? CommandGlyphs.For(action)
-        : showType ? CommandGlyphs.ForType(row.Kind, row.ItemType) : "";
+    public string Glyph => command switch
+    {
+        { Checked: true } => "\uE73E",
+        { } action => action.Symbol,
+        _ => showType ? CommandGlyphs.ForType(Row.Kind, Row.ItemType) : "",
+    };
     public Visibility GlyphVisibility => Glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
     public string Byline { get; } = commands is null ? ReferenceByline(row, note) : "";

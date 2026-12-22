@@ -12,9 +12,6 @@ public partial class App : Application
     private readonly string? activationPipe;
     private readonly PickerLaunch? launch;
     private AppNotificationManager? notifications;
-    private PickerWindow? picker;
-
-    internal void Quit() => picker?.Close();
 
     internal void Notify(bool sync)
     {
@@ -48,12 +45,13 @@ public partial class App : Application
         _ => null,
     };
 
-    private Action? RegisterNotifications(PickerWindow window, DispatcherQueue dispatcher)
+    private Action? RegisterNotifications(PickerWindow window)
     {
+
         void Invoked(AppNotificationManager sender, AppNotificationActivatedEventArgs args)
         {
             if (Destination(args.Argument, window.ShowUpdateSettings, window.ShowSyncSettings) is { } open)
-                dispatcher.TryEnqueue(() => { if (picker is not null) open(); });
+                window.DispatcherQueue.TryEnqueue(() => open());
         }
 
         try
@@ -70,7 +68,7 @@ public partial class App : Application
                 throw;
             }
             notifications = manager;
-            window.Lifetime.Register(() =>
+            window.Closed += (_, _) =>
             {
                 notifications = null;
                 manager.NotificationInvoked -= Invoked;
@@ -81,7 +79,7 @@ public partial class App : Application
                 catch (Exception error) when (SettingsUpdates.NotificationUnavailable(error))
                 {
                 }
-            });
+            };
             var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
             return activation.Kind == ExtendedActivationKind.AppNotification
                 && activation.Data is AppNotificationActivatedEventArgs args
@@ -187,18 +185,9 @@ public partial class App : Application
         using var identity = WindowsIdentity.GetCurrent();
         string name = $@"Local\org.ibiscite.IbisPicker.{identity.User!.Value}";
         string activationPipe = $"org.ibiscite.IbisPicker.{identity.User!.Value}.Activation";
-        if (WindowsLoginItem.TestProfile)
+        if (Environment.GetEnvironmentVariable("IBIS_TEST_PROFILE") == "1")
         {
             var profile = Environment.GetEnvironmentVariable("IBIS_CONFIG_DIR") ?? "";
-            if (Environment.GetEnvironmentVariable("IBIS_TEST_ROOT") is { } root)
-            {
-                if (!Path.IsPathFullyQualified(root) || Path.GetFullPath(root) != root ||
-                    profile != Path.Combine(root, "config") || !Directory.Exists(profile))
-                    throw new InvalidOperationException();
-                for (var dir = new DirectoryInfo(profile); dir is not null; dir = dir.Parent)
-                    if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                        throw new InvalidOperationException();
-            }
             var suffix = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(profile)));
             name += "." + suffix;
             activationPipe += "." + suffix;
@@ -271,33 +260,34 @@ public partial class App : Application
         }
 #endif
         UseAccent(Accent.System);
-        picker = new PickerWindow();
-        if (!WindowsLoginItem.TestProfile)
-        {
-            WordPane.StartServer();
-            _ = GoogleDocs.ServeAsync();
-        }
+        WordPane.StartServer();
+        var window = new PickerWindow();
+        _ = GoogleDocs.ServeAsync();
         void Dispatch(PickerLaunch? request)
         {
-            if (picker is not { } window) return;
             if (request is null) window.Summon();
             else if (request.Reference) window.OpenDesktopReference(request.Target);
             else if (request.PickerLink) window.Summon(pickerLink: request.Target);
             else window.OpenPreviewArgument(request);
         }
-        var dispatcher = picker.DispatcherQueue;
-        var lifetime = picker.Lifetime;
+        var dispatcher = window.DispatcherQueue;
         // Installed apps runs the CLI outside this process. Only the copy
         // being removed is asked to quit, including a hidden tray instance.
         using var identity = WindowsIdentity.GetCurrent();
         var remove = new EventWaitHandle(false, EventResetMode.AutoReset,
             $@"Local\org.ibiscite.Ibis.Remove.{identity.User!.Value}.{Environment.ProcessId}");
         var removal = ThreadPool.RegisterWaitForSingleObject(remove,
-            (_, _) => dispatcher.TryEnqueue(Quit), null, Timeout.Infinite, executeOnlyOnce: true);
-        lifetime.Register(() => { picker = null; removal.Unregister(null); remove.Dispose(); });
+            (_, _) => dispatcher.TryEnqueue(() => Exit()), null, Timeout.Infinite, executeOnlyOnce: true);
+        window.Closed += (_, _) => { removal.Unregister(null); remove.Dispose(); };
+
         if (activationPipe is not null)
-            _ = PickerLaunch.Listen(activationPipe, request => dispatcher.TryEnqueue(() => Dispatch(request)), lifetime);
-        if (!WindowsLoginItem.TestProfile && RegisterNotifications(picker, dispatcher) is { } open)
+        {
+            var listening = new CancellationTokenSource();
+            _ = PickerLaunch.Listen(activationPipe,
+                request => dispatcher.TryEnqueue(() => Dispatch(request)), listening.Token);
+            window.Closed += (_, _) => listening.Cancel();
+        }
+        if (RegisterNotifications(window) is { } open)
             open();
         else if (launch is not null || !startup)
             Dispatch(launch);

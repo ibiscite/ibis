@@ -91,7 +91,7 @@ public sealed partial class PickerWindow
                 if (!ReferenceEquals(pickerPreview, reader))
                     return;
                 pickerPreview = null;
-                if (!closing.IsCancellationRequested && AppWindow.IsVisible)
+                if (AppWindow.IsVisible && !closing.IsCancellationRequested)
                 {
                     Activate();
                     if (!peekPopup.IsOpen || peekShowButton?.Focus(FocusState.Programmatic) != true)

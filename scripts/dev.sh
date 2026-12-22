@@ -4,8 +4,7 @@
 #   scripts/dev.sh build
 #   scripts/dev.sh run [LIBRARY]
 #   scripts/dev.sh shots [OUT_DIR] [STATE_ID...]
-#   scripts/dev.sh try      Windows: build and cite in Notepad from a new profile
-#   scripts/dev.sh smoke    Mac and Linux: build, open the picker, search and cite
+#   scripts/dev.sh smoke    build, then open the picker, search and cite for real
 #   scripts/dev.sh verify [BASE] [--dry-run]   run the checks that cover what changed
 #   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|release]
 #     Default: Rust format, Clippy and tests. Release compares Zotero Quick Copy.
@@ -80,13 +79,6 @@ build_gtk() {
   cargo_executable ibis-gtk --manifest-path native/linux/Cargo.toml
 }
 
-# Run a command on a display of its own. Portals started there must not find
-# the desktop this shell belongs to.
-off_desktop() {
-  env -u WAYLAND_DISPLAY -u GNOME_SETUP_DISPLAY -u XDG_CURRENT_DESKTOP -u XDG_SESSION_TYPE \
-    -u XDG_SESSION_DESKTOP -u DESKTOP_SESSION xvfb-run -a "$@"
-}
-
 # Run a command in the GNOME 50 container with the repository, the Rust
 # toolchain and the proxy of the host. The app builds into its own target.
 gnome() {
@@ -130,14 +122,14 @@ case "$system:$command" in
     exec "$gtk" "${1:-$library}" ;;
   linux:shots) out=${1:-.local/shots/linux}; shift || true
     gtk=$(build_gtk)
-    off_desktop -s '-screen 0 1600x1000x24' dbus-run-session -- "${PYTHON:-python3}" native/linux/shots.py "$gtk" "$out" ${1:+--only "$@"} ;;
+    exec xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- "${PYTHON:-python3}" native/linux/shots.py "$gtk" "$out" ${1:+--only "$@"} ;;
   linux:check|linux:smoke)
     if [[ $command == check ]]; then
       cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
       profile=$(mktemp -d)
       trap 'rm -rf "$profile"' EXIT
       GDK_BACKEND=x11 IBIS_CONFIG_DIR="$profile" \
-        off_desktop dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml \
+        xvfb-run -a dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml \
           --bin ibis-gtk -- --include-ignored --test-threads=1 \
           --skip system_search::tests::providers_forward_exact_selections
       rm -rf "$profile"
@@ -146,7 +138,7 @@ case "$system:$command" in
     gtk=$(build_gtk)
     # This provider test runs twice beside its own CLI, profile and mock launcher.
     if [[ $command == check ]]; then bash native/linux/search/check.sh; fi
-    off_desktop dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py "$gtk" --first-citation ;;
+    exec xvfb-run -a dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py "$gtk" --first-citation ;;
 
   windows:build)
     ibis=$(cargo_executable ibis -p ibis -p ibis-native-ffi)
@@ -158,10 +150,11 @@ case "$system:$command" in
   windows:run) IBIS_CONFIG_DIR="$bundle/profile" exec "$windows_app" ;;
   windows:shots) out=${1:-.local/shots/windows}; shift || true
     exec python native/windows/qualification/shots.py "$windows_app" "$out" ${1:+--only "$@"} ;;
-  windows:try)
-    exec "$PYTHON" -B native/windows/qualification/check-home.py "$windows_app" --try "$(cygpath -w "$BASH")" "$@" ;;
-  windows:check)
+  windows:check|windows:smoke)
     bash scripts/dev.sh build
+    if [[ $command == smoke ]]; then
+      exec python native/windows/qualification/check-picker.py "$windows_app"
+    fi
     dotnet run --project native/windows/ContractTests
     exec python -c '
 import subprocess, sys

@@ -29,9 +29,11 @@ pub mod design {
     pub const GAP_GROUP: i32 = 12;
     pub const GAP_SECTION: i32 = 18;
     pub const GAP_PAGE: i32 = 24;
+    pub const RADIUS_SMALL: i32 = 6;
     pub const SEARCH_HEIGHT: i32 = 40;
     pub const SEARCH_TEXT: i32 = 18;
     pub const ROW_TITLE_TEXT: i32 = 14;
     pub const BYLINE_TEXT: i32 = 13;
+    pub const ICON_CONTROL: i32 = 16;
     pub const ICON_LEAD: i32 = 16;
 }

@@ -4,7 +4,7 @@
 use crate::Engine;
 use crate::settings::{agent_access, backup, load, read_regular_bytes, writer_lock};
 use ibis_core::contract::picker::{PickerOutputDecision, PickerOutputKind};
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, LibraryObject};
+use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, ItemRef, LibraryObject};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 const MAX_PENDING: usize = 24;
 pub const MAX_ITEMS: usize = 20;
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub(super) struct Pending {
     pub id: Fingerprint,
     pub app: String,
@@ -21,18 +21,12 @@ pub(super) struct Pending {
 }
 
 impl Pending {
-    /// The proposal as the picker shows it. The assistant read the source
-    /// itself and the picker cites Ibis's linked copy. The new `id` names the
-    /// references' details too, so a decision never covers later ones.
-    fn shown(mut self, engine: &Engine) -> Option<Self> {
-        let snapshot = engine.snapshot().ok()?;
-        let mut records = Vec::new();
+    /// The assistant read the source itself; the picker cites Ibis's linked copy.
+    fn linked(mut self, engine: &Engine) -> Self {
         for item in &mut self.items {
             *item = engine.linked_reference(item);
-            records.push(&snapshot.get(item)?.object);
         }
-        self.id = Fingerprint::of_bytes(&serde_json::to_vec(&(&self.id, records)).ok()?);
-        Some(self)
+        self
     }
 }
 
@@ -107,10 +101,14 @@ pub(super) fn next(engine: &Engine, path: &Path) -> Option<Pending> {
     }
     let loaded = load(path);
     let saved = loaded.cites().ok()?;
+    let snapshot = engine.snapshot().ok()?;
     pending
         .into_iter()
-        .filter(|proposal| agent_access::outputs_enabled(saved, &proposal.app))
-        .find_map(|proposal| proposal.shown(engine))
+        .map(|proposal| proposal.linked(engine))
+        .find(|proposal| {
+            agent_access::outputs_enabled(saved, &proposal.app)
+                && proposal.items.iter().all(|item| snapshot.get(item).is_some())
+        })
 }
 
 pub(super) fn decide<T>(
@@ -123,59 +121,19 @@ pub(super) fn decide<T>(
     let file = file(path);
     let _lock = writer_lock(&file).map_err(|error| error.code())?;
     let mut pending = read(&file)?;
-    let (position, proposal) = pending
+    let position = pending
         .iter()
-        .enumerate()
-        .find_map(|(at, proposal)| Some((at, proposal.clone().shown(engine).filter(|shown| &shown.id == id)?)))
-        .ok_or_else(|| EngineError::because(ErrorCode::BadInput, ErrorReason::AdditionChanged))?;
-    pending.remove(position);
+        .position(|proposal| &proposal.id == id)
+        .ok_or(ErrorCode::NotFound)?;
+    let proposal = pending.remove(position);
     let value = if decision == PickerOutputDecision::Review {
         if !permitted(path, &proposal.app) {
             return Err(ErrorCode::BadInput.into());
         }
-        Some(accept(&proposal)?)
+        Some(accept(&proposal.linked(engine))?)
     } else {
         None
     };
     save(&file, &pending)?;
     Ok(value)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_decision_never_covers_details_that_changed_after_the_notice() {
-        let home = crate::test_support::TestHome::new().unwrap();
-        let settings = home.path().join("settings.json");
-        let library = home.path().join("invented.bib");
-        let open = |title: &str| {
-            std::fs::write(&library, format!("@book{{one,title={{{title}}}}}")).unwrap();
-            let engine = Engine::new().unwrap();
-            engine
-                .open_file(&library, &crate::service::formatting::Cancellation::default())
-                .unwrap();
-            engine
-        };
-        let engine = open("Invented Tides");
-        let item = engine.snapshot().unwrap().objects()[0].object.id().clone();
-        let proposal = Pending {
-            id: Fingerprint::of_bytes(b"invented"),
-            app: "codex".into(),
-            kind: PickerOutputKind::Export,
-            items: vec![item],
-        };
-        save(&file(&settings), std::slice::from_ref(&proposal)).unwrap();
-        let seen = proposal.shown(&engine).unwrap().id;
-        let reject =
-            |engine: &Engine| decide(engine, &settings, &seen, PickerOutputDecision::Reject, |_| Ok(())).map(|_| ());
-        assert_eq!(
-            reject(&open("Another Work")).unwrap_err().reason,
-            Some(ErrorReason::AdditionChanged)
-        );
-        assert_eq!(read(&file(&settings)).unwrap().len(), 1);
-        reject(&engine).unwrap();
-        assert!(read(&file(&settings)).unwrap().is_empty());
-    }
 }

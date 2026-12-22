@@ -131,15 +131,6 @@ final class PickerStore: ObservableObject {
         set { send(.setKeepOpen(on: newValue)) }
     }
 
-    func toggleKeepOpen() {
-        for case let (.setKeepOpen(on), _, _) in outbox.reversed() {
-            keepOpen = !on
-            return
-        }
-        if case let .setKeepOpen(on)? = inFlight { keepOpen = !on }
-        else { keepOpen.toggle() }
-    }
-
     var effectiveSize: PickerSize { screen?.size ?? pickerSize }
     @Published var openDocument: URL?
     var choosingForHome: Bool { panel?.pickingReferences == true }
@@ -1491,7 +1482,7 @@ final class PickerStore: ObservableObject {
 
     func toggle(_ item: ItemRef) {
         let adding = !isAdded(item)
-        send(.toggle(item: item))
+        send(.toggle(item: item, target: nil))
         if adding { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
     }
 
@@ -2235,7 +2226,7 @@ private extension PickerIntent {
 
     var isSurface: Bool {
         switch self {
-        case .setKeepOpen, .toggleLargerPicker, .clearDraft: true
+        case .setKeepOpen, .toggleKeepOpen, .toggleLargerPicker, .clearDraft: true
         default: false
         }
     }

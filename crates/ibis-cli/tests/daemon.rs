@@ -1645,9 +1645,7 @@ impl PrivateEngine {
         .unwrap();
         // A change can be sent before the reply.
         let mut response = loop {
-            let Some(frame) = read_response_frame(&mut self.output).unwrap() else {
-                panic!("the engine ended during {method}: {:?}", self.child.wait());
-            };
+            let frame = read_response_frame(&mut self.output).unwrap().unwrap();
             if frame["method"] != "ibis/changed" {
                 break frame;
             }
@@ -1726,16 +1724,11 @@ fn the_picker_reviews_assistant_output_before_insert_or_export() {
             .unwrap_or_else(|| panic!("{reply}"))
             .to_owned()
     };
-    propose("propose_insert");
-    propose("propose_export");
+    let insert = propose("propose_insert");
+    let export = propose("propose_export");
     let destination = home.0.path().join("invented-pack.zip");
     let opened = picker.call("library/open", json!({"app":null,"language":"en-US"}));
-    let shown = |state: &Value| {
-        let output = &state["screen"]["notice"]["assistant_output"];
-        (output["id"].clone(), output["kind"].clone())
-    };
-    let (insert, kind) = shown(&opened["state"]);
-    assert_eq!(kind, "insert");
+    assert_eq!(opened["state"]["screen"]["notice"]["assistant_output"]["id"], insert);
     assert_eq!(opened["state"]["citation"], json!([]));
     assert!(!destination.exists());
     let reviewed = picker.call(
@@ -1745,8 +1738,7 @@ fn the_picker_reviews_assistant_output_before_insert_or_export() {
         }),
     );
     assert_eq!(reviewed["citation"][0]["row"]["title"], "Invented Lantern");
-    let (export, kind) = shown(&reviewed);
-    assert_eq!(kind, "export");
+    assert_eq!(reviewed["screen"]["notice"]["assistant_output"]["id"], export);
     assert!(!destination.exists());
     picker.call(
         "picker/act",
