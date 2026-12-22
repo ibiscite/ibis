@@ -3551,7 +3551,7 @@ impl Picker {
         // DragSource needs the available types during prepare. Use the current
         // connection only when it is between turns.
         let mut stream = self.stream.take()?;
-        let result = stream.drag(&PickerDragRequest {
+        let result = stream.request_picker_drag(&PickerDragRequest {
             revision: self.revision.get(),
             item,
         });

@@ -273,7 +273,7 @@ public sealed partial class PickerWindow
             }
             // The engine's next reply says which size steps are left.
             if (IsCurrent(source, input) && !Practicing)
-                ApplyReply(await client.ReadPickerAsync(closing.Token), source, input);
+                ApplyReply(await client.PickerFormatAsync(new(), closing.Token), source, input);
         });
     }
 }

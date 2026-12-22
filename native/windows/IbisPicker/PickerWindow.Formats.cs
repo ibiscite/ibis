@@ -191,7 +191,7 @@ public sealed partial class PickerWindow
 
             try
             {
-                var menu = await engine.FormatMenuAsync(request, closing.Token);
+                var menu = await engine.PickerFormatMenuAsync(request, closing.Token);
                 if (IsCurrentFormatMenu(request))
                     FillFormats(menu, state);
             }
@@ -360,7 +360,7 @@ public sealed partial class PickerWindow
             PickerFormatPreviewResult? result;
             try
             {
-                result = await engine.PreviewFormatAsync(new PickerFormatPreviewRequest(id, menu.Revision), closing.Token);
+                result = await engine.PickerFormatPreviewAsync(new PickerFormatPreviewRequest(id, menu.Revision), closing.Token);
             }
             catch (PickerRequestException)
             {
@@ -508,7 +508,7 @@ public sealed partial class PickerWindow
         {
             if (!Current())
                 return;
-            var reply = await engine.WhyFormatAsync(state.Revision, closing.Token);
+            var reply = await engine.PickerWhyFormatAsync(new(state.Revision), closing.Token);
             if (!Current() || !active || menuOpen)
                 return;
 
@@ -574,7 +574,7 @@ public sealed partial class PickerWindow
         {
             try
             {
-                var state = await engine.ChangeFormatAsync(request, closing.Token);
+                var state = await engine.PickerChangeFormatAsync(request, closing.Token);
                 ApplyReply(state, source, input);
             }
             catch (PickerRequestException refusal)

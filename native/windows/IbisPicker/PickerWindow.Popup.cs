@@ -466,7 +466,7 @@ public sealed partial class PickerWindow
             long source = libraryRevision;
             Enqueue(async engine =>
             {
-                var state = await engine.ActAsync(new PickerIntentDismiss(), closing.Token);
+                var state = await engine.PickerActAsync(new PickerIntentDismiss(), closing.Token);
                 if (source == libraryRevision && !AppWindow.IsVisible)
                 {
                     ApplyPin(state.Screen.KeepOpen);

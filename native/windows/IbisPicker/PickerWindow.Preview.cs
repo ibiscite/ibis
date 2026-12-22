@@ -151,7 +151,7 @@ public sealed partial class PickerWindow
         {
             if (!ReferenceEquals(connected, origin) || !AppWindow.IsVisible)
                 return;
-            ApplyReply(await connected.ReadPickerAsync(closing.Token), source, input);
+            ApplyReply(await connected.PickerFormatAsync(new(), closing.Token), source, input);
         });
     }
 

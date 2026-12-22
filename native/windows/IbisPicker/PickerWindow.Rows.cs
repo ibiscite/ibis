@@ -50,7 +50,7 @@ public sealed partial class PickerWindow
                     args.Cancel = true;
                     return;
                 }
-                var payload = await client.DragAsync(request, closing.Token);
+                var payload = await client.PickerDragAsync(request, closing.Token);
                 if (!Current())
                 {
                     args.Cancel = true;

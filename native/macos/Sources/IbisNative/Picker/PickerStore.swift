@@ -607,7 +607,7 @@ final class PickerStore: ObservableObject {
 
     func capturePolicy(_ request: PickerCapturePolicyRequest) async -> PasteChoice? {
         await dismissal?.value
-        return try? await engine.capturePolicy(request)
+        return try? await engine.requestPickerCapturePolicy(request)
     }
 
     /// Opens for the app in front. `capture` reads its site and, once, the
@@ -1537,11 +1537,11 @@ final class PickerStore: ObservableObject {
     }
 
     func previewFormat(_ request: PickerFormatPreviewRequest) async throws -> PickerFormatPreviewResult {
-        try await engine.previewFormat(request)
+        try await engine.requestPickerFormatPreview(request)
     }
 
     func formatMenu(_ request: PickerFormatMenuRequest) async throws -> PickerFormatMenu {
-        try await engine.formatMenu(request)
+        try await engine.requestPickerFormatMenu(request)
     }
 
     func copyBibliography() {
@@ -1941,7 +1941,7 @@ final class PickerStore: ObservableObject {
         let request = PickerWhyFormatRequest(revision: state.revision)
         explanationTask = Task { [weak self, engine] in
             do {
-                let reply = try await engine.whyFormat(request)
+                let reply = try await engine.requestPickerWhyFormat(request)
                 guard !Task.isCancelled else { return }
                 self?.explainingFormat = .ready(reply)
             } catch {

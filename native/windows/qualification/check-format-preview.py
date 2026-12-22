@@ -254,7 +254,7 @@ def exercise(app, environment, module, driver, pictures):
         print(f"Down, Up and Down highlighted {CHICAGO_EDITION}; Enter used it once: {CHICAGO}", flush=True)
         open_popover()
         preview_choice(CHICAGO_EDITION, CHICAGO_EDITION_ID, f"{SENTENCE} {CHICAGO}.", "References", shots=False)
-        if popover(choice=CHICAGO_EDITION_ID).get("choiceStatus") != "In citation":
+        if popover(choice=CHICAGO_EDITION_ID).get("choiceStatus") != "Current format":
             raise AssertionError(f"The current format was not marked on {CHICAGO_EDITION}")
         no_formats()
         escape_keeps_format(applied, CHICAGO)

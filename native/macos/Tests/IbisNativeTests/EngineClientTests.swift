@@ -264,7 +264,7 @@ final class EngineClientTests: XCTestCase {
 
         let capture = PickerCapturePolicyRequest(app: "com.apple.TextEdit", identity: nil)
         do {
-            _ = try await picker.capturePolicy(capture)
+            _ = try await picker.requestPickerCapturePolicy(capture)
             XCTFail("An active practice connection must refuse ordinary capture.")
         } catch let error as EngineClient.Rejected {
             XCTAssertEqual(error.code, -32601)
@@ -277,7 +277,7 @@ final class EngineClientTests: XCTestCase {
         }
 
         try await picker.leavePractice()
-        _ = try await picker.capturePolicy(capture)
+        _ = try await picker.requestPickerCapturePolicy(capture)
         let resuming = PickerOpenRequest(app: capture.app, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
                                          presentation: nil, reload: nil, resume: true, rowsFirst: nil, site: nil, summoned: false)
         let empty = try await picker.openWhenRead(resuming)
