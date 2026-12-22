@@ -1247,6 +1247,7 @@ dependencies = [
  "toml",
  "toml_edit",
  "unic-langid",
+ "unicode-bidi",
  "unicode-normalization",
  "ureq",
  "url",

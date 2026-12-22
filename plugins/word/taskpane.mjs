@@ -855,9 +855,10 @@ export function mountPane(page, office, word, host, platform) {
     const text = state.screen.preview?.text ?? state.screen.shown_preview?.text ?? "";
     preview.textContent = text;
     preview.hidden = !text || !state.citation.length;
-    const said = [...state.status.map(({ text: line }) => line), ...(state.screen.preview?.warnings ?? []).map(({ text: line }) => line),
-      state.screen.notice?.text];
+    const { notice } = state.screen;
+    const said = [...state.status, ...(state.screen.preview?.warnings ?? [])].map(({ text: line }) => line);
     notes.replaceChildren(...[...new Set(said)].filter(Boolean).map((line) => statusNote(line)));
+    if (notice?.text && !said.includes(notice.text)) notes.append(statusNote(notice.text, notice.kind === "problem" ? "warning" : "info"));
     // A reference just added from a lookup can be taken out again, as in the desktop pickers.
     const undo = state.screen.notice?.command === "undo-lookup" && state.screen.actions.find(({ id, enabled }) => id === "undo-lookup" && enabled);
     if (undo) notes.append(button(null, undo.label, () => void library.act({ intent: "online", command: "undo-lookup" }).catch(showError)));
@@ -1278,9 +1279,10 @@ export function mountPane(page, office, word, host, platform) {
     };
   }
 
-  function statusNote(text) {
+  function statusNote(text, tone = "warning") {
     const note = element("span", "status-note");
-    note.append(icon("warning"), text);
+    note.dataset.tone = tone;
+    note.append(icon(tone), text);
     return note;
   }
 
@@ -1677,7 +1679,11 @@ export function mountPane(page, office, word, host, platform) {
   });
   welcome.hidden = true;
   controls.hidden = false;
+  const saved = get(readView(page));
+  if (saved?.parentElement === tablist && !saved.hidden) tablist.activeid = saved.id;
+  if (tablist.activetab) open(tablist.activetab);
   // The press that found Ibis restarted reloaded the pane instead of acting.
+  // Opening the tab clears the last message, so this one comes after.
   try {
     if (sessionStorage.getItem(reconnected)) {
       sessionStorage.removeItem(reconnected);
@@ -1686,9 +1692,6 @@ export function mountPane(page, office, word, host, platform) {
   } catch {
     // No storage, no note.
   }
-  const saved = get(readView(page));
-  if (saved?.parentElement === tablist && !saved.hidden) tablist.activeid = saved.id;
-  if (tablist.activetab) open(tablist.activetab);
 }
 
 function start(page) {

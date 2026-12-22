@@ -3745,6 +3745,112 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
 }
 
 #[test]
+fn a_pane_holds_one_picker_session_by_its_own_id() {
+    let home = std::sync::Arc::new(Home::new());
+    let library = home.library().canonicalize().unwrap();
+    let config = home.config();
+    let profile = config.join(PICKER_PROFILE);
+    std::fs::create_dir_all(&profile).unwrap();
+    std::fs::write(
+        profile.join("settings.json"),
+        json!({"schema_version":2,"library":{"bibtex":library}}).to_string(),
+    )
+    .unwrap();
+    let command = {
+        let home = home.clone();
+        move || {
+            let mut command = home.command();
+            command.env("IBIS_CONFIG_DIR", &config);
+            command
+        }
+    };
+    let _daemon = Process(command().arg("daemon").spawn().unwrap());
+    // Wait for the daemon handshake before starting the pane's first turn.
+    drop(home.connect(Path::new(IBIS)));
+    let shells = ibis::PaneShells::with_command(command);
+    let session = "invented-pane-0001";
+    let call = |id: u64, method: &str, params: Value| {
+        shells
+            .call(&json!({"session":session,"frame":{"jsonrpc":"2.0","id":id,"method":method,"params":params}}))
+            .unwrap_or_else(|| panic!("pane disconnected during {method}"))
+    };
+    let presentation = json!({"word_pane":true});
+    let opened = call(
+        1,
+        "library/open",
+        json!({"language":"en-US","rows_first":true,"presentation":presentation}),
+    );
+    assert!(opened["result"]["state"].is_object(), "{opened}");
+    let changes = shells.follow(&json!({"session":session})).ok().unwrap();
+    assert!(shells.follow(&json!({"session":session})).is_err());
+    assert!(shells.follow(&json!({"session":"invented-pane-0002"})).is_err());
+    if opened["result"]["libraries"][0]["condition"] == "loading" {
+        let changed = changes.recv().expect("pane disconnected before the library opened");
+        assert_eq!(changed["event"]["kind"], "opened", "{changed}");
+        assert_eq!(changed["event"]["opening"]["revision"], opened["result"]["revision"]);
+        assert!(changed.get("session").is_none());
+        let library = &changed["event"]["opening"]["libraries"][0];
+        assert_eq!(library["condition"], "ready", "{library}");
+    }
+    shells.release_idle();
+    let typed = call(2, "picker/act", json!({"intent":"type","query":"lantern"}));
+    assert_eq!(typed["result"]["screen"]["preview_pending"], true, "{typed}");
+    let cited = changes.recv().expect("pane disconnected before its citation");
+    let preview = &cited["event"]["state"]["screen"]["preview"];
+    assert!(preview["ticket"].is_string(), "missing preview ticket in {cited}");
+    assert!(shells.call(&json!({"session":"short","frame":{}})).is_none());
+    // A turn for a session with no engine asks the pane to open again.
+    assert!(
+        shells
+            .call(&json!({"session":"invented-pane-0002","frame":{"jsonrpc":"2.0","id":1,"method":"picker/act","params":{"intent":"type","query":"x"}}}))
+            .is_none()
+    );
+    assert!(shells.call(&json!({"session":session,"acknowledge":"yes"})).is_none());
+    for frame in [
+        json!({"method":"library/open","params":{"file":library,"language":"en-US","presentation":presentation}}),
+        json!({"method":"changes/subscribe","params":{}}),
+        json!({"method":"write/lookup","params":{}}),
+        json!({"method":"settings/read","params":{}}),
+        json!({"method":"picker/act","params":{"intent":"presentation","presentation":{}}}),
+        json!({"method":"picker/act","params":{"intent":"undo"}}),
+        json!({"method":"picker/act","params":{"intent":"save-pdf-copy"}}),
+    ] {
+        assert!(
+            shells
+                .call(&json!({"session":session,"frame":{"jsonrpc":"2.0","id":3,
+                    "method":frame["method"],"params":frame["params"]}}))
+                .is_none(),
+            "{frame}"
+        );
+    }
+    let added = call(4, "picker/act", json!({"intent":"add"}));
+    assert_eq!(added["result"]["citation"][0]["added"], true);
+    let other = "invented-pane-0002";
+    let opened = shells
+        .call(&json!({"session":other,"frame":{"jsonrpc":"2.0","id":1,
+            "method":"library/open","params":{"language":"en-US","resume":true,"presentation":presentation}}}))
+        .unwrap();
+    let other_changes = shells.follow(&json!({"session":other})).ok().unwrap();
+    let state = if opened["result"]["libraries"][0]["condition"] == "loading" {
+        other_changes
+            .recv()
+            .expect("second pane disconnected before the library opened")["event"]["opening"]["state"]
+            .clone()
+    } else {
+        opened["result"]["state"].clone()
+    };
+    assert_eq!(state["citation"], json!([]));
+    assert_eq!(
+        call(5, "picker/act", json!({"intent":"clear-search"}))["result"]["citation"][0]["added"],
+        true
+    );
+    assert!(!profile.join("picker-draft.json").exists());
+    shells.revoke();
+    assert!(changes.recv().is_err(), "unexpected additional pane change");
+    assert!(shells.follow(&json!({"session":session,"sequence":1})).is_err());
+}
+
+#[test]
 fn app_channels_isolate_equal_request_ids_changes_and_cancellation() {
     let home = Home::new();
     let _daemon = Process(home.command().arg("daemon").spawn().unwrap());

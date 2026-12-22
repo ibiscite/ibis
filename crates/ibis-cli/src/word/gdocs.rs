@@ -140,7 +140,7 @@ fn picker_turn(params: &Value) -> bool {
             Some("enter") => p["run_action"] == false,
             Some(
                 "type" | "add" | "toggle-highlighted" | "move" | "highlight" | "clear-search" | "start-over"
-                | "preview" | "use-format" | "details" | "remove",
+                | "use-format" | "details" | "remove",
             ) => true,
             _ => false,
         },

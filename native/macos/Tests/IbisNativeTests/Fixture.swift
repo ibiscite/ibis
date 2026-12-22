@@ -15,13 +15,10 @@ final class Fixture {
     init() throws {
         let package = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        let repo = package.deletingLastPathComponent().deletingLastPathComponent()
-        let target = ProcessInfo.processInfo.environment["CARGO_TARGET_DIR"].map(URL.init(fileURLWithPath:))
-            ?? repo.appendingPathComponent("target")
-        binary = target.appendingPathComponent("debug/ibis")
-        guard FileManager.default.isExecutableFile(atPath: binary.path) else {
-            throw XCTSkip("Build the bundled engine with scripts/native-macos.sh build first.")
+        guard let cli = ProcessInfo.processInfo.environment["IBIS_TEST_CLI"] else {
+            throw XCTSkip("Run scripts/native-macos.sh test to supply the test engine.")
         }
+        binary = URL(fileURLWithPath: cli)
         root = package.appendingPathComponent(".build/Fixtures/\(UUID().uuidString)")
         library = root.appendingPathComponent("Invented.csljson")
         configuration = root.appendingPathComponent("Config")
@@ -73,11 +70,20 @@ final class Fixture {
         return pid
     }
 
-    /// The engine is not this test's child, so give it a moment to close its socket.
+    /// The engine is detached. Observe its exit before signalling it so even
+    /// an immediate exit wakes the test.
     func stop(signal: Int32 = SIGTERM) {
         guard let daemon else { return }
         self.daemon = nil
-        if kill(daemon, signal) == 0 { usleep(100_000) }
+        let exited = DispatchSemaphore(value: 0)
+        let source = DispatchSource.makeProcessSource(identifier: daemon, eventMask: .exit, queue: .global())
+        source.setEventHandler { exited.signal() }
+        source.setRegistrationHandler {
+            if kill(daemon, signal) != 0 { exited.signal() }
+        }
+        source.activate()
+        defer { source.cancel() }
+        XCTAssertEqual(exited.wait(timeout: .now() + 10), .success, "Daemon \(daemon) did not exit")
     }
 
     private static let records = """

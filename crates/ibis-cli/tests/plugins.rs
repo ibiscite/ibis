@@ -1,4 +1,4 @@
-//! Run the headless plugin suites against Cargo's CLI in an invented home.
+//! Run the plugin suites against Cargo's CLI in an invented home.
 
 use ibis_engine::test_support::TestHome;
 use std::path::Path;
@@ -23,6 +23,12 @@ fn libreoffice() {
     // The add-on suite needs a visible Writer window. The headless suite can
     // skip its document round trips when Writer with Python is unavailable.
     node_tests("libreoffice", "writer.test.mjs", true);
+}
+
+#[test]
+#[ignore = "needs a visible LibreOffice Writer with Python scripting"]
+fn libreoffice_addon() {
+    node_tests("libreoffice", "addon.test.mjs", false);
 }
 
 #[test]

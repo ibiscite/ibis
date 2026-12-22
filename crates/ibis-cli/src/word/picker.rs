@@ -50,11 +50,7 @@ pub(super) fn stream(
 }
 
 impl Shell {
-    fn start(program: &PathBuf, config: Option<&PathBuf>) -> std::io::Result<Self> {
-        let mut command = Command::new(program);
-        if let Some(config) = config {
-            command.env("IBIS_CONFIG_DIR", config);
-        }
+    fn start(mut command: Command) -> std::io::Result<Self> {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt as _;
@@ -138,25 +134,28 @@ impl Drop for Shell {
 }
 
 /// The panes' picker sessions, by the id each pane made for itself.
-pub(crate) struct Shells {
-    program: PathBuf,
-    /// Another settings folder, for tests.
-    config: Option<PathBuf>,
+pub struct Shells {
+    command: Box<dyn Fn() -> Command + Send + Sync>,
     open: Mutex<HashMap<String, Arc<Mutex<Shell>>>>,
 }
 
 impl Shells {
     pub(crate) fn new(program: PathBuf) -> Self {
+        Self::with_command(move || Command::new(&program))
+    }
+
+    pub fn with_command(command: impl Fn() -> Command + Send + Sync + 'static) -> Self {
         Self {
-            program,
-            config: None,
+            command: Box::new(command),
             open: Mutex::new(HashMap::new()),
         }
     }
 
     /// A pane only operates its own picker and holds a grant for Office.
     /// The engine rechecks the highlighted item and offered row command.
-    pub(crate) fn call(&self, params: &Value) -> Option<Value> {
+    /// A `frame` receives a reply. A Held acknowledgement keeps the restart
+    /// fence for the later Word receipt. `None` tells the pane to open again.
+    pub fn call(&self, params: &Value) -> Option<Value> {
         let session = params.get("session").and_then(Value::as_str).filter(|id| valid(id))?;
         let (frame, answered) = match (params.get("frame"), params.get("acknowledge")) {
             (Some(frame), None) if allowed(frame) => (frame.clone(), true),
@@ -193,7 +192,7 @@ impl Shells {
         reply
     }
 
-    pub(super) fn follow(&self, params: &Value) -> Result<Changes, super::Refusal> {
+    pub fn follow(&self, params: &Value) -> Result<Changes, super::Refusal> {
         let changes = || {
             let session = params.get("session")?.as_str()?;
             self.shell(session, false)?.lock().ok()?.changes.take()
@@ -201,7 +200,7 @@ impl Shells {
         changes().ok_or_else(|| super::refuse(super::FORBIDDEN, "picker"))
     }
 
-    pub(super) fn revoke(&self) {
+    pub fn revoke(&self) {
         self.lock().clear();
     }
 
@@ -224,12 +223,12 @@ impl Shells {
                 .map(|(id, _)| id.clone())?;
             open.remove(&quietest);
         }
-        let shell = Arc::new(Mutex::new(Shell::start(&self.program, self.config.as_ref()).ok()?));
+        let shell = Arc::new(Mutex::new(Shell::start((self.command)()).ok()?));
         open.insert(session.to_owned(), Arc::clone(&shell));
         Some(shell)
     }
 
-    pub(crate) fn release_idle(&self) {
+    pub fn release_idle(&self) {
         self.lock()
             .retain(|_, shell| shell.try_lock().map_or(true, |shell| shell.used.elapsed() < IDLE));
     }
@@ -319,17 +318,6 @@ fn valid(id: &str) -> bool {
 mod tests {
     use super::*;
 
-    /// The `ibis` binary this test run built beside the library.
-    fn program() -> PathBuf {
-        let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(
-            || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target"),
-            PathBuf::from,
-        );
-        target
-            .join("debug")
-            .join(format!("ibis{}", std::env::consts::EXE_SUFFIX))
-    }
-
     #[test]
     fn only_local_pdf_results_can_launch() {
         for uri in [
@@ -356,113 +344,5 @@ mod tests {
             stream(&mut output, changes, "", || allowed).unwrap();
             assert_eq!(String::from_utf8(output).unwrap().contains("opened"), allowed);
         }
-    }
-
-    #[test]
-    fn a_pane_holds_one_picker_session_by_its_own_id() {
-        let program = program();
-        assert!(program.exists(), "build the ibis binary first: {}", program.display());
-        let home = tempfile::tempdir().unwrap();
-        let library = home.path().join("invented.bib");
-        std::fs::write(
-            &library,
-            "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}\n",
-        )
-        .unwrap();
-        let mut shells = Shells::new(program);
-        let config = home.path().join("config");
-        let profile = config.join(ibis_engine::settings::PROFILE);
-        std::fs::create_dir_all(&profile).unwrap();
-        std::fs::write(
-            profile.join("settings.json"),
-            json!({"schema_version":2,"library":{"bibtex":library}}).to_string(),
-        )
-        .unwrap();
-        shells.config = Some(config);
-        let session = "invented-pane-0001";
-        let call = |id: u64, method: &str, params: Value| {
-            shells
-                .call(&json!({"session":session,"frame":{"jsonrpc":"2.0","id":id,"method":method,"params":params}}))
-                .unwrap()
-        };
-        let opened = call(
-            1,
-            "library/open",
-            json!({"app":null,"language":"en-US","rows_first":true,"presentation":{"word_pane":true}}),
-        );
-        assert!(opened["result"]["state"].is_object(), "{opened}");
-        for method in ["changes/subscribe", "write/lookup"] {
-            assert!(
-                shells
-                    .call(&json!({"session":session,"frame":{"method":method,"params":{}}}))
-                    .is_none()
-            );
-        }
-        let changes = shells.follow(&json!({"session":session})).ok().unwrap();
-        assert!(shells.follow(&json!({"session":session})).is_err());
-        assert!(shells.follow(&json!({"session":"invented-pane-0002"})).is_err());
-        if opened["result"]["libraries"][0]["condition"] == "loading" {
-            let changed = changes.recv_timeout(Duration::from_secs(10)).unwrap();
-            assert_eq!(changed["event"]["opening"]["revision"], opened["result"]["revision"]);
-            assert!(changed.get("session").is_none());
-        }
-        assert!(matches!(changes.try_recv(), Err(mpsc::TryRecvError::Empty)));
-        let typed = call(2, "picker/act", json!({"intent":"type","query":"lantern"}));
-        assert_eq!(typed["result"]["screen"]["preview_pending"], true, "{typed}");
-        let cited = changes.recv_timeout(Duration::from_secs(10)).unwrap();
-        let ticket = &cited["event"]["state"]["screen"]["preview"]["ticket"];
-        assert!(ticket.is_string(), "{cited}");
-        assert!(shells.call(&json!({"session":"short","frame":{}})).is_none());
-        // A turn for a session with no engine asks the pane to open again.
-        assert!(
-            shells
-                .call(&json!({"session":"invented-pane-0002","frame":{"jsonrpc":"2.0","id":1,"method":"picker/act","params":{"intent":"type","query":"x"}}}))
-                .is_none()
-        );
-        assert!(shells.call(&json!({"session":session,"acknowledge":"yes"})).is_none());
-        for frame in [
-            json!({"method":"library/open","params":{"file":library,"language":"en-US","presentation":{"word_pane":true}}}),
-            json!({"method":"settings/read","params":{}}),
-            json!({"method":"picker/act","params":{"intent":"presentation","presentation":{}}}),
-            json!({"method":"picker/act","params":{"intent":"undo"}}),
-            json!({"method":"picker/act","params":{"intent":"save-pdf-copy"}}),
-        ] {
-            assert!(
-                shells
-                    .call(&json!({"session":session,"frame":{"jsonrpc":"2.0","id":3,
-                "method":frame["method"],"params":frame["params"]}}))
-                    .is_none(),
-                "{frame}"
-            );
-        }
-        let added = call(4, "picker/act", json!({"intent":"add"}));
-        assert_eq!(added["result"]["citation"][0]["added"], true);
-        let other = "invented-pane-0002";
-        let opened = shells
-            .call(&json!({"session":other,"frame":{"jsonrpc":"2.0","id":1,
-            "method":"library/open","params":{"language":"en-US","resume":true,"presentation":{"word_pane":true}}}}))
-            .unwrap();
-        let changes = shells.follow(&json!({"session":other})).ok().unwrap();
-        let state = if opened["result"]["libraries"][0]["condition"] == "loading" {
-            changes.recv_timeout(Duration::from_secs(10)).unwrap()["event"]["opening"]["state"].clone()
-        } else {
-            opened["result"]["state"].clone()
-        };
-        assert_eq!(state["citation"], json!([]));
-        assert_eq!(
-            call(5, "picker/act", json!({"intent":"type","query":"lantern"}))["result"]["citation"][0]["added"],
-            true
-        );
-        assert!(!profile.join("picker-draft.json").exists());
-        assert_eq!(shells.lock().len(), 2);
-        shells.release_idle();
-        assert_eq!(shells.lock().len(), 2);
-        shells.revoke();
-        assert!(shells.follow(&json!({"session":session, "sequence":1})).is_err());
-        assert!(
-            shells
-                .call(&json!({"session":session, "frame":{"method":"changes/subscribe","params":{"sequence":1}}}))
-                .is_none()
-        );
     }
 }

@@ -43,10 +43,10 @@ final class UpdateStatusTests: XCTestCase {
         }
         XCTAssertEqual(Set(states.map(\.id)), Set(phases.map { driver.status($0).stateID }))
         XCTAssertEqual(words[0], "Not checked yet")
-        XCTAssertEqual(words[1], "Last checked " + today.formatted(date: .omitted, time: .shortened))
-        XCTAssertEqual(words[3], "Ibis 0.5 is available")
-        XCTAssertEqual(words[4], "Downloading Ibis 0.5…")
-        XCTAssertEqual(words[5], "Ibis 0.5 is ready")
+        XCTAssertEqual(words[1], "Last checked \u{2068}" + today.formatted(date: .omitted, time: .shortened) + "\u{2069}")
+        XCTAssertEqual(words[3], "Ibis \u{2068}0.5\u{2069} is available")
+        XCTAssertEqual(words[4], "Downloading Ibis \u{2068}0.5\u{2069}…")
+        XCTAssertEqual(words[5], "Ibis \u{2068}0.5\u{2069} is ready")
         XCTAssertEqual(driver.status(.downloading(version: "0.5", fraction: 0.4)).fraction, 0.4)
     }
 
@@ -79,7 +79,7 @@ final class UpdateStatusTests: XCTestCase {
         XCTAssertEqual(status.phase, .downloading(version: "0.5", fraction: nil))
         status.progress(0.25)
         XCTAssertEqual(status.phase, .downloading(version: "0.5", fraction: 0.25))
-        XCTAssertEqual(status.menuEntry, .init(title: "Downloading Ibis 0.5…", isEnabled: false))
+        XCTAssertEqual(status.menuEntry, .init(title: "Downloading Ibis \u{2068}0.5\u{2069}…", isEnabled: false))
 
         status.ready(version: "0.5")
         status.progress(0.9)

@@ -13,12 +13,12 @@ import { existsSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 const soffice = ["/usr/bin/soffice", "/usr/lib/libreoffice/program/soffice",
   "/Applications/LibreOffice.app/Contents/MacOS/soffice"].find(existsSync);
 const unopkg = soffice && ["/usr/bin/unopkg", soffice.replace(/soffice$/, "unopkg")].find(existsSync);
-const ibis = process.env.IBIS || fileURLToPath(new URL("../../target/debug/ibis", import.meta.url));
+const ibis = process.env.IBIS;
 const scripting = ["/usr/lib/libreoffice/program/pythonscript.py",
   "/Applications/LibreOffice.app/Contents/Resources/pythonscript.py"].some(existsSync);
 const skip = !soffice || !unopkg ? "LibreOffice is absent"
@@ -26,7 +26,7 @@ const skip = !soffice || !unopkg ? "LibreOffice is absent"
     : process.platform === "win32" ? "the Windows check runs on a Windows machine"
       : process.platform === "linux" && !process.env.DISPLAY ? "no display: run under xvfb-run"
         : userInfo().uid === 0 ? "LibreOffice's extension tool refuses root"
-          : !existsSync(ibis) ? "build ibis first" : false;
+          : !ibis ? "run the plugins::libreoffice_addon Cargo test or set IBIS" : false;
 
 const library = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
 @book{fen2023, author = {Fen, Rowan}, title = {Clouds over Invented Hills}, year = {2023}, publisher = {Paper Sky Press}}
@@ -108,10 +108,11 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
     script("probe.oxt", fn);
     return JSON.parse(await until(() => readFile(probe, "utf8").catch(() => ""), "the probe"));
   };
-  // A script URL handed over before LibreOffice is up would start a second one.
-  await until(() => existsSync(join(profile, ".lock")), "LibreOffice starting", 90);
-  await wait(5000);
+  // The profile lock appears before Writer opens the document. Wait for
+  // the draft's own lock before handing a script URL to the running instance.
+  await until(() => existsSync(join(folder, ".~lock.invented draft.odt#")), "Writer opening the draft", 90);
   const draftBeforeCitation = await look();
+  assert.equal(draftBeforeCitation.text.trim(), "Lanterns on blue shelves.");
 
   // The person types on at the end of the text, where the citation goes.
   script("probe.oxt", "end");

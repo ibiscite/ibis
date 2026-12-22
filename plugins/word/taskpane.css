@@ -45,7 +45,7 @@ ul { padding: 0; list-style: none; }
 #status-text { overflow-wrap: anywhere; }
 #status[layout="multiline"] .icon[slot="icon"] { margin-block-start: 2px; }
 #status[intent="warning"] .icon[slot="icon"],
-.status-note .icon { color: var(--colorPaletteDarkOrangeForeground1); }
+.status-note[data-tone="warning"] .icon { color: var(--colorPaletteDarkOrangeForeground1); }
 #status[intent="error"] .icon[slot="icon"] { color: var(--colorPaletteRedForeground1); }
 
 .rows, .alternative-list { display: grid; gap: 4px; }
