@@ -36,6 +36,8 @@ public sealed partial class SettingsWindow : Window
         Func<Task<bool>> copyDiagnostics, Action<SettingsResult> confirmSaved)
     {
         InitializeComponent();
+        // Keep search visible at the default window width, even below WinUI's default breakpoint.
+        Navigation.ExpandedModeThresholdWidth = LayoutTokens.SettingsWindowsWidth;
         SettingsDeclaration.Mirror(this);
         this.search = search;
         this.copyDiagnostics = copyDiagnostics;
@@ -100,6 +102,8 @@ public sealed partial class SettingsWindow : Window
     {
         DismissSearch();
         PopDetail();
+        // Hiding the focused Back button can return focus to the previous search.
+        FocusPage();
     }
 
     private void ShowBack(bool visible) => WindowTitleBar.IsBackButtonVisible = visible;
