@@ -11,6 +11,7 @@ mod citation_review;
 mod cite_options;
 mod cli;
 mod cli_features;
+mod completions;
 mod document_child;
 mod document_format;
 mod engine_cli;

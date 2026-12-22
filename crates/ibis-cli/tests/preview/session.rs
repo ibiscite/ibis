@@ -29,7 +29,7 @@ fn tile(session: &mut PreviewSession, view: PreviewView, generation: u64) -> Til
 
 #[test]
 fn session_shares_a_revision_until_last_close_and_disconnect() {
-    let root = ibis_engine::test_support::scratch();
+    let root = ibis_engine::test_support::scratch().unwrap();
     library(root.path());
     let file = root.path().join("survey.pdf");
     let engine = Engine::new().unwrap().without_file_watches();

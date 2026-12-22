@@ -70,7 +70,7 @@ impl Window {
 
 #[test]
 fn a_reference_survives_reopen_rename_trash_and_restore() {
-    let dir = crate::test_support::scratch();
+    let dir = crate::test_support::scratch().unwrap();
     let mut w = Window::open(dir.path());
     w.add("Lanterns");
     let id = w.page.rows[0].id.clone();
@@ -98,7 +98,7 @@ fn a_reference_survives_reopen_rename_trash_and_restore() {
 
 #[test]
 fn preview_and_undo_are_atomic_when_another_window_edits_a_row() {
-    let dir = crate::test_support::scratch();
+    let dir = crate::test_support::scratch().unwrap();
     let mut w = Window::open(dir.path());
     w.add("North sky");
     w.add("South sky");
@@ -146,7 +146,7 @@ fn preview_and_undo_are_atomic_when_another_window_edits_a_row() {
 
 #[test]
 fn saved_source_search_rechecks_new_imports_and_reports_disconnection() {
-    let dir = crate::test_support::scratch();
+    let dir = crate::test_support::scratch().unwrap();
     let file = dir.path().canonicalize().unwrap().join("invented.bib");
     let settings = dir.path().join("settings.json");
     let mut saved = crate::settings::Settings::default();
