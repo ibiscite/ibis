@@ -119,7 +119,7 @@ final class DemoSession: ObservableObject {
                                 nativePasteDecision: { _, _, _ in IbisPasted })
         panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: DemoPreferences())
         receiver.receive = { [weak self] grant in self?.insert(grant) ?? 0 }
-        store.didReceiveDelivery = { [weak self] text, effect, _ in
+        store.didReceiveDelivery = { [weak self] text, effect in
             if effect == .pasteSent || effect == .wordInserted { NoticeHUD.shared.show(text, kind: .confirmation) }
             else if self?.deliveringToWord == true { NoticeHUD.shared.show(text) }
         }

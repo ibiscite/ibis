@@ -673,9 +673,11 @@ public sealed partial class PickerWindow : Window
                 var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
                 SetCitationContent(package, citation.Content);
                 Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+                if (savedSettings?.CopyConfirmation is { } citationMessage) SetStatus(citationMessage);
                 break;
             case PickerEffectCopy copy:
                 CopyText(copy.Text);
+                if (savedSettings?.CopyConfirmation is { } copyMessage) SetStatus(copyMessage);
                 break;
             case PickerEffectOpen open:
                 if (!await LaunchAsync(open.Uri, open.Page))

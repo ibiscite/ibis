@@ -27,7 +27,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("loginItemRemove", "picker-native-login-item-remove"),
         ("noLibrarySelected", "library-none-chosen"),
         ("pasteTryAgain", "picker-native-paste-step-return"),
-        ("deliveryPasteSent", "picker-delivery-paste-sent-generic"),
+        ("deliveryWriteFailed", "picker-delivery-write-failed"),
         ("deliveryAppConfirmedGeneric", "picker-delivery-app-confirmed-generic"),
         (
             "deliveryAppUnconfirmedGeneric",
@@ -288,7 +288,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("readerOpenInZotero", "reader-open-in-zotero"),
         ("readerOpenInZoteroTip", "reader-open-in-zotero-tip"),
         ("useReferences", "picker-native-use-references"),
-        ("copiedPaste", "picker-native-copied-paste"),
         ("bibliographyCopied", "picker-native-bibliography-copied"),
         ("bibliographySaved", "picker-native-bibliography-saved"),
         ("copyFile", "home-copy-file"),

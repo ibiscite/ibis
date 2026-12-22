@@ -1252,6 +1252,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
     let source = libraries.first();
     let language = catalogue::language();
     Ok(SettingsResult {
+        copy_confirmation: crate::picker::delivery::copy_confirmation(language, portable.show_copy_receipt()),
         appearance_sample: appearance_sample(portable).ok_or(ErrorCode::Internal)?,
         tray_library: declaration::tray_library(
             language,
