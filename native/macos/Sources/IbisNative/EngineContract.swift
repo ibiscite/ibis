@@ -1039,6 +1039,7 @@ struct AiAdditionState: Codable, Hashable, Sendable {
     let previous: UInt64?
     let receipt: AiAdditionReceipt?
     let unreviewed: [AiAddition]
+    let zoteroStatus: String?
 
     enum CodingKeys: String, CodingKey {
         case authorizeZotero = "authorize_zotero"
@@ -1050,6 +1051,7 @@ struct AiAdditionState: Codable, Hashable, Sendable {
         case previous = "previous"
         case receipt = "receipt"
         case unreviewed = "unreviewed"
+        case zoteroStatus = "zotero_status"
     }
 }
 
@@ -7285,7 +7287,6 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case searchIcon = "search-icon"
     case pickerPlacement = "picker-placement"
     case shortcutPortal = "shortcut-portal"
-    case aiPermission = "ai-permission"
     case onlinePermission = "online-permission"
     case editorPermission = "editor-permission"
     case resetPickerKeys = "reset-picker-keys"

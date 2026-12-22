@@ -147,7 +147,7 @@ impl Home {
         self: &Rc<Self>,
         model: &HomeModel,
         actions: &gio::SimpleActionGroup,
-        line: &adw::WrapBox,
+        group: &adw::PreferencesGroup,
         tools: &HomeDocumentTools,
     ) {
         let words = &model.words;
@@ -157,23 +157,26 @@ impl Home {
         }
         if !tools.exports.is_empty() {
             let path = tools.path.clone();
-            line.append(
-                &self.export_menu(actions, words, "document", &tools.exports, move |home, export| {
-                    let (path, format, style) = (path.clone(), export.format, home.style(section));
-                    home.save(filename(&export.file), move |destination| HomeWork::ExportDocument {
-                        path,
-                        format,
-                        destination,
-                        style,
-                    });
-                }),
-            );
+            let menu = self.export_menu(actions, words, "document", &tools.exports, move |home, export| {
+                let (path, format, style) = (path.clone(), export.format, home.style(section));
+                home.save(filename(&export.file), move |destination| HomeWork::ExportDocument {
+                    path,
+                    format,
+                    destination,
+                    style,
+                });
+            });
+            menu.set_icon_name("view-more-symbolic");
+            menu.set_tooltip_text(Some(&words.export_references));
+            let row = adw::ActionRow::builder().title(&words.export_references).build();
+            row.add_suffix(&menu);
+            row.set_activatable_widget(Some(&menu));
+            group.add(&row);
         }
         if let Some(file) = &tools.finish {
             let name = filename(file);
             let path = tools.path.clone();
-            let finish = button(&words.finish_document, false);
-            self.on_click(&finish, move |home| {
+            let finish = self.button_row(&words.finish_document, move |home| {
                 let (path, style) = (path.clone(), home.style(section));
                 home.save(name.clone(), move |destination| HomeWork::FinishDocument {
                     path,
@@ -181,7 +184,7 @@ impl Home {
                     style,
                 });
             });
-            line.append(&finish);
+            group.add(&finish);
         }
     }
 

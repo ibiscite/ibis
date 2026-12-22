@@ -99,6 +99,7 @@ struct Home {
     job_status: gtk::Label,
     cancel: gtk::Button,
     page: gtk::Box,
+    toast: adw::ToastOverlay,
     /// Kept across redraws so typing is never lost.
     input: gtk::TextView,
     hooks: Hooks,
@@ -254,6 +255,7 @@ impl IbisWindow {
             job_status,
             cancel,
             page,
+            toast: adw::ToastOverlay::new(),
             input: editor(),
             hooks,
             model: RefCell::default(),
@@ -423,14 +425,9 @@ impl Home {
         ));
         narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
         self.window.add_breakpoint(narrow);
-        self.window.set_content(Some(&split));
+        self.toast.set_child(Some(&split));
+        self.window.set_content(Some(&self.toast));
 
-        let navigation = split.downgrade();
-        self.sidebar.connect_row_activated(move |_, _| {
-            if let Some(split) = navigation.upgrade() {
-                split.set_show_content(true);
-            }
-        });
         let home = Rc::downgrade(self);
         let content = split.downgrade();
         self.sidebar.connect_row_activated(move |_, _| {
@@ -682,9 +679,7 @@ impl Home {
         }
         let destination = HomeSection::AddedByAi;
         self.messages.borrow_mut()[slot(destination)] = None;
-        if change.is_some() {
-            self.ai_additions.take();
-        }
+        let authorizing = matches!(change, Some(SystemReferenceChange::AuthorizeZoteroAdds {}));
         self.render();
         let home = self.clone();
         glib::spawn_future_local(async move {
@@ -698,6 +693,10 @@ impl Home {
                 .await;
             match result {
                 Ok(state) => {
+                    if authorizing && let Some(text) = &state.zotero_status {
+                        home.toast
+                            .add_toast(adw::Toast::builder().title(text).use_markup(false).build());
+                    }
                     crate::tray::set_ai_additions(&state);
                     home.ai_additions.replace(Some(state));
                     home.ai_offset.set(offset);
@@ -1438,7 +1437,13 @@ impl Home {
             self.title.set_title(&row.title);
         }
         if let Some(message) = &self.messages.borrow()[slot(section)] {
-            self.page.append(&dim(message));
+            self.page.append(
+                &adw::Banner::builder()
+                    .title(message)
+                    .use_markup(false)
+                    .revealed(true)
+                    .build(),
+            );
         }
         if let Some(receipt) = self.receipt.borrow().as_ref() {
             self.page.append(&self.receipt_row(&model.words, receipt));
@@ -1483,6 +1488,17 @@ impl Home {
         });
     }
 
+    fn button_row(self: &Rc<Self>, title: &str, run: impl Fn(&Rc<Self>) + 'static) -> adw::ButtonRow {
+        let row = adw::ButtonRow::builder().title(title).use_markup(false).build();
+        let home = Rc::downgrade(self);
+        row.connect_activated(move |_| {
+            if let Some(home) = home.upgrade() {
+                run(&home);
+            }
+        });
+        row
+    }
+
     fn append_exports(menu: &gio::Menu, exports: &[HomeExport], prefix: &str, mut bind: impl FnMut(&str, &HomeExport)) {
         for (index, export) in exports.iter().enumerate() {
             let name = format!("{prefix}-export{index}");
@@ -1517,7 +1533,7 @@ impl Home {
         if self.library.detail.get() {
             return;
         }
-        let library = adw::PreferencesGroup::builder().title(&words.library).build();
+        let library = adw::PreferencesGroup::new();
         if let Some(action) = gio::Application::default().and_then(|app| app.lookup_action("sync-review")) {
             let review = adw::ActionRow::builder()
                 .title(word("sync-alert-title"))
@@ -1563,15 +1579,11 @@ impl Home {
                     .build();
                 library.add(&row);
             }
-            if !overview.actions.is_empty() {
-                library.add(&self.library_tools(&overview.actions));
-            }
+            self.action_rows(&library, &overview.actions);
         } else {
-            library.add(
-                &adw::ActionRow::builder()
-                    .child(&gtk::Spinner::builder().spinning(true).build())
-                    .build(),
-            );
+            let row = adw::ActionRow::new();
+            row.add_prefix(&gtk::Spinner::builder().spinning(true).build());
+            library.add(&row);
         }
         self.page.append(&library);
         if let Some(review) = self.inline_review(model, None) {
@@ -1616,45 +1628,25 @@ impl Home {
             });
             documents.add(&row);
         }
-        let choose = button(&words.choose_document, false);
-        choose.set_halign(gtk::Align::Start);
-        choose.set_margin_top(design::GAP_RELATED);
-        self.on_click(&choose, |home| home.choose_document());
-        documents.add(&choose);
+        documents.add(&self.button_row(&words.choose_document, |home| home.choose_document()));
         self.page.append(&documents);
-    }
-
-    fn library_tools(self: &Rc<Self>, actions: &[ibis_core::contract::home::HomeAction]) -> adw::WrapBox {
-        let tools = adw::WrapBox::builder()
-            .child_spacing(design::GAP_RELATED)
-            .line_spacing(design::GAP_RELATED)
-            .margin_top(design::GAP_GROUP)
-            .build();
-        for action in actions {
-            tools.append(&self.home_action(action, None));
-        }
-        tools
     }
 
     fn document_section(self: &Rc<Self>, model: &HomeModel, actions: &gio::SimpleActionGroup) {
         let words = &model.words;
+        let group = adw::PreferencesGroup::new();
         if !self.draft.borrow().is_empty() {
-            let share = button(&words.current_draft, false);
-            share.set_tooltip_text(Some(&words.share_pack));
-            share.set_halign(gtk::Align::Start);
-            self.on_click(&share, |home| {
+            let share = self.button_row(&words.current_draft, |home| {
                 let items = home.draft.borrow().clone();
                 home.share_options(HomePackSource::Draft { items }, None);
             });
-            self.page.append(&share);
+            share.set_tooltip_text(Some(&words.share_pack));
+            group.add(&share);
         } else if self.document.borrow().is_none() {
-            let choose = button(&words.choose_references, false);
-            choose.set_halign(gtk::Align::Start);
-            self.on_click(&choose, |home| (home.hooks.open_picker)());
-            self.page.append(&choose);
+            group.add(&self.button_row(&words.choose_references, |home| (home.hooks.open_picker)()));
         }
+        self.page.append(&group);
         if let Some(document) = self.document.borrow().as_ref() {
-            let group = adw::PreferencesGroup::new();
             let row = adw::ActionRow::builder()
                 .title(&document.name)
                 .use_markup(false)
@@ -1662,14 +1654,7 @@ impl Home {
                 .build();
             row.add_prefix(&gtk::Image::from_icon_name("x-office-document-symbolic"));
             group.add(&row);
-            self.page.append(&group);
-            let line = adw::WrapBox::builder()
-                .child_spacing(design::GAP_RELATED)
-                .line_spacing(design::GAP_RELATED)
-                .build();
-            for action in &document.actions {
-                line.append(&self.home_action(action, None));
-            }
+            self.action_rows(&group, &document.actions);
             let reports = self.reports.borrow();
             let tools = reports[slot(HomeSection::ThisDocument)]
                 .as_ref()
@@ -1677,19 +1662,14 @@ impl Home {
                 .filter(|tools| tools.path == document.path);
             if let Some(tools) = tools {
                 if let Some(source) = tools.pack.clone() {
-                    let share = button(&words.share_pack, false);
-                    self.on_click(&share, move |home| {
+                    group.add(&self.button_row(&words.share_pack, move |home| {
                         home.share_options(source.clone(), Some(HomeSection::ThisDocument))
-                    });
-                    line.append(&share);
+                    }));
                 }
-                self.document_tools(model, actions, &line, tools);
-            }
-            self.page.append(&line);
-            if let Some(tools) = tools
-                && !tools.summary.is_empty()
-            {
-                self.page.append(&dim(&tools.summary));
+                self.document_tools(model, actions, &group, tools);
+                if !tools.summary.is_empty() {
+                    group.set_description(Some(&tools.summary));
+                }
             }
         } else {
             self.document_list(model);
@@ -1697,51 +1677,36 @@ impl Home {
     }
 
     fn reference_input(self: &Rc<Self>, words: &HomeWords) {
-        let line = buttons();
-        let start = button(&words.start_references, false);
-        self.on_click(&start, |home| home.start_references());
-        line.append(&start);
-        let paste = gtk::ToggleButton::builder()
-            .label(&words.paste_to_add)
+        let group = adw::PreferencesGroup::new();
+        group.add(&self.button_row(&words.start_references, |home| home.start_references()));
+        let paste = adw::SwitchRow::builder()
+            .title(&words.paste_to_add)
             .active(self.paste_open.get())
             .build();
         let home = Rc::downgrade(self);
-        paste.connect_toggled(move |paste| {
+        paste.connect_active_notify(move |paste| {
             if let Some(home) = home.upgrade() {
                 home.paste_open.set(paste.is_active());
+                home.focus_input.set(paste.is_active());
                 home.render();
-                if paste.is_active() {
-                    home.input.grab_focus();
-                }
             }
         });
-        line.append(&paste);
-        self.page.append(&line);
+        group.add(&paste);
+        self.page.append(&group);
         if self.paste_open.get() {
-            let holder = gtk::Box::builder()
-                .orientation(gtk::Orientation::Vertical)
-                .spacing(design::GAP_GROUP)
+            let entry = adw::PreferencesGroup::builder()
+                .description(&words.reference_input)
                 .build();
-            holder.append(&dim(&words.reference_input));
             self.input
                 .update_property(&[gtk::accessible::Property::Label(&words.reference_input)]);
-            holder.append(&framed(&self.input, 72));
-            let lookup = button(&words.add_reference, true);
-            lookup.set_sensitive(!self.input_blank.get());
-            self.on_click(&lookup, |home| {
+            entry.add(&adw::PreferencesRow::builder().child(&framed(&self.input, 72)).build());
+            let lookup = self.button_row(&words.add_reference, |home| {
                 let input = Self::text(&home.input);
                 (home.hooks.look_up_reference)(input.trim().to_owned(), home.library_file.borrow().clone());
             });
-            let actions = buttons();
-            actions.append(&lookup);
-            // With no file to add to, offer to start one.
-            if self.library_file.borrow().is_none() {
-                let start = button(&words.start_references, false);
-                self.on_click(&start, |home| home.start_references());
-                actions.append(&start);
-            }
-            holder.append(&actions);
-            self.page.append(&holder);
+            lookup.set_sensitive(!self.input_blank.get());
+            entry.add(&lookup);
+            self.page.append(&entry);
             if self.focus_input.take() {
                 self.input.grab_focus();
             }
@@ -1834,7 +1799,7 @@ impl Home {
             row.add_prefix(&gtk::Image::from_icon_name("accessories-dictionary-symbolic"));
             let group = adw::PreferencesGroup::new();
             group.add(&row);
-            group.add(&self.library_tools(&overview.actions));
+            self.action_rows(&group, &overview.actions);
             self.page.append(&group);
         }
         if let Some(review) = self.inline_review(model, None) {
@@ -1978,92 +1943,103 @@ impl Home {
     fn additions_section(self: &Rc<Self>) {
         let state = self.ai_additions.borrow();
         let Some(state) = state.as_ref() else { return };
-        self.page.append(&label(&state.label));
-        if let Some(request) = &state.confirmation {
-            self.page.append(&label(&request.title));
-            self.page.append(&label(&request.explanation));
-            let line = buttons();
-            let id = request.id.clone();
-            line.append(
-                &self.addition_button("ai-add-confirm-yes", move || AiAdditionDecision::Add { id: id.clone() }),
-            );
-            let id = request.id.clone();
-            line.append(
-                &self.addition_button("ai-add-confirm-no", move || AiAdditionDecision::DontAdd {
-                    id: id.clone(),
-                }),
-            );
-            self.page.append(&line);
-        }
-        if let Some(batch) = state.keep_all.clone() {
-            let keep_all = self.addition_button("ai-add-keep-all", move || batch.clone());
-            keep_all.set_halign(gtk::Align::Start);
-            self.page.append(&keep_all);
-        }
-        if !state.unreviewed.is_empty() {
-            let group = adw::PreferencesGroup::new();
-            for entry in &state.unreviewed {
-                let row = adw::ActionRow::builder()
-                    .title(&entry.title)
-                    .subtitle(&entry.detail)
-                    .use_markup(false)
-                    .build();
-                let id = entry.id.clone();
-                row.add_suffix(
-                    &self.addition_button("ai-add-keep", move || AiAdditionDecision::Keep { id: id.clone() }),
-                );
-                let id = entry.id.clone();
-                let remove = button(&word("ai-add-remove"), false);
-                remove.set_valign(gtk::Align::Center);
-                let (title, detail) = (entry.title.clone(), entry.detail.clone());
-                self.on_click(&remove, move |home| {
-                    let dialog = adw::AlertDialog::new(Some(&title), Some(&detail));
-                    dialog.set_heading_use_markup(false);
-                    dialog.set_body_use_markup(false);
-                    dialog.add_responses(&[("cancel", &word("writing-cancel")), ("remove", &word("ai-add-remove"))]);
-                    dialog.set_default_response(Some("cancel"));
-                    dialog.set_close_response("cancel");
-                    dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
-                    let (home, id) = (home.clone(), id.clone());
-                    glib::spawn_future_local(async move {
-                        if dialog.choose_future(Some(&home.window)).await == "remove" {
-                            let decision = AiAdditionDecision::Remove { id };
-                            home.read_ai_additions(
-                                home.ai_offset.get(),
-                                Some(SystemReferenceChange::ReviewAiAddition { decision }),
-                            );
-                        }
-                    });
-                });
-                remove.add_css_class("destructive-action");
-                row.add_suffix(&remove);
-                group.add(&row);
-            }
-            self.page.append(&group);
-        }
-        let line = buttons();
-        for (offset, text) in [
-            (state.previous, "ai-add-review-previous"),
-            (state.next, "ai-add-review-next"),
-        ] {
-            if let Some(offset) = offset {
-                let page = button(&word(text), false);
-                self.on_click(&page, move |home| home.read_ai_additions(offset, None));
-                line.append(&page);
-            }
-        }
-        if state.authorize_zotero {
-            let authorize = button(&word("ai-add-zotero-authorize"), false);
+        let authorize = state.authorize_zotero.then(|| {
+            let authorize = button(&word("ai-add-zotero-authorize"), true);
+            authorize.add_css_class("pill");
+            authorize.set_halign(gtk::Align::Center);
             self.on_click(&authorize, |home| {
                 home.read_ai_additions(
                     home.ai_offset.get(),
                     Some(SystemReferenceChange::AuthorizeZoteroAdds {}),
                 );
             });
-            line.append(&authorize);
+            authorize
+        });
+        if state.count == 0 {
+            let status = adw::StatusPage::builder()
+                .icon_name(icon(HomeSection::AddedByAi))
+                .title(&state.label)
+                .vexpand(true)
+                .build();
+            status.set_description(state.zotero_status.as_deref());
+            status.set_child(authorize.as_ref());
+            self.page.append(&status);
+            return;
         }
-        if line.first_child().is_some() {
-            self.page.append(&line);
+        let group = adw::PreferencesGroup::builder().title(&state.label).build();
+        group.set_description(state.zotero_status.as_deref());
+        if let Some(request) = &state.confirmation {
+            let line = adw::ActionRow::builder()
+                .title(&request.title)
+                .subtitle(&request.explanation)
+                .use_markup(false)
+                .build();
+            let id = request.id.clone();
+            line.add_suffix(
+                &self.addition_button("ai-add-confirm-yes", move || AiAdditionDecision::Add { id: id.clone() }),
+            );
+            let id = request.id.clone();
+            line.add_suffix(
+                &self.addition_button("ai-add-confirm-no", move || AiAdditionDecision::DontAdd {
+                    id: id.clone(),
+                }),
+            );
+            group.add(&line);
+        }
+        if let Some(batch) = state.keep_all.clone() {
+            group.add(&self.button_row(&word("ai-add-keep-all"), move |home| {
+                let change = SystemReferenceChange::ReviewAiAddition {
+                    decision: batch.clone(),
+                };
+                home.read_ai_additions(home.ai_offset.get(), Some(change));
+            }));
+        }
+        for entry in &state.unreviewed {
+            let row = adw::ActionRow::builder()
+                .title(&entry.title)
+                .subtitle(&entry.detail)
+                .use_markup(false)
+                .build();
+            let id = entry.id.clone();
+            row.add_suffix(&self.addition_button("ai-add-keep", move || AiAdditionDecision::Keep { id: id.clone() }));
+            let id = entry.id.clone();
+            let remove = button(&word("ai-add-remove"), false);
+            remove.set_valign(gtk::Align::Center);
+            let (title, detail) = (entry.title.clone(), entry.detail.clone());
+            self.on_click(&remove, move |home| {
+                let dialog = adw::AlertDialog::new(Some(&title), Some(&detail));
+                dialog.set_heading_use_markup(false);
+                dialog.set_body_use_markup(false);
+                dialog.add_responses(&[("cancel", &word("writing-cancel")), ("remove", &word("ai-add-remove"))]);
+                dialog.set_default_response(Some("cancel"));
+                dialog.set_close_response("cancel");
+                dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+                let (home, id) = (home.clone(), id.clone());
+                glib::spawn_future_local(async move {
+                    if dialog.choose_future(Some(&home.window)).await == "remove" {
+                        let decision = AiAdditionDecision::Remove { id };
+                        home.read_ai_additions(
+                            home.ai_offset.get(),
+                            Some(SystemReferenceChange::ReviewAiAddition { decision }),
+                        );
+                    }
+                });
+            });
+            remove.add_css_class("destructive-action");
+            row.add_suffix(&remove);
+            group.add(&row);
+        }
+        self.page.append(&group);
+        for (offset, text) in [
+            (state.previous, "ai-add-review-previous"),
+            (state.next, "ai-add-review-next"),
+        ] {
+            if let Some(offset) = offset {
+                group.add(&self.button_row(&word(text), move |home| home.read_ai_additions(offset, None)));
+            }
+        }
+        if let Some(authorize) = authorize {
+            self.page.append(&authorize);
         }
     }
 }
@@ -2071,6 +2047,56 @@ impl Home {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn opening_library_and_empty_additions_keep_native_rows_and_permission_state() {
+        adw::init().unwrap();
+        let app = adw::Application::builder()
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let home = IbisWindow::new(
+            &app,
+            Hooks {
+                preview_reference: Box::new(|_, _| unreachable!()),
+                open_picker: Box::new(|| unreachable!()),
+                look_up_reference: Box::new(|_, _| unreachable!()),
+                use_library: Box::new(|_| unreachable!()),
+            },
+        )
+        .0;
+        home.model.replace(Some(ibis_engine::home::model(
+            ibis_core::contract::home::HomeReadRequest {
+                language: ibis_engine::catalogue::language(),
+            },
+        )));
+        home.window.present();
+        home.library.reading.set(true);
+        home.render();
+        assert!(home.page.last_child().unwrap().is::<adw::PreferencesGroup>());
+        home.section.set(HomeSection::AddedByAi);
+        for authorize in [true, false] {
+            let status = (!authorize).then(|| word("ai-add-zotero-authorized"));
+            home.ai_additions.replace(Some(AiAdditionState {
+                label: word("ai-add-reviewed"),
+                count: 0,
+                previous: None,
+                next: None,
+                unreviewed: vec![],
+                keep_all: None,
+                confirmation: None,
+                receipt: None,
+                authorize_zotero: authorize,
+                zotero_status: status.clone(),
+            }));
+            home.render();
+            let page = home.page.first_child().and_downcast::<adw::StatusPage>().unwrap();
+            assert_eq!(page.child().is_some(), authorize);
+            assert_eq!(page.description().as_deref(), status.as_deref());
+        }
+        home.window.destroy();
+    }
 
     #[test]
     fn export_menu_preserves_the_engine_order_and_save_details() {

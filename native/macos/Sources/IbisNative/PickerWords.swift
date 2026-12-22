@@ -704,7 +704,6 @@ enum PickerWord {
     case settingsPauseAi
     case settingsPauseAiLine
     case settingsPausePaste
-    case settingsPermissionAiLine
     case settingsPermissionEditorLine
     case settingsPermissionEditorUnavailable
     case settingsPermissionOff
@@ -713,7 +712,6 @@ enum PickerWord {
     case settingsPermissionReview
     case settingsPermissionScreenOpen
     case settingsPermissionWords
-    case settingsPermissionsAccess
     case settingsPickerAppearance
     case settingsPickerBehaviour
     case settingsPickerCompact
@@ -1730,7 +1728,6 @@ enum PickerWords {
             .settingsPauseAi: "أوقف كل وصول الذكاء الاصطناعي مؤقتًا",
             .settingsPauseAiLine: "أوقف طلبات المساعدين في Ibis كله حتى تستأنف الوصول.",
             .settingsPausePaste: "أوقف اللصق مؤقتًا",
-            .settingsPermissionAiLine: "يتيح لتطبيقات الذكاء الاصطناعي المتصلة إرسال طلبات إلى Ibis على هذا الحاسوب.",
             .settingsPermissionEditorLine: "يتيح للمحررات المحلية طلب استشهاد عبر Ibis.",
             .settingsPermissionEditorUnavailable: "مفعّل · المستمع غير متاح",
             .settingsPermissionOff: "معطّل",
@@ -1739,7 +1736,6 @@ enum PickerWords {
             .settingsPermissionReview: "راجع الوصول",
             .settingsPermissionScreenOpen: "افتح إعدادات تسجيل الشاشة",
             .settingsPermissionWords: "إذن تسهيلات الاستخدام الخصوصية الأمن السماح الوصول permission accessibility",
-            .settingsPermissionsAccess: "الوصول",
             .settingsPickerAppearance: "المظهر",
             .settingsPickerBehaviour: "السلوك",
             .settingsPickerCompact: "مضغوط",
@@ -2688,7 +2684,6 @@ enum PickerWords {
             .settingsPauseAi: "Pause All AI Access",
             .settingsPauseAiLine: "Stop all assistant requests across Ibis until you resume access.",
             .settingsPausePaste: "Pause Pasting",
-            .settingsPermissionAiLine: "Lets connected AI apps make requests to Ibis on this computer.",
             .settingsPermissionEditorLine: "Lets local editors request a citation through Ibis.",
             .settingsPermissionEditorUnavailable: "Enabled · listener unavailable",
             .settingsPermissionOff: "Off",
@@ -2697,7 +2692,6 @@ enum PickerWords {
             .settingsPermissionReview: "Review Access",
             .settingsPermissionScreenOpen: "Open Screen Recording Settings",
             .settingsPermissionWords: "permission accessibility privacy security allow access",
-            .settingsPermissionsAccess: "Access",
             .settingsPickerAppearance: "Appearance",
             .settingsPickerBehaviour: "Behavior",
             .settingsPickerCompact: "Compact",
@@ -3646,7 +3640,6 @@ enum PickerWords {
             .settingsPauseAi: "Pausar todo el acceso de las apps de IA a Ibis",
             .settingsPauseAiLine: "Detiene las solicitudes de asistentes hasta que vuelvas a permitir el acceso a Ibis.",
             .settingsPausePaste: "Pausar el pegado",
-            .settingsPermissionAiLine: "Permite que las apps de IA conectadas realicen solicitudes a Ibis en este equipo.",
             .settingsPermissionEditorLine: "Permite a los editores locales solicitar una cita a través de Ibis.",
             .settingsPermissionEditorUnavailable: "Activado · No se pueden recibir solicitudes",
             .settingsPermissionOff: "Desactivado",
@@ -3655,7 +3648,6 @@ enum PickerWords {
             .settingsPermissionReview: "Revisar acceso",
             .settingsPermissionScreenOpen: "Abrir ajustes de grabación de pantalla",
             .settingsPermissionWords: "permiso accesibilidad privacidad seguridad permitir acceso",
-            .settingsPermissionsAccess: "Acceso",
             .settingsPickerAppearance: "Aspecto",
             .settingsPickerBehaviour: "Comportamiento",
             .settingsPickerCompact: "Compacto",
@@ -4604,7 +4596,6 @@ enum PickerWords {
             .settingsPauseAi: "すべてのAIアクセスを一時停止",
             .settingsPauseAiLine: "アクセスを再開するまで、IbisはすべてのAIアプリからのリクエストを受け付けません。",
             .settingsPausePaste: "ペーストを一時停止",
-            .settingsPermissionAiLine: "接続したAIアプリが、このコンピュータ上のIbisにリクエストを送れるようにします。",
             .settingsPermissionEditorLine: "このコンピュータのエディタからIbisに引用をリクエストできるようにします。",
             .settingsPermissionEditorUnavailable: "有効 · リクエストを受信できません",
             .settingsPermissionOff: "オフ",
@@ -4613,7 +4604,6 @@ enum PickerWords {
             .settingsPermissionReview: "アクセス権を確認",
             .settingsPermissionScreenOpen: "「画面収録とシステムオーディオ録音」設定を開く",
             .settingsPermissionWords: "権限 アクセシビリティ プライバシー セキュリティ 許可 アクセス",
-            .settingsPermissionsAccess: "アクセス",
             .settingsPickerAppearance: "外観",
             .settingsPickerBehaviour: "動作",
             .settingsPickerCompact: "コンパクト",
@@ -5562,7 +5552,6 @@ enum PickerWords {
             .settingsPauseAi: "暂停所有 AI 访问",
             .settingsPauseAiLine: "在你恢复访问之前，停止 Ibis 中所有助手请求。",
             .settingsPausePaste: "暂停粘贴",
-            .settingsPermissionAiLine: "允许已连接的 AI 应用在这台电脑上向 Ibis 发出请求。",
             .settingsPermissionEditorLine: "允许本地编辑器通过 Ibis 请求引用。",
             .settingsPermissionEditorUnavailable: "已启用 · 监听器不可用",
             .settingsPermissionOff: "关闭",
@@ -5571,7 +5560,6 @@ enum PickerWords {
             .settingsPermissionReview: "检查权限",
             .settingsPermissionScreenOpen: "打开屏幕录制设置",
             .settingsPermissionWords: "权限 辅助功能 隐私 安全 允许 访问 permission accessibility privacy security allow access",
-            .settingsPermissionsAccess: "访问权限",
             .settingsPickerAppearance: "外观",
             .settingsPickerBehaviour: "行为",
             .settingsPickerCompact: "紧凑",

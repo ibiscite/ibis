@@ -3,6 +3,22 @@ use ibis_core::contract::home::{HomeAction, HomeTarget, ReviewKind};
 use ibis_engine::request::{CitedAs, ItemSelector};
 
 impl Home {
+    pub(super) fn action_rows(self: &Rc<Self>, group: &adw::PreferencesGroup, actions: &[HomeAction]) {
+        for action in actions {
+            let request = action.clone();
+            let row = self.button_row(&action.label, move |home| {
+                home.activate_home_action(request.clone(), None)
+            });
+            row.set_widget_name(&action.label_id);
+            row.set_tooltip_text(Some(&action.help));
+            row.upcast_ref::<gtk::Widget>().update_property(&[
+                gtk::accessible::Property::Label(&action.accessible_name),
+                gtk::accessible::Property::Description(&action.help),
+            ]);
+            group.add(&row);
+        }
+    }
+
     pub(super) fn home_action(self: &Rc<Self>, action: &HomeAction, finding: Option<usize>) -> gtk::Button {
         let control = button(&action.label, false);
         control.set_widget_name(&action.label_id);
@@ -150,8 +166,10 @@ impl Home {
             }
             self.page.append(&controls);
         }
-        for action in &report.actions {
-            self.page.append(&self.home_action(action, None));
+        if !report.actions.is_empty() {
+            let group = adw::PreferencesGroup::new();
+            self.action_rows(&group, &report.actions);
+            self.page.append(&group);
         }
         if let Some(action) = &report.batch {
             let control = self.home_action(action, None);

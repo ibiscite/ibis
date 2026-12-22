@@ -2269,7 +2269,7 @@ enum SettingsDeclaration {
                             helpLine: "settings-pause-ai-line",
                             id: .pauseAi,
                             label: "settings-ai-access",
-                            searchWords: [],
+                            searchWords: ["settings-permission-words"],
                             settingsKey: "pause_ai",
                             target: nil
                         ),
@@ -2283,19 +2283,6 @@ enum SettingsDeclaration {
                             id: .aiApps,
                             label: "ai-apps-group",
                             searchWords: ["ai-apps-words"],
-                            settingsKey: nil,
-                            target: nil
-                        ),
-                        SettingsRow(
-                            binding: .detailLink,
-                            capability: .always,
-                            control: .detail(button: nil, target: .assistantGrants),
-                            enabledWhen: nil,
-                            help: "settings-permission-ai-line",
-                            helpLine: "settings-permission-ai-line",
-                            id: .aiPermission,
-                            label: "settings-permissions-access",
-                            searchWords: ["settings-permission-words"],
                             settingsKey: nil,
                             target: nil
                         )
@@ -2538,7 +2525,6 @@ enum SettingsDeclaration {
     static let aiPage = pages[6]
     static let pauseAi = pages[6].groups[0].rows[0]
     static let aiApps = pages[6].groups[0].rows[1]
-    static let aiPermission = pages[6].groups[0].rows[2]
     static let aboutPage = pages[7]
     static let aboutVersion = pages[7].groups[0].rows[0]
     static let aboutLicence = pages[7].groups[1].rows[0]
@@ -3484,7 +3470,6 @@ enum SettingsDeclaration {
         "settings-pause-ai": .settingsPauseAi,
         "settings-pause-ai-line": .settingsPauseAiLine,
         "settings-pause-paste": .settingsPausePaste,
-        "settings-permission-ai-line": .settingsPermissionAiLine,
         "settings-permission-editor-line": .settingsPermissionEditorLine,
         "settings-permission-editor-unavailable": .settingsPermissionEditorUnavailable,
         "settings-permission-off": .settingsPermissionOff,
@@ -3493,7 +3478,6 @@ enum SettingsDeclaration {
         "settings-permission-review": .settingsPermissionReview,
         "settings-permission-screen-open": .settingsPermissionScreenOpen,
         "settings-permission-words": .settingsPermissionWords,
-        "settings-permissions-access": .settingsPermissionsAccess,
         "settings-picker-appearance": .settingsPickerAppearance,
         "settings-picker-behaviour": .settingsPickerBehaviour,
         "settings-picker-compact": .settingsPickerCompact,

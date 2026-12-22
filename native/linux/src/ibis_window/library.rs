@@ -424,24 +424,17 @@ impl Home {
                 notes.set_selectable(true);
                 self.page.append(&notes);
             }
-            let tools = adw::WrapBox::builder()
-                .child_spacing(design::GAP_RELATED)
-                .line_spacing(design::GAP_RELATED)
-                .build();
             self.page.append(&dim(&format!("{} · {}", row.key, row.venue)));
             if !query.trash {
-                let edit = button(&words.edit, false);
+                let tools = adw::PreferencesGroup::new();
                 let editing = row.clone();
-                self.on_click(&edit, move |home| home.edit_library(Some(editing.clone())));
-                tools.append(&edit);
-                let open = button(&words.open, false);
+                tools.add(&self.button_row(&words.edit, move |home| home.edit_library(Some(editing.clone()))));
                 let item = row.item.clone();
-                self.on_click(&open, move |home| {
+                tools.add(&self.button_row(&words.open, move |home| {
                     home.run(HomeWork::OpenReference { item: item.clone() })
-                });
-                tools.append(&open);
+                }));
+                self.page.append(&tools);
             }
-            self.page.append(&tools);
             return;
         }
 
@@ -649,9 +642,6 @@ impl Home {
         w.menus
             .append(&menu_button("view-more-symbolic", &word("picker-more"), &more));
 
-        let matches = dim(&view.matches);
-        matches.set_hexpand(true);
-        w.found.append(&matches);
         let flat = |label: &str, run: fn(&Rc<Home>)| {
             let button = button(label, false);
             button.add_css_class("flat");
@@ -667,6 +657,19 @@ impl Home {
             offset: query.offset,
             ..Default::default()
         };
+        if view.total == 0 && *query == unfiltered {
+            let empty = adw::PreferencesGroup::builder().title(&view.matches).build();
+            empty.insert_action_group("home", Some(&actions));
+            for (title, action) in [(&words.add, "home.add"), (&words.import_files, "home.import")] {
+                empty.add(&adw::ButtonRow::builder().title(title).action_name(action).build());
+            }
+            self.page.append(&empty);
+        } else {
+            let matches = dim(&view.matches);
+            matches.set_hexpand(true);
+            w.found.prepend(&matches);
+        }
+        w.found.set_visible(w.found.first_child().is_some());
         if *query != unfiltered {
             flat(&words.clear_filters, |home| {
                 home.filter_library(|query| *query = HomeLibraryQuery::default())

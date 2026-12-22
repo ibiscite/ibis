@@ -182,6 +182,7 @@ pub struct AiAdditionState {
     pub confirmation: Option<AiAdditionConfirmation>,
     pub receipt: Option<AiAdditionReceipt>,
     pub authorize_zotero: bool,
+    pub zotero_status: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

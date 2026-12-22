@@ -4293,7 +4293,7 @@ impl Picker {
                     let operation = delivery.clone();
                     let session = stream.session.clone();
                     let ack = gio::spawn_blocking(move || {
-                        let request = (!to_editor).then(|| PickerDeliveryReceiptRequest {
+                        let request = (!to_editor).then_some(PickerDeliveryReceiptRequest {
                             delivery,
                             effect,
                             word_automation_denied: false,
