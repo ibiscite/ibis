@@ -1,0 +1,21 @@
+import XCTest
+@testable import IbisNative
+
+final class PreviewReceiptTests: XCTestCase {
+    /// `ibis preview` leaves its request in /private/tmp and waits for the answer in the same file.
+    func testTheCommandsRequestOpensAndIsAnswered() throws {
+        let name = "ibis-preview-\(getpid())-\(DispatchTime.now().uptimeNanoseconds).ibis-preview-request"
+        for folder in ["/private/tmp/", "/tmp/"] {
+            let file = "/private/tmp/" + name
+            defer { try? FileManager.default.removeItem(atPath: file) }
+            let request = Data(#"{"target":{"kind":"file","path":"/invented/paper.pdf"},"printed":"12","find":null,"library_file":null}"#.utf8)
+            XCTAssertTrue(FileManager.default.createFile(atPath: file, contents: request, attributes: [.posixPermissions: 0o600]))
+            var opened: PreviewOpenRequest?
+            XCTAssertTrue(try XCTUnwrap(PreviewReceipt(file: folder + name)).answer { request, _ in opened = request })
+            XCTAssertEqual(opened?.target, .file(path: "/invented/paper.pdf"))
+            XCTAssertEqual(opened?.printed, "12")
+            XCTAssertEqual(try String(contentsOfFile: file, encoding: .utf8), "ibis preview\n")
+        }
+        XCTAssertNil(PreviewReceipt(file: "/invented/" + name))
+    }
+}
