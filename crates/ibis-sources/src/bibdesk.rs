@@ -163,11 +163,7 @@ fn refs(bytes: &[u8], at: usize, count: usize, ref_size: usize) -> Option<Vec<us
 }
 
 fn base64(text: &str) -> Option<Vec<u8>> {
-    let decoder = if text.ends_with('=') {
-        STANDARD
-    } else {
-        STANDARD_NO_PAD
-    };
+    let decoder = if text.ends_with('=') { STANDARD } else { STANDARD_NO_PAD };
     decoder.decode(text).ok()
 }
 

@@ -678,11 +678,7 @@ impl PickerApplication {
                     state.show_ibis_window(
                         &app,
                         Vec::new(),
-                        Some(if add {
-                            HomeSection::Library
-                        } else {
-                            HomeSection::Cited
-                        }),
+                        Some(if add { HomeSection::Library } else { HomeSection::Cited }),
                     );
                     if let Some(window) = state.ibis_window.borrow().as_ref() {
                         if add {

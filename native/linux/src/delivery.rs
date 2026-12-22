@@ -1,11 +1,6 @@
 //! Device permission lives in the shell. The engine's saved Paste preference
 //! gates each held delivery; the portal's token only restores OS consent.
-use crate::{
-    Compositor,
-    desktop_focus::Focus,
-    portal::Keyboard,
-    shortcut::Parent,
-};
+use crate::{Compositor, desktop_focus::Focus, portal::Keyboard, shortcut::Parent};
 use gtk::{gio, glib, prelude::*};
 use std::{
     cell::{Cell, RefCell},
@@ -54,11 +49,7 @@ impl Delivery {
 
     /// Ask the portal for keyboard access, over `window` when there is one:
     /// a saved grant comes back without a dialog.
-    pub fn ask(
-        &self,
-        window: Option<&gtk::Window>,
-        finished: impl FnOnce(Option<Rc<Keyboard>>) + 'static,
-    ) {
+    pub fn ask(&self, window: Option<&gtk::Window>, finished: impl FnOnce(Option<Rc<Keyboard>>) + 'static) {
         if !self.enabled.get() || self.available() || self.request.borrow().is_some() {
             return;
         }
