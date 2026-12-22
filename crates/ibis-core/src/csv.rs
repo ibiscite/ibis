@@ -68,10 +68,16 @@ pub fn record(fields: &CitableFields) -> Option<String> {
 fn cell_text(text: &str) -> String {
     let flat: String = text
         .chars()
-        .map(|c| if c.is_control() && c != '\n' { ' ' } else { c })
+        .map(|c| {
+            if c.is_control() && !matches!(c, '\r' | '\n') {
+                ' '
+            } else {
+                c
+            }
+        })
         .collect();
-    let formula = flat.starts_with(['=', '+', '-', '@']);
-    if formula || flat.contains([',', ';', '"', '\n']) {
+    let formula = flat.trim_start_matches(['\r', '\n']).starts_with(['=', '+', '-', '@']);
+    if formula || flat.contains([',', ';', '"', '\r', '\n']) {
         let prefix = if formula { "'" } else { "" };
         format!("\"{prefix}{}\"", flat.replace('"', "\"\""))
     } else {

@@ -47,13 +47,17 @@ impl Engine {
                 .objects()
                 .iter()
                 .filter_map(|object| match &object.object {
-                    LibraryObject::Record(record) if record.id.library == library.id => {
-                        Some((record, &object.fingerprints.full))
+                    LibraryObject::Record(record) => {
+                        let original = self.file_parent(object);
+                        (original.object.id().library == library.id).then_some((record, original))
                     }
                     _ => None,
                 })
                 .collect();
-            let parents: Vec<_> = records.iter().map(|(record, stamp)| (&record.id, *stamp)).collect();
+            let parents: Vec<_> = records
+                .iter()
+                .map(|(_, row)| (row.object.id(), &row.fingerprints.full))
+                .collect();
             let Ok(attachments) =
                 ibis_sources::attachment_files(&path, &parents, self.outside_library(), &|| cancel.is_cancelled())
             else {
@@ -76,6 +80,9 @@ impl Engine {
     }
 }
 
+mod preview;
+mod staged_files;
+pub(crate) use staged_files::{stage_export, stage_share};
 mod reader;
 pub use reader::{ReaderPage, ReaderPageRequest};
 mod quote;
@@ -251,7 +258,7 @@ pub struct Passage {
 
 /// Where a reference's attachments come from.
 pub(super) enum Owner {
-    Zotero(ibis_sources::zotero_source::ZoteroReading, u16),
+    Zotero(ibis_sources::zotero_source::ZoteroReading, u16, ItemRef),
     /// A library file, whose attachments are found from its folder.
     File(std::path::PathBuf),
     Snapshot,
@@ -294,78 +301,31 @@ impl Engine {
                 i64::try_from(index).ok()? + 1
             }
             None => {
-                // The offset belongs to the PDF a preview showed, so only that file uses it.
-                let shown = self.reference_pdf_files(item, cancel).ok()?.into_iter().next()?;
+                let places = places?;
+                let (shown, revision, _) = self
+                    .preview_snapshot(
+                        crate::preview::PreviewTarget::Item {
+                            item: ItemSelector::Id(item.clone()),
+                            attachment: None,
+                        },
+                        cancel,
+                    )
+                    .ok()?;
                 if ibis_sources::openable_file(&shown.path).as_deref() != Some(path.as_path()) {
                     return None;
                 }
-                let offset = places?
-                    .place(&crate::picker::pdf_places::key(item, &shown.key), false)
-                    .offset?;
+                let (_, offset) = places.reader_place(&shown.place_key(), &revision)?;
+                let offset = offset?;
                 i64::from(printed.parse::<u32>().ok()?) - i64::from(offset)
             }
         };
         std::num::NonZeroU32::new(u32::try_from(page).ok()?)
     }
 
-    /// The native picker may display the first local PDF authorized for Quick Look.
-    /// Bind quotation and labels to that exact child, including when there are several.
-    pub(crate) fn picker_pdf(
-        &self,
-        item: &ItemRef,
-        cancel: &Cancellation,
-    ) -> Option<ibis_core::contract::picker::PickerPeekPdf> {
+    /// Resolve a local file for an explicit native drag or save request.
+    pub(crate) fn picker_file_uri(&self, item: &ItemRef, cancel: &Cancellation) -> Option<String> {
         let pdf = self.reference_pdf_files(item, cancel).ok()?.into_iter().next()?;
-        let uri = url::Url::from_file_path(pdf.path).ok()?.into();
-        let mut view = ibis_core::contract::picker::PickerPeekPdf {
-            uri,
-            attachment: None,
-            page_labels: None,
-            quote_style: None,
-            // The connection fills in the page and offset it keeps for this key.
-            place: Some(ibis_core::contract::picker::PickerPdfPlace {
-                key: crate::picker::pdf_places::key(item, &pdf.key),
-                page: None,
-                offset: None,
-            }),
-            zotero_attachment: None,
-        };
-        let mut zotero = None;
-        let verified = (|| {
-            let state = self.state().ok()?;
-            let parent = state.index.snapshot().get(item)?;
-            let owner = self.owner(&state, parent).ok()?;
-            let listed = self
-                .listed(&state, &owner, parent)
-                .ok()?
-                .into_iter()
-                .find(|child| child.key == pdf.key)?;
-            // A Zotero reference's own PDF, as `zotero_link` opens it, whether or not its text reads.
-            let in_zotero = state
-                .libraries
-                .get(&item.library)
-                .is_some_and(|info| info.zotero.is_some())
-                && matches!(parent.object, LibraryObject::Record(_))
-                && !listed.link_only
-                && listed.media_type.eq_ignore_ascii_case("application/pdf");
-            zotero = in_zotero.then(|| listed.key.clone());
-            let revision = library_revision(&state, &item.library).ok()?;
-            let text = self.text(&owner, parent, &listed, cancel).ok()?;
-            let id = attachment_id(parent, &listed, &revision, Some(&text));
-            if let TextState::Text(text) = text
-                && revision == self.reader_generation(&item.library).ok()?
-            {
-                Some((id, text.cite_pages))
-            } else {
-                None
-            }
-        })();
-        if let Some((id, labels)) = verified {
-            view.attachment = Some(id);
-            view.page_labels = labels;
-        }
-        view.zotero_attachment = zotero;
-        (!cancel.is_cancelled()).then_some(view)
+        url::Url::from_file_path(pdf.path).ok().map(String::from)
     }
 
     pub fn zotero_link(
@@ -388,7 +348,7 @@ impl Engine {
         cancel.check()?;
         let state = self.state()?;
         let parent = select(state.index.snapshot(), &state.libraries, &request.item)?;
-        let id = parent.object.id();
+        let id = state.counterpart(parent.object.id());
         let library = state
             .libraries
             .get(&id.library)
@@ -477,16 +437,7 @@ impl Engine {
                 }
                 Some(TextState::Refused(refusal)) => ((*refusal).into(), None, None, false),
             };
-            let projected = ibis_core::citable::CitableFields::new(serde_json::Map::from_iter([(
-                "title".into(),
-                json!(attachment.title),
-            )]));
-            let title = projected
-                .plain()
-                .get("title")
-                .and_then(Value::as_str)
-                .map(|title| title.split_whitespace().collect::<Vec<_>>().join(" "))
-                .filter(|title| !title.is_empty());
+            let title = attachment_title(&attachment.title);
             attachments.push(AttachmentOutline {
                 id,
                 title,
@@ -599,24 +550,27 @@ impl Engine {
         library: &LibraryId,
     ) -> Result<bool, EngineError> {
         let state = self.state()?;
-        Ok(state
-            .libraries
-            .get(library)
-            .is_some_and(|info| info.capabilities.contains(&SourceCapability::AttachmentText))
-            && crate::settings::agent_access::attachment(settings, app, library).grant
+        use crate::settings::agent_access;
+        Ok(agent_access::active(settings, app)
+            && state
+                .libraries
+                .get(library)
+                .is_some_and(|info| info.capabilities.contains(&SourceCapability::AttachmentText))
+            && agent_access::attachment(settings, app, library).grant
                 != ibis_core::contract::settings::SettingsAttachmentGrant::Off)
     }
 
     pub(super) fn owner(&self, state: &State, parent: &SnapshotObject) -> Result<Owner, EngineError> {
+        let source = state.counterpart(parent.object.id());
         let kind = state
             .libraries
-            .get(&parent.object.id().library)
+            .get(&source.library)
             .map(|info| info.kind)
             .ok_or_else(|| error(ErrorCode::NotFound))?;
         Ok(match kind {
             LibraryKind::Zotero => {
                 let (reading, port) = self.zotero_reading()?;
-                Owner::Zotero(reading, port)
+                Owner::Zotero(reading, port, source.clone())
             }
             LibraryKind::File | LibraryKind::Folder => match self.file_path(&parent.object.id().library)? {
                 Some(path) => Owner::File(path),
@@ -624,9 +578,10 @@ impl Engine {
             },
             // Adapters hand Ibis records only.
             // A zotero.org copy holds records only; its files stay with Zotero.
-            LibraryKind::Snapshot | LibraryKind::Adapter | LibraryKind::Endnote | LibraryKind::ZoteroWeb => {
-                Owner::Snapshot
-            }
+            LibraryKind::Snapshot => self
+                .linked_file(parent.object.id())
+                .map_or(Owner::Snapshot, |(path, _)| Owner::File(path)),
+            LibraryKind::Adapter | LibraryKind::Endnote | LibraryKind::ZoteroWeb => Owner::Snapshot,
         })
     }
 
@@ -638,8 +593,8 @@ impl Engine {
     ) -> Result<Vec<SourceAttachment>, EngineError> {
         let id = parent.object.id();
         let found = match owner {
-            Owner::Zotero(reading, port) => reading
-                .attachments(&mut ibis_sources::zotero_source::LocalZotero::on_port(*port), id)
+            Owner::Zotero(reading, port, source) => reading
+                .attachments(&mut ibis_sources::zotero_source::LocalZotero::on_port(*port), source)
                 .map_err(sources::zotero_error)?,
             Owner::File(_) | Owner::Snapshot => state
                 .index
@@ -672,10 +627,10 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<TextState, EngineError> {
         let mut text = match owner {
-            Owner::Zotero(reading, port) => reading
+            Owner::Zotero(reading, port, source) => reading
                 .text(
                     &mut ibis_sources::zotero_source::LocalZotero::on_port(*port),
-                    parent.object.id(),
+                    source,
                     attachment,
                     self.pdf.as_ref(),
                     self.outside_library(),
@@ -686,13 +641,17 @@ impl Engine {
                 )
                 .map_err(sources::zotero_error),
             _ if attachment.link_only => Ok(TextState::NoFile),
-            Owner::File(library) => match self.pdf.as_ref().filter(|_| attachment.is_pdf()) {
-                Some(reader) => file_text(reader, library, parent, attachment, self.outside_library(), cancel),
-                None => match ReadableKind::of(&attachment.media_type) {
-                    Some(kind) => self.other_file_text(kind, library, parent, attachment, cancel),
-                    None => Ok(TextState::NotYet),
-                },
-            },
+            Owner::File(library) => {
+                let original = self.file_parent(parent);
+                let parent = original.as_ref();
+                match self.pdf.as_ref().filter(|_| attachment.is_pdf()) {
+                    Some(reader) => file_text(reader, library, parent, attachment, self.outside_library(), cancel),
+                    None => match ReadableKind::of(&attachment.media_type) {
+                        Some(kind) => self.other_file_text(kind, library, parent, attachment, cancel),
+                        None => Ok(TextState::NotYet),
+                    },
+                }
+            }
             Owner::Snapshot => Ok(TextState::NotYet),
         }?;
         if let TextState::Text(text) = &mut text {
@@ -767,23 +726,49 @@ impl Engine {
         found: &FoundAttachment,
         cancel: &Cancellation,
     ) -> Result<Option<std::path::PathBuf>, EngineError> {
-        if found.listed.link_only {
-            return Ok(None);
-        }
-        match &found.owner {
-            Owner::File(library) => {
-                file_attachment(library, &found.parent, &found.listed, self.outside_library(), cancel)
+        let files = self.attachment_resolver(&found.owner, &found.parent, Reach::Read, cancel)?;
+        files(&found.listed)
+    }
+
+    // Resolve one or more listed files against one read of the library. Keep
+    // refusals per attachment so an inaccessible sibling cannot hide a PDF.
+    fn attachment_resolver<'a>(
+        &self,
+        owner: &'a Owner,
+        parent: &'a SnapshotObject,
+        reach: Reach,
+        cancel: &Cancellation,
+    ) -> Result<impl Fn(&SourceAttachment) -> Result<Option<std::path::PathBuf>, EngineError> + 'a, EngineError> {
+        let outside = reach == Reach::Open || self.outside_library();
+        let mut locations = std::collections::HashMap::new();
+        if let Owner::File(library) = owner {
+            let parent = self.file_parent(parent);
+            let parents = [(parent.object.id(), &parent.fingerprints.full)];
+            for (key, path) in ibis_sources::attachment_files(library, &parents, outside, &|| cancel.is_cancelled())
+                .map_err(attachment_error)?
+                .into_iter()
+                .flatten()
+            {
+                locations.insert(key, path.map_err(attachment_error));
             }
-            Owner::Zotero(reading, port) => reading
-                .file(
-                    &mut ibis_sources::zotero_source::LocalZotero::on_port(*port),
-                    found.parent.object.id(),
-                    &found.listed,
-                    self.outside_library(),
-                )
-                .map_err(sources::zotero_error),
-            Owner::Snapshot => Ok(None),
         }
+        Ok(move |listed: &SourceAttachment| {
+            if listed.link_only {
+                return Ok(None);
+            }
+            match owner {
+                Owner::File(_) => locations.get(&listed.key).cloned().unwrap_or(Ok(None)),
+                Owner::Zotero(reading, port, source) => reading
+                    .file(
+                        &mut ibis_sources::zotero_source::LocalZotero::on_port(*port),
+                        source,
+                        listed,
+                        outside,
+                    )
+                    .map_err(sources::zotero_error),
+                Owner::Snapshot => Ok(None),
+            }
+        })
     }
 
     /// Whether this engine can draw PDF pages as images.
@@ -999,6 +984,17 @@ impl Engine {
     }
 }
 
+fn attachment_title(title: &str) -> Option<String> {
+    let projected =
+        ibis_core::citable::CitableFields::new(serde_json::Map::from_iter([("title".into(), json!(title))]));
+    projected
+        .plain()
+        .get("title")
+        .and_then(Value::as_str)
+        .map(|title| title.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|title| !title.is_empty())
+}
+
 fn file_attachment(
     library: &std::path::Path,
     parent: &SnapshotObject,
@@ -1014,11 +1010,15 @@ fn file_attachment(
         outside_library,
         &|| cancel.is_cancelled(),
     )
-    .map_err(|failure| match failure {
+    .map_err(attachment_error)
+}
+
+fn attachment_error(failure: ibis_sources::SourceError) -> EngineError {
+    match failure {
         // The reference changed since the library was read: the id is stale.
         ibis_sources::SourceError::Changing => error(ErrorCode::NotFound),
         failure => sources::source_error(failure),
-    })
+    }
 }
 
 /// The health of the one library an attachment came from.

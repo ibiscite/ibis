@@ -9,22 +9,24 @@ use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
 use ibis_core::destination::CopyReason;
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Instant, SystemTime};
 
 use super::actions::ScreenInput;
 use super::{Bibliography, PickerChoices, PickerOpening, RenderedPreview};
 
+mod drag;
 mod enter;
 mod notice;
 mod online;
 pub(crate) mod palette;
-mod peek;
+pub(crate) mod peek;
 mod row_menu;
 mod suggestion;
+pub(super) mod surface;
 mod why_format;
 use ibis_core::search::query::palette_input;
 use ibis_core::search::query::picker_filter_tokens;
-use notice::{NoticeCandidates, NoticeOpening};
+use notice::{NoticeCandidates, NoticeOpening, NoticeProjection};
 pub use notice::{NoticeMemory, today};
 use suggestion::{SuggestionCard, SuggestionRead};
 
@@ -74,6 +76,7 @@ struct CachedPreview {
 
 #[derive(Default)]
 pub struct PickerSession {
+    pub(super) announcements: super::announcements::Announcements,
     language: Language,
     opening: PickerOpening,
     /// An editor opening never replaces the ordinary draft, even after delivery.
@@ -85,6 +88,7 @@ pub struct PickerSession {
     pub(super) has_last_citation: bool,
     scope: Option<PickerFormatScope>,
     held: Option<String>,
+    held_return: Option<(u64, Option<ItemRef>)>,
     query: String,
     last_search: String,
     palette_source_query: String,
@@ -95,6 +99,8 @@ pub struct PickerSession {
     palette_feedback: Option<String>,
     found: Option<PickerSearchResult>,
     highlight: Option<ItemRef>,
+    pub(super) wake: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    pending_clue: Option<(PickerSuggestionKind, String, Instant)>,
     suggestion_read: Option<SuggestionRead>,
     suggestion_card: Option<SuggestionCard>,
     /// The format a suggestion over Zotero cites in, once one may be offered.
@@ -102,10 +108,16 @@ pub struct PickerSession {
     local_pdfs: Option<row_menu::LocalPdfs>,
     file_page: Option<row_menu::FilePage>,
     pdf_places: Option<super::PdfPlaces>,
-    /// The row the person highlighted, until a search moves the highlight.
+    /// The explicitly chosen work. After Add it can be on the shelf with no result selected.
     chosen: Option<ItemRef>,
     added: Vec<Added>,
     next_occurrence: u64,
+    focused_occurrence: Option<u64>,
+    // Input-use reports and preview replies can land between focus and the edit.
+    passive_since: Option<u64>,
+    /// A native editor may send several keystrokes before the first reply,
+    /// including one that promotes a suggestion to an added occurrence.
+    editing: Option<(PickerEditTarget, u64)>,
     keep_order: bool,
     undo: Option<PickerUndo>,
     redo: Option<PickerUndo>,
@@ -122,7 +134,6 @@ pub struct PickerSession {
     revision: u64,
     dismissed_at: Option<SystemTime>,
     resumed: Option<String>,
-    resumed_in_other_app: Option<Instant>,
     sort: PickerSort,
     expanded: bool,
     notice_opening: NoticeOpening,
@@ -131,12 +142,14 @@ pub struct PickerSession {
     /// When the crash report the shell offers was written, if it offers one.
     notice_crash_report: Option<u64>,
     notice_tip: Option<(NoticePrompt, String)>,
-    remark: Option<(Instant, String)>,
     notice_completed_deliveries: u64,
     notice_generation: u64,
     notice_prompt: Option<NoticePrompt>,
-    removal_notice: Option<(Instant, String)>,
+    notices: notice::Notices,
+    pub(super) assistant_notice: Option<PickerNotice>,
+    pub(super) shown_output: Option<Fingerprint>,
     choices: PickerChoices,
+    surface: surface::Surface,
     online: online::Online,
 }
 
@@ -164,6 +177,33 @@ impl PickerSession {
             .collect()
     }
 
+    pub(crate) fn stage_preview(
+        &mut self,
+        engine: &Engine,
+        item: &ItemRef,
+        locator: Locator,
+    ) -> Result<(), EngineError> {
+        if !self.opening.ready() {
+            return Err(ErrorCode::SourceUnavailable.into());
+        }
+        if let Some(index) = self.added_index(item, None) {
+            self.save_undo();
+            self.added[index].details.locator = Some(locator);
+        } else {
+            let row = self
+                .prepare_output_insert(engine, std::slice::from_ref(item))?
+                .pop()
+                .ok_or(ErrorCode::NotFound)?;
+            self.save_undo();
+            let mut details = self.typed_details(item);
+            details.locator = Some(locator);
+            self.stage(row, details);
+        }
+        self.rendered = None;
+        self.entries.clear();
+        Ok(())
+    }
+
     pub(super) fn stage_output_insert(&mut self, rows: Vec<PickerRow>) {
         self.save_undo();
         self.replace_added(rows.into_iter().map(|row| (row, PickerDetails::default())));
@@ -184,13 +224,6 @@ impl PickerSession {
         (session, state)
     }
 
-    pub(super) fn practice_selection(&self) -> Option<&PickerRow> {
-        self.highlight
-            .as_ref()
-            .filter(|_| !self.blocked())
-            .and_then(|item| self.rows().find(|row| &row.id == item))
-    }
-
     /// Open over the current library and target, with any citation to take back.
     pub fn open(
         &mut self,
@@ -201,34 +234,19 @@ impl PickerSession {
         language: Language,
         resume: Option<PickerResume>,
     ) -> PickerState {
-        let PickerResume {
-            citation,
-            query,
-            highlight,
-            chosen,
-            dismissed_for,
-            destination,
-        } = resume.unwrap_or_default();
-        let resumed = dismissed_for.and_then(|age| match age.as_secs() / 60 {
-            0 => Some(crate::catalogue::say(language, "picker-native-resumed-now", &[])),
-            minutes => catalogue::count_in(language, "picker-native-resumed-minutes", minutes as usize),
-        });
+        let mut resume = resume.unwrap_or_default();
         let revision = self.revision;
         let notice_memory = std::mem::take(&mut self.notice_memory);
         let choices = std::mem::take(&mut self.choices);
+        let surface = std::mem::take(&mut self.surface);
+        let mut notices = std::mem::take(&mut self.notices);
+        notices.opening();
         let notice_opening = std::mem::take(&mut self.notice_opening);
         let notice_generation = self.notice_generation;
         let ready = opening.ready();
         let last_search = std::mem::take(&mut self.last_search);
-        let resumed_in_other_app = dismissed_for
-            .filter(|_| {
-                !citation.is_empty()
-                    && destination.is_some()
-                    && opening.target_app.is_some()
-                    && destination != opening.target_app
-            })
-            .map(|_| Instant::now());
         *self = Self {
+            wake: self.wake.take(),
             language,
             opened_for_editor: opening.editor_form.is_some(),
             presentation: std::mem::take(&mut opening.presentation),
@@ -236,25 +254,82 @@ impl PickerSession {
             recent,
             has_last_citation: self.has_last_citation,
             scope: Some(scope),
-            query,
+            query: std::mem::take(&mut resume.query),
             last_search,
-            highlight,
-            chosen,
-            resumed,
-            resumed_in_other_app,
+            highlight: resume.highlight.take(),
+            chosen: resume.chosen.take(),
             sort: self.sort,
             notice_opening,
             notice_memory,
             notice_generation,
             revision,
             choices,
+            surface,
+            notices,
             next_occurrence: self.next_occurrence,
             ..Self::default()
         };
         if ready {
-            self.restore_citation(engine, citation);
+            self.resume_citation(engine, resume);
         }
         self.refresh(engine)
+    }
+
+    /// Install the read into the live session. Search, presentation and
+    /// notice context may all have changed since the initial reply.
+    pub(super) fn complete_library(
+        &mut self,
+        engine: &Engine,
+        opening: PickerOpening,
+        resume: Option<PickerResume>,
+    ) -> PickerState {
+        self.opening = opening;
+        if let Some(mut resume) = resume {
+            if self.query == resume.query && self.chosen.is_none() {
+                self.highlight = resume.highlight.take();
+                self.chosen = resume.chosen.take();
+            }
+            self.resume_citation(engine, resume);
+        }
+        self.forget_preview();
+        self.entries.clear();
+        let mut state = self.refresh(engine);
+        if let Some((source, text, expires)) = self.pending_clue.take()
+            && Instant::now() < expires
+            && self.held_return.is_none()
+        {
+            self.offer_clue(engine, source, &text, expires);
+            state = self.state(engine);
+        }
+        if let Some((press, seen)) = self.held_return.take() {
+            state.held_return = Some(press);
+            // A reload can leave a snapshot visible. Respect its seen row,
+            // but never run a recovery button or command that just appeared.
+            state.deliver = self.opening.ready()
+                && Self::can_enter(&state, seen)
+                && state.screen.preview.is_some()
+                && matches!(state.screen.enter_action, Some(PickerEnterAction::Deliver));
+        }
+        state
+    }
+
+    fn resume_citation(&mut self, engine: &Engine, resume: PickerResume) {
+        self.resumed = resume.dismissed_for.and_then(|age| match age.as_secs() / 60 {
+            0 => Some(crate::catalogue::say(self.language, "picker-native-resumed-now", &[])),
+            minutes => catalogue::count_in(self.language, "picker-native-resumed-minutes", minutes as usize),
+        });
+        if resume.dismissed_for.is_some()
+            && !resume.citation.is_empty()
+            && resume.destination.is_some()
+            && self.opening.target_app.is_some()
+            && resume.destination != self.opening.target_app
+        {
+            self.notices.set_resumed(
+                crate::catalogue::say(self.language, "picker-native-resumed-other-app", &[]),
+                Instant::now(),
+            );
+        }
+        self.restore_citation(engine, resume.citation);
     }
 
     /// What settings choose for this picker. Rows already found take other
@@ -297,8 +372,9 @@ impl PickerSession {
         }
     }
 
-    pub(super) fn set_paste_refusal(&mut self, refusal: Option<CopyReason>) {
+    pub(super) fn set_paste_refusal(&mut self, refusal: Option<CopyReason>, writer_ready: bool) {
         self.opening.paste_refusal = refusal;
+        self.opening.writer_ready = writer_ready;
     }
 
     pub(super) fn delivery_refusal(&self) -> Option<CopyReason> {
@@ -313,10 +389,6 @@ impl PickerSession {
 
     pub(super) fn paste_ready(&self) -> bool {
         self.presentation.paste_ready
-    }
-
-    pub(super) fn bound_word_document(&self) -> bool {
-        self.presentation.bound_word_document
     }
 
     pub(super) fn word_pane(&self) -> bool {
@@ -379,11 +451,32 @@ impl PickerSession {
     }
 
     pub(super) fn set_remark(&mut self, text: String) {
-        self.remark = Some((Instant::now(), text));
+        self.notices.set_remark(text, Instant::now());
+    }
+
+    pub(super) fn delivery_closed(&mut self) {
+        self.surface.close();
+        self.announcements = Default::default();
+        self.delivered();
+    }
+
+    pub(super) fn set_receipt(&mut self, receipt: &mut DeliveryReceipt, project_notice: Option<String>) {
+        // An append can fail independently of the clipboard or editor write.
+        if let Some(problem) = project_notice {
+            receipt.text = if receipt.show {
+                format!("{}\n{problem}", receipt.text)
+            } else {
+                problem
+            };
+            receipt.show = true;
+            receipt.needs_attention = true;
+            receipt.copied_text = None;
+        }
+        self.notices.set_receipt(receipt, Instant::now());
     }
 
     pub(super) fn has_remark(&self) -> bool {
-        self.remark.is_some()
+        self.notices.remark(Instant::now()).is_some()
     }
 
     fn teach(&mut self, action: PickerActionId) {
@@ -446,6 +539,9 @@ impl PickerSession {
     }
 
     pub(super) fn dismiss_at(&mut self, now: SystemTime) {
+        self.held_return = None;
+        self.surface.close();
+        self.notices.shown(None, Instant::now());
         self.clear_suggestion();
         let moved_highlight = self
             .highlight
@@ -511,7 +607,9 @@ impl PickerSession {
 
     /// After a delivery or Start Over, there is no citation left to resume.
     pub fn delivered(&mut self) {
+        self.held_return = None;
         self.prepared_reference_list = None;
+        self.passive_since = None;
         self.revision += 1;
         self.format_previews.clear();
         self.peeks = peek::Peeks::default();
@@ -527,8 +625,7 @@ impl PickerSession {
         self.held = None;
         self.dismissed_at = None;
         self.resumed = None;
-        self.resumed_in_other_app = None;
-        self.removal_notice = None;
+        self.notices.clear_draft();
         self.expanded = false;
         self.palette_from_key = false;
         self.online.reset();
@@ -539,18 +636,26 @@ impl PickerSession {
         self.chosen = None;
     }
 
-    pub(super) fn read_suggestion(&mut self, engine: &Engine, format: Option<String>) -> bool {
+    pub(super) fn read_suggestion(
+        &mut self,
+        engine: &Engine,
+        format: Option<String>,
+        change: Option<suggestion::Completion>,
+    ) -> bool {
         self.suggestion_format = Some(format);
-        self.start_suggestion(engine, Vec::new())
+        self.start_suggestion(engine, Vec::new(), change)
     }
 
-    fn start_suggestion(&mut self, engine: &Engine, titles: Vec<String>) -> bool {
+    fn start_suggestion(
+        &mut self,
+        engine: &Engine,
+        titles: Vec<String>,
+        change: Option<suggestion::Completion>,
+    ) -> bool {
         if self.query.is_empty()
             && let Some(format) = self.suggestion_format.clone()
         {
-            let selection = !self.word_pane();
-            self.suggestion_read =
-                SuggestionRead::start(engine, format, self.language, self.choices.details, selection, titles);
+            self.suggestion_read = SuggestionRead::start(engine, format, self, titles, change);
         }
         self.suggestion_read.is_some()
     }
@@ -569,10 +674,21 @@ impl PickerSession {
         if titles.is_empty() || self.suggestion_card.is_some() || self.word_pane() {
             return;
         }
-        self.start_suggestion(engine, titles);
+        self.start_suggestion(engine, titles, None);
+    }
+
+    pub(super) fn take_suggestion(&mut self) -> Option<(u64, Option<PickerSuggestion>)> {
+        let card = self.suggestion_read.as_ref()?.take()?;
+        self.suggestion_read = None;
+        self.suggestion_card = card;
+        Some((
+            self.revision,
+            self.suggestion_card.as_ref().map(|card| card.shown.clone()),
+        ))
     }
 
     pub(super) fn clear_suggestion(&mut self) {
+        self.pending_clue = None;
         self.suggestion_read = None;
         self.suggestion_card = None;
         self.suggestion_format = None;
@@ -653,6 +769,10 @@ impl PickerSession {
         self.opening.editor_form.is_some()
     }
 
+    pub(super) fn has_library(&self) -> bool {
+        self.opening.ready()
+    }
+
     pub(super) fn keeps_draft(&self) -> bool {
         !self.opened_for_editor
     }
@@ -664,26 +784,32 @@ impl PickerSession {
     }
 
     pub(super) fn end_editor(&mut self, scope: PickerFormatScope) {
+        // Only a successful acknowledgement closes the delivery. If the
+        // editor went away, leave the draft available with a new ticket.
         self.opening.editor_form = None;
-        self.scope = Some(scope);
-        self.delivered();
+        self.replace_scope(scope);
     }
 
     /// A remembered format changed: the one used once gives way to it. The
     /// change withdraws the shown ticket, so the citation is drawn again even
     /// when it reads the same.
     pub fn set_scope(&mut self, engine: &Engine, scope: PickerFormatScope) -> PickerState {
+        self.replace_scope(scope);
+        self.refresh(engine)
+    }
+
+    fn replace_scope(&mut self, scope: PickerFormatScope) {
+        self.held_return = None;
         self.scope = Some(scope);
         self.held = None;
         self.rendered = None;
         self.entries.clear();
         self.redo = None;
         self.retain_supported_forms();
-        self.refresh(engine)
     }
 
     pub(super) fn screen_text(&mut self, lines: &[String]) -> Result<Option<PickerIntent>, EngineError> {
-        if !self.opening.ready() || self.practice {
+        if !self.opening.searchable() || self.practice {
             return Err(EngineError::because(ErrorCode::NotFound, ErrorReason::NoLibraryChosen));
         }
         if let Some(query) = super::screen_text::query(lines) {
@@ -702,13 +828,41 @@ impl PickerSession {
         Ok(None)
     }
 
+    fn can_enter(state: &PickerState, seen: Option<ItemRef>) -> bool {
+        state.citation_decided || (seen.is_some() && seen == state.highlight)
+    }
+
+    pub(super) fn observe_input(&mut self, intent: &PickerIntent) {
+        if !intent.is_passive()
+            && !matches!(
+                intent,
+                PickerIntent::Enter {
+                    clicked: None,
+                    page: None,
+                    ..
+                }
+            )
+        {
+            self.held_return = None;
+        }
+    }
+
     pub fn act(&mut self, engine: &Engine, intent: PickerIntent) -> Result<PickerState, EngineError> {
+        self.observe_input(&intent);
+        self.apply_intent(engine, intent)
+    }
+
+    pub(super) fn apply_intent(&mut self, engine: &Engine, intent: PickerIntent) -> Result<PickerState, EngineError> {
         use PickerIntent::*;
         for prompt in notice::learned(&intent) {
             self.notice_memory.retire(prompt);
             if self.notice_tip.as_ref().is_some_and(|(shown, _)| *shown == prompt) {
                 self.notice_tip = None;
             }
+        }
+        let passive = intent.is_passive();
+        if !passive && !matches!(intent, Details { .. }) {
+            self.editing = None;
         }
         match intent {
             NoticeContext {
@@ -763,6 +917,8 @@ impl PickerSession {
                     return self.act(engine, typed);
                 }
             }
+            Suggest { source, text } => self.suggest(engine, source, &text),
+            DismissSuggestion => self.clear_suggestion(),
             ZoteroRows { titles } => self.zotero_selected_rows(engine, titles),
             Type { query } => {
                 if !accepts_query(&query) {
@@ -771,13 +927,13 @@ impl PickerSession {
                 self.clear_suggestion();
                 self.palette_feedback = None;
                 self.notice_tip = None;
-                self.remark = None;
-                self.resumed_in_other_app = None;
+                self.notices.typed();
                 let was_palette = self.palette_input().is_some();
                 let previous = std::mem::replace(&mut self.query, query);
                 if self.palette_input().is_none() {
+                    self.focused_occurrence = None;
                     self.online.reset();
-                    if self.choices.remember_search && self.opening.ready() && !self.is_editor() {
+                    if self.choices.remember_search && self.opening.searchable() && !self.is_editor() {
                         self.last_search.clone_from(&self.query);
                     }
                 } else if !was_palette {
@@ -792,12 +948,19 @@ impl PickerSession {
                     self.notice_memory.retire(NoticePrompt::ShorthandTip);
                 }
             }
-            OpenPalette if !self.practice && self.palette_input().is_none() => {
+            OpenPalette { target } if !self.practice && self.palette_input().is_none() => {
+                if let Some(target) = target {
+                    if !self.current_target(&target) {
+                        return Ok(self.state(engine));
+                    }
+                    self.focused_occurrence = target.occurrence;
+                }
+                self.clear_suggestion();
                 self.palette_source_query = std::mem::take(&mut self.query);
                 self.palette_from_key = true;
                 self.palette_feedback = None;
             }
-            OpenPalette => {}
+            OpenPalette { .. } => {}
             ClosePalette if self.palette_input().is_some() => {
                 self.close_palette(engine)?;
             }
@@ -828,11 +991,25 @@ impl PickerSession {
                         self.palette_highlight = Some(item);
                     }
                 } else if self.rows().any(|row| row.id == item) {
+                    self.focused_occurrence = None;
                     self.highlight = Some(item.clone());
                     self.chosen = Some(item);
                 }
             }
             Preview => {}
+            Enter {
+                seen,
+                clicked: None,
+                page: None,
+                ..
+            } if self.opening.loading() && self.palette_input().is_none() => {
+                let mut state = self.state(engine);
+                if self.held_return.is_none() {
+                    self.held_return = Some((state.revision, seen));
+                    state.held_return = Some(state.revision);
+                }
+                return Ok(state);
+            }
             Enter {
                 seen,
                 clicked,
@@ -845,40 +1022,46 @@ impl PickerSession {
                 } else {
                     let rows: Vec<_> = self.rows().map(|row| row.id.clone()).collect();
                     if let Some(item) = moved(&rows, self.highlight.as_ref(), step) {
+                        self.focused_occurrence = None;
                         self.highlight = Some(item.clone());
                         self.chosen = Some(item);
                     }
                 }
             }
-            Add if self.palette_input().is_none() => self.add_pending(engine, true, false)?,
+            Add if self.palette_input().is_none() => self.add_pending(engine, false)?,
             Add => {}
             RunPalette { item } if self.palette_input().is_some() => {
                 return self.run_palette(engine, item.as_ref());
             }
             RunPalette { .. } => {}
             CiteSuggestion => {
-                if let Some(card) = &self.suggestion_card {
-                    let entries = card.entries.clone();
-                    let held = card.format.clone().map(|format| self.held.replace(format));
-                    self.save_selection_undo(held);
-                    self.replace_added(entries);
-                    self.keep_order = false;
+                self.expire_suggestion();
+                if let Some(card) = self.suggestion_card.take() {
+                    if matches!(
+                        card.shown.kind,
+                        PickerSuggestionKind::Pdf | PickerSuggestionKind::Clipboard | PickerSuggestionKind::Browser
+                    ) {
+                        if self.added_index(&card.shown.item, None).is_none() {
+                            self.save_undo();
+                            for (row, details) in card.entries {
+                                self.stage(row, details);
+                            }
+                        }
+                    } else {
+                        let entries = card.entries;
+                        let held = card.format.map(|format| self.held.replace(format));
+                        self.save_selection_undo(held);
+                        self.replace_added(entries);
+                        self.keep_order = false;
+                    }
                 }
             }
-            Toggle { item } => {
-                if self.lookup_item(&item) {
-                    self.set_remark(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
-                    return Ok(self.state(engine));
-                }
-                if let Some(index) = self.added_index(&item, None) {
-                    self.remove_added(index);
-                } else {
-                    let Some(row) = self.rows().find(|row| row.id == item).cloned() else {
-                        return Ok(self.state(engine));
-                    };
-                    self.save_undo();
-                    let details = self.typed_details(&row.id);
-                    self.stage(row, details);
+            Toggle { item } => self.toggle(&item),
+            ToggleHighlighted => {
+                if self.palette_input().is_none()
+                    && let Some(item) = self.reference_target().map(|row| row.id.clone())
+                {
+                    self.toggle(&item);
                 }
             }
             Repeat { occurrence } => {
@@ -888,6 +1071,7 @@ impl PickerSession {
                     let row = entry.row.clone();
                     self.save_undo();
                     self.stage(row, PickerDetails::default());
+                    self.focused_occurrence = Some(self.next_occurrence);
                 }
             }
             Remove { item, occurrence } => {
@@ -908,27 +1092,37 @@ impl PickerSession {
                 }
             }
             Details {
-                item,
-                occurrence,
+                target,
                 details,
                 keep_search,
             } => {
+                let occurrence = if self.current_target(&target) {
+                    if target.occurrence.is_none() {
+                        self.add_pending(engine, keep_search == Some(true))?;
+                    }
+                    self.added
+                        .get(target.index)
+                        .filter(|entry| entry.row.id == target.item)
+                        .map(|entry| entry.occurrence)
+                } else {
+                    self.editing
+                        .as_ref()
+                        .filter(|(active, _)| active == &target)
+                        .map(|(_, id)| *id)
+                };
                 let mut details = tidy(details);
                 if self.is_editor() {
                     details.form = None;
                 }
-                if let Some(index) = self.added_index(&item, occurrence) {
-                    let current = &mut self.added[index].details;
-                    if *current != details {
+                if let Some(id) = occurrence
+                    && let Some(entry) = self.added.get_mut(target.index)
+                    && entry.occurrence == id
+                    && entry.row.id == target.item
+                {
+                    self.editing = Some((target, id));
+                    if entry.details != details {
                         self.redo = None;
-                    }
-                    *current = details;
-                } else if occurrence.is_none() && self.pending().iter().any(|entry| entry.row.id == item) {
-                    // Changing a typed or highlighted reference keeps it and
-                    // every other reference typed beside it.
-                    self.add_pending(engine, false, keep_search == Some(true))?;
-                    if let Some(index) = self.added_index(&item, None) {
-                        self.added[index].details = details;
+                        entry.details = details;
                     }
                 }
             }
@@ -953,7 +1147,7 @@ impl PickerSession {
                 }
             }
             Undo => {
-                self.removal_notice = None;
+                self.notices.clear_removal();
                 if let Some(undo) = self.undo.take() {
                     self.redo = self.apply_edit(undo);
                 }
@@ -1013,18 +1207,41 @@ impl PickerSession {
             }
             AssistantOutput { .. } => return Err(ErrorCode::BadInput.into()),
             Dismiss => self.dismiss_at(SystemTime::now()),
-            StartOver => {
+            ClearDraft | StartOver => {
                 self.delivered();
                 self.last_search.clear();
                 self.palette_feedback = None;
                 self.search(engine)?;
             }
+            SetKeepOpen { on } => self.surface.keep_open = on,
+            ToggleLargerPicker {} => self.surface.larger = !self.surface.larger,
+            RefreshNotice {} => {}
+            NoticeInteraction { id, paused } => self.notices.interact(id, paused, Instant::now()),
         }
-        Ok(self.state(engine))
+        // Toggle, details and history can change which rows are visible without a search.
+        self.move_hidden_highlight_to_shelf();
+        let since = passive.then_some(self.passive_since.unwrap_or(self.revision));
+        let state = self.state(engine);
+        self.passive_since = since;
+        Ok(state)
+    }
+
+    pub(super) fn set_refresh_problem(&mut self, status: Option<PickerStatus>) {
+        if status.is_some()
+            || self.opening.problem.as_ref().is_some_and(|problem| {
+                matches!(
+                    problem.cause,
+                    PickerProblemKind::LibraryRefreshFailed | PickerProblemKind::LibraryMissing
+                )
+            })
+        {
+            self.opening.problem = status;
+        }
     }
 
     /// Search again and redraw, as after opening or a changed scope.
     pub fn refresh(&mut self, engine: &Engine) -> PickerState {
+        self.suggestion_card = None;
         if self.search(engine).is_err() {
             self.found = None;
             self.clear_selection();
@@ -1050,7 +1267,7 @@ impl PickerSession {
         self.palette_source_query.clear();
         self.palette_highlight = None;
         self.palette_commands.clear();
-        if !self.opening.ready() && !self.practice && !self.online.has_lookup() {
+        if !self.opening.searchable() && !self.practice && !self.online.has_lookup() {
             self.found = None;
             self.clear_selection();
             return Ok(());
@@ -1084,10 +1301,18 @@ impl PickerSession {
             library,
         );
         self.found = Some(found);
-        if !self
-            .highlight
-            .as_ref()
-            .is_some_and(|id| self.rows().any(|row| &row.id == id))
+        self.move_hidden_highlight_to_shelf();
+        let shelf_selected = self.highlight.is_none()
+            && self.query.trim().is_empty()
+            && self
+                .chosen
+                .as_ref()
+                .is_some_and(|item| self.added_index(item, None).is_some());
+        if !shelf_selected
+            && !self
+                .highlight
+                .as_ref()
+                .is_some_and(|id| self.rows().any(|row| &row.id == id))
         {
             let next = self.rows().next().map(|row| row.id.clone());
             self.highlight = next;
@@ -1124,23 +1349,21 @@ impl PickerSession {
     }
 
     fn rows(&self) -> impl Iterator<Item = &PickerRow> {
-        let showing_chosen = self.reference_query().trim().is_empty();
-        let chosen = showing_chosen.then(|| self.chosen_rows()).into_iter().flatten();
-        let results = self
-            .found
+        self.found
             .iter()
             .flat_map(|found| &found.sections)
             .flat_map(|section| &section.rows)
-            .filter(move |row| !showing_chosen || self.added_index(&row.id, None).is_none());
-        chosen.chain(results)
+            .filter(|row| self.visible_result(&row.id))
     }
 
-    fn chosen_rows(&self) -> impl Iterator<Item = &PickerRow> {
-        let mut seen = HashSet::new();
-        self.added.iter().filter_map(move |entry| {
-            let row = &entry.row;
-            seen.insert(&row.id).then_some(row)
-        })
+    fn visible_result(&self, item: &ItemRef) -> bool {
+        !self.reference_query().trim().is_empty() || self.added_index(item, None).is_none()
+    }
+
+    fn move_hidden_highlight_to_shelf(&mut self) {
+        if self.highlight.as_ref().is_some_and(|item| !self.visible_result(item)) {
+            self.chosen = self.highlight.take();
+        }
     }
 
     fn stage(&mut self, row: PickerRow, details: PickerDetails) {
@@ -1159,36 +1382,42 @@ impl PickerSession {
         }
     }
 
-    /// Moves the citation as it stands into what was added. With nothing typed
-    /// to add, an explicit Add takes the highlighted result.
-    fn add_pending(&mut self, engine: &Engine, highlighted: bool, keep_search: bool) -> Result<(), EngineError> {
+    fn toggle(&mut self, item: &ItemRef) {
+        if self.lookup_item(item) {
+            self.set_remark(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
+        } else if let Some(index) = self.added_index(item, None) {
+            self.remove_added(index);
+        } else {
+            let Some(row) = self.rows().find(|row| &row.id == item).cloned() else {
+                return;
+            };
+            self.save_undo();
+            let details = self.typed_details(&row.id);
+            self.stage(row, details);
+        }
+    }
+
+    /// Moves the pending references onto the shelf in a single undoable edit.
+    fn add_pending(&mut self, engine: &Engine, keep_search: bool) -> Result<(), EngineError> {
         if self.blocked() {
             return Ok(());
         }
-        let mut pending: Vec<_> = self
+        let pending: Vec<_> = self
             .pending()
             .into_iter()
             .filter(|entry| !entry.added)
             .map(|entry| (entry.row, entry.details))
             .collect();
-        if highlighted
-            && pending.is_empty()
-            && let Some(row) = self
-                .highlight
-                .as_ref()
-                .and_then(|id| self.rows().find(|row| &row.id == id))
-            && self.added_index(&row.id, None).is_none()
-        {
-            pending.push((row.clone(), self.typed_details(&row.id)));
-        }
-        if pending.is_empty() {
-            return Ok(());
-        }
         if pending.iter().any(|(row, _)| self.lookup_item(&row.id)) {
             self.set_remark(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
             return Ok(());
         }
-        self.save_undo();
+        if pending.is_empty() && self.highlight.is_none() {
+            return Ok(());
+        }
+        if !pending.is_empty() {
+            self.save_undo();
+        }
         for (row, details) in pending {
             self.stage(row, details);
         }
@@ -1196,6 +1425,11 @@ impl PickerSession {
             Ok(())
         } else {
             self.query.clear();
+            self.chosen = self
+                .highlight
+                .take()
+                .filter(|item| self.added_index(item, None).is_some())
+                .or_else(|| self.added.last().map(|entry| entry.row.id.clone()));
             self.search(engine)
         }
     }
@@ -1205,7 +1439,7 @@ impl PickerSession {
     }
 
     fn save_selection_undo(&mut self, restore_format: Option<Option<String>>) {
-        self.removal_notice = None;
+        self.notices.clear_removal();
         self.redo = None;
         self.undo = Some(PickerUndo::Selection {
             added: self.added.clone(),
@@ -1256,6 +1490,14 @@ impl PickerSession {
         }
     }
 
+    fn current_target(&self, target: &PickerEditTarget) -> bool {
+        (self.passive_since.unwrap_or(self.revision)..=self.revision).contains(&target.revision)
+            && self
+                .pending()
+                .get(target.index)
+                .is_some_and(|entry| entry.row.id == target.item && entry.edit_target.occurrence == target.occurrence)
+    }
+
     /// The citation as it stands: what was added, then each finished typed
     /// reference, then the highlighted one while a reference is being typed or
     /// the citation would otherwise be empty.
@@ -1270,20 +1512,31 @@ impl PickerSession {
         let mut entries: Vec<_> = self
             .added
             .iter()
-            .map(|entry| PickerEntry {
+            .enumerate()
+            .map(|(index, entry)| PickerEntry {
                 row: entry.row.clone(),
                 details: entry.details.clone(),
                 added: true,
-                occurrence: Some(entry.occurrence),
+                edit_target: PickerEditTarget {
+                    index,
+                    item: entry.row.id.clone(),
+                    revision: self.revision,
+                    occurrence: Some(entry.occurrence),
+                },
                 note: None,
             })
             .collect();
         let has = |entries: &[PickerEntry], id: &ItemRef| entries.iter().any(|entry| &entry.row.id == id);
-        let proposed = |row: &PickerRow, details| PickerEntry {
+        let proposed = |index, row: &PickerRow, details| PickerEntry {
             row: row.clone(),
             details,
             added: false,
-            occurrence: None,
+            edit_target: PickerEditTarget {
+                index,
+                item: row.id.clone(),
+                revision: self.revision,
+                occurrence: None,
+            },
             note: None,
         };
         let segments = self.found.iter().flat_map(|found| &found.segments);
@@ -1301,7 +1554,7 @@ impl PickerSession {
                 .chain(segment.row.as_ref().filter(|_| segment.complete))
             {
                 if !has(&entries, &row.id) {
-                    entries.push(proposed(row, details.clone()));
+                    entries.push(proposed(entries.len(), row, details.clone()));
                 }
             }
         }
@@ -1311,7 +1564,7 @@ impl PickerSession {
             .and_then(|found| found.segments.last())
             .is_some_and(|segment| !segment.complete && segment.list.is_none());
         let mut decided = true;
-        let chose_from_empty_search = self.query.trim().is_empty() && self.chosen == self.highlight;
+        let chose_from_empty_search = self.reference_query().trim().is_empty() && self.chosen == self.highlight;
         if !self.blocked()
             && (typing || entries.is_empty() || chose_from_empty_search)
             && let Some(row) = self
@@ -1327,20 +1580,22 @@ impl PickerSession {
                 .filter(|segment| !segment.complete)
                 .and_then(|segment| segment.row.as_ref());
             decided = self.chosen.as_ref() == Some(&row.id) || best.is_some_and(|best| best.id == row.id);
-            entries.push(proposed(row, self.typed_details(&row.id)));
+            entries.push(proposed(entries.len(), row, self.typed_details(&row.id)));
         }
         (entries, decided)
     }
 
     /// Something typed names no reference: nothing is cited or added until it does.
-    fn blocked(&self) -> bool {
-        self.found
-            .iter()
-            .flat_map(|found| &found.segments)
-            .any(|segment| segment.unresolved)
+    pub(super) fn blocked(&self) -> bool {
+        self.opening.loading()
+            || self
+                .found
+                .iter()
+                .flat_map(|found| &found.segments)
+                .any(|segment| segment.unresolved)
     }
 
-    fn format(&self) -> Option<String> {
+    pub(super) fn format(&self) -> Option<String> {
         let format = self
             .held
             .clone()
@@ -1459,7 +1714,7 @@ impl PickerSession {
         let row = &entry.row;
         let name = row.first_author.clone().unwrap_or_else(|| row.title.clone());
         let text = crate::catalogue::say(self.language, "undo-removed", &[("reference", &name)]);
-        self.removal_notice = Some((Instant::now(), text));
+        self.notices.set_removal(text, Instant::now());
         PickerUndo::Removal {
             index,
             entry: Box::new(entry),
@@ -1581,10 +1836,11 @@ impl PickerSession {
             self.delivered();
             let _ = self.search(engine);
         }
-        if let Some(card) = self.suggestion_read.as_ref().and_then(SuggestionRead::poll) {
-            self.suggestion_read = None;
-            self.suggestion_card = card;
+        self.expire_suggestion();
+        if self.wake.is_none() {
+            self.take_suggestion();
         }
+        self.passive_since = None;
         self.revision += 1;
         self.format_previews.clear();
         self.peeks = peek::Peeks::default();
@@ -1694,13 +1950,18 @@ impl PickerSession {
                 shares,
             )
         };
-        if delivery_plan.action == DeliveryAction::Paste
+        let writer = self.opening.writer_ready
             && self.choices.word_fields
-            && self
-                .opening
-                .target_app
-                .as_ref()
-                .is_some_and(|app| super::delivery::can_write_word(app, self.bound_word_document()))
+            && offers_delivery
+            && !shares
+            && !self.is_editor()
+            && super::delivery::only_keys_refused(self.delivery_refusal());
+        if (writer
+            || super::delivery::word_paste(
+                &delivery_plan,
+                self.opening.target_app.as_ref(),
+                self.choices.word_fields,
+            ))
             && preview
                 .as_ref()
                 .and_then(|preview| {
@@ -1711,6 +1972,10 @@ impl PickerSession {
                 })
                 .is_some_and(|citation| citation.word_citation().is_some())
         {
+            if writer {
+                delivery_plan =
+                    super::delivery::plan(language, crate::SYSTEM, self.delivery_target(), None, false, false);
+            }
             super::delivery::label_word_field(&mut delivery_plan, language);
         }
         use ibis_core::destination::CopyReason;
@@ -1748,7 +2013,9 @@ impl PickerSession {
                     notice
                 })
         };
-        let reload = library_notice(PickerProblemKind::LibraryRefreshFailed);
+        // A Library that opened keeps its references when their file is gone.
+        let reload = library_notice(PickerProblemKind::LibraryRefreshFailed)
+            .or_else(|| library_notice(PickerProblemKind::LibraryMissing));
         let warnings = library_notice(PickerProblemKind::LibraryWarnings);
         // A setting offer waits for a calm moment: the empty picker before typing,
         // with no citation being built, so it never sits over results. A staged
@@ -1820,48 +2087,47 @@ impl PickerSession {
         } else {
             &self.query
         };
-        let online_notice = || {
-            if input.is_none() {
-                self.online.notice(language, &online)
-            } else {
-                None
-            }
-        };
-        let mut notice = if !self.opening.ready() {
-            online_notice()
-        } else {
-            reload
-                .or_else(|| self.screen_problem.clone().map(notice::problem).or_else(online_notice))
-                .or_else(|| {
-                    self.notice_opening.choose(
-                        NoticeCandidates {
-                            problem: problem.clone().map(notice::problem).or_else(|| {
-                                let (at, text) = self.removal_notice.as_ref()?;
-                                (at.elapsed() < Duration::from_secs(8)).then(|| notice::removal(text.clone()))
-                            }),
-                            copy,
-                            resumed: self
-                                .resumed_in_other_app
-                                .filter(|at| at.elapsed() < Duration::from_secs(8))
-                                .map(|_| {
-                                    notice::resumed(crate::catalogue::say(
-                                        language,
-                                        "picker-native-resumed-other-app",
-                                        &[],
-                                    ))
-                                }),
-                            remark: self.remark.as_ref().and_then(|(at, text)| {
-                                (at.elapsed() < Duration::from_secs(8)).then(|| notice::remark(text.clone()))
-                            }),
-                            offers,
-                            tip,
-                        },
-                        notice_query,
-                        &self.notice_memory,
-                    )
-                })
-                .or(warnings)
-        };
+        let now = Instant::now();
+        let assistant = self
+            .assistant_notice
+            .as_ref()
+            .filter(|notice| {
+                notice
+                    .assistant_output
+                    .as_ref()
+                    .is_some_and(|output| self.can_review_output(output.kind))
+            })
+            .cloned();
+        let mut notice = self.notice_opening.project(
+            NoticeProjection {
+                loading: (self.opening.loading() && self.rows().next().is_some())
+                    .then(|| notice::remark(crate::catalogue::say(language, "delight-loading", &[]))),
+                library_ready: self.opening.ready(),
+                reload,
+                screen_problem: self.screen_problem.clone().map(notice::problem),
+                online: input.is_none().then(|| self.online.notice(language, &online)).flatten(),
+                ordinary: NoticeCandidates {
+                    problem: problem
+                        .clone()
+                        .map(notice::problem)
+                        .or_else(|| self.notices.removal(now)),
+                    copy: copy.or_else(|| self.notices.receipt(now)),
+                    resumed: self.notices.resumed(now),
+                    remark: self.notices.remark(now),
+                    assistant,
+                    offers,
+                    tip,
+                },
+                warnings,
+                query: notice_query,
+            },
+            &self.notice_memory,
+        );
+        self.notices.shown(notice.as_mut().filter(|_| input.is_none()), now);
+        self.shown_output = notice
+            .as_ref()
+            .and_then(|notice| notice.assistant_output.as_ref())
+            .map(|output| output.id.clone());
         if let Some(notice) = notice.as_mut() {
             notice.opening = self.notice_generation;
             notice::resolve_action_label(notice, language);
@@ -1870,11 +2136,17 @@ impl PickerSession {
             .as_deref()
             .map(|input| {
                 let (_, page) = palette::page_input(input);
-                let highlight = self.highlight.clone();
+                let highlight = self.reference_target().map(|row| row.id.clone());
                 let page = page
                     .zip(highlight.as_ref())
                     .map(|(page, item)| self.file_page(engine, item, page));
-                palette::Links::for_reference(engine, highlight.as_ref(), page, &Cancellation::default())
+                let mut links =
+                    palette::Links::for_reference(engine, highlight.as_ref(), page, &Cancellation::default());
+                if highlight.is_none() && !self.practice {
+                    links.open =
+                        ibis_core::identifier::parse_query(self.reference_query()).and_then(|id| id.public_link());
+                }
+                links
             })
             .unwrap_or_default();
         let snapshot = engine.snapshot().ok();
@@ -1913,7 +2185,14 @@ impl PickerSession {
                     .iter()
                     .any(|object| matches!(object.object, ibis_core::contract::LibraryObject::Record(_)))
             }),
-            highlight: self.highlight.as_ref(),
+            keep_order: self.keep_order,
+            reference: self.reference_target(),
+            focused: problem
+                .as_ref()
+                .and_then(|status| status.occurrence)
+                .or(self.focused_occurrence)
+                .and_then(|id| entries.iter().find(|entry| entry.edit_target.occurrence == Some(id)))
+                .map(|entry| &entry.edit_target),
             entries: &entries,
             can_keep_order: self.can_keep_order(),
             can_undo: self.undo.is_some(),
@@ -1935,6 +2214,8 @@ impl PickerSession {
             keys: &self.choices.keys,
             online: &online,
             text_size: self.choices.text_size,
+            surface: &self.surface,
+            size: self.choices.picker_size,
         }
         .screen();
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);
@@ -1987,10 +2268,10 @@ impl PickerSession {
             PickerPalette { action }
         });
         let search_empty = self.query.trim().is_empty();
-        if palette.is_none() && screen.search_prompt.is_some() && search_empty && !self.added.is_empty() {
+        if palette.is_none() && search_empty && !self.added.is_empty() {
             // The citation card holds what is chosen; the list keeps only what isn't.
             for section in &mut sections {
-                section.rows.retain(|row| self.added_index(&row.id, None).is_none());
+                section.rows.retain(|row| self.visible_result(&row.id));
             }
         }
         sections.retain(|section| !section.rows.is_empty());
@@ -2036,12 +2317,25 @@ impl PickerSession {
         if palette.is_none() {
             screen.addition = self.online.addition(language, &screen.actions);
             if !self.opening.ready() && self.online.has_lookup() {
+                // The lookup replaces the library card, including its Return action.
                 screen.empty = None;
                 screen.show_action_row = offers_delivery;
+                screen.enter_action = offers_delivery.then_some(PickerEnterAction::Deliver);
+            }
+            if screen
+                .addition
+                .as_ref()
+                .is_some_and(|addition| addition.review.is_some())
+            {
+                screen.enter_action = Some(PickerEnterAction::ConfirmAddition);
             }
         }
         if palette.is_none() && !self.practice && self.opening.ready() {
             screen.row_menus = self.row_menus(engine, &sections);
+            for menu in &mut screen.row_menus {
+                menu.actions
+                    .retain(|id| screen.actions.iter().any(|action| action.id == *id && action.enabled));
+            }
             if sections.is_empty() {
                 screen.no_match_actions = self.no_match_actions(&screen.actions);
             }
@@ -2082,16 +2376,17 @@ impl PickerSession {
         screen.notice = if palette.is_some() { None } else { notice };
         // Every system and the Word pane decide Tab-to-add from this one rule.
         screen.typed_add = (palette.is_none()
-            && !self.practice
-            && self.opening.ready()
+            && (self.practice || self.opening.ready())
+            && !self.blocked()
             && !self.query.trim().is_empty()
-            && highlight.is_some())
+            && (highlight.is_some() || entries.iter().any(|entry| !entry.added)))
         .then(|| crate::keys::navigation_chord(&(&[], crate::keys::TYPED_ADD)));
         let added = entries.iter().filter(|entry| entry.added).count();
         let added_label = (added > 1)
             .then(|| crate::catalogue::count_in(language, "picker-native-reference-count", added))
             .flatten();
         PickerState {
+            announcement: None,
             revision: self.revision,
             query: self.query.clone(),
             screen,
@@ -2106,6 +2401,7 @@ impl PickerSession {
             effect: None,
             citation: entries,
             citation_decided,
+            held_return: None,
             deliver: false,
             keep_order,
             can_keep_order: self.can_keep_order(),
@@ -2194,10 +2490,10 @@ fn bound_format_preview(line: &mut PickerPeekText) {
 }
 
 fn moved(rows: &[ItemRef], highlight: Option<&ItemRef>, step: i32) -> Option<ItemRef> {
+    let last = rows.len().checked_sub(1)? as i64;
     let current = highlight
         .and_then(|id| rows.iter().position(|row| row == id))
-        .unwrap_or(0) as i64;
-    let last = rows.len().checked_sub(1)? as i64;
+        .map_or(if step > 0 { -1 } else { 0 }, |index| index as i64);
     rows.get((current + i64::from(step)).clamp(0, last) as usize).cloned()
 }
 

@@ -1,12 +1,12 @@
 //! Classify a single reference before deciding what, if anything, goes online.
 use super::{
-    LookupRequest, doi_record, http, input, isbn_record, legal, normalize_record, providers, pubmed_record, software,
-    web,
+    LookupRequest, http, input, legal, lookup_arxiv, lookup_crossref, lookup_open_library, lookup_openalex,
+    lookup_pubmed, lookup_websites, lookup_wikidata, normalize_record, software,
 };
 use crate::{Cancellation, Engine};
 use ibis_core::citable::PublicUrl;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryObject, Record};
-use ibis_core::identifier::{Identifier, arxiv_doi, arxiv_from_doi, of_record, parse_lookup};
+use ibis_core::identifier::{Identifier, arxiv_doi, arxiv_from_doi, of_record, parse_lookup, parse_query};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,10 +18,20 @@ pub(crate) fn accepts_text(text: &str) -> bool {
     text.len() <= MAX_INPUT
         && (pasted_format(text).is_some()
             || software::parse(text).is_some()
+            || lookup_wikidata::parse(text).is_some()
             || parse_lookup(text).is_some()
-            || http::link(text).is_ok() && PublicUrl::new(text).is_some()
+            || web_address(text).is_some()
             || search_text(text)
             || crate::service::verification::is_reference(text))
+}
+
+// A supplied page keeps its exact path and fragment. Bare identifiers without
+// a metadata catalogue use their public resolver instead of a title search.
+fn web_address(text: &str) -> Option<String> {
+    if http::link(text).is_ok() {
+        return Some(PublicUrl::new(text)?.as_str().to_owned());
+    }
+    parse_query(text)?.public_link()
 }
 
 fn pasted_format(text: &str) -> Option<&'static str> {
@@ -48,19 +58,10 @@ fn search_text(text: &str) -> bool {
         && !text.starts_with(['/', '\\', '~', '>', ':'])
         && !text.starts_with("www.")
         && !text.chars().any(|c| c.is_control() && !c.is_whitespace())
-        && !["doi:", "isbn:", "pmid:", "arxiv:"].iter().any(|prefix| {
+        && !["doi:", "isbn:", "pmid:", "arxiv:", "wikidata:"].iter().any(|prefix| {
             text.get(..prefix.len())
                 .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
         })
-}
-
-/// Whether the lookup reads only what it was given: a pasted reference or a
-/// local CITATION.cff file. Everything else may go online.
-pub(super) fn local(request: &LookupRequest) -> bool {
-    let text = request.identifier.trim_start_matches('\u{feff}').trim();
-    request.pdf.is_none()
-        && text.len() <= MAX_INPUT
-        && (pasted_format(text).is_some() || matches!(software::parse(text), Some(software::Source::Cff(_))))
 }
 
 pub(super) fn record(
@@ -73,6 +74,7 @@ pub(super) fn record(
         if !text.is_empty() {
             return Err(input());
         }
+        engine.check_online_actions(cancel)?;
         return from_pdf(engine, pdf, cancel).map(|record| (record, None));
     }
     if text.len() > MAX_INPUT {
@@ -81,12 +83,23 @@ pub(super) fn record(
     if let Some(format) = pasted_format(text) {
         return pasted(format, text).map(|record| (record, None));
     }
+    if let Some(found) = catalogue(engine, text, cancel) {
+        cancel.check()?;
+        return found.map(|record| (record, None));
+    }
     // Before identifiers and links: a Zenodo DOI or a GitHub link names software.
     if let Some(source) = software::parse(text) {
-        return software::record(engine, source, cancel).map(|record| (record, None));
+        let record = match source {
+            software::Source::Cff(path) => software::cff_file(&path)?,
+            software::Source::Package { name, read } => read(&engine.online_http(cancel)?, &name)?,
+        };
+        return Ok((record, None));
     }
-    if let Some(digits) = providers::openalex_id(text) {
-        return providers::openalex_by_id(&engine.online_http(cancel)?, digits);
+    if let Some(digits) = lookup_openalex::id(text) {
+        return lookup_openalex::by_id(&engine.online_http(cancel)?, digits);
+    }
+    if let Some(id) = lookup_wikidata::parse(text) {
+        return lookup_wikidata::record(&engine.online_http(cancel)?, &id, cancel).map(|record| (record, None));
     }
     if let Some(identifier) = parse_lookup(text) {
         return identified(engine, identifier, cancel).map(|record| (record, None));
@@ -94,8 +107,8 @@ pub(super) fn record(
     if let Some(legal) = legal::parse(text) {
         return legal.map(|record| (record, None));
     }
-    if http::link(text).is_ok() {
-        return web::record(&engine.online_http(cancel)?, text, cancel).map(|record| (record, None));
+    if let Some(page) = web_address(text) {
+        return lookup_websites::record(engine, &page, cancel).map(|record| (record, None));
     }
     // Several references: one lookup saves one record, so none is guessed.
     if crate::service::verification::is_list_of_references(text) {
@@ -109,7 +122,63 @@ pub(super) fn record(
     if !search_text(text) {
         return Err(input());
     }
-    providers::openalex(&engine.online_http(cancel)?, text)
+    lookup_openalex::first(&engine.online_http(cancel)?, text)
+}
+
+/// Classify registry URLs before generic web pages and DOI-bearing publisher
+/// links. Invalid IDs on a known path must not fall through to another service.
+fn catalogue(engine: &Engine, text: &str, cancel: &Cancellation) -> Option<Result<Value, EngineError>> {
+    let url = http::link(text).ok();
+    let decoded;
+    let id = if let Some(url) = &url {
+        let path = url.path().trim_end_matches('/');
+        let (prefix, value) = match url.host_str()? {
+            "clinicaltrials.gov" | "www.clinicaltrials.gov" => (
+                "NCT",
+                path.strip_prefix("/study/")
+                    .or_else(|| path.strip_prefix("/ct2/show/"))?,
+            ),
+            "www.isrctn.com" | "isrctn.com" => ("ISRCTN", path.strip_prefix('/')?),
+            "pmc.ncbi.nlm.nih.gov" => ("PMC", path.strip_prefix("/articles/")?),
+            "www.federalregister.gov" | "federalregister.gov" => ("FR Doc. ", path.strip_prefix("/d/")?),
+            _ => return None,
+        };
+        let value = ibis_core::identifier::percent_decode(value);
+        if url.port().is_some() || (prefix != "FR Doc. " && !value.to_ascii_uppercase().starts_with(prefix)) {
+            return Some(Err(input()));
+        }
+        decoded = if prefix == "FR Doc. " {
+            format!("{prefix}{value}")
+        } else {
+            value.into_owned()
+        };
+        decoded.as_str()
+    } else {
+        text
+    };
+    if let Some(trial) = crate::trials::lookup_id(id) {
+        return Some(
+            trial.and_then(|(registry, number)| super::medical::trial(&engine.online_http(cancel)?, registry, &number)),
+        );
+    }
+    if let Some(number) = id.strip_prefix("FR Doc. ").or_else(|| id.strip_prefix("fr:")) {
+        return Some(
+            engine
+                .online_http(cancel)
+                .and_then(|http| legal::federal_register(&http, number)),
+        );
+    }
+    if id.get(..3).is_some_and(|start| start.eq_ignore_ascii_case("PMC")) {
+        let Some(pmc) = ibis_core::identifier::parse_query(id).filter(|id| id.kind == "pmcid") else {
+            return Some(Err(input()));
+        };
+        return Some(
+            engine
+                .online_http(cancel)
+                .and_then(|http| lookup_pubmed::summary(&http, "pmc", &pmc.value[3..])),
+        );
+    }
+    (url.is_some() || id.starts_with("FR Doc.")).then(|| Err(input()))
 }
 
 fn pasted(format: &str, text: &str) -> Result<Value, EngineError> {
@@ -257,21 +326,26 @@ pub(crate) fn local_pdf_reference(
 }
 
 pub(super) fn identified(engine: &Engine, id: Identifier, cancel: &Cancellation) -> Result<Value, EngineError> {
-    let http = &engine.online_http(cancel)?;
-    if id.kind == "arxiv" || id.kind == "doi" && arxiv_from_doi(&id.value).is_some() {
-        let arxiv = arxiv_from_doi(&id.value).unwrap_or(id.value);
-        return providers::arxiv(http, &arxiv, cancel);
-    }
-    match id.kind.as_str() {
-        "doi" => doi_record(http, &id.value, cancel),
-        "isbn" => match providers::open_library(http, &id.value) {
-            Ok(record) => Ok(record),
-            Err(_) => {
+    engine.online_http(cancel)?.identified(id, cancel)
+}
+
+impl http::Http {
+    pub(crate) fn identified(&self, id: Identifier, cancel: &Cancellation) -> Result<Value, EngineError> {
+        if id.kind == "arxiv" || id.kind == "doi" && arxiv_from_doi(&id.value).is_some() {
+            let arxiv = arxiv_from_doi(&id.value).unwrap_or(id.value);
+            return lookup_arxiv::record(self, &arxiv).or_else(|_| {
                 cancel.check()?;
-                isbn_record(http, &id.value)
-            }
-        },
-        "pmid" => pubmed_record(http, &id.value, cancel),
-        _ => Err(input()),
+                lookup_crossref::doi_record(self, &arxiv_doi(&arxiv), cancel)
+            });
+        }
+        match id.kind.as_str() {
+            "doi" => lookup_crossref::doi_record(self, &id.value, cancel),
+            "isbn" => lookup_open_library::record(self, &id.value).or_else(|_| {
+                cancel.check()?;
+                lookup_crossref::isbn_record(self, &id.value)
+            }),
+            "pmid" => lookup_pubmed::record(self, &id.value, cancel),
+            _ => Err(input()),
+        }
     }
 }

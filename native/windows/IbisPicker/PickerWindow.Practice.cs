@@ -44,18 +44,19 @@ public sealed partial class PickerWindow
         Enqueue(_ => RunPractice(practice, null, source, input));
     }
 
-    /// <summary>Typing, moves and highlights go to the practice; other intents have no place in it.</summary>
+    /// <summary>Only actions supported by the isolated practice session go to its engine.</summary>
     private Task ActInPractice(PickerIntent intent, long source, long input)
     {
         PickerPracticeRequest? request = intent switch
         {
+            PickerIntentAdd => new PickerPracticeRequestAdd(),
             PickerIntentType type => new PickerPracticeRequestType(type.Query),
             PickerIntentMove move => new PickerPracticeRequestMove(move.Step),
             PickerIntentHighlight highlight => new PickerPracticeRequestHighlight(highlight.Item),
             _ => null,
         };
         return request is not null && practiceEngine is { } practice
-            ? RunPractice(practice, request, source, input, intent)
+            ? RunPractice(practice, request, source, input)
             : Task.CompletedTask;
     }
 
@@ -67,19 +68,17 @@ public sealed partial class PickerWindow
             Run(PickerActionId.ChooseLibrary, CopyCitation);
             return;
         }
-        if (practiceEngine is not { } practice || practiceResult is not { Preview: not null, Completed: null })
+        if (practiceEngine is not { } practice || composing)
             return;
-        pendingSearch = null;
         long source = libraryRevision;
         long input = inputRevision;
-        Enqueue(_ => practiceResult is { Preview: not null, Completed: null }
+        Enqueue(_ => IsCurrent(source, input) && !composing && practiceResult is { Preview: not null, Completed: null }
             ? RunPractice(practice, new PickerPracticeRequestComplete(), source, input)
             : Task.CompletedTask);
     }
 
     /// <summary>One practice turn; with no request, the practice opens.</summary>
-    private async Task RunPractice(PickerEngine practice, PickerPracticeRequest? request, long source, long input,
-        PickerIntent? intent = null)
+    private async Task RunPractice(PickerEngine practice, PickerPracticeRequest? request, long source, long input)
     {
         PickerPracticeResult result;
         try
@@ -107,7 +106,7 @@ public sealed partial class PickerWindow
             return;
 
         practiceResult = result;
-        ApplyReply(result.State, source, input, intent);
+        ApplyReply(result.State, source, input);
         if (result.Completed is { } citation && welcomeWindow?.PracticeLanded(citation) == true)
             StepBackToWelcome(practice);
         if (IsCurrent(source, input))
@@ -128,7 +127,8 @@ public sealed partial class PickerWindow
         CopyCitation.Content = confirm;
         AutomationProperties.SetName(CopyCitation, confirm);
         ToolTipService.SetToolTip(CopyCitation, $"{confirm} (Enter)");
-        CopyCitation.Visibility = result.Preview is not null ? Visibility.Visible : Visibility.Collapsed;
+        CopyCitation.Visibility = result.State.Screen.EnterAction == PickerEnterAction.Deliver && result.Preview is not null
+            ? Visibility.Visible : Visibility.Collapsed;
         if (result.Completed is not null)
             SetStatus(SettingsDeclaration.Text("practiceResult"));
         else

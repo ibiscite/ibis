@@ -235,11 +235,6 @@ impl<'a> Entry<'a> {
         file
     }
 
-    /// The file with this entry removed.
-    pub fn removed(&self) -> String {
-        self.replaced("")
-    }
-
     /// The 1-based line the entry starts on.
     pub fn line(&self) -> usize {
         self.text[..self.block.start].matches('\n').count() + 1

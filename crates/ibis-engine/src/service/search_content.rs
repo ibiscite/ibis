@@ -85,11 +85,16 @@ impl Engine {
             Arc::new(move || cancel.is_cancelled() || Instant::now() >= deadline)
         };
         if let Some((zotero, port)) = &state.zotero_search {
-            zotero.index_search_text(LocalZotero::on_port(*port), &mut content, stop.clone());
+            zotero.index_search_text(
+                LocalZotero::on_port(*port),
+                &mut content,
+                |id| state.manager.get(&id).cloned().unwrap_or(id),
+                stop.clone(),
+            );
         }
         let Some(reader) = &self.pdf else { return content };
         let snapshot = state.index.snapshot();
-        let mut parents: BTreeMap<PathBuf, BTreeMap<&ItemRef, &Fingerprint>> = BTreeMap::new();
+        let mut parents: BTreeMap<PathBuf, BTreeMap<&ItemRef, &SnapshotObject>> = BTreeMap::new();
         let registry = self.shared.sources.recover_lock();
         for object in snapshot.objects() {
             if stop() {
@@ -101,10 +106,7 @@ impl Engine {
                 && let Some(parent) = attachment.parent.as_ref().and_then(|id| snapshot.get(id))
                 && let Some(path) = registry.file_path(&attachment.id.library)
             {
-                parents
-                    .entry(path)
-                    .or_default()
-                    .insert(parent.object.id(), &parent.fingerprints.full);
+                parents.entry(path).or_default().insert(parent.object.id(), parent);
             }
         }
         drop(registry);
@@ -112,8 +114,12 @@ impl Engine {
             if stop() || !content.has_room() {
                 break;
             }
-            let parents: Vec<_> = parents.into_iter().collect();
-            let Ok(attachments) = ibis_sources::attachment_files(&path, &parents, false, &*stop) else {
+            let originals: Vec<_> = parents.values().map(|parent| self.file_parent(parent)).collect();
+            let source: Vec<_> = originals
+                .iter()
+                .map(|row| (row.object.id(), &row.fingerprints.full))
+                .collect();
+            let Ok(attachments) = ibis_sources::attachment_files(&path, &source, false, &*stop) else {
                 continue;
             };
             for ((parent, _), attachments) in parents.into_iter().zip(attachments) {

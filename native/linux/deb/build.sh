@@ -58,25 +58,7 @@ else
 fi
 install -D -m 644 "$root/brand/exports/png/ibis-app-icon-512.png" "$stage/usr/share/icons/hicolor/512x512/apps/$id.png"
 install -D -m 644 "$root/native/linux/ibis-mark-symbolic.svg" "$stage/usr/share/icons/hicolor/scalable/status/$id-symbolic.svg"
-# GNOME Shell's overview searches the libraries chosen in Ibis while it runs
-# (system_search.rs), at the object GApplication keeps under its ID's path.
-provider="$stage/usr/share/gnome-shell/search-providers/$id.search-provider.ini"
-mkdir -p "$(dirname "$provider")"
-cat > "$provider" <<PROVIDER
-[Shell Search Provider]
-DesktopId=$id.desktop
-BusName=$id
-ObjectPath=/${id//.//}/search
-Version=2
-PROVIDER
-# D-Bus starts Ibis for a search when it is not running yet.
-service="$stage/usr/share/dbus-1/services/$id.service"
-mkdir -p "$(dirname "$service")"
-cat > "$service" <<SERVICE
-[D-BUS Service]
-Name=$id
-Exec=/usr/bin/$launcher --gapplication-service
-SERVICE
+bash "$here/../search/install.sh" "$stage/usr/share" "$id" "/usr/bin/$launcher"
 for crate in gtk4 libadwaita; do
   if ! grep -q "^  $crate " "$notices/THIRD-PARTY-NOTICES.txt"; then
     echo "The package notices must include $crate. Run native/linux/deb/notices.py." >&2
@@ -88,6 +70,7 @@ for name in LICENSE NOTICE.md THIRD-PARTY-NOTICES.txt; do
   install -D -m 644 "$notices/$name" "$documents/$name"
 done
 python3 "$root/scripts/native-licences.py" gtk "$libexec/notices"
+python3 "$root/scripts/pdfium.py" --output "$libexec"
 cat > "$documents/copyright" <<'COPYRIGHT'
 Ibis is licensed under the GNU Affero General Public License, version 3 or later.
 Source: https://github.com/ibiscite/ibis
@@ -102,7 +85,7 @@ Package: $package
 Architecture: any
 Description: $description
 CONTROL
-depends=$(cd "$work" && dpkg-shlibdeps -O "$libexec/ibis-gtk" "$libexec/ibis" "$libexec/IbisOCR")
+depends=$(cd "$work" && dpkg-shlibdeps -O "$libexec/ibis-gtk" "$libexec/ibis" "$libexec/IbisOCR" "$libexec/libpdfium.so")
 depends=${depends#shlibs:Depends=}
 test -n "$depends"
 
@@ -113,8 +96,8 @@ Architecture: $architecture
 Maintainer: Ibis project <diyanko@ibiscite.org>
 Section: text
 Priority: optional
-Depends: libgtk-4-1 (>= 4.22), libadwaita-1-0 (>= 1.9), $depends
-Recommends: tesseract-ocr, poppler-utils
+Depends: libgtk-4-1 (>= 4.22), libadwaita-1-0 (>= 1.9), poppler-utils, $depends
+Recommends: tesseract-ocr
 Homepage: https://ibiscite.org
 Description: $description
  Search a BibTeX library and copy the selected citation.

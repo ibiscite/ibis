@@ -2,26 +2,53 @@ namespace IbisPicker;
 
 public sealed partial class PickerWindow
 {
-    private ulong? editorRequest;
+    private string? editorRequest;
     private bool editorDelivering;
+    private bool syncPending;
 
-    private async Task WaitForEditors()
+    private async Task ObserveDesktop()
     {
         while (!closing.IsCancellationRequested)
         {
             try
             {
-                // An independent ordered stream keeps the long poll out of the picker queue.
-                using var waiting = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
+                using var client = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
                     interfaceLanguage: SettingsDeclaration.Language);
-                ulong generation = 0;
-                ulong? shown = null;
-                while (!closing.IsCancellationRequested)
+                string? shown = null;
+                await foreach (var change in client.DesktopChanges(closing.Token))
                 {
-                    var reply = await waiting.WaitForEditorAsync(generation, closing.Token);
-                    var changed = generation != reply.Generation;
-                    generation = reply.Generation;
-                    if (changed && !editorDelivering && editorRequest is { } previous && previous != reply.Request)
+                    if (closing.IsCancellationRequested)
+                        return;
+                    if (change is EventAiAdditions { State: var state } && notificationArea is { } tray)
+                    {
+                        tray.PendingAdditions = state.Count > 0 ? state.Label : null;
+                        await RefreshTrayAsync(client, tray);
+                    }
+                    if (change is EventSyncAttention sync)
+                    {
+                        bool unattended = !AppWindow.IsVisible && settingsWindow is null && welcomeWindow is null &&
+                            ibisWindow is null && pickerPreview is null;
+                        if (Microsoft.UI.Xaml.Application.Current is App app)
+                        {
+                            if (sync.Needed && !syncPending && unattended)
+                                app.Notify(sync: true);
+                            else if (!sync.Needed && syncPending)
+                                await app.ClearSyncAlert();
+                        }
+                        syncPending = sync.Needed;
+                        ibisWindow?.SetSyncPending(syncPending);
+                        settingsWindow?.RefreshSync();
+                    }
+                    if (change is EventUpdate update)
+                    {
+                        bool idle = !AppWindow.IsVisible && settingsWindow is null && welcomeWindow is null &&
+                            ibisWindow is null && pickerPreview is null && !editorDelivering && editorRequest is null;
+                        SettingsUpdates.Changed(update.Result, idle,
+                            label => { if (notificationArea is { } area) area.UpdateLabel = label; });
+                    }
+                    if (change is not EventEditor reply)
+                        continue;
+                    if (!editorDelivering && editorRequest is { } previous && previous != reply.Request)
                         HidePopup();
                     if (reply.Request is { } request && shown != request && editorRequest is null && !running &&
                         settingsWindow is null && welcomeWindow is null && !choosingLibraryFile &&
@@ -41,7 +68,7 @@ public sealed partial class PickerWindow
                     return;
                 if (editorRequest is not null)
                     HidePopup();
-                await Task.Delay(TimeSpan.FromSeconds(2));
+                if (!await RetryWatch(closing.Token)) return;
             }
         }
     }

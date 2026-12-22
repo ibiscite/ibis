@@ -102,22 +102,20 @@ final class LoginItemTests: XCTestCase {
     }
 
     @MainActor
-    func testFirstRunTurnsLoginOnOnceAndThenLeavesTheChoiceToMacOS() {
-        var actual = SMAppService.Status.notFound
-        var registrations = 0
-        let item = LoginItem(readStatus: { actual }, register: {
-            registrations += 1
-            actual = .enabled
-        }, unregister: { actual = .notRegistered })
-        let defaults = TestDefaults()
+    func testResetRestoresOpenAtLoginDefault() {
+        var actual = SMAppService.Status.notRegistered
+        let item = LoginItem(readStatus: { actual }, register: { actual = .enabled }, unregister: {
+            XCTFail("Reset should enable Open at Login.")
+        })
 
-        item.applyDefaultOnce(defaults: defaults)
+        item.refresh()
+        XCTAssertTrue(item.canResetToDefault)
+        item.resetToDefault()
         XCTAssertEqual(item.status, .on)
+        XCTAssertFalse(item.canResetToDefault)
 
-        // Turned off later, it stays off across launches.
-        item.setEnabled(false)
-        item.applyDefaultOnce(defaults: defaults)
-        XCTAssertEqual(item.status, .off)
-        XCTAssertEqual(registrations, 1)
+        actual = .requiresApproval
+        item.refresh()
+        XCTAssertFalse(item.canResetToDefault)
     }
 }

@@ -1,16 +1,9 @@
 //! Better BibTeX citation keys that Zotero's own citation key field does not
 //! hold.
 //!
-//! Better BibTeX 8 keeps its keys in Zotero's `citationKey` field, which both
-//! Zotero readers already map. Two stores remain outside that field:
-//!
-//! - `better-bibtex.sqlite` (table `citationkey`), where Better BibTeX 7 (for
-//!   Zotero 7) keeps every key. Better BibTeX 8 only migrates this file and
-//!   never serves keys from it, so it applies to Zotero 7 alone;
-//! - `better-bibtex/read-only.json`, the keys Better BibTeX gives items in
-//!   read-only group libraries, which it cannot write into Zotero.
-//!
-//! Both are read only from private copies while Zotero is closed. While Zotero
+//! Better BibTeX keeps keys in Zotero's `citationKey` field, which both
+//! readers map. For read-only groups it keeps keys in `better-bibtex/read-only.json`.
+//! Ibis reads a private copy of that file while Zotero is closed. While Zotero
 //! runs, Better BibTeX's JSON-RPC endpoint on Zotero's own loopback port gives
 //! the keys it serves for any library. Only the read-only methods
 //! `user.groups` and `item.citationkey` are called, with no proxy and no
@@ -19,15 +12,14 @@
 //! (`selected=1`), which reads the selection and opens no window.
 //!
 //! Keys are passed on as found: the shared mapper validates them and refuses
-//! key output where they disagree with Zotero's own key or Extra. Any error,
-//! including [`BbtError::Unavailable`] while Better BibTeX is still starting,
-//! and an ambiguous group name means "Better BibTeX keys unknown": callers
-//! refuse key output that depends on them rather than publish "no keys",
-//! which would change the library's fingerprint from one read to the next.
+//! key output where they disagree with Zotero's own key or Extra. Any error
+//! leaves the affected keys unknown. A successful batch can be published
+//! independently of an interrupted scan.
 
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::zotero_local::api::TransportError;
@@ -46,10 +38,90 @@ const MAX_KEY_BYTES: usize = 256;
 /// one up by scanning all its keys on Zotero's main thread, so batches stay
 /// small and a whole call is bounded.
 const BATCH: usize = 500;
-/// Item keys one [`LiveBbt::keys`] call accepts.
-pub const MAX_LIVE_KEYS: usize = 20_000;
-/// Time for all batches of one [`LiveBbt::keys`] call.
+/// Item keys processed in one refresh or requested in one export.
+const MAX_LIVE_KEYS: usize = 20_000;
+/// Time for a pass over the selected libraries, or one export.
 const KEYS_DEADLINE: Duration = Duration::from_secs(60);
+
+pub(crate) struct KeyBudget {
+    remaining: usize,
+    pub(crate) until: Instant,
+}
+
+impl Default for KeyBudget {
+    fn default() -> Self {
+        Self {
+            remaining: MAX_LIVE_KEYS,
+            until: Instant::now() + KEYS_DEADLINE,
+        }
+    }
+}
+
+impl KeyBudget {
+    pub(crate) fn exhausted(&self) -> bool {
+        self.remaining == 0 || Instant::now() >= self.until
+    }
+}
+
+/// The last completed batch and keys already checked, in Zotero item-key
+/// order. A failed batch leaves the cursor at the last successful batch.
+#[derive(Clone, Default)]
+pub(crate) struct KeyScan {
+    pub(crate) values: Arc<BTreeMap<String, String>>,
+    after: Option<String>,
+}
+
+impl KeyScan {
+    pub(crate) fn advance<'a>(
+        &mut self,
+        keys: impl Iterator<Item = &'a str>,
+        budget: &mut KeyBudget,
+        cancelled: &dyn Fn() -> bool,
+        mut lookup: impl FnMut(&[&str], Instant) -> Result<BTreeMap<String, String>, BbtError>,
+    ) -> Result<bool, BbtError> {
+        let after = self.after.clone();
+        let mut keys = keys
+            .filter(|key| item_key_shape(key))
+            .skip_while(|key| after.as_deref().is_some_and(|after| *key <= after))
+            .peekable();
+        while keys.peek().is_some() {
+            if cancelled() || budget.exhausted() {
+                return Ok(false);
+            }
+            let batch: Vec<_> = keys.by_ref().take(BATCH.min(budget.remaining)).collect();
+            budget.remaining -= batch.len();
+            let found = match lookup(&batch, budget.until) {
+                Ok(found) => found,
+                Err(error) => {
+                    // These keys were requested but could not be verified.
+                    for key in batch {
+                        if self.values.contains_key(key) {
+                            Arc::make_mut(&mut self.values).remove(key);
+                        }
+                    }
+                    return Err(error);
+                }
+            };
+            for key in &batch {
+                if self.values.get(*key) == found.get(*key) {
+                    continue;
+                }
+                let values = Arc::make_mut(&mut self.values);
+                match found.get(*key) {
+                    Some(value) => {
+                        values.insert((*key).to_owned(), value.clone());
+                    }
+                    None => {
+                        values.remove(*key);
+                    }
+                }
+            }
+            self.after = batch.last().map(|key| (*key).to_owned());
+        }
+        self.after = None;
+        Ok(true)
+    }
+}
 
 /// Why Better BibTeX keys could not be read. Fixed text; never library content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -72,34 +144,6 @@ pub struct StoredKey {
     pub library_id: i64,
     pub item_key: String,
     pub citation_key: String,
-}
-
-/// Reads the `citationkey` table of a private copy of `better-bibtex.sqlite`.
-/// Only Better BibTeX 7, for Zotero 7, serves these keys; a store without that
-/// table is an older layout Ibis does not read.
-pub fn read_store(copy: &rusqlite::Connection) -> Result<Vec<StoredKey>, BbtError> {
-    let has_table: bool = copy
-        .query_row(
-            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'citationkey')",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(|_| BbtError::Malformed)?;
-    if !has_table {
-        return Err(BbtError::Unavailable);
-    }
-    let mut statement = copy
-        .prepare("SELECT libraryID, itemKey, citationKey FROM citationkey")
-        .map_err(|_| BbtError::Malformed)?;
-    let mut rows = statement.query([]).map_err(|_| BbtError::Malformed)?;
-    let mut keys = Vec::new();
-    while let Some(row) = rows.next().map_err(|_| BbtError::Malformed)? {
-        let library_id: i64 = row.get(0).map_err(|_| BbtError::Malformed)?;
-        let item_key: String = row.get(1).map_err(|_| BbtError::Malformed)?;
-        let citation_key: Option<String> = row.get(2).map_err(|_| BbtError::Malformed)?;
-        push(&mut keys, library_id, item_key, citation_key)?;
-    }
-    Ok(keys)
 }
 
 /// Parses `better-bibtex/read-only.json`: an array of `{itemID, libraryID, itemKey,
@@ -195,15 +239,10 @@ impl LiveBbt {
 
     /// Every library Better BibTeX knows (`user.groups`).
     pub fn libraries(&self) -> Result<Vec<BbtLibrary>, BbtError> {
-        // Zotero answers 404 without Better BibTeX: no library has its keys.
-        // An older Better BibTeX without this method holds group keys that
-        // cannot be placed, so that is not "no keys".
-        let result = self.call_until(
-            "user.groups",
-            json!([false]),
-            Instant::now() + DEADLINE,
-            BbtError::Malformed,
-        )?;
+        self.libraries_until(Instant::now() + DEADLINE)
+    }
+    pub(crate) fn libraries_until(&self, until: Instant) -> Result<Vec<BbtLibrary>, BbtError> {
+        let result = self.call_until("user.groups", json!([false]), until)?;
         let list = result.as_array().ok_or(BbtError::Malformed)?;
         list.iter()
             .map(|library| {
@@ -219,44 +258,46 @@ impl LiveBbt {
             .collect()
     }
 
-    /// The keys Better BibTeX serves for `item_keys` (`item.citationkey`), by
+    /// One batch of keys Better BibTeX serves (`item.citationkey`), by
     /// item key. `None` is the personal library. Pass only items whose own
-    /// Zotero key is empty: Better BibTeX 8 serves that key for every other
+    /// Zotero key is empty: Better BibTeX serves that key for every other
     /// item. Items without a key are left out; malformed item keys are never
     /// sent.
-    pub fn keys(&self, library_id: Option<i64>, item_keys: &[&str]) -> Result<BTreeMap<String, String>, BbtError> {
+    pub(crate) fn key_batch(
+        &self,
+        library_id: Option<i64>,
+        wanted: &[&str],
+        until: Instant,
+    ) -> Result<BTreeMap<String, String>, BbtError> {
         let mut found = BTreeMap::new();
-        let wanted: Vec<&str> = item_keys.iter().copied().filter(|key| item_key_shape(key)).collect();
-        if wanted.len() > MAX_LIVE_KEYS {
+        if wanted.len() > BATCH {
             return Err(BbtError::TooLarge);
         }
-        let until = Instant::now() + KEYS_DEADLINE;
-        for batch in wanted.chunks(BATCH) {
-            if Instant::now() >= until {
-                return Err(TransportError::TimedOut.into());
-            }
-            let names: Vec<String> = batch
-                .iter()
-                .map(|key| match library_id {
-                    Some(id) => format!("{id}:{key}"),
-                    None => (*key).to_owned(),
-                })
-                .collect();
-            let result = self.call_until("item.citationkey", json!([names]), until, BbtError::Unavailable)?;
-            let map = result.as_object().ok_or(BbtError::Malformed)?;
-            for (name, key) in batch.iter().zip(&names) {
-                match map.get(key) {
-                    // A key longer than any real one marks a damaged answer.
-                    Some(Value::String(citation_key)) if citation_key.len() > MAX_KEY_BYTES => {
-                        return Err(BbtError::Malformed);
-                    }
-                    Some(Value::String(citation_key)) if !citation_key.trim().is_empty() => {
-                        found.insert((*name).to_owned(), citation_key.clone());
-                    }
-                    Some(Value::String(_) | Value::Null) => {}
-                    // Better BibTeX answers for every key it was asked about.
-                    Some(_) | None => return Err(BbtError::Malformed),
+        let wanted: Vec<_> = wanted.iter().copied().filter(|key| item_key_shape(key)).collect();
+        if wanted.is_empty() {
+            return Ok(found);
+        }
+        let names: Vec<String> = wanted
+            .iter()
+            .map(|key| match library_id {
+                Some(id) => format!("{id}:{key}"),
+                None => (*key).to_owned(),
+            })
+            .collect();
+        let result = self.call_until("item.citationkey", json!([names]), until)?;
+        let map = result.as_object().ok_or(BbtError::Malformed)?;
+        for (name, key) in wanted.iter().zip(&names) {
+            match map.get(key) {
+                // A key longer than any real one marks a damaged answer.
+                Some(Value::String(citation_key)) if citation_key.len() > MAX_KEY_BYTES => {
+                    return Err(BbtError::Malformed);
                 }
+                Some(Value::String(citation_key)) if !citation_key.trim().is_empty() => {
+                    found.insert((*name).to_owned(), citation_key.clone());
+                }
+                Some(Value::String(_) | Value::Null) => {}
+                // Better BibTeX answers for every key it was asked about.
+                Some(_) | None => return Err(BbtError::Malformed),
             }
         }
         Ok(found)
@@ -283,13 +324,8 @@ impl LiveBbt {
             None => json!([citekeys, translator]),
         };
         let until = Instant::now() + KEYS_DEADLINE;
-        match self.call_until("item.export", params, until, BbtError::Unavailable)? {
+        match self.call_until("item.export", params, until)? {
             Value::String(text) => Ok(text),
-            // Better BibTeX before 6 answered [status, content type, text].
-            Value::Array(mut parts) if parts.len() == 3 && parts[0] == 200 => match parts.pop() {
-                Some(Value::String(text)) => Ok(text),
-                _ => Err(BbtError::Malformed),
-            },
             _ => Err(BbtError::Malformed),
         }
     }
@@ -348,8 +384,10 @@ impl LiveBbt {
         })?)
     }
 
-    /// `missing` is the error for a Better BibTeX that lacks `method`.
-    fn call_until(&self, method: &str, params: Value, until: Instant, missing: BbtError) -> Result<Value, BbtError> {
+    fn call_until(&self, method: &str, params: Value, until: Instant) -> Result<Value, BbtError> {
+        if Instant::now() >= until {
+            return Err(TransportError::TimedOut.into());
+        }
         let body = json!({"jsonrpc": "2.0", "method": method, "params": params, "id": 1}).to_string();
         let request = format!(
             "POST /better-bibtex/json-rpc HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nUser-Agent: Ibis/{}\r\n\
@@ -368,13 +406,8 @@ impl LiveBbt {
             _ => return Err(BbtError::Malformed),
         }
         let mut answer: Value = serde_json::from_slice(&response.body).map_err(|_| BbtError::Malformed)?;
-        if let Some(error) = answer.get("error") {
-            // An older Better BibTeX without this method.
-            return Err(if error.get("code").and_then(Value::as_i64) == Some(-32601) {
-                missing
-            } else {
-                BbtError::Malformed
-            });
+        if answer.get("error").is_some() {
+            return Err(BbtError::Malformed);
         }
         answer.get_mut("result").map(Value::take).ok_or(BbtError::Malformed)
     }

@@ -2,15 +2,15 @@
 use crate::pdf::PdfReader;
 use crate::reading::{DocumentText, SourceAttachment, TextState};
 use crate::zotero_local::api::{Transport, TransportError};
-use crate::zotero_local::bbt::{BbtError, BbtLibrary, LiveBbt};
+use crate::zotero_local::bbt::{BbtError, BbtLibrary, KeyBudget, KeyScan, LiveBbt};
 use crate::zotero_local::closed;
 pub use crate::zotero_local::closed::ClosedError;
 pub use crate::zotero_local::discovery;
 use crate::zotero_local::fulltext;
 pub use crate::zotero_local::fulltext::ChildKind;
 pub use crate::zotero_local::libraries::Group;
+use crate::zotero_local::live::{Budget, Limits, LiveReader, LiveWarning};
 pub use crate::zotero_local::live::{Library, LiveError};
-use crate::zotero_local::live::{Limits, LiveReader, LiveWarning};
 pub use crate::zotero_local::{DEFAULT_PORT, LocalZotero};
 use crate::zotero_local::{libraries, valid_key};
 use crate::{
@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use thiserror::Error;
 
@@ -78,6 +78,9 @@ impl ZoteroError {
     pub fn reason(self) -> Option<ErrorReason> {
         match self {
             Self::AttachmentOutsideLibrary => Some(ErrorReason::AttachmentOutsideLibrary),
+            Self::Live(LiveError::TooOld) | Self::Closed(closed::ClosedError::TooOld) => {
+                Some(ErrorReason::ZoteroUpdateNeeded)
+            }
             Self::Live(LiveError::NotAllowed) => Some(ErrorReason::ZoteroSharingOff),
             Self::ProfileNeeded => Some(ErrorReason::ZoteroProfileNeeded),
             Self::Closed(closed::ClosedError::NotFound) => Some(ErrorReason::ZoteroNotFound),
@@ -91,7 +94,6 @@ impl ZoteroError {
                 | closed::ClosedError::PrivateStorage
                 | closed::ClosedError::LockPermissions
                 | closed::ClosedError::Damaged
-                | closed::ClosedError::TooOld
                 | closed::ClosedError::NeedsRecovery,
             ) => Some(ErrorReason::ZoteroNeedsOpening),
             // Passing trouble: the same read may work, so nothing else is advised.
@@ -141,6 +143,9 @@ pub struct ZoteroSource {
     /// The profile to read while Zotero is closed, by its safe name.
     profile_name: Option<String>,
     better_bibtex: bool,
+    live_bbt: Vec<LiveBbtState>,
+    next_bbt_library: usize,
+    live_inventory: Arc<()>,
     /// Groups the last closed read listed; Zotero has no API while closed.
     closed_groups: Vec<Group>,
     /// What the last closed read found of attachments; nothing after a live
@@ -162,13 +167,21 @@ type Retracted = BTreeMap<LibraryId, BTreeSet<String>>;
 type ClosedAttachments = BTreeMap<LibraryId, BTreeMap<String, Vec<closed::ClosedAttachment>>>;
 impl Default for ZoteroSource {
     fn default() -> Self {
+        Self::for_libraries(&[Library::User])
+    }
+}
+impl ZoteroSource {
+    fn for_libraries(libraries: &[Library]) -> Self {
         Self {
-            readers: Self::readers(&[Library::User]),
+            readers: Self::readers(libraries),
             profile: Profile::Known(vec![]),
             current: vec![],
             mode: None,
             profile_name: None,
             better_bibtex: true,
+            live_bbt: vec![],
+            next_bbt_library: 0,
+            live_inventory: Arc::default(),
             closed_groups: vec![],
             closed_attachments: None,
             search_children: Arc::default(),
@@ -176,8 +189,6 @@ impl Default for ZoteroSource {
             data: None,
         }
     }
-}
-impl ZoteroSource {
     /// A source that reads `libraries`, in that order. The personal library
     /// is read only when chosen; a group is never replaced by another library.
     pub fn new(libraries: &[Library]) -> Result<Self, ZoteroError> {
@@ -192,19 +203,7 @@ impl ZoteroSource {
         if libraries.is_empty() || libraries.len() > MAX_LIBRARIES || !unique || !libraries.iter().all(valid) {
             return Err(ZoteroError::Selection);
         }
-        Ok(Self {
-            readers: Self::readers(libraries),
-            profile: Profile::Known(vec![]),
-            current: vec![],
-            mode: None,
-            profile_name: None,
-            better_bibtex: true,
-            closed_groups: vec![],
-            closed_attachments: None,
-            search_children: Arc::default(),
-            retracted: Arc::default(),
-            data: None,
-        })
+        Ok(Self::for_libraries(libraries))
     }
     /// Choose the profile for private reads. Zotero's API answers for whichever
     /// profile it opened.
@@ -231,6 +230,11 @@ impl ZoteroSource {
         self.profile = Profile::Known(identity.to_vec());
         self
     }
+    /// Only a uniquely identified local profile can validate a saved
+    /// snapshot before the running owner has answered.
+    pub fn use_native_profile(&mut self) {
+        self.profile = read_profile(here().as_ref().map_err(|error| *error));
+    }
     /// Resolve live/closed identity from read-only, caller-supplied discovery.
     pub fn use_discovery(&mut self, found: &discovery::Discovery) {
         self.profile = read_profile(Ok(found));
@@ -250,21 +254,8 @@ impl ZoteroSource {
             Profile::Running => None,
         }
     }
-    /// One refresh of the whole choice stays within one library's limits:
-    /// each library gets an equal share of the requests, memory, items and time.
     fn readers(libraries: &[Library]) -> Vec<LiveReader> {
-        let whole = Limits::default();
-        let share = u32::try_from(libraries.len()).unwrap_or(u32::MAX).max(1);
-        let limits = Limits {
-            requests: whole.requests / share as usize,
-            bytes: whole.bytes / share as usize,
-            items: whole.items / share as usize,
-            elapsed: whole.elapsed / share,
-        };
-        libraries
-            .iter()
-            .map(|library| LiveReader::with_limits(*library, limits))
-            .collect()
+        libraries.iter().copied().map(LiveReader::new).collect()
     }
     pub fn libraries(&self) -> Vec<Library> {
         self.readers.iter().map(LiveReader::library).collect()
@@ -276,7 +267,45 @@ impl ZoteroSource {
     pub fn mode(&self) -> Option<ZoteroMode> {
         self.mode
     }
-    pub fn refresh_local(
+    /// Whether an independent Better BibTeX check is needed. Such a refresh
+    /// reuses the raw and mapped libraries when their respective inputs match.
+    pub fn check_better_bibtex(&self) -> bool {
+        self.mode == Some(ZoteroMode::Live)
+            && self.better_bibtex
+            && self.readers.iter().any(|reader| reader.iter_items().any(needs_bbt))
+    }
+
+    /// Compare the Zotero inventories without fetching bibliographic payloads.
+    pub fn picker_unchanged(
+        &self,
+        transport: &mut impl Transport,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<bool, ZoteroError> {
+        if self.mode != Some(ZoteroMode::Live) {
+            return Ok(false);
+        }
+        let mut budget = Budget::new(Limits::default(), cancelled);
+        if self.profile == Profile::Running {
+            let owner = running_owner(transport, &mut budget)?;
+            if self
+                .readers
+                .iter()
+                .zip(&self.current)
+                .any(|(reader, loaded)| library_id(&owner, reader.library()) != loaded.library)
+            {
+                return Ok(false);
+            }
+        }
+        for reader in &self.readers {
+            if !reader.matches_inventory(transport, &mut budget).map_err(live_error)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    #[cfg(test)]
+    fn refresh_local(
         &mut self,
         port: u16,
         reload: bool,
@@ -310,11 +339,20 @@ impl ZoteroSource {
         self.refresh_discovered(
             DEFAULT_PORT,
             found.as_ref().map_err(|error| *error),
-            cache.as_deref(),
+            cache.as_deref().map(closed::ClosedReader::new),
             reload,
             cancelled,
             on_full,
         )
+    }
+
+    fn live_directory(&self, choice: Result<PathBuf, ZoteroError>) -> Option<PathBuf> {
+        // A profile selected for closed reads cannot establish which
+        // directory the running API serves.
+        match self.profile {
+            Profile::Known(_) => choice.ok().map(|data| closed::trusted_folder(&data)),
+            Profile::Running => None,
+        }
     }
 
     /// Refresh through the local API and the caller's discovered directories.
@@ -323,7 +361,7 @@ impl ZoteroSource {
         &mut self,
         port: u16,
         found: Result<&discovery::Discovery, ZoteroError>,
-        cache: Option<&Path>,
+        reader: Option<closed::ClosedReader>,
         reload: bool,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
         on_full: &mut impl FnMut() -> Result<(), LiveError>,
@@ -335,15 +373,15 @@ impl ZoteroSource {
         let data = found.and_then(|found| chosen_directory(found, self.profile_name.as_deref()));
         match self.refresh_observed(port, reload, &|| cancelled(), on_full) {
             Ok(loaded) => {
-                self.data = data.ok().map(|data| closed::trusted_folder(&data));
+                self.data = self.live_directory(data);
                 return Ok(loaded);
             }
             Err(refusal @ ZoteroError::Live(LiveError::NotAllowed)) => {
-                let (Ok(data), Some(cache)) = (data, cache) else {
+                let (Ok(data), Some(reader)) = (data, reader) else {
                     return Err(refusal);
                 };
                 on_full()?;
-                return self.publish_committed(&data, cache, cancelled);
+                return self.publish_committed(&data, reader, cancelled);
             }
             Err(ZoteroError::Live(LiveError::Transport(TransportError::Unreachable))) => (),
             Err(error) => return Err(error),
@@ -353,9 +391,10 @@ impl ZoteroSource {
             return Err(LiveError::Cancelled.into());
         }
         let data = data?;
-        let cache = cache.ok_or(closed::ClosedError::PrivateStorage)?;
-        let acquired = read_closed_at(&data, cache, cancelled.clone())
-            .map_err(|error| chosen_read_failed(error, self.profile_name.as_deref()))?;
+        let reader = reader.ok_or(closed::ClosedError::PrivateStorage)?;
+        let acquired = reader
+            .read_selected(&data, self.libraries(), cancelled.clone())
+            .map_err(|error| chosen_read_failed(error.into(), self.profile_name.as_deref()))?;
         self.publish_closed(&acquired, Some(&data), &|| cancelled())
     }
 
@@ -378,13 +417,13 @@ impl ZoteroSource {
         let profile = self.profile_name.as_deref().ok_or(ZoteroError::ProfileNeeded)?;
         let data = chosen_directory(found, Some(profile))?;
         self.use_discovery(found);
-        self.publish_committed(&data, cache, cancelled)
+        self.publish_committed(&data, closed::ClosedReader::new(cache), cancelled)
     }
 
     fn publish_committed(
         &mut self,
         data: &Path,
-        cache: &Path,
+        reader: closed::ClosedReader,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
         let unavailable = |error: ZoteroError| {
@@ -394,8 +433,8 @@ impl ZoteroSource {
                 LiveError::NotAllowed.into()
             }
         };
-        let copy = closed::ClosedReader::new(cache)
-            .read_committed(data, cancelled.clone())
+        let copy = reader
+            .read_committed(data, self.libraries(), cancelled.clone())
             .map_err(|error| unavailable(error.into()))?;
         let mode = ZoteroMode::Cached {
             read_at_ms: copy.read_at_ms,
@@ -419,38 +458,63 @@ impl ZoteroSource {
         cancelled: &impl Fn() -> bool,
         on_full: &mut impl FnMut() -> Result<(), LiveError>,
     ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
+        let mut budget = Budget::new(Limits::default(), cancelled);
         let profile = match &self.profile {
             Profile::Known(profile) => profile.clone(),
-            Profile::Running => running_owner(transport)?,
+            Profile::Running => running_owner(transport, &mut budget)?,
         };
         // Every chosen library is read before any is published, so a
         // failure keeps the last complete set.
-        let mut readers = self.readers.clone();
+        let ids: Vec<_> = self
+            .readers
+            .iter()
+            .map(|reader| library_id(&profile, reader.library()))
+            .collect();
+        let same_selection =
+            self.mode == Some(ZoteroMode::Live) && self.current.iter().map(|loaded| &loaded.library).eq(&ids);
+        let mut readers = if same_selection {
+            self.readers.clone()
+        } else {
+            Self::readers(&self.libraries())
+        };
         for reader in &mut readers {
             reader
-                .refresh_observed(transport, reload, cancelled, on_full)
+                .refresh_with_budget(transport, reload, &mut budget, on_full)
                 .map_err(live_error)?;
         }
         // The same owner on both sides of the read: the items are that owner's.
-        if self.profile == Profile::Running && running_owner(transport)? != profile {
+        if self.profile == Profile::Running && running_owner(transport, &mut budget)? != profile {
             return Err(LiveError::Changing.into());
         }
-        let mut keys = BbtKeys {
-            bbt,
-            libraries: None,
-            groups: None,
+        let mut key_states = vec![LiveBbtState::default(); readers.len()];
+        let next_bbt_library = if let Some(bbt) = bbt.filter(|_| self.better_bibtex) {
+            self.refresh_bbt(transport, bbt, &readers, same_selection, &mut key_states, cancelled)
+        } else {
+            0
         };
         let mut loaded = Vec::with_capacity(readers.len());
-        for reader in &readers {
-            // Better BibTeX key changes leave Zotero's item versions alone, so
-            // every refresh asks again for every item without its own key.
-            let keyless: Vec<&str> = reader
-                .items()
-                .into_iter()
-                .filter(|raw| raw.fields.get("citationKey").is_none_or(|key| key.trim().is_empty()))
-                .map(|raw| raw.key.as_str())
-                .collect();
-            let mut warnings: Vec<_> = reader
+        for (i, ((reader, id), keys)) in readers.iter().zip(ids).zip(&key_states).enumerate() {
+            if cancelled() {
+                return Err(LiveError::Cancelled.into());
+            }
+            if same_selection && reader.same_state(&self.readers[i]) {
+                let previous = &self.current[i];
+                if self
+                    .live_bbt
+                    .get(i)
+                    .map_or(keys.scan.values.is_empty() && !keys.unknown, |old| {
+                        keys.same_publication(old)
+                    })
+                {
+                    loaded.push(previous.clone());
+                    continue;
+                }
+                if let Some(previous) = reuse_live_mapping(previous, reader, keys, self.live_bbt.get(i), cancelled)? {
+                    loaded.push(previous);
+                    continue;
+                }
+            }
+            let warnings: Vec<_> = reader
                 .warnings()
                 .map(|warning| SourceWarning {
                     code: match warning {
@@ -464,43 +528,116 @@ impl ZoteroSource {
                     field: None,
                 })
                 .collect();
-            let bbt_keys = if !self.better_bibtex {
-                BTreeMap::new()
-            } else {
-                keys.find(transport, reader.library(), &keyless).unwrap_or_else(|()| {
-                    warnings.push(SourceWarning {
-                        code: WarningCode::CitationKeysUnavailable,
-                        line: None,
-                        key: None,
-                        entry: None,
-                        cause: None,
-                        field: None,
-                    });
-                    BTreeMap::new()
-                })
-            };
-            if cancelled() {
-                return Err(LiveError::Cancelled.into());
-            }
-            let mapped = self.map_items(
-                library_id(&profile, reader.library()),
-                reader.items().into_iter().map(|raw| ZoteroItem {
-                    better_bibtex_keys: bbt_keys.get(&raw.key).cloned().into_iter().collect(),
-                    ..raw.into()
-                }),
+            let mut mapped = self.map_items(
+                id,
+                reader.iter_items().map(|raw| keys.item(raw)),
                 reader.collections(),
                 warnings,
                 ZoteroMode::Live,
                 cancelled,
             )?;
+            if keys.unknown {
+                Arc::make_mut(&mut mapped)
+                    .warnings
+                    .push(SourceWarning::at(WarningCode::CitationKeysUnavailable, None));
+            }
             loaded.push(mapped);
         }
+        if cancelled() {
+            return Err(LiveError::Cancelled.into());
+        }
+        if !same_selection
+            || readers
+                .iter()
+                .zip(&self.readers)
+                .any(|(next, old)| !next.same_state(old))
+        {
+            self.live_inventory = Arc::default();
+            self.search_children = Arc::default();
+        }
         self.readers = readers;
+        self.live_bbt = key_states;
+        self.next_bbt_library = next_bbt_library;
         self.current = loaded.clone();
         self.mode = Some(ZoteroMode::Live);
         self.closed_attachments = None;
-        self.search_children = Arc::default();
         Ok(loaded)
+    }
+
+    fn refresh_bbt(
+        &self,
+        transport: &mut impl Transport,
+        bbt: LiveBbt,
+        readers: &[LiveReader],
+        same_selection: bool,
+        states: &mut [LiveBbtState],
+        cancelled: &impl Fn() -> bool,
+    ) -> usize {
+        let mut budget = KeyBudget::default();
+        let mut lookup = BbtKeys {
+            bbt,
+            libraries: None,
+            groups: None,
+        };
+        let start = if same_selection { self.next_bbt_library } else { 0 };
+        let mut resume = None;
+        for offset in 0..readers.len() {
+            if cancelled() {
+                break;
+            }
+            let i = (start + offset) % readers.len();
+            let reader = &readers[i];
+            let old_reader = &self.readers[i];
+            let continuous = same_selection
+                && reader.revision().zip(old_reader.revision()).is_some_and(
+                    |((server, version), (old_server, old_version))| server == old_server && version >= old_version,
+                );
+            let old = self.live_bbt.get(i).filter(|_| continuous);
+            let mut keys = reader
+                .iter_items()
+                .filter(|raw| needs_bbt(raw))
+                .map(|raw| raw.key.as_str())
+                .peekable();
+            if keys.peek().is_none() {
+                continue;
+            }
+            let state = &mut states[i];
+            if budget.exhausted() {
+                // The mapping of a previously resolved group has not been
+                // rechecked this pass. Keep its cursor for its next turn.
+                *state = old.cloned().unwrap_or_default();
+                if !reader.same_state(old_reader) {
+                    state.retain(reader);
+                    state.unknown = true;
+                }
+                state.unknown |= old.is_none();
+                continue;
+            }
+            match lookup.library_id(transport, reader.library(), budget.until) {
+                Ok(local_id) => {
+                    if let Some(old) = old.filter(|old| old.local_id == local_id) {
+                        *state = old.clone();
+                    }
+                    state.local_id = local_id;
+                    if !reader.same_state(old_reader) {
+                        state.retain(reader);
+                    }
+                    match state.scan.advance(keys, &mut budget, cancelled, |batch, until| {
+                        bbt.key_batch(local_id, batch, until)
+                    }) {
+                        Ok(complete) => state.unknown = !complete,
+                        Err(BbtError::Unavailable) => *state = LiveBbtState::default(),
+                        Err(_) => state.unknown = true,
+                    }
+                }
+                Err(BbtError::Unavailable) => {}
+                Err(_) => state.unknown = true,
+            }
+            if budget.exhausted() {
+                resume.get_or_insert((i + 1) % readers.len());
+            }
+        }
+        resume.unwrap_or(start)
     }
     fn publish_closed(
         &mut self,
@@ -551,21 +688,16 @@ impl ZoteroSource {
                     }
                     _ => None,
                 })
-                .map(|code| (code, None))
                 .chain(
-                    (self.better_bibtex && snapshot.better_bibtex_unknown).then_some((
-                        WarningCode::CitationKeysUnavailable,
-                        snapshot
-                            .better_bibtex_unmoved
-                            .then_some(crate::WarningCause::KeysNotMoved),
-                    )),
+                    (self.better_bibtex && snapshot.better_bibtex_unknown)
+                        .then_some(WarningCode::CitationKeysUnavailable),
                 )
-                .map(|(code, cause)| SourceWarning {
+                .map(|code| SourceWarning {
                     code,
                     line: None,
                     key: None,
                     entry: None,
-                    cause,
+                    cause: None,
                     field: None,
                 })
                 .collect();
@@ -593,8 +725,8 @@ impl ZoteroSource {
             children.insert(
                 id,
                 fulltext::SearchChildren {
-                    pdfs,
-                    notes: notes.clone().map(|note| note.parent.clone()).collect(),
+                    pdfs: snapshot.attachments.as_ref().map(|_| pdfs),
+                    notes: Some(notes.clone().map(|note| note.parent.clone()).collect()),
                     note_text: notes.map(|note| (note.parent.clone(), note.text.clone())).collect(),
                     attachments: Vec::new(),
                     read: snapshot
@@ -669,6 +801,8 @@ impl ZoteroSource {
         self.retracted = Arc::new(retracted);
         self.data = data.map(closed::trusted_folder);
         self.readers = Self::readers(&chosen);
+        self.live_bbt.clear();
+        self.next_bbt_library = 0;
         self.closed_groups = closed_groups(snapshot);
         Ok(loaded)
     }
@@ -703,9 +837,9 @@ pub(crate) fn map_zotero_items<'a>(
     mut warnings: Vec<SourceWarning>,
     cancelled: &impl Fn() -> bool,
 ) -> Result<Arc<LoadedLibrary>, ZoteroError> {
-    // While Better BibTeX's keys are unknown, an item keeps only Zotero's
-    // own key or a key pinned in Extra, which Better BibTeX always uses;
-    // an item with neither keeps no key, so key output stays refused.
+    // An uncertain closed BBT sidecar cannot supply keys. Live reads pass
+    // only keys from validated batches and attach their progress warning
+    // after mapping.
     let keys_unknown = warnings
         .iter()
         .any(|warning| warning.code == WarningCode::CitationKeysUnavailable);
@@ -853,25 +987,17 @@ pub(crate) fn map_zotero_items<'a>(
 }
 
 impl ZoteroSource {
-    /// Read the live child inventory as part of loading a library so typing
-    /// never needs a request to Zotero, even for a holdings filter.
-    pub fn prepare_search(&mut self, port: u16, cancelled: &dyn Fn() -> bool) {
-        if self.mode != Some(ZoteroMode::Live) {
-            return;
+    pub fn search_reading(&self) -> ZoteroReading {
+        let mut reading = self.reading();
+        if self.mode == Some(ZoteroMode::Live) {
+            reading.live_revisions = Some(
+                self.readers
+                    .iter()
+                    .map(|reader| reader.revision().map(|(server, version)| (server.to_owned(), version)))
+                    .collect(),
+            );
         }
-        let mut transport = LocalZotero::on_port(port).with_byte_budget(64 * 1024 * 1024);
-        let children = self
-            .current
-            .iter()
-            .zip(self.libraries())
-            .map(|(loaded, library)| {
-                (
-                    loaded.library.clone(),
-                    fulltext::search_children(&mut transport, library, cancelled),
-                )
-            })
-            .collect();
-        self.search_children = Arc::new(children);
+        reading
     }
 
     /// What reading attachments needs, taken out of the source so that no lock
@@ -887,6 +1013,8 @@ impl ZoteroSource {
             mode: self.mode,
             closed: self.closed_attachments.clone(),
             search_children: self.search_children.clone(),
+            live_revisions: None,
+            live_inventory: self.live_inventory.clone(),
             retracted: self.retracted.clone(),
             data: self.data.clone(),
             base_folder: Arc::default(),
@@ -904,13 +1032,48 @@ pub struct ZoteroReading {
     mode: Option<ZoteroMode>,
     closed: Option<Arc<ClosedAttachments>>,
     search_children: Arc<SearchChildren>,
+    live_revisions: Option<Vec<Option<(String, u64)>>>,
+    /// Changes with the top-level inventory, including a full reread. A
+    /// Better BibTeX edit preserves it, as does completion of the holdings.
+    live_inventory: Arc<()>,
     retracted: Arc<Retracted>,
     data: Option<PathBuf>,
     /// The closed profile's base folder, read from its preferences once.
     base_folder: Arc<std::sync::OnceLock<Option<PathBuf>>>,
 }
 impl ZoteroReading {
+    pub fn needs_child_inventory(&self) -> bool {
+        self.live_revisions.is_some()
+    }
+
+    /// Read holdings for this exact live publication, outside source locks.
+    pub fn with_child_inventory(mut self, port: u16, cancelled: &dyn Fn() -> bool) -> Self {
+        let Some(revisions) = self.live_revisions.take() else {
+            return self;
+        };
+        let mut transport = LocalZotero::on_port(port)
+            .with_deadline(Duration::from_secs(10))
+            .with_byte_budget(64 * 1024 * 1024);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let stop = || cancelled() || Instant::now() >= deadline;
+        self.search_children = Arc::new(
+            self.libraries
+                .iter()
+                .zip(revisions)
+                .filter_map(|((id, library), revision)| {
+                    let (server, version) = revision?;
+                    let children = fulltext::search_children(&mut transport, *library, (&server, version), &stop);
+                    Some((id.clone(), children))
+                })
+                .collect(),
+        );
+        self
+    }
+
     pub fn same_search_content(&self, other: &Self) -> bool {
+        if self.mode == Some(ZoteroMode::Live) && other.mode == self.mode {
+            return Arc::ptr_eq(&self.live_inventory, &other.live_inventory);
+        }
         self.mode == other.mode
             && self.libraries == other.libraries
             && self.search_children == other.search_children
@@ -920,7 +1083,7 @@ impl ZoteroReading {
     }
 
     /// Items whose attachments Zotero's reader showed, each with the newest
-    /// time in seconds since 1970 (Zotero 9 and later), with no source I/O.
+    /// time in seconds since 1970, with no source I/O.
     pub fn read_times(&self) -> impl Iterator<Item = (ItemRef, i64)> + '_ {
         self.search_children.iter().flat_map(|(library, children)| {
             children.read.iter().map(|(key, time)| {
@@ -946,10 +1109,10 @@ impl ZoteroReading {
     /// Parent keys from the current publication, with no source I/O.
     pub fn holding_parents(&self, id: &LibraryId, kind: ChildKind) -> Option<&BTreeSet<String>> {
         let children = self.search_children.get(id)?;
-        Some(match kind {
-            ChildKind::Pdf => &children.pdfs,
-            ChildKind::Note => &children.notes,
-        })
+        match kind {
+            ChildKind::Pdf => children.pdfs.as_ref(),
+            ChildKind::Note => children.notes.as_ref(),
+        }
     }
 
     /// Feed a local search index with note text and Zotero's already indexed
@@ -958,12 +1121,15 @@ impl ZoteroReading {
         &self,
         transport: LocalZotero,
         content: &mut ibis_core::search::SearchContent,
+        resolve: impl Fn(ItemRef) -> ItemRef,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) {
         let mut transport = transport.with_byte_budget(32 * 1024 * 1024);
-        let item = |library: &LibraryId, key: &str| ItemRef {
-            library: library.clone(),
-            key: key.into(),
+        let item = |library: &LibraryId, key: &str| {
+            resolve(ItemRef {
+                library: library.clone(),
+                key: key.into(),
+            })
         };
         for (id, library) in &self.libraries {
             if cancelled() || !content.has_room() {
@@ -1160,11 +1326,11 @@ impl ZoteroReading {
         let library = self.library(library).map_err(|_| BbtError::Unavailable)?;
         let bbt = LiveBbt::on_port(port);
         let mut keys = BbtKeys {
-            bbt: Some(bbt),
+            bbt,
             libraries: None,
             groups: None,
         };
-        let local = keys.library_id(transport, library)?;
+        let local = keys.library_id(transport, library, KeyBudget::default().until)?;
         bbt.export(local, citekeys, biblatex)
     }
 
@@ -1185,7 +1351,7 @@ impl ZoteroReading {
                     .filter(|found| !found.link_only)
                     .map(|found| found.key)
                     .collect(),
-                Err(fulltext::TextError::Transport(TransportError::Unreachable)) => {
+                Err(fulltext::TextError::Live(LiveError::Transport(TransportError::Unreachable))) => {
                     return self.closed_annotations(library, parent, cancelled);
                 }
                 Err(error) => return Err(text_error(error)),
@@ -1393,10 +1559,110 @@ const BASE_FOLDER: &str = "attachments:";
 
 fn text_error(error: fulltext::TextError) -> ZoteroError {
     match error {
-        fulltext::TextError::Transport(transport) => LiveError::Transport(transport).into(),
+        fulltext::TextError::Live(error) => live_error(error),
         fulltext::TextError::TooLarge => LiveError::Limit.into(),
         fulltext::TextError::Malformed => ZoteroError::InvalidData,
     }
+}
+
+fn needs_bbt(raw: &crate::zotero_local::live::ItemData) -> bool {
+    raw.fields.get("citationKey").is_none_or(|key| key.trim().is_empty())
+}
+
+#[derive(Clone, Default)]
+struct LiveBbtState {
+    local_id: Option<i64>,
+    scan: KeyScan,
+    unknown: bool,
+}
+
+impl LiveBbtState {
+    fn item(&self, raw: &crate::zotero_local::live::ItemData) -> ZoteroItem {
+        ZoteroItem {
+            better_bibtex_keys: self
+                .scan
+                .values
+                .get(&raw.key)
+                .filter(|_| needs_bbt(raw))
+                .cloned()
+                .into_iter()
+                .collect(),
+            ..raw.into()
+        }
+    }
+
+    fn retain(&mut self, reader: &LiveReader) {
+        let eligible = |key: &String| reader.item(key).is_some_and(needs_bbt);
+        if self.scan.values.keys().any(|key| !eligible(key)) {
+            Arc::make_mut(&mut self.scan.values).retain(|key, _| eligible(key));
+        }
+    }
+
+    fn same_publication(&self, old: &Self) -> bool {
+        self.unknown == old.unknown
+            && (Arc::ptr_eq(&self.scan.values, &old.scan.values) || self.scan.values == old.scan.values)
+    }
+}
+
+/// Reuse the validated objects for a key-only refresh. When mapping diagnostics
+/// need updating, the full mapper also rebuilds their entry labels.
+fn reuse_live_mapping(
+    previous: &LoadedLibrary,
+    reader: &LiveReader,
+    keys: &LiveBbtState,
+    old: Option<&LiveBbtState>,
+    cancelled: &impl Fn() -> bool,
+) -> Result<Option<Arc<LoadedLibrary>>, ZoteroError> {
+    let empty = BTreeMap::new();
+    let old = old.map_or(&empty, |old| &old.scan.values);
+    let current = &keys.scan.values;
+    let mut changed: BTreeSet<_> = old
+        .keys()
+        .chain(current.keys())
+        .filter(|key| old.get(*key) != current.get(*key))
+        .map(String::as_str)
+        .collect();
+    let mut next = previous.clone();
+    if !changed.is_empty() {
+        if previous.warnings.iter().any(|warning| warning.cause.is_some()) {
+            return Ok(None);
+        }
+        let mut records = Vec::new();
+        let mut reused = Vec::new();
+        for (position, object) in previous.snapshot.objects().iter().enumerate() {
+            if cancelled() {
+                return Err(LiveError::Cancelled.into());
+            }
+            if let LibraryObject::Record(record) = &object.object
+                && changed.remove(record.id.key.as_str())
+            {
+                let Some(raw) = reader.item(&record.id.key) else {
+                    return Ok(None);
+                };
+                let Ok(mapped) = zotero::map_item(previous.library.clone(), &keys.item(raw)) else {
+                    return Ok(None);
+                };
+                if !mapped.warnings.is_empty() {
+                    return Ok(None);
+                }
+                records.push(LibraryObject::Record(mapped.record));
+            } else {
+                reused.push(position);
+            }
+        }
+        if !changed.is_empty() {
+            return Ok(None);
+        }
+        next.snapshot =
+            Snapshot::new_reusing(records, &previous.snapshot, &reused).map_err(|_| ZoteroError::InvalidData)?;
+    }
+    next.warnings
+        .retain(|warning| warning.code != WarningCode::CitationKeysUnavailable);
+    if keys.unknown {
+        next.warnings
+            .push(SourceWarning::at(WarningCode::CitationKeysUnavailable, None));
+    }
+    Ok(Some(Arc::new(next)))
 }
 
 /// Better BibTeX's keys during one live refresh. Its JSON-RPC names a group
@@ -1405,54 +1671,31 @@ fn text_error(error: fulltext::TextError) -> ZoteroError {
 /// Ibis shows them, and each must be unique on both sides: an ambiguous name
 /// gives no keys rather than another library's.
 struct BbtKeys {
-    bbt: Option<LiveBbt>,
+    bbt: LiveBbt,
     libraries: Option<Result<Vec<BbtLibrary>, BbtError>>,
     groups: Option<Option<Vec<Group>>>,
 }
 impl BbtKeys {
-    /// `Err` means Better BibTeX holds keys this refresh cannot read. Without
-    /// Better BibTeX (Zotero answers 404) the items simply have no key.
-    fn find(
-        &mut self,
-        transport: &mut impl Transport,
-        library: Library,
-        keyless: &[&str],
-    ) -> Result<BTreeMap<String, String>, ()> {
-        let Some(bbt) = self.bbt.filter(|_| !keyless.is_empty()) else {
-            return Ok(BTreeMap::new());
-        };
-        let local = match self.library_id(transport, library) {
-            Ok(local) => local,
-            Err(BbtError::Unavailable) => return Ok(BTreeMap::new()),
-            Err(_) => return Err(()),
-        };
-        match bbt.keys(local, keyless) {
-            Ok(found) => Ok(found),
-            Err(BbtError::Unavailable) => Ok(BTreeMap::new()),
-            Err(_) => Err(()),
-        }
-    }
-
     /// Better BibTeX's own ID for `library`; `None` is the personal library.
     /// `Unavailable` without Better BibTeX; any other error when a group
     /// cannot be placed for certain.
-    fn library_id(&mut self, transport: &mut impl Transport, library: Library) -> Result<Option<i64>, BbtError> {
-        let Some(bbt) = self.bbt else {
-            return Err(BbtError::Unavailable);
-        };
+    fn library_id(
+        &mut self,
+        transport: &mut impl Transport,
+        library: Library,
+        until: Instant,
+    ) -> Result<Option<i64>, BbtError> {
         let Library::Group(id) = library else {
             return Ok(None);
         };
-        // An older Better BibTeX without `user.groups` is `Malformed`:
-        // it holds group keys this refresh cannot place.
         let known = self
             .libraries
-            .get_or_insert_with(|| bbt.libraries())
+            .get_or_insert_with(|| self.bbt.libraries_until(until))
             .as_ref()
             .map_err(|error| *error)?;
         let groups = self
             .groups
-            .get_or_insert_with(|| libraries::groups(transport).ok())
+            .get_or_insert_with(|| libraries::groups(&mut BbtGroupTransport { transport, until }).ok())
             .as_ref()
             .ok_or(BbtError::Malformed)?;
         let name = &groups
@@ -1467,21 +1710,32 @@ impl BbtKeys {
             .iter()
             .filter(|library| libraries::clean_name(&library.name) == *name);
         match (same.next(), same.next()) {
-            (Some(library), None) => Ok(Some(library.library_id)),
+            (Some(library), None)
+                if known
+                    .iter()
+                    .filter(|other| other.library_id == library.library_id)
+                    .count()
+                    == 1 =>
+            {
+                Ok(Some(library.library_id))
+            }
             _ => Err(BbtError::Malformed),
         }
     }
 }
 
-// Hold the existing private-root lease only while reading. An idle desktop
-// must not keep the per-user cache locked against a separate CLI.
-fn read_closed_at(
-    data: &Path,
-    cache: &Path,
-    cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-) -> Result<closed::ClosedSnapshot, ZoteroError> {
-    let reader = closed::ClosedReader::new(cache);
-    reader.read_cancellable(data, cancelled).map_err(Into::into)
+struct BbtGroupTransport<'a, T> {
+    transport: &'a mut T,
+    until: Instant,
+}
+
+impl<T: Transport> Transport for BbtGroupTransport<'_, T> {
+    fn get(&mut self, path: &str) -> Result<crate::zotero_local::api::Response, TransportError> {
+        if Instant::now() >= self.until {
+            return Err(TransportError::TimedOut);
+        }
+        self.transport.get(path)
+    }
 }
 
 /// The groups a closed copy lists, named as the live list names them.
@@ -1511,7 +1765,9 @@ pub fn committed_profiles(cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Res
     let Some(cache) = crate::identity::cache_dir() else {
         return Ok(Vec::new());
     };
-    match closed::ClosedReader::new(&cache).committed_profiles(here()?.directories, cancelled) {
+    let found = here()?;
+    check_profiles(&found)?;
+    match closed::ClosedReader::new(&cache).committed_profiles(found.directories, cancelled) {
         Err(error) if error != ClosedError::Cancelled => Ok(Vec::new()),
         result => result.map_err(Into::into),
     }
@@ -1532,23 +1788,27 @@ pub fn installed() -> bool {
 
 /// The groups a running Zotero lists; reads no library.
 pub fn live_groups(port: u16) -> Result<Vec<Group>, ZoteroError> {
-    libraries::groups(&mut crate::zotero_local::LocalZotero::on_port(port)).map_err(|error| match error {
-        crate::zotero_local::api::ZoteroError::NotAllowed => LiveError::NotAllowed.into(),
-        crate::zotero_local::api::ZoteroError::Transport(transport) => LiveError::Transport(transport).into(),
-        _ => LiveError::Incomplete.into(),
-    })
+    libraries::groups(&mut crate::zotero_local::LocalZotero::on_port(port)).map_err(live_error)
+}
+
+// Names are disambiguated in discovery order. A partial registry can
+// assign a saved name to a different profile, even with an explicit choice.
+fn check_profiles(found: &discovery::Discovery) -> Result<(), ZoteroError> {
+    if !found.warnings.is_empty() || found.directories.is_empty() {
+        return Err(ZoteroError::Location);
+    }
+    Ok(())
 }
 
 fn profile_names(found: &discovery::Discovery) -> Result<Vec<String>, ZoteroError> {
-    if found.directories.is_empty() {
-        return Err(ZoteroError::Location);
-    }
+    check_profiles(found)?;
     Ok(found.directories.iter().map(|found| found.name().to_owned()).collect())
 }
 
 /// The directory to read closed. A profile asked for by name must still be
 /// there: like a missing group, it never falls back to another library.
 fn chosen_directory(found: &discovery::Discovery, profile: Option<&str>) -> Result<PathBuf, ZoteroError> {
+    check_profiles(found)?;
     if let Some(profile) = profile {
         return found
             .directories
@@ -1558,9 +1818,8 @@ fn chosen_directory(found: &discovery::Discovery, profile: Option<&str>) -> Resu
             .ok_or(ZoteroError::ProfileNeeded);
     }
     match found.directories.as_slice() {
-        [only] if found.warnings.is_empty() => Ok(only.path().to_owned()),
-        [_, _, ..] => Err(ZoteroError::ProfileNeeded),
-        _ => Err(ZoteroError::Location),
+        [only] => Ok(only.path().to_owned()),
+        _ => Err(ZoteroError::ProfileNeeded),
     }
 }
 
@@ -1602,16 +1861,8 @@ fn directory_identity(data: &Path) -> Vec<u8> {
 /// A never-synced profile has owner 0 and an empty one shows none; those can't
 /// be told apart while Zotero runs, and item keys are random, so a reference
 /// from one then finds nothing in the other.
-fn running_owner(transport: &mut impl Transport) -> Result<Vec<u8>, ZoteroError> {
-    let response = transport
-        .get("users/0/items/top?limit=1&format=json")
-        .map_err(LiveError::Transport)?;
-    if response.status == 403 {
-        return Err(LiveError::NotAllowed.into());
-    }
-    if response.status != 200 {
-        return Err(LiveError::Status(response.status).into());
-    }
+fn running_owner(transport: &mut impl Transport, budget: &mut Budget<'_>) -> Result<Vec<u8>, ZoteroError> {
+    let response = budget.get(transport, "users/0/items/top?limit=1&format=json&include=")?;
     let rows: Value = serde_json::from_slice(&response.body).map_err(|_| ZoteroError::InvalidData)?;
     let owner = rows.get(0).and_then(|row| row.pointer("/library/id")?.as_u64());
     Ok(owner_identity(owner.unwrap_or_default()))
@@ -1760,6 +2011,11 @@ mod tests {
     fn a_profiles_ini_with_several_profiles_asks_and_a_choice_reads_that_one() {
         let (_home, found) = registry(&[("Home", "/invented/home"), ("Work", "/invented/work")]);
         assert_eq!(profile_names(&found).unwrap(), ["Home", "Work"]);
+        let mut live = ZoteroSource::new(&[Library::User])
+            .unwrap()
+            .with_profile(Some("Work".into()));
+        live.use_discovery(&found);
+        assert_eq!(live.live_directory(chosen_directory(&found, live.profile())), None);
         assert_eq!(chosen_directory(&found, None), Err(ZoteroError::ProfileNeeded));
         assert_eq!(
             ZoteroError::ProfileNeeded.reason(),
@@ -1770,6 +2026,15 @@ mod tests {
             Path::new("/invented/work")
         );
     }
+    #[test]
+    fn incomplete_registry_cannot_redirect_a_saved_profile_name() {
+        // If the first profile becomes unreadable, its name would be
+        // reassigned to the second directory on the next discovery.
+        let (_home, found) = registry(&[("Lab", "relative"), ("Lab", "/invented/other")]);
+        assert!(!found.warnings.is_empty());
+        assert_eq!(chosen_directory(&found, Some("Lab")), Err(ZoteroError::Location));
+    }
+
     #[test]
     fn a_chosen_profile_that_is_gone_never_falls_back_to_another() {
         let (_home, found) = registry(&[("Home", "/invented/home")]);
@@ -1782,6 +2047,10 @@ mod tests {
             ZoteroError::Live(LiveError::NotAllowed).reason(),
             Some(ErrorReason::ZoteroSharingOff)
         );
+        assert_eq!(
+            ZoteroError::Closed(closed::ClosedError::TooOld).reason(),
+            Some(ErrorReason::ZoteroUpdateNeeded)
+        );
         for fix_by_opening in [
             closed::ClosedError::Running,
             closed::ClosedError::ProcessCheck,
@@ -1790,7 +2059,6 @@ mod tests {
             closed::ClosedError::PrivateStorage,
             closed::ClosedError::LockPermissions,
             closed::ClosedError::Damaged,
-            closed::ClosedError::TooOld,
             closed::ClosedError::NeedsRecovery,
         ] {
             assert_eq!(
@@ -1893,13 +2161,22 @@ mod tests {
     /// Zotero's local API and Better BibTeX's JSON-RPC on one loopback port,
     /// as in Zotero. SYNTH001 has no key of its own and `extra` as Extra.
     /// `bbt` is the JSON-RPC answer's status and body, changeable between
-    /// refreshes; the returned list collects the JSON-RPC requests.
-    fn serve(extra: &'static str, bbt: Answer) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+    /// refreshes. Record the JSON-RPC requests and the bibliographic requests.
+    fn serve(
+        extra: &'static str,
+        bbt: Answer,
+    ) -> (
+        u16,
+        Arc<std::sync::Mutex<Vec<String>>>,
+        Arc<std::sync::atomic::AtomicUsize>,
+    ) {
         use std::io::{BufRead, BufReader, Read, Write};
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let asked = Arc::new(std::sync::Mutex::new(vec![]));
         let seen = asked.clone();
+        let payloads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let downloaded = payloads.clone();
         // Serves until the test process ends.
         std::thread::spawn(move || {
             for stream in listener.incoming() {
@@ -1922,6 +2199,7 @@ mod tests {
                 } else if head.contains("/collections?") {
                     (200, json!([]))
                 } else {
+                    downloaded.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     (
                         200,
                         json!([
@@ -1937,18 +2215,18 @@ mod tests {
                 let _ = write!(
                     stream.get_mut(),
                     "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\n\
-                     X-Zotero-Version: 7.0.11\r\nZotero-Server-ID: invented-bbt\r\nLast-Modified-Version: 1\r\nTotal-Results: {total}\r\n\r\n",
+                     X-Zotero-Version: 10.0.6\r\nZotero-Server-ID: invented-bbt\r\nLast-Modified-Version: 1\r\nTotal-Results: {total}\r\n\r\n",
                     answer.len()
                 );
                 let _ = stream.get_mut().write_all(&answer);
             }
         });
-        (port, asked)
+        (port, asked, payloads)
     }
 
     #[test]
     fn live_reads_ask_better_bibtex_only_for_items_without_their_own_key() {
-        let (port, server) = serve("", answer(200, json!({"SYNTH001":"Invented2026"})));
+        let (port, server, _) = serve("", answer(200, json!({"SYNTH001":"Invented2026"})));
         let loaded = ZoteroSource::default()
             .refresh_local(port, false, &|| false)
             .unwrap()
@@ -1970,11 +2248,29 @@ mod tests {
     }
 
     #[test]
+    fn a_better_bibtex_edit_reuses_unchanged_payloads_and_records() {
+        let bbt = answer(200, json!({"SYNTH001":"Invented2026"}));
+        let (port, _, payloads) = serve("", bbt.clone());
+        let mut source = ZoteroSource::default();
+        let read = |source: &mut ZoteroSource| source.refresh_local(port, false, &|| false).unwrap().remove(0);
+        let first = read(&mut source);
+        let reading = source.search_reading();
+        assert!(Arc::ptr_eq(&first, &read(&mut source)));
+        *bbt.lock().unwrap() = answer(200, json!({"SYNTH001":"Edited2026"})).lock().unwrap().clone();
+        let next = read(&mut source);
+        assert!(reading.same_search_content(&source.search_reading()));
+        assert_eq!(payloads.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(keys(&next)[0], ("Edited2026".into(), CitationKeySource::BetterBibtex));
+        assert_ne!(first.snapshot.fingerprints().cite, next.snapshot.fingerprints().cite);
+        assert!(Arc::ptr_eq(&first.snapshot.objects()[1], &next.snapshot.objects()[1]));
+    }
+
+    #[test]
     fn live_better_bibtex_failures_publish_no_guessed_keys() {
         // Without Better BibTeX, Zotero answers 404: those items simply have
         // no key. Any other failure says the keys are unavailable.
         for (status, warned) in [(404, false), (500, true)] {
-            let (port, server) = serve("", answer(status, json!({})));
+            let (port, server, _) = serve("", answer(status, json!({})));
             let loaded = ZoteroSource::default()
                 .refresh_local(port, false, &|| false)
                 .unwrap()
@@ -2018,7 +2314,7 @@ mod tests {
                 },
             };
             let snapshot = closed::ClosedSnapshot {
-                schema_version: 123,
+                schema_version: 131,
                 libraries: vec![closed::ClosedLibrary {
                     library_id: 1,
                     group_id: None,
@@ -2028,7 +2324,6 @@ mod tests {
                 }],
                 warnings: vec![],
                 better_bibtex_unknown: unknown,
-                better_bibtex_unmoved: false,
                 owner: 0,
                 attachments: None,
                 notes: Vec::new(),
@@ -2130,7 +2425,7 @@ mod tests {
                 let _ = write!(
                     stream.get_mut(),
                     "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\n\
-                     X-Zotero-Version: 7.0.11\r\nZotero-Server-ID: invented-groups\r\nLast-Modified-Version: 1\r\nTotal-Results: {total}\r\n\r\n",
+                     X-Zotero-Version: 10.0.6\r\nZotero-Server-ID: invented-groups\r\nLast-Modified-Version: 1\r\nTotal-Results: {total}\r\n\r\n",
                     answer.len()
                 );
                 let _ = stream.get_mut().write_all(&answer);
@@ -2143,26 +2438,30 @@ mod tests {
         json!([{"id":1,"name":"My Library"},{"id":2,"name":"Invented group"}])
     }
 
+    fn owner_response(owner: Option<u64>) -> Response {
+        Response {
+            status: 200,
+            headers: vec![
+                ("Zotero-API-Version".into(), "3".into()),
+                ("X-Zotero-Version".into(), "10.0".into()),
+            ],
+            body: owner
+                .map_or(json!([]), |id| json!([{"library":{"id":id}}]))
+                .to_string()
+                .into_bytes(),
+        }
+    }
+
     #[test]
     fn a_profile_is_its_data_directory_and_several_go_by_the_running_owner() {
         struct Owner(Option<u64>);
         impl Transport for Owner {
             fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-                // The real transport refuses a path with a leading slash.
-                assert!(path.starts_with("users/0/items/top?"), "{path}");
-                Ok(Response {
-                    status: 200,
-                    headers: vec![],
-                    body: self
-                        .0
-                        .map_or(json!([]), |id| json!([{"library":{"id":id}}]))
-                        .to_string()
-                        .into_bytes(),
-                })
+                assert_eq!(path, "users/0/items/top?limit=1&format=json&include=");
+                Ok(owner_response(self.0))
             }
         }
         let identity = |path: &str| directory_identity(Path::new(path));
-        assert_eq!(identity("/invented/one"), identity("/invented/one"));
         assert_ne!(
             library_id(&identity("/invented/one"), Library::User),
             library_id(&identity("/invented/two"), Library::User)
@@ -2176,8 +2475,9 @@ mod tests {
             library_id(&identity("/invented/one"), Library::Group(7)),
             library_id(&identity("/invented/two"), Library::Group(7))
         );
-        assert_ne!(running_owner(&mut Owner(Some(4))), running_owner(&mut Owner(Some(5))));
-        assert_eq!(running_owner(&mut Owner(None)), running_owner(&mut Owner(Some(0))));
+        let owner = |id| running_owner(&mut Owner(id), &mut Budget::new(Limits::default(), &|| false));
+        assert_ne!(owner(Some(4)), owner(Some(5)));
+        assert_eq!(owner(None), owner(Some(0)));
     }
 
     #[test]
@@ -2185,9 +2485,10 @@ mod tests {
         struct Switching(Vec<u64>);
         impl Transport for Switching {
             fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-                let (headers, body) = if path.contains("/items/top?limit=1&") {
-                    (vec![], json!([{"library":{"id":self.0.remove(0)}}]))
-                } else {
+                if path.contains("/items/top?limit=1&") {
+                    return Ok(owner_response(Some(self.0.remove(0))));
+                }
+                let (headers, body) = {
                     let headers = [
                         ("Zotero-API-Version", "3"),
                         ("X-Zotero-Version", "10.0.6"),
@@ -2231,11 +2532,7 @@ mod tests {
         impl Transport for Owned {
             fn get(&mut self, path: &str) -> Result<Response, TransportError> {
                 if path.starts_with("users/0/items/top?limit=1&") {
-                    return Ok(Response {
-                        status: 200,
-                        headers: vec![],
-                        body: json!([{"library":{"id":self.0}}]).to_string().into_bytes(),
-                    });
+                    return Ok(owner_response(Some(self.0)));
                 }
                 self.1.get(path)
             }
@@ -2273,14 +2570,13 @@ mod tests {
         };
         let closed = |owner| {
             let snapshot = closed::ClosedSnapshot {
-                schema_version: 123,
+                schema_version: 131,
                 libraries: vec![
                     closed_library(1, None, "Invented atlas", ""),
                     closed_library(2, Some(7), "Invented atlas", ""),
                 ],
                 warnings: vec![],
                 better_bibtex_unknown: false,
-                better_bibtex_unmoved: false,
                 owner,
                 attachments: None,
                 notes: Vec::new(),
@@ -2399,14 +2695,13 @@ mod tests {
     #[test]
     fn zoteros_retraction_marks_stay_in_their_own_library() {
         let snapshot = closed::ClosedSnapshot {
-            schema_version: 123,
+            schema_version: 131,
             libraries: vec![
                 closed_library(1, None, "Invented atlas", ""),
                 closed_library(2, Some(7), "Invented group atlas", ""),
             ],
             warnings: vec![],
             better_bibtex_unknown: false,
-            better_bibtex_unmoved: false,
             owner: 0,
             attachments: None,
             notes: Vec::new(),
@@ -2432,7 +2727,6 @@ mod tests {
             libraries: vec![closed_library(1, None, "Invented atlas", "")],
             warnings: vec![closed::ClosedWarning::NewerThanTested],
             better_bibtex_unknown: false,
-            better_bibtex_unmoved: false,
             owner: 0,
             attachments: None,
             notes: Vec::new(),
@@ -2497,14 +2791,13 @@ mod tests {
             }),
         };
         let snapshot = closed::ClosedSnapshot {
-            schema_version: 123,
+            schema_version: 131,
             libraries: vec![
                 closed_library(1, None, "Invented atlas", ""),
                 closed_library(2, Some(7), "Invented group atlas", ""),
             ],
             warnings: vec![],
             better_bibtex_unknown: false,
-            better_bibtex_unmoved: false,
             owner: 0,
             notes: Vec::new(),
             attachments: Some(vec![
@@ -2671,7 +2964,7 @@ mod tests {
     #[test]
     fn closed_and_live_reads_of_chosen_libraries_publish_the_same_records() {
         let snapshot = closed::ClosedSnapshot {
-            schema_version: 123,
+            schema_version: 131,
             libraries: vec![
                 closed_library(1, None, "Invented atlas", "Personal2026"),
                 closed_library(2, Some(7), "Invented group atlas", "Group2026"),
@@ -2679,7 +2972,6 @@ mod tests {
             ],
             warnings: vec![],
             better_bibtex_unknown: false,
-            better_bibtex_unmoved: false,
             owner: 0,
             attachments: None,
             notes: Vec::new(),
@@ -2856,7 +3148,9 @@ mod tests {
             &rusqlite::Connection::open(data.path().join("zotero.sqlite")).unwrap(),
             &items,
         );
-        let acquired = read_closed_at(data.path(), cache.path(), Arc::new(|| false)).unwrap();
+        let acquired = closed::ClosedReader::new(cache.path())
+            .read_selected(data.path(), vec![Library::User], Arc::new(|| false))
+            .unwrap();
         let closed = ZoteroSource::default()
             .publish_closed(&acquired, None, &|| false)
             .unwrap()
@@ -2896,7 +3190,9 @@ mod tests {
         db.execute_batch("INSERT INTO items VALUES(17,1,'SYNTH002',1,1,'2020-01-01 00:00:00','2020-02-02 00:00:00'); INSERT INTO itemData VALUES(17,1,6);").unwrap();
         drop(db);
         let before = std::fs::read(data.path().join("zotero.sqlite")).unwrap();
-        let acquired = read_closed_at(data.path(), cache.path(), Arc::new(|| false)).unwrap();
+        let acquired = closed::ClosedReader::new(cache.path())
+            .read_selected(data.path(), vec![Library::User], Arc::new(|| false))
+            .unwrap();
         // A completed source load must release its cache lease for another
         // process/reader, rather than retaining it for the app's lifetime.
         closed::ClosedReader::new(cache.path()).read(data.path()).unwrap();

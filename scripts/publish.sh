@@ -51,7 +51,7 @@ if [ -d feed ]; then
   add "$CHANNEL/appcast-arm64.xml" feed/appcast-arm64.xml "$build"
 fi
 mkdir -p package-feeds
-for package in Ibis-Windows-x64.zip:windows-x64 Ibis-Linux-x64.deb:linux-x64; do
+for package in Ibis-Windows-x64.zip:windows-x64 Ibis-Linux-x64.zip:linux-x64; do
   asset=${package%%:*}
   name=${package##*:}
   if [ ! -f "dist/$asset" ]; then continue; fi

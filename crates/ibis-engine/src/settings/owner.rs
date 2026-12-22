@@ -1,4 +1,5 @@
 //! One queue owns every settings operation and every outside-edit report.
+use ibis_core::contract::Fingerprint as CopyFingerprint;
 use ibis_os::sync::MutexExt;
 use ibis_os::sync::attempt;
 use std::cell::RefCell;
@@ -39,6 +40,8 @@ struct WatchState {
     /// The file as the queue last saw it; see [`Owner::view`].
     view: Option<Arc<Loaded>>,
     published: Option<Published>,
+    changes: Arc<crate::picker::watches::Changes>,
+    events: crate::events::Feed,
 }
 fn publish(path: &Path, watch: &Mutex<WatchState>) {
     let view = Arc::new(settings::load(path));
@@ -52,7 +55,20 @@ fn publish(path: &Path, watch: &Mutex<WatchState>) {
         }) {
             return;
         }
+        state.changes.settings.advance();
+        if state.view.as_ref().is_none_or(|old| {
+            old.settings.portable.library != view.settings.portable.library
+                || old.settings.device.zotero_profile != view.settings.device.zotero_profile
+                || old.problem.is_some() != view.problem.is_some()
+        }) {
+            state.changes.libraries.advance();
+        }
         state.view = Some(Arc::clone(&view));
+        state.events.publish(ibis_core::contract::events::Event::Settings {
+            preferences: settings::native::preferences(&view.settings.portable),
+            pause_ai: view.settings.device.pause_ai,
+            readable: view.problem.is_none(),
+        });
         state.published.clone()
     };
     // Outside the lock: a listener may read the view again.
@@ -138,6 +154,8 @@ pub struct Owner {
     /// Durable writes' starts and ends, so odd while one runs; see [`writing`].
     writes: Arc<AtomicU64>,
     reset: Mutex<Option<Reset>>,
+    pub(crate) updates: crate::updates::Scheduler,
+    pub sync: crate::sync::health::Review,
 }
 
 /// How long an Undo receipt shows, as docs/patterns.md sets it for every
@@ -163,13 +181,46 @@ enum UndoableSettings {
         after: Box<settings::Portable>,
         /// For a backup folder copy: the copy this computer had seen before
         /// applying it, so Undo offers the copy again.
-        seen: Option<Option<super::backup::Origin>>,
+        seen: Option<FolderSeen>,
     },
     Edit {
         before: Box<Settings>,
         after: Box<Settings>,
         message: &'static str,
     },
+    Library {
+        before: Box<LibraryChoice>,
+        after: Box<LibraryChoice>,
+    },
+}
+
+struct FolderSeen {
+    folder: Option<String>,
+    before: Option<CopyFingerprint>,
+    after: CopyFingerprint,
+}
+
+impl FolderSeen {
+    fn matches(&self, settings: &Settings) -> bool {
+        settings.device.backup_folder == self.folder && settings.device.backup_seen.as_ref() == Some(&self.after)
+    }
+}
+
+pub(super) const LIBRARY_SWITCHED: &str = "settings-library-switched";
+
+#[derive(PartialEq)]
+struct LibraryChoice {
+    library: Option<settings::LibrarySetting>,
+    search_library: Option<bool>,
+}
+
+impl From<&settings::Portable> for LibraryChoice {
+    fn from(portable: &settings::Portable) -> Self {
+        Self {
+            library: portable.library.clone(),
+            search_library: portable.search_library,
+        }
+    }
 }
 
 impl Reset {
@@ -435,6 +486,8 @@ impl Owner {
             watch,
             writes: Arc::default(),
             reset: Mutex::default(),
+            updates: Default::default(),
+            sync: Default::default(),
         }
     }
 
@@ -496,6 +549,22 @@ impl Owner {
     }
     pub fn path(&self) -> &Path {
         &self.path
+    }
+    pub(crate) fn subscribe(
+        &self,
+        resume: Option<String>,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Result<crate::events::Subscription, ibis_core::contract::EngineError> {
+        self.watch.recover_lock().events.subscribe(resume, move || wake())
+    }
+    pub(crate) fn changes(&self) -> Arc<crate::picker::watches::Changes> {
+        self.watch.recover_lock().changes.clone()
+    }
+    /// Wake long reads so a draining daemon can close their connections.
+    pub fn wake_picker_watches(&self) {
+        let changes = self.changes();
+        changes.settings.wake();
+        changes.libraries.wake();
     }
     /// Call `published` when a turn or an outside edit changes the loaded view.
     /// One listener; a later call replaces it, and closing drops it.
@@ -609,6 +678,28 @@ impl Owner {
         message: &'static str,
         edit: impl FnOnce(&mut Settings) -> Result<(), SettingsError>,
     ) -> Result<(Settings, Option<u64>), SettingsError> {
+        self.edit_with_undo(edit, |before, after| UndoableSettings::Edit {
+            before: Box::new(before),
+            after: Box::new(after.clone()),
+            message,
+        })
+    }
+
+    pub(super) fn change_library_with_undo(
+        &self,
+        edit: impl FnOnce(&mut Settings) -> Result<(), SettingsError>,
+    ) -> Result<(Settings, Option<u64>), SettingsError> {
+        self.edit_with_undo(edit, |before, after| UndoableSettings::Library {
+            before: Box::new(LibraryChoice::from(&before.portable)),
+            after: Box::new(LibraryChoice::from(&after.portable)),
+        })
+    }
+
+    fn edit_with_undo(
+        &self,
+        edit: impl FnOnce(&mut Settings) -> Result<(), SettingsError>,
+        undo: impl FnOnce(Settings, &Settings) -> UndoableSettings,
+    ) -> Result<(Settings, Option<u64>), SettingsError> {
         self.in_turn(|path| {
             let (after, before) = settings::transaction(path?, |settings| {
                 let before = settings.clone();
@@ -618,11 +709,7 @@ impl Owner {
             if before == after {
                 return Ok((after, None));
             }
-            let reset = Reset::new(UndoableSettings::Edit {
-                before: Box::new(before),
-                after: Box::new(after.clone()),
-                message,
-            });
+            let reset = Reset::new(undo(before, &after));
             let token = reset.token;
             *self.reset.recover_lock() = Some(reset);
             Ok((after, Some(token)))
@@ -646,12 +733,12 @@ impl Owner {
                         prior.as_ref().clone().replace(saved);
                     }
                     UndoableSettings::Import { before, after, seen } => {
-                        if &saved.portable != after.as_ref() {
+                        if &saved.portable != after.as_ref() || seen.as_ref().is_some_and(|seen| !seen.matches(saved)) {
                             return Err(SettingsError::Changed);
                         }
                         saved.portable = before.as_ref().clone();
                         if let Some(seen) = seen {
-                            saved.device.backup_seen.clone_from(seen);
+                            saved.device.backup_seen.clone_from(&seen.before);
                         }
                     }
                     UndoableSettings::Edit { before, after, .. } => {
@@ -659,6 +746,13 @@ impl Owner {
                             return Err(SettingsError::Changed);
                         }
                         *saved = before.as_ref().clone();
+                    }
+                    UndoableSettings::Library { before, after } => {
+                        if &LibraryChoice::from(&saved.portable) != after.as_ref() {
+                            return Err(SettingsError::Changed);
+                        }
+                        saved.portable.library.clone_from(&before.library);
+                        saved.portable.search_library = before.search_library;
                     }
                 }
                 Ok(())
@@ -676,14 +770,25 @@ impl Owner {
 
     /// Restores a backup folder copy. Undo also forgets that it was seen, so
     /// the copy is offered again.
-    pub(super) fn restore_offer(&self, plan: &super::backup::Plan) -> Result<bool, super::backup::BackupError> {
-        self.restore_with(plan, Some(plan.current.device.backup_seen.clone()))
+    pub(super) fn restore_offer(
+        &self,
+        mut plan: super::backup::Plan,
+        identity: CopyFingerprint,
+    ) -> Result<Settings, super::backup::BackupError> {
+        let seen = FolderSeen {
+            folder: plan.current.device.backup_folder.clone(),
+            before: plan.current.device.backup_seen.clone(),
+            after: identity.clone(),
+        };
+        plan.restored.device.backup_seen = Some(identity);
+        self.restore_with(&plan, Some(seen))?;
+        Ok(plan.restored)
     }
 
     fn restore_with(
         &self,
         plan: &super::backup::Plan,
-        seen: Option<Option<super::backup::Origin>>,
+        seen: Option<FolderSeen>,
     ) -> Result<bool, super::backup::BackupError> {
         self.in_turn(|path| {
             let backed_up = super::backup::restore(path.map_err(super::backup::BackupError::from)?, plan)?;
@@ -704,13 +809,20 @@ impl Owner {
         })
     }
 
-    /// A read returns the live receipt for the exact settings a reversible edit wrote.
+    /// A read returns the live receipt while the choice a reversible edit wrote is current.
     pub(super) fn pending_edit_undo(&self, settings: &Settings) -> Option<(u64, u32, &'static str)> {
         let pending = self.reset.recover_lock();
         let pending = pending.as_ref()?;
         let message = match &pending.change {
-            UndoableSettings::Import { after, .. } if &settings.portable == after.as_ref() => "settings-import-done",
+            UndoableSettings::Import { after, seen, .. }
+                if &settings.portable == after.as_ref() && seen.as_ref().is_none_or(|seen| seen.matches(settings)) =>
+            {
+                "settings-import-done"
+            }
             UndoableSettings::Edit { after, message, .. } if settings == after.as_ref() => message,
+            UndoableSettings::Library { after, .. } if &LibraryChoice::from(&settings.portable) == after.as_ref() => {
+                LIBRARY_SWITCHED
+            }
             _ => return None,
         };
         let left = pending.shown_until.checked_duration_since(std::time::Instant::now())?;
@@ -1083,6 +1195,28 @@ mod tests {
         assert_eq!(saved.settings.portable.density, Some(Density::Compact));
         density(&owner, Density::Comfortable).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(owner.read().settings.portable.density, Some(Density::Comfortable));
+    }
+
+    #[test]
+    fn an_external_settings_edit_advances_the_published_watch() {
+        let (_directory, owner) = owner();
+        density(&owner, Density::Compact).unwrap();
+        let _watching = owner.watch(|_, _| {}).unwrap();
+        assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
+        let changes = owner.changes();
+        let initial = changes.settings.wait(0, Duration::ZERO, None);
+        let library = changes.libraries.wait(0, Duration::ZERO, None);
+        let saved = Settings {
+            portable: crate::settings::Portable {
+                density: Some(Density::Comfortable),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        replace(owner.path(), &serde_json::to_vec(&saved).unwrap());
+        assert_ne!(changes.settings.wait(initial, CHANNEL_LIMIT, None), initial);
+        assert_eq!(owner.view().settings.portable.density, Some(Density::Comfortable));
+        assert_eq!(changes.libraries.wait(0, Duration::ZERO, None), library);
     }
 
     #[test]

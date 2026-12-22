@@ -1,8 +1,8 @@
 # Opening Ibis for the first time on a Mac
 
-Ibis is signed with its own certificate, not Apple's Developer ID, and is not
-notarised ([code signing](code-signing.md), maintainer choice: self-signed
-until 1.0). macOS therefore blocks the first opening of a downloaded copy.
+Ibis uses its own certificate when configured and an ad-hoc signature otherwise.
+It does not yet have an Apple Developer ID or notarisation
+([code signing](code-signing.md)). macOS can block the first opening of a downloaded copy.
 This is expected, happens once per download, and does not mean the file is
 damaged. The steps below use the wording of macOS 26 and later.
 
@@ -12,8 +12,9 @@ Touch ID.
 
 ## 1. Copy Ibis to Applications
 
-Open the disk image and drag **Ibis** to **Applications**. Open it from
-Applications, not from the disk image. Updates replace the copy in place.
+Open **Ibis** on the disk image to install a fresh copy in your home Applications
+folder. You can also drag **Ibis** to **Applications** in Finder. Open the installed
+copy for in-place updates.
 
 ## 2. Try to open it, and let macOS say no
 
@@ -66,9 +67,9 @@ Click **Open**. Ibis opens its welcome page; later launches are ordinary.
 
 If you want proof of where the file came from, compare its checksum and
 verify its build attestation as described in
-[RELEASING.md](../GUIDE.md#release). The Sparkle updates
-inside Ibis are checked against a key built into the app, so updates after the
-first opening need no further steps.
+[the release guide](../GUIDE.md#release). Sparkle checks updates against a key
+built into the app. A release without signing credentials is available as a
+manual download and does not advance the Sparkle feed.
 
 ## Why not a script or a Homebrew cask?
 

@@ -30,6 +30,25 @@ fn attachment_consent_is_bound_to_the_complete_profile_library_identity() {
     settings.device.attachment_text = vec![first_library.clone()];
     assert!(engine.attachment_text_allowed(&settings, None, &first_library).unwrap());
     assert!(!engine.attachment_text_allowed(&settings, None, &other_library).unwrap());
+    settings.device.pause_ai = true;
+    assert!(!engine.attachment_text_allowed(&settings, None, &first_library).unwrap());
+    settings.device.pause_ai = false;
+    settings
+        .device
+        .ai_grants
+        .entry("cursor".into())
+        .or_default()
+        .disconnected = true;
+    assert!(
+        !engine
+            .attachment_text_allowed(&settings, Some("cursor"), &first_library)
+            .unwrap()
+    );
+    assert!(
+        engine
+            .attachment_text_allowed(&settings, Some("codex"), &first_library)
+            .unwrap()
+    );
 }
 
 fn attachment_snapshot(title: &str, media_type: &str, content: &[u8]) -> Snapshot {
@@ -252,7 +271,6 @@ fn a_find_match_preserves_punctuation_and_case_and_rejoins_wrapped_words() {
     assert_eq!(passages[0].quote, "“surprisingly efficient”");
 }
 
-#[cfg(unix)]
 fn engine_with(source: &str) -> (Engine, tempfile::TempDir, std::path::PathBuf) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("invented.bib");
@@ -631,16 +649,19 @@ fn a_printed_page_opens_on_the_file_page_its_label_or_a_learned_offset_names() {
     let plain = stand_in("plain", "null");
     assert_eq!(page(&plain, "345", None), None);
     let places = crate::picker::PdfPlaces::beside(&directory.path().join("settings.json"));
-    let key = engine
-        .picker_pdf(&item, &Cancellation::default())
-        .unwrap()
-        .place
-        .unwrap()
-        .key;
+    let (shown, revision, _) = engine
+        .preview_snapshot(
+            crate::preview::PreviewTarget::Item {
+                item: ItemSelector::Id(item.clone()),
+                attachment: None,
+            },
+            &Cancellation::default(),
+        )
+        .unwrap();
     places
-        .remember(
+        .remember_reader(
             &ibis_core::contract::picker::PickerPdfPlaceRequest {
-                key,
+                key: shown.place_key(),
                 page: 3,
                 printed: Some(ibis_core::contract::picker::PickerPrintedPage {
                     page: 3,
@@ -648,10 +669,14 @@ fn a_printed_page_opens_on_the_file_page_its_label_or_a_learned_offset_names() {
                 }),
             },
             false,
+            &revision,
+            ibis_core::contract::preview::PreviewPlace { page: 3, y: 0 },
         )
         .unwrap();
     assert_eq!(page(&plain, "345", Some(&places)), Some(1));
     assert_eq!(page(&plain, "300", Some(&places)), None);
+    std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\nReplacement\n").unwrap();
+    assert_eq!(page(&plain, "345", Some(&places)), None);
 }
 
 #[test]

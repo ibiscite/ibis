@@ -1,12 +1,10 @@
-"""Qualify the read-only Check Library flow in the WinUI Cited view."""
+"""Qualify Check Library on the WinUI start page and in Cited."""
 import argparse
 from hashlib import sha256
-import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
 
 from shots import DOCUMENT_TITLE, capture_window, check, review_document, show_window, wait
 
@@ -33,29 +31,44 @@ def exercise(app, environment, library, module, driver, pictures):
             wait(process, lambda: read(picker).get("focus") == "Search", "the picker's search focus")
             press(picker, check.CTRL, check.SHIFT, 0x4C)
             home = show_window(driver, process, "Ibis")
-            wait(process, lambda: act("HomeSelectCited").get("selected"), "the native Cited item")
 
             def state():
                 return read(home, action="HomeLibraryState")
 
-            def loaded():
+            def loaded(*flags):
+                # WinUI replaces the library buttons while the view loads. A
+                # snapshot can see Refresh enabled before the new buttons.
                 current = state()
-                return current.get("history") and current.get("ready") and current
+                return current.get("enabled") and all(current.get(flag) for flag in flags) and current
 
-            current = wait(process, loaded, "the Cited history and library source")
-            assert not current.get("problem"), current
+            current = wait(process, lambda: loaded("start"),
+                           "the Library start page with Check Library enabled")
+            assert current["enabled"] and current["file"] == library.stem, current
+            assert current["checked"] == "Not checked yet" and current["references"], current
+            assert current["tidy"] == (library.suffix.lower() == ".bib"), current
+
+            def check_library():
+                wait(process, lambda: act("HomeLibraryCheckFocus").get("focused"), "keyboard focus on Check Library")
+                press(home, check.ENTER)
+                wait(process, lambda: state().get("checked") == "Checked today", "the refreshed last check")
+
             if library.suffix.lower() != ".bib":
-                assert not current.get("eligible") and not current.get("file"), current
-                print("The CSL-JSON source does not offer Check Library.", flush=True)
+                check_library()
+                print("Checked CSL-JSON from the start page without offering Tidy.", flush=True)
+
+            wait(process, lambda: act("HomeSelectCited").get("selected"), "the native Cited item")
+
+            current = wait(process, lambda: loaded("history", "ready"), "the Cited history and library source")
+            assert not current.get("problem") and current["enabled"] and current["file"] == library.stem, current
+            if library.suffix.lower() != ".bib":
+                assert not current["tidy"] and current["checked"] == "Checked today", current
                 return
 
-            assert current["enabled"] and current["file"] == library.name, current
-            wait(process, lambda: act("HomeLibraryCheckFocus").get("focused"), "keyboard focus on Check Library")
-            press(home, check.ENTER)
+            check_library()
 
             def reviewed():
                 current = state()
-                return all(current.get(part) for part in ("summary", "offline", "finding", "entry", "before", "after"))
+                return all(current.get(part) for part in ("summary", "offline", "finding", "entry", "comparison"))
 
             try:
                 wait(process, reviewed, "the summary, invalid DOI finding and before-and-after DOI")
@@ -84,9 +97,8 @@ def main():
     trials = [(theme, fixture) for theme in ("light", "dark")] if args.shots else [(None, fixture)]
     trials.append((None, check.ROOT / "fixtures/matrix/same-doi.json"))
     for theme, source in trials:
-        with tempfile.TemporaryDirectory(prefix="ibis-winui-library-") as profile:
-            environment = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
-            environment.pop("IBIS_PSEUDO_LANGUAGE", None)
+        with check.TestProfile(prefix="ibis-winui-library-") as profile:
+            environment = check.profile_environment(profile)
             settings = [("interface_language", "en-US"), ("recent_citations", "true"), ("online_actions", "false")]
             if theme:
                 settings.append(("appearance", theme))

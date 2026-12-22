@@ -1,39 +1,44 @@
 mod detail;
-mod login;
 mod libreoffice;
+mod login;
 mod obsidian;
 mod search;
 pub mod updates;
 mod welcome;
 
-pub use welcome::Welcome;
+pub use welcome::{Welcome, WelcomeAction};
 
+use crate::Compositor;
 use crate::engine::absolute_filename;
+use crate::layout_tokens::design;
 use crate::word;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
-use ibis_core::contract::picker::{PickerActionId, PickerFix};
+use ibis_core::contract::picker::PickerActionId;
 use ibis_core::contract::settings::{
-    Preference, PreferenceValue, SettingsDetailTarget, SettingsEditorEndpoint, SettingsFile, SettingsResult,
+    Preference, PreferenceValue, SettingsDetailTarget, SettingsEditorEndpoint, SettingsFile, SettingsLibrarySourceId,
+    SettingsLibrarySources, SettingsResult,
 };
 use ibis_core::contract::system_actions::{
-    MaintenanceAction, MaintenanceOutcome, MaintenanceRequest, MaintenanceResult,
+    IntegrationAction, IntegrationResult, MaintenanceAction, MaintenanceOutcome, MaintenanceRequest, MaintenanceResult,
 };
 use ibis_engine::catalogue;
 use ibis_engine::settings::declaration::{
-    Action, Binding, ChoiceStyle, Condition, Control, Declaration, Hit, LINK_ROWS, Native, Onboarding, PageId, Row,
-    RowId,
+    Action, Binding, ChoiceStyle, Condition, Control, Declaration, Hit, Native, PageId, Row, RowId, WritingApp,
 };
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::Rc;
 
 pub struct Settings {
     window: adw::Window,
+    split: adw::NavigationSplitView,
     shortcut: adw::ActionRow,
     pub library: LibraryRow,
+    search_grants: gtk::Box,
     preferences: Vec<Rc<PreferenceRow>>,
+    sample: gtk::ListBox,
     paste_access: Option<PasteAccess>,
     keys: Rc<KeyRows>,
     toast: adw::ToastOverlay,
@@ -47,6 +52,8 @@ pub struct Settings {
     states: Vec<(RowId, gtk::Label)>,
     /// The opening shortcut beside the desktop approval row.
     portal: Option<gtk::Label>,
+    /// Opens a page's detail from outside Settings.
+    detail: detail::Host,
 }
 
 /// Settings actions whose controls do not bind a portable preference.
@@ -65,9 +72,11 @@ pub enum SettingsAct {
 
 pub enum LibraryChoice {
     File(String),
-    /// A new, empty library file at this path.
-    Create(String),
     Zotero,
+    /// The previous Nightly's Zotero choice, offered once.
+    PreviousZotero,
+    /// zotero.org without the Zotero app: its Settings page holds the key and libraries.
+    ZoteroWeb,
 }
 
 fn confirm_reset(window: &adw::Window, settings_act: Rc<dyn Fn(SettingsAct)>) {
@@ -86,11 +95,49 @@ fn confirm_reset(window: &adw::Window, settings_act: Rc<dyn Fn(SettingsAct)>) {
     dialog.present(Some(window));
 }
 
-/// What an action row's button does on GNOME.
-enum Press {
-    Act(SettingsAct),
-    Maintain(MaintenanceAction),
-    Go(PageId),
+async fn integration(action: IntegrationAction) -> IntegrationResult {
+    crate::engine::system_call(move |stream| stream.integration(action))
+        .await
+        .unwrap_or_else(|status| IntegrationResult {
+            status,
+            ..Default::default()
+        })
+}
+
+fn link_row(row: &Row, words: &BTreeMap<&'static str, String>, url: &str, button: &str) -> adw::ActionRow {
+    let shown = action_row(row, words);
+    let link = gtk::LinkButton::with_label(url, &words[button]);
+    link.set_valign(gtk::Align::Center);
+    shown.add_suffix(&link);
+    shown.set_activatable_widget(Some(&link));
+    shown
+}
+
+fn integration_row(
+    app: WritingApp,
+    row: &Row,
+    words: &BTreeMap<&'static str, String>,
+    window: &adw::Window,
+) -> adw::ActionRow {
+    match app {
+        WritingApp::Obsidian => obsidian::row(row, words, window),
+        WritingApp::LibreOffice => libreoffice::row(row, words, window),
+        WritingApp::Word => unreachable!("desktop Word is only declared on Mac and Windows"),
+    }
+}
+
+fn integration_dialog(title: &str, group: &adw::PreferencesGroup) -> adw::Dialog {
+    let page = adw::PreferencesPage::new();
+    page.add(group);
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+    toolbar.set_content(Some(&page));
+    adw::Dialog::builder()
+        .title(title)
+        .content_width(560)
+        .content_height(480)
+        .child(&toolbar)
+        .build()
 }
 
 /// Repair or Remove Ibis: the engine's plan, confirmed, then what happened.
@@ -121,7 +168,7 @@ fn maintain(window: &adw::Window, action: MaintenanceAction) {
             && done.applied
             && !done.steps.iter().any(|step| step.outcome == MaintenanceOutcome::Failed);
         if removed {
-            let _ = crate::portal::request_login("", false, &done.title).await;
+            let _ = login::request(shown.surface(), false, &done.title).await;
             if let Some(app) = shown.application() {
                 app.activate_action("quit", None);
             }
@@ -184,7 +231,12 @@ impl Settings {
         let select = Rc::new(select);
         let mut shortcut = None;
         let mut library = None;
+        let search_grants = crate::system_search::grants();
         let mut preferences = Vec::new();
+        let sample = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .css_classes(["ibis-results"])
+            .build();
         let mut paste_access = None;
         let allow_paste = Rc::new(allow_paste);
         let mut keys = Vec::new();
@@ -199,11 +251,11 @@ impl Settings {
         let pages = adw::ViewStack::new();
         let navigation = adw::NavigationView::new();
         let detail = detail::Host {
+            sync: Default::default(),
             window: window.downgrade(),
             navigation: navigation.downgrade(),
             pages: pages.downgrade(),
             declaration: declaration.clone(),
-            select: select.clone(),
             settings_act: settings_act.clone(),
         };
         let mut targets = Vec::new();
@@ -216,9 +268,13 @@ impl Settings {
             for group in &page.groups {
                 let section = adw::PreferencesGroup::new();
                 let mut drawn = false;
+                let mut inline_pages = Vec::new();
                 // The rarer settings fold into one expander row under the page's everyday ones.
                 let folded = group.collapsed.then(|| {
-                    let fold = adw::ExpanderRow::builder().title(group.title.map(text).unwrap_or_default()).build();
+                    let fold = adw::ExpanderRow::builder()
+                        .title(group.title.map(text).unwrap_or_default())
+                        .expanded(false)
+                        .build();
                     section.add(&fold);
                     fold
                 });
@@ -253,12 +309,12 @@ impl Settings {
                             rendered
                         }
                         Control::Shortcut { .. } => {
-                            let rendered = action_row(row, &declaration.words);
+                            let rendered = opening_shortcut(row, &declaration.words);
                             shortcut = Some(rendered.clone());
                             rendered
                         }
                         Control::Library => {
-                            let view = LibraryRow::new(row, &declaration.words, &window, {
+                            let view = LibraryRow::new(row, &declaration.words, {
                                 let select = Rc::clone(&select);
                                 move |path| select(path)
                             });
@@ -266,20 +322,11 @@ impl Settings {
                             library = Some(view);
                             rendered
                         }
-                        Control::Detail { target: SettingsDetailTarget::ClearHistory {}, .. } => {
-                            // Clear history is a single action, so its button belongs on this row.
-                            let shown = action_row(row, &declaration.words);
-                            let press = gtk::Button::with_label(&word("settings-clear-button"));
-                            press.set_valign(gtk::Align::Center);
-                            press.update_property(&[gtk::accessible::Property::Label(text(row.label))]);
-                            shown.add_suffix(&press);
-                            shown.set_activatable_widget(Some(&press));
-                            let settings_act = Rc::clone(&settings_act);
-                            press.connect_clicked(move |_| settings_act(SettingsAct::ClearHistory));
-                            shown
-                        }
                         // A row that sums up a page of its own: its state, dimmed, and a chevron, as GNOME Settings does.
-                        Control::Detail { button: None, ref target } if LINK_ROWS.contains(&row.id) => {
+                        Control::Detail {
+                            button: None,
+                            ref target,
+                        } if matches!(row.binding, Binding::DetailLink) => {
                             let shown = action_row(row, &declaration.words);
                             let state = link_suffix(&shown);
                             states.push((row.id, state));
@@ -308,9 +355,28 @@ impl Settings {
                                 header.add_suffix(&press);
                                 header.set_activatable_widget(Some(&press));
                             } else {
-                                place(header.upcast_ref());
-                                place(detail.inline(target.clone()).upcast_ref());
-                                targets.push((Hit { page: page.id, row: row.id }, shown.clone(), header));
+                                // A page drawn in place is a group of its own, headed by its row's words.
+                                let inline = adw::PreferencesGroup::new();
+                                // These pages already open with their name and explanation.
+                                if !matches!(
+                                    target,
+                                    SettingsDetailTarget::PauseAi {} | SettingsDetailTarget::AboutVersion {}
+                                ) {
+                                    inline.set_title(&header.title());
+                                    inline.set_description(header.subtitle().as_deref());
+                                }
+                                inline.add(&detail.inline(target.clone()));
+                                let anchor = inline.clone().upcast();
+                                inline_pages.push(inline);
+                                targets.push((
+                                    Hit {
+                                        page: page.id,
+                                        row: row.id,
+                                    },
+                                    shown.clone(),
+                                    text(row.label).to_owned(),
+                                    anchor,
+                                ));
                                 continue;
                             }
                             header
@@ -323,15 +389,14 @@ impl Settings {
                                 }
                             ) =>
                         {
-                            login::row(row, &declaration.words, &window)
+                            login::row(row, &declaration.words, &window, Rc::new(|_| {}))
                         }
+                        Control::Integration { app } => integration_row(app, row, &declaration.words, &window),
                         _ if let Binding::Native { key } = &row.binding
                             && let Some(shown) = match key {
                                 Native::Updates => Some(updates.status_row(row, &declaration.words)),
                                 Native::AutomaticUpdates => Some(updates.checks_row(row, &declaration.words)),
                                 Native::UpdateChannel => Some(updates.channel_row(row, &declaration.words)),
-                                Native::ObsidianVaults => Some(obsidian::row(row, &declaration.words, &window)),
-                                Native::LibreOffice => Some(libreoffice::row(row, &declaration.words, &window)),
                                 _ => None,
                             } =>
                         {
@@ -345,7 +410,7 @@ impl Settings {
                             };
                             let rendered = preference.row.clone();
                             if follows {
-                                rendered.add_prefix(&gtk::Box::builder().width_request(12).build());
+                                rendered.add_prefix(&gtk::Box::builder().width_request(design::GAP_GROUP).build());
                             }
                             preferences.push(preference);
                             rendered
@@ -371,97 +436,12 @@ impl Settings {
                             ));
                             shown
                         }
-                        // About's actions open native GNOME pieces; they need nothing from the engine.
-                        Control::Action { button } if let Some(key) = AboutAct::of(&row.binding) =>
-                        {
-                            let shown = action_row(row, &declaration.words);
-                            if matches!(key, AboutAct::CopyVersion) {
-                                shown.add_prefix(&crate::icons::welcome_mark());
-                                shown.set_subtitle(&format!(
-                                    "{}\n{}",
-                                    text(row.help_line),
-                                    crate::about::version_line()
-                                ));
-                            }
-                            let press = gtk::Button::builder()
-                                .label(text(button))
-                                .valign(gtk::Align::Center)
-                                .build();
-                            match key {
-                                AboutAct::Links => press.set_action_name(Some("app.about")),
-                                AboutAct::Diagnostics => press.set_action_name(Some("app.copy-diagnostics")),
-                                _ => {}
-                            }
-                            press.connect_clicked(glib::clone!(
-                                #[weak]
-                                window,
-                                move |press| match key {
-                                    AboutAct::CopyVersion => {
-                                        press.clipboard().set_text(&crate::about::version_line());
-                                        if let Some(toast) = window.content().and_downcast::<adw::ToastOverlay>() {
-                                            toast.add_toast(adw::Toast::new(&word("about-version-copied")));
-                                        }
-                                    }
-                                    AboutAct::Licence => crate::about::licence(&window),
-                                    AboutAct::OpenSource => crate::about::open_source(&window),
-                                    _ => {}
-                                }
-                            ));
-                            shown.add_suffix(&press);
-                            shown.set_activatable_widget(Some(&press));
-                            shown
+                        Control::Action { button } if let Binding::OpenLink { url } = row.binding => {
+                            link_row(row, &declaration.words, url, button)
                         }
                         Control::Action { button } => {
-                            let Binding::Action { ref key } = row.binding else { continue };
-                            // Every action says what GNOME does with it, so a new one fails to build until
-                            // it is handled.
-                            let press = match *key {
-                                Action::OpenSettingsFile => Press::Act(SettingsAct::OpenFile),
-                                Action::ResetSettings => Press::Act(SettingsAct::Reset),
-                                Action::ReloadLibrary => Press::Act(SettingsAct::ReloadLibrary),
-                                Action::RepairIbis => Press::Maintain(MaintenanceAction::Repair),
-                                Action::RemoveIbis => Press::Maintain(MaintenanceAction::Uninstall),
-                                Action::OpenCiting => Press::Go(PageId::Citing),
-                                Action::OpenOnline => Press::Go(PageId::Libraries),
-                                Action::OpenShortcuts => Press::Go(PageId::Shortcuts),
-                                Action::OpenIntegrations => Press::Go(PageId::Ai),
-                                // A page link, About's GNOME pieces and the email field are drawn above.
-                                Action::OpenPage
-                                | Action::CopyVersion
-                                | Action::ViewLicence
-                                | Action::OpenSourceLicences
-                                | Action::OpenAboutLinks
-                                | Action::CopyDiagnostics
-                                | Action::SetUnpaywallEmail
-                                | Action::SetEditorEndpoint => continue,
-                                // The engine declares no such action row for GNOME.
-                                Action::ChooseLibrary
-                                | Action::ChooseZoteroProfile
-                                | Action::ChooseDefaultFormat
-                                | Action::ChooseDefaultKeyFormat
-                                | Action::EditAppFormats
-                                | Action::ChooseCitationLocale
-                                | Action::ShowScreenAccess
-                                | Action::OpenLanguageSettings
-                                | Action::PauseAi
-                                | Action::ClearHistory
-                                | Action::ClearSearchHistory
-                                | Action::InstallCli
-                                | Action::ManagePinnedStyles
-                                | Action::ManageCustomStyles
-                                | Action::ManageProjects
-                                | Action::ResetPickerKeys
-                                | Action::ImportSettings
-                                | Action::ExportSettings
-                                | Action::AllowPaste
-                                | Action::CheckForUpdates
-                                | Action::InstallUpdate
-                                | Action::RestartToUpdate
-                                | Action::OpenPicker
-                                | Action::SetUpWord
-                                | Action::RemoveWord
-                                | Action::RevealWordAddIn
-                                | Action::AddToLibreOffice => continue,
+                            let Binding::Action { key } = row.binding else {
+                                unreachable!("a button needs a command")
                             };
                             let shown = action_row(row, &declaration.words);
                             let button = gtk::Button::builder()
@@ -470,31 +450,24 @@ impl Settings {
                                 .build();
                             shown.add_suffix(&button);
                             shown.set_activatable_widget(Some(&button));
+                            if matches!(key, Action::OpenSettingsFile) {
+                                file = Some((shown.clone(), text(row.help_line).to_owned()));
+                            }
                             let settings_act = Rc::clone(&settings_act);
-                            let opens_file = matches!(press, Press::Act(SettingsAct::OpenFile));
-                            let page_name = match press {
-                                Press::Go(target) => declaration.pages.iter().find(|page| page.id == target).map(|page| page.title),
-                                _ => None,
-                            };
                             button.connect_clicked(glib::clone!(
                                 #[weak]
                                 window,
-                                #[weak]
-                                pages,
-                                move |_| match &press {
-                                    Press::Maintain(action) => maintain(&window, *action),
-                                    Press::Act(SettingsAct::Reset) => confirm_reset(&window, Rc::clone(&settings_act)),
-                                    Press::Act(act) => settings_act(act.clone()),
-                                    Press::Go(_) => {
-                                        if let Some(name) = page_name {
-                                            pages.set_visible_child_name(name);
-                                        }
-                                    }
+                                move |_| match key {
+                                    Action::OpenSettingsFile => settings_act(SettingsAct::OpenFile),
+                                    Action::ResetSettings => confirm_reset(&window, Rc::clone(&settings_act)),
+                                    Action::ReloadLibrary => settings_act(SettingsAct::ReloadLibrary),
+                                    Action::RepairIbis => maintain(&window, MaintenanceAction::Repair),
+                                    Action::RemoveIbis => maintain(&window, MaintenanceAction::Uninstall),
+                                    Action::CopyDiagnostics => settings_act(SettingsAct::Diagnostics),
+                                    Action::OpenPage => unreachable!("page links are drawn above"),
+                                    Action::OpenLanguageSettings => unreachable!("macOS only"),
                                 }
                             ));
-                            if opens_file {
-                                file = Some((shown.clone(), text(row.help_line).to_owned()));
-                            }
                             shown
                         }
                         Control::EditorEndpoint => {
@@ -516,11 +489,20 @@ impl Settings {
                         Control::Status { .. } => {
                             let shown = action_row(row, &declaration.words);
                             if let Some(target) = row.target
-                                && let Some(target) = declaration.pages.iter().find(|page| page.id == target).map(|page| page.title)
+                                && let Some(target) = declaration
+                                    .pages
+                                    .iter()
+                                    .find(|page| page.id == target)
+                                    .map(|page| page.title)
                             {
                                 let state = link_suffix(&shown);
                                 // The desktop's approval is the opening shortcut; the row shows it.
-                                if matches!(row.binding, Binding::Native { key: Native::ShortcutPortal }) {
+                                if matches!(
+                                    row.binding,
+                                    Binding::Native {
+                                        key: Native::ShortcutPortal
+                                    }
+                                ) {
                                     portal = Some(state);
                                 }
                                 shown.connect_activated(glib::clone!(
@@ -531,18 +513,19 @@ impl Settings {
                             }
                             shown
                         }
-                        Control::Text { placeholder }
-                            if matches!(row.binding, Binding::Action { key: Action::SetUnpaywallEmail }) =>
-                        {
-                            let email = UnpaywallEmailRow::new(row, &declaration.words, placeholder, settings_act.clone());
+                        Control::Text { placeholder } => {
+                            let email =
+                                UnpaywallEmailRow::new(row, &declaration.words, placeholder, settings_act.clone());
                             let shown = email.row.clone();
                             unpaywall_email = Some(email);
                             shown
                         }
-                        Control::Text { .. } => continue,
                     };
                     place(rendered.upcast_ref());
                     drawn = true;
+                    if row.id == RowId::SearchLibrary {
+                        place(search_grants.upcast_ref());
+                    }
                     if matches!(row.control, Control::Library)
                         && let Some(library) = &library
                     {
@@ -554,31 +537,42 @@ impl Settings {
                             row: row.id,
                         },
                         shown.clone(),
-                        rendered,
+                        rendered.title().to_string(),
+                        rendered.upcast(),
                     ));
+                }
+                if group.id == "appearance" {
+                    section.add(&sample);
                 }
                 // A heading over rows this window does not draw would stand alone.
                 if drawn {
                     shown.add(&section);
                 }
+                for inline in &inline_pages {
+                    shown.add(inline);
+                }
+            }
+            if page.id == PageId::Shortcuts {
+                crate::preview_window::append_preferences(&shown);
             }
             pages.add_titled_with_icon(&shown, Some(page.title), text(page.title), page.symbol);
         }
 
         let keys = KeyRows::new(keys, &window, set_key);
         let toast = adw::ToastOverlay::new();
-        navigation.add(&adw::NavigationPage::new(
-            &search::layout(&window, pages, targets, declaration),
-            &word("shortcuts-command-settings"),
-        ));
+        let split = search::layout(&window, pages, targets, declaration);
+        navigation.add(&adw::NavigationPage::new(&split, &word("shortcuts-command-settings")));
         toast.set_child(Some(&navigation));
         window.set_content(Some(&toast));
 
         Self {
             window,
+            split,
             shortcut: shortcut.expect("the Linux Settings declaration has an opening shortcut"),
+            search_grants,
             library: library.expect("the Linux Settings declaration has a library"),
             preferences,
+            sample,
             paste_access,
             keys,
             toast,
@@ -589,7 +583,31 @@ impl Settings {
             updates,
             states,
             portal,
+            detail,
         }
+    }
+
+    pub fn refresh_sync(&self) {
+        if let Some(content) = self.detail.sync.borrow().upgrade() {
+            content.read(None);
+        }
+    }
+
+    pub fn open_page(&self, page: PageId) {
+        if let Some(navigation) = self.detail.navigation.upgrade() {
+            while navigation.pop() {}
+        }
+        if let Some(pages) = self.detail.pages.upgrade()
+            && let Some(shown) = self.detail.declaration.pages.iter().find(|shown| shown.id == page)
+        {
+            pages.set_visible_child_name(shown.title);
+            self.split.set_show_content(true);
+        }
+    }
+
+    pub fn open_detail(&self, page: PageId, target: SettingsDetailTarget) {
+        self.open_page(page);
+        self.detail.open(target);
     }
 
     /// Opens the settings file in the app this desktop edits it with; its note says why it does not read.
@@ -605,6 +623,9 @@ impl Settings {
     }
 
     pub fn present(&self, shortcut: Option<&str>) {
+        if !self.window.is_visible() {
+            self.open_page(PageId::General);
+        }
         self.set_shortcut(shortcut);
         self.library.loading();
         for preference in &self.preferences {
@@ -628,7 +649,8 @@ impl Settings {
 
     pub fn copy_diagnostics(&self, text: &str) {
         self.window.clipboard().set_text(text);
-        self.toast.add_toast(adw::Toast::new(&word("picker-native-diagnostics-copied")));
+        self.toast
+            .add_toast(adw::Toast::new(&word("picker-native-diagnostics-copied")));
     }
 
     pub fn set_shortcut(&self, status: Option<&str>) {
@@ -638,7 +660,12 @@ impl Settings {
     /// The shortcut the desktop approved, beside the approval row.
     pub fn set_live_shortcut(&self, shortcut: Option<&str>) {
         if let Some(portal) = &self.portal {
-            portal.set_label(&shortcut.map_or_else(|| word("shortcuts-not-assigned"), str::to_owned));
+            let label = if Compositor::current() == Compositor::Hyprland {
+                word("shortcuts-hyprland-manual")
+            } else {
+                shortcut.map_or_else(|| word("shortcuts-not-assigned"), str::to_owned)
+            };
+            portal.set_label(&label);
         }
     }
 
@@ -662,6 +689,22 @@ impl Settings {
                 preference.set_enabled(false);
             }
         }
+        let row = &state.appearance_sample;
+        let icon = state
+            .preferences
+            .show_item_type
+            .then(|| crate::icons::type_icon(row.kind, row.item_type.as_deref()));
+        let (view, _) = crate::reference_row(row, None, icon, false);
+        view.set_activatable(false);
+        view.set_focusable(false);
+        self.sample.remove_all();
+        self.sample.append(&view);
+        crate::apply_result_style(
+            &self.sample,
+            &self.sample,
+            state.preferences.density,
+            state.preferences.text_size,
+        );
         self.keys.saved(state);
         for (row, label) in &self.states {
             let text = state.row_states.iter().find(|shown| shown.row == *row);
@@ -677,17 +720,13 @@ impl Settings {
             row.set_subtitle(state.file.note.as_deref().unwrap_or(line));
         }
         self.library.saved(state);
+        crate::system_search::refresh(&self.search_grants);
     }
 
     /// The engine refused a change: the rows waiting for it say so and can be changed again.
     pub fn rejected_preference(&self) {
-        for preference in self
-            .preferences
-            .iter()
-            .filter(|preference| !preference.row.is_sensitive())
-        {
-            preference.row.set_subtitle(&word("settings-choice-failed"));
-            preference.set_enabled(true);
+        for preference in &self.preferences {
+            preference.reject();
         }
         self.keys.rejected();
         if let Some(editor) = &self.editor
@@ -867,8 +906,11 @@ impl EditorRow {
     fn saved(&self, state: &SettingsEditorEndpoint) {
         self.confirmed.set(state.on);
         self.show_switch(state.on);
-        self.row
-            .set_subtitle(state.address.as_deref().or(state.note.as_deref()).unwrap_or(&self.help));
+        let subtitle = match state.address.as_deref().or(state.note.as_deref()) {
+            Some(detail) => format!("{}\n{detail}", self.help),
+            None => self.help.clone(),
+        };
+        self.row.set_subtitle(&subtitle);
         self.copy.set_visible(state.address.is_some());
         self.address.replace(state.address.clone());
     }
@@ -900,8 +942,8 @@ impl PasteAccess {
     }
 
     fn update(&self, enabled: bool, ready: bool) {
-        let wayland = crate::desktop_focus::is_wayland(&self.row.display());
-        self.row.set_visible(wayland && enabled);
+        self.row
+            .set_visible(Compositor::current().uses_keyboard_portal() && enabled);
         self.row.set_subtitle(&word(if ready {
             "picker-native-settings-paste-ready"
         } else {
@@ -913,353 +955,69 @@ impl PasteAccess {
 
 pub struct LibraryRow {
     row: adw::ActionRow,
-    choose: gtk::Button,
-    zotero: gtk::Button,
     problem: adw::ActionRow,
     files: Rc<RefCell<FileOptions>>,
     /// Libraries other reference managers have open, each one click away.
     pub found: adw::PreferencesGroup,
     found_rows: RefCell<Vec<(String, adw::ActionRow)>>,
+    welcome_file: OnceCell<adw::ActionRow>,
     select: Rc<dyn Fn(LibraryChoice)>,
-    /// Welcome's four library choices, when Welcome shows them.
-    choices: RefCell<Option<Rc<LibraryChoices>>>,
-    /// The last saved state, kept for choices built after it arrived.
-    shown: RefCell<ChoiceState>,
-}
-
-/// Welcome's library choices, as on the Mac: Use Zotero (when found),
-/// Open a Library File, Start Fresh and Try Sample References, the active one checked.
-pub struct LibraryChoices {
-    pub group: gtk::Box,
-    zotero: (adw::ActionRow, gtk::Image),
-    file: (adw::ActionRow, gtk::Image),
-    sample: (adw::ActionRow, gtk::Image),
-    sampling: Rc<Cell<bool>>,
-    file_line: String,
-    /// Use Zotero's found line, its opening line and the spinner shown while it opens.
-    zotero_lines: (String, String),
-    opening: gtk::Spinner,
-    recommended: gtk::Label,
-}
-
-/// What the library choices show: Zotero found or saved, and the saved file's name.
-#[derive(Clone, Default)]
-struct ChoiceState {
-    zotero_found: bool,
-    zotero_saved: bool,
-    file: Option<String>,
-}
-
-impl LibraryChoices {
-    fn show(&self, state: &ChoiceState) {
-        let sampling = self.sampling.get();
-        self.zotero.0.set_visible(state.zotero_saved || state.zotero_found);
-        self.zotero.0.set_subtitle(&self.zotero_lines.0);
-        self.opening.set_visible(false);
-        self.recommended.set_visible(!state.zotero_saved);
-        self.zotero.1.set_visible(state.zotero_saved && !sampling);
-        self.file.1.set_visible(state.file.is_some() && !sampling);
-        self.file
-            .0
-            .set_subtitle(state.file.as_deref().filter(|_| !sampling).unwrap_or(&self.file_line));
-        self.sample.1.set_visible(sampling);
-    }
-
-    /// Opening Zotero can take a few seconds: the row says so until the engine answers.
-    fn opening_zotero(&self) {
-        self.zotero.0.set_subtitle(&self.zotero_lines.1);
-        self.recommended.set_visible(false);
-        self.zotero.1.set_visible(false);
-        self.opening.set_visible(true);
-    }
 }
 
 impl LibraryRow {
-    fn new(
-        row: &Row,
-        words: &BTreeMap<&'static str, String>,
-        window: &adw::Window,
-        select: impl Fn(LibraryChoice) + 'static,
-    ) -> Self {
+    fn new(row: &Row, words: &BTreeMap<&'static str, String>, select: impl Fn(LibraryChoice) + 'static) -> Self {
         let row = action_row(row, words);
         row.set_subtitle(&word("library-checking"));
-        let label = word("picker-choose-library-menu");
-        let choose = gtk::Button::builder()
-            .label(&label)
-            .valign(gtk::Align::Center)
-            .sensitive(false)
-            .build();
-        row.add_suffix(&choose);
-        let zotero = gtk::Button::builder()
-            .label(word("choice-use-zotero"))
-            .valign(gtk::Align::Center)
-            .visible(false)
-            .build();
-        row.add_suffix(&zotero);
-        row.set_activatable_widget(Some(&choose));
-        choose.reset_relation(gtk::AccessibleRelation::LabelledBy);
-        choose.update_property(&[gtk::accessible::Property::Label(&label)]);
-        let problem = adw::ActionRow::builder().use_markup(false).visible(false).build();
-        let files = Rc::new(RefCell::new(FileOptions::default()));
-        let select: Rc<dyn Fn(LibraryChoice)> = Rc::new(select);
-        let kept = Rc::clone(&select);
-        zotero.connect_clicked(glib::clone!(
-            #[weak]
-            choose,
-            #[weak]
-            problem,
-            #[strong]
-            select,
-            move |zotero| {
-                problem.set_visible(false);
-                choose.set_sensitive(false);
-                zotero.set_sensitive(false);
-                select(LibraryChoice::Zotero);
-            }
-        ));
-        choose.connect_clicked(glib::clone!(
-            #[weak]
-            window,
-            #[weak]
-            zotero,
-            #[weak]
-            problem,
-            #[strong]
-            files,
-            move |choose| {
-                problem.set_visible(false);
-                let files = files.borrow();
-                choose_file(
-                    &window,
-                    &files.extensions,
-                    files.folder.as_ref(),
-                    glib::clone!(
-                        #[weak]
-                        choose,
-                        #[weak]
-                        zotero,
-                        #[weak]
-                        problem,
-                        #[strong]
-                        select,
-                        move |choice| match choice {
-                            FileChoice::Selected(path) => {
-                                choose.set_sensitive(false);
-                                zotero.set_sensitive(false);
-                                select(LibraryChoice::File(path));
-                            }
-                            FileChoice::Dismissed => {
-                                choose.grab_focus();
-                            }
-                            FileChoice::Unavailable => {
-                                show_problem(&problem, "settings-choice-failed");
-                                choose.grab_focus();
-                            }
-                        }
-                    ),
-                );
-            }
-        ));
         Self {
             row,
-            choose,
-            zotero,
-            problem,
-            files,
+            problem: adw::ActionRow::builder().use_markup(false).visible(false).build(),
+            files: Rc::default(),
             found: adw::PreferencesGroup::builder()
                 .title(word("settings-found-title"))
                 .visible(false)
                 .build(),
             found_rows: RefCell::default(),
-            select: kept,
-            choices: RefCell::default(),
-            shown: RefCell::default(),
+            welcome_file: OnceCell::new(),
+            select: Rc::new(select),
         }
     }
 
-    /// Welcome's four library choices in one boxed list, as on the Mac.
-    pub fn choices(
+    fn welcome_file(
         &self,
         window: &adw::Window,
+        title: &str,
         words: &BTreeMap<&'static str, String>,
-        onboarding: &Onboarding,
-    ) -> Rc<LibraryChoices> {
-        let text = |id: &str| words.get(id).cloned().unwrap_or_else(|| word(id));
-        let choice = |title: &str, subtitle: &str, icon: &str, opens: bool| {
-            let row = adw::ActionRow::builder()
-                .title(text(title))
-                .subtitle(text(subtitle))
-                .use_markup(false)
-                .activatable(true)
-                .build();
-            row.add_prefix(&gtk::Image::from_icon_name(icon));
-            let check = gtk::Image::builder()
-                .icon_name("object-select-symbolic")
-                .css_classes(["accent"])
-                .visible(false)
-                .build();
-            check.update_property(&[gtk::accessible::Property::Label(&word("picker-native-cited"))]);
-            row.add_suffix(&check);
-            if opens {
-                row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-            }
-            (row, check)
-        };
-        let zotero = choice(
-            onboarding.zotero,
-            onboarding.zotero_found,
-            "x-office-address-book-symbolic",
-            false,
-        );
-        let recommended = gtk::Label::builder()
-            .label(text("settings-welcome-recommended"))
-            .valign(gtk::Align::Center)
-            .css_classes(["caption", "ibis-recommended"])
+    ) -> adw::ActionRow {
+        let row = adw::ActionRow::builder()
+            .title(words.get(title).cloned().unwrap_or_else(|| word(title)))
+            .activatable(true)
             .build();
-        zotero.0.add_suffix(&recommended);
-        let opening = gtk::Spinner::builder().spinning(true).visible(false).build();
-        zotero.0.add_suffix(&opening);
-        let file = choice(
-            onboarding.file,
-            "settings-welcome-file-line",
-            "text-x-generic-symbolic",
-            true,
-        );
-        let create = choice(
-            onboarding.create,
-            "settings-welcome-create-line",
-            "document-new-symbolic",
-            true,
-        );
-        let sample = choice(
-            onboarding.sample,
-            "settings-welcome-sample-line",
-            "starred-symbolic",
-            false,
-        );
-        let list = gtk::ListBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .css_classes(["boxed-list"])
-            .build();
-        for (row, _) in [&zotero, &file, &create, &sample] {
-            list.append(row);
-        }
-        list.append(&self.problem);
-        // The footer says nothing is final, under the list as on the Mac.
-        let footer = gtk::Label::builder()
-            .label(text("settings-welcome-library-footer"))
-            .xalign(0.0)
-            .wrap(true)
-            .css_classes(["dim-label", "caption"])
-            .build();
-        let group = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(8)
-            .build();
-        group.append(&list);
-        group.append(&footer);
-        let choices = Rc::new(LibraryChoices {
-            group,
-            zotero,
-            file,
-            sample,
-            sampling: Rc::new(Cell::new(false)),
-            file_line: text("settings-welcome-file-line"),
-            zotero_lines: (text(onboarding.zotero_found), text(onboarding.zotero_opening)),
-            opening,
-            recommended,
-        });
-        let select = Rc::clone(&self.select);
-        let picked = Rc::downgrade(&choices);
-        choices.zotero.0.connect_activated(glib::clone!(
-            #[strong]
-            select,
-            #[strong]
-            picked,
-            move |_| {
-                if let Some(choices) = picked.upgrade() {
-                    choices.sampling.set(false);
-                    choices.opening_zotero();
-                }
-                select(LibraryChoice::Zotero);
-            }
-        ));
         let files = Rc::clone(&self.files);
+        let select = Rc::clone(&self.select);
         let problem = self.problem.clone();
-        choices.file.0.connect_activated(glib::clone!(
+        row.connect_activated(glib::clone!(
             #[weak]
             window,
-            #[strong]
-            select,
-            #[strong]
-            picked,
-            #[strong]
-            files,
             #[weak]
             problem,
             move |_| {
                 problem.set_visible(false);
                 let files = files.borrow();
                 let select = Rc::clone(&select);
-                let picked = picked.clone();
                 choose_file(
                     &window,
                     &files.extensions,
                     files.folder.as_ref(),
                     move |choice| match choice {
-                        FileChoice::Selected(path) => {
-                            if let Some(choices) = picked.upgrade() {
-                                choices.sampling.set(false);
-                            }
-                            select(LibraryChoice::File(path));
-                        }
+                        FileChoice::Selected(path) => select(LibraryChoice::File(path)),
                         FileChoice::Dismissed => {}
                         FileChoice::Unavailable => show_problem(&problem, "settings-choice-failed"),
                     },
                 );
             }
         ));
-        let problem = self.problem.clone();
-        create.0.connect_activated(glib::clone!(
-            #[weak]
-            window,
-            #[strong]
-            select,
-            #[strong]
-            picked,
-            #[weak]
-            problem,
-            move |_| {
-                problem.set_visible(false);
-                let select = Rc::clone(&select);
-                let picked = picked.clone();
-                create_file(&window, move |choice| match choice {
-                    FileChoice::Selected(path) => {
-                        if let Some(choices) = picked.upgrade() {
-                            choices.sampling.set(false);
-                        }
-                        select(LibraryChoice::Create(path));
-                    }
-                    FileChoice::Dismissed => {}
-                    FileChoice::Unavailable => show_problem(&problem, "settings-choice-failed"),
-                });
-            }
-        ));
-        choices.sample.0.connect_activated(glib::clone!(
-            #[strong]
-            picked,
-            move |_| {
-                if let Some(choices) = picked.upgrade() {
-                    choices.sampling.set(true);
-                    choices.zotero.1.set_visible(false);
-                    choices.file.1.set_visible(false);
-                    choices.sample.1.set_visible(true);
-                }
-            }
-        ));
-        choices.show(&self.shown.borrow());
-        self.choices.replace(Some(Rc::clone(&choices)));
-        choices
+        let _ = self.welcome_file.set(row.clone());
+        row
     }
 
     /// One row per found library with a Use button; the chosen one goes.
@@ -1301,9 +1059,8 @@ impl LibraryRow {
     }
 
     fn loading(&self) {
+        self.row.set_subtitle(&word("library-checking"));
         self.problem.set_visible(false);
-        self.choose.set_sensitive(false);
-        self.zotero.set_sensitive(false);
     }
 
     fn saved(&self, state: &SettingsResult) {
@@ -1312,61 +1069,64 @@ impl LibraryRow {
             || word("library-none-chosen"),
             |library| format!("{} · {}", library.name, library.status),
         );
-        // The button opens the file chooser, so it takes the fix's words only for a file to find.
-        let label = saved
-            .and_then(|library| library.fix.as_ref())
-            .filter(|fix| fix.id == PickerFix::LocateLibrary)
-            .map_or_else(|| word("picker-choose-library-menu"), |fix| fix.label.clone());
-        self.choose.set_label(&label);
         let file = saved.and_then(|library| library.file.as_deref());
         self.files.replace(FileOptions {
             extensions: state.library_extensions.clone(),
             folder: file.and_then(|path| Path::new(path).parent()).map(gio::File::for_path),
         });
         self.row.set_subtitle(&name);
+        if let Some(row) = self.welcome_file.get() {
+            row.set_subtitle(if file.is_some() { &name } else { "" });
+        }
         self.row.set_tooltip_text(file);
         self.problem.set_visible(false);
-        self.choose.set_sensitive(true);
-        if let Some(presence) = state.zotero_presence {
-            self.zotero
-                .set_visible(presence != ibis_core::contract::settings::ZoteroPresence::Absent);
+        if self.welcome_file.get().is_some() {
+            self.show_found(state);
         }
-        self.zotero.set_sensitive(true);
-        self.show_found(state);
-        let saved = state.libraries.first();
-        let shown = ChoiceState {
-            // A later state that does not know yet keeps what was found before.
-            zotero_found: state
-                .zotero_presence
-                .map_or(self.shown.borrow().zotero_found, |presence| {
-                    presence != ibis_core::contract::settings::ZoteroPresence::Absent
-                }),
-            zotero_saved: saved.is_some_and(|library| library.file.is_none()),
-            file: saved.and_then(|library| library.file.as_ref().map(|_| library.name.clone())),
-        };
-        if let Some(choices) = self.choices.borrow().as_ref() {
-            choices.show(&shown);
-        }
-        self.shown.replace(shown);
     }
 
     /// The engine refused the chosen library, in its own words.
     pub fn reject(&self, text: &str) {
         self.problem.set_title(text);
         self.problem.set_visible(true);
-        self.choose.set_sensitive(true);
-        self.zotero.set_sensitive(true);
-        if let Some(choices) = self.choices.borrow().as_ref() {
-            choices.show(&self.shown.borrow());
+        if let Some(row) = self.welcome_file.get().filter(|row| row.is_mapped()) {
+            row.grab_focus();
         }
-        self.choose.grab_focus();
     }
 
     fn unavailable(&self) {
         show_problem(&self.problem, "settings-read-failed");
-        self.choose.set_sensitive(false);
-        self.zotero.set_sensitive(false);
     }
+}
+
+/// The engine's Choose Library sheet as a GNOME dialog: one response per way,
+/// in its order and words, then Cancel.
+pub fn offer_sources(
+    parent: &impl IsA<gtk::Widget>,
+    sheet: &SettingsLibrarySources,
+    chosen: impl Fn(SettingsLibrarySourceId) + 'static,
+) {
+    let dialog = adw::AlertDialog::new(Some(&sheet.title), Some(&sheet.hint));
+    let ids: Vec<(String, SettingsLibrarySourceId)> = sheet
+        .sources
+        .iter()
+        .enumerate()
+        .map(|(index, source)| (format!("source-{index}"), source.id))
+        .collect();
+    for ((response, _), source) in ids.iter().zip(&sheet.sources) {
+        dialog.add_response(response, &source.label);
+    }
+    dialog.add_response("cancel", &sheet.cancel);
+    dialog.set_close_response("cancel");
+    if let Some((first, _)) = ids.first() {
+        dialog.set_default_response(Some(first));
+        dialog.set_response_appearance(first, adw::ResponseAppearance::Suggested);
+    }
+    dialog.choose(Some(parent), gio::Cancellable::NONE, move |response| {
+        if let Some((_, id)) = ids.iter().find(|(name, _)| *name == response) {
+            chosen(*id);
+        }
+    });
 }
 
 fn action_row(row: &Row, words: &BTreeMap<&'static str, String>) -> adw::ActionRow {
@@ -1394,6 +1154,40 @@ fn link_suffix(row: &adw::ActionRow) -> gtk::Label {
     row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
     row.set_activatable(true);
     state
+}
+
+fn opening_shortcut(row: &Row, words: &BTreeMap<&'static str, String>) -> adw::ActionRow {
+    let row = action_row(row, words);
+    let button = gtk::Button::builder().valign(gtk::Align::Center).build();
+    match Compositor::current() {
+        Compositor::Hyprland => {
+            button.set_label(&word("picker-native-copy"));
+            button.set_tooltip_text(Some(&word("shortcuts-hyprland-copy")));
+            button.connect_clicked(|button| button.clipboard().set_text(crate::hyprland::binding()));
+        }
+        Compositor::Kwin => {
+            button.set_label(&word("onboarding-card-change"));
+            button.connect_clicked(glib::clone!(
+                #[weak]
+                row,
+                move |button| {
+                    button.set_sensitive(false);
+                    let surface = button.native().and_then(|native| native.surface());
+                    let (button, row) = (button.clone(), row.clone());
+                    glib::spawn_future_local(async move {
+                        if !crate::shortcut::change(surface).await {
+                            row.set_subtitle(&word("shortcuts-configure-failed"));
+                        }
+                        button.set_sensitive(true);
+                    });
+                }
+            ));
+        }
+        Compositor::X11 | Compositor::Gnome | Compositor::OtherWayland => return row,
+    }
+    row.add_suffix(&button);
+    row.set_activatable_widget(Some(&button));
+    row
 }
 
 fn show_shortcut(row: &adw::ActionRow, status: Option<&str>) {
@@ -1579,10 +1373,12 @@ struct PreferenceRow {
     control: PreferenceControl,
     /// Set while the row shows a saved value, so showing it sends nothing.
     applying: Cell<bool>,
+    pending: Cell<bool>,
+    confirmed: RefCell<Option<PreferenceValue>>,
 }
 
 enum PreferenceControl {
-    Toggle(gtk::Switch),
+    Toggle(adw::SwitchRow),
     Choice {
         button: gtk::MenuButton,
         action: gio::SimpleAction,
@@ -1603,46 +1399,45 @@ impl PreferenceRow {
         };
         let label = words[row.label].as_str();
         let help_line = words[row.help_line].clone();
-        let shown = adw::ActionRow::builder()
-            .title(label)
-            .subtitle(help_line.as_str())
-            .tooltip_text(words[row.help].as_str())
-            .use_markup(false)
-            .build();
+        let switch = matches!(row.control, Control::Toggle { .. }).then(adw::SwitchRow::new);
+        let shown: adw::ActionRow = switch.clone().map_or_else(adw::ActionRow::new, |row| row.upcast());
+        shown.set_title(label);
+        shown.set_subtitle(&help_line);
+        shown.set_tooltip_text(Some(&words[row.help]));
+        shown.set_use_markup(false);
         let control = match row.control {
             Control::Toggle { .. } => {
-                let switch = gtk::Switch::builder().valign(gtk::Align::Center).build();
-                switch.update_property(&[gtk::accessible::Property::Label(label)]);
-                shown.add_suffix(&switch);
-                shown.set_activatable_widget(Some(&switch));
+                let switch = switch?;
+                if let Some(widget) = shown.activatable_widget() {
+                    widget.update_property(&[gtk::accessible::Property::Label(label)]);
+                }
                 PreferenceControl::Toggle(switch)
             }
             Control::Choice {
                 options,
-                style:
-                    ref style @ (ChoiceStyle::Segmented
-                    | ChoiceStyle::Swatches
-                    | ChoiceStyle::Thumbnails
-                    | ChoiceStyle::Samples),
+                style: ChoiceStyle::Segmented,
                 ..
             } => {
                 let group = adw::ToggleGroup::builder().valign(gtk::Align::Center).build();
                 for option in options {
-                    // A label of its own keeps the whole word: the row's title wraps instead.
-                    let word = gtk::Label::new(Some(words[option.label].as_str()));
-                    let child: gtk::Widget = match style {
-                        ChoiceStyle::Swatches => look(gtk::Orientation::Horizontal, swatch(option.id), &word),
-                        ChoiceStyle::Thumbnails => look(gtk::Orientation::Vertical, thumbnail(option.id), &word),
-                        ChoiceStyle::Samples => look(gtk::Orientation::Vertical, sample(option.id), &word),
-                        _ => word.upcast(),
-                    };
-                    group.add(adw::Toggle::builder().name(option.id).child(&child).build());
+                    group.add(
+                        adw::Toggle::builder()
+                            .name(option.id)
+                            .label(&words[option.label])
+                            .build(),
+                    );
                 }
-                group.upcast_ref::<gtk::Widget>().update_property(&[gtk::accessible::Property::Label(label)]);
+                group
+                    .upcast_ref::<gtk::Widget>()
+                    .update_property(&[gtk::accessible::Property::Label(label)]);
                 shown.add_suffix(&group);
                 PreferenceControl::Segmented(group)
             }
-            Control::Choice { options, .. } => {
+            Control::Choice {
+                options,
+                style: ChoiceStyle::Menu,
+                ..
+            } => {
                 let options: Vec<_> = options
                     .iter()
                     .map(|option| (option.id, words[option.label].clone()))
@@ -1675,6 +1470,7 @@ impl PreferenceRow {
             | Control::Library
             | Control::Detail { .. }
             | Control::Status { .. }
+            | Control::Integration { .. }
             | Control::EditorEndpoint
             | Control::Text { .. }
             | Control::Action { .. } => return None,
@@ -1686,6 +1482,8 @@ impl PreferenceRow {
             help_line,
             control,
             applying: Cell::new(false),
+            pending: Cell::new(false),
+            confirmed: RefCell::new(None),
         });
         match &preference.control {
             PreferenceControl::Toggle(switch) => {
@@ -1694,7 +1492,7 @@ impl PreferenceRow {
                     preference,
                     move |switch| {
                         if !preference.applying.get() {
-                            preference.set_enabled(false);
+                            preference.begin_change();
                             select(preference.key, PreferenceValue::Switch(switch.is_active()));
                         }
                     }
@@ -1708,7 +1506,7 @@ impl PreferenceRow {
                         if let Some(id) = target.and_then(|value| value.str())
                             && action.state().and_then(|state| state.get::<String>()).as_deref() != Some(id)
                         {
-                            preference.set_enabled(false);
+                            preference.begin_change();
                             select(preference.key, PreferenceValue::Choice(id.into()));
                         }
                     }
@@ -1722,7 +1520,7 @@ impl PreferenceRow {
                         if !preference.applying.get()
                             && let Some(id) = group.active_name()
                         {
-                            preference.set_enabled(false);
+                            preference.begin_change();
                             select(preference.key, PreferenceValue::Choice(id.as_str().into()));
                         }
                     }
@@ -1733,8 +1531,24 @@ impl PreferenceRow {
         Some(preference)
     }
 
+    fn begin_change(&self) {
+        self.pending.set(true);
+        self.set_enabled(false);
+    }
+
+    fn reject(&self) {
+        if self.pending.replace(false) {
+            if let Some(saved) = self.confirmed.take() {
+                self.confirm(&saved);
+            }
+            self.row.set_subtitle(&word("settings-choice-failed"));
+        }
+    }
+
     /// Show the saved value; a choice this Ibis does not offer shows none.
     fn confirm(&self, saved: &PreferenceValue) {
+        self.pending.set(false);
+        self.confirmed.replace(Some(saved.clone()));
         self.applying.set(true);
         match (&self.control, saved) {
             (PreferenceControl::Toggle(switch), PreferenceValue::Switch(on)) => switch.set_active(*on),
@@ -1767,148 +1581,6 @@ impl PreferenceRow {
             action.set_enabled(enabled);
         }
     }
-}
-
-/// A choice shown as what it looks like, with its word beside or under it.
-fn look(orientation: gtk::Orientation, picture: impl IsA<gtk::Widget>, word: &gtk::Label) -> gtk::Widget {
-    let shown = gtk::Box::builder()
-        .orientation(orientation)
-        .spacing(6)
-        .margin_top(4)
-        .margin_bottom(4)
-        .margin_start(4)
-        .margin_end(4)
-        .build();
-    shown.append(&picture);
-    shown.append(word);
-    shown.upcast()
-}
-
-/// The accent a choice gives: the desktop's own, or Ibis's scarlet.
-fn swatch(id: &'static str) -> gtk::DrawingArea {
-    let area = gtk::DrawingArea::builder()
-        .content_width(16)
-        .content_height(16)
-        .valign(gtk::Align::Center)
-        .build();
-    area.set_draw_func(move |_, cairo, width, height| {
-        let colour = if id == "ibis" {
-            gdk::RGBA::new(194.0 / 255.0, 58.0 / 255.0, 28.0 / 255.0, 1.0)
-        } else {
-            adw::StyleManager::default().accent_color_rgba()
-        };
-        let radius = f64::from(width.min(height)) / 2.0;
-        cairo.arc(f64::from(width) / 2.0, f64::from(height) / 2.0, radius, 0.0, std::f64::consts::TAU);
-        cairo.set_source_rgba(
-            f64::from(colour.red()),
-            f64::from(colour.green()),
-            f64::from(colour.blue()),
-            1.0,
-        );
-        let _ = cairo.fill();
-    });
-    area
-}
-
-/// "Aa" at the size a text-size choice gives.
-fn sample(id: &'static str) -> gtk::Label {
-    let scale = match id {
-        "smaller" => 0.85,
-        "larger" => 1.25,
-        _ => 1.0,
-    };
-    let attributes = gtk::pango::AttrList::new();
-    attributes.insert(gtk::pango::AttrFloat::new_scale(scale * 1.3));
-    // The word under it names the choice; "Aa" itself says nothing.
-    gtk::Label::builder()
-        .label("Aa")
-        .attributes(&attributes)
-        .height_request(30)
-        .valign(gtk::Align::End)
-        .accessible_role(gtk::AccessibleRole::Presentation)
-        .build()
-}
-
-/// A small window in the look a choice gives: light, dark, or light with its right half dark for the system's;
-/// for a density, the result rows it gives: two lines each, or one.
-fn thumbnail(id: &'static str) -> gtk::DrawingArea {
-    let area = gtk::DrawingArea::builder().content_width(56).content_height(36).build();
-    area.set_draw_func(move |_, cairo, width, height| {
-        let (width, height) = (f64::from(width), f64::from(height));
-        let accent = adw::StyleManager::default().accent_color_rgba();
-        if matches!(id, "comfortable" | "compact") {
-            rows(cairo, width, height, id == "compact", &accent);
-            return;
-        }
-        let window = |cairo: &gtk::cairo::Context, dark: bool| {
-            let (paper, ink) = if dark { (0.16, 1.0) } else { (0.97, 0.0) };
-            rounded(cairo, 0.0, 0.0, width, height, 5.0);
-            cairo.set_source_rgb(paper, paper, paper);
-            let _ = cairo.fill();
-            for (line, length, coloured) in [(0.0, 0.62, false), (1.0, 0.74, true), (2.0, 0.5, false)] {
-                rounded(cairo, 7.0, 7.0 + line * 8.0, (width - 14.0) * length, 4.0, 2.0);
-                if coloured {
-                    cairo.set_source_rgba(
-                        f64::from(accent.red()),
-                        f64::from(accent.green()),
-                        f64::from(accent.blue()),
-                        0.85,
-                    );
-                } else {
-                    cairo.set_source_rgba(ink, ink, ink, 0.18);
-                }
-                let _ = cairo.fill();
-            }
-        };
-        window(cairo, id == "dark");
-        if id == "system" {
-            cairo.rectangle(width / 2.0, 0.0, width / 2.0, height);
-            cairo.clip();
-            window(cairo, true);
-        }
-    });
-    area
-}
-
-/// Result rows as the picker lists them, the first one chosen: two lines each when comfortable, one when compact.
-fn rows(cairo: &gtk::cairo::Context, width: f64, height: f64, compact: bool, accent: &gdk::RGBA) {
-    let dark = adw::StyleManager::default().is_dark();
-    let (paper, ink) = if dark { (0.16, 1.0) } else { (0.97, 0.0) };
-    rounded(cairo, 0.0, 0.0, width, height, 5.0);
-    cairo.set_source_rgb(paper, paper, paper);
-    let _ = cairo.fill();
-    let (count, step) = if compact { (4, 8.0) } else { (2, 15.0) };
-    for row in 0..count {
-        let top = 3.0 + f64::from(row) * step;
-        if row == 0 {
-            rounded(cairo, 3.0, top, width - 6.0, step - 1.0, 3.0);
-            cairo.set_source_rgba(
-                f64::from(accent.red()),
-                f64::from(accent.green()),
-                f64::from(accent.blue()),
-                0.3,
-            );
-            let _ = cairo.fill();
-        }
-        rounded(cairo, 7.0, top + 2.0, (width - 14.0) * 0.7, 3.0, 1.5);
-        cairo.set_source_rgba(ink, ink, ink, 0.45);
-        let _ = cairo.fill();
-        if !compact {
-            rounded(cairo, 7.0, top + 8.0, (width - 14.0) * 0.5, 3.0, 1.5);
-            cairo.set_source_rgba(ink, ink, ink, 0.2);
-            let _ = cairo.fill();
-        }
-    }
-}
-
-fn rounded(cairo: &gtk::cairo::Context, x: f64, y: f64, width: f64, height: f64, radius: f64) {
-    use std::f64::consts::FRAC_PI_2;
-    cairo.new_sub_path();
-    cairo.arc(x + width - radius, y + radius, radius, -FRAC_PI_2, 0.0);
-    cairo.arc(x + width - radius, y + height - radius, radius, 0.0, FRAC_PI_2);
-    cairo.arc(x + radius, y + height - radius, radius, FRAC_PI_2, 2.0 * FRAC_PI_2);
-    cairo.arc(x + radius, y + radius, radius, 2.0 * FRAC_PI_2, 3.0 * FRAC_PI_2);
-    cairo.close_path();
 }
 
 fn show_problem(row: &adw::ActionRow, message: &str) {
@@ -1957,53 +1629,6 @@ pub fn choose_file(
     });
 }
 
-/// A new, empty library file: GTK's save dialog, named as the Mac names it.
-pub fn create_file(parent: &impl IsA<gtk::Window>, selected: impl FnOnce(FileChoice) + 'static) {
-    let dialog = gtk::FileDialog::builder()
-        .title(word("settings-welcome-create"))
-        .initial_name(word("settings-welcome-filename"))
-        .modal(true)
-        .build();
-    dialog.save(Some(parent), gio::Cancellable::NONE, move |file| {
-        selected(match file {
-            Ok(file) => file
-                .path()
-                .and_then(|path| absolute_filename(path.as_os_str()).ok())
-                .map_or(FileChoice::Unavailable, FileChoice::Selected),
-            Err(error) if error.matches(gtk::DialogError::Dismissed) || error.matches(gio::IOErrorEnum::Cancelled) => {
-                FileChoice::Dismissed
-            }
-            Err(_) => FileChoice::Unavailable,
-        });
-    });
-}
-
-/// About's actions, which open native GNOME pieces.
-#[derive(Clone, Copy)]
-enum AboutAct {
-    CopyVersion,
-    Licence,
-    OpenSource,
-    Links,
-    Diagnostics,
-}
-
-impl AboutAct {
-    fn of(binding: &Binding) -> Option<Self> {
-        let Binding::Action { key } = binding else {
-            return None;
-        };
-        Some(match key {
-            Action::CopyVersion => Self::CopyVersion,
-            Action::ViewLicence => Self::Licence,
-            Action::OpenSourceLicences => Self::OpenSource,
-            Action::OpenAboutLinks => Self::Links,
-            Action::CopyDiagnostics => Self::Diagnostics,
-            _ => return None,
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2025,19 +1650,22 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
-    fn builds_settings_from_the_full_gtk_declaration() {
+    fn settings_controls_send_requests_and_reveal_engine_search_results() {
         adw::init().unwrap();
         let parent = adw::ApplicationWindow::builder().build();
         let declaration = Rc::new(declaration::compile(Platform::Linux, catalogue::language()).unwrap());
         let changes = Rc::new(RefCell::new(Vec::new()));
         let recorded = changes.clone();
+        let diagnostics = Rc::new(Cell::new(0));
+        let copied = diagnostics.clone();
         let settings = Settings::new(
             &parent,
-            declaration.clone(),
+            declaration,
             |_| panic!("opening Settings saved a library"),
             |_, _| panic!("opening Settings saved a preference"),
             |_, _| panic!("opening Settings saved a key"),
             move |action| match action {
+                SettingsAct::Diagnostics => copied.set(copied.get() + 1),
                 SettingsAct::SetUnpaywallEmail(value) => recorded.borrow_mut().push(value),
                 _ => panic!("opening Settings acted on the settings file"),
             },
@@ -2055,7 +1683,10 @@ mod tests {
         assert_eq!(changes.borrow().as_slice(), [Some("reader@example.org".to_owned())]);
         settings.unpaywall_email_finished(false);
         assert!(email.entry.is_sensitive());
-        assert_eq!(email.row.subtitle().as_deref(), Some(word("settings-choice-failed").as_str()));
+        assert_eq!(
+            email.row.subtitle().as_deref(),
+            Some(word("settings-choice-failed").as_str())
+        );
 
         fn labels(widget: &gtk::Widget, found: &mut Vec<gtk::Label>) {
             if let Some(label) = widget.downcast_ref::<gtk::Label>() {
@@ -2067,6 +1698,12 @@ mod tests {
                 child = widget.next_sibling();
             }
         }
+        // The declaration builds the rows. Their bindings arrive with settings/read.
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shell-replies/settings-read.json");
+        let capture: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let state = serde_json::from_value(capture["transcript"][1]["engine"]["result"].clone()).unwrap();
+        settings.keys.saved(&state);
         let mut found = Vec::new();
         labels(settings.window.upcast_ref(), &mut found);
         let redo = found.iter().find(|label| label.text() == "Shift+Ctrl+Z").unwrap();
@@ -2077,55 +1714,21 @@ mod tests {
                 .title(),
             "Redo"
         );
-        for page in &declaration.pages {
-            for row in page.groups.iter().flat_map(|group| &group.rows) {
-                let title = match row.control {
-                    Control::Shortcut { .. } if let Binding::PickerKey { command } = row.binding => {
-                        let key = settings.keys.rows.iter().find(|key| key.command == command).unwrap();
-                        key.row.title()
-                    }
-                    Control::Shortcut { .. } => settings.shortcut.title(),
-                    Control::Library => settings.library.row.title(),
-                    Control::Detail { .. } => continue,
-                    Control::Toggle { .. } if row.id == RowId::LoginItem => {
-                        assert!(
-                            declaration
-                                .search("startup")
-                                .iter()
-                                .any(|hit| hit.row == RowId::LoginItem)
-                        );
-                        continue;
-                    }
-                    Control::Status { .. } if row.id == RowId::PasteAccess => {
-                        settings.paste_access.as_ref().unwrap().row.title()
-                    }
-                    Control::EditorEndpoint => settings.editor.as_ref().unwrap().row.title(),
-                    Control::Text { .. } if row.id == RowId::UnpaywallEmail => {
-                        settings.unpaywall_email.as_ref().unwrap().row.title()
-                    }
-                    Control::Toggle { .. } | Control::Choice { .. } => {
-                        let Binding::Preference { key } = row.binding else {
-                            panic!("{:?} saves no preference", row.id);
-                        };
-                        let preference = settings.preferences.iter().find(|shown| shown.key == key).unwrap();
-                        preference.row.title()
-                    }
-                    Control::Action { .. }
-                        if matches!(
-                            row.binding,
-                            Binding::Action {
-                                key: Action::OpenSettingsFile
-                            }
-                        ) =>
-                    {
-                        settings.file.as_ref().unwrap().0.title()
-                    }
-                    Control::Action { .. } | Control::Status { .. } => continue,
-                    _ => panic!("Linux draws no {:?}", row.id),
-                };
-                assert_eq!(title.as_str(), declaration.words[row.label]);
-            }
+        // Both Settings and About send the same native clipboard effect.
+        for label in found
+            .iter()
+            .filter(|label| label.text() == word("settings-diagnostics"))
+        {
+            let row = label
+                .ancestor(adw::ActionRow::static_type())
+                .and_downcast::<adw::ActionRow>()
+                .unwrap();
+            row.activatable_widget()
+                .and_downcast::<gtk::Button>()
+                .unwrap()
+                .emit_clicked();
         }
+        assert_eq!(diagnostics.get(), 2);
 
         let split = settings
             .toast
@@ -2146,14 +1749,6 @@ mod tests {
             gtk::AccessibleProperty::Label
         ));
         assert_eq!(search.key_capture_widget().as_ref(), Some(settings.window.upcast_ref()));
-        assert!(gtk::test_accessible_has_property(
-            &settings.library.choose,
-            gtk::AccessibleProperty::Label
-        ));
-        assert!(!gtk::test_accessible_has_relation(
-            &settings.library.choose,
-            gtk::AccessibleRelation::LabelledBy
-        ));
         let content = toolbar.content().and_downcast::<gtk::Stack>().unwrap();
         let file = settings.file.as_ref().unwrap().0.title();
         search.set_text(&file);
@@ -2167,28 +1762,15 @@ mod tests {
         assert_eq!(page.title(), result.subtitle().unwrap());
 
         let citing = pages.child_by_name("settings-citing").unwrap();
-        let permissions = pages.child_by_name("settings-permissions").unwrap();
+        let editors = pages.child_by_name("settings-editor-title").unwrap();
         let access = settings.paste_access.as_ref().unwrap();
         assert_eq!(
             access.row.ancestor(adw::PreferencesPage::static_type()).as_ref(),
             Some(&citing),
             "Citing owns the live paste access row"
         );
-        let paste_access_label = word("picker-native-settings-paste-access");
-        let paste_access_link = found
-            .iter()
-            .filter(|label| label.text() == paste_access_label)
-            .filter_map(|label| {
-                label
-                    .ancestor(adw::ActionRow::static_type())
-                    .and_downcast::<adw::ActionRow>()
-            })
-            .find(|row| row.ancestor(adw::PreferencesPage::static_type()).as_ref() == Some(&permissions))
-            .unwrap();
-        pages.set_visible_child(&permissions);
-        assert!(paste_access_link.is_activatable());
-        adw::prelude::ActionRowExt::activate(&paste_access_link);
-        assert_eq!(pages.visible_child().as_ref(), Some(&citing));
+        settings.open_page(PageId::Editors);
+        assert_eq!(pages.visible_child().as_ref(), Some(&editors));
 
         settings.window.set_default_size(600, 400);
         settings.window.present();
@@ -2264,13 +1846,25 @@ mod tests {
         assert!(control.activate_action("navigation.pop", None).is_ok());
         assert!(!split.shows_content());
         assert_eq!(search.text(), "text size");
-        assert_eq!(descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()), Some(results.clone()));
+        assert_eq!(
+            descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()),
+            Some(results.clone())
+        );
         split.set_collapsed(false);
         assert_eq!(side_body.visible_child(), Some(categories));
-        assert_eq!(descendant::<gtk::ListBox>(&content.visible_child().unwrap()), Some(results.clone()));
+        assert_eq!(
+            descendant::<gtk::ListBox>(&content.visible_child().unwrap()),
+            Some(results.clone())
+        );
         split.set_collapsed(true);
-        assert_eq!(descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()), Some(results));
-        assert_eq!(descendant::<adw::ViewStack>(&content.visible_child().unwrap()), Some(pages));
+        assert_eq!(
+            descendant::<gtk::ListBox>(&side_body.visible_child().unwrap()),
+            Some(results)
+        );
+        assert_eq!(
+            descendant::<adw::ViewStack>(&content.visible_child().unwrap()),
+            Some(pages)
+        );
 
         settings.window.close();
         parent.close();
@@ -2318,6 +1912,13 @@ mod tests {
             *requests.borrow(),
             [(Preference::RowAuthors, PreferenceValue::Switch(false))]
         );
+        assert!(!preference.row.is_sensitive());
+        preference.reject();
+        assert!(switch.is_active() && preference.row.is_sensitive());
+        assert_eq!(requests.borrow().len(), 1);
+        // An unrelated failure must leave a row disabled by its parent alone.
+        preference.set_enabled(false);
+        preference.reject();
         assert!(!preference.row.is_sensitive());
     }
 }

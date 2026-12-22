@@ -19,7 +19,8 @@ pub fn for_shell<'a>(preferred: impl IntoIterator<Item = &'a str>) -> Language {
 /// limit or says "system" chooses none.
 pub fn saved_in(settings: &Path) -> Option<Language> {
     let bytes = ibis_os::paths::read_regular_bytes(settings).ok()?;
-    let saved: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let text = bytes.strip_prefix("\u{feff}".as_bytes()).unwrap_or(&bytes);
+    let saved: serde_json::Value = serde_json::from_slice(text).ok()?;
     Language::from_tag(saved.get("interface_language")?.as_str()?)
 }
 
@@ -35,6 +36,7 @@ mod tests {
         for (written, expected) in [
             (r#"{"interface_language":"zh-Hans"}"#, Some(Language::ChineseSimplified)),
             (r#"{"interface_language":"ar"}"#, Some(Language::Arabic)),
+            ("\u{feff}{\"interface_language\":\"ar\"}", Some(Language::Arabic)),
             (r#"{"interface_language":"system"}"#, None),
             (r#"{"interface_language":"tlh"}"#, None),
             (r#"{"output":"apa"}"#, None),

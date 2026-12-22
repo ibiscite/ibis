@@ -1,25 +1,55 @@
-//! Updates for the Windows and Linux apps. The Mac app keeps Sparkle.
-//!
-//! Each release run publishes a small feed per channel and package on the
-//! repository's `updates` branch: the newest build, the release package's
-//! address, size and SHA-256. Ibis reads it from GitHub over HTTPS a few
-//! times a day while checks are on, and says when a newer build is out.
-//! Nothing downloads or installs until the person presses the button.
-//!
-//! A download is kept only once its size and SHA-256 match the feed. On
-//! Windows the new files then go into the app's own folder: each file in
-//! use is renamed aside first, which Windows allows, and the old copies are
-//! removed on the next start. On Linux the `.deb` goes to the system's
-//! installer, which asks for the password and replaces the package.
+//! Shared desktop update policy. Sparkle owns the Mac transaction. Per-user
+//! Windows and Linux copies use a verified release ZIP and confirm startup
+//! before retiring the previous directory. System packages never self-update.
+mod install;
+pub use install::{Installation, apply_update, setup};
 
+use crate::events::Subscription;
+use ibis_os::sync::MutexExt;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::Duration;
 
 use ibis_core::contract::settings::{UpdateChannel, UpdatesRequest, UpdatesResult, UpdatesState};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+/// The mounted Mac image is read-only. Copy a fresh bundle into the user's
+/// Applications directory and let Sparkle own all subsequent replacements.
+/// Never overwrite a bundle the user has already installed.
+#[cfg(target_os = "macos")]
+pub fn install_image() -> io::Result<()> {
+    use std::process::Command;
+    let exe = std::env::current_exe()?;
+    let source = exe.ancestors().nth(3).ok_or(io::ErrorKind::InvalidInput)?;
+    if source.file_name().is_none_or(|n| n != "Ibis.app") || !source.starts_with("/Volumes") {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let home = PathBuf::from(std::env::var_os("HOME").ok_or(io::ErrorKind::NotFound)?);
+    let applications = home.join("Applications");
+    fs::create_dir_all(&applications)?;
+    let target = applications.join("Ibis.app");
+    if target.try_exists()? || Path::new("/Applications/Ibis.app").try_exists()? {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    let work = tempfile::tempdir_in(&applications)?;
+    let staged = work.path().join("Ibis.app");
+    if !Command::new("/usr/bin/ditto")
+        .arg(source)
+        .arg(&staged)
+        .status()?
+        .success()
+    {
+        return Err(io::Error::other("copying Ibis failed"));
+    }
+    fs::rename(staged, &target)?;
+    if !Command::new("/usr/bin/open").arg("-n").arg(&target).status()?.success() {
+        return Err(io::Error::other("opening Ibis failed"));
+    }
+    Ok(())
+}
 
 /// Where each channel's feeds live: the `updates` branch, read straight
 /// from GitHub so the feed and the package come from the same place.
@@ -39,15 +69,12 @@ pub const MAX_PACKAGE: u64 = 1024 * 1024 * 1024;
 const MAX_FILES: usize = 4000;
 /// How long an automatic check counts as fresh: "a few times a day".
 pub const FRESH_SECONDS: u64 = 6 * 60 * 60;
-/// The app's own files that a Windows package must hold.
-const WINDOWS_FILES: &[&str] = &["IbisPicker.exe", "ibis.exe"];
-
 /// The package this system updates from, or `None` where Sparkle updates
 /// the app or there is no package.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Package {
     WindowsZip,
-    LinuxDeb,
+    LinuxZip,
 }
 
 impl Package {
@@ -55,7 +82,7 @@ impl Package {
         if cfg!(target_os = "windows") {
             Some(Self::WindowsZip)
         } else if cfg!(target_os = "linux") {
-            Some(Self::LinuxDeb)
+            Some(Self::LinuxZip)
         } else {
             None
         }
@@ -65,7 +92,7 @@ impl Package {
     pub const fn feed(self) -> &'static str {
         match self {
             Self::WindowsZip => "windows-x64.json",
-            Self::LinuxDeb => "linux-x64.json",
+            Self::LinuxZip => "linux-x64.json",
         }
     }
 
@@ -73,7 +100,7 @@ impl Package {
     pub const fn asset(self) -> &'static str {
         match self {
             Self::WindowsZip => "Ibis-Windows-x64.zip",
-            Self::LinuxDeb => "Ibis-Linux-x64.deb",
+            Self::LinuxZip => "Ibis-Linux-x64.zip",
         }
     }
 }
@@ -227,7 +254,7 @@ pub fn save(mut body: impl Read, release: &Release, package: Package, folder: &P
             file.write_all(&buffer[..read])?;
         }
         file.sync_all()?;
-        if length != release.size || hex(&hash.finalize()) != release.sha256 {
+        if length != release.size || ibis_core::contract::hex(&hash.finalize()) != release.sha256 {
             return Err(Problem::Mismatch);
         }
         Ok(())
@@ -255,15 +282,11 @@ pub fn verify(path: &Path, release: &Release) -> Result<(), Problem> {
         }
         hash.update(&buffer[..read]);
     }
-    if hex(&hash.finalize()) == release.sha256 {
+    if ibis_core::contract::hex(&hash.finalize()) == release.sha256 {
         Ok(())
     } else {
         Err(Problem::Mismatch)
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Remove downloads of every build but `keep`.
@@ -280,27 +303,6 @@ pub fn tidy_downloads(folder: &Path, keep: Option<u64>) {
             let _ = fs::remove_dir_all(entry.path());
         }
     }
-}
-
-/// Put the files of a verified Windows package into `app`, the folder the
-/// running app was started from. Each file already there is renamed aside
-/// as `NAME.old-BUILD` first; if anything fails, every change is put back.
-pub fn install_zip(package: &Path, app: &Path, build: u64) -> Result<(), Problem> {
-    let staging = app.join(".ibis-update");
-    if staging.exists() {
-        fs::remove_dir_all(&staging)?;
-    }
-    let result = unpack(package, &staging).and_then(|files| {
-        if WINDOWS_FILES
-            .iter()
-            .any(|name| !files.iter().any(|file| file.as_os_str() == *name))
-        {
-            return Err(Problem::Invalid("the package does not hold the Ibis app"));
-        }
-        place(&staging, app, &files, build)
-    });
-    let _ = fs::remove_dir_all(&staging);
-    result
 }
 
 /// Unpack `package` into `into`, refusing any name that leaves it.
@@ -331,79 +333,17 @@ fn unpack(package: &Path, into: &Path) -> Result<Vec<PathBuf>, Problem> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let mut file = fs::File::create(&path)?;
+        if name.to_string_lossy().contains(':') || name.starts_with(".ibis-started") {
+            return Err(Problem::Invalid("reserved package name"));
+        }
+        let mut file = fs::File::create_new(&path)?;
         let size = entry.size();
-        io::copy(&mut (&mut entry).take(size), &mut file)?;
+        if io::copy(&mut (&mut entry).take(size + 1), &mut file)? != size {
+            return Err(Problem::Mismatch);
+        }
         files.push(name);
     }
     Ok(files)
-}
-
-fn place(staging: &Path, app: &Path, files: &[PathBuf], build: u64) -> Result<(), Problem> {
-    let mut placed: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
-    let result = (|| {
-        for name in files {
-            let target = app.join(name);
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            let aside = if target.exists() {
-                let aside = aside(&target, build);
-                if aside.exists() {
-                    fs::remove_file(&aside)?;
-                }
-                fs::rename(&target, &aside)?;
-                Some(aside)
-            } else {
-                None
-            };
-            placed.push((target.clone(), aside));
-            fs::rename(staging.join(name), &target)?;
-        }
-        Ok(())
-    })();
-    if result.is_err() {
-        for (target, aside) in placed.into_iter().rev() {
-            if let Some(aside) = aside {
-                let _ = fs::remove_file(&target);
-                let _ = fs::rename(&aside, &target);
-            } else {
-                let _ = fs::remove_file(&target);
-            }
-        }
-    }
-    result
-}
-
-fn aside(target: &Path, build: u64) -> PathBuf {
-    let mut name = target.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".old-{build}"));
-    target.with_file_name(name)
-}
-
-/// Remove the copies an earlier update set aside. A file still in use stays
-/// until the next start.
-pub fn tidy_install(app: &Path) {
-    let Ok(entries) = fs::read_dir(app) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            if path.file_name().is_some_and(|name| name != ".ibis-update") {
-                tidy_install(&path);
-            }
-            continue;
-        }
-        let set_aside = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .and_then(|name| name.rsplit_once(".old-"))
-            .is_some_and(|(_, build)| !build.is_empty() && build.bytes().all(|byte| byte.is_ascii_digit()));
-        if set_aside {
-            let _ = fs::remove_file(path);
-        }
-    }
 }
 
 /// What this computer last learned, kept between runs.
@@ -442,9 +382,9 @@ pub fn remember(folder: &Path, memory: &Memory) -> io::Result<()> {
 pub fn state(memory: &Memory, installed: Option<u64>, downloaded: bool) -> (UpdatesState, Option<String>) {
     let offered = memory.release.as_ref().filter(|release| newer(release, installed));
     match (offered, memory.failed == Some(true), memory.checked_at) {
+        (_, true, _) => (UpdatesState::Failed, None),
         (Some(release), _, _) if downloaded => (UpdatesState::Ready, Some(release.version.clone())),
         (Some(release), _, _) => (UpdatesState::Available, Some(release.version.clone())),
-        (None, true, _) => (UpdatesState::Failed, None),
         (None, false, Some(_)) => (UpdatesState::Checked, None),
         (None, false, None) => (UpdatesState::Never, None),
     }
@@ -484,8 +424,26 @@ fn get(url: &str, limit_time: Duration) -> Result<ureq::http::Response<ureq::Bod
     Err(Problem::Unreachable)
 }
 
+// Device qualification uses the same release JSON, package names and hashes.
+// Only an offline test profile can substitute local bytes for HTTPS.
+fn local_feed() -> Option<PathBuf> {
+    if !crate::settings::test_profile() {
+        return None;
+    }
+    std::env::var_os("IBIS_TEST_FEED")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+}
+
 /// The newest release in `channel`, read from GitHub.
 pub fn fetch(channel: UpdateChannel, package: Package) -> Result<Release, Problem> {
+    if let Some(root) = local_feed() {
+        let mut bytes = Vec::new();
+        fs::File::open(root.join(channel_id(channel)).join(package.feed()))?
+            .take(MAX_FEED)
+            .read_to_end(&mut bytes)?;
+        return read_feed(&bytes, package);
+    }
     let mut response = get(&feed_url(channel, package), Duration::from_secs(10))?;
     let bytes = response
         .body_mut()
@@ -502,6 +460,9 @@ pub fn download(release: &Release, package: Package, folder: &Path) -> Result<Pa
     if verify(&ready, release).is_ok() {
         return Ok(ready);
     }
+    if let Some(root) = local_feed() {
+        return save(fs::File::open(root.join(package.asset()))?, release, package, folder);
+    }
     let mut response = get(&release.url, Duration::from_secs(30 * 60))?;
     let body = response.body_mut().with_config().limit(release.size + 1).reader();
     save(body, release, package, folder)
@@ -511,6 +472,99 @@ fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |time| time.as_secs())
+}
+
+fn due(request: &UpdatesRequest, memory: &Memory, checks: bool, time: u64) -> bool {
+    let fresh = memory
+        .checked_at
+        .is_some_and(|at| at <= time && time - at < FRESH_SECONDS);
+    match request {
+        UpdatesRequest::Check { now } => *now || checks && !fresh,
+        UpdatesRequest::SetChannel { .. } => checks,
+        UpdatesRequest::Install {} => memory.release.is_none(),
+        _ => false,
+    }
+}
+
+/// One worker per settings owner, independent of the number of windows.
+/// Weak handles never keep an app, editor endpoint or settings owner alive.
+#[derive(Default)]
+pub(crate) struct Scheduler {
+    listeners: Mutex<Vec<Weak<Subscription>>>,
+    running: std::sync::OnceLock<mpsc::Sender<()>>,
+}
+
+fn manager() -> Option<&'static str> {
+    // The MSIX packs the same executables at its root. The manifest
+    // travels with them even for a CLI launched outside the app.
+    if cfg!(windows)
+        && std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|p| p.join("AppxManifest.xml")))
+            .is_none_or(|path| path.try_exists().unwrap_or(true))
+    {
+        return Some("MSIX");
+    }
+    ibis_core::PACKAGER
+}
+
+impl Scheduler {
+    pub(crate) fn listen(&self, owner: &Arc<crate::settings::Owner>, changes: &Arc<Subscription>) {
+        if Package::here().is_none()
+            || manager().is_some()
+            || ibis_core::BUILD_STAMP.is_none()
+            || crate::settings::test_profile()
+        {
+            return;
+        }
+        let mut listeners = self.listeners.recover_lock();
+        listeners.retain(|s| s.strong_count() > 0);
+        listeners.push(Arc::downgrade(changes));
+        self.running.get_or_init(|| {
+            let (stop, stopped) = mpsc::channel();
+            let owner = Arc::downgrade(owner);
+            std::thread::spawn(crate::catalogue::carried(move || {
+                let mut delay = Duration::from_secs(120);
+                while let Err(mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(delay) {
+                    let Some(owner) = owner.upgrade() else { break };
+                    delay = Duration::from_secs(FRESH_SECONDS);
+                    if !owner
+                        .updates
+                        .listeners
+                        .recover_lock()
+                        .iter()
+                        .any(|s| s.strong_count() > 0)
+                    {
+                        continue;
+                    }
+                    let result = match answer(UpdatesRequest::Check { now: false }, &owner) {
+                        Ok(result) => result,
+                        Err(_) => {
+                            // Reread policy on this worker after a transient failure.
+                            delay = Duration::from_secs(120);
+                            result(
+                                &Memory::default(),
+                                None,
+                                true,
+                                false,
+                                false,
+                                built_channel(),
+                                Some(Problem::Unreachable),
+                            )
+                        }
+                    };
+                    if result.restart {
+                        delay = Duration::from_secs(result.interval_seconds);
+                    }
+                    let result = Arc::new(result);
+                    for changes in owner.updates.listeners.recover_lock().iter().filter_map(Weak::upgrade) {
+                        changes.view(ibis_core::contract::events::Event::Update { result: result.clone() });
+                    }
+                }
+            }));
+            stop
+        });
+    }
 }
 
 /// Answer the app's updater request. Settings stores whether checks are on
@@ -547,10 +601,27 @@ pub fn answer(
     // A test profile checks only when a test asks.
     let checks = device.update_checks.unwrap_or(!crate::settings::test_profile());
     let channel = device.update_channel.unwrap_or_else(built_channel);
-    if let Some(manager) = ibis_core::PACKAGER {
+    if let Some(manager) = manager() {
         return Ok(managed(manager, checks, channel));
     }
-    let (Some(package), Some(folder), Some(installed)) = (Package::here(), folder(), ibis_core::BUILD_STAMP) else {
+    if cfg!(target_os = "macos") {
+        return Ok(result(&Memory::default(), None, true, false, checks, channel, None));
+    }
+    if Installation::running().is_none() && std::env::var_os("IBIS_TEST_PROFILE").is_none_or(|p| p != "shots") {
+        return Ok(managed(
+            if cfg!(windows) { "Windows" } else { "Linux" },
+            checks,
+            channel,
+        ));
+    }
+    // Review captures exercise the real check offline, including on an unstamped
+    // development build. Installing still requires a build stamp.
+    let installed = ibis_core::BUILD_STAMP.or_else(|| {
+        (matches!(request, UpdatesRequest::Read {} | UpdatesRequest::Check { .. })
+            && std::env::var_os("IBIS_TEST_PROFILE").is_some_and(|profile| profile == "shots"))
+        .then_some(0)
+    });
+    let (Some(package), Some(folder), Some(installed)) = (Package::here(), folder(), installed) else {
         return Ok(result(&Memory::default(), None, false, false, checks, channel, None));
     };
     let mut memory = remembered(&folder);
@@ -558,15 +629,7 @@ pub fn answer(
         // What the other channel offered is not this one's.
         memory = Memory::default();
     }
-    let fresh = memory
-        .checked_at
-        .is_some_and(|at| now().saturating_sub(at) < FRESH_SECONDS);
-    let check = match request {
-        UpdatesRequest::Check { now } => now || checks && !fresh,
-        UpdatesRequest::SetChannel { .. } => checks,
-        UpdatesRequest::Install {} => memory.release.is_none(),
-        _ => false,
-    };
+    let check = due(&request, &memory, checks, now());
     let mut problem = None;
     if check {
         match fetch(channel, package) {
@@ -581,41 +644,34 @@ pub fn answer(
         }
         memory.checked_at = Some(now());
         memory.channel = Some(channel);
-        let _ = remember(&folder, &memory);
+        if let Err(error) = remember(&folder, &memory) {
+            problem = Some(Problem::Io(error));
+        }
     }
     let offered = memory.release.clone().filter(|release| newer(release, Some(installed)));
     tidy_downloads(&folder, offered.as_ref().map(|release| release.build));
-    if package == Package::WindowsZip && !matches!(request, UpdatesRequest::Install {}) {
-        // The copies the last update set aside, once nothing runs them.
-        if let Some(app) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
-            tidy_install(app);
+    let automatic = matches!(request, UpdatesRequest::Check { now: false }) && checks;
+    let manual = matches!(request, UpdatesRequest::Install {});
+    let mut ready = false;
+    let cached = offered
+        .as_ref()
+        .is_some_and(|release| folder.join(release.build.to_string()).join(package.asset()).is_file());
+    if (manual || automatic && (check || cached)) && problem.is_none() && Installation::running().is_some() {
+        if let Some(release) = offered {
+            match download(&release, package, &folder) {
+                Ok(_) => ready = true,
+                Err(error) => problem = Some(error),
+            }
+        } else if manual {
+            return Err(ErrorCode::NotFound.into());
         }
     }
-    let ready = offered.as_ref().and_then(|release| {
-        let file = folder.join(release.build.to_string()).join(package.asset());
-        verify(&file, release).is_ok().then_some(file)
-    });
-    if !matches!(request, UpdatesRequest::Install {}) {
-        return Ok(result(&memory, Some(installed), true, false, checks, channel, problem).with_file(ready));
+    let mut reply = result(&memory, Some(installed), true, ready, checks, channel, problem);
+    if ready && automatic {
+        // A busy shell can defer until the next idle opportunity.
+        reply.interval_seconds = 120;
     }
-    let release = offered.ok_or(ErrorCode::NotFound)?;
-    let outcome = download(&release, package, &folder).and_then(|file| match package {
-        Package::LinuxDeb => Ok((file, false)),
-        Package::WindowsZip => {
-            let app = std::env::current_exe()?
-                .parent()
-                .map(Path::to_path_buf)
-                .filter(|app| app.join(WINDOWS_FILES[0]).is_file())
-                .ok_or(Problem::Invalid("Ibis is not running from its own folder"))?;
-            install_zip(&file, &app, installed).map(|()| (file, true))
-        }
-    });
-    Ok(match outcome {
-        Ok((file, restart)) => {
-            result(&memory, Some(installed), true, restart, checks, channel, None).with_file(Some(file))
-        }
-        Err(error) => result(&memory, Some(installed), true, false, checks, channel, Some(error)).with_file(ready),
-    })
+    Ok(reply)
 }
 
 fn result(
@@ -627,7 +683,11 @@ fn result(
     channel: UpdateChannel,
     problem: Option<Problem>,
 ) -> UpdatesResult {
-    let (state, version) = state(memory, installed, restart);
+    let (state, version) = if problem.is_some() {
+        (UpdatesState::Failed, None)
+    } else {
+        state(memory, installed, restart)
+    };
     // The shell puts the time of the last check where Checked says.
     let value = version.clone().unwrap_or_else(|| TIME.to_owned());
     let id = match state {
@@ -653,7 +713,7 @@ fn result(
             .as_ref()
             .filter(|release| newer(release, installed))
             .map(|release| release.notes.clone()),
-        file: None,
+        interval_seconds: FRESH_SECONDS,
         restart,
         checks,
         channel,
@@ -672,26 +732,6 @@ fn managed(manager: &str, checks: bool, channel: UpdateChannel) -> UpdatesResult
     }
 }
 
-trait WithFile {
-    fn with_file(self, file: Option<PathBuf>) -> Self;
-}
-
-impl WithFile for UpdatesResult {
-    /// A checked download is Ready; Linux opens it in the system installer.
-    fn with_file(mut self, file: Option<PathBuf>) -> Self {
-        if let Some(file) = file
-            && matches!(self.state, UpdatesState::Available | UpdatesState::Ready)
-        {
-            self.state = UpdatesState::Ready;
-            if let Some(version) = &self.version {
-                self.text = say("settings-updates-ready", version);
-            }
-            self.file = Some(file.display().to_string());
-        }
-        self
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -702,7 +742,21 @@ mod tests {
         assert!(!result.available);
         assert_eq!(result.managed_by.as_deref(), Some("Nix"));
         assert!(result.text.contains("Nix"), "{}", result.text);
-        assert!(result.version.is_none() && result.file.is_none() && result.notes.is_none());
+        assert!(result.version.is_none() && result.notes.is_none());
+    }
+
+    #[test]
+    fn scheduled_checks_respect_the_clock_and_the_device_switch() {
+        let memory = Memory {
+            checked_at: Some(42),
+            ..Memory::default()
+        };
+        let scheduled = UpdatesRequest::Check { now: false };
+        assert!(!due(&scheduled, &memory, true, 41 + FRESH_SECONDS));
+        assert!(due(&scheduled, &memory, true, 42 + FRESH_SECONDS));
+        assert!(!due(&scheduled, &memory, false, 42 + FRESH_SECONDS));
+        assert!(due(&UpdatesRequest::Check { now: true }, &memory, false, 43));
+        assert!(due(&scheduled, &memory, true, 41));
     }
 
     fn release(body: &[u8], package: Package) -> Release {
@@ -710,7 +764,7 @@ mod tests {
             version: "0.4.1".into(),
             build: 20_270_101_120_000,
             url: format!("{RELEASES}v0.4.1/{}", package.asset()),
-            sha256: hex(&Sha256::digest(body)),
+            sha256: ibis_core::contract::hex(&Sha256::digest(body)),
             size: body.len() as u64,
             notes: format!("{NOTES}v0.4.1"),
         }
@@ -718,18 +772,18 @@ mod tests {
 
     #[test]
     fn a_feed_can_only_name_an_ibis_package_on_github() {
-        let good = release(b"package", Package::LinuxDeb);
+        let good = release(b"package", Package::LinuxZip);
         let text = |release: &Release| serde_json::to_vec(release).unwrap();
-        assert_eq!(read_feed(&text(&good), Package::LinuxDeb).unwrap(), good);
+        assert_eq!(read_feed(&text(&good), Package::LinuxZip).unwrap(), good);
         // The Windows feed must name the Windows package.
         assert!(read_feed(&text(&good), Package::WindowsZip).is_err());
         for broken in [
             Release {
-                url: "https://example.org/v0.4.1/Ibis-Linux-x64.deb".into(),
+                url: "https://example.org/v0.4.1/Ibis-Linux-x64.zip".into(),
                 ..good.clone()
             },
             Release {
-                url: format!("{RELEASES}../../evil/Ibis-Linux-x64.deb"),
+                url: format!("{RELEASES}../../evil/Ibis-Linux-x64.zip"),
                 ..good.clone()
             },
             Release {
@@ -753,14 +807,14 @@ mod tests {
                 ..good.clone()
             },
         ] {
-            assert!(read_feed(&text(&broken), Package::LinuxDeb).is_err(), "{broken:?}");
+            assert!(read_feed(&text(&broken), Package::LinuxZip).is_err(), "{broken:?}");
         }
-        assert!(read_feed(b"<html>", Package::LinuxDeb).is_err());
+        assert!(read_feed(b"<html>", Package::LinuxZip).is_err());
     }
 
     #[test]
     fn only_a_newer_release_build_is_offered() {
-        let offered = release(b"x", Package::LinuxDeb);
+        let offered = release(b"x", Package::LinuxZip);
         assert!(newer(&offered, Some(offered.build - 1)));
         assert!(!newer(&offered, Some(offered.build)));
         assert!(!newer(&offered, None), "a local build is never offered an update");
@@ -770,12 +824,12 @@ mod tests {
     fn a_download_is_kept_only_when_its_size_and_hash_match() {
         let folder = tempfile::tempdir().unwrap();
         let body = b"the new package";
-        let good = release(body, Package::LinuxDeb);
-        let saved = save(&body[..], &good, Package::LinuxDeb, folder.path()).unwrap();
+        let good = release(body, Package::LinuxZip);
+        let saved = save(&body[..], &good, Package::LinuxZip, folder.path()).unwrap();
         assert_eq!(fs::read(&saved).unwrap(), body);
         // Once whole, it is used again without reading anything.
         assert_eq!(
-            save(io::empty(), &good, Package::LinuxDeb, folder.path()).unwrap(),
+            save(io::empty(), &good, Package::LinuxZip, folder.path()).unwrap(),
             saved
         );
         let other = Release {
@@ -784,7 +838,7 @@ mod tests {
         };
         for wrong in [&b"the new packagX"[..], b"short", b"the new package and more"] {
             assert!(matches!(
-                save(wrong, &other, Package::LinuxDeb, folder.path()),
+                save(wrong, &other, Package::LinuxZip, folder.path()),
                 Err(Problem::Mismatch)
             ));
         }
@@ -792,76 +846,6 @@ mod tests {
         assert_eq!(fs::read_dir(&directory).unwrap().count(), 0, "nothing partial is left");
         tidy_downloads(folder.path(), Some(other.build));
         assert!(!saved.exists());
-    }
-
-    fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
-        let mut bytes = io::Cursor::new(Vec::new());
-        let mut writer = zip::ZipWriter::new(&mut bytes);
-        for (name, body) in files {
-            writer
-                .start_file(*name, zip::write::SimpleFileOptions::default())
-                .unwrap();
-            writer.write_all(body).unwrap();
-        }
-        writer.finish().unwrap();
-        bytes.into_inner()
-    }
-
-    #[test]
-    fn a_windows_update_swaps_files_in_and_sets_the_old_ones_aside() {
-        let root = tempfile::tempdir().unwrap();
-        let app = root.path().join("Ibis");
-        fs::create_dir_all(app.join("Assets")).unwrap();
-        for (name, body) in [
-            ("IbisPicker.exe", "old picker"),
-            ("ibis.exe", "old engine"),
-            ("Assets/logo.png", "old"),
-        ] {
-            fs::write(app.join(name), body).unwrap();
-        }
-        let package = root.path().join("Ibis-Windows-x64.zip");
-        fs::write(
-            &package,
-            zip(&[
-                ("IbisPicker.exe", b"new picker"),
-                ("ibis.exe", b"new engine"),
-                ("Assets/logo.png", b"new"),
-                ("NOTICE.md", b"notice"),
-            ]),
-        )
-        .unwrap();
-        install_zip(&package, &app, 7).unwrap();
-        assert_eq!(fs::read_to_string(app.join("IbisPicker.exe")).unwrap(), "new picker");
-        assert_eq!(fs::read_to_string(app.join("Assets/logo.png")).unwrap(), "new");
-        assert_eq!(fs::read_to_string(app.join("ibis.exe.old-7")).unwrap(), "old engine");
-        assert!(!app.join(".ibis-update").exists());
-        tidy_install(&app);
-        assert!(!app.join("ibis.exe.old-7").exists());
-        assert!(!app.join("Assets/logo.png.old-7").exists());
-        assert!(app.join("NOTICE.md").exists());
-    }
-
-    #[test]
-    fn a_package_without_the_app_or_with_escaping_names_changes_nothing() {
-        let root = tempfile::tempdir().unwrap();
-        let app = root.path().join("Ibis");
-        fs::create_dir_all(&app).unwrap();
-        fs::write(app.join("IbisPicker.exe"), "old").unwrap();
-        let package = root.path().join("update.zip");
-        for files in [
-            &[("IbisPicker.exe", &b"new"[..])][..],
-            &[
-                ("IbisPicker.exe", &b"new"[..]),
-                ("ibis.exe", b"new"),
-                ("../escape.txt", b"x"),
-            ][..],
-        ] {
-            fs::write(&package, zip(files)).unwrap();
-            assert!(install_zip(&package, &app, 1).is_err());
-            assert_eq!(fs::read_to_string(app.join("IbisPicker.exe")).unwrap(), "old");
-            assert!(!root.path().join("escape.txt").exists());
-            assert_eq!(fs::read_dir(&app).unwrap().count(), 1);
-        }
     }
 
     #[test]
@@ -884,6 +868,17 @@ mod tests {
             state(&memory(Some(found.clone()), None), Some(1), true).0,
             UpdatesState::Ready
         );
+        let failed = result(
+            &memory(Some(found.clone()), None),
+            Some(1),
+            true,
+            false,
+            true,
+            UpdateChannel::Stable,
+            Some(Problem::Mismatch),
+        );
+        assert_eq!(failed.state, UpdatesState::Failed);
+        assert!(!failed.restart && failed.menu_label.is_none());
         // Once installed, the same release is no longer offered.
         assert_eq!(
             state(&memory(Some(found.clone()), None), Some(found.build), false).0,

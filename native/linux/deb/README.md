@@ -13,7 +13,8 @@ shell and the adjacent CLI. From the repository root, run these commands with
 `cargo-about` on `PATH`.
 
 ```sh
-export IBIS_VERSION="0.3.14-nightly.20261207000000+$(git rev-parse --short=7 HEAD)"
+export IBIS_BUILD_COMMIT="$(git rev-parse HEAD)"
+export IBIS_VERSION="0.3.14-nightly.20261207000000+$(printf '%.7s' "$IBIS_BUILD_COMMIT")"
 cargo fetch --locked
 cargo fetch --locked --manifest-path native/linux/Cargo.toml
 cargo build --locked -p ibis

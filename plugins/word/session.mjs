@@ -1,55 +1,214 @@
 // The Word pane's picker session: the same turns the desktop pickers send.
 
+import { TimedOut } from "./client.mjs";
+import { deadlineMs, deliveryAck } from "./deadlines.generated.mjs";
+import { replacesAdjacentPickerInput } from "./picker-inputs.generated.mjs";
+
+export function paneRequest(server, method, params, signal) {
+  return fetch("/rpc", {
+    signal, method: "POST", mode: "same-origin", redirect: "error",
+    headers: { "content-type": "application/json", "x-ibis-server": server },
+    body: JSON.stringify({ method, params }),
+  });
+}
+
+// Keep the platform's editing keys and IME candidate selection in the host.
+export function resultKey(event) {
+  if (event.isComposing || event.keyCode === 229) return null;
+  if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) return "commands";
+  if (event.key === "Enter" && !event.repeat && !event.altKey && !event.shiftKey) return "choose";
+  if (event.key === "Escape") return "clear";
+  if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return null;
+  if (event.key === "ArrowDown") return { intent: "move", step: 1 };
+  if (event.key === "ArrowUp") return { intent: "move", step: -1 };
+  return null;
+}
+
+// WebViews disagree on whether the last input precedes or follows compositionend.
+export function watchQuery(input, search) {
+  let committed, composing = false;
+  input.oncompositionstart = () => { composing = true; committed = undefined; };
+  input.oncompositioncancel = () => { composing = false; committed = undefined; };
+  input.oncompositionend = () => {
+    composing = false;
+    committed = input.value;
+    return search();
+  };
+  input.oninput = event => {
+    if (composing || event?.isComposing) return;
+    const duplicate = committed === input.value;
+    committed = undefined;
+    if (!duplicate) return search();
+  };
+  return () => composing;
+}
+
+// Buttons reflect the same actions as Return and the picker editing keys.
+export function showPickerActions(screen, insert, add) {
+  insert.disabled = screen.enter_action !== "deliver";
+  add.disabled = !screen.typed_add && !screen.actions.some(action => action.id === "toggle" && action.enabled);
+}
+
+export async function reviewCitations(listed, rpc) {
+  if (!listed.length) return [];
+  return rpc("field-review", listed.map(({ id, code, text }) => ({ id, code, text })));
+}
+
+// WebKit needs the write in the click itself. Supply its contents later,
+// after the engine has authorized the row or formatted the export.
+export async function copyText(text, denied) {
+  try {
+    const type = "text/plain";
+    await navigator.clipboard.write([new ClipboardItem({ [type]: text.then(value => new Blob([value], { type })) })]);
+  } catch (cause) {
+    await text;
+    throw new Error(denied, { cause });
+  }
+}
+
+/** Map browser keys to the edits offered by the picker. */
+export function pickerEdit(event, screen, text) {
+  if (event.isComposing || event.keyCode === 229) return null;
+  const key = event.key === "Enter" ? "Return" : event.key;
+  function pressed(chord) {
+    if (chord?.key !== key) return false;
+    const held = new Set(chord.modifiers);
+    return event.ctrlKey === held.has("control") && event.altKey === held.has("alt")
+      && event.shiftKey === held.has("shift") && event.metaKey === held.has("command");
+  }
+  if (text?.trim() && pressed(screen?.typed_add)) return "add";
+  const toggle = screen?.actions.find(({ id }) => id === "toggle");
+  if (toggle?.keys.some(pressed)) return toggle.enabled ? "toggle-highlighted" : "disabled";
+  return null;
+}
+
 /**
  * One picker session on the engine, opened the way the desktop pickers open
  * theirs: the pane sends what the person does, one turn at a time and in
  * order, and draws the state each turn returns.
  */
-export function pickerSession(opening, call, unavailable, { waitFor = 120_000, now = Date.now } = {}) {
-  const session = crypto.randomUUID();
+export function pickerSession(opening, call, unavailable, { follow, suggestions = true, now = () => performance.now() } = {}) {
+  let session = crypto.randomUUID();
   let frames = 0;
   let opened = null;
+  let changed = () => {};
+  let failed = () => {};
+  let latestState = 0;
   let queue = Promise.resolve();
   let waiting = 0;
-  let typed = null;
-  let typing = null;
-  async function send(method, params) {
-    const reply = await call("picker", { session, frame: { jsonrpc: "2.0", id: ++frames, method, params } });
-    if (reply?.error) throw new Error(reply.error.message || unavailable);
+  let tail = null;
+  function remaining(until) {
+    if (until === undefined) return undefined;
+    const left = until - now();
+    if (left <= 0) throw new TimedOut(unavailable);
+    return left;
+  }
+  async function send(method, params, until) {
+    const id = ++frames;
+    const reply = await call("picker", { session, frame: { jsonrpc: "2.0", id, method, params } }, remaining(until));
+    if (reply?.id !== id || reply.jsonrpc !== "2.0" || Object.hasOwn(reply, "result") === Object.hasOwn(reply, "error")) {
+      throw Object.assign(new Error(unavailable), { code: "invalid-frame" });
+    }
+    if (reply.error) throw Object.assign(new Error(reply.error.data?.text ?? reply.error.message ?? unavailable),
+      { code: reply.error.data?.code });
+    if (method === "picker/act") latestState = reply.result.revision;
     return reply.result;
   }
-  // A large library's first read answers "loading": ask again until it is
-  // read or names its problem, as the desktop pickers do. A read that stalls
-  // stops holding the pane's turns after `waitFor` ms; the pane shows it loading.
-  async function open(params) {
-    let opening = await send("picker/open", params);
-    const until = now() + waitFor;
-    while (opening?.libraries?.[0]?.condition === "loading" && now() < until) {
-      opening = await send("picker/wait-library", { revision: opening.state.revision });
-    }
-    return opening;
+  // One bounded response stream per pane. Changes wait behind earlier
+  // input and never spend a delivery grant or repeat a write.
+  let controller;
+  function close() {
+    controller?.abort();
+    controller = null;
+    opened = null;
+    session = crypto.randomUUID();
   }
-  // The server lets a quiet pane's engine go: the pane opens again and repeats the turn once.
-  async function opens(work) {
-    for (let again = false; ; again = true) {
-      try {
-        opened ??= await open(opening());
-        return await work();
-      } catch (error) {
-        if (error.kind !== "picker" || again) throw error;
-        opened = null;
+  async function listen(signal) {
+    const response = await follow(session, signal);
+    if (!response.ok || !response.body) throw Error(unavailable);
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = "", sequence = 0, epoch;
+    while (!signal.aborted) {
+      const { value, done } = await reader.read();
+      if (done) throw Error(unavailable);
+      pending += value;
+      let end;
+      while ((end = pending.indexOf("\n")) >= 0) {
+        const change = JSON.parse(pending.slice(0, end));
+        pending = pending.slice(end + 1);
+        epoch ??= change.epoch;
+        if (change.epoch !== epoch || !(change.sequence > sequence)) throw Error(unavailable);
+        sequence = change.sequence;
+        await queue;
+        if (signal.aborted) return;
+        const event = change.event;
+        if (event.kind === "opened" && event.opening.revision === opened?.revision) {
+          opened = event.opening;
+          if (opened.state.revision > latestState) {
+            latestState = opened.state.revision;
+            changed(opened.state);
+          }
+        } else if (suggestions && event.kind === "word-suggestion" && event.opening === opened?.revision) {
+          const state = await act({ intent: "presentation", presentation: { word_pane: true } });
+          if (!signal.aborted && state.revision === latestState) changed(state);
+        }
       }
+      if (pending.length > 16 * 1024 * 1024) throw Error(unavailable);
     }
   }
-  function enqueue(work) {
+  async function open(params) {
+    const first = await send("library/open", params);
+    latestState = first.state.revision;
+    if (follow && !controller) {
+      controller = new AbortController();
+      const { signal } = controller;
+      void listen(signal).catch(async error => {
+        await queue;
+        if (signal.aborted) return;
+        close();
+        failed(error);
+      });
+    }
+    return first;
+  }
+  // A failed change may already have reached the engine. Open a new
+  // session on the next user action, never replay this one.
+  async function opens(work) {
+    try {
+      opened ??= await open(opening());
+      return await work();
+    } catch (error) {
+      if (error.kind === "picker" || ["timed-out", "invalid-frame"].includes(error.code)) {
+        close();
+      }
+      throw error;
+    }
+  }
+  function enqueue(work, intent = null) {
+    if (intent && tail?.intent && replacesAdjacentPickerInput(intent, tail.intent)) {
+      tail.intent = intent;
+      return tail.reply;
+    }
+    const pending = { intent, reply: null };
+    tail = pending;
     waiting += 1;
-    const turn = queue.then(() => opens(work)).finally(() => {
+    const turn = queue.then(() => {
+      if (tail === pending) tail = null;
+      return opens(() => work(pending.intent));
+    }).finally(() => {
       waiting -= 1;
     });
+    pending.reply = turn;
     queue = turn.catch(() => {});
     return turn;
   }
+  const act = (intent) => enqueue((input) => send("picker/act", input), intent);
   return {
+    close,
+    onLibraryChange(render, error) {
+      changed = render;
+      failed = error;
+    },
     open: () => enqueue(() => opened.state),
     // Opening again, keeping the citation, reads what changed in the library
     // and what was just highlighted in Zotero.
@@ -57,31 +216,56 @@ export function pickerSession(opening, call, unavailable, { waitFor = 120_000, n
       opened = await open({ ...opening(), resume: true });
       return opened.state;
     }),
-    act: (intent) => enqueue(() => send("picker/act", intent)),
-    // Typing goes as the latest query once the turn before it ends.
-    type(query) {
-      const first = typed === null;
-      typed = query;
-      if (first) {
-        typing = enqueue(() => {
-          const intent = { intent: "type", query: typed };
-          typed = null;
-          return send("picker/act", intent);
-        });
-      }
-      return typing;
-    },
+    act,
+    rowAction: (revision, item, action) => enqueue(() => {
+      if (revision !== latestState) throw Error(unavailable);
+      return send("picker/act", { intent: "row-action", item, action });
+    }),
+    type: (query) => act({ intent: "type", query }),
     idle: () => waiting === 0,
-    // A granted delivery holds the engine until the pane says whether its write ended.
+    // Free the turn before asking for fields. The relay still fences
+    // the write until this exact delivery reports its outcome.
     deliver: (request, write) => enqueue(async () => {
-      const grant = await send("picker/deliver", request);
-      let done = false;
+      const grantUntil = now() + deadlineMs["picker/deliver"];
+      const grant = await send("picker/deliver", request, grantUntil);
+      const until = now() + deadlineMs["picker/delivery-receipt"];
+      await call("picker", { session, acknowledge: deliveryAck.held }, remaining(grantUntil));
+      remaining(grantUntil);
+      let effect = { outcome: "unknown", uncertainty: "word-field" };
+      let writeStarted = false;
+      // The adapter calls this immediately before it queues a mutation.
+      const beginWrite = () => {
+        remaining(until);
+        const previous = writeStarted;
+        writeStarted = true;
+        return () => { writeStarted = previous; };
+      };
+      // Keep the original error code so a transport failure also retires
+      // the session. The pane can warn before the person retries.
+      const failure = error => writeStarted ? Object.assign(error, { unconfirmed: true }) : error;
+      let timer;
       try {
-        await write(grant);
-        done = true;
+        // Office can commit even if it never resolves the promise. Once it
+        // starts writing, only a successful reply proves what happened.
+        const expired = new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new TimedOut(unavailable)), remaining(until));
+        });
+        await Promise.race([write(grant, beginWrite), expired]);
+        effect = { outcome: grant.word ? "word-inserted" : "paste-sent" };
+      } catch (error) {
+        if (!writeStarted) effect = { outcome: "write-failed" };
+        throw failure(error);
       } finally {
-        await call("picker", { session, acknowledge: done }).catch(() => {});
+        clearTimeout(timer);
+        await send("picker/delivery-receipt", {
+          delivery: request.delivery, effect, attempted_paste: false, language: opening().language,
+        }, until).catch(error => { throw failure(error); });
       }
     }),
   };
+}
+
+/** The grant carries share-safe records for local document formatting. */
+export function citationValues(word) {
+  return { style: word.style, resolvedReferences: word.references };
 }

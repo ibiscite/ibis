@@ -488,7 +488,7 @@ fn record_caps_keep_the_same_bounded_prefix_on_open_and_reload() -> Result<(), B
         let text = if extension == "bib" {
             entries.concat()
         } else {
-            format!("[{}]", entries.join(","))
+            format!("[{}]", entries.join(",\r\n"))
         };
         std::fs::write(&path, text)?;
         let initial = ibis_sources::load_file(&path)?;
@@ -501,7 +501,7 @@ fn record_caps_keep_the_same_bounded_prefix_on_open_and_reload() -> Result<(), B
             initial
                 .warnings
                 .iter()
-                .any(|warning| warning.code == ibis_sources::WarningCode::WorkLimit)
+                .any(|w| w.code == ibis_sources::WarningCode::WorkLimit && w.line == Some(LIMIT + 1))
         );
         let (fingerprints, warnings) = (initial.snapshot.fingerprints().clone(), initial.warnings.clone());
         drop(initial);

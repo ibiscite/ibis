@@ -1,4 +1,4 @@
-# The GNOME app (GTK 4 and libadwaita) with the `ibis` command beside it.
+# The GTK 4 and libadwaita app with the `ibis` command beside it.
 {
   lib,
   rustPlatform,
@@ -9,6 +9,7 @@
   glib,
   gtk4,
   libadwaita,
+  poppler-utils,
   ibis,
 }:
 let
@@ -31,7 +32,9 @@ rustPlatform.buildRustPackage {
     ];
   };
 
-  inherit (ibis.passthru) env;
+  env = ibis.passthru.env // {
+    IBIS_TOOL_PATH = ibis.passthru.env.IBIS_TOOL_PATH or (lib.makeBinPath [ poppler-utils ]);
+  };
   # The engine's build script runs `cargo metadata` for its licence list,
   # which needs a writable Cargo home inside the build sandbox.
   preBuild = "export CARGO_HOME=$TMPDIR/cargo-home";
@@ -54,7 +57,7 @@ rustPlatform.buildRustPackage {
   postInstall = ''
     mkdir -p $out/libexec/ibis
     mv $out/bin/ibis-gtk $out/libexec/ibis/
-    ln -s ${ibis}/libexec/ibis/ibis ${ibis}/libexec/ibis/IbisOCR $out/libexec/ibis/
+    ln -s ${ibis}/libexec/ibis/{ibis,IbisOCR,libpdfium.so,notices} $out/libexec/ibis/
     ln -s ${ibis}/bin/ibis $out/bin/ibis
     cp -rs --no-preserve=mode ${ibis}/share $out/
 
@@ -66,20 +69,7 @@ rustPlatform.buildRustPackage {
     install -Dm644 native/linux/ibis-mark-symbolic.svg \
       $out/share/icons/hicolor/scalable/status/${id}-symbolic.svg
 
-    # GNOME Shell's overview searches the chosen libraries, and D-Bus starts
-    # Ibis for a search when it is not running (system_search.rs).
-    install -Dm644 /dev/stdin $out/share/gnome-shell/search-providers/${id}.search-provider.ini <<EOF
-    [Shell Search Provider]
-    DesktopId=${id}.desktop
-    BusName=${id}
-    ObjectPath=/${lib.replaceStrings [ "." ] [ "/" ] id}/search
-    Version=2
-    EOF
-    install -Dm644 /dev/stdin $out/share/dbus-1/services/${id}.service <<EOF
-    [D-BUS Service]
-    Name=${id}
-    Exec=$out/bin/ibis-gtk --gapplication-service
-    EOF
+    bash native/linux/search/install.sh "$out/share" "${id}" "$out/bin/ibis-gtk"
   '';
 
   postFixup = ''
@@ -88,8 +78,8 @@ rustPlatform.buildRustPackage {
   '';
 
   meta = ibis.meta // {
-    description = "Find and cite references from anywhere, in a GNOME app";
+    description = "Find and cite references from anywhere, in a GTK app";
     mainProgram = "ibis-gtk";
-    platforms = lib.platforms.linux;
+    platforms = lib.filter (lib.hasSuffix "-linux") ibis.meta.platforms;
   };
 }

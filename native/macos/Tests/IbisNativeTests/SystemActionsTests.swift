@@ -90,14 +90,26 @@ final class SystemActionsTests: XCTestCase {
     }
 
     @MainActor
-    func testCitationVerificationUsesEngineSpansForCorrectedClipboardText() async throws {
+    func testCitationVerificationUsesEngineReviewForCorrectedClipboardText() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let actions = MacSystemActions(engine: fixture.client(), libraryFile: { fixture.library }, open: { _ in false })
         let text = "A café uses [@vale2024lanterns].\nVale, M. (2020). Invented lanterns of North Quay."
-        let review = try await actions.verification(text)
+        let model = CitationVerification(text: text, file: fixture.library.path, actions: actions)
+        await model.load()
+        let review = try XCTUnwrap(model.review)
         XCTAssertEqual(review.rows.map(\.status), [.inLibrary, .mismatch])
-        XCTAssertEqual(CitationVerification.corrected(text, using: review.rows.flatMap(\.fix)),
+        XCTAssertEqual(review.copy.text, text)
+        XCTAssertEqual(review.copy.count, 0)
+        XCTAssertFalse(review.rows[1].fix.isEmpty)
+
+        await model.fix(1)
+        XCTAssertNil(model.problem)
+        let updated = try XCTUnwrap(model.review)
+        XCTAssertEqual(updated.rows.map(\.fixed), [false, true])
+        XCTAssertEqual(updated.copy.count, 1)
+        XCTAssertNotEqual(updated.copy.label, review.copy.label)
+        XCTAssertEqual(updated.copy.text,
                        "A café uses [@vale2024lanterns].\nVale, M. (2024). Invented lanterns of North Quay.")
     }
 
@@ -113,13 +125,7 @@ final class SystemActionsTests: XCTestCase {
     }
 
     @MainActor
-    func testURLAndStatusDropInputs() throws {
-        func query(_ text: String) throws -> String? { SystemPickerLink(try XCTUnwrap(URL(string: text)))?.query }
-        XCTAssertEqual(try query("ibis://cite?q=Invented%20Book"), "Invented Book")
-        for url in ["ibis://open?q=book", "ibis://cite?file=%2Finvented.bib", "ibis://cite?q=a&q=b",
-                    "ibis://user@cite?q=a", "ibis://cite?q=hello%00world", "ibis://cite?q=%20"] {
-            XCTAssertNil(try query(url), url)
-        }
+    func testStatusDropInputs() {
         let pdf = URL(fileURLWithPath: "/invented/Book.PDF")
         XCTAssertEqual(StatusItemDrop.Content.file(pdf), .pdf(pdf))
         let library = URL(fileURLWithPath: "/invented/Book.bib")

@@ -1,128 +1,127 @@
-# Later: deferred work, ready to pick up
+# Later
 
-These are planned, not started. Each brief stands alone. An agent can take one cold and finish it in its own PR, covering all three systems in that same PR. Read [GUIDE.md](../GUIDE.md) and [AGENTS.md](../AGENTS.md) first. The finish list in [TODO.md](../TODO.md) comes before anything here.
+Finish the current work in [TODO.md](../TODO.md) first. Follow
+[GUIDE.md](../GUIDE.md) and [AGENTS.md](../AGENTS.md) when picking up a check
+or a change.
 
 ## 1. Languages
 
-**Goal.** Interface text comes from the shared Fluent catalogue. Mac, Windows, GNOME, Word and Obsidian use the same registered languages. The CLI and MCP use the catalogue’s English.
+Ibis has reviewed English and four machine-translated previews in the shared
+[Fluent catalogue](../locales/). The CLI and MCP use English. New languages
+are paused for 1.0.
 
-**Add an interface language.** Register a tag, its own name, direction and review state in the `interface_languages!` list in [language.rs](../crates/ibis-core/src/contract/language.rs). Add `locales/<tag>.ftl` and put its `language-name-<tag>` entry in `locales/en-US.ftl` so every Settings language menu displays the name as its readers know it. Add the Fluent plural forms for the language. Run `node scripts/translations.mjs record <tag>` and `node scripts/gen.mjs`. The same registration defines the wire language, Settings choice and path to the embedded catalogue. Each shell consumes those definitions or their generated output.
-
-| Surface | How it picks up the registration |
+| Language | Glossary and review status |
 | --- | --- |
-| macOS | Generated Swift picker and Settings tables plus `SystemWords.json`. The generator puts the same system-word tags in `CFBundleLocalizations` so the app and control each bundle their `.lproj` files. macOS chooses the app language in System Settings. |
-| Windows | Generated C# contract and Settings tables. The Rust FFI negotiates the language and returns its direction. |
-| GNOME | The GTK app reads the core catalogue, Settings declaration and direction at runtime. |
-| Word | The pane server returns the chosen language’s words and direction in `words.mjs`. |
-| Obsidian | The plugin bundles a generated word table, including for mobile. The engine matches Obsidian’s host language tags to the registered languages. |
+| 简体中文 | [Simplified Chinese](../locales/glossary/zh-Hans.md) |
+| العربية | [Arabic](../locales/glossary/ar.md) |
+| Español | [Spanish](../locales/glossary/es.md) |
+| 日本語 | [Japanese](../locales/glossary/ja.md) |
 
-**Check propagation.** Run `cargo test -p ibis-engine --lib catalogue::tests` to check that all registrations have matching catalogue files, Settings choices and own names, that translations fit Fluent and its plural rules, and that arguments retain their direction. Run `node scripts/gen.mjs --check` to compare the checked-in outputs with fresh generation. That generation compiles each platform’s Settings for every language and emits the platform and plugin resources. On Mac, `node scripts/macos-system-words.mjs PATH_TO_BUILT_IBIS_APP` additionally checks the packaged locales, App Intents metadata and strings files.
+The [language registry](../crates/ibis-core/src/contract/language.rs) defines
+each tag, name, direction and review status, and `catalogue::source` bundles
+its words. Only a fluent human reviewer
+can change a language from `Machine` to `Reviewed`.
 
-A temporary French registration exercised the same path. The Linux Settings declaration and the Word and Obsidian word providers returned the test messages. Generation put the tag and test words in the Swift and WinUI tables, the macOS bundle language list, and Obsidian’s host mapping. The probe was removed after the check. An Arabic test checks all six whole-number plural categories and both isolated UI text and plain copied text for a mixed-script title.
+### Keeping the catalogues current
 
-**Check the device layouts.** Select each interface language through macOS Language & Region or the existing Language setting on Windows and GNOME. Check the picker, Settings, Welcome and tray or menu bar. Check the Word pane and the Obsidian plugin in their host apps. At 200 percent text size, look for clipping, Arabic text mixed with Latin names and numbers, mirrored icons and key-cap order, and Chinese and Japanese line breaks. Use the existing review capture scripts and `scripts/dev.sh compare` where available.
+When English changes, run `node scripts/translations.mjs stale`. Check new
+and stale messages against English, including variables, references,
+selectors, plural forms and platform names. Record reviewed IDs with
+`node scripts/translations.mjs record TAG ID ...` and regenerate with
+`node scripts/gen.mjs`.
 
-**Remaining catalogue work.** Put shell and plugin messages into the catalogue as the English literal list in `fixtures/shell-literals.txt` shrinks. Generated tables and system metadata have their own checks. Use `node scripts/translations.mjs stale` to find translations that follow older English. Review the draft translations with fluent speakers before marking them reviewed.
+Run `cargo test -p ibis-engine --lib catalogue::tests`, the parity and
+plugin tests, `node scripts/gen.mjs --check` and `scripts/dev.sh verify`.
+On Mac, check packaged locales and App Intents with
+`node scripts/macos-system-words.mjs PATH_TO_BUILT_IBIS_APP`.
+
+### Review before release
+
+- Have two independent models per language review meaning, variables,
+  register, terminology and button length. Record disagreements and outcomes
+  in the glossaries and follow up with fluent speakers.
+- Check the picker, Settings, all seven Welcome pages, menu bar or tray,
+  a toast and a change comparison at 200% text on all three systems.
+  Check the preview label in the active language, in Word's Document
+  Preferences and in Writer's menu. Reinstall the Writer add-on after
+  switching Ibis languages. Check Obsidian settings in the host language.
+- Check mixed Arabic and Latin names and numbers, icon direction, key order,
+  clipping and line breaks in Chinese and Japanese. Capture invented review
+  screens and compare with `scripts/dev.sh compare`.
 
 ## 2. Signing and notarization
 
-**Goal.** Ibis opens without warnings: Developer ID and notarization on the Mac, a trusted signature on Windows.
-
-**Where things are.** `docs/code-signing.md`, `scripts/macos-sign.sh`, `scripts/macos-signing-setup.sh`, `scripts/sparkle.sh`, `scripts/build-msix.ps1` and `.github/workflows/release.yml`.
-
-**Needs the maintainer.** The maintainer handles the Apple Developer ID and Windows certificate accounts. Ask before changing any secrets.
-
-**Test.** Install a fresh download on a clean user account on each system, with no Gatekeeper or SmartScreen prompt. On the Mac, check that Accessibility and Automation grants survive an update from one Nightly to the next (`docs/code-signing.md`, "Qualification").
-
-**Done when** a Nightly installs and updates silently on the Mac and Windows.
+Qualify Developer ID and notarization on the Mac and trusted signing on
+Windows when the maintainer has configured the accounts. On a clean user
+account, check that a fresh install opens without Gatekeeper or SmartScreen
+warnings and updates successfully. On Mac, check that Accessibility and
+Automation grants survive an update between Nightlies. Follow the
+[signing qualification](code-signing.md#qualification-before-claiming-permission-survival).
 
 ## 3. Website
 
-**Goal.** A small public site: what Ibis does, downloads, privacy.
-
-**Where things are.** Draft PR 2795, the Cloudflare preview that every PR builds, and `PRIVACY.md` as the source for the privacy page.
-
-**Test.** Check the Cloudflare preview on a phone and a desktop. Check every download link against the latest release assets.
-
-**Done when** the maintainer approves it and it is published.
+Check the [website build and preview](../website/README.md) on a phone and
+a desktop. Verify install links against the published release assets and
+check the response headers and indexing rules before deployment.
 
 ## 4. Google Docs
 
-**Goal.** Live citations in Google Docs, like the Word pane: a Docs add-on that talks to the local engine. It needs the same placement plan as Word; see the layers plan, move 2.
+Google Docs already receives formatted citations through the picker. Check
+format selection and paste in Chrome on all three systems. Use an invented
+Word document in a test account for the
+[handoff trial](design/delivery.md#editable-citations-in-word-planned).
+Change a locator in Docs, then verify the citations and bibliography after
+returning to Word.
 
-**Where things are.** There is nothing yet. Start from the Word pane in `plugins/word` (`taskpane.mjs`, `session.mjs`). Keep the logic in the engine; the add-on only renders and runs steps.
+For live Docs editing, compare the [sidebar](../plugins/google-docs/README.md)
+with the Word behaviour tests for insert, refresh, bibliography and Undo.
 
-**Test.** Use a throwaway Google account with an invented document: insert, refresh, add a bibliography, and Undo. Check from Chrome on all three systems.
+## 5. PDF Preview
 
-**Done when** inserting and refreshing match the Word pane's behaviour tests.
+The [engine Preview code](../crates/ibis-engine/src/preview/) manages PDF
+revisions and tiles and routes rendering through the PDFium child. Each
+app draws its own Preview window and Peek.
 
-## 5. PDF reader
+Build and qualify the packaged reader on all three
+systems. Open a cited page in an invented PDF whose printed labels differ
+from its page indices. Select text and cite it, then check the locator.
+Exercise Peek and the full window, including a scan and a long PDF.
+Check that each package loads its bundled renderer and carries its notices.
 
-**Goal.** A fuller reader than Peek: highlights, notes and cite-from-selection, opening at printed page labels.
+## 6. Linux desktop search
 
-**Where things are.**
-- Mac: `PeekPDFReader` (PDFKit).
-- Windows and GNOME open the person's own PDF app at a page (`PdfPageOpener.cs`, GTK `open_link`).
-- The engine's page links are in `picker/session/palette.rs`.
+Reuse the GNOME search provider's engine connection to extend desktop search
+to KRunner and evaluate Walker. Use the
+[Linux desktop device checks](linux-desktops.md) for picker and focus behaviour.
 
-**Test.** Use an invented PDF with printed page labels that differ from its page indices. Open at a cited page, select text, cite it, and check the locator.
+## 7. Change notifications
 
-**Done when** every system opens the printed page and cites a selection with its page.
+Defer transport work until the shared Ibis window model is in place. Its
+three shells poll job progress every 220 ms. Windows also polls pending
+Peek results, and GNOME refreshes tray AI additions every 15 seconds.
+Windows Settings already watches for changes, and the engine's `serve`
+path emits `ibis/libraryChanged`.
 
-## 6. NixOS and other Linux desktops
+When replacing polls with revision-tagged notices, check that a setting
+changed through the CLI appears in an open Settings window, a slow PDF
+leaves the picker responsive, and a cancelled Ibis window job cannot apply
+late results. Measure idle CPU before and after.
 
-**Goal.** NixOS support (flake in PR 2988), then desktops beyond GNOME: KDE (KRunner), Hyprland (Walker, layer-shell).
+## 8. Publishing checks
 
-**Where things are.** `docs/nix.md`, `flake.nix`, `.github/workflows/nix.yml`. The tray already uses StatusNotifierItem (`native/linux/src/tray.rs`); the global shortcut uses the portal.
-
-**Test.** Use a NixOS VM, which needs KVM (the Ubuntu box has none). Run `nix run`, then the `check-picker.py` journey. On KDE, run the same journey plus KRunner search.
-
-**Done when** release-test sections 1 to 3 pass on that desktop.
-
-## 7. Change stream instead of polls (architecture move 8)
-
-**Goal.** The engine tells the apps when something changed, instead of the apps asking again and again.
-
-**What polls today:**
-
-| What | Where | Every |
-|---|---|---|
-| Windows Settings | `PickerWindow.Setup.cs` | 2 s |
-| GNOME Settings | `main.rs` | 15 s |
-| Windows Peek render, while pending | `PickerWindow.Peek.cs` | 35 ms |
-| Zotero highlight (Mac, Windows) | | 100 ms |
-| Ibis window jobs | | 220 ms |
-
-The `serve` path already pushes `ibis/libraryChanged`; the native picker connection has no push yet.
-
-**Shape.** Use revision-tagged notices on the daemon connection ("settings changed", "peek ready", "job progressed"). Never block the picker queue. A late result for an old revision is dropped. This follows Sol's review in the layers plan.
-
-**Test.**
-- Change a setting with `ibis settings` while Settings is open on each system.
-- Open Peek on a slow PDF.
-- Run a long Ibis window job and cancel it.
-- Measure idle CPU before and after.
-
-**Done when** none of these timers remain and the behaviour tests pass on all three systems.
-
-## 8. Publishing extras
-
-- **MCP Registry** listing: publish with the next stable release (`scripts/mcpb.mjs`).
-- **Claude plugin directory:** waits on a verified organisation and a name further from "lois".
-- **Narrator pass on Windows** (issue 2639): listen to the picker and Settings with Narrator and fix what it reads wrong.
+- Verify the MCP Registry listing and bundle links after a numbered release.
+  The Release workflow already publishes them.
+- Check the Claude plugin directory listing once the verified organisation
+  is ready.
 
 ## 9. Ideas
 
-Not yet briefed; moved from TODO.md. Brief one before building it.
-
-- Open any identifier (`ibis open`); web citing with an archive snapshot; law and medicine sources.
-- A Zotero collection from a manuscript's citations; Wikipedia `{{cite Q}}` from a Wikidata QID.
-- Secret Gist beside Upload to Zenodo; a Highlights list in each reference's menu.
-- Files, left from the files work: device checks of Copy PDF Path, Save PDF As, Rename Attached Files and Get Free PDFs on each OS (Mac drag-out must hand over a copy); on real machines, Open at Page landing on the printed page, a cloud-only iCloud or OneDrive file named as such, and scanned-PDF reading on Ubuntu with Tesseract installed.
-- Grow `verify`: US case citations through CourtListener, shared service budgets, journal and coauthor matching.
-- More suggestion-row kinds: an identifier on the clipboard, the page of the PDF in front, the paper open in the browser.
-- System search everywhere: a D-Bus activation file so GNOME search works before Ibis starts, per-result icons; macOS Spotlight actions and App Intents; a Windows Command Palette extension; KRunner and Hyprland (Walker, layer-shell) once Linux grows past GNOME.
-- A browse view inspired by Zotero 8's library list, only if it stays smaller than opening Zotero.
-- Writing apps: check the editor recipes in docs/compatibility.md and LyX's server pipe by hand (Mac, Windows named pipe, Flathub LyX); Linux app IDs are from Flathub and common packages, unchecked on a real desktop.
-- Online trial-ID lookup (ClinicalTrials.gov), Wikipedia `archive-url` and `access-date`.
-- GTK 4.16 and later read CSS variables, so the scaled CSS in `native/linux/src/icons.rs` can shrink.
+- Build a Zotero collection from a manuscript's citations and export Wikipedia
+  `{{cite Q}}` from a Wikidata QID.
+- Add a Highlights list to each reference's menu.
+- Extend verification to US case citations, shared service budgets, and
+  journal and coauthor matching.
+- Suggest the page of the PDF or the paper in the browser in front.
+- Start GNOME search on demand through D-Bus and add per-result icons.
+- Evaluate a library browse view and ClinicalTrials.gov lookup.
+- Simplify scaled GTK CSS when the supported GTK versions read CSS variables.

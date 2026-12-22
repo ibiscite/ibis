@@ -6,22 +6,40 @@
 setup`) hands LibreOffice the Ibis add-on in `extension/`. LibreOffice asks before
 installing it; restart LibreOffice afterwards. Ibis never changes LibreOffice's
 settings. `ibis libreoffice status` says whether it is installed and current.
+Reinstall the add-on after updating Ibis so the helper and the menu use the same protocol.
 
 In Writer:
 
-- Pick a citation in the Ibis picker and press Enter. Ibis leaves the citation in a
-  private request file and asks the running LibreOffice to run the add-on's
-  `insert` macro, which puts a live citation at the cursor.
-- **Ibis › Add Citation…** opens the picker.
-- **Ibis › Add Bibliography** adds the bibliography after the cursor, under a heading the style names (such as References), with hanging indents as in Word.
-- **Ibis › Refresh Citations** updates every citation and the bibliography.
+- **Ibis › Add Citation…** opens the picker. Press Enter to insert an editable
+  citation at the cursor. Each command can claim only its own citation. After
+  0.9 seconds Ibis can paste plain text if it takes the request back. Once
+  Writer claims it, Ibis never pastes a second copy. Check the document before
+  retrying an interrupted command.
+- **Ibis › Edit citation** changes a locator. Put the cursor in the citation,
+  choose a reference if there are several, and enter a page or a labelled
+  locator such as `ch. 3`. Clear the value to remove it.
+- **Ibis › Add Bibliography** adds a heading and a bibliography after the
+  cursor, with the style’s hanging indent.
+- **Ibis › Refresh Citations** updates citations and the bibliography from the
+  details the document carries.
+- **Ibis › Refresh from Current Library** first reads the library Ibis uses,
+  such as Zotero, and brings its corrections into the document. A reference it
+  no longer holds keeps the details in the document.
+- **Ibis › Restyle Document** changes the style and moves citations into or
+  out of notes. Other text in a note stays there.
 
-Each command is one Undo step, named as the menu names it. The macros run the hidden `ibis libreoffice edit`
-command and answer its read and write requests on Writer's open document, the same
-steps the Word integration uses. Citations are stored as Zotero stores them, so
-Zotero's own toolbar can keep working on the same document.
+Each command groups its field and preference changes into one Undo step.
+The add-on calls the hidden `ibis libreoffice edit` helper over bounded
+standard input and output. Only a request identifier travels in the picker’s
+script URL. The helper uses the same field engine as Word. When moving fields
+between hosts, Ibis changes the field wrapper and document preferences,
+retaining the embedded references, locators and bibliography. This requires
+live field codes. Saving as plain text loses them.
 
-Flatpak and Snap LibreOffice are not covered yet.
+Ubuntu and Debian package LibreOffice's Python support separately. Without
+`libreoffice-script-provider-python`, LibreOffice refuses the add-on, so Ibis names
+the package instead of offering setup. Flatpak and Snap LibreOffice are not covered
+yet.
 
 `addon.test.mjs` installs the add-on into a real LibreOffice with a throwaway
 profile, cites through the picker request, adds and updates a bibliography and
@@ -42,14 +60,14 @@ style. A notes style inserts citations in Writer footnotes.
 Close the document in Writer before running a command. Each command opens the
 file headlessly with its own temporary LibreOffice profile. Successful changes
 are saved to the file in place. The runner needs Node, `ibis` and LibreOffice
-with its bundled Python. Set `IBIS` if the command is outside your PATH. On
+with Python UNO. On Ubuntu install `libreoffice-writer` and `python3-uno`. Set `IBIS` if the command is outside your PATH. On
 Windows the runner looks in LibreOffice’s standard `program` folder. Set
 `LIBREOFFICE_PROGRAM` to the directory containing `soffice` and bundled Python
 for a different installation.
 
 `--at N` inserts after the text of body paragraph N, counting from 1 and skipping
 empty paragraphs and the bibliography. The default is the last such paragraph. A bibliography starts
-on its own paragraph. Use `read` to find the field ID for `edit`. Main text fields
+under its own heading. Use `read` to find the field ID for `edit`. Main text fields
 are numbered `b1`, `b2` and so on. Footnote fields use `n<note>.<field>`.
 The first citation needs `--style`. Use `refresh --style STYLE` to change it.
 
@@ -64,14 +82,11 @@ node plugins/libreoffice/writer.mjs refresh --document draft.odt -- --file inven
 ## Headless check
 
 ```powershell
-$env:CARGO_BUILD_JOBS = '8'
-$env:CARGO_TARGET_DIR = Join-Path $PWD 'target'
-cargo build --locked -p ibis --bin ibis
-node --test plugins/libreoffice/writer.test.mjs
+cargo test --locked -p ibis --test all -- --exact plugins::libreoffice
 ```
 
 The check creates its own BibTeX library, Writer documents and Ibis config in a
 temporary directory. It runs APA and Chicago notes through the runner, reopens
 the saved files to inspect their fields and bibliography, and checks that repeat
-refreshes write zero fields. It skips when LibreOffice with bundled Python is
+refreshes write zero fields. It skips when LibreOffice with Python UNO is
 unavailable.

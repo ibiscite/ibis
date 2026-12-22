@@ -16,54 +16,10 @@ env:
   IBIS_TEST_PROFILE: "1"
 
 jobs:
-  changes:
-    name: Select desktop checks
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    outputs:
-      mac: ${{ steps.native.outputs.mac }}
-      mac_script: ${{ steps.native.outputs.mac_script }}
-      windows: ${{ steps.native.outputs.windows }}
-      linux: ${{ steps.native.outputs.linux }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Find changed desktop inputs
-        id: native
-        run: |
-          # Instructions for running the desktop builds and checks.
-          handbooks=(
-            ":(exclude,literal)native/linux/README.md"
-            ":(exclude,literal)native/linux/deb/README.md"
-            ":(exclude,literal)native/macos/README.md"
-            ":(exclude,literal)native/windows/README.md"
-            ":(exclude,literal)native/windows/package/README.md"
-            ":(exclude,literal)native/windows/qualification/README.md"
-          )
-          for entry in mac:macos windows:windows linux:linux; do
-            # Engine changes are checked natively on each desktop by its lane,
-            # so a hosted desktop build runs for that app's own folder, and for
-            # the contracts and settings declaration every app must answer in
-            # full (GNOME imports them directly; a new action needs an arm in each).
-            inputs=("native/${entry#*:}/" .github/workflows/ci.yml crates/ibis-core/src/contract/
-              crates/ibis-engine/src/settings/declaration.rs)
-            if [ "${entry%:*}" = mac ]; then inputs+=(scripts/native-macos.sh); fi
-            paths=$(git diff --no-renames --name-only HEAD^1 HEAD -- "${inputs[@]}" "${handbooks[@]}")
-            changed=false
-            if [ -n "$paths" ]; then changed=true; fi
-            echo "${entry%:*}=$changed" >> "$GITHUB_OUTPUT"
-          done
-          script=false
-          if [ -n "$(git diff --name-only HEAD^1 HEAD -- scripts/native-macos.sh)" ]; then script=true; fi
-          echo "mac_script=$script" >> "$GITHUB_OUTPUT"
-
   # Two halves in parallel: Rust checks and tests, then generated files and
   # script tests. Each starts from the dependencies warm-cache.yml built on main.
   quick:
     name: Quick check (${{ matrix.part }})
-    needs: changes
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
@@ -77,39 +33,42 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
       - if: matrix.part == 'rust'
         uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
         with:
-          tool: cargo-nextest@0.9.152
+          tool: cargo-nextest@0.9.152,cargo-deny@0.20.2
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: quick
           save-if: false
       - run: cargo fetch --locked
-      - if: matrix.part == 'rust'
-        run: cargo fmt --all --check
-      - if: matrix.part == 'rust'
-        run: cargo clippy --lib --bins --locked -- -D warnings
-      - if: matrix.part == 'rust'
-        run: bash scripts/check.sh tests
+      - name: Read the parity ledger at the tested PR base
+        if: matrix.part == 'rust'
+        run: |
+          ledger="$RUNNER_TEMP/parity-gaps-base.txt"
+          git show HEAD^1:fixtures/parity-gaps.txt > "$ledger"
+          echo "IBIS_PARITY_BASE_LEDGER=$ledger" >> "$GITHUB_ENV"
+      - name: Refuse licences Ibis cannot ship
+        if: matrix.part == 'rust'
+        run: |
+          cargo deny --locked check licenses
+          cargo deny --locked --manifest-path native/linux/Cargo.toml check licenses
+      - run: scripts/dev.sh check ${{ matrix.part }}
       - name: Upload the checked engine replies
-        if: matrix.part == 'rust' && needs.changes.outputs.mac == 'true'
+        if: matrix.part == 'rust'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: shell-replies-${{ github.run_attempt }}
           path: target/shell-replies/*.json
           if-no-files-found: error
           retention-days: 3
-      - if: matrix.part == 'scripts'
-        run: bash scripts/check.sh scripts
 
   mac:
     name: Build Mac
-    needs: changes
-    if: needs.changes.outputs.mac == 'true'
     runs-on: xcode-27
     timeout-minutes: 30
     env:
@@ -123,7 +82,7 @@ jobs:
           shared-key: mac
           save-if: false
       - name: Build and run the native Mac tests
-        run: bash scripts/native-macos.sh test --skip-shell-replies
+        run: scripts/dev.sh check native --skip-shell-replies
       # The native suite runs in parallel with Quick check. If this attempt's
       # capture is unavailable at replay time, the script captures locally.
       - name: Fetch checked engine replies from this attempt
@@ -136,15 +95,12 @@ jobs:
       - name: Decode engine replies in the Mac client
         env:
           IBIS_SHELL_REPLIES_DIR: ${{ steps.shell-replies.outcome == 'success' && steps.shell-replies.outputs.download-path || '' }}
-        run: bash scripts/native-macos.sh test --replay-shell-replies
-      # The packaging steps run only when the build script changes.
-      - if: needs.changes.outputs.mac_script == 'true'
-        run: bash scripts/native-macos.sh build
+        run: scripts/dev.sh check native --replay-shell-replies
+      - name: Build the app as people get it
+        run: scripts/dev.sh build
 
   windows:
     name: Build Windows
-    needs: changes
-    if: needs.changes.outputs.windows == 'true'
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -155,14 +111,13 @@ jobs:
         with:
           shared-key: windows
           save-if: false
-      - run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64
       - run: cargo fetch --locked
-      - run: cargo check --locked -p ibis -p ibis-native-ffi --target x86_64-pc-windows-msvc
+      - name: Build Windows and check its contract, tray menus and picker commands
+        shell: bash
+        run: scripts/dev.sh check native
 
   linux:
     name: Build and test Linux
-    needs: changes
-    if: needs.changes.outputs.linux == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     env:
@@ -177,7 +132,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libglib2.0-bin dbus-daemon \
-            xvfb xauth openbox xdotool xclip x11-utils at-spi2-core python3-pyatspi
+            xvfb xauth openbox xdotool xclip x11-utils at-spi2-core python3-pyatspi poppler-utils
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: linux
@@ -186,46 +141,20 @@ jobs:
             native/linux -> ../../target
           save-if: false
       - run: cargo fetch --locked
-      - name: Capture the engine replies
-        run: cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
-      - run: cargo build --locked --manifest-path native/linux/Cargo.toml
-      - name: Decode the captured replies in GTK
-        run: >-
-          cargo test --locked --manifest-path native/linux/Cargo.toml --bin ibis-gtk
-          engine::tests::captured_shell_replies_decode_into_the_picker_types -- --exact
-      - name: Test the GTK first citation and copy fallback
+      - name: Check GTK on a disposable desktop
         env:
           LC_ALL: C.UTF-8
-        run: |
-          xvfb-run -a dbus-run-session -- /usr/bin/python3 native/linux/check-picker.py \
-            target/debug/ibis-gtk --first-citation
+          PYTHON: /usr/bin/python3
+        run: scripts/dev.sh check native
 
   checks:
     name: Checks
-    needs: [changes, quick, mac, windows, linux]
+    needs: [quick, mac, windows, linux]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 2
-    env:
-      CHANGES: ${{ needs.changes.result }}
-      QUICK: ${{ needs.quick.result }}
-      MAC_SELECTED: ${{ needs.changes.outputs.mac }}
-      WINDOWS_SELECTED: ${{ needs.changes.outputs.windows }}
-      LINUX_SELECTED: ${{ needs.changes.outputs.linux }}
-      MAC: ${{ needs.mac.result }}
-      WINDOWS: ${{ needs.windows.result }}
-      LINUX: ${{ needs.linux.result }}
     steps:
-      - name: Require all selected jobs to pass
-        run: |
-          if [[ "$CHANGES" != success || "$QUICK" != success ]]; then
-            echo "Desktop selection: $CHANGES; Quick check: $QUICK"
-            exit 1
-          fi
-          for lane in MAC WINDOWS LINUX; do
-            selection="${lane}_SELECTED"
-            case "${!selection}:${!lane}" in
-              true:success|false:skipped) ;;
-              *) echo "$lane selected=${!selection} result=${!lane}"; exit 1 ;;
-            esac
-          done
+      - name: Require every job to pass
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: '[[ "$RESULTS" == "success success success success" ]] || { echo "$RESULTS"; exit 1; }'

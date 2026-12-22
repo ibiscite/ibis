@@ -7,10 +7,6 @@ const DAYS: i64 = 730;
 const RENEW_DAYS: i64 = 30;
 
 pub(super) fn generate() -> Result<(String, String), Box<dyn std::error::Error>> {
-    generate_for(DAYS)
-}
-
-pub(super) fn generate_for(days: i64) -> Result<(String, String), Box<dyn std::error::Error>> {
     let key = KeyPair::generate()?;
     let mut params = CertificateParams::new(vec!["localhost".to_owned(), "127.0.0.1".to_owned()])?;
     params
@@ -18,7 +14,7 @@ pub(super) fn generate_for(days: i64) -> Result<(String, String), Box<dyn std::e
         .push(rcgen::DnType::CommonName, "Ibis Word localhost");
     let today = jiff::ZonedDateTime::new(jiff::Timestamp::now(), jiff::tz::TimeZone::UTC).date();
     let before = today.checked_sub(jiff::Span::new().days(1))?;
-    let after = today.checked_add(jiff::Span::new().days(days))?;
+    let after = today.checked_add(jiff::Span::new().days(DAYS))?;
     let utc = |date: jiff::civil::Date| date_time_ymd(date.year().into(), date.month() as u8, date.day() as u8);
     params.not_before = utc(before);
     params.not_after = utc(after);
@@ -30,8 +26,12 @@ pub(super) fn generate_for(days: i64) -> Result<(String, String), Box<dyn std::e
 /// One Ibis cannot read is not called ending: loading it decides.
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub(super) fn ending(path: &std::path::Path) -> bool {
-    use rustls::pki_types::{CertificateDer, pem::PemObject};
     let today = jiff::ZonedDateTime::new(jiff::Timestamp::now(), jiff::tz::TimeZone::UTC).date();
+    ending_on(path, today)
+}
+
+fn ending_on(path: &std::path::Path, today: jiff::civil::Date) -> bool {
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
     let soon = today.checked_add(jiff::Span::new().days(RENEW_DAYS));
     CertificateDer::from_pem_file(path)
         .ok()
@@ -40,49 +40,13 @@ pub(super) fn ending(path: &std::path::Path) -> bool {
         .is_some_and(|(end, soon)| end <= soon)
 }
 
-/// The last day of a certificate's validity, from its DER: tbsCertificate
-/// holds an optional version, the serial, the signature, the issuer, then
-/// the validity's notBefore and notAfter.
+/// The last UTC day of a certificate's validity.
 fn not_after(der: &[u8]) -> Option<jiff::civil::Date> {
-    let (_, certificate, _) = element(der)?;
-    let (_, tbs, _) = element(certificate)?;
-    let (tag, _, after_version) = element(tbs)?;
-    let mut fields = if tag == 0xa0 { after_version } else { tbs };
-    for _ in 0..3 {
-        fields = element(fields)?.2;
-    }
-    let (_, validity, _) = element(fields)?;
-    let (tag, time, _) = element(element(validity)?.2)?;
-    let text = std::str::from_utf8(time).ok()?;
-    let (year, rest) = match tag {
-        // UTCTime: a two-digit year, 50 to 99 in the 1900s.
-        0x17 => {
-            let year: i16 = text.get(..2)?.parse().ok()?;
-            (if year < 50 { 2000 + year } else { 1900 + year }, text.get(2..)?)
-        }
-        // GeneralizedTime: the whole year.
-        0x18 => (text.get(..4)?.parse().ok()?, text.get(4..)?),
-        _ => return None,
+    let ([], certificate) = x509_parser::parse_x509_certificate(der).ok()? else {
+        return None;
     };
-    jiff::civil::Date::new(year, rest.get(..2)?.parse().ok()?, rest.get(2..4)?.parse().ok()?).ok()
-}
-
-/// One DER element: its tag, its contents and what follows it.
-fn element(der: &[u8]) -> Option<(u8, &[u8], &[u8])> {
-    let (&tag, rest) = der.split_first()?;
-    let (&first, mut rest) = rest.split_first()?;
-    let length = if first < 0x80 {
-        usize::from(first)
-    } else {
-        let count = usize::from(first & 0x7f);
-        if count == 0 || count > 4 || rest.len() < count {
-            return None;
-        }
-        let (bytes, after) = rest.split_at(count);
-        rest = after;
-        bytes.iter().fold(0, |length, &byte| length << 8 | usize::from(byte))
-    };
-    (rest.len() >= length).then(|| (tag, &rest[..length], &rest[length..]))
+    let end = certificate.validity().not_after.to_datetime();
+    jiff::civil::Date::new(end.year().try_into().ok()?, end.month() as i8, end.day() as i8).ok()
 }
 
 /// The add-in manifest this Ibis serves, for its port.
@@ -171,4 +135,53 @@ pub(super) fn ensure(directory: &std::path::Path) -> Result<std::path::PathBuf, 
     let manifest = write_manifest(directory)?;
     drop(lock);
     Ok(manifest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+
+    #[test]
+    fn renews_word_certificates_through_the_thirtieth_utc_day() -> Result<(), Box<dyn std::error::Error>> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("certificate.pem");
+        let key = KeyPair::generate()?;
+        // rcgen uses UTCTime through 2049 and GeneralizedTime from 2050.
+        for year in [2049, 2050] {
+            let today = jiff::civil::Date::new(year, 1, 1)?;
+            for (month, day, expected) in [(1, 31, true), (2, 1, false)] {
+                let mut params = CertificateParams::new(vec!["localhost".to_owned()])?;
+                params.not_before = date_time_ymd(i32::from(year), 1, 1);
+                params.not_after = date_time_ymd(i32::from(year), month, day).replace_hour(23)?;
+                std::fs::write(&path, params.self_signed(&key)?.pem())?;
+                assert_eq!(ending_on(&path, today), expected, "{year}-{month}-{day}");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn missing_or_malformed_word_certificate_is_not_ending() -> std::io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("certificate.pem");
+        assert!(!ending(&path));
+        std::fs::write(&path, "invalid certificate")?;
+        assert!(!ending(&path));
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_malformed_word_certificate_der() -> Result<(), Box<dyn std::error::Error>> {
+        let (pem, _) = generate()?;
+        let der = CertificateDer::from_pem_slice(pem.as_bytes())?;
+        let mut malformed = der.to_vec();
+        malformed[0] = 0x31; // A SET tag in place of the certificate's SEQUENCE.
+        assert_eq!(not_after(&malformed), None);
+        malformed[0] = der[0];
+        malformed.push(0);
+        assert_eq!(not_after(&malformed), None);
+        assert_eq!(not_after(&der[..der.len() - 1]), None);
+        Ok(())
+    }
 }

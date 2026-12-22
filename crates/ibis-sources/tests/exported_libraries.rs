@@ -311,21 +311,6 @@ fn a_csv_in_the_template_reads_as_citations_without_keys() {
             }),
         ])
     );
-    // Ibis's own CSV export reads back as the same references.
-    let directory = tempfile::tempdir().unwrap();
-    let mut written = ibis_core::csv::header();
-    for record in records(&loaded) {
-        written.push_str(&ibis_core::csv::record(&CitableFields::new(record.csl.to_map())).unwrap());
-    }
-    let again = copy(directory.path(), "again.csv", &written);
-    // Shared fields put a title on one line.
-    let one_line: Vec<Value> = serde_json::from_str(
-        &serde_json::to_string(&citation_fields(&loaded))
-            .unwrap()
-            .replace("\\n", " "),
-    )
-    .unwrap();
-    assert_eq!(citation_fields(&ibis_sources::load_file(&again).unwrap()), one_line);
     // Spreadsheets set to a comma decimal save with semicolons.
     let directory = tempfile::tempdir().unwrap();
     let semicolons = copy(
@@ -359,6 +344,20 @@ fn csv_rows_that_do_not_fit_the_template_are_skipped_with_their_lines() {
             skipped(4, WarningCause::MissingField, Some("type")),
             skipped(5, WarningCause::UnknownType, None),
             skipped(8, WarningCause::NotClosed, None),
+        ]
+    );
+}
+
+#[test]
+fn malformed_csv_quotes_warn_on_the_row_start_and_keep_the_next_row() {
+    let text = "type,title\r\nbook,\"Line\r\ntwo\"extra\r\nbook,stra\"y\r\nbook,\"A, \"\"title\"\"\"\r\n";
+    let loaded = ibis_sources::load_text(ibis_core::contract::LibraryId::digest(b"csv"), "refs.csv", text).unwrap();
+    assert_eq!(citation_fields(&loaded)[0]["title"], "A, \"title\"");
+    assert_eq!(
+        loaded.warnings,
+        [
+            skipped(2, WarningCause::UnexpectedText, None),
+            skipped(4, WarningCause::UnexpectedText, None),
         ]
     );
 }

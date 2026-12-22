@@ -1,7 +1,7 @@
 //! A projection of live Settings into the same small set of controls for every shell.
 
 use super::native::{format_options, key_format, settings_catalogue, settings_catalogue_with};
-use ibis_core::contract::picker::PickerFix;
+use crate::service::accounts;
 use ibis_core::contract::settings::{
     SettingsChangeRequest as Change, SettingsDetailAction as Effect, SettingsDetailControl as Control,
     SettingsDetailTarget as Target, *,
@@ -45,6 +45,7 @@ pub(crate) fn read(
     saved: SettingsResult,
     recent_formats: &[String],
     engine: &crate::Engine,
+    sync: &crate::sync::health::Review,
     assistants: impl FnOnce() -> Result<SettingsAiResult, EngineError>,
 ) -> Result<Page, EngineError> {
     let query = request.query;
@@ -183,6 +184,7 @@ pub(crate) fn read(
         Target::Export {} => backup(false),
         Target::KeptBib {} => kept_bib(&saved),
         Target::BackupFolder {} => backup_folder(&saved),
+        Target::LibrarySync { folder } => sync.page(folder, &saved.file.path),
         Target::InstallCli {} => install_page()?,
         Target::ProjectLicence {} => licence(None)?,
         Target::Licences {} => licences()?,
@@ -230,26 +232,34 @@ pub(crate) fn read(
                     .button("picker-native-copy-diagnostics", Effect::CopyDiagnostics {}),
             ],
         ),
-        Target::PauseAi {} => Page::new(
-            "settings-pause-ai",
-            vec![
-                Row::new("pause", crate::catalogue::say(None, "settings-pause-ai", &[]))
-                    .key("pause_ai")
-                    .help(crate::catalogue::say(None, "settings-pause-ai-line", &[]))
-                    .toggle(
-                        saved.pause_ai,
-                        Some(change(Change::PauseAi {
-                            paused: !saved.pause_ai,
-                        })),
-                    ),
-            ],
-        ),
+        Target::PauseAi {} => {
+            let (state, action) = if saved.pause_ai {
+                ("settings-state-paused", "settings-resume-ai")
+            } else {
+                ("settings-state-on", "settings-pause-ai")
+            };
+            Page::new(
+                "settings-ai-access",
+                vec![
+                    Row::new("access", crate::catalogue::say(None, "settings-ai-access", &[]))
+                        .key("pause_ai")
+                        .help(crate::catalogue::say(None, "settings-permission-ai-line", &[]))
+                        .value(crate::catalogue::say(None, state, &[]))
+                        .button(
+                            action,
+                            change(Change::PauseAi {
+                                paused: !saved.pause_ai,
+                            }),
+                        ),
+                ],
+            )
+        }
         Target::OnlineGrant {} => permission(
             "settings-online-actions",
             "settings-permission-online-line",
             saved.preferences.online_actions,
             "online_actions",
-            SettingsPageId::Online,
+            SettingsPageId::Libraries,
         ),
         Target::OnlineServices {} => online_services(&saved),
         Target::EditorGrant {} => permission(
@@ -308,17 +318,29 @@ pub(crate) fn read(
     Ok(page)
 }
 
+fn secret_entry(purpose: SettingsEntryPurpose, saved: Result<bool, EngineError>) -> Control {
+    let label = if saved == Ok(true) {
+        "settings-zotero-web-key-replace"
+    } else {
+        "settings-zotero-web-key-add"
+    };
+    Control::SecretEntry {
+        placeholder: crate::catalogue::say(None, "settings-zotero-web-key-placeholder", &[]),
+        label: crate::catalogue::say(None, label, &[]),
+        purpose,
+    }
+}
+
 /// One switch per online service, each with a line on what it sends.
 fn online_services(saved: &SettingsResult) -> Page {
     // Each service waits on Online actions: while it is off, the switches are
     // dimmed, as every row that depends on another switch is.
     let master = saved.preferences.online_actions;
-    let rows = ibis_core::contract::settings::OnlineService::ALL
-        .into_iter()
-        .map(|service| {
-            let id = format!("settings-online-service-{}", service.id());
+    let rows = crate::online::services()
+        .map(|(service, name)| {
+            let id = format!("settings-online-service-{name}");
             let on = saved.online_services.contains(&service);
-            let mut row = Row::new(service.id(), crate::catalogue::say(None, &id, &[]))
+            let mut row = Row::new(name, crate::catalogue::say(None, &id, &[]))
                 .help(crate::catalogue::say(None, &format!("{id}-line"), &[]))
                 .key("online_services")
                 .toggle(
@@ -331,7 +353,47 @@ fn online_services(saved: &SettingsResult) -> Page {
             row
         })
         .collect();
-    Page::new("settings-online-services", rows)
+    let mut page = Page::new("settings-online-services", rows);
+    let say = |id| crate::catalogue::say(None, id, &[]);
+    let mut rows = Vec::new();
+    for account in accounts::UPLOADS {
+        let key = accounts::read(account.store);
+        let saved = key.as_ref().map(Option::is_some).map_err(|e| *e);
+        let status = match key {
+            Ok(Some(token)) => crate::catalogue::say(
+                None,
+                "account-identity",
+                &[
+                    ("name", &say(accounts::status(saved))),
+                    ("id", &accounts::key_id(&token)),
+                ],
+            ),
+            _ => say(accounts::status(saved)),
+        };
+        let purpose = account.purpose;
+        let mut row = Row::new(account.label, say(account.label))
+            .help(say(account.help))
+            .value(status);
+        row.controls.push(secret_entry(purpose, saved));
+        row = row.button(
+            "account-manage",
+            Effect::OpenLink {
+                url: account.manage.into(),
+            },
+        );
+        if saved != Ok(false) {
+            row = row.button(
+                "settings-zotero-web-forget-button",
+                change(Change::ForgetAccount { purpose }),
+            );
+        }
+        rows.push(row);
+    }
+    page.groups.push(Group {
+        title: Some(say("account-uploads")),
+        rows,
+    });
+    page
 }
 
 fn permission(title: &str, help: &str, enabled: bool, key: &str, page: SettingsPageId) -> Page {
@@ -432,39 +494,13 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex) -> Page {
     let Some(source) = saved.libraries.first() else {
         return Page::new(
             "settings-library-details",
-            vec![library_button(
-                "choose",
-                "picker-choose-library-menu",
-                PickerFix::ChooseLibrary,
+            vec![Row::new(
+                "source",
+                crate::catalogue::say(None, "library-none-chosen", &[]),
             )],
         );
     };
-    let mut status = Row::new("source", &source.name).value(&source.status);
-    if let Some(fix) = &source.fix
-        && fix.id != PickerFix::ReloadLibrary
-    {
-        status.controls.push(Control::Button {
-            label: fix.label.clone(),
-            action: Effect::Library {
-                fix: fix.id,
-                file: source.file.clone(),
-            },
-            main: true,
-        });
-    }
-    // Reload and Replace act on this library, so they sit on its row rather
-    // than on rows that only repeat their own button words.
-    for (label, fix) in [
-        ("picker-reload-library", PickerFix::ReloadLibrary),
-        ("picker-native-settings-replace-library", PickerFix::ChooseLibrary),
-    ] {
-        status.controls.push(Control::Button {
-            label: crate::catalogue::say(None, label, &[]),
-            action: Effect::Library { fix, file: None },
-            main: false,
-        });
-    }
-    let mut rows = vec![status];
+    let mut rows = vec![Row::new("source", &source.name).value(&source.status)];
     if let Some(file) = &source.file {
         rows.push(Row::new("path", crate::catalogue::say(None, "settings-library-path", &[])).value(file));
         if kept(better_bibtex, Path::new(file)) {
@@ -644,21 +680,9 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
     let saved_key = engine.zotero_web_key_saved();
     let mut key = Row::new("key", say("settings-zotero-web-key"))
         .help(say("settings-zotero-web-key-line"))
-        .value(say(match saved_key {
-            Ok(true) => "settings-zotero-web-key-saved",
-            Ok(false) => "settings-zotero-web-key-none",
-            Err(_) => "settings-zotero-web-key-locked",
-        }));
-    key.controls.push(Control::Entry {
-        placeholder: say("settings-zotero-web-key-placeholder"),
-        label: say(if saved_key == Ok(true) {
-            "settings-zotero-web-key-replace"
-        } else {
-            "settings-zotero-web-key-add"
-        }),
-        secret: true,
-        purpose: SettingsEntryPurpose::ZoteroWebKey,
-    });
+        .value(say(accounts::status(saved_key)));
+    key.controls
+        .push(secret_entry(SettingsEntryPurpose::ZoteroWebKey, saved_key));
     let mut rows = vec![
         key,
         Row::new("get-key", say("settings-zotero-web-get-key")).button(
@@ -669,15 +693,19 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
         ),
     ];
     let mut groups = Vec::new();
-    if saved_key == Ok(true) {
+    if saved_key != Ok(false) {
         rows.push(
             Row::new("forget-key", say("settings-zotero-web-forget"))
                 .help(say("settings-zotero-web-forget-line"))
                 .button(
                     "settings-zotero-web-forget-button",
-                    change(Change::ForgetZoteroWebKey {}),
+                    change(Change::ForgetAccount {
+                        purpose: SettingsEntryPurpose::ZoteroWebKey,
+                    }),
                 ),
         );
+    }
+    if saved_key == Ok(true) {
         let chosen: Vec<crate::settings::WebLibrary> = saved
             .zotero_web
             .iter()
@@ -727,28 +755,32 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
                 .collect(),
         });
         if !chosen.is_empty() {
-            let synced = engine
-                .libraries()
-                .ok()
-                .and_then(|listed| {
-                    listed
-                        .libraries
-                        .iter()
-                        .filter(|info| info.zotero_web.is_some())
-                        .map(|info| info.updated_at_ms)
-                        .min()
-                })
-                .map(|ms| ms / 1000);
             let mut sync = Row::new("sync", say("settings-zotero-web-sync"))
                 .help(say("settings-zotero-web-sync-line"))
-                .button(
-                    "settings-zotero-web-sync-button",
-                    Effect::Library {
-                        fix: PickerFix::ReloadLibrary,
-                        file: None,
-                    },
-                );
-            sync.timestamp = synced;
+                .button("settings-zotero-web-sync-button", change(Change::SyncZoteroWeb {}));
+            match engine.zotero_web_sync(chosen) {
+                crate::service::zotero_web::WebSync::Running => {
+                    sync = sync.value(say("settings-zotero-web-syncing"));
+                    sync.controls.clear();
+                }
+                crate::service::zotero_web::WebSync::Done { synced_at_ms, failure } => {
+                    // The time is the row's value. A separate timestamp would show it twice.
+                    let time = synced_at_ms
+                        .and_then(|ms| i64::try_from(ms).ok())
+                        .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
+                        .map(|at| {
+                            at.to_zoned_datetime(jiff::tz::TimeZone::system())
+                                .strftime("%Y-%m-%d %H:%M")
+                                .to_string()
+                        });
+                    let problem = failure.map(|error| say(crate::library::LoadError::ZoteroWeb(error).message_id()));
+                    sync = sync.value(match (time, problem) {
+                        (Some(time), Some(problem)) => format!("{time}\n{problem}"),
+                        (Some(value), None) | (None, Some(value)) => value,
+                        (None, None) => say("settings-zotero-web-never"),
+                    });
+                }
+            }
             groups.push(Group {
                 title: None,
                 rows: vec![sync],
@@ -758,10 +790,6 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
     let mut page = Page::new("settings-zotero-web", rows);
     page.groups.extend(groups);
     page
-}
-
-fn library_button(id: &str, label: &str, fix: PickerFix) -> Row {
-    Row::new(id, crate::catalogue::say(None, label, &[])).button(label, Effect::Library { fix, file: None })
 }
 
 fn choices(
@@ -991,12 +1019,6 @@ fn remembered(saved: &SettingsResult, target: Option<AppId>) -> Result<Page, Eng
 
 fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
     let mut rows = Vec::new();
-    if !grants_only {
-        rows.push(
-            Row::new("pause", crate::catalogue::say(None, "settings-pause-ai", &[]))
-                .toggle(result.paused, Some(change(Change::PauseAi { paused: !result.paused }))),
-        );
-    }
     for app in &result.apps {
         let open = || navigate(Target::Assistant { id: app.id.clone() });
         let row = |kind, label: &str, granted| {
@@ -1006,10 +1028,13 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
                 .button("settings-connection-open", open())
         };
         if grants_only {
+            if result.paused || !app.connected {
+                continue;
+            }
             if app.search_enabled {
                 rows.push(row("search", &result.search, app.search_grant));
             }
-            if app.connected && app.adding_enabled {
+            if app.adding_enabled {
                 rows.push(row("adding", &crate::catalogue::say(None, "ai-add-setting", &[]), None));
             }
             if app.outputs_enabled {
@@ -1030,34 +1055,24 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
                 );
             }
         } else {
-            let mut app_row = Row::new(&app.id, &app.name)
-                .help(&app.status)
-                .button("settings-connection-open", open());
+            let button = if app.preview.is_some() {
+                "ai-apps-connect"
+            } else {
+                "settings-connection-open"
+            };
+            let mut app_row = Row::new(&app.id, &app.name).help(&app.status).button(button, open());
             app_row.timestamp = app.activity.first().map(|request| request.time);
-            if let Some(action) = &app.action
-                && matches!(
-                    action.request.operation,
-                    SettingsAiOperation::Connect | SettingsAiOperation::Remove
-                )
-                && app.preview.is_none()
-            {
-                app_row.controls.push(Control::Button {
-                    label: action.label.clone(),
-                    action: Effect::Agent {
-                        request: action.request.clone(),
-                    },
-                    main: false,
-                });
-            }
             rows.push(app_row);
         }
     }
-    if rows.is_empty() || (!grants_only && result.apps.is_empty()) {
+    if rows.is_empty() {
         rows.push(Row::new(
             "empty",
             crate::catalogue::say(
                 None,
-                if grants_only {
+                if grants_only && result.paused {
+                    "settings-ai-paused"
+                } else if grants_only {
                     "settings-permission-ai-needed"
                 } else {
                     "ai-apps-empty"
@@ -1066,25 +1081,18 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
             ),
         ));
     }
-    if grants_only {
-        rows.push(
-            Row::new("connections", crate::catalogue::say(None, "ai-apps-group", &[])).button(
-                "settings-permission-connections",
-                Effect::Page {
-                    page: SettingsPageId::Ai,
-                },
-            ),
-        );
-    } else {
+    if !grants_only {
         rows.push(
             Row::new("manual-adding", crate::catalogue::say(None, "ai-add-manual", &[]))
                 .help(crate::catalogue::say(None, "ai-add-setting-line", &[]))
                 .toggle(
                     result.manual_adding,
-                    Some(change(Change::SetAiAdding {
-                        app: crate::settings::agent_access::MANUAL.into(),
-                        enabled: !result.manual_adding,
-                    })),
+                    (!result.paused).then(|| {
+                        change(Change::SetAiAdding {
+                            app: crate::settings::agent_access::MANUAL.into(),
+                            enabled: !result.manual_adding,
+                        })
+                    }),
                 ),
         );
         rows.push(
@@ -1106,7 +1114,7 @@ fn assistant_list(result: SettingsAiResult, grants_only: bool) -> Page {
         result
             .libraries
             .iter()
-            .filter(|library| library.grant != SettingsAttachmentGrant::Off)
+            .filter(|library| !result.paused && library.grant != SettingsAttachmentGrant::Off)
             .map(|library| {
                 Row::new(library.id.as_str(), &library.name)
                     .grant(library.granted)
@@ -1199,7 +1207,15 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
         .position(|app| app.id == id)
         .ok_or(ErrorCode::NotFound)?;
     let app = result.apps.swap_remove(index);
-    let mut status = Row::new("connection", &app.name).help(app.status);
+    let mut status = Row::new("connection", &app.name).help(if result.paused {
+        format!(
+            "{} {}",
+            app.status,
+            crate::catalogue::say(None, "settings-ai-paused", &[])
+        )
+    } else {
+        app.status
+    });
     status.value = app.preview;
     if let Some(action) = app.action {
         status.controls.push(Control::Button {
@@ -1227,25 +1243,29 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
             rows: vec![status],
         }],
     };
-    page.groups[0].rows.push(
-        Row::new("adding", crate::catalogue::say(None, "ai-add-setting", &[]))
-            .help(crate::catalogue::say(None, "ai-add-setting-line", &[]))
-            .key(&format!("ai_grants.{id}.adding_denied"))
-            .toggle(
-                app.adding_enabled,
-                Some(change(Change::SetAiAdding {
-                    app: id.to_owned(),
-                    enabled: !app.adding_enabled,
-                })),
-            ),
-    );
+    if app.connected && app.managed {
+        page.groups[0].rows.push(
+            Row::new("adding", crate::catalogue::say(None, "ai-add-setting", &[]))
+                .help(crate::catalogue::say(None, "ai-add-setting-line", &[]))
+                .key(&format!("ai_grants.{id}.adding_denied"))
+                .toggle(
+                    app.adding_enabled,
+                    (!result.paused).then(|| {
+                        change(Change::SetAiAdding {
+                            app: id.to_owned(),
+                            enabled: !app.adding_enabled,
+                        })
+                    }),
+                ),
+        );
+    }
     if app.connected {
         let mut search = Row::new("search", &result.search)
             .key("ai_search_denied")
             .grant(app.search_grant)
             .toggle(
                 app.search_enabled,
-                app.managed.then(|| {
+                (app.managed && !result.paused).then(|| {
                     change(Change::SetAiSearch {
                         app: id.to_owned(),
                         enabled: !app.search_enabled,
@@ -1263,7 +1283,7 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
                 .key(&format!("ai_grants.{id}.outputs_denied"))
                 .toggle(
                     app.outputs_enabled,
-                    app.managed.then(|| {
+                    (app.managed && !result.paused).then(|| {
                         change(Change::SetAiOutputs {
                             app: id.to_owned(),
                             enabled: !app.outputs_enabled,
@@ -1276,7 +1296,7 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
                 .key("online_actions")
                 .value(crate::catalogue::say(
                     None,
-                    if online {
+                    if online && !result.paused {
                         "settings-permission-on"
                     } else {
                         "settings-permission-off"
@@ -1286,7 +1306,7 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
                 .button(
                     "settings-permission-online",
                     Effect::Page {
-                        page: SettingsPageId::Online,
+                        page: SettingsPageId::Libraries,
                     },
                 ),
         );
@@ -1303,6 +1323,18 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
             enabled: !result.log_queries,
         })),
     )];
+    if app.activity.is_empty() && app.search_enabled && !result.paused {
+        activity.push(
+            Row::new("test", crate::catalogue::say(None, "ai-apps-test", &[]))
+                .help(crate::catalogue::say(None, "ai-apps-test-help", &[]))
+                .button(
+                    "picker-native-copy",
+                    Effect::Copy {
+                        text: crate::catalogue::say(None, "ai-apps-test-prompt", &[]),
+                    },
+                ),
+        );
+    }
     if !app.activity.is_empty() {
         activity.push(Row::new("clear", &result.clear).controls(vec![Control::Button {
             label: result.clear,
@@ -1311,7 +1343,16 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
         }]));
     }
     for (index, event) in app.activity.into_iter().enumerate() {
-        let mut row = Row::new(&format!("event-{index}"), event.tool);
+        let result_word = crate::catalogue::say(
+            None,
+            if event.succeeded {
+                "ai-apps-success"
+            } else {
+                "ai-apps-failure"
+            },
+            &[],
+        );
+        let mut row = Row::new(&format!("event-{index}"), format!("{} · {result_word}", event.tool));
         row.help = event.library.map(|id| {
             result
                 .libraries
@@ -1466,8 +1507,18 @@ fn backup_folder(saved: &SettingsResult) -> Page {
             .collect();
         let mut decide = Row::new("decide", say("settings-backup-review"))
             .help(say("settings-backup-review-line"))
-            .main_button("settings-backup-apply", change(Change::ApplyFolderBackup {}))
-            .button("settings-backup-keep-mine", change(Change::KeepMySettings {}));
+            .main_button(
+                "settings-backup-apply",
+                change(Change::ApplyFolderBackup {
+                    identity: offer.identity.clone(),
+                }),
+            )
+            .button(
+                "settings-backup-keep-mine",
+                change(Change::KeepMySettings {
+                    identity: offer.identity.clone(),
+                }),
+            );
         decide.timestamp = Some(offer.saved_at).filter(|time| *time > 0);
         rows.push(decide);
         page.groups.push(Group {
@@ -1521,7 +1572,7 @@ fn licence(id: Option<String>) -> Result<Page, EngineError> {
 }
 
 impl Page {
-    fn new(title: &str, rows: Vec<Row>) -> Self {
+    pub(crate) fn new(title: &str, rows: Vec<Row>) -> Self {
         Self {
             title: crate::catalogue::say(None, title, &[]),
             search_prompt: None,
@@ -1537,7 +1588,7 @@ impl Page {
 }
 
 impl Row {
-    fn new(id: &str, label: impl Into<String>) -> Self {
+    pub(crate) fn new(id: &str, label: impl Into<String>) -> Self {
         Self {
             id: id.to_owned(),
             label: label.into(),
@@ -1549,12 +1600,12 @@ impl Row {
         }
     }
 
-    fn help(mut self, help: impl Into<String>) -> Self {
+    pub(crate) fn help(mut self, help: impl Into<String>) -> Self {
         self.help = Some(help.into());
         self
     }
 
-    fn value(mut self, value: impl Into<String>) -> Self {
+    pub(crate) fn value(mut self, value: impl Into<String>) -> Self {
         self.value = Some(value.into());
         self
     }
@@ -1591,7 +1642,7 @@ impl Row {
         self
     }
 
-    fn button(mut self, label: &str, action: Effect) -> Self {
+    pub(crate) fn button(mut self, label: &str, action: Effect) -> Self {
         self.controls.push(Control::Button {
             label: crate::catalogue::say(None, label, &[]),
             action,
@@ -1601,7 +1652,7 @@ impl Row {
     }
 
     /// The page's one main action, shown in the accent colour.
-    fn main_button(mut self, label: &str, action: Effect) -> Self {
+    pub(crate) fn main_button(mut self, label: &str, action: Effect) -> Self {
         self.controls.push(Control::Button {
             label: crate::catalogue::say(None, label, &[]),
             action,
@@ -1633,7 +1684,7 @@ impl Row {
     }
 }
 
-fn change(request: Change) -> Effect {
+pub(crate) fn change(request: Change) -> Effect {
     Effect::Change {
         request,
         return_to_parent: false,
@@ -1644,10 +1695,78 @@ fn navigate(target: Target) -> Effect {
     Effect::Navigate { target }
 }
 
+#[test]
+fn about_copies_the_displayed_version_and_opens_notices_by_name_version_and_licence() {
+    let directory = tempfile::tempdir().unwrap();
+    let owner = super::Owner::open(directory.path().join("settings.json"));
+    let engine = crate::Engine::new().unwrap();
+    let page = |target, query| {
+        let saved = super::native::read_settings(SettingsReadRequest::Read {}, &owner, None).unwrap();
+        read(
+            SettingsDetailRequest { target, query },
+            saved,
+            &[],
+            &engine,
+            &owner.sync,
+            || unreachable!(),
+        )
+        .unwrap()
+    };
+    let about = page(Target::AboutVersion {}, None);
+    let version = &about.groups[0].rows[0];
+    assert!(
+        matches!(&version.controls[0], Control::Button { action: Effect::Copy { text }, .. }
+        if !text.is_empty() && Some(text) == version.value.as_ref())
+    );
+
+    let list = page(Target::Licences {}, None);
+    let item = &list.groups[0].rows[0];
+    let query = format!("{} {}", item.label.to_uppercase(), item.help.as_deref().unwrap());
+    let matches = page(Target::Licences {}, Some(query));
+    let found = matches.groups[0].rows.iter().find(|row| row.id == item.id).unwrap();
+    let notice = page(Target::ComponentLicence { id: found.id.clone() }, None);
+    assert_eq!(notice.title, item.label);
+    assert!(
+        notice.groups[0].rows[0]
+            .value
+            .as_ref()
+            .is_some_and(|text| !text.is_empty())
+    );
+}
+
 #[cfg(test)]
-mod better_bibtex_tests {
+mod tests {
     use super::{BetterBibtex, auto_export, kept};
     use ibis_core::contract::settings::{SettingsDetailAction as Effect, SettingsDetailControl as Control};
+
+    #[test]
+    fn library_details_never_change_the_startup_path() {
+        use crate::settings::{Owner, native::read_settings};
+        use ibis_core::contract::{picker::PickerFix, settings::*};
+        let dir = tempfile::tempdir().unwrap();
+        let owner = Owner::open(dir.path().join("settings.json"));
+        let mut saved = read_settings(SettingsReadRequest::Read {}, &owner, None).unwrap();
+        for missing in [false, true] {
+            if missing {
+                saved.libraries.push(SettingsLibrary {
+                    name: "Atlas".into(),
+                    file: Some(dir.path().join("Atlas.bib").display().to_string()),
+                    missing,
+                    status: "Missing".into(),
+                    fix: Some(SettingsFix {
+                        id: PickerFix::LocateLibrary,
+                        label: "Locate".into(),
+                    }),
+                });
+            }
+            let page = super::library(&saved, &BetterBibtex::default());
+            let status = &page.groups[0].rows[0];
+            assert!(status.controls.is_empty());
+            if missing {
+                assert_eq!(status.value.as_deref(), Some("Missing"));
+            }
+        }
+    }
 
     fn link(row: &super::Row) -> Option<&str> {
         row.controls.iter().find_map(|control| match control {
@@ -1743,19 +1862,58 @@ mod online_services_tests {
                 },
                 &owner,
                 None,
-                |_| Ok(0),
+                |_, _| Ok(0),
             )
             .unwrap()
         };
         let usable = |on| {
-            super::online_services(&set(on))
-                .groups
+            let page = super::online_services(&set(on));
+            let purposes = page.groups[1]
+                .rows
                 .iter()
-                .flat_map(|group| &group.rows)
+                .flat_map(|row| &row.controls)
+                .filter_map(|control| {
+                    if let Control::SecretEntry { purpose, .. } = control {
+                        Some(*purpose)
+                    } else {
+                        None
+                    }
+                });
+            assert!(purposes.eq(super::accounts::UPLOADS.map(|account| account.purpose)));
+            page.groups[0]
+                .rows
+                .iter()
                 .flat_map(|row| &row.controls)
                 .all(|control| matches!(control, Control::Toggle { action: Some(_), .. }))
         };
         assert!(!usable(false));
         assert!(usable(true));
+    }
+}
+
+#[test]
+fn ai_access_reports_current_state_and_offers_the_opposite_action() {
+    let directory = tempfile::tempdir().unwrap();
+    let owner = super::Owner::open(directory.path().join("settings.json"));
+    let engine = crate::Engine::new().unwrap();
+    for paused in [false, true] {
+        let saved = super::native::change_settings(Change::PauseAi { paused }, &owner, None, |_, _| Ok(0)).unwrap();
+        let page = read(
+            SettingsDetailRequest {
+                target: Target::PauseAi {},
+                query: None,
+            },
+            saved,
+            &[],
+            &engine,
+            &owner.sync,
+            || unreachable!(),
+        )
+        .unwrap();
+        let row = &page.groups[0].rows[0];
+        assert_eq!(row.value.as_deref(), Some(if paused { "Paused" } else { "On" }));
+        assert!(matches!(&row.controls[..], [Control::Button {
+            action: Effect::Change { request: Change::PauseAi { paused: next }, .. }, ..
+        }] if *next != paused));
     }
 }

@@ -6,8 +6,9 @@
 //! warm engine the picker shares; it holds the engine only while Word uses it.
 use crate::{Backend, Defaults, Failure};
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use ibis_core::contract::system_actions::WordCopies;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, ExitCode};
-use ibis_engine::{Cancellation, Engine, Method, protocol};
+use ibis_engine::{Cancellation, Engine, Method, WordStatus as Status, protocol};
 use rustls::{ServerConfig, ServerConnection, StreamOwned, pki_types::pem::PemObject};
 use serde_json::{Value, json};
 use std::{
@@ -20,10 +21,11 @@ use std::{
 
 #[cfg(any(target_os = "macos", windows, test))]
 mod certificate;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, test))]
 mod desktop;
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub(crate) mod document;
+pub(crate) mod gdocs;
 #[cfg(any(target_os = "macos", windows))]
 mod install;
 mod picker;
@@ -49,6 +51,13 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
                 .required_unless_present("with-app")
                 .help("Citation keys of the references to cite"),
         )
+        .arg(
+            Arg::new("page")
+                .long("page")
+                .value_name("PAGE")
+                .requires("key")
+                .help("Page locator for the cited references"),
+        )
         .arg(style(
             "CSL style ID or Ibis format for a document that has none yet, default APA",
         ))
@@ -61,11 +70,25 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
                 .help("Started by the picker: read its citation from standard input"),
         )
         .arg(
-            Arg::new("demo-document")
-                .long("demo-document")
+            Arg::new("document")
+                .long("document")
                 .hide(true)
                 .requires("with-app")
                 .value_parser(clap::value_parser!(PathBuf)),
+        )
+        .arg(
+            Arg::new("window-title")
+                .long("window-title")
+                .hide(true)
+                .requires("with-app"),
+        )
+        .arg(
+            Arg::new("window-handle")
+                .long("window-handle")
+                .hide(true)
+                .requires("with-app")
+                .allow_negative_numbers(true)
+                .value_parser(clap::value_parser!(i32)),
         );
     Command::new("word")
         .about("Cite in desktop Word with the Ibis pane")
@@ -159,7 +182,7 @@ pub(super) fn run(
         #[cfg(any(target_os = "macos", windows))]
         "setup" => {
             let status = install::setup(&folder()?)?;
-            report(&status, json, output)?;
+            report(status, None, json, output)?;
             Ok(ExitCode::Ok)
         }
         #[cfg(any(target_os = "macos", windows))]
@@ -167,22 +190,23 @@ pub(super) fn run(
             let directory = folder()?;
             let status = install::status(&directory);
             #[cfg(target_os = "macos")]
-            if json && let Some((manifest, targets)) = install::add_in_copies(&directory) {
-                let mut value = serde_json::to_value(status).map_err(|_| EngineError::new(ErrorCode::Internal))?;
-                value["ready"] = status.ready().into();
-                value["state"] = status.state().into();
-                value["manifest"] = manifest.display().to_string().into();
-                value["add_in_files"] = targets.iter().map(|target| target.display().to_string()).collect();
-                writeln!(output, "{value}").map_err(|_| EngineError::new(ErrorCode::Internal))?;
-                return Ok(ExitCode::Ok);
-            }
-            report(&status, json, output)?;
+            let copies = if json {
+                install::add_in_copies(&directory).map(|(manifest, targets)| WordCopies {
+                    manifest: manifest.display().to_string(),
+                    add_in_files: targets.iter().map(|path| path.display().to_string()).collect(),
+                })
+            } else {
+                None
+            };
+            #[cfg(windows)]
+            let copies = None;
+            report(status, copies, json, output)?;
             Ok(ExitCode::Ok)
         }
         #[cfg(any(target_os = "macos", windows))]
         "remove" => {
             let status = install::remove(&folder()?)?;
-            report(&status, json, output)?;
+            report(status, None, json, output)?;
             Ok(ExitCode::Ok)
         }
         #[cfg(any(target_os = "macos", windows))]
@@ -248,7 +272,7 @@ pub(crate) fn set_up_again() -> Result<(), Failure> {
 
 /// Edits the front Word document: a citation or bibliography at the cursor,
 /// or every field brought up to date. The picker runs `insert --with-app`
-/// with the citation it formatted, and pastes text when nothing was written.
+/// with the resolved citation it granted.
 #[cfg(any(target_os = "macos", windows))]
 fn edit(
     engine: &Engine,
@@ -261,7 +285,8 @@ fn edit(
 ) -> Result<ExitCode, Failure> {
     use document::{Command, Outcome};
     let (name, action) = args.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
-    use ibis_engine::{FieldCite, FieldsResult, request::ItemSelector};
+    use ibis_core::contract::{Locator, LocatorTerm};
+    use ibis_engine::{FieldCite, request::ItemSelector};
     let mut style = action.get_one::<String>("style").cloned();
     let with_app = name == "insert" && action.get_flag("with-app");
     let command = match name {
@@ -273,36 +298,33 @@ fn edit(
             let citation: ibis_core::contract::picker::PickerWordCitation =
                 serde_json::from_str(&text).map_err(|_| EngineError::new(ErrorCode::Usage))?;
             style = Some(citation.style);
+            Command::InsertResolved(citation.references)
+        }
+        "insert" => {
+            let locator = action
+                .get_one::<String>("page")
+                .map(|page| page.trim())
+                .filter(|page| !page.is_empty())
+                .map(|page| Locator {
+                    term: LocatorTerm::Page,
+                    value: page.to_owned(),
+                });
             Command::Insert(
-                citation
-                    .references
+                action
+                    .get_many::<String>("key")
                     .into_iter()
-                    .map(|reference| FieldCite {
-                        item: ItemSelector::Id(reference.item),
-                        record: reference.record,
-                        locator: reference.locator,
-                        prefix: reference.prefix,
-                        suffix: reference.suffix,
-                        suppress_author: reference.suppress_author,
+                    .flatten()
+                    .map(|key| FieldCite {
+                        item: ItemSelector::Key(key.clone()),
+                        record: None,
+                        locator: locator.clone(),
+                        prefix: String::new(),
+                        suffix: String::new(),
+                        suppress_author: false,
                     })
                     .collect(),
             )
         }
-        "insert" => Command::Insert(
-            action
-                .get_many::<String>("key")
-                .into_iter()
-                .flatten()
-                .map(|key| FieldCite {
-                    item: ItemSelector::Key(key.clone()),
-                    record: None,
-                    locator: None,
-                    prefix: String::new(),
-                    suffix: String::new(),
-                    suppress_author: false,
-                })
-                .collect(),
-        ),
         "bibliography" => Command::Bibliography,
         _ => Command::Refresh,
     };
@@ -326,30 +348,33 @@ fn edit(
             .collect();
         libraries.check_keys(&keys)?;
     }
-    let mut fields = |request: &ibis_engine::FieldsRequest| {
-        let data = libraries
-            .call(&json!({ "method": "fields", "params": request }))
-            .map_err(|_| document::Problem::Engine)?;
-        serde_json::from_value::<FieldsResult>(data).map_err(|_| document::Problem::Engine)
-    };
-    let target = with_app.then(|| action.get_one::<PathBuf>("demo-document")).flatten();
+    let mut fields = |request: &ibis_engine::FieldsRequest| libraries.fields(request);
+    let target = with_app.then(|| action.get_one::<PathBuf>("document")).flatten();
     #[cfg(target_os = "macos")]
-    let word = desktop::Word::front(target.map(PathBuf::as_path));
+    let word = desktop::Word::front(
+        target.map(PathBuf::as_path),
+        if with_app {
+            action.get_one::<String>("window-title").map(String::as_str)
+        } else {
+            None
+        },
+    );
     #[cfg(windows)]
     let word = if target.is_none() {
-        desktop::Word::front()
+        let handle = with_app
+            .then(|| action.get_one::<i32>("window-handle").copied())
+            .flatten();
+        match handle {
+            Some(0) | None if with_app => Err(document::Problem::NoDocument),
+            expected => desktop::Word::front(expected),
+        }
     } else {
         Err(document::Problem::NoDocument)
     };
     let outcome =
         match word.and_then(|mut word| document::run(&mut word, command, style.as_deref(), restyle, &mut fields)) {
-            // The app says why, so it can offer the setting that lets Ibis in.
-            Err(problem @ document::Problem::ChangeUnconfirmed) if with_app => {
-                app_outcome(output, &problem)?;
-                return Ok(ExitCode::Findings);
-            }
-            #[cfg(target_os = "macos")]
-            Err(problem @ document::Problem::Automation) if with_app => {
+            // The app needs an explicit refusal to authorize a fallback.
+            Err(problem) if with_app => {
                 app_outcome(output, &problem)?;
                 return Ok(ExitCode::Findings);
             }
@@ -386,60 +411,16 @@ fn edit(
     Ok(ExitCode::Ok)
 }
 
-/// What setup has done on this computer. The app's Settings row reads it as
-/// JSON; people read it as lines.
-#[derive(serde::Serialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Status {
-    /// Desktop Word is on this computer.
-    pub word: bool,
-    /// The certificate and key exist and load.
-    pub certificate: bool,
-    /// This account trusts the certificate.
-    pub trusted: bool,
-    /// Word lists the add-in.
-    pub add_in: bool,
-    /// Something answers on the pane's port.
-    pub serving: bool,
-    /// What answers on the port is not Ibis.
-    pub port_busy: bool,
-    /// The certificate has ended or soon will: setup makes a new one.
-    pub renew: bool,
-    /// Word lists an older add-in than this Ibis serves.
-    pub outdated: bool,
-    /// Word lists the add-in, but this command cannot read Word's copy (on
-    /// a Mac, privacy protection can allow a look but not a read), so it
-    /// cannot tell whether it is current.
-    pub unreadable: bool,
-}
-
-impl Status {
-    #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
-    pub(crate) fn ready(self) -> bool {
-        self.certificate && self.trusted && self.add_in && !self.renew && !self.outdated
-    }
-
-    /// The Settings row's state: each one but ready and no-word offers setup,
-    /// which also restarts the app's pane server.
-    #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
-    fn state(self) -> &'static str {
-        match self {
-            _ if self.ready() && self.port_busy => "port-busy",
-            _ if self.ready() && !self.serving => "stopped",
-            _ if self.ready() => "ready",
-            Self { word: false, .. } => "no-word",
-            Self { renew: true, .. } => "expired",
-            Self { outdated: true, .. } => "outdated",
-            _ => "needed",
-        }
-    }
-}
-
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
-fn report(status: &Status, json: bool, output: &mut impl Write) -> Result<(), Failure> {
+fn report(status: Status, copies: Option<WordCopies>, json: bool, output: &mut impl Write) -> Result<(), Failure> {
     let written = if json {
-        let mut value = serde_json::to_value(status).map_err(|_| EngineError::new(ErrorCode::Internal))?;
-        value["ready"] = status.ready().into();
-        value["state"] = status.state().into();
+        let value = serde_json::to_string(&ibis_engine::WordReport {
+            details: status,
+            state: status.state(),
+            ready: status.ready(),
+            copies,
+        })
+        .map_err(|_| EngineError::new(ErrorCode::Internal))?;
         writeln!(output, "{value}")
     } else {
         let yes = |done: bool| if done { "yes" } else { "no" };
@@ -452,7 +433,7 @@ fn report(status: &Status, json: bool, output: &mut impl Write) -> Result<(), Fa
             yes(status.add_in),
             yes(status.serving),
         )
-        .and_then(|()| match (status.ready(), status.word) {
+        .and_then(|()| match (status.configured(), status.word) {
             (true, _) => writeln!(
                 output,
                 "Restart Word if it is open, then click Ibis on the Home tab. If it isn't there, open it once from Add-ins > Developer Add-ins."
@@ -509,10 +490,37 @@ struct Opened<'a> {
 
 /// When the app's settings file last changed, so a new library choice reopens.
 fn settings_stamp() -> Option<SystemTime> {
-    let root = ibis_engine::identity::config_dir()?;
-    std::fs::metadata(root.join(ibis_engine::settings::PROFILE).join("settings.json"))
+    std::fs::metadata(settings_file()?)
         .and_then(|file| file.modified())
         .ok()
+}
+
+/// The person's library with what its source says now. A source that cannot
+/// answer in time leaves the details Ibis last had from it. The panes give up
+/// on a request after 20 seconds, so half of that is left for the document.
+fn current_library() -> Option<ibis_engine::library::store::LocalLibrary> {
+    let settings = settings_file()?;
+    let cancel = Cancellation::default();
+    let stop = cancel.clone();
+    let (send, read) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(
+            Engine::new().and_then(|engine| ibis_engine::picker::connection::current_library(engine, &settings, &stop)),
+        );
+    });
+    let answer = read.recv_timeout(Duration::from_secs(10));
+    cancel.cancel();
+    match answer {
+        Ok(Ok(library)) => return Some(library),
+        Ok(Err(failure)) => eprintln!("ibis: the linked library could not be read ({:?})", failure.code),
+        Err(_) => eprintln!("ibis: the linked library did not answer in time"),
+    }
+    None
+}
+
+fn settings_file() -> Option<PathBuf> {
+    let root = ibis_engine::identity::config_dir()?;
+    Some(root.join(ibis_engine::settings::PROFILE).join("settings.json"))
 }
 
 impl<'a> Libraries<'a> {
@@ -544,10 +552,24 @@ impl<'a> Libraries<'a> {
 
     fn opened(&self) -> Result<Opened<'a>, Failure> {
         let settings = settings_stamp();
-        let backend = Backend::new(self.engine, self.defaults == Defaults::App);
-        if let Some(matches) = self.matches {
-            crate::open_libraries(&backend, matches, "word", self.defaults)?;
-        }
+        // A disconnected import must never stop a document using Ibis.
+        // Explicit CLI library arguments still describe a standalone snapshot.
+        let backend = match self.matches {
+            Some(matches)
+                if self.defaults == Defaults::App
+                    && crate::library_arguments(matches).is_empty()
+                    && crate::source_values::<ibis_engine::settings::WebLibrary>(matches, "zotero-web").is_empty() =>
+            {
+                self.engine.open_document_library()?;
+                Backend::Local(self.engine)
+            }
+            Some(matches) => {
+                let backend = Backend::new(self.engine, self.defaults == Defaults::App);
+                crate::open_libraries(&backend, matches, "word", self.defaults)?;
+                backend
+            }
+            None => Backend::Local(self.engine),
+        };
         Ok(Opened {
             backend,
             settings,
@@ -603,10 +625,54 @@ impl<'a> Libraries<'a> {
         }
     }
 
+    /// Picker grants carry the app's stable IDs, not the provider handles
+    /// exposed by the command line. Read a fresh committed view only on
+    /// explicit refresh, never for a named source.
+    fn committed_fields(
+        &self,
+        request: &ibis_engine::FieldsRequest,
+    ) -> Option<Result<ibis_engine::FieldsResult, EngineError>> {
+        let own = request.current_library
+            && self.defaults == Defaults::App
+            && self.matches.is_some_and(|args| {
+                crate::library_arguments(args).is_empty()
+                    && crate::source_values::<ibis_engine::settings::WebLibrary>(args, "zotero-web").is_empty()
+                    || args.get_flag("app-libraries")
+            });
+        own.then(|| {
+            current_library()
+                .map_or_else(ibis_engine::library::store::LocalLibrary::open, Ok)?
+                .engine()
+                .document_fields(request, &Cancellation::default())
+        })
+    }
+
+    pub(crate) fn fields(
+        &self,
+        request: &ibis_engine::FieldsRequest,
+    ) -> Result<ibis_engine::FieldsResult, document::Problem> {
+        if let Some(answer) = self.committed_fields(request) {
+            return answer.map_err(|_| document::Problem::Engine);
+        }
+        if !request.needs_library() {
+            return self
+                .engine
+                .document_fields(request, &Cancellation::default())
+                .map_err(|_| document::Problem::Engine);
+        }
+        let data = self
+            .call(&json!({ "method": "fields", "params": request }))
+            .map_err(|_| document::Problem::Engine)?;
+        serde_json::from_value(data).map_err(|_| document::Problem::Engine)
+    }
+
     pub(crate) fn call(&self, call: &Value) -> Result<Value, Refusal> {
         let mut open = self.lock();
-        // The same call again once, on a fresh connection, when the warm engine
-        // was replaced or stopped between requests.
+        // Only the method row can permit a repeat after a lost reply.
+        let repeatable = call["method"]
+            .as_str()
+            .and_then(|name| Method::parse(name).ok())
+            .is_some_and(Method::repeatable);
         for attempt in 0..2 {
             let stale = open
                 .as_ref()
@@ -651,7 +717,11 @@ impl<'a> Libraries<'a> {
                 }) => {
                     return Err(refuse(BAD, "online-service"));
                 }
-                Err(error) if error.code == ErrorCode::SourceUnavailable && attempt == 0 => {}
+                Err(error) if error.code == ErrorCode::TimedOut => {
+                    *open = None;
+                    return Err(refuse("504 Gateway Timeout", "timed-out"));
+                }
+                Err(error) if repeatable && error.code == ErrorCode::SourceUnavailable && attempt == 0 => {}
                 Err(error) => {
                     eprintln!("ibis word: the engine refused a request ({:?})", error.code);
                     return Err(refuse(BAD, "engine-request"));
@@ -681,7 +751,7 @@ fn serve(
     let tls = match tls(directory) {
         Ok(tls) => tls,
         // The app starts the server whether or not Word is set up.
-        Err(_) if with_app => return Ok(ExitCode::Ok),
+        Err(_) if with_app => return serve_status(output, "unavailable"),
         Err(_) => {
             return Err(unavailable(
                 "Ibis could not load its Word certificate and key. Run ibis word setup first.",
@@ -701,7 +771,7 @@ fn serve(
             Ok(listener) => break listener,
             Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(250)),
             // Another server already serves the pane.
-            Err(_) if with_app => return Ok(ExitCode::Ok),
+            Err(_) if with_app => return serve_status(output, "busy"),
             Err(_) => {
                 return Err(unavailable(
                     "Ibis could not open localhost port 37477. Is the Ibis app serving Word already?",
@@ -715,11 +785,9 @@ fn serve(
         .then(|| serve_lock(directory))
         .flatten()
         .filter(|lock| lock.try_lock().is_ok());
-    #[cfg(any(target_os = "macos", windows))]
-    if own && with_app {
-        install::refresh(directory);
-    }
-    if !with_app {
+    if with_app {
+        serve_status(output, "ready")?;
+    } else {
         writeln!(
             output,
             "Ibis for Word is serving https://localhost:{PORT}/taskpane.html"
@@ -734,17 +802,25 @@ fn serve(
                 libraries.release_idle();
             }
         });
-        for _ in 0..4 {
+        // Each active pane may have one library change request outstanding.
+        // Keep the ordinary request workers available even when all do.
+        for _ in 0..(4 + picker::MOST) {
             scope.spawn(|| listen(&listener, &libraries, &tls));
         }
         if with_app {
             // The app holds this pipe open while it runs; the server stops with
             // it. The caller already holds standard input's lock, so this reads
             // the reader it was given rather than locking it again.
-            let _ = io::copy(input, &mut io::sink());
+            let _ = std::io::copy(input, &mut std::io::sink());
             std::process::exit(0);
         }
     });
+    Ok(ExitCode::Ok)
+}
+
+fn serve_status(output: &mut impl Write, status: &str) -> Result<ExitCode, Failure> {
+    protocol::write_frame(output, &json!(status))
+        .map_err(|_| unavailable("Ibis could not report the Word server’s status."))?;
     Ok(ExitCode::Ok)
 }
 
@@ -754,7 +830,8 @@ fn app_outcome(output: &mut impl Write, problem: &document::Problem) -> Result<(
     let outcome = match problem {
         #[cfg(target_os = "macos")]
         document::Problem::Automation => "automation",
-        _ => "unconfirmed",
+        document::Problem::ChangeUnconfirmed => "unconfirmed",
+        _ => "refused",
     };
     writeln!(output, "{}", json!({ "outcome": outcome }))
         .and_then(|()| output.flush())
@@ -817,13 +894,21 @@ fn connection(socket: TcpStream, port: u16, libraries: &Libraries<'_>, tls: &Arc
     };
     let tls = ServerConnection::new(Arc::clone(tls)).map_err(io::Error::other)?;
     let mut stream = BufReader::new(StreamOwned::new(tls, socket));
-    let response = response(&mut stream, port, libraries);
+    let mut changes = None;
+    let response = response(&mut stream, port, libraries, &mut changes);
     let output = stream.get_mut();
     match response {
         Ok(Some((kind, body))) => send(output, "200 OK", kind, &body)?,
-        Ok(None) => return Ok(()),
+        Ok(None) => {
+            if let Some(changes) = changes {
+                picker::stream(output, changes, "Cross-Origin-Resource-Policy: same-origin\r\n", || {
+                    true
+                })?;
+            } else {
+                return Ok(());
+            }
+        }
         Err(refused) => {
-            eprintln!("ibis word refused {}", refused.kind);
             send(
                 output,
                 refused.status,
@@ -870,10 +955,8 @@ const BAD: &str = "400 Bad Request";
 const FORBIDDEN: &str = "403 Forbidden";
 type Response = (&'static str, std::borrow::Cow<'static, [u8]>);
 
-fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>) -> Result<Option<Response>, Refusal> {
+fn read_head(reader: &mut impl io::BufRead) -> Result<Option<Vec<u8>>, Refusal> {
     let mut head = Vec::new();
-    let mut slots = [httparse::EMPTY_HEADER; 64];
-    let mut request = httparse::Request::new(&mut slots);
     let mut limited = reader.take(HEADER_LIMIT as u64);
     while !head.ends_with(b"\r\n\r\n") {
         let read = limited
@@ -887,17 +970,103 @@ fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>)
             };
         }
     }
+    Ok(Some(head))
+}
+
+fn only<'a>(request: &httparse::Request<'_, 'a>, name: &str) -> Option<&'a [u8]> {
+    let mut values = request
+        .headers
+        .iter()
+        .filter(|header| header.name.eq_ignore_ascii_case(name));
+    let value = values.next()?.value;
+    values.next().is_none().then_some(value)
+}
+
+fn json_body(reader: &mut impl io::BufRead, request: &httparse::Request<'_, '_>) -> Result<Value, Refusal> {
+    if !only(request, "content-type").is_some_and(|kind| kind.eq_ignore_ascii_case(b"application/json")) {
+        return Err(refuse("415 Unsupported Media Type", "content-type"));
+    }
+    if request
+        .headers
+        .iter()
+        .any(|header| header.name.eq_ignore_ascii_case("transfer-encoding"))
+    {
+        return Err(refuse(BAD, "framing"));
+    }
+    let length = only(request, "content-length")
+        .filter(|value| !value.is_empty() && value.iter().all(u8::is_ascii_digit))
+        .ok_or_else(|| refuse(BAD, "framing"))?;
+    let length = std::str::from_utf8(length)
+        .ok()
+        .and_then(|len| len.parse::<usize>().ok())
+        .filter(|&len| len <= protocol::MAX_REQUEST_BYTES)
+        .ok_or_else(|| refuse("413 Content Too Large", "size"))?;
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).map_err(|_| refuse(BAD, "transport"))?;
+    protocol::parse_json(&body).map_err(|_| refuse(BAD, "json"))
+}
+
+fn pane_call(libraries: &Libraries<'_>, call: &Value) -> Result<Value, Refusal> {
+    let data = match call.get("method").and_then(Value::as_str) {
+        Some("fields") => {
+            let request: ibis_engine::FieldsRequest =
+                serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
+            if let Some(answer) = libraries.committed_fields(&request) {
+                serde_json::to_value(answer.map_err(|_| refuse(BAD, "engine-request"))?)
+                    .map_err(|_| refuse(BAD, "reply"))?
+            } else if request.needs_library() {
+                libraries.call(call)?
+            } else {
+                let answer = libraries.fields(&request).map_err(|_| refuse(BAD, "engine-request"))?;
+                serde_json::to_value(answer).map_err(|_| refuse(BAD, "reply"))?
+            }
+        }
+        Some("field-review") => {
+            let fields: Vec<ibis_engine::Field> =
+                serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
+            json!(fields.iter().map(ibis_engine::Field::review).collect::<Vec<_>>())
+        }
+        Some("placement") => {
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Placement {
+                at: ibis_engine::WordPlacement,
+                insert: ibis_engine::WordInsertion,
+            }
+            let request: Placement =
+                serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
+            serde_json::to_value(ibis_engine::plan_word_placement(&request.at, request.insert))
+                .map_err(|_| refuse(BAD, "reply"))?
+        }
+        // What the pane reads: never a method that writes files or settings.
+        Some(name) if ibis_engine::Method::parse(name).is_ok_and(ibis_engine::Method::word_pane) => {
+            libraries.call(call)?
+        }
+        // The pane's picker session: the same turns as the desktop pickers.
+        Some("picker") => libraries
+            .shells
+            .call(&call["params"])
+            .ok_or_else(|| refuse("503 Service Unavailable", "picker"))?,
+        _ => return Err(refuse(FORBIDDEN, "rpc-method")),
+    };
+    Ok(data)
+}
+
+fn response(
+    reader: &mut impl io::BufRead,
+    port: u16,
+    libraries: &Libraries<'_>,
+    changes: &mut Option<picker::Changes>,
+) -> Result<Option<Response>, Refusal> {
+    let Some(head) = read_head(reader)? else {
+        return Ok(None);
+    };
+    let mut slots = [httparse::EMPTY_HEADER; 64];
+    let mut request = httparse::Request::new(&mut slots);
     if !request.parse(&head).is_ok_and(|result| result.is_complete()) {
         return Err(refuse(BAD, "headers"));
     }
-    let only = |name: &str| {
-        let mut values = request
-            .headers
-            .iter()
-            .filter(|header| header.name.eq_ignore_ascii_case(name));
-        let value = values.next()?.value;
-        values.next().is_none().then_some(value)
-    };
+    let only = |name: &str| only(&request, name);
     let localhost = format!("localhost:{port}");
     let loopback = format!("127.0.0.1:{port}");
     if !only("host").is_some_and(|host| host == localhost.as_bytes() || host == loopback.as_bytes()) {
@@ -928,39 +1097,12 @@ fn response(reader: &mut impl io::BufRead, port: u16, libraries: &Libraries<'_>)
     if only("x-ibis-server").is_some_and(|served| served != server_id().as_bytes()) {
         return Err(refuse("409 Conflict", "restarted"));
     }
-    if !only("content-type").is_some_and(|kind| kind.eq_ignore_ascii_case(b"application/json")) {
-        return Err(refuse("415 Unsupported Media Type", "content-type"));
+    let call = json_body(reader, &request)?;
+    if call["method"] == "changes" {
+        *changes = Some(libraries.shells.follow(&call["params"])?);
+        return Ok(None);
     }
-    if request
-        .headers
-        .iter()
-        .any(|header| header.name.eq_ignore_ascii_case("transfer-encoding"))
-    {
-        return Err(refuse(BAD, "framing"));
-    }
-    let length = only("content-length")
-        .filter(|value| !value.is_empty() && value.iter().all(u8::is_ascii_digit))
-        .ok_or_else(|| refuse(BAD, "framing"))?;
-    let length = std::str::from_utf8(length)
-        .ok()
-        .and_then(|len| len.parse::<usize>().ok())
-        .filter(|&len| len <= protocol::MAX_REQUEST_BYTES)
-        .ok_or_else(|| refuse("413 Content Too Large", "size"))?;
-    let mut body = vec![0; length];
-    reader.read_exact(&mut body).map_err(|_| refuse(BAD, "transport"))?;
-    let call = protocol::parse_json(&body).map_err(|_| refuse(BAD, "json"))?;
-    let data = match call.get("method").and_then(Value::as_str) {
-        // What the pane reads: never a method that writes files or settings.
-        Some(name) if ibis_engine::Method::parse(name).is_ok_and(ibis_engine::Method::word_pane) => {
-            libraries.call(&call)?
-        }
-        // The pane's picker session: the same turns as the desktop pickers.
-        Some("picker") => libraries
-            .shells
-            .call(&call["params"])
-            .ok_or_else(|| refuse("503 Service Unavailable", "picker"))?,
-        _ => return Err(refuse(FORBIDDEN, "rpc-method")),
-    };
+    let data = pane_call(libraries, &call)?;
     let encoded = serde_json::to_vec(&json!({"ok":true,"data":data}))
         .map_err(|_| refuse("500 Internal Server Error", "reply"))?;
     Ok(Some(("application/json", encoded.into())))
@@ -1025,6 +1167,14 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/action-errors.generated.mjs" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../plugins/word/action-errors.generated.mjs"),
+        ),
+        "/deadlines.generated.mjs" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../plugins/word/deadlines.generated.mjs"),
+        ),
+        "/picker-inputs.generated.mjs" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../plugins/word/picker-inputs.generated.mjs"),
         ),
         "/session.mjs" => (
             "text/javascript; charset=utf-8",

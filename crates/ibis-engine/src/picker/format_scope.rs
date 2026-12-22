@@ -3,7 +3,8 @@ use crate::format::{self, FormatFrom};
 use crate::outputs;
 use crate::settings::{Owner, Settings, SettingsError};
 use ibis_core::contract::picker::{
-    PickerChangeFormatRequest, PickerFormatGroup, PickerFormatMenu, PickerFormatOption, PickerFormatScope,
+    PickerChangeFormatRequest, PickerFormatGroup, PickerFormatMenu, PickerFormatMenuRequest, PickerFormatOption,
+    PickerFormatScope,
 };
 use ibis_core::contract::{EngineError, ErrorCode, Language};
 use ibis_core::destination::{AppId, FormatKind};
@@ -91,6 +92,35 @@ pub(crate) fn set_format_pin(owner: &Owner, format: String, pinned: bool) -> Res
     Ok(saved)
 }
 
+#[test]
+fn browsing_a_pin_keeps_the_current_style_first_and_unique() {
+    let saved = Settings::default();
+    let lang = Language::English;
+    let choices = menu_choices(lang, None, None, &[], &["ieee".into(), "apa".into()]);
+    let menu = menu(
+        lang,
+        &PickerFormatMenuRequest {
+            query: String::new(),
+            revision: 1,
+            selection: Some("ieee".into()),
+        },
+        choices,
+        &for_destination(&saved, None, None),
+        Some("apa"),
+        &saved,
+        false,
+    );
+    let ids: Vec<_> = menu
+        .groups
+        .iter()
+        .flat_map(|group| &group.formats)
+        .map(|f| f.id.as_str())
+        .collect();
+    assert_eq!(ids.first(), Some(&"apa"));
+    assert_eq!(ids.len(), ids.iter().collect::<BTreeSet<_>>().len());
+    assert_eq!(menu.preferred_selection.as_deref(), Some("ieee"));
+}
+
 /// The groups that rank before the bundled catalogue in the format menu.
 pub(super) struct PickerFormatChoices {
     suggested: Option<String>,
@@ -129,21 +159,30 @@ pub(super) fn menu_choices(
 
 pub(super) fn menu(
     language: Language,
-    query: &str,
+    request: &PickerFormatMenuRequest,
     choices: PickerFormatChoices,
     scope: &PickerFormatScope,
+    current_format: Option<&str>,
     saved: &Settings,
     can_select_project: bool,
 ) -> PickerFormatMenu {
     use ibis_core::search::normalize;
+    let query = &request.query;
     let mut groups: Vec<PickerFormatGroup> = Vec::new();
     let mut formats = super::picker_formats(language);
-    for id in choices.pinned.iter().chain(&choices.recent).chain(&scope.format) {
-        if !formats.iter().any(|format| &format.id == id)
+    for id in choices
+        .pinned
+        .iter()
+        .chain(&choices.recent)
+        .chain(&scope.format)
+        .map(String::as_str)
+        .chain(current_format)
+    {
+        if !formats.iter().any(|format| format.id == id)
             && let Some(entry) = outputs::find(id).filter(|entry| is_picker_format(entry))
         {
             formats.push(ibis_core::contract::picker::PickerFormat {
-                id: id.clone(),
+                id: id.to_owned(),
                 name: super::output_name(&entry, language),
                 forms: entry.forms.clone(),
                 group: crate::catalogue::say(language, "picker-formatted-styles", &[]),
@@ -152,7 +191,7 @@ pub(super) fn menu(
         }
     }
     let rank = |id: &str| {
-        if scope.project.is_some() && scope.format.as_deref() == Some(id) {
+        if current_format == Some(id) {
             (0, 0)
         } else if let Some(index) = choices.pinned.iter().position(|pinned| pinned == id) {
             (1, index)
@@ -188,11 +227,12 @@ pub(super) fn menu(
             continue;
         }
         let label = match rank(&format.id).0 {
-            0 => crate::catalogue::say(
+            0 if scope.project.is_some() && scope.format.as_deref() == current_format => crate::catalogue::say(
                 language,
                 "picker-format-active-project",
                 &[("name", scope.project.as_deref().unwrap_or_default())],
             ),
+            0 => crate::catalogue::say(language, "picker-format-current", &[]),
             1 => choices.pinned_label.clone(),
             2 => choices.recent_label.clone(),
             3 => choices.suggested_label.clone(),
@@ -211,7 +251,7 @@ pub(super) fn menu(
     }
     for style in bundled {
         // A common style can match its full CSL title instead of its short name.
-        if !seen.contains(&style.id) {
+        if seen.insert(style.id.clone()) {
             push(
                 choices.more_label.clone(),
                 PickerFormatOption {
@@ -223,8 +263,16 @@ pub(super) fn menu(
             );
         }
     }
+    let options = || groups.iter().flat_map(|group| &group.formats);
+    let preferred_selection = [request.selection.as_deref(), current_format]
+        .into_iter()
+        .flatten()
+        .find(|id| options().any(|option| option.id == *id))
+        .or_else(|| options().next().map(|option| option.id.as_str()))
+        .map(str::to_owned);
     PickerFormatMenu {
         groups,
+        preferred_selection,
         projects: if can_select_project {
             saved
                 .device
@@ -250,8 +298,14 @@ pub(super) fn menu(
             .as_ref()
             .and(scope.format.as_ref())
             .and_then(|id| outputs::find(id).map(|format| super::output_name(&format, language))),
-        remember_label: can_remember_for_app
-            .then(|| crate::catalogue::say(language, "picker-format-remember-app", &[])),
+        remember_label: scope
+            .remembers_for
+            .as_deref()
+            .filter(|_| can_remember_for_app)
+            .map(|id| match super::actions::owner_name(None, None, id) {
+                Some(name) => crate::catalogue::say(language, "picker-native-remember-format", &[("app", &name)]),
+                None => crate::catalogue::say(language, "picker-format-remember-app", &[]),
+            }),
     }
 }
 

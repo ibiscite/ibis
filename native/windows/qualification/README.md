@@ -18,13 +18,13 @@ The check creates a temporary profile, saves the fixture through the engine's
 Choose Library request, and prints the Windows build and candidate hashes.
 It opens the actual app, checks the HWND and its owning PID, then checks
 search focus, `invented`, the Best matches heading, both selections and their APA previews. It chooses APA
-in the Format popover when the captured app uses another format. Tab must then
-move from search to the highlighted result, the citation preview, Format,
-Actions and Copy Citation, then back to search. Shift+Tab from
+in the Format popover when the captured app uses another format. Tab in a typed
+search adds the pending references. The focus walk starts with Shift+Tab and
+checks the highlighted result, citation preview, Format, Actions and Copy Citation. Shift+Tab from
 search goes to the citation preview, as on the Mac, and walks back from there. The check finds each control by its UI Automation id, so a
 control added to the order fails with its name. It also opens Settings with
-Ctrl+, and checks the opening shortcut, Replace Library, and Show authors.
-It adds two references with Shift+Enter, checks the Page 417 hint, switches the
+Ctrl+, and checks the opening shortcut, Replace Library, and the paste setting.
+It adds one reference with Shift+Enter and a second with Tab, checks the Page 417 hint, switches the
 second reference to Year only with Ctrl+L, then uses Backspace and Ctrl+Z to
 remove and restore the reference with its locator and form. Ctrl+Y repeats the
 removal, and Ctrl+Z restores the reference, locator and form again. The check
@@ -49,6 +49,20 @@ the exact APA bibliography entry for the highlighted invented reference.
 | [First interactive proof](https://github.com/ibiscite/ibis/actions/runs/46223282099) | Windows Server 2025, `09e03a19` | WinUI launch, HWND owner, focus after foregrounding, real input, and UI Automation selection and preview. |
 | [Checked-copy proof](https://github.com/ibiscite/ibis/actions/runs/46229979300) | Windows Server 2025, `eacdb852` | Return, the Copy citation button, exact clipboard text, rapid Down then Return, no-match and busy-clipboard preservation, and readback after exit. |
 
+## Reference actions and drag
+
+On Windows 11 and Windows 10 22H2, search for `lanterns` in the matrix library.
+Open Reference Actions by right-click, Shift+F10 and Ctrl+K followed by
+Reference Actions. Each time, Copy Citation Key should copy `vale2024`.
+Press Tab. With no result selected, open Peek, then Commands. Peek should
+still show Vale. Run Reference Actions again and check the same key.
+
+Choose Chicago Notes and Bibliography and search for `harbours`. In a blank
+Microsoft 365 Word document, drop the result and then the citation shelf.
+The first drop should cite only the book, the second both works. The book
+title should be italic in both. A drag begun against a superseded search must
+leave the document unchanged.
+
 ## Settings search
 
 On the same desktop, run the focused Settings check with an invented profile:
@@ -60,7 +74,7 @@ python -B native/windows/qualification/check-settings-search.py "$bundle/IbisPic
 It types into the native search field with the sidebar open at the default
 width and through the navigation toggle at narrow width. It checks that an
 unmatched query leaves the page in place, that **Show authors** focuses the
-toggle on **Picker**, and that a newer category selection or Back keeps the
+toggle on **Citing**, and that a newer category selection or Back keeps the
 page selected. It toggles **Show authors** with the keyboard and reads the
 saved value through the engine. The timings include UI Automation and polling
 overhead. `--shots` runs both themes and saves a Settings capture at each width.
@@ -76,7 +90,8 @@ python -B native/windows/qualification/shots.py "$bundle/IbisPicker.exe" target/
 
 The command uses the same invented library and IDs as the Mac and GTK
 galleries in `fixtures/review-scenarios.json`. It captures `empty`, `results`,
-`chosen`, `no-matches`, `settings-general` and `welcome` as PNGs under `light/`
+`chosen`, `citation-details`, `format-popover`, `palette`, `missing-library`, `no-matches`, five
+Settings pages and `welcome` as PNGs under `light/`
 and `dark/`. Add `--only results settings-general` to capture specific states.
 Each state uses a fresh profile. The harness opens a disposable foreground
 document, drives the owned picker, and saves pixels from the owned window.
@@ -89,7 +104,7 @@ states in light and dark appearance.
 
 With a fresh test profile and the invented library, copy a citation. Open the
 picker's Actions and check that **Change Last Citation** is available. Open
-**Settings → Privacy and Permissions**, leave **Citation history** on, and
+**Settings → General**, leave **Citation history** on, and
 activate **Clear** on the **Clear citation history** card with the keyboard.
 Close Settings and check that **Change Last Citation** is unavailable. Copy
 another citation and verify that the command becomes available again.
@@ -108,8 +123,9 @@ python -B native/windows/qualification/check-home.py "$bundle/IbisPicker.exe"
 The check opens the Ibis window with Ctrl+Shift+L, chooses an invented Markdown
 file in the Windows file dialog, and verifies that the offline check reports
 the missing citation. It then opens an unreadable Word file and verifies that
-it stays selected and the previous finding clears. It uses a disposable
-profile and library. Add `--shots target/windows-home-shots` to save the empty,
+it stays selected and the previous finding clears. It returns to Library and
+reopens the Markdown file from recent documents. It uses a disposable
+profile and library. Add `--shots target/windows-home-shots` to save the start,
 checked, and check error views in light and dark appearance.
 
 ## Check Cited History
@@ -134,10 +150,10 @@ check Copy Citation focus while preserving the clipboard. Add
 python -B native/windows/qualification/check-library.py "$bundle/IbisPicker.exe" --shots target/windows-library-shots
 ```
 
-The check runs offline with an invented BibTeX library. It opens Cited, starts
-Check Library with the keyboard, verifies the invalid DOI and the proposed
-correction, and compares the source SHA-256 before and after. It also verifies
-that a CSL-JSON source does not offer the action.
+The check runs offline with invented BibTeX and CSL-JSON libraries. It checks
+the start page, runs Check Library from the keyboard and verifies the last
+check updates. Only BibTeX offers Tidy. In Cited it verifies the invalid DOI
+and the proposed correction. Both source files must remain unchanged.
 
 ## Check editable citations in desktop Word
 
@@ -275,16 +291,45 @@ type *Lanterns at the Edge of Maps* and its DOI,
 library in Settings. Use an invented clipboard sentinel before each
 capture. Close the test windows and delete the temporary profile afterward.
 
-| Given | When | The writer sees |
-| --- | --- | --- |
-| Notepad is in front | Choose **Search from screen** from the tray and snip the title and DOI | Windows opens its snipping overlay. The picker searches the DOI alone and highlights *Lanterns at the Edge of Maps*. |
-| The picker was summoned from Notepad | Choose **Search from screen** in Actions and snip the title wrapped over two lines | The command has that name and its key. The picker disappears during the snip and reopens with the joined title and the matching paper highlighted. |
-| A capture has opened the picker | Check the clipboard, then press Return | Before Return, the clipboard has the sentinel text again. The picker offers **Paste into Notepad** and Return inserts `(Vale & Øster, 2024)` in the original Notepad window. |
-| The overlay is open | Press Esc, or leave it without making a selection for 30 seconds | No picker or notice opens for that capture. |
-| The overlay is open | Snip blank space | The picker opens with an empty search. Its InfoBar shows and announces **No text found in the snip.** |
-| The clipboard changes again after the snip | Let the picker finish reading | Ibis preserves the newer clipboard content. |
+Run separately from the installed ZIP and from Start in the installed MSIX.
+Record the build, Snipping Tool version, and package identity of **both**
+IbisPicker and its IbisOCR child (use the Package name column in Task Manager
+while reading an invented scanned PDF). Keep a citation with a locator staged.
 
-Ibis can restore earlier plain text when Windows gives it access to the
-clipboard. Other formats, an unavailable clipboard, and a later copy can
-prevent restoration. Windows controls its snipping and clipboard history
-settings.
+| Channel | Check | Expected |
+| --- | --- | --- |
+| ZIP without identity | Search from Screen, then Use Copied Screenshot with the invented image | Capture unavailable, then a separate message that recognition needs the packaged app. Typing still works. No overlay or inferred image. |
+| MSIX | Choose **Search from screen** from the tray and snip the title and DOI | The picker searches the DOI alone and highlights *Lanterns at the Edge of Maps*. |
+| MSIX | From Notepad, open the picker and use **Search from screen** in Actions | Check the command name and shortcut. Snip the title across two lines. The picker hides during capture and reopens with the joined title and matching reference. |
+| MSIX | With an empty draft, check the clipboard after capture and press Return | The sentinel remains before Return. The picker offers **Paste into Notepad** and inserts `(Vale & Øster, 2024)` in the original Notepad window. |
+| MSIX | Escape, then try a new request. Also summon again during capture | Cancellation and late results leave the draft intact. No earlier result appears in the new opening. |
+| MSIX | Disable or remove Snipping Tool on the disposable device | Capture unavailable offers explicit Use Copied Screenshot. Read the known image with that button. |
+| MSIX | Repeat with no supported OCR language, then with a blank image and a working language | Missing recognition and no text give different messages. |
+| Both | Copy unrelated text and an unrelated image during the request | Neither becomes an automatic search. Ibis never restores or overwrites the newer copy. |
+| Both | Open an invented PDF, render a page and request recognition | Rendering works independently. Only an identified helper with a recognizer returns the known text. |
+
+Verify the staged citation, locator and query after each cancellation or failure.
+Check that the blank-image notice is announced. Ibis reads the clipboard
+for **Use Copied Screenshot** only on request. Windows controls its snipping
+and clipboard history settings.
+
+## My Library and documents
+
+Run the Home journey against a staged build on an unlocked Windows desktop.
+
+```powershell
+python -B native/windows/qualification/check-home.py "$bundle/IbisPicker.exe"
+```
+
+It uses an isolated profile and invented references and documents. It checks
+offline creation, a note edit, citation copy, search, refresh, a named search,
+Trash and Restore, and selection after narrow Back and after visiting a
+document. It checks a recent manuscript and its citation report after a prose
+edit, then restarts Ibis and reopens the restored reference and its notes.
+
+For the delayed file-provider check, use invented files and a provider that
+delays returning StorageItems. Drop a bibliography into My Library, then switch
+to Documents or Cited while the provider is pending. When the drop finishes,
+return to My Library and verify that the imported references are searchable and
+the unrelated document did not open. Repeat with a cancelled provider and
+verify that no reference or recent document was added.

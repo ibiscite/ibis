@@ -1,47 +1,70 @@
-//! Logical units at the default text size. Native shells scale these with text.
+//! Starting bounds and control minima in native units. Text determines the final size.
+
+use serde::Serialize;
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Shells {
+    All,
+    Linux,
+    Mac,
+    MacAndLinux,
+    Windows,
+    WindowsAndLinux,
+}
 
 macro_rules! layout {
-    ($($name:ident = $value:literal),+ $(,)?) => {
+    ($($name:ident = $value:literal => $shells:ident),+ $(,)?) => {
         $(pub const $name: u32 = $value;)+
-        pub const TOKENS: &[(&str, u32)] = &[$((stringify!($name), $name)),+];
+        pub const TOKENS: &[(&str, u32, Shells)] = &[$((stringify!($name), $name, Shells::$shells)),+];
     };
 }
 
 layout! {
-    PICKER_MAC_WIDTH = 640,
-    PICKER_DESKTOP_WIDTH = 680,
-    PICKER_EMPTY_HEIGHT = 232,
-    PICKER_RESULTS_HEIGHT = 432,
-    PICKER_COMPACT_MAC_WIDTH = 560,
-    PICKER_COMPACT_DESKTOP_WIDTH = 600,
-    PICKER_LARGE_WIDTH = 760,
-    PICKER_LARGE_HEIGHT = 600,
-    PICKER_HEADER = 56,
-    PICKER_ROW = 52,
-    PICKER_COMPACT_ROW = 44,
-    PICKER_ROW_TARGET = 36,
-    PICKER_PREVIEW_ONE_LINE = 36,
-    PICKER_PREVIEW_TWO_LINES = 52,
-    PICKER_PREVIEW_LINES = 2,
-    PICKER_ACTION_ROW = 48,
-    PICKER_PALETTE_ROW = 38,
-    PICKER_INSET = 16,
-    PICKER_FORMAT_POPOVER = 320,
-    PICKER_FORMAT_POPOVER_GAP = 8,
-    PICKER_FORMAT_ROW = 34,
-    SETTINGS_WIDTH = 760,
-    SETTINGS_WINDOWS_WIDTH = 840,
-    SETTINGS_HEIGHT = 540,
-    SETTINGS_MIN_WIDTH = 560,
-    SETTINGS_MIN_HEIGHT = 400,
-    SETTINGS_SIDEBAR = 200,
-    SETTINGS_MAC_SIDEBAR = 240,
-    SETTINGS_SIDEBAR_BREAKPOINT = 680,
-    // Welcome fits a 1280 by 720 screen at any scale (Windows at 150% on
-    // 1080p too): the page and its navigation, under the system title bar.
-    WELCOME_WIDTH = 760,
-    WELCOME_HEIGHT = 520,
-    // Welcome's left column, which teaches; the right column takes the rest.
-    WELCOME_COLUMN = 300,
-    SHEET_HEIGHT = 440,
+    PICKER_MAC_WIDTH = 640 => Mac,
+    PICKER_DESKTOP_WIDTH = 680 => WindowsAndLinux,
+    PICKER_MIN_WIDTH = 320 => Linux,
+    PICKER_EMPTY_HEIGHT = 232 => WindowsAndLinux,
+    PICKER_RESULTS_HEIGHT = 432 => All,
+    PICKER_COMPACT_MAC_WIDTH = 560 => Mac,
+    PICKER_COMPACT_DESKTOP_WIDTH = 600 => WindowsAndLinux,
+    PICKER_LARGE_WIDTH = 760 => All,
+    PICKER_LARGE_HEIGHT = 600 => All,
+    PICKER_HEADER = 56 => WindowsAndLinux,
+    PICKER_ROW = 52 => WindowsAndLinux,
+    PICKER_COMPACT_ROW = 44 => WindowsAndLinux,
+    PICKER_PREVIEW_ONE_LINE = 36 => Linux,
+    PICKER_ACTION_ROW = 48 => WindowsAndLinux,
+    PICKER_PALETTE_ROW = 38 => WindowsAndLinux,
+    PICKER_INSET = 16 => All,
+    PICKER_FORMAT_POPOVER = 320 => Mac,
+    PICKER_FORMAT_ROW = 34 => Windows,
+    SETTINGS_WIDTH = 760 => MacAndLinux,
+    SETTINGS_WINDOWS_WIDTH = 840 => Windows,
+    SETTINGS_HEIGHT = 540 => All,
+    SETTINGS_MIN_WIDTH = 320 => All,
+    SETTINGS_MIN_HEIGHT = 240 => All,
+    SETTINGS_SIDEBAR = 200 => Linux,
+    SETTINGS_MAC_SIDEBAR = 240 => Mac,
+    SETTINGS_SIDEBAR_BREAKPOINT = 680 => MacAndLinux,
+    WELCOME_WIDTH = 760 => All,
+    WELCOME_HEIGHT = 520 => All,
+    SHEET_HEIGHT = 440 => Mac,
 }
+
+/// First to yield through last to yield. Only the shell knows actual text
+/// measurements, system chrome and the available work area.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub enum CollapseRole {
+    Tools,
+    Sample,
+    Sidebar,
+    Content,
+}
+
+pub const COLLAPSE_ORDER: [CollapseRole; 4] = [
+    CollapseRole::Tools,
+    CollapseRole::Sample,
+    CollapseRole::Sidebar,
+    CollapseRole::Content,
+];

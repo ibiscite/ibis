@@ -1,5 +1,5 @@
 -- Invented minimal subset of Zotero's physical userdata tables (AGPL-3.0-or-later).
--- Layout verified against upstream 7.0.0, 8.0, 9.0 and 10.0.9; no user data.
+-- Layout verified against upstream 10.0.9; no user data.
 CREATE TABLE version(schema TEXT PRIMARY KEY,version INTEGER);
 CREATE TABLE libraries(libraryID INTEGER PRIMARY KEY,type TEXT);
 CREATE TABLE groups(groupID INTEGER PRIMARY KEY,libraryID INTEGER UNIQUE,name TEXT);
@@ -18,7 +18,7 @@ CREATE TABLE collections(collectionID INTEGER PRIMARY KEY,libraryID INTEGER,key 
 CREATE TABLE collectionItems(collectionID INTEGER,itemID INTEGER,PRIMARY KEY(collectionID,itemID));
 CREATE TABLE deletedCollections(collectionID INTEGER PRIMARY KEY);
 CREATE TABLE itemNotes(itemID INTEGER PRIMARY KEY,parentItemID INT,note TEXT,title TEXT);
-CREATE TABLE itemAttachments(itemID INTEGER PRIMARY KEY,parentItemID INT,linkMode INT,contentType TEXT,path TEXT);
+CREATE TABLE itemAttachments(itemID INTEGER PRIMARY KEY,parentItemID INT,linkMode INT,contentType TEXT,path TEXT,lastRead INT);
 CREATE TABLE fulltextItems(itemID INTEGER PRIMARY KEY,indexedPages INT,totalPages INT,indexedChars INT,totalChars INT,version INT NOT NULL DEFAULT 0,synced INT NOT NULL DEFAULT 0);
 INSERT INTO libraries VALUES(1,'user'),(2,'group'),(3,'feed');
 INSERT INTO groups VALUES(4321,2,'Invented Reading Group');

@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { extname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { BIBLIOGRAPHY, desktopArgs, fields, joinPrefs, prefPieces, run } from "../word/client.mjs";
+import { BIBLIOGRAPHY, WordActionError, desktopArgs, fields, joinPrefs, prefPieces, run } from "../word/client.mjs";
 
 export function libreOffice() {
   const directory = process.env.LIBREOFFICE_PROGRAM || (process.platform === "win32"
@@ -12,20 +12,26 @@ export function libreOffice() {
     : "/opt/libreoffice/program");
   const python = join(directory, process.platform === "win32" ? "python.exe" : "python");
   const soffice = join(directory, process.platform === "win32" ? "soffice.com" : "soffice");
-  return existsSync(python) && existsSync(soffice) ? { python, soffice } : null;
+  if (existsSync(python) && existsSync(soffice)) return { python, soffice };
+  // Ubuntu packages the UNO bridge for the distribution's Python.
+  if (!process.env.LIBREOFFICE_PROGRAM && process.platform === "linux"
+      && existsSync("/usr/bin/soffice") && existsSync("/usr/lib/python3/dist-packages/uno.py")) {
+    return { python: "/usr/bin/python3", soffice: "/usr/bin/soffice" };
+  }
+  return null;
 }
 
 async function main() {
   const { command, values, options } = await desktopArgs({ document: { type: "string" }, at: { type: "string" } });
   if (!values.document || extname(values.document).toLowerCase() !== ".odt" || !existsSync(values.document)) {
-    throw new Error("name an existing .odt with --document");
+    throw new WordActionError("document");
   }
   const at = values.at === undefined ? null : Number(values.at);
   if (at !== null && (!Number.isSafeInteger(at) || at < 1 || !["insert", "bibliography"].includes(command))) {
-    throw new Error("--at requires a positive paragraph number with insert or bibliography");
+    throw new WordActionError("position");
   }
   const office = libreOffice();
-  if (!office) throw new Error("LibreOffice with bundled Python is required. Set LIBREOFFICE_PROGRAM to its program folder.");
+  if (!office) throw new WordActionError("program");
 
   const python = spawn(office.python, [fileURLToPath(new URL("writer.py", import.meta.url))], {
     stdio: ["pipe", "pipe", "inherit"], windowsHide: true,
@@ -40,9 +46,9 @@ async function main() {
   async function ask(action, args = {}) {
     python.stdin.write(`${JSON.stringify({ action, ...args })}\n`);
     const { value, done } = await lines.next();
-    if (done) throw new Error("Writer automation ended without a reply.");
+    if (done) throw new WordActionError("reply");
     const reply = JSON.parse(value);
-    if (reply.error) throw new Error(reply.error);
+    if (reply.error) throw new WordActionError(reply.error, { kind: reply.kind });
     return reply.result;
   }
 
@@ -55,7 +61,8 @@ async function main() {
         const { properties, fields } = await ask("read");
         return { prefs: joinPrefs(properties), fields };
       },
-      placeholder: (code, footnote) => ask("placeholder", { name: code.trim().slice("ADDIN ".length), bibliography: code === BIBLIOGRAPHY, footnote }),
+      convert: (notes) => ask("convert", { notes }),
+      placeholder: (code, footnote, heading) => ask("placeholder", { name: code.trim().slice("ADDIN ".length), bibliography: code === BIBLIOGRAPHY, footnote, heading }),
       async apply(snapshot, answer) {
         const prefs = answer.prefs === snapshot.prefs ? null : prefPieces(answer.prefs);
         if (prefs || answer.edits.length) await ask("save", { prefs, edits: answer.edits });
@@ -68,7 +75,7 @@ async function main() {
     python.stdin.end();
     await closed;
   }
-  if (await closed !== 0) throw new Error("Writer automation could not close cleanly.");
+  if (await closed !== 0) throw new WordActionError("close");
   console.log(JSON.stringify(result, null, command === "read" ? 1 : undefined));
 }
 

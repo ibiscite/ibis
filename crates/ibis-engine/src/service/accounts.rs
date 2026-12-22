@@ -1,0 +1,159 @@
+//! Native identities and account controls. Secrets never enter a settings snapshot.
+use crate::Engine;
+use ibis_core::contract::settings::SettingsEntryPurpose as Purpose;
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
+use ibis_os::secrets::{self, Account, SecretError};
+
+pub(crate) const ZOTERO: Account = Account {
+    service: "com.ibiscite.ibis",
+    name: "zotero.org",
+};
+
+#[derive(Clone, Copy)]
+pub(crate) struct UploadAccount {
+    pub purpose: Purpose,
+    pub store: Account<'static>,
+    pub label: &'static str,
+    pub help: &'static str,
+    pub manage: &'static str,
+    pub dashboard: &'static str,
+}
+
+pub(crate) const UPLOADS: [UploadAccount; 3] = [
+    UploadAccount {
+        purpose: Purpose::ZenodoToken,
+        // Preserve the Mac Keychain identity, including capitalization.
+        store: Account {
+            service: "com.ibiscite.ibis.native",
+            name: "Zenodo",
+        },
+        label: "account-zenodo",
+        help: "home-zenodo-token-help",
+        manage: "https://zenodo.org/account/settings/applications",
+        dashboard: "https://zenodo.org/me/uploads",
+    },
+    UploadAccount {
+        purpose: Purpose::ZenodoSandboxToken,
+        store: Account {
+            service: "com.ibiscite.ibis.native",
+            name: "Zenodo Sandbox",
+        },
+        label: "account-zenodo-sandbox",
+        help: "account-sandbox-help",
+        manage: "https://sandbox.zenodo.org/account/settings/applications",
+        dashboard: "https://sandbox.zenodo.org/me/uploads",
+    },
+    UploadAccount {
+        purpose: Purpose::GistToken,
+        store: Account {
+            service: "com.ibiscite.ibis",
+            name: "gist.github.com",
+        },
+        label: "account-gist",
+        help: "account-gist-help",
+        manage: "https://github.com/settings/tokens",
+        dashboard: "https://gist.github.com/",
+    },
+];
+
+pub(crate) fn store_error(error: SecretError) -> EngineError {
+    EngineError::because(
+        ErrorCode::SourceUnavailable,
+        match error {
+            SecretError::Locked => ErrorReason::StoreLocked,
+            SecretError::Unavailable => ErrorReason::StoreUnavailable,
+            SecretError::Denied => ErrorReason::StoreDenied,
+            SecretError::Ambiguous => ErrorReason::StoreAmbiguous,
+            SecretError::Failed => ErrorReason::StoreFailed,
+        },
+    )
+}
+
+pub(crate) fn status(saved: Result<bool, EngineError>) -> &'static str {
+    match saved {
+        Ok(true) => "settings-zotero-web-key-saved",
+        Ok(false) => "settings-zotero-web-key-none",
+        Err(error) => match error.reason {
+            Some(ErrorReason::StoreDenied) => "reason-store-denied",
+            Some(ErrorReason::StoreLocked) => "reason-store-locked",
+            Some(ErrorReason::StoreUnavailable) => "reason-store-unavailable",
+            Some(ErrorReason::StoreAmbiguous) => "reason-store-ambiguous",
+            _ => "reason-store-failed",
+        },
+    }
+}
+
+pub(crate) fn read(account: Account) -> Result<Option<String>, EngineError> {
+    if cfg!(test) || crate::settings::test_profile() {
+        return Ok(None);
+    }
+    secrets::read(account).map_err(store_error)
+}
+
+pub(crate) fn change(account: Account, value: Option<&str>) -> Result<(), EngineError> {
+    if cfg!(test) || crate::settings::test_profile() {
+        return Err(store_error(SecretError::Unavailable));
+    }
+    match value {
+        Some(value) => secrets::write(account, value),
+        None => secrets::delete(account),
+    }
+    .map_err(store_error)
+}
+
+/// A short local key ID distinguishes accounts even when a provider does
+/// not expose a username offline. Never display any part of the token.
+pub(crate) fn key_id(token: &str) -> String {
+    ibis_core::contract::Fingerprint::of_bytes(token.as_bytes()).as_str()[..8].to_owned()
+}
+
+pub(crate) fn valid_token(token: &str) -> bool {
+    !token.is_empty() && token.len() <= 1024 && token.bytes().all(|b| b.is_ascii_graphic())
+}
+
+impl Engine {
+    pub(crate) fn change_account(&self, purpose: Purpose, value: Option<&str>) -> Result<(), EngineError> {
+        if purpose == Purpose::ZoteroWebKey {
+            return match value {
+                Some(key) => self.save_zotero_web_key(key, &crate::Cancellation::default()).map(drop),
+                None => self.forget_zotero_web(&[], true),
+            };
+        }
+        let account = UPLOADS
+            .iter()
+            .find(|a| a.purpose == purpose)
+            .ok_or(ErrorCode::BadInput)?;
+        let token = value.map(str::trim);
+        if token.is_some_and(|token| !valid_token(token)) {
+            return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::UploadSignIn));
+        }
+        change(account.store, token)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn account_status_does_not_collapse_a_store_problem_into_sign_out() {
+        let mut states = std::collections::HashSet::from([status(Ok(false)), status(Ok(true))]);
+        for error in [
+            SecretError::Locked,
+            SecretError::Unavailable,
+            SecretError::Denied,
+            SecretError::Ambiguous,
+            SecretError::Failed,
+        ] {
+            assert!(states.insert(status(Err(store_error(error)))));
+        }
+        for (i, entry) in UPLOADS.iter().enumerate() {
+            assert_ne!(entry.store, ZOTERO);
+            assert!(
+                UPLOADS[..i]
+                    .iter()
+                    .all(|a| a.store != entry.store && a.purpose != entry.purpose)
+            );
+        }
+    }
+}

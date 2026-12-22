@@ -1,15 +1,10 @@
-//! Each delivery the person asked for pastes at most once, whichever process
-//! answers it and however often a lost reply makes a shell ask again.
-//!
-//! A shell names every Return with a new [`DeliveryId`] and keeps it when it
-//! asks again. Before Ibis grants a paste it claims that id in
-//! `deliveries.json`, beside `settings.json`, under a lock every Ibis process
-//! shares; the claim is on disk before the answer leaves. Only the first claim
-//! of an id may paste: asking again can at most copy, which is harmless. The
-//! file holds ids and times only, at most [`MAX_KEPT`], none older than
-//! [`KEPT_FOR`].
+//! Bounded private write journal. Claim before handing anything to a host.
+//! A missing acknowledgement stays unknown, even across a process restart.
+//! Store no citation, path, app name, or session capability.
 
-use ibis_core::contract::picker::DeliveryId;
+use ibis_core::contract::Fingerprint;
+use ibis_core::contract::picker::{DeliveryEffect, DeliveryId, DestinationSend};
+use ibis_core::contract::write::{WriteLookup, WriteOutcome, WriteStatus, WriteTarget};
 use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -22,15 +17,17 @@ pub const MAX_KEPT: usize = 64;
 /// A shell that has not heard back by then has told the person already.
 pub const KEPT_FOR: Duration = Duration::from_secs(60 * 60);
 const MAX_BYTES: u64 = 64 * 1024;
-/// A claim waits this long for another process's claim, then this delivery copies.
+/// A claim waits this long for another process's claim, then refuse the grant.
 const LOCK_WAIT: Duration = Duration::from_secs(2);
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Entry {
-    id: DeliveryId,
+    owner: Option<Fingerprint>,
     at_ms: u64,
+    settled: bool,
+    outcome: WriteOutcome,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -56,41 +53,168 @@ impl Deliveries {
         Self::open(settings.with_file_name("deliveries.json"))
     }
 
-    /// Claim `id` before granting its paste: true only the first time, once
-    /// the claim is on disk. False or an error means this delivery must not
-    /// paste. An unreadable file may have held the claim, so the delivery that
-    /// finds one does not paste either; the file is replaced for the next.
-    pub fn claim(&self, id: &DeliveryId) -> io::Result<bool> {
+    pub fn contains(&self, id: &DeliveryId) -> bool {
+        let operation = String::from(id.clone());
+        read(&self.path).is_ok_and(|file| file.entries.iter().any(|entry| entry.outcome.operation == operation))
+    }
+
+    /// The native connection's random delivery ID is itself a capability.
+    /// A subscriber must additionally present its original session.
+    pub(crate) fn lookup(&self, request: &WriteLookup) -> io::Result<Option<WriteOutcome>> {
+        let owner = owner(request.session.as_deref());
+        let file = match read(&self.path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        Ok(file
+            .entries
+            .into_iter()
+            .rev()
+            .find(|entry| entry.owner == owner && entry.outcome.operation == request.operation)
+            .map(|entry| {
+                // Readback may have settled a proposal since this session lost
+                // its reply. Consult the local journal only after checking ownership.
+                let outcome = entry.outcome;
+                if matches!(
+                    outcome.target,
+                    WriteTarget::Zotero | WriteTarget::Bibtex | WriteTarget::Project
+                ) && let Ok(proposal) = crate::write::Proposals::beside(&self.path).get(&outcome.operation)
+                    && let Some(current) = proposal.outcome()
+                    && current.target == outcome.target
+                {
+                    return current;
+                }
+                outcome
+            }))
+    }
+
+    pub(crate) fn record(&self, outcome: WriteOutcome, session: Option<&str>, settled: bool) -> io::Result<bool> {
+        self.update(|file| {
+            let owner = owner(session);
+            // A retry that is refused cannot erase an earlier successful
+            // write or Undo. A proposal may progress from unknown to known.
+            for entry in file
+                .entries
+                .iter()
+                .filter(|entry| entry.outcome.operation == outcome.operation)
+            {
+                if !settled
+                    || (entry.owner == owner && (entry.outcome == outcome || outcome.status == WriteStatus::Refused))
+                {
+                    return false;
+                }
+            }
+            let now = now_ms();
+            let oldest = now.saturating_sub(KEPT_FOR.as_millis() as u64);
+            file.entries.retain(|entry| {
+                entry.at_ms >= oldest && !(entry.owner == owner && entry.outcome.operation == outcome.operation)
+            });
+            file.entries.push(Entry {
+                owner,
+                at_ms: now,
+                settled,
+                outcome,
+            });
+            let excess = file.entries.len().saturating_sub(MAX_KEPT);
+            file.entries.drain(..excess);
+            true
+        })
+    }
+
+    pub(crate) fn claim(&self, id: &DeliveryId, target: WriteTarget, session: Option<&str>) -> io::Result<bool> {
+        self.record(
+            WriteOutcome {
+                operation: id.clone().into(),
+                target,
+                status: WriteStatus::Unknown,
+                effect: None,
+                undo: None,
+            },
+            session,
+            false,
+        )
+    }
+
+    /// Save a project receipt before granting a second, independent effect.
+    pub(crate) fn project(&self, id: &DeliveryId, undo: Option<String>) -> io::Result<()> {
+        self.amend(id, false, |o| o.undo = undo).map(drop)
+    }
+
+    pub(crate) fn finish(&self, id: &DeliveryId, effect: DeliveryEffect) -> io::Result<WriteOutcome> {
+        self.amend(id, true, |outcome| {
+            outcome.status = match effect {
+                DeliveryEffect::Copied { .. } => {
+                    outcome.target = WriteTarget::Clipboard;
+                    WriteStatus::Committed
+                }
+                DeliveryEffect::WordInserted {}
+                | DeliveryEffect::DestinationSent {
+                    send: DestinationSend::Confirmed,
+                    ..
+                } => WriteStatus::Committed,
+                DeliveryEffect::WriteFailed {} => WriteStatus::Refused,
+                DeliveryEffect::PasteSent {}
+                | DeliveryEffect::Unknown { .. }
+                | DeliveryEffect::DestinationSent {
+                    send: DestinationSend::Unconfirmed,
+                    ..
+                } => WriteStatus::Unknown,
+            };
+            outcome.effect = Some(effect);
+        })
+    }
+
+    fn amend(
+        &self,
+        id: &DeliveryId,
+        settled: bool,
+        change: impl FnOnce(&mut WriteOutcome),
+    ) -> io::Result<WriteOutcome> {
+        let operation = String::from(id.clone());
+        let mut result = None;
+        self.update(|file| {
+            let Some(entry) = file
+                .entries
+                .iter_mut()
+                .find(|entry| entry.outcome.operation == operation && !entry.settled)
+            else {
+                return false;
+            };
+            change(&mut entry.outcome);
+            entry.settled = settled;
+            result = Some(entry.outcome.clone());
+            true
+        })?;
+        result.ok_or(io::ErrorKind::NotFound.into())
+    }
+
+    fn update(&self, change: impl FnOnce(&mut File) -> bool) -> io::Result<bool> {
         if let Some(directory) = self.path.parent().filter(|directory| !directory.as_os_str().is_empty()) {
             fs::create_dir_all(directory)?;
         }
         let lock = open_private(&self.path.with_extension("json.lock"))?;
         lock_within(&lock, LOCK_WAIT)?;
-        let (mut file, lost) = match read(&self.path) {
-            Ok(file) => (file, false),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => (File::default(), false),
-            Err(error) if error.kind() == io::ErrorKind::InvalidData => (File::default(), true),
+        // Never erase unreadable claims and grant a later replay.
+        let mut file = match read(&self.path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => File::default(),
             Err(error) => return Err(error),
         };
-        let now = now_ms();
-        let oldest = now.saturating_sub(KEPT_FOR.as_millis() as u64);
-        file.entries.retain(|entry| entry.at_ms >= oldest);
-        if file.entries.iter().any(|entry| entry.id == *id) {
+        if !change(&mut file) {
             return Ok(false);
         }
-        file.entries.push(Entry {
-            id: id.clone(),
-            at_ms: now,
-        });
-        let excess = file.entries.len().saturating_sub(MAX_KEPT);
-        file.entries.drain(..excess);
-        let json = serde_json::to_string_pretty(&File {
+        let json = serde_json::to_string(&File {
             version: VERSION,
             entries: file.entries,
         })?;
         AtomicFile::new(&self.path, format!("{json}\n").as_bytes())?.replace()?;
-        Ok(!lost)
+        Ok(true)
     }
+}
+
+fn owner(session: Option<&str>) -> Option<Fingerprint> {
+    session.map(|id| Fingerprint::of_bytes(id.as_bytes()))
 }
 
 fn read(path: &Path) -> io::Result<File> {

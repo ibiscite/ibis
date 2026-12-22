@@ -33,6 +33,20 @@ class Refused(Exception):
     """The check would have had to send keys to a window that is not Ibis's."""
 
 
+class TestProfile(tempfile.TemporaryDirectory):
+    """The detached engine may still be releasing its files after job termination."""
+
+    def cleanup(self):
+        deadline = monotonic() + 5
+        while True:
+            try:
+                return super().cleanup()
+            except PermissionError as error:
+                if error.winerror != 32 or monotonic() >= deadline:
+                    raise
+                sleep(.1)
+
+
 def load_driver():
     script = Path(__file__).with_name("win32.py")
     spec = importlib.util.spec_from_file_location("ibis_win32", script)
@@ -41,9 +55,19 @@ def load_driver():
     return module
 
 
+def profile_environment(profile, *, shots=False):
+    """Isolate discovery as well as saved settings, as in the engine's test homes."""
+    env = dict(os.environ, IBIS_TEST_PROFILE="shots" if shots else "1")
+    env.pop("IBIS_PSEUDO_LANGUAGE", None)
+    for name in ("IBIS_CONFIG_DIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"):
+        env[name] = profile
+    return env
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path, help="path to the staged IbisPicker.exe")
+    parser.add_argument("--command-palette", action="store_true", help="check a cold and a forwarded reference open")
     parser.add_argument("--bibliography", action="store_true", help="check bibliography delivery with paste turned off")
     args = parser.parse_args()
     if sys.platform != "win32":
@@ -64,9 +88,12 @@ def main():
 
     system = sys.getwindowsversion()
     print(f"Windows {system.major}.{system.minor} build {system.build}, {platform.machine()}", flush=True)
-    with tempfile.TemporaryDirectory(prefix="ibis-winui-proof-") as profile:
-        environment = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
+    require_picker_closed()
+    with TestProfile(prefix="ibis-winui-proof-") as profile:
+        environment = profile_environment(profile)
         save_fixture(executable.with_name("ibis.exe"), fixture, environment)
+        if args.command_palette:
+            return run_references(executable, environment)
         if args.bibliography:
             subprocess.run([str(executable.with_name("ibis.exe")), "settings", "set", "paste", "false"],
                            cwd=executable.parent, env=environment, check=True, capture_output=True,
@@ -75,21 +102,63 @@ def main():
 
 
 def save_fixture(cli, fixture, environment):
-    # Send the same settings request as Choose Library in WinUI.
-    request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "settings/change",
-                          "params": {"operation": "choose-file", "file": str(fixture)}}).encode("utf-8")
+    change_settings(cli, environment, operation="choose-file", file=str(fixture))
+
+
+def change_settings(cli, environment, **params):
+    # Use WinUI's private settings request so no CLI daemon outlives the profile.
+    if not picker_request(cli, environment, "settings/change", params).get("libraries"):
+        raise AssertionError(f"The engine refused the fixture's {params['operation']} request")
+
+
+def picker_request(cli, environment, method, params):
+    request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode("utf-8")
     saved = subprocess.run([str(cli), "__picker_stdio"], cwd=cli.parent, env=environment,
                            input=f"Content-Length: {len(request)}\r\n\r\n".encode("ascii") + request,
                            capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
     header, _, body = saved.stdout.partition(b"\r\n\r\n")
     if saved.returncode or header != f"Content-Length: {len(body)}".encode("ascii"):
-        raise AssertionError(f"The engine did not return a library selection reply (exit {saved.returncode})")
+        raise AssertionError(f"The engine did not answer {method} (exit {saved.returncode})")
     try:
         reply = json.loads(body)
     except ValueError:
-        raise AssertionError("The engine returned an invalid library selection reply") from None
-    if reply.get("id") != 1 or not reply.get("result", {}).get("libraries"):
-        raise AssertionError("The engine did not save the invented library")
+        raise AssertionError("The engine returned an invalid reply") from None
+    if reply.get("id") != 1 or "result" not in reply:
+        raise AssertionError(f"The engine refused {method}: {reply.get('error')}")
+    return reply["result"]
+
+
+def run_references(executable, environment):
+    require_picker_closed()
+    cli = executable.with_name("ibis.exe")
+
+    def action(name, **values):
+        return picker_request(cli, environment, "system/action",
+                              {"language": "en-US", "action": dict(action=name, **values)})
+
+    library, = action("spotlight-libraries")["libraries"]
+    picker_request(cli, environment, "system/spotlight-change", {"library": library["id"], "enabled": True})
+    hits = action("desktop-search", query="invented")["rows"]
+    ids = {hit["title"]: hit["id"] for hit in hits}
+    module = load_driver()
+    driver = module.Windows()
+    with open_picker(executable, environment, module, driver, "--reference", ids[TITLES[0]]) as (process, automation):
+        read = picker_snapshot(process, automation)
+        for index, title in enumerate(TITLES):
+            if index:
+                subprocess.run([executable, "--reference", ids[title]], cwd=executable.parent, env=environment,
+                               check=True, timeout=20)
+            deadline = monotonic() + 35
+            while monotonic() < deadline and process.poll() is None:
+                window = next((w for w in driver.windows() if driver.owner(w) == process.pid
+                               and driver.title(w) == "Ibis Picker"), None)
+                if window and read(window).get("selected") == [title]:
+                    break
+                sleep(.2)
+            else:
+                raise AssertionError(f"Expected {title} in picker PID {process.pid}")
+    print("Verified cold and forwarded reference selection.")
+    return 0
 
 
 def run_picker(executable, environment, *, bibliography=False):
@@ -122,9 +191,9 @@ def require_picker_closed():
 
 
 @contextmanager
-def open_picker(executable, environment, module, driver):
+def open_picker(executable, environment, module, driver, *arguments):
     with module.process_job() as own:
-        process = subprocess.Popen([str(executable)], cwd=executable.parent, env=environment)
+        process = subprocess.Popen([str(executable), *arguments], cwd=executable.parent, env=environment)
         try:
             own(process.pid)
         except OSError:
@@ -310,12 +379,50 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
     both = "(Müller & Nuñez, 2019; Vale & Øster, 2024, p. 417)"
     year_only = "(Müller & Nuñez, 2019; 2024, p. 417)"
 
+    def highlight_format(name):
+        send(lambda: press(CTRL, SHIFT, 0x46))
+
+        def selected():
+            state = snapshot(action="ReadFormatPreview", review_query={"query": name, "choice": name.lower()})
+            return state.get("searchFocused") and state.get("highlight") == name
+
+        wait(selected, f"{name} selected through the main search")
+
+    def choose_format(name):
+        highlight_format(name)
+        wait(lambda: snapshot(action="FormatOnce").get("chosen"), f"Use Once for {name}")
+
+    def invoke(action):
+        wait(lambda: snapshot(action=action).get("chosen"), action)
+
+    def expect_reference_menu(query):
+        invoke("ReadReferenceMenu")
+        send(lambda: press(ESCAPE))  # Copy submenu
+        send(lambda: press(ESCAPE))  # Reference Actions
+        wait(lambda: focused(snapshot(), query), "Reference Actions to return to the same search")
+
+    def expect_page(value):
+        wait(lambda: snapshot(action="ReadPage", review_query=value).get("chosen"),
+             f"the focused page field with {value!r} and Format closed")
+
+    def edit_first(value):
+        invoke("CitationPreviewButton")
+        invoke("EditFirst")
+        expect_page(value)
+
+    def clear_page(expected):
+        send(lambda: press(CTRL, 0x41))
+        send(lambda: press(BACKSPACE))
+        wait(lambda: snapshot().get("preview") == expected, "the citation after clearing the page")
+        send(lambda: press(ESCAPE))
+        wait(lambda: focused(snapshot(), ""), "one Escape to return from the editor to search")
+
     def expect_first_in_apa(heading=None):
         wait(lambda: focused(snapshot(), "invented") and last.get("selected") == [TITLES[0]] and
              last.get("preview") not in (None, "", "unavailable"), "the first fixture result and its preview")
         if last.get("preview") != first:
             print(f"The picker showed preview {last['preview']!r}. Choosing APA in the Format menu", flush=True)
-            wait(lambda: foreground() and snapshot(action="ChooseApa").get("chosen"), "APA in the Format menu")
+            choose_format("APA")
         expect_selection(TITLES[0], first, heading=heading)
 
     try:
@@ -353,6 +460,12 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         expect_selection(TITLES[0], first)
         print("UIA verified Up and Down move through the matches", flush=True)
 
+        send_checked(lambda: press(SHIFT, 0x79), "invented")  # Shift+F10
+        expect_reference_menu("invented")
+        invoke("Reference Actions")
+        expect_reference_menu("invented")
+        expect_selection(TITLES[0], first)
+
         around = [control for control, _ in TAB_ORDER] + [TAB_ORDER[0][0]]
         # Tab in a typed search adds the highlighted reference, so the walk starts elsewhere:
         # Shift+Tab from search goes to the citation in the footer, as on the Mac, then back to
@@ -374,28 +487,51 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         send(lambda: press(ESCAPE), settings)
         wait(lambda: settings not in driver.windows(), "Settings to close")
         wait(lambda: focused(snapshot(), "invented"), "Settings to return to the picker's search")
-        print("UIA verified Settings showed the opening shortcut, Replace Library, and Show authors, "
+        print("UIA verified Settings showed the opening shortcut, Replace Library, and the paste setting, "
               "and returned focus to the picker search", flush=True)
 
-        wait(lambda: snapshot(action="ChoosePandoc").get("chosen"), "Pandoc in the Format menu")
+        choose_format("Pandoc")
         wait(lambda: focused(snapshot(), "invented") and last.get("preview") == "[@muller2019]",
              "the Pandoc citation preview")
         send_checked(lambda: replace_query("harbour"), "invented")
         wait(lambda: focused(snapshot(), "harbour") and last.get("selected") == [TITLES[0]] and
              last.get("preview") == "[@muller2019]", "the harbour match ready to add")
+        for added in (True, False):
+            send_checked(lambda: press(SHIFT, ENTER), "harbour")
+            wait(lambda: focused(snapshot(review_query="harbour"), "harbour") and
+                 last.get("selected") == [TITLES[0]] and last.get("inCitation") == added,
+                 f"Shift+Enter to retain the query and set In citation to {added}")
         send_checked(lambda: press_then_type((SHIFT, ENTER), "lantern"), "harbour")
         wait(lambda: focused(snapshot(), "lantern") and last.get("preview") == "[@muller2019; @vale2024]",
              "the whole word 'lantern' and both references after typing immediately after Shift+Enter")
-        wait(lambda: snapshot(action="ChooseApa").get("chosen"), "returning to APA in the Format menu")
+        choose_format("APA")
         wait(lambda: focused(snapshot(), "lantern") and last.get("preview") == "(Müller & Nuñez, 2019; Vale & Øster, 2024)",
              "the APA preview of both references")
         send_checked(lambda: replace_query("vale 417"), "lantern")
         wait(lambda: focused(snapshot(), "vale 417") and last.get("readsAs") == "Page 417" and
              last.get("preview") == both, "the second reference and its Page 417 shorthand")
-        send_checked(lambda: press(SHIFT, ENTER), "vale 417")
+        send_checked(lambda: press(TAB), "vale 417")
         wait(lambda: focused(snapshot(), "") and last.get("references") == 2 and
              last.get("preview") == both, "the two confirmed references")
         print("UIA verified two added references and the Page 417 hint", flush=True)
+
+        # Undo restores the snapshot from before adding the second reference, including the first page.
+        edit_first("")
+        send(lambda: driver.text("17"))
+        edited = both.replace("2019", "2019, p. 17")
+        wait(lambda: snapshot().get("preview") == edited, "the first page edit")
+        invoke("CitationOptions")
+        invoke("Undo")
+        wait(lambda: focused(snapshot(), "") and last.get("preview") == first,
+             "Undo to close the editor and restore the first reference")
+        send_checked(lambda: press(CTRL, 0x4C), "")
+        expect_page("")
+        invoke("CitationOptions")
+        invoke("Redo")
+        wait(lambda: focused(snapshot(), "") and last.get("preview") == edited,
+             "Redo to close the editor and restore both pages")
+        edit_first("17")
+        clear_page(both)
 
         send_checked(lambda: press(CTRL, 0x4C), "")
         wait(lambda: snapshot(action="ChooseYearOnly").get("chosen"), "Year only in Citation Details")
@@ -429,25 +565,60 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         print("UIA verified full words typed immediately after Shift+Enter, Backspace removal, Ctrl+Z undo and Ctrl+Y redo", flush=True)
 
         wait(lambda: snapshot(action="EnableKeepOrder").get("chosen"), "Keep My Order in the references menu")
-        wait(lambda: focused(snapshot(), ""), "search focus after checking Keep My Order")
         wait(lambda: snapshot(action="ReadKeepOrder").get("chosen"), "Keep My Order checked after reopening its menu")
         send(lambda: press(ESCAPE))
-        wait(lambda: focused(snapshot(), ""), "search focus after closing the references menu")
+        wait(lambda: snapshot(action="DetailsAdd").get("chosen"), "Add Reference in the card footer")
+        wait(lambda: focused(snapshot(), "") and last.get("references") == 2, "Add Reference to return to search with both references")
         print("UIA verified that Keep My Order stayed checked when the reference menu reopened", flush=True)
 
-        send_checked(lambda: press(ESCAPE), "")
-        wait(lambda: window not in driver.windows(), "Escape to hide the picker")
-        reopen()
-        wait(lambda: window in driver.windows(), "the second launch to reopen the owned picker")
-        if not foreground():
-            bring_forward(window)
-        wait(lambda: focused(snapshot(), "") and last.get("references") == 2, "the resumed citation")
+        # Give focus to the same disposable document used by the other desktop journeys.
+        from shots import DOCUMENT_TITLE, review_document, show_window
+        with review_document() as document:
+            show_window(driver, document, DOCUMENT_TITLE)
+            wait(lambda: window not in driver.windows(), "foreground loss to hide the picker")
+            reopen()
+            wait(lambda: window in driver.windows(), "the second launch to reopen the owned picker")
+            if not foreground():
+                bring_forward(window)
+            wait(lambda: focused(snapshot(), "") and last.get("references") == 2, "the resumed citation")
         if last.get("resumed"):
             print("UIA verified the resumed-session line", flush=True)
         wait(lambda: snapshot(action="StartOver").get("chosen"), "Start Over in Actions")
         wait(lambda: focused(snapshot(), "") and not last.get("references") and last.get("preview") == "unavailable",
              "Start Over clearing the restored citation")
         print("UIA verified that the citation resumed on reopening and Start Over cleared it", flush=True)
+
+        send_checked(lambda: driver.text("harbour"), "")
+        wait(lambda: focused(snapshot(), "harbour") and last.get("selected") == [TITLES[0]], "the harbour match")
+        choose_format("Pandoc")
+        wait(lambda: focused(snapshot(), "harbour") and last.get("preview") == "[@muller2019]", "Pandoc before adding")
+        send_checked(lambda: press(TAB), "harbour")
+        wait(lambda: focused(snapshot(), "") and last.get("selected") == [] and
+             last.get("preview") == "[@muller2019]", "Tab to keep only the shelf citation active")
+        send_checked(lambda: press(CTRL, 0x4B), "")
+        wait(lambda: focused(snapshot(), "") and last.get("preview") == "unavailable", "Commands over the shelf")
+        send_checked(lambda: driver.text("reference actions"), "")
+        wait(lambda: focused(snapshot(), "reference actions") and last.get("selected") == ["Reference Actions"],
+             "Reference Actions selected in Commands")
+        send_checked(lambda: press(ENTER), "reference actions")
+        expect_reference_menu("")
+        invoke("CitationPreviewButton")
+        expect_page("")
+        invalid = "17 [appendix]"
+        send(lambda: driver.text(invalid))
+        expect_page(invalid)
+        # Pandoc can escape brackets in a locator by itself. A suffix makes the boundary ambiguous.
+        wait(lambda: snapshot(action="SetAfter", review_query="and compare").get("chosen"), "entering a citation suffix")
+        send(lambda: press(ESCAPE))
+        wait(lambda: focused(snapshot(), ""), "search after entering an invalid page")
+        highlight_format("APA")
+        invoke("RecoverPage")
+        expect_page(invalid)
+        clear_page("[@muller2019, {}and compare]")
+        send_checked(lambda: press(ESCAPE), "")
+        wait(lambda: focused(snapshot(), "") and last.get("preview") == "unavailable", "Escape to clear the draft")
+        send_checked(lambda: press(ESCAPE), "")
+        wait(lambda: window not in driver.windows(), "Escape to hide the empty picker")
         return 0
     finally:
         if process.poll() is None and window and driver.owner(window) == process.pid:

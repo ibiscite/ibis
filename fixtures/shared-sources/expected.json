@@ -1,0 +1,217 @@
+{
+  "sources": {
+    "zotero-closed": {"file": "zotero.sqlite", "recordCount": 12, "itemKey": "{id}", "citationKey": "{id}", "cslId": null, "cslCitationKey": "{id}"},
+    "zotero-web": {"file": "zotero-web.json", "recordCount": 12, "itemKey": "{id}", "citationKey": "{id}", "cslId": null, "cslCitationKey": "{id}"},
+    "jabref": {"file": "jabref.bib", "recordCount": 12, "itemKey": "record:{id}", "citationKey": "{id}", "cslId": "{id}", "cslCitationKey": "{id}"},
+    "biblatex": {"file": "biblatex.bib", "recordCount": 12, "itemKey": "record:{id}", "citationKey": "{id}", "cslId": "{id}", "cslCitationKey": "{id}"},
+    "mendeley": {"file": "mendeley.bib", "recordCount": 12, "itemKey": "record:{id}", "citationKey": "{id}", "cslId": "{id}", "cslCitationKey": "{id}"},
+    "endnote": {"file": "endnote.xml", "recordCount": 6, "itemKey": "record:content-{64 hex}", "citationKey": null, "cslId": "content-{64 hex}", "cslCitationKey": null},
+    "ris": {"file": "library.ris", "recordCount": 11, "itemKey": "ris:{32 hex}", "citationKey": null, "cslId": "ris:{32 hex}", "cslCitationKey": null},
+    "csv": {"file": "library.csv", "recordCount": 12, "itemKey": "csv:{32 hex}", "citationKey": null, "cslId": "csv:{32 hex}", "cslCitationKey": null},
+    "csl-json": {"file": "references.json", "recordCount": 12, "itemKey": "record:{id}", "citationKey": "{id}", "cslId": "{id}", "cslCitationKey": "{id}"}
+  },
+  "collection": {
+    "name": "Clockwork Shore",
+    "zoteroKey": "SFIXGRP2",
+    "items": ["SFIX222A", "SFIX222B"],
+    "sources": ["zotero-closed", "zotero-web", "jabref"]
+  },
+  "attachment": {
+    "parent": "SFIX222A",
+    "zoteroKey": "SFIXPDF2",
+    "mediaType": "application/pdf",
+    "file": "storage/SFIXPDF2/paper-tide-clock.pdf",
+    "localFileSources": ["zotero-closed", "jabref", "biblatex", "mendeley"],
+    "webChildResponse": "zotero-children.json"
+  },
+  "items": [
+    {
+      "id": "SFIX222A",
+      "case": "Journal article with a stored PDF",
+      "csl": {
+        "DOI": "10.0000/sfix.paper-clock",
+        "author": [{"family": "Marlowe", "given": "Neri"}],
+        "container-title": "Transactions of the Clockwork Shore",
+        "issue": "2",
+        "issued": {"date-parts": [[2026]]},
+        "page": "14-24",
+        "title": "Escapements for a paper tide clock",
+        "type": "article-journal",
+        "volume": "7"
+      },
+      "overrides": {
+        "jabref": {"csl": {"page": "14–24"}},
+        "biblatex": {"csl": {"page": "14–24"}},
+        "mendeley": {"csl": {"page": "14–24"}}
+      }
+    },
+    {
+      "id": "SFIX222B",
+      "case": "Book",
+      "csl": {
+        "author": [{"family": "Ternwick", "given": "Sela"}],
+        "issued": {"date-parts": [[2025]]},
+        "publisher": "Paper Headland Press",
+        "title": "A gazetteer of folding islands",
+        "type": "book"
+      }
+    },
+    {
+      "id": "SFIX222C",
+      "case": "Chapter in SFIX222B",
+      "csl": {
+        "author": [{"family": "Nacre", "given": "Venn"}],
+        "container-title": "A gazetteer of folding islands",
+        "issued": {"date-parts": [[2025]]},
+        "page": "41-48",
+        "publisher": "Paper Headland Press",
+        "title": "Harbors that fit in a pocket",
+        "type": "chapter"
+      },
+      "overrides": {
+        "jabref": {"csl": {"page": "41–48"}},
+        "biblatex": {"csl": {"page": "41–48"}},
+        "mendeley": {"csl": {"page": "41–48"}}
+      }
+    },
+    {
+      "id": "SFIX222D",
+      "case": "Doctoral thesis",
+      "csl": {
+        "author": [{"family": "Finchwell", "given": "Eda"}],
+        "genre": "PhD thesis",
+        "issued": {"date-parts": [[2024]]},
+        "publisher": "Foldwick Institute of Measurement",
+        "title": "Calibration of a cardboard horizon",
+        "type": "thesis"
+      },
+      "overrides": {
+        "endnote": {"skip": {"code": "syntax", "cause": "unknown-type", "field": "ref-type"}},
+        "ris": {"csl": {"genre": null}},
+        "csv": {"csl": {"genre": null}}
+      }
+    },
+    {
+      "id": "SFIX222E",
+      "case": "Web page with an access date",
+      "csl": {
+        "URL": "https://example.org/sfix/field-notes",
+        "accessed": {"date-parts": [[2026, 4, 8]]},
+        "author": [{"family": "Vellum", "given": "Orin"}],
+        "issued": {"date-parts": [[2026]]},
+        "title": "Field notes from the paper headland",
+        "type": "webpage"
+      },
+      "overrides": {
+        "zotero-closed": {"csl": {"accessed": {"date-parts": [["2026", 4, 8]]}}},
+        "zotero-web": {"csl": {"accessed": {"date-parts": [["2026", 4, 8]]}}},
+        "endnote": {"skip": {"code": "syntax", "cause": "unknown-type", "field": "ref-type"}}
+      }
+    },
+    {
+      "id": "SFIX222F",
+      "case": "Dataset with an Arabic title",
+      "csl": {
+        "DOI": "10.0000/sfix.paper-beacons",
+        "author": [{"family": "Spindle", "given": "Iona"}],
+        "issued": {"date-parts": [[2025]]},
+        "title": "سجل منارات المد الورقية",
+        "type": "dataset"
+      },
+      "overrides": {
+        "jabref": {"csl": {"type": "document", "genre": "Dataset"}},
+        "mendeley": {"csl": {"type": "document", "genre": "Dataset"}},
+        "endnote": {"skip": {"code": "syntax", "cause": "unknown-type", "field": "ref-type"}}
+      }
+    },
+    {
+      "id": "SFIX222G",
+      "case": "Preprint",
+      "csl": {
+        "DOI": "10.0000/sfix.folding-fog",
+        "author": [{"family": "Kestrelane", "given": "Imri"}],
+        "issued": {"date-parts": [[2026]]},
+        "title": "A draft theory of folding fog",
+        "type": "article"
+      },
+      "overrides": {
+        "jabref": {"csl": {"type": "manuscript"}},
+        "biblatex": {"csl": {"type": "manuscript"}},
+        "mendeley": {"csl": {"type": "manuscript"}},
+        "endnote": {"skip": {"code": "syntax", "cause": "unknown-type", "field": "ref-type"}},
+        "ris": {"csl": {"type": "manuscript"}}
+      }
+    },
+    {
+      "id": "SFIX222H",
+      "case": "Legal case",
+      "csl": {
+        "authority": "Invented Paper Coast Court",
+        "issued": {"date-parts": [[2023]]},
+        "title": "Parchment Quay v. Foldwick Ferry Board",
+        "type": "legal_case"
+      },
+      "overrides": {
+        "endnote": {"skip": {"code": "syntax", "cause": "unknown-type", "field": "ref-type"}},
+        "ris": {"skip": {"code": "syntax", "cause": "unknown-type", "line": 68}},
+        "csv": {"csl": {"authority": null}}
+      }
+    },
+    {
+      "id": "SFIX222I",
+      "case": "Clinical trial registration",
+      "csl": {
+        "URL": "https://example.org/sfix/trials/014",
+        "author": [{"family": "Reedmere", "given": "Lio"}],
+        "genre": "Clinical trial registration",
+        "issued": {"date-parts": [[2026]]},
+        "number": "SFIX-TRIAL-014",
+        "title": "Paper Headland wrist-rest trial",
+        "type": "report"
+      },
+      "overrides": {
+        "endnote": {"skip": {"code": "syntax", "cause": "unknown-type", "field": "ref-type"}},
+        "ris": {"csl": {"genre": null, "number": null}},
+        "csv": {"csl": {"genre": null}}
+      }
+    },
+    {
+      "id": "SFIX222J",
+      "case": "Book with a Japanese title",
+      "csl": {
+        "author": [{"family": "Moonfold", "given": "Sumi"}],
+        "issued": {"date-parts": [[2024]]},
+        "title": "月影の潮汐手帖",
+        "type": "book"
+      }
+    },
+    {
+      "id": "SFIX222K",
+      "case": "Title only, with no author or date",
+      "csl": {
+        "title": "The unlabelled folio",
+        "type": "book"
+      }
+    },
+    {
+      "id": "SFIX222L",
+      "case": "Duplicate of SFIX222A by DOI, with the issue missing",
+      "duplicateOf": "SFIX222A",
+      "csl": {
+        "DOI": "10.0000/sfix.paper-clock",
+        "author": [{"family": "Marlowe", "given": "Neri"}],
+        "container-title": "Transactions of the Clockwork Shore",
+        "issued": {"date-parts": [[2026]]},
+        "page": "14-24",
+        "title": "Escapements for a paper tide clock",
+        "type": "article-journal",
+        "volume": "7"
+      },
+      "overrides": {
+        "jabref": {"csl": {"page": "14–24"}},
+        "biblatex": {"csl": {"page": "14–24"}},
+        "mendeley": {"csl": {"page": "14–24"}}
+      }
+    }
+  ]
+}

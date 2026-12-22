@@ -32,8 +32,8 @@ final class PickerFileSharingTests: XCTestCase {
         let fileLabels = [PickerWords.text(.copyFile), PickerWords.text(.windowShare)]
         XCTAssertTrue(picker.offersReferenceFile(atlas))
         XCTAssertFalse(picker.offersReferenceFile(lanterns))
-        XCTAssertEqual(Array(picker.referenceMenu(for: atlas).map(\.label).suffix(2)), fileLabels)
-        XCTAssertTrue(picker.referenceMenu(for: lanterns).allSatisfy { !fileLabels.contains($0.label) })
+        XCTAssertEqual(picker.referenceMenu(for: atlas).flatMap(\.actions).map(\.label).filter(fileLabels.contains), fileLabels)
+        XCTAssertTrue(picker.referenceMenu(for: lanterns).flatMap(\.actions).allSatisfy { !fileLabels.contains($0.label) })
         XCTAssertTrue(picker.referenceFileDrag(lanterns).registeredTypeIdentifiers.isEmpty)
 
         let resolved = try await picker.referenceFile(atlas)
@@ -46,13 +46,18 @@ final class PickerFileSharingTests: XCTestCase {
 
         let drag = picker.referenceFileDrag(atlas)
         XCTAssertTrue(drag.hasItemConformingToTypeIdentifier(UTType.pdf.identifier))
+        XCTAssertFalse(drag.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier))
         let data: Data = try await withCheckedThrowingContinuation { continuation in
-            drag.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, error in
-                if let data { continuation.resume(returning: data) }
-                else { continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
+            drag.loadFileRepresentation(forTypeIdentifier: UTType.pdf.identifier) { url, error in
+                do {
+                    guard let url else { throw error ?? CocoaError(.fileReadUnknown) }
+                    XCTAssertNotEqual(url.standardizedFileURL, pdf.standardizedFileURL)
+                    continuation.resume(returning: try Data(contentsOf: url))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
             }
         }
-        let dragged = URL(dataRepresentation: data, relativeTo: nil)
-        XCTAssertEqual(dragged?.standardizedFileURL, pdf.standardizedFileURL)
+        XCTAssertEqual(data, try Data(contentsOf: pdf))
     }
 }

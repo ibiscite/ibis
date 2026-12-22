@@ -4,8 +4,8 @@
 
 Use Rust from `rust-toolchain.toml`, Node 26, Python 3 and
 [`cargo-nextest`](https://nexte.st/docs/installation/pre-built-binaries/).
-Mac needs Xcode 26 or later, Windows .NET 8 and the Visual Studio C++ tools,
-Ubuntu `libgtk-4-dev` and `libadwaita-1-dev` (or `nix develop`).
+Mac needs Xcode 27 or later, Windows needs .NET 8 and the Visual Studio C++
+tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev` (or `nix develop`).
 
 ## Develop
 
@@ -17,8 +17,9 @@ Commit to a branch, open a pull request titled in
 (`feat:`, `fix:`, `chore:`), turn on squash auto-merge and keep going.
 Release notes come from the titles.
 
-- Any machine: `scripts/dev.sh build`, `run`, `shots OUT [ID...]` (review screens
-  in light and dark) and `compare` (each system's shots side by side).
+- Any machine: `scripts/dev.sh build`, `scripts/dev.sh run`, and
+  `scripts/dev.sh shots OUT [ID...]` for the shared review screens in light and dark;
+  `scripts/dev.sh compare` puts each system's shots side by side in one page for review.
 - CLI: `cargo run -p ibis -- --help`.
 - Mac: `bash scripts/native-macos.sh build` or `bash scripts/native-macos.sh test`.
 - Windows: `dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64`.
@@ -41,51 +42,81 @@ Release notes come from the titles.
 
 ## Test
 
-`scripts/dev.sh verify` picks the checks from the diff. `bash scripts/check.sh`
-runs format, Clippy and every Rust test; `cargo nextest run -p CRATE FILTER`
-runs one. Test the changed path with invented data, never a real library.
+`scripts/dev.sh verify` picks checks from the diff. `scripts/dev.sh check` runs
+format, Clippy and the regular Rust tests. Its `scripts`, `native` and
+`tests -p CRATE FILTER` modes narrow the run. Use invented data. The `release`
+mode runs the Zotero Quick Copy comparison before every release.
 
-`IBIS_TEST_PROFILE=1` (set by CI, the scripts and every test fixture) keeps an
-engine offline with update checks off; set `0` to try real lookups.
-`scripts/dev.sh shots` uses `shots`: the real defaults, still offline.
+CI, the scripts and test fixtures set `IBIS_TEST_PROFILE=1` for offline tests.
+Set `0` to try real lookups. `scripts/dev.sh shots` uses the real defaults offline.
 
-On a pull request, Quick check runs the Rust tests and script checks on
-Linux; a desktop app builds only when its own `native/` folder changes. Check
-engine changes by hand on the real Mac, Windows and Ubuntu desktops.
+Quick check runs Rust and script tests on Linux. CI builds affected desktop
+apps for shell, shared declaration and build changes. On Mac, Windows and
+Ubuntu, open the picker, search, cite in a text editor and Word, and open
+Settings. Compare the same screens side by side.
 
 ## Sharing one machine
 
 The Mac session reaches the Predator (Windows) and the Ubuntu box over SSH.
 Cloud sessions handle engine, CLI and docs work and the Linux app under X11.
-On a shared machine, keep one worktree per task at `.worktrees/TOPIC` and run
+
+Keep one worktree per task at `.worktrees/TOPIC` and run
 `bash scripts/sweep.sh --install` once so old build output is cleared.
+Use the same absolute `CARGO_TARGET_DIR` outside the worktrees for all editing
+worktrees on that machine. For example, add
+`export CARGO_TARGET_DIR="$HOME/ibis-target/dev"` to your shell environment.
+Run heavy builds through `scripts/serial.sh` so they take turns across
+worktrees. For example, use `scripts/serial.sh cargo build --locked -p ibis`.
+The wrapper uses Python 3's `flock` on macOS and Linux.
 
 ## Release
 
-In **Actions → Release**, run the workflow on `main`. Leave **version** blank
-for Nightly or enter one such as `0.3.14`; **Platforms** defaults to `mac`
-(Apple silicon), or enter `mac,windows,linux`. The workflow signs the Mac app
-and starts the installed copy before publishing. Releases are immutable, so
-each Nightly is a new `nightly-` prerelease and the run deletes the one it
-replaced. Every Mac release moves its channel's signed Sparkle feed (`stable/`
-or `nightly/`) on the `updates` branch, which ibiscite.org serves. Numbered
-releases also publish and register the MCP bundles and update the Homebrew formula.
+Build and check a local Nightly with `scripts/dev.sh package` in Bash.
+It uses the workspace version, the UTC time and the current commit. Packages
+and checksums go in `dist-local/VERSION/`. Install `cargo-about` 0.9.3 for
+licence notices, or pass a notices directory from the same checkout with
+`scripts/dev.sh package NOTICES [OUT]`. Linux also needs `cargo-about` for GTK
+and the [Debian test tools](native/linux/deb/README.md). OUT must be new.
+For a numbered build, set `IBIS_RELEASE_CHANNEL=stable` and
+`IBIS_RELEASE_VERSION=X.Y.Z`. Packaging never publishes.
 
-Check a download against its `SHA256SUMS-*.txt` and with
-`gh attestation verify FILE --repo ibiscite/ibis --source-ref refs/heads/main`.
-See [first run](docs/first-run.md) for opening and updating.
+In **Actions → Release**, choose **Run workflow** on `main`. Leave **version**
+blank for Nightly or enter a new version such as `0.3.14`. **Platforms**
+defaults to `mac`. Enter `mac,windows,linux` to ship all three.
+Mac means Apple silicon. The workflow must start the installed copy before
+publication. With the signing credentials configured, it signs the Mac app
+with the pinned certificate and signs the Windows package with Microsoft
+Artifact Signing. If those credentials are unavailable, the Mac build uses
+ad-hoc signing and the Windows ZIP is unsigned. Releases are immutable, so each
+Nightly is a new prerelease tagged `nightly-` and its time, and the run deletes the
+Nightly it replaced: the releases page shows one Nightly beside the numbered
+releases. A Mac release with both certificate and Sparkle signing configured
+then moves its channel's signed Sparkle feed
+(`stable/` or `nightly/`) on the `updates` branch, which ibiscite.org serves to
+the Mac app. Its build number is the release time, so it rises across channels.
+Numbered releases also publish the MCP bundles and register them.
+Numbered releases update the Homebrew formula. Nightly has none.
 
-Obsidian installs the plugin from
-[ibiscite/obsidian-ibis](https://github.com/ibiscite/obsidian-ibis). Raise
-`version` in `plugins/obsidian/manifest.json`, run
+On Windows open `Ibis-Windows-x64.exe` ([per-user setup](native/windows/package/README.md)).
+On Linux make `Ibis-Linux-x64.run` executable and run it for a per-user install
+under `~/.local/lib/ibis`, with a launcher and `~/.local/bin/ibis`. The .deb remains
+system-managed. Keep the ZIP files alongside the installers on the release page
+for automatic updates. On Mac download the disk image from the workflow's release link. Compare its
+SHA-256 with the accompanying `SHA256SUMS-*.txt`. Run
+`gh attestation verify FILE --repo ibiscite/ibis --source-ref refs/heads/main`
+to check its provenance. See [first run](docs/first-run.md) for opening and updating.
+Obsidian's community directory installs the plugin from
+[ibiscite/obsidian-ibis](https://github.com/ibiscite/obsidian-ibis). When the
+plugin changes, raise `version` in `plugins/obsidian/manifest.json`, run
 `node scripts/obsidian-mirror.mjs FOLDER` into a checkout of that repository,
-push, and publish a release tagged with the bare version with `main.js`,
-`manifest.json` and `styles.css` attached; its Attest workflow attests them.
+commit and push, then publish a release tagged with the version alone, such as
+`0.3.14`, with `main.js`, `manifest.json` and `styles.css` attached. The
+repository's Attest release workflow then attests those files.
 
 Versions follow [SemVer](https://semver.org/). Dependabot sends security
-updates only. Ask before changing secrets or removing releases or tags. Run
-the **Nix** workflow by hand after a change to `nix/`, the flake or the Linux
-app's dependencies ([Nix and NixOS](docs/nix.md)).
+updates only. Keep signing keys private. Ask before changing secrets or removing releases
+or tags. Run the **Nix** workflow by hand after a change to `nix/`, the flake or
+the Linux app's dependencies ([Nix and NixOS](docs/nix.md)).
 
 ## Connect assistants
 
@@ -116,5 +147,5 @@ Use **Copy Manual Setup** for the local MCP server.
 
 Use the same local setup as Codex.
 Test search with a reference the person knows. Ask before changing their
-settings, adding an unverified reference or sharing library or document
+settings, adding a reference or sharing library or document
 content outside their computer. Read the [CLI details](docs/cli.md#ai-agents-mcp).

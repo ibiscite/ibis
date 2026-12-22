@@ -4,6 +4,7 @@ extension PickerIntent {
     var practiceRequest: PickerPracticeRequest? {
         switch self {
         case let .type(query): .type(query: query)
+        case .add: .add
         case let .move(step): .move(step: step)
         case let .highlight(item): .highlight(item: item)
         default: nil
@@ -34,7 +35,7 @@ struct PickerPracticeLine: View {
                     .help(PickerWords.text(.practiceResult))
             }
             Spacer(minLength: 0)
-            if result?.preview != nil, result?.completed == nil {
+            if store.screen?.enterAction == .deliver, result?.preview != nil, result?.completed == nil {
                 Button(PickerWords.text(.practiceConfirm)) {
                     store.deliver()
                 }

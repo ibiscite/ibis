@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 mod index;
 pub use index::{IndexProgress, PdfIndex};
 mod images;
+pub mod render;
 pub use images::{DEFAULT_PAGE_IMAGE_WIDTH, MAX_PAGE_IMAGE_BYTES, PAGE_IMAGE_WIDTHS, PageImage};
 // SAFETY: only the post-fork descriptor boundary needs unsafe calls.
 #[cfg(unix)]
@@ -70,7 +71,7 @@ pub const MAX_MEMORY_BYTES: u64 = crate::child::MAX_MEMORY_BYTES;
 /// `%PDF-` must start within this many bytes.
 pub const MARK_WITHIN: usize = 1024;
 /// The most characters in a citable page label (decision 0036).
-pub const MAX_LABEL_CHARS: usize = 16;
+const MAX_LABEL_CHARS: usize = 16;
 // Text JSON-escaped, at most twice its size once control characters are gone,
 // and room for labels.
 const MAX_ANSWER_BYTES: u64 = 2 * MAX_TEXT_BYTES as u64 + 4 * 1024 * 1024;
@@ -191,6 +192,8 @@ pub struct PdfReader {
     index: Option<PdfIndex>,
     /// The platform's page helper: on-device text recognition and page images.
     ocr: Option<PathBuf>,
+    #[cfg(target_os = "linux")]
+    ocr_language: String,
     /// Where page images are kept.
     images: Option<PathBuf>,
     /// Tests only: the child's arguments in place of the extractor's.
@@ -211,6 +214,8 @@ impl PdfReader {
             memory: MAX_MEMORY_BYTES,
             index: None,
             ocr: None,
+            #[cfg(target_os = "linux")]
+            ocr_language: String::new(),
             images: None,
             #[cfg(test)]
             arguments: None,
@@ -220,6 +225,12 @@ impl PdfReader {
     pub fn with_index(mut self, root: PathBuf, ocr: Option<PathBuf>) -> Self {
         self.ocr = ocr;
         self.index = Some(PdfIndex::new(root, self.clone()));
+        self
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn with_ocr_language(mut self, language: String) -> Self {
+        self.ocr_language = language;
         self
     }
 
@@ -295,7 +306,26 @@ impl PdfReader {
     }
 
     fn ocr_page(&self, pdf: LocalPdf, page: u32) -> Result<String, Refusal> {
-        match self.run(PdfInput::File(pdf.file), Ask::Ocr(page), Instant::now(), &|| false)? {
+        self.recognize(PdfInput::File(pdf.file), page, &|| false)
+    }
+
+    /// Reader jobs use the same immutable bytes and cancellation as the renderer.
+    pub fn recognize_snapshot(
+        &self,
+        bytes: Arc<Vec<u8>>,
+        page: u32,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<String, Refusal> {
+        self.recognize(PdfInput::Snapshot(bytes), page, stop)
+    }
+
+    pub fn snapshot_labels(&self, bytes: Arc<Vec<u8>>, stop: &dyn Fn() -> bool) -> Result<PdfDocument, Refusal> {
+        let reply = self.run(PdfInput::Snapshot(bytes), Ask::Labels, Instant::now(), stop)?;
+        Self::checked_read(reply, "", true)
+    }
+
+    fn recognize(&self, input: PdfInput, page: u32, stop: &dyn Fn() -> bool) -> Result<String, Refusal> {
+        match self.run(input, Ask::Ocr(page), Instant::now(), stop)? {
             Answer::Read(found) if found.pages == 1 && found.labels.is_none() => {
                 let [text]: [String; 1] = found
                     .text
@@ -305,6 +335,7 @@ impl PdfReader {
                 Ok(text)
             }
             Answer::Refused(Refusal::NoText) => Ok(String::new()),
+            Answer::Refused(Refusal::Unavailable) => Err(Refusal::Unavailable),
             _ => Err(Refusal::Damaged),
         }
     }
@@ -321,11 +352,19 @@ impl PdfReader {
 
     /// Freeze the bounded PDF bytes for an explicitly requested local attachment.
     pub fn attachment_bytes(path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<Vec<u8>, Refusal> {
+        Self::attachment_snapshot(path, cancelled).map(|(_, bytes)| bytes)
+    }
+
+    /// The stamp lets a preview bind the snapshot to the exact file it selected.
+    pub fn attachment_snapshot(
+        path: &Path,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<(PdfStamp, Vec<u8>), Refusal> {
         use crate::zotero_local::closed::{ClosedError, with_local_file};
         let stop = cancelled.clone();
         let started = Instant::now();
         with_local_file(path, cancelled, DEADLINE, move |mut file| {
-            whole(&mut file, &|| stop() || started.elapsed() >= DEADLINE).map(|(_, bytes)| bytes)
+            whole(&mut file, &|| stop() || started.elapsed() >= DEADLINE)
         })
         .map_err(|error| match error {
             ClosedError::NotFound => Refusal::Missing,
@@ -490,6 +529,10 @@ impl PdfReader {
         // No environment: the child needs none of the person's settings,
         // tokens or paths. Windows needs its system folder to start a process.
         command.env_clear();
+        #[cfg(target_os = "linux")]
+        if matches!(ask, Ask::Ocr(_)) {
+            command.env("IBIS_OCR_LANGUAGE", &self.ocr_language);
+        }
         #[cfg(windows)]
         if let Some(root) = std::env::var_os("SystemRoot") {
             command.env("SystemRoot", root);
@@ -681,7 +724,7 @@ fn whole(file: &mut std::fs::File, stop: &dyn Fn() -> bool) -> Result<(PdfStamp,
 }
 
 /// Identity, size and modification time from a validated PDF handle.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PdfStamp {
     identity: [u64; 2],
     bytes: u64,

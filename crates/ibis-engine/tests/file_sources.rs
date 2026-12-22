@@ -169,7 +169,12 @@ fn watcher_refreshes_search_and_notifies_without_mutating_prior_snapshots() {
     let engine = Engine::new().unwrap();
     open(&engine, &path);
     let old = engine.snapshot().unwrap();
-    let subscription = engine.subscribe().unwrap();
+    let (wake, ready) = std::sync::mpsc::sync_channel(1);
+    let subscription = engine
+        .subscribe(move || {
+            let _ = wake.try_send(());
+        })
+        .unwrap();
     write("تجربة multilingual replacement");
     wait_for(|| engine.snapshot().unwrap().fingerprints() != old.fingerprints());
     let result = engine
@@ -193,7 +198,8 @@ fn watcher_refreshes_search_and_notifies_without_mutating_prior_snapshots() {
             .unwrap()
             .contains("Original synthetic")
     );
-    subscription.recv_timeout(std::time::Duration::from_secs(1)).unwrap();
+    ready.recv_timeout(std::time::Duration::from_secs(1)).unwrap();
+    assert!(!subscription.drain().is_empty());
     assert_eq!(&result.snapshot, engine.snapshot().unwrap().fingerprints());
     assert_eq!(engine.libraries().unwrap().libraries[0].refresh_error, None);
 }
@@ -302,4 +308,147 @@ fn clients_can_identify_available_missing_and_unchecked_attachments() {
         };
         assert_eq!(attachment.availability, expected);
     }
+}
+
+#[test]
+fn jabref_groups_are_searchable_collections_even_after_a_membership_only_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("jabref.bib");
+    let bib = include_str!("../../../fixtures/bibtex/jabref.bib");
+    std::fs::write(&path, bib).unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    let library = open(&engine, &path);
+    let cancel = Cancellation::default();
+    let search = |query: &str| {
+        engine
+            .search(&serde_json::from_value(json!({"query":query})).unwrap(), &cancel)
+            .unwrap()
+            .hits
+    };
+    let results = search(r#"in:"Estuary maps""#);
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].item.object.id().key, "record:reed2026");
+    assert_eq!(search(r#"in:"To read""#).len(), 2);
+    let snapshot = engine.snapshot().unwrap();
+    let group = |name: &str| {
+        snapshot
+            .objects()
+            .iter()
+            .find_map(|item| match &item.object {
+                LibraryObject::Collection(group) if group.name == name => Some(group),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(group("Estuary maps").parent.as_ref(), Some(&group("Fieldwork").id));
+
+    std::fs::write(&path, bib.replace("Estuary maps, To read", "Estuary maps")).unwrap();
+    engine
+        .dispatch(
+            Method::Libraries,
+            &json!({"action":"reload","library":library}),
+            &cancel,
+        )
+        .unwrap();
+    let results = search(r#"in:"To read""#);
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].item.object.id().key, "record:loam2025");
+}
+
+#[test]
+fn an_endnote_xml_export_opens_and_searches_as_a_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("My EndNote Library.xml");
+    std::fs::write(&path, include_str!("../../../fixtures/endnote/library.xml")).unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    open(&engine, &path);
+    let request = serde_json::from_value(json!({"query":"lanterns"})).unwrap();
+    let results = engine.search(&request, &Cancellation::default()).unwrap();
+    assert_eq!(results.hits.len(), 1);
+    let LibraryObject::Record(book) = &results.hits[0].item.object else {
+        panic!("a book")
+    };
+    assert_eq!(book.csl["title"], "Lanterns of the invented coast");
+    assert_eq!(book.csl["publisher"], "Imaginary Press");
+}
+
+#[test]
+fn imported_file_survives_refresh_key_change_move_detach_and_reimport() {
+    use ibis_core::contract::picker::PickerIntent;
+    use ibis_core::contract::picker::{PickerOpenResult, PickerState};
+    use ibis_engine::settings::{LibrarySetting, SettingsError};
+    use ibis_engine::{
+        ShellMethod,
+        picker::connection::{Access, Checks, Connection, Histories, Services, Turned},
+    };
+    use std::sync::{Arc, mpsc};
+    let dir = tempfile::tempdir().unwrap();
+    let settings = dir.path().join("settings.json");
+    let owner = Arc::new(ibis_engine::settings::Owner::open(settings.clone()));
+    let path = dir.path().join("source.bib");
+    let moved = path.with_file_name("moved.bib");
+    let write = |key: &str, title: &str| {
+        std::fs::write(
+            &path,
+            format!("@book{{{key},title={{{title} Tides}},doi={{10.1234/reef}}}}"),
+        )
+        .unwrap();
+    };
+    let open = |path: Option<&std::path::Path>, title: &str| {
+        owner
+            .change(|saved| {
+                saved.portable.library = path.map(|p| LibrarySetting::Bibtex(p.to_owned()));
+                Ok::<_, SettingsError>(())
+            })
+            .unwrap();
+        let (send, loaded) = mpsc::channel();
+        let services = Services {
+            engine: &|| Ok(Engine::new()?.without_file_watches()),
+            settings: &|_| owner.clone(),
+            histories: &Histories::default(),
+            problems: &ibis_engine::diagnostics::Problems::default(),
+            checks: &Checks::default(),
+            wake_changes: Arc::new(|| {}),
+            library_changed: Arc::new(move |completion| send.send(completion).unwrap()),
+        };
+        let mut picker = Connection::new(services, Access::Private { paste: false }, settings.clone()).unwrap();
+        let call = |picker: &mut Connection, method, args| match picker
+            .answer(method, &args, std::time::Instant::now(), |_| unreachable!())
+            .unwrap()
+        {
+            Turned::Reply(reply) => reply.unwrap(),
+            _ => unreachable!(),
+        };
+        let opened: PickerOpenResult =
+            serde_json::from_value(call(&mut picker, ShellMethod::Open, json!({"language":"en-US"}))).unwrap();
+        if opened
+            .libraries
+            .first()
+            .is_some_and(|l| l.condition == ibis_core::contract::picker::PickerLibraryCondition::Loading)
+        {
+            picker
+                .complete_library(loaded.recv_timeout(std::time::Duration::from_secs(5)).unwrap())
+                .unwrap();
+        }
+        let state: PickerState = serde_json::from_value(call(
+            &mut picker,
+            ShellMethod::Act,
+            json!(PickerIntent::Type { query: "tides".into() }),
+        ))
+        .unwrap();
+        let rows: Vec<_> = state.screen.sections.iter().flat_map(|s| &s.rows).collect();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].title, title);
+        assert_eq!(rows[0].citation_key.as_deref(), Some("reef"));
+        rows[0].id.clone()
+    };
+    write("reef", "Invented");
+    let first = open(Some(&path), "Invented Tides");
+    write("waves", "Revised");
+    assert_eq!(open(Some(&path), "Revised Tides"), first);
+    std::fs::rename(&path, &moved).unwrap();
+    assert_eq!(open(Some(&path), "Revised Tides"), first);
+    assert_eq!(open(Some(&moved), "Revised Tides"), first);
+    assert_eq!(open(None, "Revised Tides"), first);
+    assert_eq!(open(Some(&moved), "Revised Tides"), first);
 }

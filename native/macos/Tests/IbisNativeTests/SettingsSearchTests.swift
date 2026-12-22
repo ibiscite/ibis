@@ -8,7 +8,7 @@ final class SettingsSearchTests: XCTestCase {
     func testLatestEngineSearchLeadsToItsSetting() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let model = SettingsModel(engine: fixture.client(), defaults: TestDefaults()) { _ in }
+        let model = SettingsModel(engine: fixture.client()) { _ in }
         model.query = "paste"
         model.query = try XCTUnwrap(SettingsDeclaration.density.settingsKey)
         try await eventually { !model.searching }
@@ -21,23 +21,16 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(model.query, SettingsDeclaration.density.settingsKey)
     }
 
-    func testArrowsChooseWhichRankedResultReturnOpens() async throws {
+    func testTheCopyReceiptReplyControlsCopiedTextAvailability() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let model = SettingsModel(engine: fixture.client(), defaults: TestDefaults()) { _ in }
-        model.query = "paste"
-        try await eventually { !model.searching }
-        let matches = model.matches
-        guard matches.count > 1 else { return XCTFail("The query should find several settings") }
-        XCTAssertEqual(model.highlighted, matches.first?.id)
-        XCTAssertTrue(model.moveHighlight(1))
-        model.revealHighlighted()
-        XCTAssertEqual(model.revealed?.row, matches[1].id)
-        XCTAssertEqual(model.pane, matches[1].pane)
-        XCTAssertEqual(model.highlighted, matches[1].id)
-        XCTAssertEqual(model.query, "paste")
-        XCTAssertTrue(model.moveHighlight(-1))
-        XCTAssertEqual(model.highlighted, matches[0].id)
+        let engine = fixture.client()
+        let model = SettingsModel(engine: engine) { _ in }
+        for on in [false, true] {
+            model.apply(.set(key: .showCopyReceipt, value: .boolean(on)))
+            try await eventually { !model.busy && model.saved?.preferences.showCopyReceipt == on }
+            XCTAssertEqual(model.dependencyMet(for: SettingsDeclaration.showCopiedText), on)
+        }
     }
 
     func testReturnInSidebarSearchRevealsTheSelectedSetting() async throws {
@@ -59,7 +52,7 @@ final class SettingsSearchTests: XCTestCase {
         for size in sizes {
             _ = try await engine.setPreference(.giveBackClipboard, .boolean(false))
             let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
-                                                pasteAccess: { true }, defaults: TestDefaults()) { _ in }
+                                                pasteAccess: { true }) { _ in }
             let window = try XCTUnwrap(settings.window)
             window.setContentSize(size)
             settings.showWindow(nil)
@@ -100,13 +93,6 @@ final class SettingsSearchTests: XCTestCase {
         }
     }
 
-    func testRemembersThePaneInItsStore() {
-        let engine = EngineClient(binary: URL(fileURLWithPath: "/usr/bin/false"))
-        let defaults = TestDefaults()
-        SettingsModel(engine: engine, defaults: defaults) { _ in }.choose(.libraries)
-        XCTAssertEqual(SettingsModel(engine: engine, defaults: defaults) { _ in }.pane, .libraries)
-    }
-
     func testImportUsesTheExistingUndoBarAndPreservesTheLatestSettings() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
@@ -115,7 +101,7 @@ final class SettingsSearchTests: XCTestCase {
         _ = try await client.setPreference(.density, .string("compact"))
         _ = try await client.backupSettings(file, importing: false)
         _ = try await client.setPreference(.density, .string("comfortable"))
-        let model = SettingsModel(engine: client, defaults: TestDefaults()) { _ in }
+        let model = SettingsModel(engine: client) { _ in }
 
         model.backup(file, importing: true)
         try await eventually { !model.busy && model.resetUndo != nil }

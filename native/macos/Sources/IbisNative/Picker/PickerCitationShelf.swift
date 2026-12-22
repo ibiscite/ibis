@@ -32,9 +32,15 @@ struct PickerCitationShelf: View {
             PickerIconLine {
                 beak.centredOnCaps(of: citationFont)
             } content: {
-                citationLine
-                    .lineLimit(1)
-                    .anchor(.citationText)
+                HStack(alignment: .firstTextBaseline, spacing: scale.tightSpacing) {
+                    citationLine
+                        .lineLimit(1)
+                        .anchor(.citationText)
+                    Spacer(minLength: 0)
+                    if store.numbers, let key = store.citationDetailsKey {
+                        PickerKeycap(glyph: key.glyph).centredOnCaps(of: citationFont).allowsHitTesting(false)
+                    }
+                }
             } trailing: {
                 if store.added.count > 1 {
                     // How many references the citation holds, beside the disclosure that lists them.
@@ -57,7 +63,6 @@ struct PickerCitationShelf: View {
                     .centredOnCaps(of: citationFont)
                     .accessibilityHidden(true)
                     .anchor(.citationDisclosure)
-                    .pickerKeyHint(store.citationDetailsKey, shown: store.numbers)
             }
             .foregroundStyle(store.citationShelfPending ? .secondary : .primary)
             .padding(.vertical, scale.spacing)
@@ -80,6 +85,13 @@ struct PickerCitationShelf: View {
         .accessibilityValue([preview?.text, store.screen?.chosenLabel].compactMap { $0 }.joined(separator: ", "))
         .help([title, store.citationDetailsKey?.glyph].compactMap { $0 }.joined(separator: "  "))
         .contextMenu {
+            if store.canOpenCitationDetails, !store.citationDetailsOpen, store.highlight == nil,
+               let target = store.screen?.rowMenuTarget {
+                Menu(store.title(.rowMenu)) {
+                    ReferenceMenu(store: store, item: target)
+                }
+                Divider()
+            }
             if store.canOpenCitationDetails, let preview {
                 Button(PickerWords.text(.copyCitation)) { store.deliver(copyOnly: true) }
                 if preview.entry != nil { Button(PickerWords.text(.copyEntry), action: store.copyBibliography) }
@@ -113,7 +125,7 @@ struct PickerCitationShelf: View {
         .frame(width: scale.iconWidth, height: ceil(citationFont.ascender - citationFont.descender))
         .accessibilityHidden(true)
         .anchor(.citationQuote)
-        .onDrag { store.citationDrag?.provider() ?? NSItemProvider() }
+        .onDrag { [revision = store.state?.revision] in store.citationDrag(revision: revision) }
     }
 }
 
@@ -139,7 +151,11 @@ struct PickerCitationDetails: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(height: max(1, min(listHeight, available)))
-                .onChange(of: currentReference) { _, item in if let item { scroll.scrollTo(item) } }
+                .onChange(of: currentReference, initial: true) { _, item in
+                    store.focusedReference = item
+                    if let item { scroll.scrollTo(item) }
+                }
+                .onDisappear { store.focusedReference = nil }
             }
         }
         .padding(.top, store.searchVisible ? 0 : scale.spacing)
@@ -165,6 +181,22 @@ struct PickerCitationDetails: View {
 
     private var references: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if store.action(.keepOrder)?.enabled == true {
+                let kept = store.state?.keepOrder == true
+                HStack {
+                    Text(PickerWords.text(kept ? .orderKept : .orderStyle))
+                        .macTextStyle(.subheadline).foregroundStyle(.secondary)
+                    Spacer()
+                    Toggle(store.title(.keepOrder), isOn: Binding(
+                        get: { store.state?.keepOrder == true }, set: { store.send(.keepOrder(on: $0)) }
+                    ))
+                    .toggleStyle(.checkbox)
+                    .disabled(!store.canRun(.keepOrder))
+                }
+                .padding(.leading, scale.titleInset)
+                .padding(.trailing, scale.inset)
+                .padding(.vertical, scale.tightSpacing)
+            }
             ForEach(Array(targets.enumerated()), id: \.element) { index, item in
                 let entry = store.citation[index]
                 let selected = currentReference == item
@@ -172,10 +204,10 @@ struct PickerCitationDetails: View {
                           added: entry.added, note: entry.note, number: nil, density: store.density,
                           showItemType: store.showItemType, marksColumns: index == 0,
                           actions: RowActions(toggle: entry.added ? { remove(item) } : nil,
-                                              page: { store.edit(item) }, removes: true))
+                                              page: { store.edit(entry.editTarget) }, removes: true))
                     .onTapGesture {
                         selectedReference = item
-                        store.edit(item)
+                        store.edit(entry.editTarget)
                     }
                     .contextMenu { CitationReferenceActions(store: store, item: item) }
                     .id(item)
@@ -243,12 +275,15 @@ struct PickerCitationDetails: View {
     }
 }
 
-/// Back, Copy and the delivery, in the footer's one bordered style.
+/// Back and the available delivery actions, with Return's action prominent.
 struct PickerCitationDetailsFooter: View {
     @ObservedObject var store: PickerStore
     @Environment(\.pickerLayout) private var scale
 
     var body: some View {
+        let delivers = store.screen?.enterAction == .deliver
+        let copies = store.optionHeld || store.screen?.deliveryPlan.action == .copy
+        let canDeliver = store.canRun(store.optionHeld ? .copy : .deliver)
         HStack(spacing: scale.spacing) {
             // Back to the search, where the next reference joins this citation.
             Button {
@@ -259,23 +294,46 @@ struct PickerCitationDetailsFooter: View {
             }
             .anchor(.recoveryAction("Details Back"), if: ReviewState.requested != nil)
             Spacer(minLength: 0)
-            Button(PickerWords.text(.editCopy)) { store.deliver(copyOnly: true) }
-                .disabled(!store.canRun(.copy))
-                .anchor(.recoveryAction("Details Copy"), if: ReviewState.requested != nil)
-            if store.screen?.deliveryPlan.action == .paste {
+            if !delivers || !copies {
+                Button(PickerWords.text(.editCopy)) { store.deliver(copyOnly: true) }
+                    .disabled(!store.canRun(.copy))
+                    .anchor(.recoveryAction("Details Copy"), if: ReviewState.requested != nil)
+            }
+            if delivers {
                 ViewThatFits(in: .horizontal) {
                     Button(store.deliveryTitle) { store.deliver() }
                     Button(store.deliveryShortTitle) { store.deliver() }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!store.canRun(.deliver))
-                .anchor(.systemButton, if: store.canRun(.deliver) && ReviewState.requested != nil)
+                .disabled(!canDeliver)
+                .anchor(.systemButton, if: canDeliver && ReviewState.requested != nil)
+                .anchor(.recoveryAction("Details Copy"), if: copies && ReviewState.requested != nil)
             }
         }
         .buttonStyle(.bordered)
         .controlSize(scale.footerControlSize)
         .padding(.horizontal, scale.inset)
         .padding(.vertical, scale.rowInset)
+    }
+}
+
+struct ReferenceMenu: View {
+    @ObservedObject var store: PickerStore
+    let item: ItemRef
+
+    var body: some View {
+        let groups = store.referenceMenu(for: item)
+        ForEach(groups.indices, id: \.self) { index in
+            let group = groups[index]
+            let entries = ForEach(group.actions.indices, id: \.self) { i in
+                Button(group.actions[i].label, action: group.actions[i].perform)
+            }
+            if let label = group.label {
+                Menu(label) { entries }
+            } else {
+                entries
+            }
+        }
     }
 }
 

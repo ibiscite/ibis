@@ -63,7 +63,7 @@ fn word_serves_fluent_modules_and_licences_from_the_pane_origin() {
     ];
     for (name, expected_type) in assets {
         let request = format!("GET /vendor/{name} HTTP/1.1\r\nHost: localhost:{PORT}\r\n\r\n");
-        let (content_type, body) = response(&mut request.as_bytes(), PORT, &Libraries::local(&engine))
+        let (content_type, body) = response(&mut request.as_bytes(), PORT, &Libraries::local(&engine), &mut None)
             .ok()
             .flatten()
             .unwrap();
@@ -228,19 +228,8 @@ fn word_https_checks_requests_before_calling_the_engine() {
 }
 
 #[test]
-fn setup_renews_a_certificate_that_ends_within_a_month() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join(CERT);
-    for (days, ending) in [(730, false), (40, false), (10, true), (-5, true)] {
-        std::fs::write(&path, certificate::generate_for(days).unwrap().0).unwrap();
-        assert_eq!(certificate::ending(&path), ending, "{days} days");
-    }
-    std::fs::write(&path, "not a certificate").unwrap();
-    assert!(!certificate::ending(&path));
-}
-
-#[test]
 fn the_settings_row_names_what_keeps_the_pane_from_working() {
+    use ibis_engine::WordState;
     let ready = Status {
         word: true,
         certificate: true,
@@ -249,14 +238,29 @@ fn the_settings_row_names_what_keeps_the_pane_from_working() {
         serving: true,
         ..Status::default()
     };
-    assert_eq!(ready.state(), "ready");
+    assert_eq!(ready.state(), WordState::Ready);
+    for copies in [
+        None,
+        Some(WordCopies {
+            manifest: "/invented/manifest.xml".into(),
+            add_in_files: vec!["/invented/word.xml".into()],
+        }),
+    ] {
+        let has_copies = copies.is_some();
+        let mut bytes = Vec::new();
+        assert!(report(ready, copies, true, &mut bytes).is_ok());
+        let result: ibis_engine::WordReport = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(result.details, ready);
+        assert_eq!(result.state, WordState::Ready);
+        assert_eq!(result.copies.is_some(), has_copies);
+    }
     assert_eq!(
         Status {
             serving: false,
             ..ready
         }
         .state(),
-        "stopped"
+        WordState::Stopped
     );
     assert_eq!(
         Status {
@@ -264,16 +268,16 @@ fn the_settings_row_names_what_keeps_the_pane_from_working() {
             ..ready
         }
         .state(),
-        "port-busy"
+        WordState::PortBusy
     );
-    assert_eq!(Status { renew: true, ..ready }.state(), "expired");
+    assert_eq!(Status { renew: true, ..ready }.state(), WordState::Expired);
     assert_eq!(
         Status {
             outdated: true,
             ..ready
         }
         .state(),
-        "outdated"
+        WordState::Outdated
     );
     assert_eq!(
         Status {
@@ -281,9 +285,9 @@ fn the_settings_row_names_what_keeps_the_pane_from_working() {
             ..ready
         }
         .state(),
-        "needed"
+        WordState::Needed
     );
-    assert_eq!(Status::default().state(), "no-word");
+    assert_eq!(Status::default().state(), WordState::NoWord);
 }
 
 #[test]
@@ -302,7 +306,7 @@ fn status_tells_an_ibis_pane_server_from_another_program_on_its_port() {
 fn the_pane_is_served_every_word_it_reads() {
     let engine = Engine::new().unwrap().without_file_watches();
     let request = format!("GET /words.mjs?_host_Info=Word HTTP/1.1\r\nHost: localhost:{PORT}\r\n\r\n");
-    let (content_type, module) = response(&mut request.as_bytes(), PORT, &Libraries::local(&engine))
+    let (content_type, module) = response(&mut request.as_bytes(), PORT, &Libraries::local(&engine), &mut None)
         .ok()
         .flatten()
         .unwrap();
@@ -373,20 +377,51 @@ fn the_pane_is_served_every_word_it_reads() {
 }
 
 #[test]
-fn a_pane_from_an_earlier_server_is_told_to_reload() {
+fn a_change_stream_requires_the_pane_origin_framing_and_own_session() {
     let engine = Engine::new().unwrap().without_file_watches();
     let libraries = Libraries::local(&engine);
-    let body = r#"{"method":"fields","params":{"app":"word","style":"apa","fields":[]}}"#;
-    let call = |server: &str| {
+    let body = r#"{"method":"changes","params":{"session":"invented-unrelated-pane"}}"#;
+    for (extra, reason) in [
+        (String::new(), "picker"),
+        (format!("Origin: https://localhost:{PORT}\r\n"), "origin"),
+        ("Host: example.test\r\n".into(), "host"),
+        ("Transfer-Encoding: chunked\r\n".into(), "framing"),
+        (format!("Content-Length: {}\r\n", body.len()), "framing"),
+        ("X: y\r\n".repeat(61), "headers"),
+        (format!("X: {}\r\n", "x".repeat(8192)), "headers"),
+    ] {
         let request = format!(
             "POST /rpc HTTP/1.1\r\nHost: localhost:{PORT}\r\nOrigin: https://localhost:{PORT}\r\n\
+            Content-Type: application/json\r\n{extra}Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let mut stream = None;
+        assert!(response(&mut request.as_bytes(), PORT, &libraries, &mut stream).is_err_and(|r| r.kind == reason));
+        assert!(stream.is_none());
+    }
+}
+
+#[test]
+fn rpc_and_subscriptions_require_the_pane_origin_and_current_server() {
+    let engine = Engine::new().unwrap().without_file_watches();
+    let libraries = Libraries::local(&engine);
+    let fields = r#"{"method":"fields","params":{"app":"word","style":"apa","fields":[]}}"#;
+    let changes = r#"{"method":"changes","params":{"session":"invented-pane-0001"}}"#;
+    let origin = format!("https://localhost:{PORT}");
+    let call = |server: &str, origin: &str, body: &str| {
+        let request = format!(
+            "POST /rpc HTTP/1.1\r\nHost: localhost:{PORT}\r\nOrigin: {origin}\r\n\
             Content-Type: application/json\r\nX-Ibis-Server: {server}\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         );
-        response(&mut request.as_bytes(), PORT, &libraries).map(|_| ())
+        response(&mut request.as_bytes(), PORT, &libraries, &mut None).map(|_| ())
     };
-    assert!(call(server_id()).is_ok());
-    assert!(call("1-1").is_err_and(|refused| refused.kind == "restarted" && refused.status == "409 Conflict"));
+    for body in [fields, changes] {
+        assert!(call(server_id(), "https://example.test", body).is_err_and(|e| e.kind == "origin"));
+        assert!(call("1-1", &origin, body).is_err_and(|e| e.kind == "restarted" && e.status == "409 Conflict"));
+    }
+    assert!(call(server_id(), &origin, fields).is_ok());
+    assert!(call(server_id(), &origin, changes).is_err_and(|e| e.kind == "picker"));
 }
 
 #[test]

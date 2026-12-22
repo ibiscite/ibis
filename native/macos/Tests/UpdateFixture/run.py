@@ -4,7 +4,6 @@
 import argparse
 import functools
 import http.server
-import io
 import json
 import os
 from pathlib import Path
@@ -96,23 +95,38 @@ def publish(case, served, next_app, base_url, sparkle, key, other_key):
 
 def engine_call(installed, configuration, *calls):
     # Use the bundled CLI and the same pipe protocol as the native engine fallback.
-    frames = []
-    for index, (method, params) in enumerate(calls, 1):
-        body = json.dumps(dict(jsonrpc="2.0", id=index, method=method, params=params)).encode()
-        frames.extend((f"Content-Length: {len(body)}\r\n\r\n".encode(), body))
-    output = command(installed / "Contents/MacOS/ibis", "__picker_stdio",
-                     input=b"".join(frames), stdout=subprocess.PIPE,
-                     env={**os.environ, "IBIS_CONFIG_DIR": str(configuration)})
-    replies = io.BytesIO(output.stdout)
-    results = []
-    for index in range(1, len(calls) + 1):
-        header = replies.readline()
-        assert header.startswith(b"Content-Length: "), header
-        assert replies.readline() == b"\r\n"
-        response = json.loads(replies.read(int(header.removeprefix(b"Content-Length: "))))
-        assert response["id"] == index and "result" in response, response
-        results.append(response["result"])
-    return results
+    with subprocess.Popen([installed / "Contents/MacOS/ibis", "__picker_stdio"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          env={**os.environ, "IBIS_CONFIG_DIR": str(configuration)}) as process:
+        def receive():
+            header = process.stdout.readline()
+            assert header.startswith(b"Content-Length: "), header
+            assert process.stdout.readline() == b"\r\n"
+            return json.loads(process.stdout.read(int(header.removeprefix(b"Content-Length: "))))
+
+        timer = threading.Timer(MAX_WAIT, process.kill)
+        timer.start()
+        results = []
+        try:
+            for index, (method, params) in enumerate(calls, 1):
+                if callable(params):
+                    params = params(results[-1])
+                body = json.dumps(dict(jsonrpc="2.0", id=index, method=method, params=params)).encode()
+                process.stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+                process.stdin.flush()
+                response = receive()
+                assert response["id"] == index and "result" in response, response
+                result = response["result"]
+                if method == "library/open" and result["libraries"][0]["condition"] == "loading":
+                    change = receive()
+                    assert change["method"] == "ibis/libraryChanged" and change["params"]["revision"] == result["revision"]
+                    result = change["params"]
+                results.append(result)
+            process.stdin.close()
+            assert process.wait(timeout=MAX_WAIT) == 0
+        finally:
+            timer.cancel()
+        return results
 
 
 def seed_draft(installed, configuration):
@@ -120,17 +134,18 @@ def seed_draft(installed, configuration):
     _, _, _, selected = engine_call(
         installed, configuration,
         ("settings", {"library_file": str(library), "appearance": "dark", "text_size": "larger"}),
-        ("picker/open", {"language": "en-US"}),
+        ("library/open", {"language": "en-US"}),
         ("picker/act", {"intent": "type", "query": "shorelines"}),
         ("picker/act", {"intent": "add"}),
     )
-    row = selected["citation"][0]["row"]
     locator = {"term": "page", "value": "7"}
     _, draft = engine_call(
         installed, configuration,
-        ("picker/open", {"language": "en-US", "resume": True}),
-        ("picker/act", {"intent": "details", "item": row["id"], "details": {"locator": locator}}),
+        ("library/open", {"language": "en-US", "resume": True}),
+        ("picker/act", lambda opened: {"intent": "details", "target": opened["state"]["citation"][0]["edit_target"],
+                                       "details": {"locator": locator}}),
     )
+    assert draft["citation"][0]["row"]["id"] == selected["citation"][0]["row"]["id"]
     assert draft["citation"][0]["details"]["locator"] == locator, draft
     assert draft["screen"]["preview"]["text"] == "(Okafor & Lin, 2019, p. 7)", draft
     return draft
@@ -140,7 +155,7 @@ def verify_draft(installed, configuration, before):
     settings, opened = engine_call(
         installed, configuration,
         ("settings", {}),
-        ("picker/open", {"language": "en-US", "resume": True}),
+        ("library/open", {"language": "en-US", "resume": True}),
     )
     assert settings["appearance"] == "dark" and settings["text_size"] == "larger", settings
     assert settings["library"]["name"] == "Review.csljson", settings

@@ -3,7 +3,7 @@
 use ibis_engine::{Cancellation, CheckRequest, CheckResult, Engine};
 use ibis_sources::document::{CHILD_ARGUMENT, Refusal};
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 #[test]
 fn the_engine_checks_a_manuscript_through_the_child() {
@@ -65,7 +65,9 @@ fn the_engine_checks_a_manuscript_through_the_child() {
 
 #[test]
 fn the_child_refuses_a_damaged_request() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ibis"))
+    let home = ibis_engine::test_support::TestHome::new().unwrap();
+    let mut child = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
         .arg(CHILD_ARGUMENT)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

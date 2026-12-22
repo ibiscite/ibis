@@ -10,41 +10,31 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "kebab-case")]
 pub enum SettingsPageId {
     General,
-    Picker,
-    Citing,
     Libraries,
-    Connections,
+    Citing,
+    Editors,
+    Sync,
     Shortcuts,
+    Ai,
+    About,
+    Picker,
     Permissions,
     Advanced,
-    About,
-    Word,
-    Editors,
-    Ai,
-    Online,
-    Doi,
-    Retractions,
-    Links,
 }
 
 impl SettingsPageId {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 11] = [
         Self::General,
-        Self::Picker,
-        Self::Citing,
         Self::Libraries,
-        Self::Connections,
+        Self::Citing,
+        Self::Editors,
+        Self::Sync,
         Self::Shortcuts,
+        Self::Ai,
+        Self::About,
+        Self::Picker,
         Self::Permissions,
         Self::Advanced,
-        Self::About,
-        Self::Word,
-        Self::Editors,
-        Self::Ai,
-        Self::Online,
-        Self::Doi,
-        Self::Retractions,
-        Self::Links,
     ];
 }
 
@@ -59,6 +49,9 @@ pub enum SettingsRowId {
     AboutDiagnostics,
     ReloadLibrary,
     LibraryDetails,
+    LibrarySync,
+    /// zotero.org libraries, read without the Zotero app.
+    ZoteroWeb,
     ImportPreflight,
     KeptBib,
     ZoteroProfile,
@@ -120,14 +113,8 @@ pub enum SettingsRowId {
     ScreenAccess,
     PauseAi,
     InstallCli,
-    ConnectionWord,
     ConnectionLibreOffice,
-    ConnectionEditors,
-    ConnectionAi,
-    ConnectionOnline,
-    ConnectionDoi,
-    ConnectionRetractions,
-    ConnectionLinks,
+    ConnectionGoogleDocs,
     OnlineServices,
     UnpaywallEmail,
     PreviewPanel,
@@ -326,7 +313,7 @@ macro_rules! declared_choice {
 pub enum OnlineService {
     /// doi.org, Crossref and DataCite: DOI lookups, DOI checks and retraction checks.
     Crossref,
-    /// NCBI PubMed: PMID lookups.
+    /// NCBI PubMed and PubMed Central: PMID and PMCID lookups.
     Pubmed,
     /// arXiv: arXiv ID lookups.
     Arxiv,
@@ -334,6 +321,11 @@ pub enum OnlineService {
     OpenLibrary,
     /// OpenAlex: title and text lookups.
     Openalex,
+    /// Wikidata: item lookups by QID.
+    Wikidata,
+    ClinicalTrials,
+    FederalRegister,
+    CourtListener,
     /// The Internet Archive's Wayback Machine: snapshots of links.
     Wayback,
     /// The websites references link to: link checks.
@@ -345,12 +337,16 @@ pub enum OnlineService {
 }
 
 impl OnlineService {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 13] = [
         Self::Crossref,
         Self::Pubmed,
         Self::Arxiv,
         Self::OpenLibrary,
         Self::Openalex,
+        Self::Wikidata,
+        Self::ClinicalTrials,
+        Self::FederalRegister,
+        Self::CourtListener,
         Self::Wayback,
         Self::Websites,
         Self::Unpaywall,
@@ -359,12 +355,15 @@ impl OnlineService {
 
     /// The services that look up a reference to add: what the picker's
     /// "Turn on Online actions to add references?" turns on.
-    pub const LOOKUP: [Self; 5] = [
+    pub const LOOKUP: [Self; 8] = [
         Self::Crossref,
         Self::Pubmed,
         Self::Arxiv,
         Self::OpenLibrary,
         Self::Openalex,
+        Self::Wikidata,
+        Self::ClinicalTrials,
+        Self::FederalRegister,
     ];
 
     /// The id the settings file and the command line use.
@@ -375,6 +374,10 @@ impl OnlineService {
             Self::Arxiv => "arxiv",
             Self::OpenLibrary => "open-library",
             Self::Openalex => "openalex",
+            Self::Wikidata => "wikidata",
+            Self::ClinicalTrials => "clinical-trials",
+            Self::FederalRegister => "federal-register",
+            Self::CourtListener => "court-listener",
             Self::Wayback => "wayback",
             Self::Websites => "websites",
             Self::Unpaywall => "unpaywall",
@@ -567,6 +570,20 @@ pub enum SettingsReadRequest {
     Discover {},
 }
 
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsWatchResult {
+    pub generation: u64,
+    /// None when the wait budget elapsed without a change.
+    pub snapshot: Option<SettingsResult>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct LibraryWatchResult {
+    pub generation: u64,
+    /// When libraries change, include library discovery in the snapshot.
+    pub snapshot: Option<SettingsResult>,
+}
+
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SettingsAiRequest {}
@@ -608,7 +625,7 @@ pub struct SettingsAiApp {
     pub id: String,
     pub name: String,
     pub status: String,
-    /// The proposed new entry when updating a file-backed connection.
+    /// The reviewed local command or entry. Previous credentials stay private.
     pub preview: Option<String>,
     pub action: Option<SettingsAiAction>,
 }
@@ -637,6 +654,7 @@ pub struct SettingsAiResult {
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 pub struct SettingsAiActivity {
+    pub succeeded: bool,
     pub time: u64,
     pub tool: String,
     pub library: Option<super::LibraryId>,
@@ -720,9 +738,6 @@ pub enum SettingsChangeRequest {
     KeepBib {
         file: Option<String>,
     },
-    CreateFile {
-        file: String,
-    },
     RestoreNightly {},
     /// Put every setting back as it came, keeping the library, this
     /// computer's grants and writing data. Keys Ibis does not know go too.
@@ -797,12 +812,6 @@ pub enum SettingsChangeRequest {
     ChooseWritingPlaces {
         places: Vec<WritingPlace>,
     },
-    /// Applies the recommended settings (on) or clears them (off). Applying
-    /// turns the bundle's switches on, its extras off and the online services
-    /// back to the basic lookups; clearing turns the bundle's switches off.
-    UseRecommended {
-        on: bool,
-    },
     SetCitationLocale {
         locale: Option<String>,
     },
@@ -828,8 +837,17 @@ pub enum SettingsChangeRequest {
         library: String,
         include: bool,
     },
-    /// Remove the zotero.org key from this computer's password store.
-    ForgetZoteroWebKey {},
+    /// Delete only this account from the native store.
+    ForgetAccount {
+        purpose: SettingsEntryPurpose,
+    },
+    /// Ask zotero.org for changes to the chosen libraries now, and answer
+    /// once it has replied.
+    SyncZoteroWeb {},
+    /// An opaque, single-use choice from the current library review.
+    ReviewSync {
+        ticket: String,
+    },
     /// Text typed in an entry, for what the entry is for.
     Enter {
         purpose: SettingsEntryPurpose,
@@ -854,16 +872,24 @@ pub enum SettingsChangeRequest {
     },
     /// Apply the settings another computer kept in the backup folder. The
     /// reply carries an Undo, as a restore does.
-    ApplyFolderBackup {},
+    ApplyFolderBackup {
+        identity: Fingerprint,
+    },
     /// Keep this computer's settings over the copy another computer kept;
     /// that copy is not offered again.
-    KeepMySettings {},
+    KeepMySettings {
+        identity: Fingerprint,
+    },
 }
 
 /// An engine-declared destination within the Settings window.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsDetailTarget {
+    /// A folder chosen for inspection only. No durable grant or pairing.
+    LibrarySync {
+        folder: Option<String>,
+    },
     Library {},
     ZoteroProfile {},
     ZoteroGroups {},
@@ -939,13 +965,10 @@ pub enum SettingsDetailControl {
         selected: String,
         options: Vec<SettingsDetailChoice>,
     },
-    /// A text field with a button: the shell sends what was typed back as
-    /// `SettingsChangeRequest::Enter` with `purpose`, and clears the field.
-    /// A `secret` field hides what is typed and is never prefilled.
-    Entry {
+    /// Always start blank and clear before sending SettingsChangeRequest::Enter.
+    SecretEntry {
         placeholder: String,
         label: String,
-        secret: bool,
         purpose: SettingsEntryPurpose,
     },
 }
@@ -957,6 +980,9 @@ pub enum SettingsEntryPurpose {
     /// A zotero.org API key: checked with zotero.org, then kept in this
     /// computer's password store, never in the settings file.
     ZoteroWebKey,
+    ZenodoToken,
+    ZenodoSandboxToken,
+    GistToken,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -996,10 +1022,6 @@ pub enum SettingsDetailAction {
     OpenLink {
         url: String,
     },
-    Library {
-        fix: super::picker::PickerFix,
-        file: Option<String>,
-    },
     PickFile {
         purpose: SettingsFilePurpose,
     },
@@ -1008,7 +1030,7 @@ pub enum SettingsDetailAction {
     },
 }
 
-/// Where Windows and Linux updates come from. The Mac's Sparkle keeps its own.
+/// The channel shared by the desktop updaters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum UpdateChannel {
@@ -1016,7 +1038,7 @@ pub enum UpdateChannel {
     Nightly,
 }
 
-/// The Windows and Linux updater, asked by the app.
+/// The desktop updater, asked by the app.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum UpdatesRequest {
@@ -1025,7 +1047,7 @@ pub enum UpdatesRequest {
     /// Look for a newer build. An automatic check is skipped while the last
     /// one is fresh or checks are off; `now` is the person pressing Check Now.
     Check { now: bool },
-    /// Download the newer build and check it; Windows also puts it in place.
+    /// Download the newer build and check it before relaunch.
     Install {},
     /// Turn automatic checks on or off.
     SetChecks { on: bool },
@@ -1041,8 +1063,7 @@ pub enum UpdatesState {
     Checked,
     Available,
     Failed,
-    /// Downloaded and checked: Windows restarts into it, Linux opens it in
-    /// the system's installer.
+    /// Downloaded and checked, ready for relaunch.
     Ready,
 }
 
@@ -1063,10 +1084,9 @@ pub struct UpdatesResult {
     /// The release page, for "What's New".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
-    /// Linux: the checked `.deb` to hand to the system installer.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub file: Option<String>,
-    /// Windows: the new files are in place; restart the app to use them.
+    /// Native schedulers use this interval for automatic checks.
+    pub interval_seconds: u64,
+    /// Run the engine's replacement child and quit once safe to restart.
     pub restart: bool,
     pub checks: bool,
     pub channel: UpdateChannel,
@@ -1084,6 +1104,7 @@ pub struct UpdatesResult {
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum SettingsFilePurpose {
+    SyncFolder,
     ImportSettings,
     ExportSettings,
     ImportStyle,
@@ -1104,6 +1125,34 @@ pub struct FoundLibrary {
     pub name: String,
     /// Where Ibis found it, in words: "Open in JabRef".
     pub found_in: String,
+}
+
+/// The Choose Library sheet: a title, a line under it, one button per way,
+/// in this order, then Cancel.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsLibrarySources {
+    pub title: String,
+    pub hint: String,
+    pub sources: Vec<SettingsLibrarySource>,
+    pub cancel: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsLibrarySource {
+    pub id: SettingsLibrarySourceId,
+    pub label: String,
+}
+
+/// What a Choose Library button does. `zotero` and `previous-zotero` send
+/// `ChooseZotero` and `RestoreNightly`; `zotero-web` opens the zotero.org
+/// detail page; `file` opens the system's file chooser.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingsLibrarySourceId {
+    PreviousZotero,
+    Zotero,
+    ZoteroWeb,
+    File,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -1140,6 +1189,10 @@ pub struct SettingsBackupFolder {
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SettingsFolderOffer {
+    /// Identifies the copy alone, so notifications survive local edits.
+    pub copy_fingerprint: Fingerprint,
+    /// Identifies this copy and the changes reviewed against local settings.
+    pub identity: Fingerprint,
     /// "Newer settings from your Mac", in words.
     pub text: String,
     /// When the other computer saved them, in seconds since 1970.
@@ -1157,20 +1210,6 @@ pub struct SettingsFolderChange {
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct SettingsRecommendedState {
-    pub state: RecommendedState,
-    pub text: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum RecommendedState {
-    On,
-    Customised,
-    Off,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SettingsRowState {
     pub row: SettingsRowId,
     pub text: String,
@@ -1178,9 +1217,13 @@ pub struct SettingsRowState {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsResult {
-    /// The most recent confirmed picker deliveries in this engine.
+    /// An invented reference rendered with the current picker fields.
+    pub appearance_sample: super::picker::PickerRow,
+    pub tray_library: super::picker::TrayLibrary,
+    pub tray_paste: super::picker::TrayPaste,
+    /// Citation and bibliography commands for confirmed deliveries, newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub recent_picker_citations: Vec<super::picker::PickerRecentCitation>,
+    pub recent_copies: Vec<super::picker::RecentCopy>,
     pub preferences: Preferences,
     pub changed_rows: Vec<SettingsRowId>,
     pub default_format: Option<String>,
@@ -1224,8 +1267,8 @@ pub struct SettingsResult {
     /// link: it shows the word, dimmed, with a chevron, and opens its detail.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub row_states: Vec<SettingsRowState>,
-    /// Whether the recommended settings are on, customised or off, with the word to show.
-    pub recommended: SettingsRecommendedState,
+    /// No selected source and no records in the built-in library.
+    pub first_run: bool,
     /// The email sent to Unpaywall, if one is set.
     pub unpaywall_email: Option<String>,
     /// The `.bib` Ibis keeps of the open libraries, if one is chosen.
@@ -1239,6 +1282,10 @@ pub struct SettingsResult {
     /// to offer in one click. Only a discovery read fills it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub found_libraries: Option<Vec<FoundLibrary>>,
+    /// The ways to choose a library, in order and in words: one Choose
+    /// Library sheet on every system. Only a discovery read fills it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub library_sources: Option<SettingsLibrarySources>,
     pub file: SettingsFile,
     pub version: String,
     pub about_links: Vec<AboutLink>,

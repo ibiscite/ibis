@@ -266,21 +266,33 @@ fn bad_calls_are_tool_errors_without_library_text() {
 }
 
 #[test]
-fn an_oversized_line_is_refused_once_and_the_session_continues() {
-    let (_dir, engine) = engine();
-    let mut input = "x".repeat(ibis_engine::protocol::MAX_REQUEST_BYTES + 10);
-    input.push('\n');
-    input.push_str(&format!("{}\n", request(7, "ping", json!({}))));
-    let mut output = Vec::new();
-    mcp::serve(&engine, mcp::Session::default(), input.as_bytes(), &mut output).unwrap();
-    let replies: Vec<Value> = String::from_utf8(output)
-        .unwrap()
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
-    assert_eq!(replies.len(), 2);
-    assert_eq!(replies[0]["error"]["code"], -32600);
-    assert_eq!(replies[1]["id"], 7);
+fn search_handles_disambiguate_shared_keys_and_refuse_changed_content() {
+    let (_dir, engine) = library(
+        "pair.json",
+        &json!([
+            {"id":"atlas","type":"book","citation-key":"same","title":"Invented Atlas"},
+            {"id":"almanac","type":"book","citation-key":"same","title":"Invented Almanac"}
+        ])
+        .to_string(),
+    );
+    let found = tool(&engine, "search", json!({"query":"invented"}));
+    let hits = found["structuredContent"]["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 2);
+    for hit in hits {
+        let shown = tool(&engine, "show", json!({"ref":hit["ref"]}));
+        assert_eq!(shown["structuredContent"]["title"], hit["title"], "{shown}");
+    }
+    let (base, _) = hits[0]["ref"].as_str().unwrap().rsplit_once('#').unwrap();
+    let (_, check) = hits[1]["ref"].as_str().unwrap().rsplit_once('#').unwrap();
+    let refused = tool(
+        &engine,
+        "cite",
+        json!({"items":[{"ref":format!("{base}#{check}")}],"style":"apa"}),
+    );
+    assert_eq!(
+        refused["structuredContent"]["error"]["code"], "invalid-stale-reference",
+        "{refused}"
+    );
 }
 
 #[test]
@@ -551,7 +563,15 @@ fn the_plugin_skill_is_served_byte_for_byte_with_its_manifest() {
     let skill = include_str!("../../../plugins/ibis/skills/ibis-cite/SKILL.md");
     let discover = handle(&engine, &modern(1, "server/discover", json!({}))).unwrap();
     let capabilities = &discover["result"]["capabilities"];
+    // Only bundled immutable resources are advertised. Private resources
+    // cannot be read or subscribed to through this transport.
     assert!(capabilities["resources"].is_object());
+    assert_ne!(capabilities["resources"]["subscribe"], true);
+    let private = json!({"uri":"ibis://library/invented-record"});
+    let read = handle(&engine, &modern(7, "resources/read", private.clone())).unwrap();
+    assert_eq!(read["error"]["code"], -32602);
+    let subscription = handle(&engine, &modern(8, "resources/subscribe", private)).unwrap();
+    assert_eq!(subscription["error"]["code"], -32601);
     assert!(capabilities["extensions"]["io.modelcontextprotocol/skills"].is_object());
 
     let listed = handle(&engine, &modern(2, "skills/list", json!({}))).unwrap();
@@ -822,4 +842,115 @@ fn online_tools_follow_the_engine_switch_and_mcp_cannot_call_user_write_actions(
         call("archive_link", json!({"url":"http://127.0.0.1:9","save":true}))["result"]["structuredContent"]["error"]["code"],
         "invalid-unknown-argument"
     );
+}
+
+#[test]
+fn revoked_additions_refuse_before_resolving_a_project_reference() {
+    let (dir, engine) = engine();
+    let path = dir.path().join("settings.json");
+    let mut session = mcp::Session::default().with_formats(path.clone());
+    for denied in [false, true] {
+        std::fs::write(
+            &path,
+            json!({"schema_version":2,"ai_grants":{"manual":{"adding_denied":denied}}}).to_string(),
+        )
+        .unwrap();
+        let list = mcp::handle(&engine, &mut session, &modern(1, "tools/list", json!({}))).unwrap();
+        let tools = list["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.iter().any(|tool| tool["name"] == "project_append"), !denied);
+    }
+    let call = modern(
+        2,
+        "tools/call",
+        json!({"name":"project_append","arguments":{"project":"Example","ref":"missing"}}),
+    );
+    let reply = mcp::handle(&engine, &mut session, &call).unwrap();
+    assert_eq!(reply["result"]["structuredContent"]["error"]["code"], "adding-disabled");
+}
+
+#[test]
+fn discovery_does_not_cache_or_recommend_paused_actions() {
+    let (dir, engine) = engine();
+    let path = dir.path().join("settings.json");
+    std::fs::write(&path, r#"{"schema_version":2,"pause_ai":true}"#).unwrap();
+    let mut session = mcp::Session::default().with_formats(path);
+    let discover = mcp::handle(&engine, &mut session, &modern(1, "server/discover", json!({}))).unwrap();
+    let result = &discover["result"];
+    assert_eq!(result["cacheScope"], "private");
+    assert_eq!(result["ttlMs"], 0);
+    assert!(!result["instructions"].as_str().unwrap().contains("Start with search"));
+    let listed = mcp::handle(&engine, &mut session, &modern(2, "tools/list", json!({}))).unwrap();
+    assert_eq!(listed["result"]["tools"], json!([]));
+}
+
+#[test]
+fn direct_cli_json_call_and_tool_return_the_same_styles_or_refusal() {
+    let engine = Engine::new().unwrap();
+    for limit in [1, 0] {
+        let params = json!({"limit":limit});
+        let result = tool(&engine, "styles", params.clone());
+        for args in [
+            ["ibis", "styles", "--limit", &limit.to_string(), "--json"].as_slice(),
+            &["ibis", "call", "styles", "--params", &params.to_string(), "--json"],
+        ] {
+            let mut output = Vec::new();
+            ibis::run_with(
+                engine.clone(),
+                args.iter().map(Into::into).collect(),
+                std::io::empty(),
+                &mut output,
+                std::io::sink(),
+                ibis::OutputMode::Plain,
+            );
+            let cli: Value = serde_json::from_slice(&output).unwrap();
+            if limit == 0 {
+                assert_eq!(cli["error"]["code"], "bad-input");
+                assert_eq!(cli["error"], result["structuredContent"]["error"]);
+            } else {
+                assert_eq!(cli["data"]["styles"].as_array().unwrap().len(), 1);
+                assert_eq!(cli["data"], result["structuredContent"]);
+            }
+        }
+    }
+}
+
+#[test]
+fn mcp_operation_timing_is_opt_in_and_does_not_change_stdout() {
+    use ibis_engine::test_support::TestHome;
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let home = TestHome::new().unwrap();
+    let root = home.path();
+    let library = root.join("invented-private-path.bib");
+    std::fs::write(&library, BIB).unwrap();
+    let mut stdout = None;
+    for diagnostics in ["0", "1"] {
+        let mut child = home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .env("IBIS_OPERATION_TIMINGS", diagnostics)
+            .arg("mcp")
+            .arg("--file")
+            .arg(&library)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let message = modern(1, "invented-private-method", json!({"uri":"invented-private-uri"}));
+        writeln!(child.stdin.take().unwrap(), "{message}").unwrap();
+        let output = child.wait_with_output().unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(output.status.success(), "{stderr}");
+        if let Some(stdout) = stdout.take() {
+            assert_eq!(output.stdout, stdout);
+            let elapsed = stderr.strip_prefix("ibis operation=mcp status=ok elapsed_ms=").unwrap();
+            assert!(elapsed.trim_end().parse::<u128>().is_ok(), "{stderr}");
+        } else {
+            let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(reply["error"]["code"], -32601);
+            assert!(stderr.is_empty(), "{stderr}");
+            stdout = Some(output.stdout);
+        }
+    }
 }

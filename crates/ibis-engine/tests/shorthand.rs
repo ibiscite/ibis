@@ -2,8 +2,9 @@
 //! read as a page, or its opening "See" read as a signal, is a citation that is
 //! silently wrong. Every entry here is invented.
 #![cfg(test)]
+use crate::support::properties;
 use ibis_core::{contract::*, search::normalize};
-use ibis_engine::{Cancellation, Engine, Method};
+use ibis_engine::{Cancellation, Engine, SearchResult, request::SearchRequest};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -147,27 +148,33 @@ fn engine(entry: &Entry) -> Engine {
     Engine::from_snapshot(Arc::new(snapshot))
 }
 
-fn read(engine: &Engine, query: &str) -> Value {
+fn read(engine: &Engine, query: &str) -> SearchResult {
     engine
-        .dispatch(
-            Method::Search,
-            &json!({"query": query, "interpret_locator": true}),
+        .search(
+            &SearchRequest {
+                query: query.into(),
+                limit: 10,
+                libraries: None,
+                tag: None,
+                collection: None,
+                display: None,
+                context: None,
+                interpret_locator: true,
+            },
             &Cancellation::default(),
         )
         .unwrap()
-        .data
 }
 
-/// Every text a person passes through while typing `text`, then `text` itself.
+/// Every nonempty prefix a person passes through before finishing `text`.
 fn typing(text: &str) -> impl Iterator<Item = &str> {
     text.char_indices()
         .map(|(i, _)| &text[..i])
-        .chain([text])
         .filter(|typed| !typed.trim().is_empty())
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(256))]
+    #![proptest_config(properties::config(256))]
 
     #[test]
     fn typing_a_reference_never_reads_its_words_as_shorthand(entry in entry()) {
@@ -179,17 +186,17 @@ proptest! {
         // Typed as stored, and as a person types it: lower case, no accents or punctuation.
         let folded = normalize(&entry.title);
         for whole in [entry.title.as_str(), &folded, &author_year, &entry.key] {
-            for typed in typing(whole).filter(|typed| whole != author_year || typed.len() <= name + 1 || *typed == whole) {
-                let data = read(&engine, typed);
-                prop_assert!(data.get("shorthand").is_none(), "{typed:?} in {entry:?}: {}", data["shorthand"]);
+            for typed in typing(whole).filter(|typed| whole != author_year || typed.len() <= name + 1).chain([whole]) {
+                if typed.trim().is_empty() {
+                    continue;
+                }
+                let answer = read(&engine, typed);
+                prop_assert!(answer.shorthand.is_none(), "{typed:?} in {entry:?}: {:?}", answer.shorthand);
+                if typed == whole && typed.contains(char::is_alphanumeric) {
+                    let keys: Vec<_> = answer.hits.iter().map(|hit| hit.item.object.id().key.as_str()).collect();
+                    prop_assert!(keys.contains(&entry.key.as_str()), "{whole:?} in {entry:?}: {keys:?}");
+                }
             }
-            // The words are kept and they find the entry, when they hold a word at all.
-            if !whole.contains(char::is_alphanumeric) {
-                continue;
-            }
-            let data = read(&engine, whole);
-            let titles: Vec<_> = data["hits"].as_array().unwrap().iter().map(|hit| hit["item"]["object"]["data"]["csl"]["title"].clone()).collect();
-            prop_assert!(titles.contains(&json!(entry.title)), "{whole:?} in {entry:?}: {titles:?}");
         }
     }
 
@@ -201,15 +208,15 @@ proptest! {
             .into_iter()
             .flat_map(|whole| [(format!("{whole} 22"), false), (format!("{whole}, 22"), true)]);
         for (typed, asked) in typed {
-            let data = read(&engine, &typed);
-            let shorthand = &data["shorthand"];
-            prop_assert!(shorthand.get("prefix").is_none(), "{typed:?} in {entry:?}: {shorthand}");
-            let value = &shorthand["locator"]["locator"]["value"];
-            prop_assert!(value.is_null() || value == "22", "{typed:?} in {entry:?}: {shorthand}");
+            let answer = read(&engine, &typed);
+            let shorthand = answer.shorthand.as_ref();
+            prop_assert!(shorthand.and_then(|parsed| parsed.prefix.as_ref()).is_none(), "{typed:?} in {entry:?}: {shorthand:?}");
+            let value = shorthand.and_then(|parsed| parsed.locator.as_ref()).map(|locator| locator.locator.value.as_str());
+            prop_assert!(value.is_none_or(|value| value == "22"), "{typed:?} in {entry:?}: {shorthand:?}");
             // A title holding ", 22" or a locator of its own ("§ 22") keeps the comma: no page,
             // shown as typed.
             if asked && !entry.title.contains(", 22") && !entry.title.contains("§ 22") {
-                prop_assert_eq!(value, "22", "{:?} in {:?}: {}", typed, entry, shorthand);
+                prop_assert_eq!(value, Some("22"), "{:?} in {:?}: {:?}", typed, entry, shorthand);
             }
         }
     }
@@ -227,14 +234,14 @@ fn a_numeric_title_stays_searchable_when_its_words_form_an_unheld_isbn() {
     let engine = engine(&entry);
     let query = "417 12 34 417";
     let answer = read(&engine, query);
-    assert_eq!(answer["hits"][0]["item"]["object"]["data"]["csl"]["title"], entry.title);
-    assert!(answer.get("list").is_none());
-    assert!(answer.get("shorthand").is_none());
+    assert_eq!(answer.hits[0].item.object.id().key, entry.key);
+    assert!(answer.list.is_none());
+    assert!(answer.shorthand.is_none());
 
     for isbn in ["ISBN: 417 12 34 417", "4171234417"] {
         let answer = read(&engine, isbn);
-        assert_eq!(answer["hits"], json!([]));
-        assert_eq!(answer["list"]["missing"], json!([isbn]));
+        assert!(answer.hits.is_empty());
+        assert_eq!(answer.list.unwrap().missing, [isbn]);
     }
 }
 
@@ -273,13 +280,13 @@ fn each_misreading_found_reads_as_the_person_meant() {
         ("book", "Lanterns", "See"),
     ]);
     let parts = |query: &str| {
-        let data = read(&engine, query);
-        let shorthand = &data["shorthand"];
-        (
-            shorthand["prefix"].as_str().map(str::to_owned),
-            shorthand["search"].as_str().map(str::to_owned),
-            shorthand["locator"]["locator"]["value"].as_str().map(str::to_owned),
-        )
+        read(&engine, query).shorthand.map_or((None, None, None), |parsed| {
+            (
+                parsed.prefix,
+                Some(parsed.search),
+                parsed.locator.map(|locator| locator.locator.value),
+            )
+        })
     };
     let some = |text: &str| Some(text.to_owned());
     for (query, prefix, search, locator) in [

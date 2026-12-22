@@ -1,24 +1,25 @@
-//! The daemon's Cite as You Write endpoint. One waiting request belongs to
+//! The engine's Cite as You Write endpoint. One waiting request belongs to
 //! one picker opening and ends with that opening or its HTTP connection.
 
 mod http;
 
 use crate::app_context::output;
 use crate::cayw::{self, CaywOutput, CaywPick, Refusal};
+use crate::events::Subscription;
 use crate::outputs::{self, OutputInfo};
 use crate::settings::{self, EditorEndpoint, Owner};
-use ibis_core::contract::picker::PickerEditorWaitResult;
+use ibis_core::contract::events::Event;
 use ibis_core::contract::settings::SettingsEditorEndpoint;
 use ibis_core::contract::{CitationForm, EngineError};
 use ibis_os::sync::MutexExt;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, mpsc};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, Weak, mpsc};
+use std::time::Instant;
 
 #[derive(Clone)]
 pub(super) struct Request {
-    pub id: u64,
+    pub id: String,
     pub format: std::borrow::Cow<'static, OutputInfo>,
     pub form: CitationForm,
     pub copy: bool,
@@ -27,14 +28,15 @@ pub(super) struct Request {
 struct Pending {
     request: Request,
     claimed: bool,
+    until: Instant,
     answer: Option<mpsc::SyncSender<http::Answer>>,
 }
 
 #[derive(Default)]
 struct State {
-    shells: usize,
+    shells: Vec<Weak<Subscription>>,
     generation: u64,
-    listener: Option<(EditorEndpoint, http::Listener)>,
+    listener: Option<(EditorEndpoint, http::Listener, std::fs::File)>,
     pending: Option<Pending>,
     // Never advertise or reopen an address that another process might have
     // learned, even if saving the change that turns it off failed.
@@ -44,39 +46,39 @@ struct State {
 
 pub struct Editors {
     owner: Arc<Owner>,
+    issuer: Option<u64>,
     /// Serialize bind and shutdown without holding state while joining the listener.
     lifecycle: Mutex<()>,
     state: Mutex<State>,
-    changed: Condvar,
 }
 
 impl Editors {
     pub(super) fn new(owner: Arc<Owner>) -> Arc<Self> {
+        let issuer = getrandom::u64().ok();
         Arc::new(Self {
             owner,
+            issuer,
             lifecycle: Mutex::default(),
-            // A shell can tell when its first wait has reached the daemon.
-            state: Mutex::new(State {
-                generation: 1,
-                ..State::default()
-            }),
-            changed: Condvar::new(),
+            state: Mutex::default(),
         })
     }
 
-    pub(super) fn attach(self: &Arc<Self>) -> Attached {
+    pub(super) fn attach(self: &Arc<Self>, changes: &Arc<Subscription>) -> Attached {
         let _lifecycle = self.lifecycle.recover_lock();
-        self.state.recover_lock().shells += 1;
-        Attached(Arc::clone(self))
+        let shell = Arc::downgrade(changes);
+        self.state.recover_lock().shells.push(shell.clone());
+        self.refresh_listener();
+        changes.view(self.state.recover_lock().event());
+        Attached(self.clone(), shell)
     }
 
     fn configured(&self) -> Option<EditorEndpoint> {
         self.owner.view().cites().ok()?.device.editor_endpoint.clone()
     }
 
-    /// Settings changes take effect before the reply. Each waiting turn also
+    /// Settings changes take effect before the reply. The settings stream also
     /// takes up outside edits published by the settings owner.
-    fn refresh(self: &Arc<Self>) {
+    pub(super) fn refresh(self: &Arc<Self>) {
         let _lifecycle = self.lifecycle.recover_lock();
         self.refresh_listener();
     }
@@ -87,11 +89,11 @@ impl Editors {
         if state
             .listener
             .as_ref()
-            .is_some_and(|(endpoint, _)| Some(endpoint) == wanted.as_ref())
+            .is_some_and(|(endpoint, ..)| Some(endpoint) == wanted.as_ref())
         {
             return;
         }
-        if let Some((_, listener)) = state.listener.take() {
+        if let Some(listener) = state.listener.take() {
             let pending = state.pending.take();
             self.notify(&mut state);
             drop(state);
@@ -105,7 +107,7 @@ impl Editors {
             }
             return;
         };
-        if state.shells == 0 || state.refused.as_ref() == Some(&wanted) {
+        if state.shells.is_empty() || state.refused.as_ref() == Some(&wanted) {
             return;
         }
         if wanted.port < 1024
@@ -116,9 +118,18 @@ impl Editors {
             state.note = Some("citations-editor-bad-setting");
             return;
         }
+        // A private picker and a warm daemon can share this profile. Only
+        // the lock holder can treat a bind failure as an unrelated listener.
+        let Ok(lock) = ibis_os::atomic_file::open_private(&self.owner.path().with_file_name("editor.lock")) else {
+            state.note = Some("citations-editor-unavailable");
+            return;
+        };
+        if lock.try_lock().is_err() {
+            return;
+        }
         match http::Listener::bind(&wanted, Arc::downgrade(self)) {
             Ok(listener) => {
-                state.listener = Some((wanted, listener));
+                state.listener = Some((wanted, listener, lock));
                 state.refused = None;
                 state.note = None;
             }
@@ -157,7 +168,7 @@ impl Editors {
         let state = self.state.recover_lock();
         let saved = self.configured();
         let on = saved.is_some() && saved != state.refused;
-        let address = state.listener.as_ref().and_then(|(endpoint, _)| {
+        let address = state.listener.as_ref().and_then(|(endpoint, ..)| {
             (saved.as_ref() == Some(endpoint))
                 .then(|| format!("http://127.0.0.1:{}/{}/{}", endpoint.port, endpoint.token, cayw::PATH))
         });
@@ -168,89 +179,67 @@ impl Editors {
         SettingsEditorEndpoint { on, address, note }
     }
 
-    pub(super) fn wait(self: &Arc<Self>, after: u64, draining: &AtomicBool) -> PickerEditorWaitResult {
-        self.refresh();
-        let state = self.state.recover_lock();
-        let timeout = if state.listener.is_some() { 10 } else { 15 };
-        let (state, _) = self
-            .changed
-            .wait_timeout_while(state, Duration::from_secs(timeout), |state| {
-                state.generation == after && !draining.load(Ordering::Acquire)
-            })
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        PickerEditorWaitResult {
-            generation: state.generation,
-            request: state
-                .pending
-                .as_ref()
-                .filter(|pending| !pending.claimed)
-                .map(|pending| pending.request.id),
-        }
-    }
-
     /// Only the connection that opened a request may answer or dismiss it.
-    pub(super) fn claim(&self, id: u64, continuing: bool) -> Option<Request> {
+    pub(super) fn claim(&self, id: &str, continuing: bool) -> Option<Request> {
         let mut state = self.state.recover_lock();
         if !self.enabled(&state) {
             return None;
         }
         let pending = state.pending.as_mut()?;
-        if pending.request.id != id || (pending.claimed && !continuing) {
+        if pending.request.id != id || pending.claimed != continuing || Instant::now() >= pending.until {
             return None;
         }
         pending.claimed = true;
         Some(pending.request.clone())
     }
 
-    pub(super) fn waiting(&self, id: u64) -> bool {
+    pub(super) fn waiting(&self, id: &str) -> bool {
         let state = self.state.recover_lock();
-        self.enabled(&state) && state.pending.as_ref().is_some_and(|pending| pending.request.id == id)
+        self.enabled(&state)
+            && state
+                .pending
+                .as_ref()
+                .is_some_and(|pending| pending.claimed && pending.request.id == id && Instant::now() < pending.until)
     }
 
-    pub(super) fn answer(&self, id: u64, text: String) -> bool {
+    pub(super) fn answer(&self, id: &str, text: String, until: Instant) -> bool {
         let (written, result) = mpsc::sync_channel(1);
-        {
+        let until = {
             let mut state = self.state.recover_lock();
-            if !self.enabled(&state) {
-                return false;
-            }
-            let Some(sender) = state
-                .pending
-                .as_mut()
-                .filter(|pending| pending.request.id == id)
-                .and_then(|pending| pending.answer.take())
-            else {
+            let Some(pending) = state.pending.as_mut().filter(|p| p.claimed && p.request.id == id) else {
                 return false;
             };
-            let _ = sender.try_send(http::Answer { text, written });
-        }
-        let sent = result.recv_timeout(http::WRITE_DEADLINE).unwrap_or(false);
-        self.cancel(id);
-        sent
+            let until = until.min(pending.until);
+            let Some(sender) = pending.answer.take() else {
+                return false;
+            };
+            let _ = sender.try_send(http::Answer { text, written, until });
+            until
+        };
+        result.recv_timeout(until.saturating_duration_since(Instant::now())) == Ok(true)
     }
 
-    pub(super) fn cancel(&self, id: u64) {
+    pub(super) fn cancel(&self, id: &str) {
         let mut state = self.state.recover_lock();
         if state.pending.take_if(|pending| pending.request.id == id).is_some() {
             self.notify(&mut state);
         }
     }
 
-    /// End long polls so the daemon can shut down.
-    pub fn wake(&self) {
-        self.notify(&mut self.state.recover_lock());
-    }
-
     fn notify(&self, state: &mut State) {
         state.generation += 1;
-        self.changed.notify_all();
+        for changes in state.shells.iter().filter_map(Weak::upgrade) {
+            changes.view(state.event());
+        }
     }
 
     fn enabled(&self, state: &State) -> bool {
-        state
-            .listener
-            .as_ref()
-            .is_some_and(|(endpoint, _)| self.configured().as_ref() == Some(endpoint))
+        // An external edit can precede its watch notification.
+        state.listener.as_ref().is_some_and(|(endpoint, ..)| {
+            settings::load(self.owner.path())
+                .cites()
+                .is_ok_and(|saved| saved.device.editor_endpoint.as_ref() == Some(endpoint))
+        })
     }
 
     fn ready(&self) -> bool {
@@ -263,13 +252,16 @@ impl Editors {
                 .is_ok_and(|saved| saved.portable.library.is_some())
     }
 
-    fn begin(&self, pick: CaywPick, stopped: &AtomicBool) -> Result<(u64, mpsc::Receiver<http::Answer>), Refusal> {
+    fn begin(
+        &self,
+        pick: CaywPick,
+        stopped: &AtomicBool,
+        until: Instant,
+    ) -> Result<(String, mpsc::Receiver<http::Answer>), Refusal> {
         let loaded = self.owner.view();
         let saved = loaded.cites().map_err(|_| Refusal::Unavailable)?;
         let format = pick_format(&pick, saved)?;
-        // Exact in JSON readers that represent numbers as doubles, and
-        // independent of the previous daemon's request numbers.
-        let id = getrandom::u64().map_err(|_| Refusal::Unavailable)? >> 12;
+        let issuer = self.issuer.ok_or(Refusal::Unavailable)?;
         let mut state = self.state.recover_lock();
         if stopped.load(Ordering::Acquire) || !self.enabled(&state) {
             return Err(Refusal::Unavailable);
@@ -277,15 +269,17 @@ impl Editors {
         if state.pending.is_some() {
             return Err(Refusal::Busy);
         }
+        let id = format!("{issuer:016x}-{:016x}", state.generation);
         let (answer, receive) = mpsc::sync_channel(1);
         state.pending = Some(Pending {
             request: Request {
-                id,
+                id: id.clone(),
                 format,
                 form: pick.form,
                 copy: pick.clipboard,
             },
             claimed: false,
+            until,
             answer: Some(answer),
         });
         self.notify(&mut state);
@@ -315,14 +309,26 @@ fn pick_format(pick: &CaywPick, saved: &settings::Settings) -> Result<std::borro
 }
 
 /// Losing the last waiting shell closes the port and the request.
-pub(super) struct Attached(Arc<Editors>);
+pub(super) struct Attached(Arc<Editors>, Weak<Subscription>);
+
+impl State {
+    fn event(&self) -> Event {
+        Event::Editor {
+            request: self
+                .pending
+                .as_ref()
+                .filter(|p| !p.claimed)
+                .map(|p| p.request.id.clone()),
+        }
+    }
+}
 
 impl Drop for Attached {
     fn drop(&mut self) {
         let _lifecycle = self.0.lifecycle.recover_lock();
         let mut state = self.0.state.recover_lock();
-        state.shells -= 1;
-        if state.shells == 0 {
+        state.shells.retain(|shell| !shell.ptr_eq(&self.1));
+        if state.shells.is_empty() {
             let listener = state.listener.take();
             let pending = state.pending.take();
             self.0.notify(&mut state);

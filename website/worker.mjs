@@ -1,30 +1,60 @@
-// Serves the site's static files and one route: /download/mac sends the
-// visitor to the newest Mac disk image named by the Mac update feed.
-const FEED = "https://raw.githubusercontent.com/ibiscite/ibis/updates/nightly/appcast-arm64.xml";
-const RELEASES = "https://github.com/ibiscite/ibis/releases/download/";
-const FALLBACK = "https://github.com/ibiscite/ibis/releases?q=nightly-&expanded=true";
-const DMG = "Ibis-macOS-Apple-silicon.dmg";
+const RELEASES = "https://github.com/ibiscite/ibis/releases";
+const INVENTORY = "https://api.github.com/repos/ibiscite/ibis/releases?per_page=30";
+const PACKAGES = new Map([
+  ["/download/mac", "Ibis-macOS-Apple-silicon.dmg"],
+  ["/download/windows", "Ibis-Windows-x64.zip"],
+  ["/download/linux", "Ibis-Linux-x64.deb"],
+]);
 
-export function dmgFromFeed(xml) {
-  const tag = /<enclosure\b[^>]*\burl="https:\/\/github\.com\/ibiscite\/ibis\/releases\/download\/(nightly-\d{14})\//.exec(xml)?.[1];
-  return tag ? `${RELEASES}${tag}/${DMG}` : FALLBACK;
+function releaseAsset(releases, filename) {
+  if (!Array.isArray(releases)) return;
+  let newest = -Infinity;
+  let location;
+  for (const release of releases) {
+    if (release?.draft !== false || typeof release.tag_name !== "string") continue;
+    const { tag_name: tag, prerelease, published_at: published, assets } = release;
+    const officialTag = prerelease === true ? /^nightly-\d{14}$/ : /^v\d+\.\d+\.\d+$/;
+    if (typeof prerelease !== "boolean" || !officialTag.test(tag) || !Array.isArray(assets)) continue;
+    const date = typeof published === "string" ? Date.parse(published) : NaN;
+    if (!Number.isFinite(date) || date <= newest) continue;
+    const url = `${RELEASES}/download/${tag}/${filename}`;
+    if (assets.some(asset => asset?.name === filename && asset.state === "uploaded" &&
+        Number.isSafeInteger(asset.size) && asset.size > 0 && asset.browser_download_url === url)) {
+      newest = date;
+      location = url;
+    }
+  }
+  return location;
 }
 
-export async function macDownload(load = fetch) {
+async function download(filename) {
   try {
-    const response = await load(FEED, { cf: { cacheTtl: 300, cacheEverything: true } });
-    return response.ok ? dmgFromFeed(await response.text()) : FALLBACK;
+    const response = await fetch(INVENTORY, {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "ibis-website" },
+      redirect: "error",
+      signal: AbortSignal.timeout(4000),
+      cf: { cacheEverything: true, cacheTtlByStatus: { "200": 300, "201-599": -1 } },
+    });
+    if (response.ok) return releaseAsset(await response.json(), filename);
   } catch {
-    return FALLBACK;
+    // GitHub's release list is the fallback when discovery is unavailable.
   }
 }
 
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
-    if (pathname === "/download/mac" || pathname === "/download/mac/") {
-      return new Response(null, { status: 302, headers: { Location: await macDownload(), "Cache-Control": "public, max-age=300" } });
-    }
-    return env.ASSETS.fetch(request);
-  }
+    const filename = PACKAGES.get(pathname.replace(/\/$/, ""));
+    if (!filename || !["GET", "HEAD"].includes(request.method)) return env.ASSETS.fetch(request);
+    const location = await download(filename);
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: location ?? RELEASES,
+        "Cache-Control": location ? "public, max-age=60" : "no-store",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "X-Robots-Tag": "noindex",
+      },
+    });
+  },
 };

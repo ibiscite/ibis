@@ -440,7 +440,7 @@ fn entries(writer: &mut Writer<Vec<u8>>, plan: &Plan<'_>, paragraph: &[Child], r
         .map_err(|_| Refusal::Damaged)
 }
 
-pub(super) fn bibliography_xml(bibliography: &Bibliography, paragraph: &[Child], run: &[Child]) -> String {
+fn bibliography_xml(bibliography: &Bibliography, paragraph: &[Child], run: &[Child]) -> String {
     if let Some(table) = &bibliography.table {
         let mut xml = table.clone();
         // The replaced paragraph's section break stays where it was.

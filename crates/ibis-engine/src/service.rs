@@ -18,13 +18,11 @@ pub use ibis_sources::{SourceCapability, SourceWarning, WarningCause, WarningCod
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+#[cfg(test)]
+use std::sync::atomic::Ordering;
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
-    sync::{
-        Arc, Mutex, RwLock, Weak,
-        atomic::{AtomicU64, Ordering},
-        mpsc,
-    },
+    sync::{Arc, Mutex, RwLock, Weak, mpsc},
 };
 
 #[path = "health.rs"]
@@ -38,6 +36,7 @@ mod prepared;
 mod receipt;
 mod search_content;
 pub use prepared::{CitationCommitError, PreparedCitation};
+pub(crate) mod accounts;
 pub(crate) mod answers;
 pub use answers::MethodSchema;
 pub(crate) mod bibfile;
@@ -59,10 +58,11 @@ pub(crate) use document::OnlineDocument;
 pub(crate) use document::bibliography_heading;
 pub use document::{
     CheckRequest, CheckResult, Checked as DocumentChecked, ExportRequest, ExportResult, Field, FieldCite, FieldEdit,
-    FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult, Finding, FormatIssue,
+    FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult, Finding, FormatIssue,
     FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, KeptField, KeptReason, ManuscriptKind,
     MissingHelp, Problem as DocumentProblem, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest,
-    ReferenceSetResult, SetOffer, Which, missing_work, own_bibliography,
+    ReferenceSetResult, SetOffer, Which, WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep,
+    missing_work, own_bibliography, plan_word_placement,
 };
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub use project::{
@@ -392,56 +392,13 @@ impl DispatchResult<health::Checked<CitationResult>> {
     }
 }
 
-/// A wake-up to read the current library state.
-#[derive(Debug, Clone, Serialize, JsonSchema)]
-pub struct LibraryChange;
-pub struct LibrarySubscription {
-    id: u64,
-    owner: Weak<Shared>,
-    receiver: mpsc::Receiver<LibraryChange>,
-}
-/// Dropping the owner's handle disconnects a blocked subscriber, even if a
-/// worker still retains the engine. Pending notifications can drain first.
-pub struct LibrarySubscriptionClose {
-    id: u64,
-    owner: Weak<Shared>,
-}
-impl Drop for LibrarySubscriptionClose {
-    fn drop(&mut self) {
-        if let Some(owner) = self.owner.upgrade() {
-            owner.subscribers.recover_lock().remove(&self.id);
-        }
-    }
-}
-impl LibrarySubscription {
-    pub fn recv(&self) -> Result<LibraryChange, mpsc::RecvError> {
-        self.receiver.recv()
-    }
-    pub fn close_handle(&self) -> LibrarySubscriptionClose {
-        LibrarySubscriptionClose {
-            id: self.id,
-            owner: self.owner.clone(),
-        }
-    }
-    pub fn recv_timeout(&self, timeout: std::time::Duration) -> Result<LibraryChange, mpsc::RecvTimeoutError> {
-        self.receiver.recv_timeout(timeout)
-    }
-    pub fn try_recv(&self) -> Result<LibraryChange, mpsc::TryRecvError> {
-        self.receiver.try_recv()
-    }
-}
-
-impl Drop for LibrarySubscription {
-    fn drop(&mut self) {
-        if let Some(owner) = self.owner.upgrade() {
-            owner.subscribers.recover_lock().remove(&self.id);
-        }
-    }
-}
 #[derive(Clone)]
 struct State {
     /// Accepted data/diagnostic identity; read errors alone do not replace it.
     accepted: Arc<()>,
+    manager: Arc<std::collections::HashMap<ItemRef, ItemRef>>,
+    /// Desktop selectors for the active source, scoped to this picker publication.
+    desktop_refs: Arc<std::collections::HashMap<String, ItemRef>>,
     zotero_generation: u64,
     zotero_ready: bool,
     /// A Zotero read failed since the last one that succeeded: the next is
@@ -456,21 +413,23 @@ pub(crate) struct Shared {
     state: RwLock<Arc<State>>,
     /// Serializes publications without blocking readers during index building.
     pub(crate) publication: Mutex<()>,
-    subscribers: Mutex<BTreeMap<u64, mpsc::SyncSender<LibraryChange>>>,
-    next_subscription: AtomicU64,
+    events: crate::events::Feed,
     sources: Mutex<sources::Registry>,
     search_content: Mutex<Option<search_content::Indexing>>,
+    zotero_children: Mutex<Weak<ibis_sources::zotero_source::ZoteroReading>>,
 }
 impl Shared {
     fn new(state: Arc<State>) -> Self {
+        let events = crate::events::Feed::default();
+        events.publish(state.event());
         Self {
             citations: crate::citations::Registry::default(),
             state: RwLock::new(state),
             publication: Mutex::new(()),
-            subscribers: Mutex::new(BTreeMap::new()),
-            next_subscription: AtomicU64::new(0),
+            events,
             sources: Mutex::new(sources::Registry::default()),
             search_content: Mutex::default(),
+            zotero_children: Mutex::default(),
         }
     }
 }
@@ -497,6 +456,7 @@ pub struct Engine {
     source_directory: Option<std::path::PathBuf>,
     attachment_text_outside_library: bool,
     online_settings: Option<std::path::PathBuf>,
+    zotero_better_bibtex: Option<bool>,
     #[cfg(test)]
     pub(crate) online_test_http: Option<Arc<crate::online::http::Http>>,
 }
@@ -515,6 +475,12 @@ impl Engine {
     /// Choose the local settings profile that controls explicit online requests.
     pub fn with_online_settings(mut self, path: std::path::PathBuf) -> Self {
         self.online_settings = Some(path);
+        self
+    }
+
+    /// Use the Better BibTeX setting from the revision that chose the libraries.
+    pub fn with_zotero_better_bibtex(mut self, enabled: bool) -> Self {
+        self.zotero_better_bibtex = Some(enabled);
         self
     }
 
@@ -561,9 +527,9 @@ impl Engine {
             .unwrap_or_default();
         #[cfg(test)]
         if let Some(http) = &self.online_test_http {
-            return Ok(http.allowing(services, email));
+            return Ok(http.allowing(cancel, services, email));
         }
-        Ok(crate::online::http::Http::shared().allowing(services, email))
+        Ok(crate::online::http::Http::shared().allowing(cancel, services, email))
     }
 
     /// One-shot callers read files without installing background watches.
@@ -654,6 +620,8 @@ impl Engine {
             formatting: Formatting::default(),
             shared: Arc::new(Shared::new(Arc::new(State {
                 accepted: Arc::new(()),
+                manager: Arc::default(),
+                desktop_refs: Arc::default(),
                 zotero_generation: 0,
                 zotero_ready: true,
                 zotero_reread: false,
@@ -671,6 +639,7 @@ impl Engine {
             source_directory: None,
             attachment_text_outside_library: false,
             online_settings: None,
+            zotero_better_bibtex: None,
             #[cfg(test)]
             online_test_http: None,
         }
@@ -696,22 +665,18 @@ impl Engine {
             _ => Err(error(ErrorCode::NotFound)),
         }
     }
+    pub(crate) fn search_index(&self) -> Result<Arc<SnapshotIndex>, EngineError> {
+        Ok(self.state()?.index.clone())
+    }
     pub fn snapshot(&self) -> Result<Arc<Snapshot>, EngineError> {
         Ok(self.state()?.index.snapshot().clone())
     }
-    pub fn subscribe(&self) -> Result<LibrarySubscription, EngineError> {
-        let (sender, receiver) = mpsc::sync_channel(1);
-        let mut subscribers = self.shared.subscribers.recover_lock();
-        if subscribers.len() >= 64 {
-            return Err(error(ErrorCode::ResourceLimit));
-        }
-        let id = self.shared.next_subscription.fetch_add(1, Ordering::Relaxed);
-        subscribers.insert(id, sender);
-        Ok(LibrarySubscription {
-            id,
-            owner: Arc::downgrade(&self.shared),
-            receiver,
-        })
+    /// The selection alone is visible to public and reading clients.
+    pub fn subscribe(
+        &self,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<crate::events::Subscription, EngineError> {
+        self.shared.events.subscribe(None, wake)
     }
     /// Publish a library a caller read itself, keeping what the read found:
     /// warnings, damaged and repeated keys, and whether it stopped short, so
@@ -723,6 +688,30 @@ impl Engine {
         info.kind = LibraryKind::Snapshot;
         info.capabilities.retain(|capability| !capability.needs_source());
         self.shared.install(info, &loaded.snapshot, None)
+    }
+
+    /// Publish a committed store view directly, without refreshing a provider.
+    pub(crate) fn publish_committed(
+        &self,
+        library: &LibraryId,
+        snapshot: &Snapshot,
+        prior: Option<LibraryId>,
+        sync: Option<events::SyncHealth>,
+    ) -> Result<(), EngineError> {
+        let _publication = self.shared.publication.recover_lock();
+        let old = self.shared.state_view()?;
+        let mut info = LibraryInfo::clean(
+            library.clone(),
+            LibraryKind::Snapshot,
+            SourceCapability::SNAPSHOT,
+            snapshot.fingerprints().full.clone(),
+        );
+        info.objects = snapshot.objects().len();
+        let next = State::replacement(&old, vec![(info, snapshot)], |old| prior.as_ref() == Some(&old.id))?;
+        let mut state = self.shared.state.write().map_err(|_| error(ErrorCode::Internal))?;
+        *state = Arc::new(next);
+        self.shared.events.publish(state.library_event(sync));
+        Ok(())
     }
 
     /// Whether Zotero's references here came from its closed database, the
@@ -776,6 +765,8 @@ impl Engine {
         })
     }
     pub fn search(&self, request: &SearchRequest, cancel: &Cancellation) -> Result<SearchResult, EngineError> {
+        cancel.check()?;
+        self.accept_web()?;
         self.search_with_total(request, &[], cancel).map(|(result, _)| result)
     }
 
@@ -786,6 +777,8 @@ impl Engine {
         attachments: &BTreeSet<LibraryId>,
         cancel: &Cancellation,
     ) -> Result<SearchResult, EngineError> {
+        cancel.check()?;
+        self.accept_web()?;
         self.search_with_sort(
             request,
             &[],
@@ -921,10 +914,12 @@ impl Engine {
                     crate::recents::learning::affinities(path, context, state.index.snapshot(), cited)
                 });
                 // What Zotero's reader showed lately orders equal results too.
-                if let Some(reading) = self.zotero_reading_now() {
+                if let Some((reading, _)) = &state.zotero_search {
                     crate::recents::learning::add_reading(
                         &mut affinities,
-                        reading.read_times(),
+                        reading
+                            .read_times()
+                            .map(|(id, at)| (state.counterpart(&id).clone(), at)),
                         crate::service::now_ms() / 1000,
                     );
                 }
@@ -1009,7 +1004,11 @@ impl Engine {
                 .unwrap_or_default();
             // Zotero's own retraction mark stands in while Crossref has said
             // nothing recent, so the flag works offline too.
-            if updates.is_empty() && zotero.as_ref().is_some_and(|zotero| zotero.retracted(&record.id)) {
+            if updates.is_empty()
+                && zotero
+                    .as_ref()
+                    .is_some_and(|zotero| zotero.retracted(state.counterpart(&record.id)))
+            {
                 updates.push(crate::online::WorkUpdate {
                     kind: crate::online::UpdateKind::Retracted,
                     is_notice: false,
@@ -1342,6 +1341,13 @@ impl Engine {
                         self.bib_dialect(None, None, None, libraries.iter().copied())
                     });
                 }
+                let project_fields: FieldProjection = match &named.output {
+                    OutputSpec::Key { syntax, .. } if syntax == "csv" => match representations {
+                        CitationRepresentations::Clipboard => CitableFields::for_csv,
+                        CitationRepresentations::ReadingList => CitableFields::for_shared_csv,
+                    },
+                    _ => project_fields,
+                };
                 ibis_core::syntax::cite_with_fields(snapshot, &named, project_fields).map_err(key_error)?
             }
             OutputSpec::Template { name } => crate::outputs::template(name)
@@ -1427,6 +1433,18 @@ fn consulted(state: &State, selector: &ItemSelector, library: &LibraryId) -> hea
     )
 }
 impl State {
+    fn event(&self) -> events::Event {
+        self.library_event(None)
+    }
+
+    fn library_event(&self, sync: Option<events::SyncHealth>) -> events::Event {
+        events::Event::Library {
+            libraries: self.libraries.len(),
+            objects: self.index.snapshot().objects().len(),
+            sync,
+        }
+    }
+
     fn with_failure(&self, library: &LibraryId, failure: EngineError) -> Result<Self, EngineError> {
         let mut libraries = self.libraries.clone();
         let info = libraries.get_mut(library).ok_or_else(|| error(ErrorCode::NotFound))?;
@@ -1434,6 +1452,8 @@ impl State {
         info.refresh_reason = failure.reason;
         Ok(Self {
             accepted: self.accepted.clone(),
+            manager: self.manager.clone(),
+            desktop_refs: self.desktop_refs.clone(),
             zotero_generation: self.zotero_generation,
             zotero_ready: self.zotero_ready,
             zotero_reread: self.zotero_reread,
@@ -1480,18 +1500,27 @@ impl State {
             )
             .map_err(|_| error(ErrorCode::BadInput))?;
         let combined = Arc::new(combined);
+        let entries_web = entries.iter().any(|(info, _)| info.kind == LibraryKind::ZoteroWeb);
         let read_zotero = entries.iter().any(|(info, _)| info.kind == LibraryKind::Zotero);
         let zotero_ready = old.zotero_ready || read_zotero;
         let mut libraries = old.libraries.clone();
         libraries.retain(|id, _| !replaced.contains(id));
         libraries.extend(entries.into_iter().map(|(info, _)| (info.id.clone(), info)));
-        let index = if combined.fingerprints().full == old.index.snapshot().fingerprints().full {
+        let index = if combined.fingerprints().full == old.index.snapshot().fingerprints().full
+            && combined.same_redirects(old.index.snapshot())
+        {
             old.index.clone()
         } else {
             Arc::new(SnapshotIndex::updated(combined, &old.index))
         };
         let next = State {
             accepted: Arc::new(()),
+            desktop_refs: Arc::default(),
+            manager: if read_zotero || entries_web {
+                Arc::default()
+            } else {
+                old.manager.clone()
+            },
             zotero_generation: old.zotero_generation,
             zotero_ready,
             zotero_reread: old.zotero_reread && !read_zotero,
@@ -1511,12 +1540,10 @@ impl Shared {
             .map_err(|_| error(ErrorCode::Internal))
     }
     fn notify(&self) -> Result<(), EngineError> {
-        let mut subscribers = self.subscribers.recover_lock();
-        subscribers.retain(|_, sender| match sender.try_send(LibraryChange) {
-            // A pending wake already tells the subscriber to read current state.
-            Ok(()) | Err(mpsc::TrySendError::Full(_)) => true,
-            Err(mpsc::TrySendError::Disconnected(_)) => false,
-        });
+        // Index completion can also notify, outside the publication mutex.
+        // Keep its view current until it has joined the publication order.
+        let state = self.state.read().map_err(|_| error(ErrorCode::Internal))?;
+        self.events.publish(state.event());
         Ok(())
     }
 
@@ -1553,6 +1580,8 @@ impl Shared {
             .ok_or_else(|| error(ErrorCode::ResourceLimit))?;
         *self.state.write().map_err(|_| error(ErrorCode::Internal))? = Arc::new(State {
             accepted: old.accepted.clone(),
+            manager: old.manager.clone(),
+            desktop_refs: old.desktop_refs.clone(),
             zotero_generation: generation,
             zotero_ready: false,
             zotero_reread: old.zotero_reread,

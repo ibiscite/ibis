@@ -22,7 +22,13 @@ pub const SOURCE: &str = source(Language::English);
 
 /// A language's catalogue, bundled into every build.
 pub const fn source(language: Language) -> &'static str {
-    language.catalogue_source()
+    match language {
+        Language::English => include_str!("../../../locales/en-US.ftl"),
+        Language::Arabic => include_str!("../../../locales/ar.ftl"),
+        Language::ChineseSimplified => include_str!("../../../locales/zh-Hans.ftl"),
+        Language::Spanish => include_str!("../../../locales/es.ftl"),
+        Language::Japanese => include_str!("../../../locales/ja.ftl"),
+    }
 }
 
 static CURRENT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -848,6 +854,33 @@ mod tests {
         }
     }
 
+    #[test]
+    fn every_machine_preview_has_all_current_messages() {
+        let english = record::ids(SOURCE);
+        let mut gaps = Vec::new();
+        for language in Language::ALL {
+            if language.review() != ibis_core::contract::Review::Machine {
+                continue;
+            }
+            let tag = language.tag();
+            let translation = source(language);
+            let ids: BTreeSet<_> = record::ids(translation).into_iter().collect();
+            for id in &english {
+                if !ids.contains(id) {
+                    gaps.push(format!("{tag} missing {id}"));
+                }
+            }
+            for id in record::stale(SOURCE, translation, &read_record(tag)) {
+                gaps.push(format!("{tag} stale {id}"));
+            }
+        }
+        assert!(
+            gaps.is_empty(),
+            "Translate and record these messages:\n{}",
+            gaps.join("\n")
+        );
+    }
+
     /// `node scripts/translations.mjs` runs this: `stale` lists messages whose
     /// English changed since they were drafted; `record` notes the English
     /// they follow now, for the ids given or else every one not yet noted.
@@ -1022,6 +1055,14 @@ mod tests {
         for language in Language::ALL {
             assert_eq!(Language::from_tag(language.tag()), Some(language));
             assert!(!language.name().is_empty());
+            let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../locales");
+            let file = std::fs::read_to_string(format!("{file}/{}.ftl", language.tag()));
+            assert_eq!(
+                source(language),
+                file.unwrap_or_default(),
+                "{} is bundled",
+                language.tag()
+            );
         }
         let offered: Vec<_> = ibis_core::contract::settings::InterfaceLanguage::OPTIONS
             .iter()

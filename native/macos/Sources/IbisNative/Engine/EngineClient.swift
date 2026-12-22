@@ -30,8 +30,38 @@ final class EngineClient: @unchecked Sendable {
     private let queue = DispatchQueue(label: "Ibis engine", qos: .userInitiated)
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
-    private var socket: (any EngineLink)?
+    private let relay: EngineRelay
+    private let subscribes: Bool
+    private var socket: EngineChannel?
     private var lastOpening: PickerOpenRequest?
+    private var linkGeneration: UInt64 = 0
+    private var changeCursor: EngineChangeCursor?
+    private typealias SettingsChanges = AsyncThrowingStream<Void, Error>
+    private var settingsListener: SettingsChanges.Continuation?
+    private typealias Changes = AsyncThrowingStream<PickerOpenResult, Error>
+    private var loading: (revision: UInt64, stream: Changes, continuation: Changes.Continuation)?
+    private struct Pending<Value: Sendable>: Sendable {
+        let stream: AsyncThrowingStream<Value, Error>
+        let continuation: AsyncThrowingStream<Value, Error>.Continuation
+
+        init() {
+            let pending = AsyncThrowingStream<Value, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            stream = pending.stream
+            continuation = pending.continuation
+        }
+
+        func complete(_ value: Value) {
+            continuation.yield(value)
+            continuation.finish()
+        }
+    }
+
+    private var previews: [UInt64: Pending<PreviewWireReply>] = [:]
+    private var peeks: [PickerPeekRequest: [UUID: Pending<PickerPeek>]] = [:]
+    let suggestionChanges = AsyncStream<Change>.makeStream(bufferingPolicy: .bufferingNewest(1))
+
+    typealias HomeJobs = AsyncThrowingStream<HomeJobState, Error>
+    private var home: (id: UInt64, continuation: HomeJobs.Continuation)?
     private var practicing = false
     /// After reconnecting, the shell must read the recovered session before editing or delivering.
     private var restoredSession = false
@@ -41,23 +71,30 @@ final class EngineClient: @unchecked Sendable {
     private var deliveries = Diagnostics.DeliveryLog()
     /// What sends the paste a granted delivery wrote: the system's, or the Demo's own document.
     private let nativePaste: NativePaste
+    private let frontApp: @MainActor @Sendable () -> String?
     private let insertWord: (@Sendable (PickerWordCitation, String?) -> WordPane.Insertion)?
 
     init(binary: URL, configuration: URL? = nil, nativePaste: @escaping NativePaste = ibis_native_paste,
-         insertWord: (@Sendable (PickerWordCitation, String?) -> WordPane.Insertion)? = nil) {
+         frontApp: @escaping @MainActor @Sendable () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier },
+         insertWord: (@Sendable (PickerWordCitation, String?) -> WordPane.Insertion)? = nil,
+         relay: EngineRelay? = nil) {
         self.binary = binary
         self.configuration = configuration
         self.nativePaste = nativePaste
+        self.frontApp = frontApp
         self.insertWord = insertWord
+        self.relay = relay ?? EngineRelay(binary: binary, configuration: configuration)
+        subscribes = relay == nil
     }
 
-    /// An independent ordered stream to the same daemon, separate from the picker session.
+    /// An independent session on this app's relay.
     func separateConnection() -> EngineClient {
-        EngineClient(binary: binary, configuration: configuration, nativePaste: nativePaste, insertWord: insertWord)
+        EngineClient(binary: binary, configuration: configuration, nativePaste: nativePaste, frontApp: frontApp,
+                     insertWord: insertWord, relay: relay)
     }
 
-    func libraryReader(file: URL?) -> LibraryEngine {
-        LibraryEngine(binary: binary, file: file, configuration: configuration)
+    func libraryReader(file: URL?, changed: @escaping @Sendable () -> Void = {}) -> LibraryEngine {
+        LibraryEngine(binary: binary, file: file, configuration: configuration, changed: changed)
     }
 
     func systemAction(_ request: SystemActionRequest) async throws -> SystemActionResult {
@@ -71,11 +108,25 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    func integration(_ request: IntegrationRequest) async throws -> IntegrationResult {
+        try await onQueue {
+            let link = try self.connect(restoring: false)
+            return try self.homeTurn(SystemIntegrationMethod.self, request, on: link)
+        }
+    }
+
     /// Repair or Remove Ibis: the plan, or with `apply` that plan carried out.
     func maintain(_ request: MaintenanceRequest) async throws -> MaintenanceResult {
         try await onQueue {
             let link = try self.connect(restoring: false)
             return try self.homeTurn(SystemMaintenanceMethod.self, request, on: link)
+        }
+    }
+
+    func updates(_ request: UpdatesRequest) async throws -> UpdatesResult {
+        try await onQueue {
+            let link = try self.connect(restoring: false)
+            return try self.homeTurn(AppUpdatesMethod.self, request, on: link)
         }
     }
 
@@ -85,18 +136,32 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    /// The Library page's account of the library: a quick read, never a window job.
-    func homeOverview(_ language: Language, libraryFile: URL?) async throws -> HomeLibraryOverview {
+    func homeBrowse(_ language: Language, query: HomeLibraryQuery) async throws -> HomeLibraryView {
         try await onQueue {
-            try self.read(HomeOverviewMethod.self,
-                          HomeOverviewRequest(language: language, libraryFile: libraryFile?.path), restoring: false)
+            try self.read(HomeBrowseMethod.self, HomeBrowseRequest(language: language, query: query), restoring: false)
         }
     }
 
-    func changeReference(_ request: SystemReferenceChange) async throws {
+    /// The Library page's account of the library: a quick read, never a window job.
+    func homeOverview(_ language: Language, libraryFile: URL?, browse: HomeSourceQuery?) async throws -> HomeLibraryOverview {
+        try await onQueue {
+            try self.read(HomeOverviewMethod.self,
+                          HomeOverviewRequest(browse: browse, language: language, libraryFile: libraryFile?.path), restoring: false)
+        }
+    }
+
+    func homeLibrary(_ request: HomeLibraryRequest) async throws -> HomeLibraryPage {
         try await onQueue {
             let link = try self.connect(restoring: false)
-            _ = try self.homeTurn(SystemReferenceChangeMethod.self, request, on: link)
+            return try self.homeTurn(HomeLibraryMethod.self, request, on: link)
+        }
+    }
+
+    @discardableResult
+    func changeReference(_ request: SystemReferenceChange) async throws -> SystemReferenceChanged {
+        try await onQueue {
+            let link = try self.connect(restoring: false)
+            return try self.homeTurn(SystemReferenceChangeMethod.self, request, on: link)
         }
     }
 
@@ -114,27 +179,56 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    func startHome(_ request: HomeStartRequest) async throws -> HomeJobState {
+    func startHome(_ request: HomeStartRequest) async throws -> HomeJobs {
         try await onQueue {
-            try self.homeTurn(HomeStartMethod.self, request, on: self.connect(restoring: false))
+            let link = try self.connect(restoring: false)
+            if self.changeCursor == nil { try self.subscribe(on: link) }
+            let job = try self.homeTurn(HomeStartMethod.self, request, on: link)
+            // Notifications run on this same queue, including an immediate completion.
+            self.endHome()
+            let (stream, continuation) = HomeJobs.makeStream(bufferingPolicy: .bufferingNewest(1))
+            self.home = (job.id, continuation)
+            continuation.onTermination = { [weak self] reason in
+                if case .cancelled = reason { self?.cancelHome(job.id) }
+            }
+            continuation.yield(job)
+            return stream
         }
     }
 
-    func homeJob(_ id: UInt64, cancel: Bool) async throws -> HomeJobState {
-        try await onQueue {
-            guard let socket = self.socket else { throw LinkError.changed }
-            let request = HomeJobRequest(id: id)
-            return try cancel
-                ? self.homeTurn(HomeCancelMethod.self, request, on: socket)
-                : self.homeTurn(HomePollMethod.self, request, on: socket)
+    func runHome(_ request: HomeStartRequest) async throws -> HomeJobState {
+        for try await job in try await startHome(request) {
+            try Task.checkCancellation()
+            if !job.running { return job }
         }
+        try Task.checkCancellation()
+        throw LinkError.changed
+    }
+
+    func cancelHome(_ id: UInt64) {
+        queue.async {
+            guard self.home?.id == id, let socket = self.socket else { return }
+            do {
+                _ = try self.homeTurn(HomeCancelMethod.self, HomeJobRequest(id: id), on: socket)
+            } catch {
+                self.endHome(error)
+            }
+        }
+    }
+
+    private func endHome(_ error: Error = LinkError.changed) {
+        home?.continuation.finish(throwing: error)
+        home = nil
     }
 
     func closeHome() async {
-        try? await onQueue(cancellable: false) { self.socket = nil }
+        try? await onQueue(cancellable: false) {
+            self.endHome()
+            self.socket = nil
+        }
     }
 
-    private func homeTurn<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters, on socket: any EngineLink) throws -> M.Reply {
+    private func homeTurn<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters, on socket: EngineChannel) throws -> M.Reply {
         do {
             return try exchange(method, request, on: socket)
         } catch let error as Rejected {
@@ -145,20 +239,28 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    func waitForEditor(after generation: UInt64) async throws -> PickerEditorWaitResult {
+    private var desktop: AsyncThrowingStream<Event, Error>.Continuation?
+
+    func desktopChanges() async throws -> AsyncThrowingStream<Event, Error> {
         try await onQueue {
-            do {
-                return try self.read(PickerEditorWaitMethod.self, PickerEditorWaitRequest(after: generation),
-                                     restoring: false)
-            } catch {
-                self.socket = nil
-                throw error
+            let link = try self.connect(restoring: false)
+            let snapshot = try self.exchange(ChangesSubscribeMethod.self, Subscribe(desktop: true, resume: nil), on: link)
+            self.changeCursor = EngineChangeCursor(snapshot)
+            let (stream, continuation) = AsyncThrowingStream<Event, Error>.makeStream(bufferingPolicy: .bufferingOldest(16))
+            self.desktop = continuation
+            for change in snapshot.changes where self.changeCursor?.contains(change) == true {
+                continuation.yield(change.event)
             }
+            return stream
         }
     }
 
-    func closeEditorWait() async {
-        try? await onQueue(cancellable: false) { self.socket = nil }
+    func closeDesktop() async {
+        try? await onQueue(cancellable: false) {
+            self.desktop?.finish()
+            self.desktop = nil
+            self.socket = nil
+        }
     }
 
     func capturePolicy(_ request: PickerCapturePolicyRequest) async throws -> PasteChoice {
@@ -170,27 +272,157 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue(cancellable: request.editor == nil) {
             self.lastOpening = request
             self.practicing = false
-            let opened = try self.read(PickerOpenMethod.self, request, restoring: false)
+            let opened = try self.read(LibraryOpenMethod.self, request, restoring: false)
+            self.observe(opened)
             self.restoredSession = false
             return opened
         }
     }
 
-    /// The opening again once its library is read, or still loading after a
-    /// few seconds. The read lives on this connection, so a lost link fails
-    /// rather than reconnecting.
-    func waitLibrary(revision: UInt64) async throws -> PickerOpenResult {
-        try await readShown(PickerWaitLibraryMethod.self, PickerWaitLibraryRequest(revision: revision))
+    private func observe(_ opened: PickerOpenResult) {
+        discardPeeks()
+        loading?.continuation.finish(throwing: LinkError.changed)
+        loading = nil
+        if opened.libraries.first?.condition == .loading {
+            let (stream, continuation) = Changes.makeStream(bufferingPolicy: .bufferingNewest(1))
+            loading = (opened.revision, stream, continuation)
+        }
     }
 
-    /// An opening for callers with nothing to show while a large library
-    /// loads: it returns once the library is read, or could not be.
-    func openWhenRead(_ request: PickerOpenRequest) async throws -> PickerOpenResult {
-        var opened = try await open(request)
-        while opened.libraries.first?.condition == .loading {
-            opened = try await waitLibrary(revision: opened.state.revision)
+    private func libraryChanged(_ opened: PickerOpenResult, revision: UInt64) {
+        guard let loading, revision == loading.revision, opened.revision == revision else { return }
+        loading.continuation.yield(opened)
+        loading.continuation.finish()
+    }
+
+    func settingsChanges() async throws -> AsyncThrowingStream<Void, Error> {
+        try await onQueue {
+            let (stream, continuation) = SettingsChanges.makeStream(bufferingPolicy: .bufferingNewest(1))
+            self.settingsListener?.finish()
+            self.settingsListener = continuation
+            do {
+                _ = try self.connect(restoring: true)
+                continuation.yield(())
+                return stream
+            } catch {
+                continuation.finish(throwing: error)
+                self.settingsListener = nil
+                throw error
+            }
         }
+    }
+
+    private func subscribe(on link: EngineChannel, resume: String? = nil) throws {
+        let snapshot = try exchange(ChangesSubscribeMethod.self, Subscribe(desktop: nil, resume: resume), on: link)
+        let cursor = EngineChangeCursor(snapshot)
+        changeCursor = cursor
+        for change in snapshot.changes where cursor.contains(change) {
+            apply(change)
+        }
+    }
+
+    private func apply(_ change: Change) {
+        switch change.event {
+        case let .opened(opened): libraryChanged(opened, revision: change.revision)
+        case let .job(job):
+            guard let home, job.id == home.id, change.revision == job.id else { return }
+            home.continuation.yield(job)
+            if !job.running {
+                home.continuation.finish()
+                self.home = nil
+            }
+        case .settings, .library: settingsListener?.yield(())
+        case .preview(let job, let reply) where change.session == changeCursor?.session && change.revision == job:
+            previews[job]?.complete(reply)
+        case .peek(let includePdf, let item, let peek) where change.session == changeCursor?.session:
+            let request = PickerPeekRequest(includePdf: includePdf ? true : nil, item: item, revision: change.revision)
+            if let waiters = peeks.removeValue(forKey: request) {
+                for waiter in waiters.values { waiter.complete(peek) }
+            }
+        case .suggestion where change.session == changeCursor?.session:
+            suggestionChanges.continuation.yield(change)
+        default: break
+        }
+    }
+
+    private func receiveChange(_ frame: Result<Data, Error>, generation: UInt64) {
+        struct Notification<Payload: Decodable>: Decodable { let method: String; let params: Payload }
+        guard generation == linkGeneration else { return }
+        do {
+            let frame = try frame.get()
+            if let desktop, var cursor = changeCursor {
+                let notice = try decoder.decode(Notification<Change>.self, from: frame)
+                guard notice.method == "ibis/changed", notice.params.epoch == cursor.epoch else { throw LinkError.changed }
+                if cursor.accept(notice.params) {
+                    changeCursor = cursor
+                    if case .resync = notice.params.event { throw LinkError.changed }
+                    if case .dropped = desktop.yield(notice.params.event) { throw LinkError.changed }
+                }
+                return
+            }
+            if changeCursor != nil {
+                guard let socket else { return }
+                let notice = try decoder.decode(Notification<Change>.self, from: frame)
+                guard notice.method == "ibis/changed", var cursor = changeCursor else { throw LinkError.invalidFrame }
+                let change = notice.params
+                if change.epoch != cursor.epoch {
+                    try subscribe(on: socket)
+                } else if cursor.accept(change) {
+                    changeCursor = cursor
+                    if case .resync = change.event {
+                        resetChanges(LinkError.changed)
+                        try subscribe(on: socket)
+                    }
+                    else { apply(change) }
+                }
+            } else {
+                let notice = try decoder.decode(Notification<PickerOpenResult>.self, from: frame)
+                guard notice.method == "ibis/libraryChanged" else { throw LinkError.invalidFrame }
+                libraryChanged(notice.params, revision: notice.params.revision)
+            }
+        } catch {
+            socket = nil
+            endHome(error)
+            resetChanges(error)
+            settingsListener?.finish(throwing: error)
+            settingsListener = nil
+            desktop?.finish(throwing: error)
+            desktop = nil
+        }
+    }
+
+    private func resetChanges(_ error: Error) {
+        loading?.continuation.finish(throwing: error)
+        loading = nil
+        for pending in previews.values { pending.continuation.finish(throwing: error) }
+        previews.removeAll()
+        discardPeeks(error: error)
+    }
+
+    private func discardPeeks(except revision: UInt64? = nil, error: Error = LinkError.changed) {
+        for request in peeks.keys.filter({ $0.revision != revision }) {
+            if let waiters = peeks.removeValue(forKey: request) {
+                for pending in waiters.values { pending.continuation.finish(throwing: error) }
+            }
+        }
+    }
+
+    /// Await a single pushed completion outside the ordered request queue.
+    func libraryChange(revision: UInt64) async throws -> PickerOpenResult {
+        let stream = try await onQueue {
+            guard let loading = self.loading, loading.revision == revision else { throw LinkError.changed }
+            return loading.stream
+        }
+        var changes = stream.makeAsyncIterator()
+        guard let opened = try await changes.next() else { throw LinkError.changed }
         return opened
+    }
+
+    /// A menu reload has no intermediate screen to draw.
+    func openWhenRead(_ request: PickerOpenRequest) async throws -> PickerOpenResult {
+        let opened = try await open(request)
+        guard opened.libraries.first?.condition == .loading else { return opened }
+        return try await libraryChange(revision: opened.revision)
     }
 
     /// A practice opening is safe to retry. The sample lives on that connection,
@@ -199,6 +431,9 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue {
             let opened = try self.read(PickerPracticeOpenMethod.self, PickerPracticeOpenRequest(language: language),
                                        restoring: false)
+            self.endHome()
+            self.loading?.continuation.finish(throwing: LinkError.changed)
+            self.loading = nil
             self.lastOpening = nil
             self.practicing = true
             self.restoredSession = false
@@ -215,6 +450,7 @@ final class EngineClient: @unchecked Sendable {
                 throw error
             } catch {
                 self.socket = nil
+                if error as? LinkError == .timedOut { throw error }
                 throw LinkError.changed
             }
         }
@@ -241,6 +477,7 @@ final class EngineClient: @unchecked Sendable {
                     throw error
                 } catch {
                     self.socket = nil
+                    if error as? LinkError == .timedOut { throw error }
                 }
             }
             // A new connection holds a new, empty session. Connect now, so an
@@ -285,28 +522,118 @@ final class EngineClient: @unchecked Sendable {
         try await readShown(PickerWhyFormatMethod.self, request)
     }
 
-    func peek(_ request: PickerPeekRequest) async throws -> PickerPeek {
-        try await readShown(PickerPeekMethod.self, request)
+    func renderedPeek(_ request: PickerPeekRequest) async throws -> PickerPeek {
+        let token = UUID()
+        let pending = try await onQueue {
+            let reply = try self.exchangeShown(PickerPeekMethod.self, request)
+            let pending = Pending<PickerPeek>()
+            if reply.pending {
+                self.peeks[request, default: [:]][token] = pending
+            } else {
+                pending.complete(reply)
+            }
+            return pending
+        }
+        do {
+            var iterator = pending.stream.makeAsyncIterator()
+            guard let reply = try await iterator.next() else { throw CancellationError() }
+            try Task.checkCancellation()
+            return reply
+        } catch {
+            try? await onQueue(cancellable: false) {
+                self.peeks[request]?.removeValue(forKey: token)
+                if self.peeks[request]?.isEmpty == true { self.peeks.removeValue(forKey: request) }
+            }
+            throw error
+        }
     }
 
-    /// Only the session that showed the PDF knows its key.
-    func pdfPlace(_ request: PickerPdfPlaceRequest) async throws -> PickerPdfPlace {
-        try await readShown(PickerPdfPlaceMethod.self, request)
+    /// Drag startup needs the offered types at once. Call only for a settled picker.
+    func drag(_ request: PickerDragRequest) throws -> PickerDragResult {
+        try queue.sync { try self.exchangeShown(PickerDragMethod.self, request) }
     }
 
-    private func readShown<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply {
-        try await onQueue {
-            guard let socket = self.socket, !self.restoredSession else { throw LinkError.changed }
-            do {
-                return try self.exchange(method, request, on: socket)
-            } catch let error as Rejected {
-                throw error
-            } catch {
-                self.socket = nil
-                self.lastConnectionError = Diagnostics.connectionCode(error)
-                throw error
+    private func readShown<M: PickerRPC & SendableMetatype>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply {
+        try await onQueue { try self.exchangeShown(method, request) }
+    }
+
+    private func exchangeShown<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters) throws -> M.Reply {
+        guard let socket, !restoredSession else { throw LinkError.changed }
+        do {
+            return try exchange(method, request, on: socket)
+        } catch let error as Rejected {
+            throw error
+        } catch {
+            self.socket = nil
+            lastConnectionError = Diagnostics.connectionCode(error)
+            throw error
+        }
+    }
+
+    /// Install the waiter on the ordered queue before the reader can deliver its
+    /// event. Wait outside the queue so typing and cancellation can send turns.
+    func previewRequest<M: PickerRPC>(
+        _: M.Type, _ params: M.Parameters, opening: Bool, document: PreviewDocumentHandle?
+    ) async throws -> (reply: PreviewWireReply, generation: UInt64) where M.Reply == PreviewWireReply {
+        let (reply, pending, generation) = try await onQueue {
+            let reply = try self.previewExchange(M.self, params, opening: opening, document: document)
+            let pending: Pending<PreviewWireReply>?
+            if case .started(let job) = reply {
+                let waiter = Pending<PreviewWireReply>()
+                self.previews[job] = waiter
+                pending = waiter
+            } else {
+                pending = nil
+            }
+            return (reply, pending, self.linkGeneration)
+        }
+        guard case .started(let job) = reply, let pending else { return (reply, generation) }
+        do {
+            var iterator = pending.stream.makeAsyncIterator()
+            guard let result = try await iterator.next() else { throw CancellationError() }
+            await forgetPreview(job, generation: generation, cancel: false)
+            return (result, generation)
+        } catch {
+            await forgetPreview(job, generation: generation, cancel: true)
+            throw error
+        }
+    }
+
+    private func forgetPreview(_ job: UInt64, generation: UInt64, cancel: Bool) async {
+        try? await onQueue(cancellable: false) {
+            guard self.linkGeneration == generation,
+                  let pending = self.previews.removeValue(forKey: job) else { return }
+            pending.continuation.finish()
+            if cancel {
+                // The engine also reclaims resources from a completion that
+                // crossed the cancellation on the wire.
+                _ = try self.previewExchange(PreviewCancelMethod.self, PreviewWireJobRequest(job: job), opening: false)
             }
         }
+    }
+
+    /// Closing or releasing a tile must still work from a cancelled task, but
+    /// the handles belong to the link that issued them.
+    func previewCleanup<M: PickerRPC>(_: M.Type, _ params: M.Parameters, document: PreviewDocumentHandle) async {
+        _ = try? await onQueue(cancellable: false) {
+            try self.previewExchange(M.self, params, opening: false, document: document)
+        }
+    }
+
+    private func previewExchange<M: PickerRPC>(
+        _ method: M.Type, _ params: M.Parameters, opening: Bool, document: PreviewDocumentHandle? = nil
+    ) throws -> M.Reply {
+        if let document, document.generation != linkGeneration { throw LinkError.changed }
+        let socket: EngineChannel
+        if let active = self.socket {
+            socket = active
+        } else if opening {
+            socket = try self.connect(restoring: false)
+        } else {
+            throw LinkError.changed
+        }
+        if changeCursor == nil { try subscribe(on: socket) }
+        return try exchange(method, params, on: socket)
     }
 
     func forms(_ request: PickerFormsRequest) async throws -> FormDetails {
@@ -459,33 +786,44 @@ final class EngineClient: @unchecked Sendable {
     /// A paste into Word that can be a live citation is held: `write` gets the
     /// grant first and only closes the picker (`WordPane.held`), the daemon is
     /// told it can release the turn, and then the citation goes into the document.
-    /// Word insertion can ask the daemon for the field. A refused insertion
-    /// sends plain text and reports that outcome separately.
+    /// A definite refusal keeps the draft available for Copy.
     func deliver(
         _ request: PickerDeliverRequest,
-        write: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32,
-        paste: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32 = { _ in 0 }
+        started: ContinuousClock.Instant? = Diagnostics.timingStart(),
+        wordDestination: @escaping @MainActor @Sendable () -> AccessibilityWindow.WordDestination.Binding? = { nil },
+        write: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32
     ) async throws -> DeliveryReceipt? {
         try await onQueue {
             guard let socket = self.socket, !self.restoredSession else { throw LinkError.changed }
             let app = self.lastOpening?.app
+            let lookup = WriteLookup(operation: request.delivery, session: self.changeCursor?.session)
             do {
+                var heldUntil: ContinuousClock.Instant?
+                var effectAt: ContinuousClock.Instant?
+                var isWord = false
                 let facts = try { () throws -> PickerDeliveryReceiptRequest? in
                     let grant = try self.exchange(PickerDeliverMethod.self, request, on: socket)
-                    let receipt = DispatchQueue.main.sync { socket.peerIsOpen ? write(grant) : 0 }
+                    isWord = grant.word != nil
+                    Diagnostics.timing("return-to-grant", since: started, word: isWord)
+                    let receipt = DispatchQueue.main.sync { socket.peerIsOpen && ContinuousClock.now < socket.deadline ? write(grant) : 0 }
                     let pasting = grant.plan.action == .paste
                     let held = receipt == WordPane.held
-                    var wordFallback = false
+                    var wordRefused = false
                     var automationDenied = false
                     var unconfirmedWord = false
                     var result: IbisDelivery? = receipt == 0 || held ? nil
                         : (pasting ? Self.paste(receipt, on: socket, native: self.nativePaste) : IbisCopied)
+                    if !held { effectAt = Diagnostics.timingStart() }
                     do {
-                        try socket.send(Data((receipt != 0 ? "true" : "false").utf8))
+                        let ack: DeliveryAck = held ? .held : receipt == 0 ? .declined : .written
+                        if held { heldUntil = .now + .milliseconds(PickerDeliveryReceiptMethod.deadlineMs) }
+                        try socket.send(self.encoder.encode(ack))
                     } catch {
-                        // The effect already happened. Reconnect on the next read.
                         self.socket = nil
+                        // A hidden picker still owes a receipt if Word never got the grant.
+                        if held { return nil }
                         if grant.editor != nil { throw error }
+                        // A clipboard write already happened. Report its actual effect below.
                     }
                     if grant.editor != nil {
                         let completed = try Self.reply(Bool.self, id: self.nextID, from: socket.receive(), decoder: self.decoder)
@@ -493,64 +831,90 @@ final class EngineClient: @unchecked Sendable {
                         self.lastOpening = nil
                         return nil
                     }
-                    // A held Word citation goes in after the acknowledgement, when the
-                    // engine is free for `ibis word insert` to ask it.
-                    if held, let citation = grant.word, let insertWord = self.insertWord, socket.peerIsOpen {
-                        let wordInFront = DispatchQueue.main.sync {
-                            NSWorkspace.shared.frontmostApplication?.bundleIdentifier?.lowercased() == app?.lowercased()
+                    if held, let deadline = heldUntil, let citation = grant.word {
+                        let insertion: WordPane.Insertion
+                        if ContinuousClock.now >= deadline || !socket.peerIsOpen {
+                            insertion = .refused
+                        } else if let insert = self.insertWord {
+                            // Demo binds the disposable document itself.
+                            let front = DispatchQueue.main.sync { self.frontApp()?.lowercased() }
+                            insertion = front == app?.lowercased() ? insert(citation, self.lastOpening?.file) : .refused
+                        } else if let destination = DispatchQueue.main.sync(execute: wordDestination) {
+                            insertion = WordPane.insert(citation, binary: self.binary, configuration: self.configuration,
+                                                        destination: destination, until: deadline)
+                        } else {
+                            insertion = .refused
                         }
-                        let insertion = wordInFront ? insertWord(citation, self.lastOpening?.file) : .refused
+                        effectAt = Diagnostics.timingStart()
                         switch insertion {
-                        case .written:
-                            result = IbisPasted
-                        case .unconfirmed:
-                            unconfirmedWord = true
+                        case .written: result = IbisPasted
+                        case .unconfirmed: unconfirmedWord = true
                         case .refused, .denied:
-                            wordFallback = true
+                            wordRefused = true
                             automationDenied = insertion == .denied
-                            let plain = PickerDeliverResult(editor: nil, giveBack: grant.giveBack, html: nil,
-                                plan: grant.plan, projectAppend: nil, projectNotice: nil, rtf: nil, text: grant.text, word: nil)
-                            let late = DispatchQueue.main.sync { paste(plain) }
-                            result = late == 0 ? nil : Self.paste(late, on: socket, native: self.nativePaste)
                         }
                     }
                     self.deliveries.record(app: app, result: result)
                     let effect: DeliveryEffect
-                    switch result {
-                    case nil where unconfirmedWord: effect = .unknown(uncertainty: .wordField)
-                    case nil: effect = .writeFailed
-                    case IbisPasted: effect = .pasteSent
-                    case let result?:
-                        effect = .copied(reason: pasting ? result.copyReason ?? .pasteUnavailable : grant.plan.reason)
+                    if let sent = grant.destinationSend {
+                        effect = .destinationSent(copied: receipt != 0, send: sent)
+                    } else {
+                        switch result {
+                        case nil where unconfirmedWord: effect = .unknown(uncertainty: .wordField)
+                        case nil: effect = .writeFailed
+                        case IbisPasted: effect = held ? .wordInserted : .pasteSent
+                        case let result?:
+                            effect = .copied(reason: pasting ? result.copyReason ?? .pasteUnavailable : grant.plan.reason)
+                        }
                     }
-                    return PickerDeliveryReceiptRequest(attemptedPaste: pasting, effect: effect,
+                    return PickerDeliveryReceiptRequest(attemptedPaste: pasting, delivery: request.delivery, effect: effect,
                                                         language: self.lastOpening?.language ?? PickerWords.language,
                                                         targetLabel: grant.plan.targetLabel, wordAutomationDenied: automationDenied,
-                                                        wordFallback: wordFallback)
+                                                        wordRefused: wordRefused)
                 }()
-                guard let facts else { return nil }
-                // Only the words are retryable. The clipboard and paste
-                // effects have ended, and the relay has released the restart fence.
+                guard let facts else {
+                    guard heldUntil != nil else { return nil } // Editor completion.
+                    self.deliveries.record(app: app, result: nil)
+                    return DeliveryReceipt(copiedText: nil, countsForLogin: false, effect: .writeFailed, fix: nil, needsAttention: true, show: true,
+                                           text: PickerWords.text(.wordInsertFailed))
+                }
+                // Only this connection owns the fence. Never repeat a native
+                // effect when its receipt or the daemon was lost.
                 do {
-                    return try self.read(PickerDeliveryReceiptMethod.self, facts, restoring: false)
+                    let receipt = try self.exchange(PickerDeliveryReceiptMethod.self, facts, on: socket, until: heldUntil)
+                    Diagnostics.timing("effect-to-receipt", since: effectAt, word: isWord)
+                    return receipt
                 } catch {
+                    self.socket = nil
+                    // Only read the durable result. Never resend the grant or receipt.
+                    let recovery = self.separateConnection()
+                    if let link = try? recovery.connect(restoring: false),
+                       let reply = try? recovery.exchange(WriteLookupMethod.self, lookup, on: link),
+                       let receipt = reply.receipt {
+                        return receipt
+                    }
                     let word: PickerWord
-                    switch (facts.wordFallback == true, facts.effect) {
+                    switch (facts.wordRefused == true, facts.effect) {
                     case (_, .copied(.clipboardChanged)): word = .deliveryClipboardChanged
                     case (_, .copied(.priorPaste)): word = .deliveryPriorPaste
                     case (_, .unknown(.wordField)): word = .wordFieldUnconfirmed
-                    case (true, .pasteSent): word = .wordPastedText
-                    case (true, .copied): word = .wordCopiedText
+                    case (_, .wordInserted): word = .wordInserted
+                    case (_, .destinationSent(false, .confirmed)): word = .deliverySentCopyFailed
+                    case (_, .destinationSent(_, .confirmed)): word = .deliveryAppConfirmedGeneric
+                    case (_, .destinationSent(false, .unconfirmed)): word = .deliveryAppUnconfirmedCopyFailed
+                    case (_, .destinationSent(_, .unconfirmed)): word = .deliveryAppUnconfirmedGeneric
+                    case (_, .pasteSent): word = .deliveryPasteSent
+                    case (_, .copied): word = .copied
                     case (true, .writeFailed): word = .wordInsertFailed
-                    case (true, .unknown): word = .wordPasteUncertain
-                    case (false, .pasteSent): word = .deliveryPasteSent
-                    case (false, .copied): word = .copied
-                    case (false, .writeFailed), (false, .unknown): throw error
+                    case (_, .unknown): word = .deliveryPartialInput
+                    case (false, .writeFailed): throw error
                     }
-                    return DeliveryReceipt(countsForLogin: false, effect: facts.effect, fix: nil, text: PickerWords.text(word))
+                    return DeliveryReceipt(copiedText: nil, countsForLogin: false, effect: facts.effect, fix: nil, needsAttention: true, show: true,
+                                           text: PickerWords.text(word))
                 }
-            } catch is Rejected {
+            } catch let error as Rejected {
                 self.deliveries.record(app: app, result: nil)
+                if error.data.code == .alreadyDelivered || error.data.code == .timedOut { throw error }
                 throw LinkError.changed
             } catch {
                 self.deliveries.record(app: app, result: nil)
@@ -596,6 +960,7 @@ final class EngineClient: @unchecked Sendable {
             } catch {
                 socket = nil
                 lastConnectionError = Diagnostics.connectionCode(error)
+                if error as? LinkError == .timedOut { throw error }
                 return try exchange(method, params, on: connect(restoring: restoring))
             }
         } catch let error as Rejected {
@@ -607,22 +972,37 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    private func connect(restoring: Bool) throws -> any EngineLink {
+    private func connect(restoring: Bool) throws -> EngineChannel {
         try attach(openLink(), restoring: restoring)
     }
 
-    private func openLink() throws -> any EngineLink {
-        if let socket { return socket }
-        return try EngineProcess(binary: binary, configuration: configuration, arguments: ["__picker_daemon"])
+    private func openLink() throws -> EngineChannel {
+        if let socket, socket.peerIsOpen { return socket }
+        socket = nil
+        linkGeneration &+= 1
+        let generation = linkGeneration
+        endHome()
+        resetChanges(LinkError.changed)
+        if !subscribes { changeCursor = nil }
+        return try relay.channel(queue: queue) { [weak self] frame in
+            self?.receiveChange(frame, generation: generation)
+        }
     }
 
-    private func attach(_ connected: any EngineLink, restoring: Bool) throws -> any EngineLink {
+    private func attach(_ connected: EngineChannel, restoring: Bool) throws -> EngineChannel {
         if let socket { return socket }
         // One engine serves shells in different languages, and a link speaks
         // English until told otherwise: name any other first, so every reply
         // on the link is in it.
         if PickerWords.language != .enUS {
             _ = try exchange(PickerHelloMethod.self, PickerHelloRequest(language: PickerWords.language), on: connected)
+        }
+        if subscribes {
+            do {
+                try subscribe(on: connected, resume: changeCursor?.session)
+            } catch let error as Rejected where error.data.code == .badInput && changeCursor?.session != nil {
+                try subscribe(on: connected)
+            }
         }
         if restoring, let opening = lastOpening, opening.editor == nil {
             // The same opening continues, so the new engine takes back the saved citation.
@@ -631,12 +1011,7 @@ final class EngineClient: @unchecked Sendable {
                                               language: opening.language, presentation: opening.presentation,
                                               reload: opening.reload, resume: true,
                                               rowsFirst: opening.rowsFirst, site: opening.site, summoned: false)
-            var replayed = try exchange(PickerOpenMethod.self, continued, on: connected)
-            // A new engine may read a large library again: the call goes on once it is read.
-            while replayed.libraries.first?.condition == .loading {
-                replayed = try exchange(PickerWaitLibraryMethod.self,
-                                        PickerWaitLibraryRequest(revision: replayed.state.revision), on: connected)
-            }
+            observe(try exchange(LibraryOpenMethod.self, continued, on: connected))
             restoredSession = true
         }
         socket = connected
@@ -665,11 +1040,29 @@ final class EngineClient: @unchecked Sendable {
         var errorDescription: String? { data.text }
     }
 
-    private func exchange<M: PickerRPC>(_ method: M.Type, _ params: M.Parameters, on socket: any EngineLink) throws -> M.Reply {
+    private func exchange<M: PickerRPC>(_ method: M.Type, _ params: M.Parameters, on socket: EngineChannel,
+                                       until deadline: ContinuousClock.Instant? = nil) throws -> M.Reply {
+        socket.deadline = deadline ?? .now + .milliseconds(method.deadlineMs)
         nextID += 1
         let request = Request(id: nextID, method: method.name, params: params)
-        try socket.send(encoder.encode(request))
-        return try Self.reply(method, id: nextID, from: socket.receive(), decoder: decoder)
+        do {
+            try socket.expect(id: nextID)
+            try socket.send(encoder.encode(request))
+            let reply = try Self.reply(method, id: nextID, from: socket.receive(), decoder: decoder)
+            if let state = reply as? PickerState { discardPeeks(except: state.revision) }
+            return reply
+        } catch let error as Rejected {
+            if error.data.code == .timedOut {
+                self.socket = nil
+                resetChanges(LinkError.timedOut)
+                throw LinkError.timedOut
+            }
+            throw error
+        } catch {
+            self.socket = nil
+            resetChanges(error)
+            throw error
+        }
     }
 
     /// The reply frame to request `id`; the contract fixture tests decode through it too.

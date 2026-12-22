@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Edit one Writer document through a private, headless UNO session."""
+# Edit one Writer document through a private, headless UNO session.
 
 import json
 from pathlib import Path
@@ -17,23 +17,23 @@ from com.sun.star.document.UpdateDocMode import NO_UPDATE
 
 TEXT = "com.sun.star.text."
 sys.path.insert(0, str(Path(__file__).with_name("extension") / "python" / "pythonpath"))
-from ibis_writer import Writer, property_value  # noqa: E402
+from ibis_writer import Writer, WriterError, property_value  # noqa: E402
 
 
-def serve(request, desktop):
+def serve(request, desktop, context):
     document = desktop.loadComponentFromURL(request["url"], "_blank", 0, (
         property_value("Hidden", True), property_value("ReadOnly", request["readOnly"]),
         property_value("MacroExecutionMode", NEVER_EXECUTE), property_value("UpdateDocMode", NO_UPDATE),
     ))
     if document is None:
-        raise ValueError("Writer could not open the document.")
+        raise WriterError("open")
     try:
         if not document.supportsService(TEXT + "TextDocument"):
-            raise ValueError("The file is not a Writer text document.")
+            raise WriterError("format")
         if not request["readOnly"] and document.isReadonly():
-            raise ValueError("Writer opened the document read-only. Close it in other apps and check permissions.")
-        writer = Writer(document, request["at"])
-        actions = {"read": writer.read, "placeholder": writer.placeholder, "save": writer.save}
+            raise WriterError("read-only")
+        writer = Writer(document, request["at"], context=context)
+        actions = {"read": writer.read, "convert": writer.convert, "placeholder": writer.placeholder, "save": writer.save}
         reply(result=None)
         for line in sys.stdin:
             args = json.loads(line)
@@ -84,10 +84,10 @@ def main():
                     break
                 except NoConnectException:
                     if office.poll() is not None or time.monotonic() >= deadline:
-                        raise ValueError("The private LibreOffice instance did not start.") from None
+                        raise WriterError("start") from None
                     time.sleep(0.1)
             desktop = remote.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", remote)
-            serve(request, desktop)
+            serve(request, desktop, remote)
         finally:
             stop(office, desktop)
 
@@ -95,10 +95,10 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except ValueError as error:
+    except WriterError as error:
         reply(error=str(error))
         sys.exit(1)
     except Exception as error:
         # UNO diagnostics can include document text and paths.
-        reply(error=f"Writer automation failed ({type(error).__name__}).")
+        reply(error="automation", kind=type(error).__name__)
         sys.exit(1)

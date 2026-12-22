@@ -1,8 +1,8 @@
 //! Request paths are known before a portal call. Install the match first so a
 //! fast response (including a restored permission) cannot pass the shell by.
+use crate::desktop_focus::Paste;
 use futures_util::StreamExt;
 use gtk::glib;
-use crate::desktop_focus::Paste;
 use ibis_core::destination::CopyReason;
 use std::{collections::HashMap, io, time::Duration};
 use zbus::{
@@ -166,15 +166,44 @@ pub async fn screenshot(parent: &str) -> std::result::Result<String, Failure> {
 
 pub async fn request_login(parent: &str, enabled: bool, reason: &str) -> std::result::Result<bool, Failure> {
     let request = async {
-        let portal = Portal::open().await.map_err(|_| Failure::Unavailable)?;
+        let portal = Portal::open().await.map_err(|error| login_failure(error.as_ref()))?;
         login(&portal, parent, enabled, reason).await
     };
     glib::future_with_timeout(Duration::from_secs(120), request)
         .await
-        .unwrap_or(Err(Failure::Unavailable))
+        .unwrap_or(Err(Failure::Refused))
+}
+
+fn login_failure(error: &(dyn std::error::Error + 'static)) -> Failure {
+    match error.downcast_ref::<zbus::Error>() {
+        Some(zbus::Error::FDO(error))
+            if matches!(
+                **error,
+                zbus::fdo::Error::ServiceUnknown(_) | zbus::fdo::Error::NameHasNoOwner(_)
+            ) =>
+        {
+            Failure::Unavailable
+        }
+        Some(zbus::Error::MethodError(name, _, _))
+            if matches!(
+                name.as_str(),
+                "org.freedesktop.DBus.Error.ServiceUnknown"
+                    | "org.freedesktop.DBus.Error.NameHasNoOwner"
+                    | "org.freedesktop.DBus.Error.UnknownInterface"
+                    | "org.freedesktop.DBus.Error.UnknownMethod"
+                    | "org.freedesktop.portal.Error.NotImplemented"
+            ) =>
+        {
+            Failure::Unavailable
+        }
+        _ => Failure::Refused,
+    }
 }
 
 async fn login(portal: &Portal, parent: &str, enabled: bool, reason: &str) -> std::result::Result<bool, Failure> {
+    if parent.is_empty() {
+        return Err(Failure::Refused);
+    }
     let answer = portal
         .request("org.freedesktop.portal.Background", "RequestBackground", |token| {
             let mut opts = options(&token);
@@ -187,9 +216,9 @@ async fn login(portal: &Portal, parent: &str, enabled: bool, reason: &str) -> st
         Ok((0, mut answer)) => answer
             .remove("autostart")
             .and_then(|value| bool::try_from(value).ok())
-            .ok_or(Failure::Unavailable),
+            .ok_or(Failure::Refused),
         Ok(_) => Err(Failure::Refused),
-        _ => Err(Failure::Unavailable),
+        Err(error) => Err(login_failure(error.as_ref())),
     }
 }
 
@@ -305,6 +334,27 @@ mod tests {
         sync::{Arc, Mutex},
     };
 
+    #[test]
+    fn login_uses_the_autostart_file_only_if_the_portal_is_missing() {
+        let message = zbus::message::Message::signal("/", "org.example.Portal", "Error")
+            .unwrap()
+            .build(&())
+            .unwrap();
+        let error = |name: &'static str| zbus::Error::MethodError(name.try_into().unwrap(), None, message.clone());
+        assert!(matches!(
+            login_failure(&error("org.freedesktop.DBus.Error.UnknownMethod")),
+            Failure::Unavailable
+        ));
+        assert!(matches!(
+            login_failure(&error("org.freedesktop.portal.Error.NotAllowed")),
+            Failure::Refused
+        ));
+        assert!(matches!(
+            login_failure(&io::Error::from(io::ErrorKind::TimedOut)),
+            Failure::Refused
+        ));
+    }
+
     async fn answer(
         bus: &Connection,
         header: &zbus::message::Header<'_>,
@@ -335,7 +385,9 @@ mod tests {
         ) -> OwnedObjectPath {
             let enabled = bool::try_from(&opts["autostart"]).unwrap();
             assert!(!<&str>::try_from(&opts["reason"]).unwrap().is_empty());
-            let status = u32::from(parent.is_empty()) * 2;
+            // An unparented prompt must never reach the service.
+            assert!(!parent.is_empty());
+            let status = u32::from(parent == "wayland:cancelled");
             answer(
                 bus,
                 &header,
@@ -369,6 +421,10 @@ mod tests {
             assert!(matches!(
                 login(&portal, "x11:123", false, "Invented reason").await,
                 Ok(false)
+            ));
+            assert!(matches!(
+                login(&portal, "wayland:cancelled", true, "Invented reason").await,
+                Err(Failure::Refused)
             ));
             assert!(matches!(
                 login(&portal, "", true, "Invented reason").await,

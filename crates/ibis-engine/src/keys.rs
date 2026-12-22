@@ -10,7 +10,9 @@
 //! uses, so every shell can register the effective keys as they arrive.
 //! Shells receive each key as a [`PickerKeyChord`], never as text to split.
 
-use ibis_core::contract::picker::{KeyModifier as Modifier, PickerActionId, PickerKeyChord};
+use ibis_core::contract::picker::{
+    KeyModifier as Modifier, PickerActionId, PickerIntent, PickerKeyChord, PickerRowAction, PickerSort,
+};
 use ibis_core::contract::settings::SettingsRowId;
 use ibis_core::destination::System;
 use std::collections::BTreeMap;
@@ -189,9 +191,65 @@ pub enum Target {
     Command(PickerActionId),
 }
 
-/// In a typed search, every system and the Word pane add the highlighted
-/// reference on Tab and clear the search; with nothing typed, Tab moves on.
+/// Tab adds the pending references and clears the search on every system
+/// and in the Word pane. With nothing typed, Tab moves on.
 pub const TYPED_ADD: &str = "Tab";
+
+/// Preview keys are scoped to the PDF window or its Peek. The same chord
+/// can keep its existing meaning in the picker's search field.
+pub(crate) fn preview_shortcuts() -> Vec<crate::preview::contract::PreviewShortcut> {
+    preview_shortcuts_for(crate::SYSTEM)
+}
+
+pub(crate) fn preview_shortcuts_for(system: System) -> Vec<crate::preview::contract::PreviewShortcut> {
+    let main = if system == System::Macos { "Command" } else { "Control" };
+    let rows = [
+        ("open-preview", "preview-open", format!("{main}+Return")),
+        ("find", "preview-find", format!("{main}+f")),
+        ("next-match", "preview-next-match", "F3".to_owned()),
+        ("previous-match", "preview-previous-match", "Shift+F3".to_owned()),
+        (
+            "go-to-page",
+            "preview-go-to-page",
+            if system == System::Macos {
+                "Alt+Command+g".to_owned()
+            } else {
+                "Control+g".to_owned()
+            },
+        ),
+        ("zoom-in", "preview-zoom-in", format!("{main}++")),
+        ("zoom-out", "preview-zoom-out", format!("{main}+-")),
+        ("zoom-reset", "preview-zoom-reset", format!("{main}+0")),
+        ("cite-page", "preview-cite-page", format!("{main}+Return")),
+        (
+            "cite-through-page",
+            "preview-cite-through-page",
+            format!("{main}+Shift+Return"),
+        ),
+        (
+            "sidebar",
+            "preview-sidebar",
+            if system == System::Macos {
+                "Alt+Command+2".to_owned()
+            } else {
+                "Control+2".to_owned()
+            },
+        ),
+        ("back", "preview-back", "Alt+Left".to_owned()),
+        ("forward", "preview-forward", "Alt+Right".to_owned()),
+    ];
+    rows.into_iter()
+        .filter_map(|(id, title, binding)| {
+            let binding = Binding::parse(&binding)?;
+            Some(crate::preview::contract::PreviewShortcut {
+                id: id.to_owned(),
+                title: crate::catalogue::text(title, None, &[]).unwrap_or_default(),
+                key: binding.chord(),
+                label: binding.label(system),
+            })
+        })
+        .collect()
+}
 
 /// Each command's default keys on one system, primary first. A command
 /// with no keys there is reached from the Actions menu or a button.
@@ -273,11 +331,55 @@ pub const fn open_default(system: System) -> &'static str {
     }
 }
 
-/// The words naming each command wherever its key is listed.
-pub const fn label_id(command: PickerActionId) -> &'static str {
+/// Bind the request once, for buttons, shortcuts and palette rows alike.
+/// Native operations and commands needing the owning connection stay with their executor.
+pub fn intent(
+    id: PickerActionId,
+    selected: Option<&ibis_core::contract::ItemRef>,
+    keep_order: bool,
+) -> Option<PickerIntent> {
+    use PickerActionId::*;
+    use PickerIntent as Intent;
+    Some(match id {
+        Toggle => Intent::Toggle {
+            item: selected?.clone(),
+        },
+        QuickLookPdf => Intent::RowAction {
+            item: selected?.clone(),
+            action: PickerRowAction::QuickLookPdf,
+        },
+        Undo => Intent::Undo,
+        Redo => Intent::Redo,
+        KeepOrder => Intent::KeepOrder { on: !keep_order },
+        StartOver => Intent::StartOver,
+        ClearSearch => Intent::ClearSearch,
+        LargerPicker => Intent::ToggleLargerPicker {},
+        SortRelevance => Intent::Sort {
+            sort: PickerSort::Relevance,
+        },
+        SortYear => Intent::Sort { sort: PickerSort::Year },
+        SortDateAdded => Intent::Sort {
+            sort: PickerSort::DateAdded,
+        },
+        command if PickerActionId::ONLINE.contains(&command) && command != CopyOnlineResult => {
+            Intent::Online { command }
+        }
+        _ => return None,
+    })
+}
+
+/// Catalogue keys for the command and its presentations.
+pub(crate) struct ActionWords {
+    pub label: &'static str,
+    pub short_label: &'static str,
+    pub description: &'static str,
+    pub accessible_name: &'static str,
+}
+
+pub(crate) const fn words(command: PickerActionId) -> ActionWords {
     use PickerActionId::*;
     use ibis_core::contract::picker::PickerFix;
-    match command {
+    let label = match command {
         FocusFooter => "picker-native-focus-footer",
         Toggle => "key-add-to-citation",
         Page => "picker-native-edit-page",
@@ -342,7 +444,20 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         WordBibliography => "picker-word-bibliography",
         WordRefresh => "picker-word-refresh",
         WordRestyle => "picker-word-restyle",
+    };
+    ActionWords {
+        label,
+        short_label: match command {
+            PickerActionId::Copy => "key-copy",
+            _ => label,
+        },
+        description: label,
+        accessible_name: label,
     }
+}
+
+pub const fn label_id(command: PickerActionId) -> &'static str {
+    words(command).label
 }
 
 /// Whether the picker on `system` offers the command and can run it from a
@@ -351,13 +466,7 @@ pub const fn available(command: PickerActionId, system: System) -> bool {
     use PickerActionId::*;
     let mac = matches!(system, System::Macos);
     let windows = matches!(system, System::Windows);
-    let linux = matches!(system, System::Linux);
     match command {
-        // Not built on Windows or GNOME yet: fixtures/parity-gaps.txt lists each.
-        VerifyCitations | AddReference | QuickLookPdf | ResetPosition => mac,
-        CitedSinceOpening | LargerPicker => mac || windows,
-        ShareReferences => mac || linux,
-        KeepOpen | RespondToNotice | DismissNotice => mac || windows,
         WordBibliography | WordRefresh | WordRestyle => windows || mac,
         // The highlighted row's own commands and a notice's buttons act on
         // what is in front of the person, so they keep their buttons only.
@@ -368,7 +477,7 @@ pub const fn available(command: PickerActionId, system: System) -> bool {
 }
 
 /// Whether Settings offers a shortcut editor for the command on `system`.
-/// Return, Tab, Shift+Tab and the row menu key keep their keys everywhere.
+/// Return, Tab, Shift+Tab and the row menu key use their default bindings.
 pub const fn rebindable(command: PickerActionId, system: System) -> bool {
     SettingsRowId::key(command).is_some() && available(command, system)
 }
@@ -589,7 +698,8 @@ pub(crate) fn navigation_keys(palette: bool, mac: bool) -> &'static [(&'static s
     } else {
         &[
             ("picker-key-move", UP_DOWN),
-            ("picker-key-next-control", &[(&[], "Tab"), (&[Modifier::Shift], "Tab")]),
+            ("picker-key-next-control", &[(&[], "Tab")]),
+            ("picker-key-previous-control", &[(&[Modifier::Shift], "Tab")]),
             ("picker-key-close", ESCAPE),
             ("picker-key-deliver-by-number", &[(&[Modifier::Alt], "1–9")]),
         ]
@@ -860,11 +970,15 @@ mod tests {
             }
         }
         // A key is offered only where the picker can run the command.
-        assert!(rebindable(CitedSinceOpening, System::Macos) && !rebindable(CitedSinceOpening, System::Linux));
+        assert!(rebindable(ResetPosition, System::Macos) && rebindable(ResetPosition, System::Linux));
         assert!(rebindable(WordRefresh, System::Windows) && rebindable(WordRefresh, System::Macos));
         assert!(!rebindable(WordRefresh, System::Linux));
-        let cited = BTreeMap::from([(CitedSinceOpening, "Control+Shift+w".to_owned())]);
-        assert!(picker_keys(System::Linux, None, &cited)[&CitedSinceOpening].is_empty());
+        let reset = BTreeMap::from([(ResetPosition, "Control+Shift+w".to_owned())]);
+        assert_eq!(picker_keys(System::Linux, None, &reset)[&ResetPosition].len(), 1);
+        for command in [CitedSinceOpening, VerifyCitations] {
+            let custom = BTreeMap::from([(command, "Control+Shift+w".to_owned())]);
+            assert_eq!(picker_keys(System::Linux, None, &custom)[&command].len(), 1);
+        }
     }
 
     #[test]

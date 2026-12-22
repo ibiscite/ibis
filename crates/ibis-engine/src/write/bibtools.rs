@@ -12,7 +12,7 @@ use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib, files, s
 use crate::request::{BibRequest, EntryFields, KeyPattern, PersonName};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
-use ibis_core::contract::change::{ChangeSet, EntryChange, EntryChangeKind, FieldChange};
+use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, EntryChangeKind, FieldChange};
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, LibraryObject};
 use ibis_sources::bibtex_edit::BibFile;
 use ibis_sources::bibtex_tools::{self as tools, Finding, FindingCode};
@@ -47,6 +47,37 @@ pub enum BibResult {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         line: Option<usize>,
     },
+}
+
+impl BibResult {
+    pub(crate) fn outcome(&self, request: &BibRequest) -> Option<super::WriteOutcome> {
+        use super::{WriteOutcome, WriteStatus, WriteTarget};
+        let operation = match request {
+            BibRequest::Check { .. } => return None,
+            BibRequest::Undo { token, .. } => token,
+            BibRequest::Fix { apply, .. }
+            | BibRequest::Replace { apply, .. }
+            | BibRequest::Add { apply, .. }
+            | BibRequest::Merge { apply, .. }
+            | BibRequest::Extract { apply, .. } => apply.as_ref()?,
+        };
+        let (status, undo) = match self {
+            Self::Checked { .. } | Self::Preview(_) => return None,
+            Self::Applied(change) => (
+                WriteStatus::Committed,
+                change.undo.as_ref().map(|token| token.as_str().to_owned()),
+            ),
+            Self::Undone {} => (WriteStatus::Undone, None),
+            Self::Refused { .. } => (WriteStatus::Refused, None),
+        };
+        Some(WriteOutcome {
+            operation: operation.as_str().into(),
+            target: WriteTarget::Bibtex,
+            status,
+            effect: None,
+            undo,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -155,16 +186,7 @@ fn name(path: &Path) -> String {
 
 /// Names exactly this change to this file.
 pub(super) fn confirm(path: &Path, before: &str, after: &str) -> Fingerprint {
-    let before = Fingerprint::of_bytes(before.as_bytes());
-    let after = Fingerprint::of_bytes(after.as_bytes());
-    Fingerprint::of_bytes(
-        &[
-            path.as_os_str().as_encoded_bytes(),
-            before.as_str().as_bytes(),
-            after.as_str().as_bytes(),
-        ]
-        .concat(),
-    )
+    bib::token(path, before, after)
 }
 
 /// An entry's title as people read it, without BibTeX's protective braces.
@@ -214,20 +236,16 @@ pub(crate) fn change_set(
         let stayed = in_order(&matched.iter().flatten().copied().collect::<Vec<_>>());
         for (entry, found) in new.entries().iter().zip(&matched) {
             let Some(at) = *found else {
-                entries.push(EntryChange {
-                    change: EntryChangeKind::Added,
-                    key: entry.key.clone(),
-                    new_key: None,
-                    title: title(entry),
-                    fields: entry
+                entries.push(EntryChange::new(
+                    EntryChangeKind::Added,
+                    entry.key.clone(),
+                    None,
+                    title(entry),
+                    entry
                         .fields()
-                        .map(|(name, value)| FieldChange {
-                            field: name.to_owned(),
-                            before: None,
-                            after: Some(value.to_owned()),
-                        })
+                        .map(|(name, value)| FieldChange::new(name.to_owned(), None, Some(value.to_owned())))
                         .collect(),
-                });
+                ));
                 continue;
             };
             let previous = &old.entries()[at];
@@ -241,30 +259,31 @@ pub(crate) fn change_set(
             } else {
                 continue;
             };
-            entries.push(EntryChange {
+            entries.push(EntryChange::new(
                 change,
-                key: previous.key.clone(),
-                new_key: rekeyed.then(|| entry.key.clone()),
-                title: title(entry),
+                previous.key.clone(),
+                rekeyed.then(|| entry.key.clone()),
+                title(entry),
                 fields,
-            });
+            ));
         }
         let found: BTreeSet<usize> = matched.into_iter().flatten().collect();
         for (at, entry) in old.entries().iter().enumerate() {
             if !found.contains(&at) {
-                entries.push(EntryChange {
-                    change: EntryChangeKind::Removed,
-                    key: entry.key.clone(),
-                    new_key: None,
-                    title: title(entry),
-                    fields: Vec::new(),
-                });
+                entries.push(EntryChange::new(
+                    EntryChangeKind::Removed,
+                    entry.key.clone(),
+                    None,
+                    title(entry),
+                    Vec::new(),
+                ));
             }
         }
     }
     let diff = ibis_core::diff::unified(file, before, after);
     let count = entries.len().max(usize::from(!diff.is_empty()));
     ChangeSet {
+        presentation: ChangePresentation::for_file(entries.len(), !diff.is_empty()),
         file: file.to_owned(),
         summary: summary(&entries, diff.is_empty()),
         apply: crate::catalogue::counted("bib-change-apply", &[], &[("count", count)]).unwrap_or_default(),
@@ -306,21 +325,19 @@ fn field_changes(
     let mut changes: Vec<FieldChange> = after
         .fields()
         .filter(|(name, value)| old.get(name) != Some(value))
-        .map(|(name, value)| FieldChange {
-            field: name.to_owned(),
-            before: old.get(name).map(|value| (*value).to_owned()),
-            after: Some(value.to_owned()),
+        .map(|(name, value)| {
+            FieldChange::new(
+                name.to_owned(),
+                old.get(name).map(|value| (*value).to_owned()),
+                Some(value.to_owned()),
+            )
         })
         .collect();
     changes.extend(
         before
             .fields()
             .filter(|(name, _)| !new.contains_key(name))
-            .map(|(name, value)| FieldChange {
-                field: name.to_owned(),
-                before: Some(value.to_owned()),
-                after: None,
-            }),
+            .map(|(name, value)| FieldChange::new(name.to_owned(), Some(value.to_owned()), None)),
     );
     changes
 }
@@ -858,7 +875,12 @@ impl Engine {
         create: bool,
         cancel: &Cancellation,
     ) -> Result<BibResult, EngineError> {
-        let confirm = confirm(path, before, &plan.after);
+        let confirm = if create {
+            // An absent file is a different revision from an empty file.
+            Fingerprint::of_bytes(confirm(path, before, &plan.after).as_str().as_bytes())
+        } else {
+            confirm(path, before, &plan.after)
+        };
         // A merge's renamed keys are new entries, not renames of old ones.
         let renamed: &[RenamedKey] = if plan.in_place { &plan.renamed } else { &[] };
         let changes = change_set(&name(path), before, &plan.after, renamed, confirm.clone());
@@ -983,10 +1005,11 @@ fn write(
     cancel.check().map_err(|_| WriteProblem::Cancelled)?;
     if create {
         new_target(path)?;
-        ibis_os::atomic_file::AtomicFile::new(path, after.as_bytes())
-            .and_then(ibis_os::atomic_file::AtomicFile::create)
-            .map_err(|_| WriteProblem::NotWritten)?;
-        return Ok(bib::created(path, after));
+        let staged =
+            ibis_os::atomic_file::AtomicFile::new(path, after.as_bytes()).map_err(|_| WriteProblem::NotWritten)?;
+        let undo = bib::created(path, staged.staged_path(), after)?;
+        staged.create().map_err(|_| WriteProblem::NotWritten)?;
+        return Ok(undo);
     }
     let target = bib::target(path)?;
     match alongside {
@@ -1028,6 +1051,45 @@ mod tests {
             BibResult::Preview(change) | BibResult::Applied(change) => change,
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn review_shows_the_whole_file_change_in_one_place() {
+        let before = "@book{old, title={Lanterns}, year=2021}\n";
+        let review = |after: &str, renamed: &[RenamedKey]| {
+            change_set(
+                "refs.bib",
+                before,
+                after,
+                renamed,
+                confirm(Path::new("refs.bib"), before, after),
+            )
+        };
+        assert_eq!(review(before, &[]).presentation, ChangePresentation::Unchanged);
+        let outside = review(&format!("% A note\n{before}"), &[]);
+        assert_eq!(outside.presentation, ChangePresentation::Diff);
+        assert!(outside.diff.contains("+% A note"));
+
+        let renamed = RenamedKey {
+            key: "old".into(),
+            new_key: "new".into(),
+            cited_in: vec![],
+        };
+        let single = review("@book{new, title={Lamps}, author={Fen}}\n", &[renamed]);
+        assert_eq!(single.presentation, ChangePresentation::Inline);
+        assert_eq!(single.entries[0].display_key, "old → new");
+        let comparisons: Vec<_> = single.entries[0]
+            .fields
+            .iter()
+            .map(|field| field.comparison.as_str())
+            .collect();
+        assert_eq!(comparisons, ["{Lanterns} → {Lamps}", "+ {Fen}", "− 2021"]);
+
+        let batch = review("@book{second, title={Wicks}}\n", &[]);
+        assert_eq!(batch.presentation, ChangePresentation::Batch);
+        assert_eq!(batch.entries[0].change, EntryChangeKind::Added);
+        assert_eq!(batch.entries[1].change, EntryChangeKind::Removed);
+        assert_eq!(batch.file, "refs.bib");
     }
 
     #[test]
@@ -1245,6 +1307,7 @@ mod tests {
             changes.entries[1].fields,
             [FieldChange {
                 field: "title".into(),
+                comparison: "{Paper lanterns and DNA} → {Paper lanterns and {DNA}}".into(),
                 before: Some("{Paper lanterns and DNA}".into()),
                 after: Some("{Paper lanterns and {DNA}}".into()),
             }]
@@ -1298,6 +1361,17 @@ mod tests {
         );
         assert_eq!(preview.missing, ["absent2020"]);
         assert_eq!(preview.changes.summary, "1 entry added");
+        // Empty and absent have different ownership even though both read as zero bytes.
+        std::fs::write(&to, "").unwrap();
+        assert!(matches!(
+            engine.bib(&extract(Some(preview.changes.confirm.clone())), &cancel),
+            Ok(BibResult::Refused {
+                refusal: WriteProblem::Changed,
+                ..
+            })
+        ));
+        assert_eq!(std::fs::read(&to).unwrap(), b"");
+        std::fs::remove_file(&to).unwrap();
         let applied = change(
             engine
                 .bib(&extract(Some(preview.changes.confirm.clone())), &cancel)
@@ -1318,6 +1392,13 @@ mod tests {
             path: to.clone(),
             token: applied.undo.unwrap_or_else(|| panic!("no undo")),
         };
+        let original = to.with_extension("original");
+        std::fs::rename(&to, &original).unwrap();
+        std::fs::copy(&original, &to).unwrap();
+        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Refused { .. })));
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), written);
+        std::fs::remove_file(&to).unwrap();
+        std::fs::rename(original, &to).unwrap();
         assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone {})));
         assert!(!to.exists());
     }
@@ -1391,6 +1472,7 @@ mod tests {
             .open_file(&library, &cancel)
             .unwrap_or_else(|error| panic!("{error:?}"));
         let add = |key: &str, apply: Option<Fingerprint>| BibRequest::Add {
+            revision: None,
             path: path.clone(),
             entries: vec![crate::request::CitedAs {
                 key: key.into(),
@@ -1403,14 +1485,25 @@ mod tests {
                 .bib(&add("lin2021lantern", None), &cancel)
                 .unwrap_or_else(|error| panic!("{error:?}")),
         );
+        assert_eq!(preview.changes.presentation, ChangePresentation::Inline);
+        assert_eq!(preview.changes.entries[0].display_key, "lin2021lantern");
         assert!(preview.changes.diff.contains("+@article{lin2021lantern,"));
         assert!(preview.changes.diff.contains("Lantern Patterns of the Coast"));
         assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), FILE);
-        let applied = change(
-            engine
-                .bib(&add("lin2021lantern", Some(preview.changes.confirm.clone())), &cancel)
-                .unwrap_or_else(|error| panic!("{error:?}")),
-        );
+        // An edit after review invalidates Apply, even when the key is still free.
+        let edited = format!("{FILE}% edited\n");
+        std::fs::write(&path, &edited).unwrap_or_else(|error| panic!("{error}"));
+        let apply = add("lin2021lantern", Some(preview.changes.confirm));
+        assert!(matches!(
+            engine.bib(&apply, &cancel),
+            Ok(BibResult::Refused {
+                refusal: WriteProblem::Changed,
+                ..
+            })
+        ));
+        assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), edited);
+        std::fs::write(&path, FILE).unwrap_or_else(|error| panic!("{error}"));
+        let applied = change(engine.bib(&apply, &cancel).unwrap_or_else(|error| panic!("{error:?}")));
         let written = std::fs::read_to_string(&path).unwrap_or_default();
         assert!(written.starts_with(FILE) && written.contains("@article{lin2021lantern,"));
         // A key the file has is never given a second entry.

@@ -116,17 +116,13 @@ impl PreparedCitation {
                     CitationForm::YearOnly => true,
                     _ => return None,
                 };
+                let LibraryObject::Record(record) = &self.context.snapshot.get(&pick.item)?.object else {
+                    return None;
+                };
+                let (identity, item_data) = super::document::field_record(record).ok()?;
                 Some(ibis_core::contract::picker::PickerWordReference {
-                    item: pick.item.clone(),
-                    record: self.lookup.as_ref().and_then(|(snapshot, _)| {
-                        let LibraryObject::Record(record) = &snapshot.get(&pick.item)?.object else {
-                            return None;
-                        };
-                        let mut fields =
-                            serde_json::to_value(CitableFields::for_shared_file(record.csl.to_map())).ok()?;
-                        fields["id"] = pick.item.key.strip_prefix("record:")?.into();
-                        serde_json::to_string(&fields).ok()
-                    }),
+                    identity,
+                    item_data: serde_json::to_string(&item_data).ok()?,
                     locator: pick.locator.clone(),
                     prefix: plain(&pick.prefix),
                     suffix: plain(&pick.suffix),
@@ -454,7 +450,7 @@ impl Engine {
         let uses_zotero = request.items.iter().any(|pick| {
             state
                 .libraries
-                .get(&pick.item.library)
+                .get(&state.counterpart(&pick.item).library)
                 .is_some_and(|library| library.kind == ibis_core::contract::LibraryKind::Zotero)
         });
         if uses_zotero && !state.zotero_ready {

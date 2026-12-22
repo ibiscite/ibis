@@ -1,9 +1,8 @@
-import { contractShapes } from "./gen-contract.mjs";
+import { contractShapes, uniqueNames } from "./gen-contract.mjs";
 
 // The engine contract as C# for .NET 8 and System.Text.Json: positional
-// records, string enums with converters that refuse unknown values, request
-// unions tagged by their discriminator, typed methods and a source-generated
-// serializer context, so no shell code reflects over the wire.
+// records, string enums with converters that refuse unknown values, tagged
+// unions, typed methods and a source-generated serializer context.
 const quoted = JSON.stringify;
 const identifier = /^[A-Za-z_]\w*$/;
 
@@ -14,22 +13,21 @@ export function pascal(wire) {
   return name;
 }
 
-/** Distinct names for one scope, refusing two wire names that meet. */
-function unique(scope, wires, name = pascal) {
-  const seen = new Map();
-  return wires.map((wire) => {
-    const member = name(wire);
-    if (seen.has(member)) throw new Error(`${scope}: ${seen.get(member)} and ${wire} are both ${member}`);
-    if (member === scope) throw new Error(`${scope}: member ${wire} would share its type's name`);
-    seen.set(member, wire);
-    return member;
-  });
+function unique(scope, wires) {
+  const members = uniqueNames(scope, wires, pascal);
+  if (members.includes(scope)) throw new Error(`${scope}: member would share its type's name`);
+  return members;
 }
 
-export function csharpBindings(schemas) {
+export function csharpBindings(schemas, adjacent, actionIds) {
   const { methods, types } = contractShapes(schemas);
   const shapes = new Map(types.map(({ name, shape }) => [name, shape]));
   const names = new Set(shapes.keys());
+  function declare(member) {
+    if (names.has(member)) throw new Error(`C# type name collision: ${member}`);
+    names.add(member);
+  }
+  for (const name of ["ActionId", "EngineMethods", "EngineReader", "EngineContractJson"]) declare(name);
 
   function type(shape) {
     switch (shape.kind) {
@@ -64,6 +62,7 @@ export function csharpBindings(schemas) {
   }
 
   function enumeration(name, values) {
+    declare(name + "Converter");
     const members = unique(name, values);
     const cases = (from, to) => values.map((wire, index) => `        ${from(wire, members[index])} => ${to(wire, members[index])},`);
     return [
@@ -95,10 +94,7 @@ export function csharpBindings(schemas) {
 
   function union(name, { tag, variants }) {
     const members = unique(name, variants.map(({ wire }) => wire)).map((member) => `${name}${member}`);
-    for (const member of members) {
-      if (names.has(member)) throw new Error(`${name}: variant ${member} would share a contract type's name`);
-      names.add(member);
-    }
+    members.forEach(declare);
     return [
       `[JsonPolymorphic(TypeDiscriminatorPropertyName = ${quoted(tag)}, UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]`,
       ...variants.map(({ wire }, index) => `[JsonDerivedType(typeof(${members[index]}), ${quoted(wire)})]`),
@@ -110,16 +106,14 @@ export function csharpBindings(schemas) {
   // A value of one of several scalar kinds: one record per kind, read by its
   // JSON token and written back as the bare value.
   function scalars(name, kinds) {
+    declare(name + "Converter");
     const scalar = {
       boolean: { type: "bool", tokens: "JsonTokenType.True or JsonTokenType.False", read: "reader.GetBoolean()", write: "WriteBooleanValue" },
       string: { type: "string", tokens: "JsonTokenType.String", read: "reader.GetString()!", write: "WriteStringValue" },
       integer: { type: "long", tokens: "JsonTokenType.Number", read: "reader.GetInt64()", write: "WriteNumberValue" },
     };
     const members = unique(name, kinds).map((member) => `${name}${member}`);
-    for (const member of members) {
-      if (names.has(member)) throw new Error(`${name}: case ${member} would share a contract type's name`);
-      names.add(member);
-    }
+    members.forEach(declare);
     return [
       `[JsonConverter(typeof(${name}Converter))]`,
       `public abstract partial record ${name};`,
@@ -162,14 +156,15 @@ export function csharpBindings(schemas) {
   }
 
   const declarations = types.map(({ name, shape }) => declaration(name, shape)).filter(Boolean);
-  const calls = methods.map(({ method, turn, docs, params, result }) => ({
-    method, turn, docs, member: pascal(method), params: root(method, params), result: root(method, result),
+  const calls = methods.map(({ method, action, turn, deadlineMs, docs, params, result }) => ({
+    method, action, turn, deadlineMs, docs, member: pascal(method), params: root(method, params), result: root(method, result),
   }));
-  unique("EngineMethods", calls.map(({ method }) => method));
+  unique("EngineMethods", ["Names", ...calls.map(({ method }) => method)]);
   // Refusals decode with the same context as replies.
   const serializable = [...new Set([
     ...calls.flatMap(({ params, result }) => [params, result]),
     ...methods.map(({ error }) => error),
+    ...methods.flatMap(({ ack }) => ack ? [ack] : []),
   ])].sort();
   return [
     "// Generated by node scripts/gen.mjs from the engine's picker method schemas. Do not edit.",
@@ -182,20 +177,23 @@ export function csharpBindings(schemas) {
     "",
     "/// <summary>One engine method: its wire name, how its request and reply are encoded,",
     "/// and whether it only reads, so a shell may send it again after a reconnect.</summary>",
-    "internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, JsonTypeInfo<TParams> parameters, JsonTypeInfo<TReply> reply)",
+    "internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, int deadlineMs, JsonTypeInfo<TParams> parameters, JsonTypeInfo<TReply> reply)",
     "{",
     "    internal string Name { get; } = name;",
+    "    internal int DeadlineMs { get; } = deadlineMs;",
     "    internal bool Resend { get; } = resend;",
     "    internal JsonTypeInfo<TParams> Parameters { get; } = parameters;",
     "    internal JsonTypeInfo<TReply> Reply { get; } = reply;",
     "}",
     "",
+    enumeration("ActionId", actionIds),
+    "",
     "internal static class EngineMethods",
     "{",
-    ...calls.map(({ method, turn, docs, member, params, result }) =>
+    ...calls.map(({ method, action, turn, deadlineMs, docs, member, params, result }) =>
       (docs ? `    /// <summary>${docs.trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</summary>\n` : "") +
       `    internal static EngineMethod<${params}, ${result}> ${member} { get; } =\n` +
-      `        new(${quoted(method)}, ${turn === "read"}, EngineContractJson.Default.${params}, EngineContractJson.Default.${result});`),
+      `        new(${action ? `ActionIdConverter.Wire(ActionId.${pascal(action)})` : quoted(method)}, ${turn === "read"}, ${deadlineMs}, EngineContractJson.Default.${params}, EngineReader.For<${result}>());`),
     "",
     `    internal static IReadOnlyList<string> Names { get; } = [${calls.map(({ method }) => quoted(method)).join(", ")}];`,
     "}",
@@ -205,7 +203,67 @@ export function csharpBindings(schemas) {
     ...serializable.map((name) => `[JsonSerializable(typeof(${name}))]`),
     "internal sealed partial class EngineContractJson : JsonSerializerContext;",
     "",
+    "// Use the generated polymorphism tables for writing. On input only, replace",
+    "// .NET 8's tag-first dispatch with a converter for each tagged union.",
+    "internal static class EngineReader",
+    "{",
+    "    private static readonly JsonSerializerOptions Options = new(EngineContractJson.Default.Options)",
+    "    {",
+    "        TypeInfoResolver = EngineContractJson.Default.WithAddedModifier(info => info.PolymorphismOptions = null),",
+    "        Converters =",
+    "        {",
+    ...types.filter(({ shape }) => shape.kind === "union").map(({ name }) =>
+      `            new Tagged<${name}>(EngineContractJson.Default.${name}),`),
+    "        },",
+    "    };",
+    "",
+    "    static EngineReader() => Options.MakeReadOnly();",
+    "    internal static JsonTypeInfo<T> For<T>() => (JsonTypeInfo<T>)Options.GetTypeInfo(typeof(T));",
+    "",
+    "    // Scan a copy at this depth only. Nested fields use their own converters.",
+    "    private sealed class Tagged<T>(JsonTypeInfo<T> contract) : JsonConverter<T>",
+    "    {",
+    "        public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)",
+    "        {",
+    "            var union = contract.PolymorphismOptions!;",
+    "            if (reader.TokenType != JsonTokenType.StartObject) throw new JsonException();",
+    "            var scan = reader;",
+    "            string? tag = null;",
+    "            while (scan.Read() && scan.TokenType == JsonTokenType.PropertyName)",
+    "            {",
+    "                if (scan.ValueTextEquals(union.TypeDiscriminatorPropertyName))",
+    "                {",
+    "                    if (tag != null || !scan.Read() || scan.TokenType != JsonTokenType.String) throw new JsonException();",
+    "                    tag = scan.GetString();",
+    "                }",
+    "                else scan.Skip();",
+    "            }",
+    "            foreach (var variant in union.DerivedTypes)",
+    "                if (Equals(variant.TypeDiscriminator, tag))",
+    "                    return (T)JsonSerializer.Deserialize(ref reader, options.GetTypeInfo(variant.DerivedType))!;",
+    '            throw new JsonException($"Unknown {typeof(T).Name}");',
+    "        }",
+    "",
+    "        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>",
+    "            JsonSerializer.Serialize(writer, value, contract);",
+    "    }",
+    "}",
+    "",
     declarations.join("\n\n"),
+    "",
+    "public abstract partial record PickerIntent",
+    "{",
+    "    internal bool ReplacesAdjacent(PickerIntent earlier) => (this, earlier) switch",
+    "    {",
+    ...adjacent.map(({ wire, keys }) => {
+      const name = "PickerIntent" + pascal(wire);
+      const condition = keys.length ? " next, " + name + " prior) => " + keys.map((key) =>
+        `next.${pascal(key)} == prior.${pascal(key)}`).join(" && ") : `, ${name}) => true`;
+      return `        (${name}${condition},`;
+    }),
+    "        _ => false,",
+    "    };",
+    "}",
     "",
   ].join("\n");
 }

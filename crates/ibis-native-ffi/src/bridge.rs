@@ -65,6 +65,7 @@ thread_local! {
     static WINDOW: RefCell<Option<Retained<NSWindow>>> = const { RefCell::new(None) };
     static PENDING: RefCell<Option<(u32, isize, CopyAttempt)>> = const { RefCell::new(None) };
     /// The short selection taken at the last capture, handed to the search once.
+    static BROWSER: RefCell<Option<String>> = const { RefCell::new(None) };
     static SELECTED: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The pasted citation, until its paste settles.
     static MARKED: RefCell<Option<Marked>> = const { RefCell::new(None) };
@@ -233,7 +234,8 @@ unsafe extern "C" fn ibis_native_capture(
     let Some(Front::App {
         app,
         pid,
-        site: Some(site),
+        site,
+        identifier,
     }) = front
     else {
         return empty;
@@ -241,12 +243,19 @@ unsafe extern "C" fn ibis_native_capture(
     if pid != expected_pid
         || !TARGET
             .with_captured(|captured| {
-                captured.is_some_and(|target| target.pid == Some(pid) && target.target.app.as_ref() == Some(&app))
+                captured.is_some_and(|target| {
+                    target.pid == Some(pid)
+                        && target.target.app.as_ref() == Some(&app)
+                        && !target.target.secure_field
+                        && !target.target.elevated
+                })
             })
             .unwrap_or(false)
     {
         return empty;
     }
+    BROWSER.set(identifier);
+    let Some(site) = site else { return empty };
     // Only a canonical table name leaves this call. Its bytes are static.
     lookup(&site).map_or(empty, |entry| IbisUtf8 {
         data: entry.id.as_ptr(),
@@ -254,17 +263,19 @@ unsafe extern "C" fn ibis_native_capture(
     })
 }
 
-/// Main thread, once after a capture: copies the short selection the person
-/// had in the app in front into `out` and forgets it. Returns its length in
+/// Main thread: copy the selected text or public browser identifier after
+/// capture and forget it. Returns its length in
 /// bytes, or 0 when there was none or it does not fit.
 // SAFETY: This symbol is unique. The caller passes a writable buffer of
 // `capacity` bytes that it owns for the duration of the call.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn ibis_native_take_selection(out: *mut u8, capacity: usize) -> usize {
+unsafe extern "C" fn ibis_native_take_text(browser: u8, out: *mut u8, capacity: usize) -> usize {
     if MainThreadMarker::new().is_none() || out.is_null() {
         return 0;
     }
-    let Some(text) = SELECTED.take() else { return 0 };
+    let Some(text) = (if browser == 0 { SELECTED.take() } else { BROWSER.take() }) else {
+        return 0;
+    };
     if text.len() > capacity {
         return 0;
     }
@@ -277,6 +288,7 @@ unsafe extern "C" fn ibis_native_take_selection(out: *mut u8, capacity: usize) -
 fn cancel() {
     PENDING.set(None);
     SELECTED.set(None);
+    BROWSER.set(None);
     let _ = TARGET.change_destination(true, |_| Ok(()));
 }
 
@@ -481,7 +493,6 @@ impl From<CopyReason> for IbisDelivery {
             CopyReason::UnsupportedSystem
             | CopyReason::ElevatedApp
             | CopyReason::PriorPaste
-            | CopyReason::SentToApp
             | CopyReason::PasteUnavailable => Self::PasteUnavailable,
         }
     }

@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::api::{self, Transport, ZoteroError};
+use super::api::{self, LiveError, Transport};
 use ibis_core::zotero::Library;
 
 /// Groups listed per request; the most Zotero returns at once.
@@ -20,7 +20,7 @@ pub struct Group {
 }
 
 /// List the group libraries this Zotero knows, in Zotero's order.
-pub fn groups(transport: &mut impl Transport) -> Result<Vec<Group>, ZoteroError> {
+pub fn groups(transport: &mut impl Transport) -> Result<Vec<Group>, LiveError> {
     let mut groups = Vec::new();
     for page in 0..MAX_GROUP_PAGES {
         let start = page * GROUP_PAGE;
@@ -32,20 +32,20 @@ pub fn groups(transport: &mut impl Transport) -> Result<Vec<Group>, ZoteroError>
         let total: usize = response
             .header("Total-Results")
             .and_then(|t| t.parse().ok())
-            .ok_or(ZoteroError::Incomplete)?;
+            .ok_or(LiveError::Incomplete)?;
         let Ok(Value::Array(entries)) = serde_json::from_slice::<Value>(&response.body) else {
-            return Err(ZoteroError::Incomplete);
+            return Err(LiveError::Incomplete);
         };
         if entries.len() > GROUP_PAGE {
-            return Err(ZoteroError::Incomplete);
+            return Err(LiveError::Incomplete);
         }
         let got = entries.len();
         for entry in &entries {
-            let group = group(entry).ok_or(ZoteroError::Incomplete)?;
+            let group = group(entry).ok_or(LiveError::Incomplete)?;
             // A group seen twice means the list moved between pages, so one
             // may also be missing: never return a list that may be partial.
             if groups.iter().any(|seen: &Group| seen.id == group.id) {
-                return Err(ZoteroError::Incomplete);
+                return Err(LiveError::Incomplete);
             }
             groups.push(group);
         }
@@ -54,10 +54,10 @@ pub fn groups(transport: &mut impl Transport) -> Result<Vec<Group>, ZoteroError>
         }
         if got == 0 {
             // Fewer groups than Zotero counted: never return a partial list.
-            return Err(ZoteroError::Incomplete);
+            return Err(LiveError::Incomplete);
         }
     }
-    Err(ZoteroError::TooLarge)
+    Err(LiveError::Limit)
 }
 
 fn group(entry: &Value) -> Option<Group> {
@@ -102,7 +102,10 @@ mod tests {
     }
 
     fn ok(headers: &[(&str, String)], body: Value) -> Response {
-        let mut all = vec![("Zotero-API-Version".to_string(), "3".to_string())];
+        let mut all = vec![
+            ("Zotero-API-Version".to_string(), "3".to_string()),
+            ("X-Zotero-Version".into(), "10.0".into()),
+        ];
         all.extend(headers.iter().map(|(n, v)| (n.to_string(), v.clone())));
         Response {
             status: 200,
@@ -165,7 +168,7 @@ mod tests {
             groups: vec![json!({ "data": { "name": "No id" } })],
             ..Zotero::default()
         };
-        assert_eq!(groups(&mut zotero), Err(ZoteroError::Incomplete));
+        assert_eq!(groups(&mut zotero), Err(LiveError::Incomplete));
 
         let short = |total: &str| {
             let mut answer = ok(&[("Total-Results", total.to_string())], json!([]));
@@ -178,13 +181,13 @@ mod tests {
                 Ok(self.0.clone())
             }
         }
-        assert_eq!(groups(&mut Short(short("3"))), Err(ZoteroError::Incomplete));
+        assert_eq!(groups(&mut Short(short("3"))), Err(LiveError::Incomplete));
 
         let mut repeated = Zotero {
             groups: vec![json!({ "id": 1, "data": {} }), json!({ "id": 1, "data": {} })],
             ..Zotero::default()
         };
-        assert_eq!(groups(&mut repeated), Err(ZoteroError::Incomplete));
+        assert_eq!(groups(&mut repeated), Err(LiveError::Incomplete));
         assert_eq!(groups(&mut Short(short("0"))), Ok(Vec::new()));
     }
 }

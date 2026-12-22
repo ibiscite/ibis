@@ -85,6 +85,8 @@ impl Online {
             (text.clone(), command)
         };
         Some(PickerNotice {
+            id: 0,
+            remaining_ms: None,
             text,
             kind: PickerNoticeKind::OnlineResult,
             placement: if command.is_some() || self.result.as_ref().is_some_and(|(_, copy)| !copy) {
@@ -221,10 +223,11 @@ impl PickerSession {
             &self.query
         }
         .trim();
-        let snapshot = self.highlight.as_ref().and_then(|_| engine.snapshot().ok());
+        let selected = self.reference_target();
+        let snapshot = selected.and_then(|_| engine.snapshot().ok());
         let record = snapshot
             .as_ref()
-            .and_then(|snapshot| snapshot.get(self.highlight.as_ref()?))
+            .and_then(|snapshot| snapshot.get(&selected?.id))
             .and_then(|item| match &item.object {
                 LibraryObject::Record(record) => Some(record),
                 _ => None,
@@ -321,7 +324,9 @@ impl PickerSession {
             return Err(ErrorCode::BadInput.into());
         }
         if command == PickerActionId::LookupOnline
-            && (!engine.online_actions_enabled() || self.online.pdf.is_some() && !confirmed)
+            && (self.online.pdf.is_some() && !confirmed
+                || !engine.online_actions_enabled()
+                    && crate::online::legal::parse(self.reference_query().trim()).is_none())
         {
             self.online.confirmation = Some(self.online_inputs(engine).lookup.ok_or_else(crate::online::input)?);
             return Ok(());
@@ -487,6 +492,7 @@ impl PickerSession {
             LookupOnline => {
                 let identifier = inputs.lookup.ok_or_else(required)?;
                 let request = LookupRequest {
+                    related: None,
                     identifier: self
                         .online
                         .pdf_lookup

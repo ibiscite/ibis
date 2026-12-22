@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// CLDR's plural category names, as Fluent variant keys spell them.
 const CATEGORIES: [&str; 6] = ["zero", "one", "two", "few", "many", "other"];
 
-/// Messages only English carries: each language's name in that language,
+/// Each language’s name in that language,
 /// which Settings shows in every language, so a reader finds their own.
 pub const OWN_NAME: &str = "language-name-";
 
@@ -32,6 +32,7 @@ struct Facts {
     plurals: Vec<(String, BTreeSet<String>)>,
     /// The variables outside the attributes only English has.
     shared: BTreeSet<String>,
+    own_name: Option<String>,
 }
 
 fn inline(expression: &InlineExpression<&str>, facts: &mut Facts) {
@@ -133,6 +134,11 @@ fn entries(source: &str) -> Result<BTreeMap<String, Facts>, String> {
         let mut facts = Facts::default();
         if let Some(value) = value {
             pattern(value, &mut facts);
+            if id.starts_with(OWN_NAME)
+                && let [PatternElement::TextElement { value }] = value.elements.as_slice()
+            {
+                facts.own_name = Some((*value).to_owned());
+            }
         }
         // A translation leaves out `.cli` and the like, and their variables.
         let (english_only, shared): (Vec<_>, Vec<_>) = attributes
@@ -152,32 +158,28 @@ fn entries(source: &str) -> Result<BTreeMap<String, Facts>, String> {
     Ok(all)
 }
 
-/// The variables a message selects on, in its value or any attribute. A
-/// shell table cannot pick a form, so it never binds one of these.
-pub fn selectors(source: &str, id: &str) -> BTreeSet<String> {
-    entries(source)
-        .ok()
-        .and_then(|mut all| all.remove(id))
-        .map(|facts| facts.selectors)
-        .unwrap_or_default()
+/// The variables each message selects on, in its value or any attribute, by
+/// id. A shell table cannot pick a form, so it never binds one of these.
+pub fn selectors(source: &str) -> BTreeMap<String, BTreeSet<String>> {
+    each(source, |facts| facts.selectors)
 }
 
-/// The variables `id` selects on with a number as a key (`[0]`).
-pub fn numbered(source: &str, id: &str) -> BTreeSet<String> {
-    entries(source)
-        .ok()
-        .and_then(|mut all| all.remove(id))
-        .map(|facts| facts.numbered)
-        .unwrap_or_default()
+/// The variables each message selects on with a number as a key (`[0]`), by id.
+pub fn numbered(source: &str) -> BTreeMap<String, BTreeSet<String>> {
+    each(source, |facts| facts.numbered)
 }
 
 /// Each message's variables, in its value or any attribute, by id.
 pub fn variables(source: &str) -> BTreeMap<String, BTreeSet<String>> {
+    each(source, |facts| facts.variables)
+}
+
+fn each(source: &str, fact: impl Fn(Facts) -> BTreeSet<String>) -> BTreeMap<String, BTreeSet<String>> {
     entries(source)
         .unwrap_or_default()
         .into_iter()
         .filter(|(id, _)| !id.starts_with('-'))
-        .map(|(id, facts)| (id, facts.variables))
+        .map(|(id, facts)| (id, fact(facts)))
         .collect()
 }
 
@@ -240,7 +242,7 @@ pub fn problems(english: &str, translation: &str, tag: &str) -> Vec<String> {
             found.push(format!("{id}: English has no such message"));
             continue;
         };
-        if id.starts_with(OWN_NAME) {
+        if id.starts_with(OWN_NAME) && (facts.own_name.is_none() || facts.own_name != source.own_name) {
             found.push(format!("{id}: a language keeps its own name in every language"));
             continue;
         }

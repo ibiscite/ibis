@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 /// The longest date text a summary keeps; longer text ends with "…".
 pub const DATE_TEXT_LIMIT: usize = 20;
 /// The longest container a summary keeps; longer text ends with "…".
-pub const CONTAINER_LIMIT: usize = 120;
+const CONTAINER_LIMIT: usize = 120;
 
 /// What every front end shows of a record. Missing parts are `None` or empty.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

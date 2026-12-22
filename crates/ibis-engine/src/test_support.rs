@@ -8,6 +8,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use tempfile::TempDir;
 
+/// A scratch folder under its real path: macOS links /var, and Ibis never
+/// follows a link to a library or an attachment.
+pub fn scratch() -> io::Result<TempDir> {
+    let root = std::env::temp_dir();
+    // Windows would spell the real path in its verbatim form.
+    let root = if cfg!(unix) { root.canonicalize()? } else { root };
+    tempfile::tempdir_in(root)
+}
+
 /// Owns an invented home and removes it when the test ends.
 pub struct TestHome {
     directory: TempDir,
@@ -108,5 +117,15 @@ impl Deref for AgentHome {
 impl DerefMut for AgentHome {
     fn deref_mut(&mut self) -> &mut Home {
         &mut self.home
+    }
+}
+
+/// Compare the stable wire fields and rendered words selected by an inline
+/// snapshot. Missing fields differ from explicit nulls.
+#[cfg(test)]
+#[track_caller]
+pub(crate) fn snapshot(reply: &serde_json::Value, expected: serde_json::Value) {
+    for (key, value) in expected.as_object().unwrap() {
+        assert_eq!(reply.get(key), Some(value), "snapshot field {key}");
     }
 }

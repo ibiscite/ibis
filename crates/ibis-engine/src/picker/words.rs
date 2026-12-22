@@ -28,11 +28,23 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("noLibrarySelected", "library-none-chosen"),
         ("pasteTryAgain", "picker-native-paste-step-return"),
         ("deliveryPasteSent", "picker-delivery-paste-sent-generic"),
+        ("deliveryAppConfirmedGeneric", "picker-delivery-app-confirmed-generic"),
+        (
+            "deliveryAppUnconfirmedGeneric",
+            "picker-delivery-app-unconfirmed-generic",
+        ),
+        ("deliverySentCopyFailed", "picker-delivery-sent-copy-failed"),
+        (
+            "deliveryAppUnconfirmedCopyFailed",
+            "picker-delivery-app-unconfirmed-copy-failed",
+        ),
         ("deliveryClipboardChanged", "picker-delivery-clipboard-changed"),
         ("deliveryPriorPaste", "picker-delivery-prior-paste"),
-        ("wordPastedText", "picker-word-pasted-text"),
-        ("wordCopiedText", "picker-word-copied-text"),
-        ("wordPasteUncertain", "picker-word-paste-uncertain"),
+        ("deliveryCtrlHeld", "picker-delivery-ctrl-held"),
+        ("deliveryVHeld", "picker-delivery-v-held"),
+        ("deliveryCtrlAndVHeld", "picker-delivery-ctrl-and-v-held"),
+        ("deliveryPartialInput", "picker-delivery-partial-input"),
+        ("wordInserted", "picker-word-inserted"),
         ("wordInsertFailed", "picker-word-insert-failed"),
         ("wordFieldUnconfirmed", "picker-word-field-unconfirmed"),
         ("copyMode", "picker-native-paste-copy-mode"),
@@ -81,10 +93,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("openIbisWindow", "home-open"),
         ("verifyCitations", "verify-command"),
         ("verifyFix", "verify-fix"),
-        ("verifyFixed", "verify-fixed"),
         ("verifyAdd", "verify-add"),
-        ("verifyAdded", "verify-added"),
-        ("verifyCopyCorrected", "verify-copy-corrected"),
         ("verifyCopied", "verify-copied"),
         ("aiAdded", "ai-add-review"),
         ("aiKeep", "ai-add-keep"),
@@ -101,6 +110,10 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("startOver", "picker-native-start-over"),
         ("chosenReferences", "picker-chosen-references"),
         ("recentPickerCitations", "picker-tray-recent-citations"),
+        ("commandPalette", "picker-command-palette"),
+        ("commandPaletteHelp", "picker-command-palette-help"),
+        ("searchReferences", "intent-search-references"),
+        ("openReference", "home-open-reference"),
         ("spotlightLibrary", "picker-spotlight-library"),
         ("spotlightExplanation", "picker-spotlight-explanation"),
         ("searchFormats", "palette-search-formats"),
@@ -127,6 +140,10 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("practiceResult", "picker-native-practice-result"),
         ("loginOfferTurnOn", "picker-native-login-offer-turn-on"),
         ("loginOfferNotNow", "picker-native-login-offer-not-now"),
+        ("updateOfferTitle", "app-update-offer-title"),
+        ("updateOfferBody", "updates-available-body"),
+        ("syncAlertTitle", "sync-alert-title"),
+        ("syncAlertBody", "sync-alert-body"),
         ("noticeRestartAction", "picker-native-notice-restart-action"),
         ("dismissNotice", "picker-native-notice-dismiss"),
         ("chooseTitle", "picker-native-choose-title"),
@@ -140,6 +157,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("chooseHint", "picker-native-choose-hint"),
         ("findSource", "picker-find-source-unnamed"),
         ("reload", "picker-reload-library"),
+        ("reloading", "library-reloading-unnamed"),
         ("library", "picker-library-region"),
         ("libraryPassageChanged", "library-window-passage-changed"),
         ("libraryReferenceChanged", "library-window-reference-changed"),
@@ -169,6 +187,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("actionsTitle", "palette-actions-title"),
         ("searchResults", "picker-search-results"),
         ("formatLabel", "picker-format-label"),
+        ("currentFormat", "picker-format-current"),
         ("pickerWindow", "app-window-picker"),
         ("settingsWindow", "app-window-settings"),
         ("settingsSearch", "settings-search"),
@@ -187,6 +206,8 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("peek", "palette-peek"),
         ("openSource", "picker-native-open-source"),
         ("keepOrder", "picker-keep-my-order"),
+        ("orderStyle", "picker-order-style"),
+        ("orderKept", "picker-order-kept"),
         ("undo", "picker-undo"),
         ("density", "picker-native-density"),
         ("compact", "general-density-compact"),
@@ -199,6 +220,11 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("moveLater", "picker-native-move-later"),
         ("searchFromScreen", "picker-native-search-from-screen"),
         ("snipNoText", "picker-native-snip-no-text"),
+        ("ocrIdentity", "picker-native-ocr-identity"),
+        ("ocrLanguage", "picker-native-ocr-language"),
+        ("ocrUnavailable", "picker-native-ocr-unavailable"),
+        ("suggestClipboard", "picker-native-suggest-clipboard"),
+        ("dismissSuggestion", "picker-dismiss"),
         ("snipUnavailable", "picker-native-snip-unavailable"),
         ("screenRecordingRequired", "picker-native-screen-recording-required"),
         (
@@ -214,6 +240,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ),
         ("readingScreenText", "picker-native-reading-screen-text"),
         ("secureInputShortcut", "picker-native-secure-input-shortcut"),
+        ("timedOut", "error-timed-out"),
         ("disconnected", "picker-native-engine-disconnected"),
         ("invalidFrame", "picker-native-engine-invalid"),
         ("editorDeliveryUnconfirmed", "picker-native-editor-delivery-unconfirmed"),
@@ -254,7 +281,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("readerPageThumbnails", "reader-page-thumbnails"),
         ("readerRecentlyCited", "reader-recently-cited"),
         ("addReferenceMenu", "picker-add-reference"),
-        ("switchLibrary", "picker-switch-library"),
         ("useOnce", "picker-why-use-once"),
         ("showPreview", "picker-why-show-preview"),
         ("serviceNeedsPassage", "app-service-needs-passage"),
@@ -269,13 +295,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("copyFile", "home-copy-file"),
         ("dragFile", "picker-row-drag-file"),
         ("packNumbered", "home-pack-numbered"),
-        ("uploadToZenodo", "home-upload-to-zenodo"),
-        ("zenodoAttachmentHelp", "home-zenodo-attachment-help"),
-        ("zenodoOpenDraft", "home-zenodo-open-draft"),
-        ("zenodoSaveToken", "home-zenodo-save-token"),
-        ("zenodoToken", "home-zenodo-token"),
-        ("zenodoTokenHelp", "home-zenodo-token-help"),
-        ("zenodoTokenSaved", "home-zenodo-token-saved"),
     ];
     let with_args = with_args();
     let login_item = [
@@ -363,7 +382,42 @@ pub fn system_words(language: Language) -> BTreeMap<&'static str, BTreeMap<Strin
 /// of its id in camel case, with each variable left as `{name}` for the
 /// plugin to fill in.
 pub fn obsidian_words(language: Language) -> BTreeMap<String, PluginWord> {
-    plugin_words("obsidian-", language)
+    let mut words = plugin_words("obsidian-", language);
+    words.insert(
+        "defaultStyle".into(),
+        PluginWord::Text(crate::outputs::DEFAULT_STYLE.into()),
+    );
+    for (name, id) in [
+        ("moveEarlier", "picker-native-move-earlier"),
+        ("moveLater", "picker-native-move-later"),
+    ] {
+        words.insert(name.into(), PluginWord::Text(crate::catalogue::say(language, id, &[])));
+    }
+    words.insert(
+        "removeWork".into(),
+        PluginWord::Text(crate::catalogue::say(
+            language,
+            "word-pane-remove",
+            &[("title", "{title}")],
+        )),
+    );
+    words.insert("locatorTerms".into(), PluginWord::Choices(locator_terms(language)));
+    words
+}
+
+/// The sidebar shares the pane's picker, citation actions and error words.
+pub fn google_docs_words(language: Language) -> WordPaneWords {
+    let mut pane = word_pane_words(language);
+    pane.words.extend(plugin_words("google-docs-", language));
+    pane.words.insert(
+        "disconnect".into(),
+        PluginWord::Text(crate::catalogue::say(language, "ai-apps-disconnect", &[])),
+    );
+    pane.words.insert(
+        "app".into(),
+        PluginWord::Text(crate::catalogue::say(language, "picker-native-app", &[])),
+    );
+    pane
 }
 
 /// One of a plugin's words.
@@ -371,6 +425,10 @@ pub fn obsidian_words(language: Language) -> BTreeMap<String, PluginWord> {
 #[serde(untagged)]
 pub enum PluginWord {
     Text(String),
+    /// Ordered (wire value, translated label) pairs for native choices.
+    Choices(Vec<(String, String)>),
+    /// Preset, menu action and format name for the copy confirmation.
+    Exports(Vec<(String, String, String)>),
     /// A message with `$count`, as the text for each plural category of the
     /// language whose rules format it, `{count}` where the number goes. The
     /// plugin picks one with `Intl.PluralRules` for `rules`, and `other`
@@ -393,30 +451,65 @@ pub struct WordPaneWords {
     /// `ltr` or `rtl`, as HTML's `dir` takes it.
     pub direction: &'static str,
     pub words: BTreeMap<String, PluginWord>,
-    pub terms: BTreeMap<String, String>,
+    pub terms: Vec<(String, String)>,
     /// The picker's own words the pane draws its rows with: each section's
     /// heading by its kind, and `in-citation` for a chosen row.
     pub picker: BTreeMap<&'static str, String>,
 }
 
-pub fn word_pane_words(language: Language) -> WordPaneWords {
-    let terms = ibis_core::contract::LocatorTerm::ALL
+fn locator_terms(language: Language) -> Vec<(String, String)> {
+    use ibis_core::contract::LocatorTerm;
+    let mut terms = LocatorTerm::ALL;
+    terms.sort_by_key(|term| match term {
+        LocatorTerm::Page => 0,
+        LocatorTerm::Chapter => 1,
+        LocatorTerm::Section => 2,
+        LocatorTerm::Paragraph => 3,
+        _ => 4,
+    });
+    terms
         .into_iter()
         .map(|term| {
+            let id = crate::catalogue::id("locator", term);
             (
-                crate::catalogue::id("", term).trim_start_matches('-').to_owned(),
-                crate::catalogue::say(language, &crate::catalogue::id("locator", term), &[]),
+                id["locator-".len()..].to_owned(),
+                crate::catalogue::say(language, &id, &[]),
             )
         })
-        .collect();
+        .collect()
+}
+
+pub fn word_pane_words(language: Language) -> WordPaneWords {
+    let mut words = plugin_words("word-pane-", language);
+    words.insert(
+        "defaultStyle".into(),
+        PluginWord::Text(crate::outputs::DEFAULT_STYLE.into()),
+    );
+    let exports = [
+        ("bibtex", "picker-row-copy-bibtex"),
+        ("ris", "picker-row-copy-ris"),
+        ("csl-json", "picker-row-copy-csl-json"),
+        (crate::outputs::READING_LIST, "word-pane-reading-list"),
+    ]
+    .into_iter()
+    .filter_map(|(id, label)| {
+        let output = crate::outputs::find(id)?;
+        Some((
+            id.into(),
+            crate::catalogue::say(language, label, &[]),
+            super::output_name(&output, language),
+        ))
+    })
+    .collect();
+    words.insert("exportFormats".into(), PluginWord::Exports(exports));
     WordPaneWords {
         language: language.tag(),
         direction: match crate::catalogue::direction_in(language) {
             ibis_core::contract::Direction::RightToLeft => "rtl",
             ibis_core::contract::Direction::LeftToRight => "ltr",
         },
-        words: plugin_words("word-pane-", language),
-        terms,
+        words,
+        terms: locator_terms(language),
         picker: [
             ("chosen", "picker-chosen-references", None),
             ("best", "picker-best-matches", None),
@@ -425,6 +518,7 @@ pub fn word_pane_words(language: Language) -> WordPaneWords {
             ("cited-here", "picker-recent-heading", Some("cited")),
             ("recently-added", "picker-recent-heading", Some("added")),
             ("in-citation", "picker-native-cited", None),
+            ("unconfirmed", "picker-delivery-app-unconfirmed-generic", None),
         ]
         .into_iter()
         .map(|(name, id, state)| {
@@ -441,7 +535,7 @@ const COUNT: &str = "count";
 /// Every message whose id starts with `prefix`, named by the rest of its id
 /// in camel case, with each variable left as `{name}` for a plugin to fill in.
 fn plugin_words(prefix: &str, language: Language) -> BTreeMap<String, PluginWord> {
-    crate::catalogue::parity::variables(crate::catalogue::SOURCE)
+    let mut words: BTreeMap<_, _> = crate::catalogue::parity::variables(crate::catalogue::SOURCE)
         .into_iter()
         .filter_map(|(id, variables)| {
             let rest = id.strip_prefix(prefix)?;
@@ -461,7 +555,14 @@ fn plugin_words(prefix: &str, language: Language) -> BTreeMap<String, PluginWord
             };
             Some((camel(rest), word))
         })
-        .collect()
+        .collect();
+    let preview = if language.review() == ibis_core::contract::Review::Machine {
+        crate::catalogue::say(language, "language-preview", &[])
+    } else {
+        String::new()
+    };
+    words.insert("languagePreview".to_owned(), PluginWord::Text(preview));
+    words
 }
 
 /// `id` for each plural category of the language that formats it, with the
@@ -511,25 +612,18 @@ fn with_args() -> Vec<(&'static str, &'static str, &'static str, &'static str)> 
         ("citedHere", "picker-recent-heading", "state", "cited"),
         ("readerPageUnavailable", "reader-page-unavailable", "index", VALUE),
         ("removeFilter", "picker-remove-filter", "filter", VALUE),
+        ("addNamed", "picker-add-named", "name", VALUE),
+        ("removeNamed", "picker-remove-named", "name", VALUE),
+        ("peekNamed", "picker-peek-named", "name", VALUE),
         ("checkDocument", "picker-native-check-document", "name", VALUE),
-        (
-            "recentBibliographyEntry",
-            "picker-tray-recent-bibliography",
-            "citation",
-            VALUE,
-        ),
         ("lastAiRequest", "picker-tray-last-ai-request", "time", VALUE),
         ("spotlightNamedLibrary", "picker-spotlight-named-library", "name", VALUE),
         ("rememberedFormat", "picker-format-menu-remembered", "format", VALUE),
         ("recentlyAdded", "picker-recent-heading", "state", "added"),
         ("paste", "picker-bar-paste", "app", VALUE),
-        ("removedToken", "undo-removed", "reference", VALUE),
         ("accessTitle", "picker-native-access-title", "app", VALUE),
         ("accessWhy", "picker-native-access-why", "app", VALUE),
         ("accessTurnOn", "picker-native-access-turn-on", "app", VALUE),
-        ("findLibrary", "picker-native-find-library", "name", VALUE),
-        ("openLibraryFile", "app-tray-open-file", "name", VALUE),
-        ("libraryMissing", "picker-native-library-missing", "name", VALUE),
         ("token", "picker-native-token", "citation", VALUE),
         ("settingsNoResults", "settings-no-results", "query", VALUE),
         (
@@ -580,10 +674,11 @@ mod tests {
                     ])
                     .map(|(key, id)| (key, id, "name")),
             );
+        let selectors = Language::ALL.map(|language| (language, parity::selectors(source(language))));
         let mut found = Vec::new();
         for (key, id, name) in filled {
-            for language in Language::ALL {
-                if parity::selectors(source(language), id).contains(name) {
+            for (language, selectors) in &selectors {
+                if selectors.get(id).is_some_and(|names| names.contains(name)) {
                     found.push(format!(
                         "{key} ({id}) fills in ${name}, which {} selects on",
                         language.tag()
@@ -599,14 +694,17 @@ mod tests {
     /// plural category of (decision 0080).
     #[test]
     fn no_plugin_word_selects_on_what_the_plugin_fills_in() {
+        let selectors = Language::ALL.map(|language| (language, parity::selectors(source(language))));
         let mut found = Vec::new();
         for (id, variables) in parity::variables(crate::catalogue::SOURCE) {
             if !id.starts_with("obsidian-") && !id.starts_with("word-pane-") {
                 continue;
             }
-            for language in Language::ALL {
-                for name in parity::selectors(source(language), &id)
-                    .intersection(&variables)
+            for (language, selectors) in &selectors {
+                for name in selectors
+                    .get(&id)
+                    .into_iter()
+                    .flat_map(|names| names.intersection(&variables))
                     .filter(|name| *name != COUNT)
                 {
                     found.push(format!("{id} selects on ${name} in {}", language.tag()));
@@ -622,6 +720,7 @@ mod tests {
     /// written into the text would be taken for the count.
     #[test]
     fn counted_words_agree_across_each_category() {
+        let numbered = Language::ALL.map(|language| (language, parity::numbered(source(language))));
         let mut found = Vec::new();
         for (id, variables) in parity::variables(crate::catalogue::SOURCE) {
             if !(id.starts_with("obsidian-") || id.starts_with("word-pane-")) || !variables.contains(COUNT) {
@@ -633,8 +732,13 @@ mod tests {
                 .map(|name| (name.clone(), format!("{{{name}}}")))
                 .collect();
             let args: Vec<(&str, &str)> = placeholders.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
-            for language in Language::ALL {
-                for name in parity::numbered(source(language), &id).intersection(&variables) {
+            for (language, numbered) in &numbered {
+                let language = *language;
+                for name in numbered
+                    .get(&id)
+                    .into_iter()
+                    .flat_map(|names| names.intersection(&variables))
+                {
                     found.push(format!("{id} keys ${name} by a number in {}", language.tag()));
                 }
                 let rules = crate::catalogue::rules_language(language, &id).tag();
@@ -695,6 +799,19 @@ mod tests {
     }
 
     #[test]
+    fn plugin_preview_follows_the_registered_review_state() {
+        for language in Language::ALL {
+            let expected = match language.review() {
+                ibis_core::contract::Review::Machine => crate::catalogue::say(language, "language-preview", &[]),
+                ibis_core::contract::Review::Reviewed => String::new(),
+            };
+            for words in [obsidian_words(language), word_pane_words(language).words] {
+                assert_eq!(words["languagePreview"], PluginWord::Text(expected.clone()));
+            }
+        }
+    }
+
+    #[test]
     fn obsidian_words_leave_variables_for_the_plugin() {
         let words = obsidian_words(Language::English);
         assert_eq!(
@@ -712,8 +829,19 @@ mod tests {
     fn the_word_pane_has_its_words_terms_and_direction() {
         let pane = word_pane_words(Language::English);
         assert_eq!((pane.language, pane.direction), ("en-US", "ltr"));
-        assert_eq!(pane.terms["sub-verbo"], "Sub verbo");
-        assert_eq!(pane.terms.len(), ibis_core::contract::LocatorTerm::ALL.len());
+        assert_eq!(pane.terms[0].0, "page");
+        let terms: BTreeMap<_, _> = pane.terms.into_iter().collect();
+        assert_eq!(terms["sub-verbo"], "Sub verbo");
+        assert_eq!(terms.len(), ibis_core::contract::LocatorTerm::ALL.len());
+        let PluginWord::Exports(exports) = &pane.words["exportFormats"] else {
+            panic!()
+        };
+        assert_eq!(exports.len(), 4);
+        assert!(
+            exports
+                .iter()
+                .all(|(id, label, name)| !label.is_empty() && !name.is_empty() && crate::outputs::find(id).is_some())
+        );
         assert_eq!(
             pane.words["citeAgain"],
             PluginWord::Text("Search for \u{2068}{title}\u{2069}".to_owned())

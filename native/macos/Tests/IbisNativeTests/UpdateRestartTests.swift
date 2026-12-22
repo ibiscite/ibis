@@ -222,7 +222,7 @@ final class UpdateRestartTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         for query in ["north", "bridges"] {
-            _ = try await engine.open(fixture.opening)
+            _ = try await engine.openWhenRead(fixture.opening)
             let typed = try await engine.typed(query)
             let preview = try XCTUnwrap(typed.screen.preview)
             let delivery = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()

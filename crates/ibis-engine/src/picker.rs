@@ -13,9 +13,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 mod actions;
+mod announcements;
 pub mod assistant;
 pub mod connection;
 mod delivery;
+pub mod design;
 mod draft;
 pub mod editors;
 mod format_scope;
@@ -25,6 +27,7 @@ mod practice;
 mod reference_list;
 mod screen_text;
 pub(crate) mod session;
+pub(crate) mod watches;
 mod words;
 pub(crate) use actions::library_display_name;
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
@@ -33,7 +36,9 @@ pub(crate) use format_scope::{is_picker_format, set_format_pin};
 pub use pdf_places::PdfPlaces;
 pub use practice::PickerPractice;
 pub use session::{NoticeMemory, PickerSession};
-pub use words::{PluginWord, WordPaneWords, obsidian_words, shell_words, system_words, word_pane_words};
+pub use words::{
+    PluginWord, WordPaneWords, google_docs_words, obsidian_words, shell_words, system_words, word_pane_words,
+};
 
 fn native_destination(id: &str) -> AppId {
     AppId {
@@ -53,18 +58,17 @@ pub fn capture_policy(request: &PickerCapturePolicyRequest, settings: &Path) -> 
         .ok_or_else(|| ErrorCode::SourceUnavailable.into())
 }
 
-/// The library an opening reads: the file it names, else the saved one.
-pub fn open_library_setting(
+/// A one-shot file takes precedence over the optional refresh source.
+fn open_library_setting(
     request: &PickerOpenRequest,
-    path: &Path,
+    saved: Option<&settings::Settings>,
 ) -> Result<Option<settings::LibrarySetting>, EngineError> {
     let library = request
         .file
         .as_ref()
         .map(|file| settings::LibrarySetting::Bibtex(PathBuf::from(file)))
         .or_else(|| {
-            let loaded = settings::load(path);
-            let saved = loaded.cites().ok()?;
+            let saved = saved?;
             saved
                 .portable
                 .search_library()
@@ -147,40 +151,49 @@ fn open_result(
     let loaded = settings::load(path);
     let defaults = settings::Settings::default();
     let settings = loaded.cites().unwrap_or(&defaults);
-    let library = source.map(|source| {
-        let (name, kind, file) = match source {
-            LibrarySetting::Bibtex(file) => (
-                file.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-                ibis_sources::file_kind(file),
-                Some(file.to_string_lossy().into_owned()),
-            ),
-            LibrarySetting::Zotero(_) => (
-                crate::catalogue::say(language, "picker-native-zotero", &[]),
-                LibraryKind::Zotero,
-                None,
-            ),
-            LibrarySetting::ZoteroWeb(_) => (
-                crate::catalogue::say(language, "picker-native-zotero-web", &[]),
-                LibraryKind::ZoteroWeb,
-                None,
-            ),
-        };
-        let condition = match (source, &error) {
-            _ if loading => PickerLibraryCondition::Loading,
-            (_, None) => PickerLibraryCondition::Ready,
-            // The reader already knows the file is gone; never probe a mount that may stall.
-            (LibrarySetting::Bibtex(_), Some(error)) if error.reason == Some(ErrorReason::MissingFile) => {
-                PickerLibraryCondition::Missing
+    let library = source
+        .map(|source| {
+            let (name, kind, file) = match source {
+                LibrarySetting::Bibtex(file) => (
+                    file.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                    ibis_sources::file_kind(file),
+                    Some(file.to_string_lossy().into_owned()),
+                ),
+                LibrarySetting::Zotero(_) => (
+                    crate::catalogue::say(language, "picker-native-zotero", &[]),
+                    LibraryKind::Zotero,
+                    None,
+                ),
+                LibrarySetting::ZoteroWeb(_) => (
+                    crate::catalogue::say(language, "picker-native-zotero-web", &[]),
+                    LibraryKind::ZoteroWeb,
+                    None,
+                ),
+            };
+            let condition = match (source, &error) {
+                _ if loading => PickerLibraryCondition::Loading,
+                (_, None) => PickerLibraryCondition::Ready,
+                // The reader already knows the file is gone; never probe a mount that may stall.
+                (LibrarySetting::Bibtex(_), Some(error)) if error.reason == Some(ErrorReason::MissingFile) => {
+                    PickerLibraryCondition::Missing
+                }
+                (_, Some(_)) => PickerLibraryCondition::Unreadable,
+            };
+            PickerLibrary {
+                name,
+                kind,
+                condition,
+                file,
             }
-            (_, Some(_)) => PickerLibraryCondition::Unreadable,
-        };
-        PickerLibrary {
-            name,
-            kind,
-            condition,
-            file,
-        }
-    });
+        })
+        .or_else(|| {
+            loaded.cites().is_ok().then(|| PickerLibrary {
+                name: crate::catalogue::say(language, "local-library", &[]),
+                kind: LibraryKind::Snapshot,
+                condition: PickerLibraryCondition::Ready,
+                file: None,
+            })
+        });
     // A settings file that does not read leaves every saved choice unknown:
     // that comes before anything about the library.
     let settings_problem = loaded.cites().is_err().then(|| {
@@ -202,6 +215,15 @@ fn open_result(
                     "picker-native-library-missing",
                     PickerFix::LocateLibrary,
                 ),
+                PickerLibraryCondition::Unreadable
+                    if error.is_some_and(|error| error.reason == Some(ErrorReason::ZoteroUpdateNeeded)) =>
+                {
+                    (
+                        PickerProblemKind::LibraryUnreadable,
+                        "reason-zotero-update-needed",
+                        PickerFix::OpenZotero,
+                    )
+                }
                 // Zotero runs without sharing, or must run to be read: the fix is
                 // in Zotero itself.
                 PickerLibraryCondition::Unreadable
@@ -250,6 +272,9 @@ fn open_result(
         if library.as_ref()?.condition != PickerLibraryCondition::Unreadable {
             return None;
         }
+        if error.reason == Some(ErrorReason::ZoteroUpdateNeeded) {
+            return None;
+        }
         // Zotero runs without sharing: name the one setting that lets Ibis read it.
         if matches!(source, LibrarySetting::Zotero(_)) && error.reason == Some(ErrorReason::ZoteroSharingOff) {
             return Some(crate::catalogue::say(language, "picker-native-zotero-sharing-off", &[]));
@@ -284,13 +309,26 @@ fn open_result(
             reference_list: None,
             history_document: None,
             paste_refusal: None,
+            writer_ready: false,
             presentation: PickerPresentation::default(),
         },
     );
-    let status = problem.into_iter().collect();
     PickerOpenResult {
+        tray_library: settings::declaration::tray_library(
+            language,
+            library.as_ref().map(|source| source.name.as_str()),
+            library.as_ref().and_then(|source| source.file.as_deref()),
+            problem.as_ref().map(|status| status.text.as_str()),
+            problem.as_ref().and_then(|status| status.fix),
+        ),
+        tray_paste: loaded
+            .cites()
+            .ok()
+            .map(|saved| settings::declaration::tray_paste(language, saved.portable.paste())),
+        revision: state.revision,
+        first_run: source.is_none() && loaded.cites().is_ok_and(|saved| settings::first_run(path, saved)),
         libraries: library.into_iter().collect(),
-        status,
+        status: problem.into_iter().collect(),
         format_scope,
         state,
         formats: picker_formats(language),
@@ -388,6 +426,8 @@ pub struct PickerOpening {
     pub(crate) reference_list: Option<reference_list::AppReferenceList>,
     pub(crate) history_document: Option<PickerHistoryDocument>,
     pub(crate) paste_refusal: Option<CopyReason>,
+    /// Writer is in front and its Ibis add-on can insert without a paste.
+    pub(crate) writer_ready: bool,
     pub(crate) presentation: PickerPresentation,
     editor_form: Option<CitationForm>,
 }
@@ -399,6 +439,7 @@ pub struct PickerChoices {
     /// Each command's keys; a command missing here has its default keys.
     pub keys: std::collections::BTreeMap<PickerActionId, Vec<crate::keys::Binding>>,
     pub text_size: settings_contract::TextSize,
+    pub picker_size: settings_contract::PickerSize,
     pub details: RowDetails,
     pub commands_in_search: bool,
     pub remember_search: bool,
@@ -412,6 +453,7 @@ impl Default for PickerChoices {
         Self {
             keys: Default::default(),
             text_size: Default::default(),
+            picker_size: Default::default(),
             details: RowDetails::default(),
             commands_in_search: settings::DEFAULTS.commands_in_search,
             remember_search: settings::DEFAULTS.remember_search,
@@ -448,6 +490,16 @@ impl Default for RowDetails {
 }
 
 impl PickerOpening {
+    fn searchable(&self) -> bool {
+        self.ready() || self.loading()
+    }
+
+    fn loading(&self) -> bool {
+        self.library
+            .as_ref()
+            .is_some_and(|library| library.condition == PickerLibraryCondition::Loading)
+    }
+
     pub fn ready(&self) -> bool {
         self.library
             .as_ref()
@@ -456,7 +508,7 @@ impl PickerOpening {
 }
 
 /// A refresh failed and the last read stays. A file gone since it was read
-/// asks to be found, as its references can no longer be cited; Zotero closed
+/// asks to be found, and its references can still be cited; Zotero closed
 /// says so by name; every other refresh tries again from the same button.
 fn refresh_failed(language: Language, reason: Option<ErrorReason>) -> PickerStatus {
     let (cause, message, fix) = match reason {
@@ -464,6 +516,11 @@ fn refresh_failed(language: Language, reason: Option<ErrorReason>) -> PickerStat
             PickerProblemKind::LibraryMissing,
             "picker-library-gone",
             PickerFix::LocateLibrary,
+        ),
+        Some(ErrorReason::ZoteroUpdateNeeded) => (
+            PickerProblemKind::LibraryRefreshFailed,
+            "reason-zotero-update-needed",
+            PickerFix::OpenZotero,
         ),
         Some(ErrorReason::ZoteroNeedsOpening) => (
             PickerProblemKind::LibraryRefreshFailed,
@@ -629,7 +686,7 @@ fn journal_details(csl: &Csl, journal: Option<&str>) -> Option<String> {
     }
 }
 
-fn row(item: &SnapshotObject, language: Language, details: RowDetails) -> Option<PickerRow> {
+pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails) -> Option<PickerRow> {
     let LibraryObject::Record(record) = &item.object else {
         return None;
     };
@@ -922,12 +979,20 @@ fn match_reasons(
 }
 
 fn source_status(health: health::SourceHealth, language: Language) -> Vec<PickerStatus> {
+    // One Zotero installation serves the personal library and every group.
+    let mut update_shown = false;
     health
         .findings
         .into_iter()
         .filter_map(|finding| {
             let (cause, text, fix) = match finding {
                 health::SourceFinding::RefreshFailed { reason, .. } => {
+                    if reason == Some(ErrorReason::ZoteroUpdateNeeded) {
+                        if update_shown {
+                            return None;
+                        }
+                        update_shown = true;
+                    }
                     let status = refresh_failed(language, reason);
                     (status.cause, status.text, status.fix)
                 }
@@ -1003,7 +1068,7 @@ pub(crate) fn search(
             &crate::request::SearchRequest {
                 display: None,
                 context: None,
-                query: query.to_owned(),
+                query: engine.picker_reference(query).unwrap_or_else(|| query.to_owned()),
                 limit: 50,
                 libraries: None,
                 tag: None,
@@ -1273,7 +1338,7 @@ fn preview(
             .info
             .citation_index
             .and_then(|index| entries.get(index))
-            .and_then(|entry| entry.occurrence);
+            .and_then(|entry| entry.edit_target.occurrence);
         let item = problem.info.item.map(|item| *item);
         PickerStatus {
             kind: PickerStatusKind::Citation,

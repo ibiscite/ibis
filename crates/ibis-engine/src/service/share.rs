@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use unicode_normalization::UnicodeNormalization;
 
 mod upload;
-pub use upload::UploadResult;
+pub(crate) use upload::UploadPlan;
 
 /// The HTML reading list's place in the pack.
 pub const READING_LIST: &str = "Reading list.html";
@@ -38,6 +38,23 @@ const SOURCES_FILE: &str = "Sources.csv";
 const RIS_OMISSION: &str = "Not included in RIS.";
 /// The folder the attached files go in.
 pub const PDF_FOLDER: &str = "Attachments";
+
+/// Details for the desktop review, drawn from the very same picks and
+/// formatted list as the files. Omission indices refer to the original input,
+/// not to the deduplicated or style-sorted list.
+#[derive(Default)]
+pub(crate) struct PackReview {
+    pub upload: UploadPlan,
+    pub titles: Vec<String>,
+    pub omitted: Vec<(&'static str, String)>,
+    pub unresolved: Vec<String>,
+    pub missing: Vec<String>,
+    pub partial: Vec<String>,
+    pub attachments: usize,
+    pub text: Option<String>,
+    pub html: Option<String>,
+}
+
 /// The most bytes one pack holds, well within what any zip reader opens
 /// without the 64-bit extensions.
 pub const MAX_PACK_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -123,7 +140,6 @@ pub(crate) enum Reach {
 
 pub(super) struct PackPdf {
     pub(super) path: PathBuf,
-    pub(super) key: String,
     stamp: PdfStamp,
     /// The file's own extension, cleaned.
     extension: String,
@@ -179,8 +195,9 @@ impl Engine {
                 _ => error(ErrorCode::SourceUnavailable),
             })?
             .ok_or_else(|| error(ErrorCode::SourceUnavailable))?;
-        // Saving over the PDF itself leaves it as it is.
-        if std::fs::canonicalize(&destination).is_ok_and(|existing| existing == source) {
+        // Compare both in the form used for opening attachments. On Windows
+        // canonicalize alone would leave a verbatim prefix on just one side.
+        if ibis_sources::openable_file(&destination).is_some_and(|existing| existing == source) {
             return Ok(());
         }
         let parent = destination.parent().ok_or_else(|| error(ErrorCode::Internal))?;
@@ -216,7 +233,7 @@ impl Engine {
                     &ItemSelector::Id(item.clone()),
                 )?;
                 let mut paths: Vec<PathBuf> = Vec::new();
-                for (_, path, pdf) in self
+                for (path, pdf) in self
                     .attachment_paths(&state, &[(0, pick.clone())], false, true, cancel)?
                     .into_iter()
                     .flat_map(|(_, found)| found)
@@ -257,13 +274,22 @@ impl Engine {
         request: &ShareRequest,
         cancel: &Cancellation,
     ) -> Result<health::Checked<ShareResult>, EngineError> {
+        self.share_with_review(request, cancel, None)
+    }
+
+    pub(crate) fn share_with_review(
+        &self,
+        request: &ShareRequest,
+        cancel: &Cancellation,
+        mut review: Option<&mut PackReview>,
+    ) -> Result<health::Checked<ShareResult>, EngineError> {
         cancel.check()?;
         if request.document.is_some() != request.items.is_empty() {
             return Err(error(ErrorCode::BadInput));
         }
         let destination = request.destination.as_deref().map(destination_path).transpose()?;
         let (state, selectors, document_keys) = if let Some(document) = &request.document {
-            let scanned = self.share_manuscript(document, cancel)?;
+            let scanned = self.pack_manuscript(document, cancel, review.as_mut().map(|r| &mut r.unresolved))?;
             let (keys, selectors): (_, Vec<_>) = scanned
                 .found()
                 .into_iter()
@@ -332,21 +358,29 @@ impl Engine {
             .map(Option::unwrap_or_default);
         let mut sources = ibis_core::csv::row(&SOURCE_COLUMNS);
         let mut dated = false;
+        let mut csv = ibis_core::csv::header();
+        let mut not_in_csv = Vec::new();
         let fields: Vec<CitableFields> = picks
             .iter()
-            .map(|(_, pick)| match &pick.object {
-                LibraryObject::Record(record) => {
-                    let mut map = record.csl.to_map();
+            .map(|(index, pick)| {
+                let mut map = serde_json::Map::new();
+                if let LibraryObject::Record(record) = &pick.object {
+                    map = record.csl.to_map();
                     if let Some(kept) = &kept {
                         dated |= date_access(&mut map, kept);
                     }
-                    let fields = CitableFields::for_shared_file(map);
-                    if let Some(kept) = &kept {
-                        sources.push_str(&source_row(record, fields.plain(), kept));
-                    }
-                    fields
                 }
-                _ => CitableFields::for_shared_file(serde_json::Map::new()),
+                if request.reference_files {
+                    match ibis_core::csv::record(&CitableFields::for_shared_csv(map.clone())) {
+                        Some(row) => csv.push_str(&row),
+                        None => not_in_csv.push(*index),
+                    }
+                }
+                let fields = CitableFields::for_shared_file(map);
+                if let (LibraryObject::Record(record), Some(kept)) = (&pick.object, &kept) {
+                    sources.push_str(&source_row(record, fields.plain(), kept));
+                }
+                fields
             })
             .collect();
         let dialect = self.bib_dialect(
@@ -413,14 +447,6 @@ impl Engine {
                 Err(_) => not_in_ris.push(at),
             }
         }
-        let mut csv = ibis_core::csv::header();
-        let mut not_in_csv = Vec::new();
-        for (at, fields) in fields.iter().enumerate() {
-            match ibis_core::csv::record(fields) {
-                Some(row) => csv.push_str(&row),
-                None => not_in_csv.push(picks[at].0),
-            }
-        }
         let found = if request.pdfs {
             self.pdfs(&state, &picks, true, cancel)?
         } else {
@@ -472,6 +498,7 @@ impl Engine {
         if kept.is_some() {
             files.push((SOURCES_FILE.to_owned(), Content::Bytes(sources.into_bytes())));
         }
+        let attachments = pdf_files.len();
         files.extend(pdf_files);
         let place = |rendered: &[usize]| -> Vec<usize> {
             picks
@@ -502,7 +529,7 @@ impl Engine {
             document_keys,
             not_in_list: place(&list.items),
             not_in_bibtex: if data { place(&in_bibtex) } else { Vec::new() },
-            not_in_ris: not_in_ris.into_iter().map(|at| picks[at].0).collect(),
+            not_in_ris: not_in_ris.iter().map(|&at| picks[at].0).collect(),
             not_in_set: if data { place(&in_set) } else { Vec::new() },
             not_in_csv,
             without_pdf,
@@ -517,6 +544,66 @@ impl Engine {
                 write_zip(destination, &files, cancel)?;
             }
             result.written = true;
+        }
+        if let Some(review) = review {
+            let titles: BTreeMap<_, _> = picks
+                .iter()
+                .zip(&fields)
+                .map(|((index, pick), fields)| {
+                    let title = fields
+                        .plain()
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .map(ibis_core::model::strip_markup)
+                        .filter(|text| !text.is_empty())
+                        .unwrap_or_else(|| pick.object.id().key.clone());
+                    (*index, title)
+                })
+                .collect();
+            review.titles = list
+                .items
+                .iter()
+                .map(|&at| picks[at].0)
+                .chain(result.not_in_list.iter().copied())
+                .map(|index| titles[&index].clone())
+                .collect();
+            for (name, indices) in [
+                (READING_LIST, &result.not_in_list),
+                (BIBTEX_FILE, &result.not_in_bibtex),
+                (RIS_FILE, &result.not_in_ris),
+                (SET_FILE, &result.not_in_set),
+                (CSV_FILE, &result.not_in_csv),
+            ] {
+                review.omitted.extend(indices.iter().map(|i| (name, titles[i].clone())));
+            }
+            review.missing = result.without_pdf.iter().map(|i| titles[i].clone()).collect();
+            review.partial = result.files_left_out.iter().map(|i| titles[i].clone()).collect();
+            review.attachments = attachments;
+            if !request.pdfs && !request.reference_files {
+                for (name, content) in &files {
+                    if let Content::Bytes(bytes) = content {
+                        match name.as_str() {
+                            TEXT_LIST => review.text = String::from_utf8(bytes.clone()).ok(),
+                            READING_LIST => review.html = String::from_utf8(bytes.clone()).ok(),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            // Zenodo flattens the pack and a Gist omits attachments. Neither
+            // has the local Attachments folder mentioned in the list footer.
+            if has.pdfs {
+                let remote = reading_list(
+                    &listed,
+                    &fields,
+                    Holds { pdfs: false, ..has },
+                    &not_in_ris,
+                    request.numbered,
+                )?;
+                files[0].1 = Content::Bytes(remote.html.into_bytes());
+                files[1].1 = Content::Bytes(remote.markdown.into_bytes());
+            }
+            review.upload.files = files;
         }
         Ok(health::Checked {
             source_health,
@@ -543,7 +630,7 @@ impl Engine {
         let mut sized = Vec::with_capacity(found.len());
         for (mut expected, paths) in found {
             let mut pdfs: Vec<PackPdf> = Vec::new();
-            for (key, path, pdf) in paths {
+            for (path, pdf) in paths {
                 cancel.check()?;
                 // Two attachments naming one file pack it once.
                 if pdfs.iter().any(|pdf| pdf.path == path) {
@@ -559,7 +646,6 @@ impl Engine {
                     let extension = extension(&path);
                     pdfs.push(PackPdf {
                         path,
-                        key,
                         stamp: file.stamp(),
                         extension,
                         pdf,
@@ -573,7 +659,7 @@ impl Engine {
     }
 
     /// Where each pick's attachments are, as its library names them: the
-    /// key, the path, and whether the library calls it a PDF; and how many
+    /// path and whether the library calls it a PDF; and how many
     /// files it names. `outside` allows paths beyond the library's folders.
     #[allow(clippy::type_complexity, reason = "One list of attachments per pick.")]
     fn attachment_paths(
@@ -583,8 +669,8 @@ impl Engine {
         any: bool,
         outside: bool,
         cancel: &Cancellation,
-    ) -> Result<Vec<(usize, Vec<(String, PathBuf, bool)>)>, EngineError> {
-        let mut found: Vec<(usize, Vec<(String, PathBuf, bool)>)> = vec![(0, Vec::new()); picks.len()];
+    ) -> Result<Vec<(usize, Vec<(PathBuf, bool)>)>, EngineError> {
+        let mut found = vec![(0, Vec::new()); picks.len()];
         let mut by_file: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
         for (at, (_, pick)) in picks.iter().enumerate() {
             cancel.check()?;
@@ -592,7 +678,7 @@ impl Engine {
             let Ok(owner) = self.owner(state, pick) else { continue };
             match &owner {
                 Owner::File(path) => by_file.entry(path.clone()).or_default().push(at),
-                Owner::Zotero(reading, port) => {
+                Owner::Zotero(reading, port, source) => {
                     let mut zotero = ibis_sources::zotero_source::LocalZotero::on_port(*port);
                     for attachment in self.listed(state, &owner, pick).unwrap_or_default() {
                         cancel.check()?;
@@ -600,9 +686,9 @@ impl Engine {
                             continue;
                         }
                         found[at].0 += 1;
-                        if let Ok(Some(path)) = reading.file(&mut zotero, pick.object.id(), &attachment, outside) {
+                        if let Ok(Some(path)) = reading.file(&mut zotero, source, &attachment, outside) {
                             let pdf = attachment.is_pdf();
-                            found[at].1.push((attachment.key, path, pdf));
+                            found[at].1.push((path, pdf));
                         }
                     }
                 }
@@ -611,9 +697,10 @@ impl Engine {
         }
         for (library, members) in by_file {
             cancel.check()?;
-            let parents: Vec<_> = members
+            let originals: Vec<_> = members.iter().map(|&at| self.file_parent(&picks[at].1)).collect();
+            let parents: Vec<_> = originals
                 .iter()
-                .map(|&at| (picks[at].1.object.id(), &picks[at].1.fingerprints.full))
+                .map(|row| (row.object.id(), &row.fingerprints.full))
                 .collect();
             let located = ibis_sources::attachment_files(&library, &parents, outside, &|| cancel.is_cancelled())
                 .map_err(|failure| match failure {
@@ -636,7 +723,7 @@ impl Engine {
                     if let Some(&(_, pdf)) = kept.iter().find(|(kept, _)| *kept == key)
                         && let Ok(Some(path)) = file
                     {
-                        found[at].1.push((key, path, pdf));
+                        found[at].1.push((path, pdf));
                     }
                 }
             }
@@ -803,6 +890,12 @@ struct Holds {
     pdfs: bool,
 }
 
+// Pack content and the title submitted with it use the same language,
+// even if the application language changes between review and confirmation.
+fn pack_word(id: &str) -> String {
+    crate::catalogue::text_in(ibis_core::contract::Language::English, id, None, &[]).unwrap_or_default()
+}
+
 fn reading_list(
     list: &CitationResult,
     fields: &[CitableFields],
@@ -825,11 +918,7 @@ fn reading_list(
     if order.is_empty() {
         return Err(EngineError::citation(CitationError::UnsupportedForm));
     }
-    // A pack is written for other people: what it holds never follows the
-    // language this app speaks.
-    let words =
-        |id: &str| crate::catalogue::text_in(ibis_core::contract::Language::English, id, None, &[]).unwrap_or_default();
-    let title = words("app-share-page-title");
+    let title = pack_word("app-share-page-title");
     let mut page = String::from("<!doctype html>\n<html");
     if let Some(language) = list
         .language
@@ -939,13 +1028,13 @@ fn reading_list(
     // Say only what the pack holds.
     let mut notes = Vec::new();
     if has.bibtex {
-        notes.push(words("app-share-page-import"));
+        notes.push(pack_word("app-share-page-import"));
     }
     if has.ris {
-        notes.push(words("app-share-page-ris"));
+        notes.push(pack_word("app-share-page-ris"));
     }
     if has.pdfs {
-        notes.push(words("app-share-page-pdfs"));
+        notes.push(pack_word("app-share-page-pdfs"));
     }
     if !notes.is_empty() {
         let notes = notes.join(" ");
@@ -1530,14 +1619,58 @@ mod tests {
         engine.save_pdf_copy(&item, &copy, &Cancellation::default()).unwrap();
         assert_eq!(std::fs::read(&copy).unwrap(), b"%PDF-1.7\ninvented\n");
         // Saving over the PDF itself changes nothing.
-        engine
-            .save_pdf_copy(&item, &directory.path().join("x1.pdf"), &Cancellation::default())
+        let source = directory.path().join("x1.pdf");
+        std::fs::File::options()
+            .write(true)
+            .open(&source)
+            .unwrap()
+            .set_modified(std::time::SystemTime::UNIX_EPOCH)
             .unwrap();
-        assert_eq!(
-            std::fs::read(directory.path().join("x1.pdf")).unwrap(),
-            b"%PDF-1.7\ninvented\n"
-        );
+        let before = std::fs::metadata(&source).unwrap().modified().unwrap();
+        engine.save_pdf_copy(&item, &source, &Cancellation::default()).unwrap();
+        assert_eq!(std::fs::metadata(&source).unwrap().modified().unwrap(), before);
+        assert_eq!(std::fs::read(&source).unwrap(), b"%PDF-1.7\ninvented\n");
         assert_eq!(std::fs::read_dir(&copies).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn jabref_and_mendeley_search_results_open_the_linked_pdf() {
+        for (bib, query, pdf) in [
+            (
+                include_str!("../../../../fixtures/bibtex/jabref.bib"),
+                r#"in:"Estuary maps""#,
+                "Tidal clocks.pdf",
+            ),
+            (
+                include_str!("../../../../fixtures/bibtex/mendeley.bib"),
+                "harbour",
+                "Harbour lights.pdf",
+            ),
+        ] {
+            let directory = tempfile::tempdir().unwrap();
+            let papers = directory.path().join("papers");
+            std::fs::create_dir(&papers).unwrap();
+            let target = papers.join(pdf);
+            std::fs::write(&target, "%PDF-1.7\ninvented\n").unwrap();
+            let path = directory.path().join("library.bib");
+            std::fs::write(&path, bib).unwrap();
+            let engine = Engine::new().unwrap().without_file_watches();
+            let cancel = Cancellation::default();
+            engine
+                .dispatch(
+                    crate::Method::Libraries,
+                    &serde_json::json!({"action":"open-file","path":path}),
+                    &cancel,
+                )
+                .unwrap();
+            let request = serde_json::from_value(serde_json::json!({"query":query})).unwrap();
+            let results = engine.search(&request, &cancel).unwrap();
+            assert_eq!(results.hits.len(), 1, "{query}");
+            let item = results.hits[0].item.object.id();
+            let opened = engine.reference_pdf(item, &cancel).unwrap().unwrap();
+            let expected = url::Url::from_file_path(std::fs::canonicalize(target).unwrap()).unwrap();
+            assert_eq!(opened, expected.as_str());
+        }
     }
 
     #[test]

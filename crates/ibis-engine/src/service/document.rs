@@ -799,18 +799,37 @@ impl Engine {
     /// Resolve the named citations for a pack, retaining the library snapshot
     /// they were checked against.
     pub(super) fn share_manuscript(&self, document: &Path, cancel: &Cancellation) -> Result<Scanned, EngineError> {
+        self.pack_manuscript(document, cancel, None)
+    }
+
+    pub(super) fn pack_manuscript(
+        &self,
+        document: &Path,
+        cancel: &Cancellation,
+        exclusions: Option<&mut Vec<String>>,
+    ) -> Result<Scanned, EngineError> {
         let unresolved = || EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations);
         let scanned = self.scan_manuscript(document, cancel)?.map_err(|_| unresolved())?;
-        if !scanned.manuscript.complete()
-            || scanned.manuscript.cites_everything
-            || scanned
-                .findings
-                .iter()
-                .any(|finding| finding.problem != Problem::QuoteWithoutLocator)
+        if !scanned.manuscript.complete() || scanned.manuscript.cites_everything {
+            return Err(unresolved());
+        }
+        // Only the interactive pack can ask for consent to omit unresolved keys.
+        if let Some(exclusions) = exclusions {
+            exclusions.extend(
+                scanned
+                    .keys
+                    .iter()
+                    .filter(|(_, key)| key.is_err())
+                    .map(|(key, _)| key.clone()),
+            );
+        } else if scanned
+            .findings
+            .iter()
+            .any(|finding| finding.problem != Problem::QuoteWithoutLocator)
         {
             return Err(unresolved());
         }
-        if scanned.keys.is_empty() {
+        if scanned.found().is_empty() {
             return Err(EngineError::because(
                 ErrorCode::BadInput,
                 ErrorReason::NoDocumentCitations,
@@ -1331,12 +1350,15 @@ fn by_key(text: &str) -> BTreeMap<String, Value> {
 mod authorities;
 mod copy;
 mod fields;
+mod placement;
+pub(crate) use fields::field_record;
+pub use placement::{WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep, plan_word_placement};
 mod format;
 mod missing;
 pub(crate) use fields::bibliography_heading;
 pub use fields::{
-    Field, FieldCite, FieldEdit, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult,
-    KeptField, KeptReason,
+    Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest,
+    FieldsResult, KeptField, KeptReason,
 };
 pub use format::{FormatIssue, FormatRefusal, FormatReport, FormatRequest, FormatResult, Issue as FormatIssueKind};
 pub use missing::{MissingHelp, missing_work};

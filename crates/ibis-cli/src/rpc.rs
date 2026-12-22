@@ -127,6 +127,8 @@ fn kind(code: ErrorCode) -> (i32, &'static str) {
         ErrorCode::ResourceLimit => (-32000, "Resource limit exceeded"),
         ErrorCode::NewerFormat => (-32006, "Newer format is not supported"),
         ErrorCode::Internal => (-32603, "Internal error"),
+        ErrorCode::TimedOut => (-32007, "Request timed out"),
+        ErrorCode::AlreadyDelivered => (-32008, "Delivery already granted"),
         ErrorCode::Cancelled => (-32800, "Request cancelled"),
     }
 }

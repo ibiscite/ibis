@@ -1,52 +1,84 @@
-//! Library files that other reference managers have open, found for setup.
+//! Recent libraries and exports from other reference managers, found for setup.
 //!
 //! JabRef keeps the libraries it had open (`lastEdited`) and its recent
 //! libraries (`recentDatabases`) in Java's preference store under
 //! `/org/jabref`: an XML file on Linux, a property list on macOS and the
 //! registry on Windows. Ibis only reads them, and never changes JabRef.
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 use quick_xml::Reader;
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 use quick_xml::events::Event;
 use std::path::{Path, PathBuf};
 
 /// The most files one manager may suggest.
-pub const MAX_FOUND: usize = 5;
+const MAX_FOUND: usize = 5;
 
-/// A reference manager whose libraries Ibis can find.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Manager {
-    JabRef,
-}
-
-impl Manager {
-    /// The manager's own name, as people know it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Manager::JabRef => "JabRef",
-        }
-    }
-}
-
-/// One library file a manager had open.
+/// A library suggested by a manager’s preferences or its export location.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FoundFile {
-    pub manager: Manager,
+    pub from_preferences: bool,
     pub path: PathBuf,
 }
 
 /// JabRef's two path lists, open libraries first.
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 const JABREF_KEYS: [&str; 2] = ["lastEdited", "recentDatabases"];
 
-/// JabRef's libraries on this computer that still exist and have one of
-/// `extensions`, newest first, at most [`MAX_FOUND`].
+// People choose where to export. Probe common names directly in shared
+// folders and only list files inside a manager's own named folder.
 #[allow(clippy::disallowed_methods)]
-pub fn jabref_files(extensions: &[&str]) -> Vec<FoundFile> {
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
-    home.map(|home| jabref_files_in(&home, extensions)).unwrap_or_default()
+pub fn exports(
+    home: &Path,
+    mut found: Vec<FoundFile>,
+    names: &[&str],
+    folders: &[&str],
+    extension: &str,
+) -> Vec<FoundFile> {
+    let documents = home.join("Documents");
+    let downloads = home.join("Downloads");
+    let mut candidates = Vec::new();
+    for root in [documents.as_path(), downloads.as_path(), home] {
+        for name in names {
+            candidates.push(root.join(name));
+            if cfg!(target_os = "linux") {
+                candidates.push(root.join(name.to_ascii_lowercase()));
+            }
+        }
+        for folder in folders {
+            let dir = root.join(folder);
+            if !dir.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
+                continue;
+            }
+            let Ok(entries) = std::fs::read_dir(dir) else { continue };
+            let mut files: Vec<_> = entries
+                .take(256)
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| {
+                    path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
+                        && !display_name(path).starts_with('.')
+                })
+                .collect();
+            files.sort();
+            candidates.extend(files);
+        }
+    }
+    for path in candidates {
+        if found.len() >= MAX_FOUND {
+            break;
+        }
+        if path.symlink_metadata().is_ok_and(|meta| meta.is_file()) && !found.iter().any(|file| file.path == path) {
+            found.push(FoundFile {
+                from_preferences: false,
+                path,
+            });
+        }
+    }
+    found
 }
 
-/// [`jabref_files`] for the person whose home folder is `home`.
 #[allow(clippy::disallowed_methods)]
-fn jabref_files_in(home: &Path, extensions: &[&str]) -> Vec<FoundFile> {
+pub fn jabref_files_in(home: &Path) -> Vec<FoundFile> {
     let lists = jabref_lists(home);
     let mut found: Vec<FoundFile> = Vec::new();
     for path in lists.iter().flat_map(|list| java_list(list)).map(PathBuf::from) {
@@ -54,10 +86,12 @@ fn jabref_files_in(home: &Path, extensions: &[&str]) -> Vec<FoundFile> {
             && path
                 .extension()
                 .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| extensions.iter().any(|wanted| wanted.eq_ignore_ascii_case(extension)));
+                .is_some_and(|extension| {
+                    crate::library_file_extensions().any(|wanted| wanted.eq_ignore_ascii_case(extension))
+                });
         if wanted && path.is_file() && !found.iter().any(|seen| seen.path == path) {
             found.push(FoundFile {
-                manager: Manager::JabRef,
+                from_preferences: true,
                 path,
             });
             if found.len() == MAX_FOUND {
@@ -98,7 +132,10 @@ fn jabref_lists(home: &Path) -> Vec<String> {
     }
     #[cfg(windows)]
     {
-        let _ = home;
+        // HKCU belongs to the current profile only.
+        if std::env::var_os("USERPROFILE").as_deref() != Some(home.as_os_str()) {
+            return Vec::new();
+        }
         JABREF_KEYS
             .iter()
             .filter_map(|key| {
@@ -143,7 +180,7 @@ fn java_list(value: &str) -> Vec<String> {
 }
 
 /// The values of `keys` in Java's XML preference file, in `keys` order.
-#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+#[cfg(any(target_os = "linux", test))]
 fn java_xml_values(xml: &[u8], keys: &[&str]) -> Vec<String> {
     let mut reader = Reader::from_reader(xml);
     let mut values: Vec<(usize, String)> = Vec::new();
@@ -169,7 +206,7 @@ fn java_xml_values(xml: &[u8], keys: &[&str]) -> Vec<String> {
 
 /// The string values of `keys` in the dictionary at `path` of an XML
 /// property list, in `keys` order.
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+#[cfg(any(target_os = "macos", test))]
 fn plist_values(xml: &[u8], path: &[&str], keys: &[&str]) -> Vec<String> {
     let mut reader = Reader::from_reader(xml);
     let mut buffer = Vec::new();
@@ -226,7 +263,7 @@ fn plist_values(xml: &[u8], path: &[&str], keys: &[&str]) -> Vec<String> {
 }
 
 /// The value of attribute `name` on an element, unescaped.
-#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+#[cfg(any(target_os = "linux", test))]
 fn attribute(element: &quick_xml::events::BytesStart<'_>, name: &[u8]) -> Option<String> {
     element
         .attributes()
@@ -239,6 +276,7 @@ fn attribute(element: &quick_xml::events::BytesStart<'_>, name: &[u8]) -> Option
 
 /// The character an entity reference stands for: XML's own five and
 /// character references.
+#[cfg(any(target_os = "macos", test))]
 fn reference(reference: &quick_xml::events::BytesRef<'_>) -> Result<char, ()> {
     if reference.is_char_ref() {
         return reference.resolve_char_ref().ok().flatten().ok_or(());
@@ -255,7 +293,7 @@ fn reference(reference: &quick_xml::events::BytesRef<'_>) -> Result<char, ()> {
 
 /// Java's registry spelling of a name: `/` before capitals, `//` for `\`,
 /// `\` for `/`, and `/u` with four hex digits outside printable ASCII.
-#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+#[cfg(any(windows, test))]
 fn windows_java_string(value: &str) -> String {
     let mut encoded = String::new();
     for c in value.chars() {
@@ -279,7 +317,7 @@ fn windows_java_string(value: &str) -> String {
 }
 
 /// The reverse of [`windows_java_string`].
-#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+#[cfg(any(windows, test))]
 fn java_from_windows(value: &str) -> String {
     let mut units: Vec<u16> = Vec::new();
     let mut chars = value.chars();
@@ -304,7 +342,7 @@ fn java_from_windows(value: &str) -> String {
 }
 
 /// The data of the one value `reg query /v` printed.
-#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+#[cfg(any(windows, test))]
 fn reg_value(output: &str) -> Option<String> {
     output.lines().find_map(|line| {
         let (_, data) = line.split_once("REG_SZ")?;
@@ -322,6 +360,24 @@ pub fn display_name(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discovery_counts_recent_libraries_towards_each_managers_limit() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join("JabRef");
+        std::fs::create_dir(&folder).unwrap();
+        for n in 0..=MAX_FOUND {
+            std::fs::write(folder.join(format!("{n}.bib")), "").unwrap();
+        }
+        let recent = folder.join("0.bib");
+        let found = vec![FoundFile {
+            from_preferences: true,
+            path: recent.clone(),
+        }];
+        let found = exports(home.path(), found, &[], &["JabRef"], "bib");
+        assert_eq!(found.len(), MAX_FOUND);
+        assert_eq!(found.iter().filter(|file| file.path == recent).count(), 1);
+    }
 
     #[test]
     fn java_lists_split_on_unescaped_semicolons() {
@@ -392,12 +448,12 @@ mod tests {
             ),
         )
         .unwrap();
-        let found: Vec<PathBuf> = jabref_files_in(home.path(), &["bib", "ris"])
+        let found: Vec<PathBuf> = jabref_files_in(home.path())
             .into_iter()
             .map(|found| found.path)
             .collect();
         assert_eq!(found, [thesis, notes]);
-        assert!(jabref_files_in(&home.path().join("nobody"), &["bib"]).is_empty());
+        assert!(jabref_files_in(&home.path().join("nobody")).is_empty());
     }
 
     #[test]

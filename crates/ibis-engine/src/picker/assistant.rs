@@ -20,6 +20,16 @@ pub(super) struct Pending {
     pub items: Vec<ItemRef>,
 }
 
+impl Pending {
+    /// The assistant read the source itself; the picker cites Ibis's linked copy.
+    fn linked(mut self, engine: &Engine) -> Self {
+        for item in &mut self.items {
+            *item = engine.linked_reference(item);
+        }
+        self
+    }
+}
+
 fn file(path: &Path) -> PathBuf {
     path.with_file_name("assistant-outputs.json")
 }
@@ -92,13 +102,17 @@ pub(super) fn next(engine: &Engine, path: &Path) -> Option<Pending> {
     let loaded = load(path);
     let saved = loaded.cites().ok()?;
     let snapshot = engine.snapshot().ok()?;
-    pending.into_iter().find(|proposal| {
-        agent_access::outputs_enabled(saved, &proposal.app)
-            && proposal.items.iter().all(|item| snapshot.get(item).is_some())
-    })
+    pending
+        .into_iter()
+        .map(|proposal| proposal.linked(engine))
+        .find(|proposal| {
+            agent_access::outputs_enabled(saved, &proposal.app)
+                && proposal.items.iter().all(|item| snapshot.get(item).is_some())
+        })
 }
 
 pub(super) fn decide<T>(
+    engine: &Engine,
     path: &Path,
     id: &Fingerprint,
     decision: PickerOutputDecision,
@@ -111,16 +125,15 @@ pub(super) fn decide<T>(
         .iter()
         .position(|proposal| &proposal.id == id)
         .ok_or(ErrorCode::NotFound)?;
+    let proposal = pending.remove(position);
     let value = if decision == PickerOutputDecision::Review {
-        let proposal = &pending[position];
         if !permitted(path, &proposal.app) {
             return Err(ErrorCode::BadInput.into());
         }
-        Some(accept(proposal)?)
+        Some(accept(&proposal.linked(engine))?)
     } else {
         None
     };
-    pending.remove(position);
     save(&file, &pending)?;
     Ok(value)
 }

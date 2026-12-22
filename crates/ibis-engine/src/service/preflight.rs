@@ -57,7 +57,7 @@ impl Engine {
                 extension.as_deref() != Some("ris"),
             ),
             Some("xml") => {
-                let reader = adapter::SourceAdapter::find(adapter::ENDNOTE, self.built_in_sources.as_deref(), None)
+                let reader = crate::integrations::adapter(adapter::ENDNOTE, self.built_in_sources.as_deref(), None)
                     .map_err(sources::adapter_error)?;
                 let path = path.to_str().ok_or(ErrorCode::BadInput)?;
                 (

@@ -14,9 +14,32 @@ internal static class WindowsLoginItem
     private const string ApprovalKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     private const int MaxRunCommandLength = 260;
 
-    internal readonly record struct State(bool? IsOn, string? Reason = null);
+    internal readonly record struct State(bool? IsOn, string? Reason = null)
+    {
+        internal bool CanToggle => IsOn.HasValue && Reason is not
+            ("startupDisabledByUser" or "startupDisabledByPolicy" or "startupEnabledByPolicy");
+    }
 
-    internal static async Task<State> ReadAsync()
+    // Welcome and Settings share the native LoginItem binding. Serialize a change with
+    // any pending StartupTask read, then show both windows what Windows accepted.
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+    internal static event Action<State>? Changed;
+
+    internal static async Task UpdateAsync(bool? requested = null)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            var state = requested is { } enabled ? await SetAsync(enabled) : await ReadAsync();
+            Changed?.Invoke(state);
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    private static async Task<State> ReadAsync()
     {
         try
         {
@@ -39,7 +62,7 @@ internal static class WindowsLoginItem
         }
     }
 
-    internal static async Task<State> SetAsync(bool enabled)
+    private static async Task<State> SetAsync(bool enabled)
     {
         try
         {
@@ -93,7 +116,8 @@ internal static class WindowsLoginItem
         else
         {
             using var run = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
-            run?.DeleteValue(Name, throwOnMissingValue: false);
+            if (string.Equals(run?.GetValue(Name) as string, RunCommand, StringComparison.OrdinalIgnoreCase))
+                run?.DeleteValue(Name, throwOnMissingValue: false);
         }
     }
 
@@ -102,7 +126,7 @@ internal static class WindowsLoginItem
     private static bool StartupAccessFailed(Exception error) => error is COMException or Win32Exception
         or IOException or UnauthorizedAccessException or SecurityException or InvalidOperationException or ArgumentException;
 
-    private static bool HasPackageIdentity()
+    internal static bool HasPackageIdentity()
     {
         const int insufficientBuffer = 122;
         const int noPackage = 15700;

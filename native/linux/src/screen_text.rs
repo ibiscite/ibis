@@ -3,7 +3,8 @@
 //! snip does, and Tesseract reads its words on this computer. The engine
 //! turns the lines into a search, as it does for the Mac's and Windows'
 //! readers. The screenshot file the portal leaves is removed at once.
-use crate::{desktop_focus, portal, shortcut::Parent};
+use crate::layout_tokens::design;
+use crate::{Compositor, portal, shortcut::Parent};
 use gtk::prelude::*;
 use gtk::{gdk, gdk_pixbuf, gio, glib};
 use std::cell::{Cell, RefCell};
@@ -28,7 +29,7 @@ const MIN_AREA: f64 = 8.0;
 
 /// Let the person choose an area of the screen and read its lines.
 pub async fn read(window: &gtk::Window, app: &gtk::Application, language: &str) -> Result<Vec<String>, Failure> {
-    if desktop_focus::is_wayland(&WidgetExt::display(window)) && !portal::screenshot_granted().await {
+    if Compositor::current() != Compositor::X11 && !portal::screenshot_granted().await {
         // GNOME needs a visible parent for its access question. Its first
         // capture can include the picker, so discard it before hiding.
         window.present();
@@ -110,7 +111,7 @@ async fn choose_area(app: &gtk::Application, screen: &gdk_pixbuf::Pixbuf) -> Opt
         .label(crate::word("picker-native-screen-area"))
         .halign(gtk::Align::Center)
         .valign(gtk::Align::Start)
-        .margin_top(24)
+        .margin_top(design::GAP_PAGE)
         .css_classes(["osd", "toolbar"])
         .can_target(false)
         .build();
@@ -227,7 +228,7 @@ pub async fn recognize(image: &Path, language: &str) -> Result<Vec<String>, Fail
     let tesseract = ibis_os::tools::find("tesseract").ok_or(Failure::NoReader)?;
     let tesseract = tesseract.to_str().ok_or(Failure::NoReader)?;
     let installed = run(&[tesseract, "--list-langs"]).await.ok_or(Failure::NoReader)?;
-    let languages = languages(&installed, language);
+    let languages = ibis_os::tools::tesseract_languages(&installed, language).ok_or(Failure::NoReader)?;
     let image = image.to_str().ok_or(Failure::NoReader)?;
     let text = run(&[tesseract, image, "stdout", "-l", &languages])
         .await
@@ -246,27 +247,6 @@ async fn run(arguments: &[&str]) -> Option<String> {
     process.is_successful().then_some(output?.to_string())
 }
 
-/// Tesseract's names for the interface languages Ibis speaks.
-fn tesseract_name(language: &str) -> Option<&'static str> {
-    Some(match language.split(['-', '_']).next()? {
-        "ar" => "ara",
-        "es" => "spa",
-        "ja" => "jpn",
-        "zh" => "chi_sim",
-        _ => return None,
-    })
-}
-
-/// `eng`, plus the interface language when `tesseract --list-langs` names it.
-fn languages(installed: &str, language: &str) -> String {
-    let installed: Vec<&str> = installed.lines().skip(1).map(str::trim).collect();
-    let mut chosen = vec!["eng"];
-    if let Some(name) = tesseract_name(language).filter(|name| installed.contains(name)) {
-        chosen.push(name);
-    }
-    chosen.join("+")
-}
-
 fn lines(text: &str) -> Vec<String> {
     text.lines()
         .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -277,14 +257,6 @@ fn lines(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn reads_the_interface_language_when_installed() {
-        let installed = "List of available languages in \"/usr/share/tesseract-ocr/5/tessdata/\" (3):\neng\njpn\nosd\n";
-        assert_eq!(languages(installed, "ja"), "eng+jpn");
-        assert_eq!(languages(installed, "es-ES"), "eng");
-        assert_eq!(languages(installed, "en-US"), "eng");
-    }
 
     #[test]
     fn maps_a_drag_to_screenshot_pixels() {

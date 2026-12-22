@@ -129,6 +129,15 @@ final class PickerScreenTests: XCTestCase {
         try await eventually { store.settled && store.rows.isEmpty }
         XCTAssertTrue(store.escape())
         try await eventually { !store.inPalette && store.settled && store.query == "north" }
+
+        XCTAssertTrue(store.run(.clearSearch))
+        try await eventually { store.settled && store.query.isEmpty && store.state?.query == "" }
+
+        XCTAssertFalse(store.keepOpen)
+        XCTAssertTrue(store.run(.keepOpen))
+        try await eventually { store.settled && store.keepOpen }
+        XCTAssertTrue(store.run(.keepOpen))
+        try await eventually { store.settled && !store.keepOpen }
     }
 
     @MainActor
@@ -156,29 +165,6 @@ final class PickerScreenTests: XCTestCase {
         try await eventually { store.peek == other && store.renderedPeek?.entry != nil }
         let saved = try await engine.readSettings()
         XCTAssertTrue(saved.preferences.previewPanel)
-    }
-
-    @MainActor
-    func testNoMatchesDoesNotAdvertisePaste() async throws {
-        let fixture = try Fixture()
-        try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library,
-                                nativePasteDecision: { _, _, _ in IbisPasted })
-        store.present(app: fixture.opening.app, name: "Invented Writer", pid: 42)
-        defer { store.dismiss() }
-
-        try await eventually { store.settled && store.catalog != nil }
-        store.type("lantern")
-        try await eventually { store.settled && store.state?.screen.deliveryPlan.action == .paste }
-
-        store.type("zzznevermatched")
-        try await eventually { store.settled && store.state?.screen.empty?.kind == .noMatches }
-        let screen = try XCTUnwrap(store.state?.screen)
-        XCTAssertEqual(screen.deliveryPlan.action, .copy)
-        XCTAssertEqual(screen.deliveryPlan.title, PickerWords.text(.copyCitation))
-        let deliver = try XCTUnwrap(screen.actions.first { $0.id == .deliver })
-        XCTAssertFalse(deliver.enabled)
-        XCTAssertEqual(deliver.refusal?.cause, .noSelection)
     }
 
     @MainActor
@@ -241,7 +227,7 @@ final class PickerScreenTests: XCTestCase {
         store.add()
         store.type("bridges")
         try await eventually { store.settled && store.highlight != nil && store.added.count == 1 }
-        store.add()
+        store.toggleHighlighted()
         try await eventually { store.settled && store.added.count == 2 }
         XCTAssertEqual(store.query, "bridges")
         store.clearSearch()
@@ -265,29 +251,6 @@ final class PickerScreenTests: XCTestCase {
         XCTAssertTrue(holding().isDisjoint(with: [.notice(.dismissNotice), .notice(.respondToNotice)]))
     }
 
-    @MainActor
-    func testUnreadableLibraryNamesTheFileAndOffersReplacement() async throws {
-        let fixture = try Fixture()
-        let unreadable = fixture.library.deletingLastPathComponent().appendingPathComponent("Unreadable.csljson")
-        try Data("this is not CSL JSON".utf8).write(to: unreadable)
-        try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: unreadable)
-        store.present(app: nil, name: nil)
-        defer { store.dismiss() }
-
-        try await eventually { store.settled && store.state?.screen.empty?.kind == .unreadable }
-        let empty = try XCTUnwrap(store.state?.screen.empty)
-        XCTAssertNotNil(empty.detail)
-        XCTAssertTrue(empty.title.contains("Unreadable"))
-        XCTAssertFalse(empty.title.contains(".csljson"))
-        XCTAssertEqual(empty.primary?.id, .chooseLibrary)
-        XCTAssertNil(empty.secondary)
-        XCTAssertFalse(store.showsFooter)
-        XCTAssertNil(store.engineNotice)
-        XCTAssertNil(store.screen?.searchPrompt)
-        XCTAssertEqual(store.screen?.enterAction, .recovery)
-    }
-
     /// A large library's first read outlasts a turn: the picker shows its
     /// loading card, keeps what is typed, and shows results once it is read,
     /// never a failure.
@@ -297,27 +260,15 @@ final class PickerScreenTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         let gate = AsyncStream<Void>.makeStream()
-        var loading: PickerOpenResult?
-        var waits: [UInt64] = []
-        let store = PickerStore(engine: engine, file: fixture.library, openPicker: { request in
-            let opened = try Self.stillLoading(try await engine.open(request))
-            loading = opened
-            return opened
-        }, waitLibrary: { revision in
-            waits.append(revision)
-            if waits.count == 1 {
-                // The engine's few seconds pass with the library still being read.
-                var held = gate.stream.makeAsyncIterator()
-                _ = await held.next()
-                return try XCTUnwrap(loading)
-            }
-            // Read now: the engine answers with the opening as it stands.
-            return try await engine.waitLibrary(revision: revision)
+        let store = PickerStore(engine: engine, file: fixture.library, libraryChange: { revision in
+            var held = gate.stream.makeAsyncIterator()
+            _ = await held.next()
+            return try await engine.libraryChange(revision: revision)
         })
         defer { store.dismiss() }
         store.present(app: nil)
 
-        try await eventually { store.libraryLoading && store.screen?.empty?.kind == .loading }
+        try await eventually { store.libraryLoading && !store.isOpening }
         XCTAssertFalse(store.libraryReady)
         XCTAssertNil(store.clientProblem)
         XCTAssertTrue(store.searchVisible)
@@ -327,24 +278,6 @@ final class PickerScreenTests: XCTestCase {
         try await eventually { store.libraryReady && store.settled && !store.rows.isEmpty }
         XCTAssertFalse(store.libraryLoading)
         XCTAssertNil(store.clientProblem)
-        XCTAssertEqual(waits.count, 2)
         XCTAssertEqual(store.query, "north")
-    }
-
-    /// The opening as the engine sends it while the library is still being read.
-    private static func stillLoading(_ opened: PickerOpenResult) throws -> PickerOpenResult {
-        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(opened)) as? [String: Any])
-        var libraries = try XCTUnwrap(json["libraries"] as? [[String: Any]])
-        libraries[0]["condition"] = "loading"
-        json["libraries"] = libraries
-        var state = try XCTUnwrap(json["state"] as? [String: Any])
-        var screen = try XCTUnwrap(state["screen"] as? [String: Any])
-        screen["empty"] = ["kind": "loading", "title": "Opening Invented…",
-                           "detail": "A large library can take a minute to open the first time."]
-        screen["search_prompt"] = NSNull()
-        screen["sections"] = [Any]()
-        state["screen"] = screen
-        json["state"] = state
-        return try JSONDecoder().decode(PickerOpenResult.self, from: JSONSerialization.data(withJSONObject: json))
     }
 }

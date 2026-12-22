@@ -15,8 +15,6 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
     init(engine: EngineClient, shortcuts: OpeningShortcuts, loginItem: LoginItem,
          libraries: LibrarySources? = nil,
          pasteAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
-         defaults: PreferenceStore = UserDefaults.standard,
-         chooseLibrary: @escaping (NSWindow, URL?) -> Void = { _, _ in },
          reloadLibrary: @escaping () -> Void = {},
          aiAdditions: AiAdditions? = nil,
          updates: UpdateStatus? = nil,
@@ -26,7 +24,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         self.shortcuts = shortcuts
         self.loginItem = loginItem
         let model = SettingsModel(engine: engine, libraries: libraries, pasteAccess: pasteAccess,
-                                  defaults: defaults, updates: updates, openFile: openFile) { [weak shortcuts] saved in
+                                  updates: updates, openFile: openFile) { [weak shortcuts] saved in
             shortcuts?.restore(saved.shortcut)
             applied(saved)
         }
@@ -38,18 +36,9 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         let host = NSHostingController(rootView: SettingsRoot(
             model: model, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries, aiAdditions: aiAdditions,
-            fixLibrary: { [weak self, weak model] fix in
-                guard let window = self?.window else { return }
-                switch fix {
-                case .reloadLibrary:
-                    // The engine checks the source again, as the picker's own Reload does.
-                    reloadLibrary()
-                    model?.read()
-                case .locateLibrary: chooseLibrary(window, libraries.missingFile)
-                case .openZotero:
-                    if let url = URL(string: "zotero://select/library") { NSWorkspace.shared.open(url) }
-                default: chooseLibrary(window, nil)
-                }
+            reloadLibrary: { [weak model] in
+                reloadLibrary()
+                model?.read()
             }))
         host.sceneBridgingOptions = [.title, .toolbars]
         window.contentViewController = host
@@ -82,10 +71,19 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         model.cancelKeyRecording()
     }
 
+    func refreshSync() {
+        if case .librarySync? = model.details.last { model.refreshDetails() }
+    }
+
     func show(_ pane: SettingsPane) {
         model.choose(pane)
-        model.discoverLibrary()
         showWindow(nil)
+    }
+
+    /// One page's detail, opened from outside Settings, with Back to the page.
+    func show(_ pane: SettingsPane, detail: SettingsDetailTarget) {
+        show(pane)
+        model.details = [detail]
     }
 
     var pane: SettingsPane { model.pane }
@@ -103,6 +101,17 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
 
     func searchForReview(_ query: String) { model.query = query }
 
+    func revealForReview(_ row: SettingsRowId) {
+        guard let match = model.matches.first(where: { $0.id == row }) else { return }
+        model.reveal(match)
+    }
+
+    func recordShortcutForReview(_ event: NSEvent) -> Bool {
+        shortcuts.beginRecording()
+        window?.sendEvent(event)
+        return shortcuts.issue == .shortcutInUse
+    }
+
     func showAboutLinksForReview() { model.details = [.aboutLinks] }
 
     var reviewMatches: [SettingsMatch] { model.matches }
@@ -111,6 +120,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
     var libraryExtensions: [String] { model.saved?.libraryExtensions ?? [] }
     /// Settings saved elsewhere, such as a library chosen or a text size stepped in the picker.
     func didSave(_ saved: SettingsResult) { model.confirmSaved(saved) }
+    func settingsChanged(_ saved: SettingsResult) { model.settingsChanged(saved) }
 }
 
 @MainActor
@@ -187,7 +197,25 @@ final class SettingsModel: ObservableObject {
     private var values: [String: PreferenceValue] = [:]
 
     func preference(_ key: SettingsPreference) -> PreferenceValue? { values[key.rawValue] }
-    @Published private(set) var busy = false
+
+    func dependencyMet(for row: SettingsRow) -> Bool {
+        switch row.enabledWhen {
+        case nil: true
+        case let .on(key): preference(key)?.isOn == true
+        }
+    }
+
+    @Published private(set) var busy = false {
+        didSet {
+            guard !busy, readWhenIdle else { return }
+            Task { [weak self] in
+                guard let self, !busy, readWhenIdle else { return }
+                readWhenIdle = false
+                read(notifying: false)
+            }
+        }
+    }
+    private var readWhenIdle = false
     @Published var details: [SettingsDetailTarget] = []
     @Published private(set) var detailRevision = 0
     @Published var notice: String?
@@ -215,14 +243,12 @@ final class SettingsModel: ObservableObject {
     @Published var searchFocused = false
     /// The row a search led to: scrolled into view and tinted for a moment.
     @Published var revealed: SettingsReveal?
-    private static let paneKey = "SettingsPane"
     /// Counts saves made outside this window, so an older reply here reads again.
     private var savedElsewhere = 0
     let engine: EngineClient
     private lazy var searchEngine = engine.separateConnection()
     private let libraries: LibrarySources
     private let pasteAccess: () -> Bool
-    private let defaults: PreferenceStore
     private let openFile: (URL) -> Void
     private let applied: (SettingsResult) -> Void
     /// The updater, in builds that have one.
@@ -231,7 +257,6 @@ final class SettingsModel: ObservableObject {
 
     init(engine: EngineClient, libraries: LibrarySources? = nil,
          pasteAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
-         defaults: PreferenceStore = UserDefaults.standard,
          updates: UpdateStatus? = nil,
          openFile: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
          applied: @escaping (SettingsResult) -> Void) {
@@ -240,14 +265,8 @@ final class SettingsModel: ObservableObject {
         self.openFile = openFile
         self.libraries = libraries ?? LibrarySources()
         self.pasteAccess = pasteAccess
-        self.defaults = defaults
         self.applied = applied
-        let remembered = (defaults.dictionary(forKey: Self.paneKey)?["pane"] as? String).flatMap(SettingsPane.init)
-        let capabilities = SettingsCapabilities(updates: updates != nil)
-        pane = remembered.flatMap { pane in
-            SettingsPane.allCases.contains(pane)
-                && pane.page.groups.contains { $0.rows.contains(where: capabilities.supports) } ? pane : nil
-        } ?? .general
+        pane = .general
     }
 
     private func search() {
@@ -272,12 +291,11 @@ final class SettingsModel: ObservableObject {
         }
     }
 
-    /// The person picked a pane: it opens next time too.
     func choose(_ pane: SettingsPane) {
         self.pane = pane
+        if pane == .libraries { discoverLibrary() }
         revealed = nil
         details.removeAll()
-        defaults.set(["pane": pane.rawValue], forKey: Self.paneKey)
     }
 
     /// Up and down arrows in the search field move through the results.
@@ -298,20 +316,16 @@ final class SettingsModel: ObservableObject {
 
     func reveal(_ match: SettingsMatch) {
         choose(match.pane)
+        highlighted = match.id
         revealed = SettingsReveal(row: match.row.id, fromSearch: true)
     }
 
-    func read() {
+    func read(notifying: Bool = true) {
         guard !choosingFile else { return }
-        send { [engine] in try await engine.readSettings() }
+        send(notifying: notifying) { [engine] in try await engine.readSettings() }
     }
 
     func refreshPasteAccess() {
-        if ReviewState.requested == .settingsPermissions {
-            pasteGranted = false
-            screenGranted = false
-            return
-        }
         pasteGranted = pasteAccess()
         screenGranted = CGPreflightScreenCaptureAccess()
     }
@@ -373,23 +387,18 @@ final class SettingsModel: ObservableObject {
         }
     }
 
-    func resetPage(_ pane: SettingsPane, login: LoginItem) {
+    func resetPage(_ pane: SettingsPane) {
         let priorUndo = resetUndo?.token
         send(afterSaving: { [weak self] in
             guard let self, pane == .general else { return }
-            // Open at Login is on by default, so a reset turns it on.
-            let defaultLogin = login.status == .off
-            let restoreUpdates = updates?.automatic == false
-            guard defaultLogin || restoreUpdates else { return }
-            if defaultLogin { login.setEnabled(true) }
-            if restoreUpdates { updates?.automatic = true }
+            guard updates?.automatic == false else { return }
+            updates?.automatic = true
             if resetUndo?.token == priorUndo {
                 showUndo(SettingsUndo(label: PickerWords.text(.undo), seconds: 6,
                     text: SettingsDeclaration.text("settings-page-reset-done"), token: 0))
             }
             restoreNativeReset = { [weak self] in
-                if defaultLogin, login.status.isOn { login.setEnabled(false) }
-                if restoreUpdates, self?.updates?.automatic == true { self?.updates?.automatic = false }
+                if self?.updates?.automatic == true { self?.updates?.automatic = false }
             }
         }) { [engine] in try await engine.changeSettings(.resetPage(page: pane)) }
     }
@@ -420,6 +429,11 @@ final class SettingsModel: ObservableObject {
         switch purpose {
         case .importPreflight:
             panel.allowedContentTypes = ["bib", "bibtex", "biblatex", "ris", "xml"].compactMap { UTType(filenameExtension: $0) }
+        case .installDirectory, .backupFolder, .syncFolder:
+            guard let open = panel as? NSOpenPanel else { return }
+            open.canChooseFiles = false
+            open.canChooseDirectories = true
+            open.canCreateDirectories = purpose != .installDirectory
         case .importStyle: panel.allowedContentTypes = [styleType]
         case .keptBib:
             panel.allowedContentTypes = [UTType(filenameExtension: "bib")].compactMap { $0 }
@@ -429,11 +443,6 @@ final class SettingsModel: ObservableObject {
         if purpose == .exportSettings {
             let date = Date.now.formatted(.iso8601.year().month().day().dateSeparator(.dash))
             panel.nameFieldStringValue = "ibis-settings-\(date).json"
-        } else if purpose == .installDirectory || purpose == .backupFolder, let open = panel as? NSOpenPanel {
-            open.canChooseFiles = false
-            open.canChooseDirectories = true
-            // A backup folder is often a new one inside iCloud Drive or Dropbox.
-            open.canCreateDirectories = purpose == .backupFolder
         }
         choosingFile = true
         panel.beginSheetModal(for: hostWindow) { [weak self] response in
@@ -448,6 +457,9 @@ final class SettingsModel: ObservableObject {
             case .importStyle: apply(.importStyle(file: file.path))
             case .keptBib: apply(.keepBib(file: file.path))
             case .installDirectory: apply(.installCli(directory: file.path))
+            case .syncFolder:
+                guard case .librarySync? = details.last else { return }
+                details[details.count - 1] = .librarySync(folder: file.path)
             case .backupFolder: apply(.setBackupFolder(folder: file.path))
             default: backup(file, importing: purpose == .importSettings)
             }
@@ -465,7 +477,7 @@ final class SettingsModel: ObservableObject {
     func openPasteAccess() {
         refreshPasteAccess()
         guard saved?.preferences.paste == true, !pasteGranted else { return }
-        PermissionHelper.shared.show { [weak self] in self?.refreshPasteAccess() }
+        PermissionHelper.shared.show()
     }
 
     func change(_ key: SettingsPreference, _ value: PreferenceValue) {
@@ -551,7 +563,13 @@ final class SettingsModel: ObservableObject {
         useSaved(reply)
     }
 
-    private func useSaved(_ reply: SettingsResult) {
+    func settingsChanged(_ reply: SettingsResult) {
+        // Keep an in-flight write's notices and Undo receipt on its own reply.
+        if busy { readWhenIdle = true }
+        else { useSaved(reply, notifying: false) }
+    }
+
+    private func useSaved(_ reply: SettingsResult, notifying: Bool = true) {
         if let undo = reply.resetUndo, undo.token != resetUndo?.token {
             showUndo(undo)
         }
@@ -559,8 +577,8 @@ final class SettingsModel: ObservableObject {
         if let message = reply.notice { notice = message }
         refreshDetails()
         file = reply.file
-        libraries.read(reply.libraries.first)
-        applied(reply)
+        libraries.read(reply)
+        if notifying { applied(reply) }
     }
 
     /// Holds the Undo receipt while the pointer is on it; leaving starts its time again.
@@ -587,6 +605,7 @@ final class SettingsModel: ObservableObject {
     }
 
     private func send(confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil,
+                      notifying: Bool = true,
                       afterSaving: (() -> Void)? = nil,
                       request: @escaping () async throws -> SettingsResult) {
         guard !busy else { return }
@@ -608,7 +627,7 @@ final class SettingsModel: ObservableObject {
 
             if let reply {
                 let confirmed = matches?(reply) ?? true
-                useSaved(reply)
+                useSaved(reply, notifying: notifying)
                 if confirmed { afterSaving?() }
                 else { problem = PickerWords.text(.settingsSaveFailed) }
             } else {

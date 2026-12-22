@@ -96,7 +96,7 @@ final class DemoDocument: ObservableObject {
         text.isAutomaticDashSubstitutionEnabled = false
         text.isAutomaticSpellingCorrectionEnabled = false
         text.isContinuousSpellCheckingEnabled = false
-        text.textContainerInset = NSSize(width: MacLayout.windowInset, height: MacLayout.windowInset)
+        text.textContainerInset = NSSize(width: DesignTokens.gapPage, height: DesignTokens.gapPage)
         text.textColor = .labelColor
         text.font = Self.font(for: tab.id)
         text.typingAttributes = Self.attributes(for: tab.id)
@@ -188,8 +188,8 @@ final class DemoDocument: ObservableObject {
         let size = NSFont.preferredFont(forTextStyle: .body).pointSize
         switch tab {
         case .word:
-            let serif = NSFont.systemFont(ofSize: size + MacLayout.tightSpacing / 2).fontDescriptor.withDesign(.serif)
-            return serif.flatMap { NSFont(descriptor: $0, size: size + MacLayout.tightSpacing / 2) } ?? .systemFont(ofSize: size)
+            let serif = NSFont.systemFont(ofSize: size + DesignTokens.gapTight / 2).fontDescriptor.withDesign(.serif)
+            return serif.flatMap { NSFont(descriptor: $0, size: size + DesignTokens.gapTight / 2) } ?? .systemFont(ofSize: size)
         default:
             return .monospacedSystemFont(ofSize: size, weight: .regular)
         }

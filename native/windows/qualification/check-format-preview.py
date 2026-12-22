@@ -1,11 +1,9 @@
 """Check the WinUI format popover's sample pages, highlights, and dismissal."""
 import argparse
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 from time import monotonic
 
 from shots import DOCUMENT_TITLE, REVIEW, capture_window, check, review_document, show_window, wait
@@ -39,9 +37,9 @@ def exercise(app, environment, module, driver, pictures):
             if driver.foreground() != window or driver.owner(window) != process.pid:
                 raise check.Refused("The format check lost the picker foreground")
 
-        def popover(query=None, choice=None, *, action="ReadFormatPreview"):
+        def popover(query=None, choice=None):
             require_foreground()
-            return read(window, action=action, reviewQuery=dict(query=query, choice=choice))
+            return read(window, action="ReadFormatPreview", reviewQuery=dict(query=query, choice=choice))
 
         def press(*keys):
             require_foreground()
@@ -61,7 +59,8 @@ def exercise(app, environment, module, driver, pictures):
         original = popover()["format"]
 
         def open_popover():
-            wait(process, lambda: popover(action="OpenFormatPreview").get("open"), "the format popover")
+            press(check.CTRL, check.SHIFT, 0x46)
+            wait(process, lambda: popover().get("open"), "the format chooser")
 
         def escape_keeps_format(expected_format=original, expected_citation=citation):
             press(check.ESCAPE)
@@ -84,7 +83,9 @@ def exercise(app, environment, module, driver, pictures):
 
             def bottom():
                 state = popover()
-                if state.get("scrollPercent") is not None and state["scrollPercent"] >= 100:
+                # A short note can fit entirely, with no vertical scroll range.
+                percent = state.get("scrollPercent")
+                if state.get("noteInView") or (percent is not None and percent >= 100):
                     return state["preview"]
 
             return wait(process, bottom, "End to reach the bottom of the sample")
@@ -126,6 +127,43 @@ def exercise(app, environment, module, driver, pictures):
                     return
                 press(0x28)  # Down in the search field moves the list highlight.
             raise AssertionError(f"Down did not reach {name} from the chicago search")
+
+        def format_action(action, **options):
+            require_foreground()
+            return read(window, action=action, reviewQuery=options).get("chosen")
+
+        def choose_option(menu, choice, query=""):
+            open_popover()
+            if query:
+                wait(process, lambda: popover(query).get("query") == query, f"format filter {query}")
+            wait(process, lambda: format_action("FormatOption", menu=menu, choice=choice), choice)
+            wait(process, lambda: read(window).get("focus") == "Search" and popover().get("ready"),
+                 f"back to references after {choice}")
+
+        settings, = Path(environment["IBIS_CONFIG_DIR"]).glob("*/settings.json")
+        choose_option("Project Name", "Field Guide")
+        wait(process, lambda: read(window).get("preview") == PANDOC, "the project's Pandoc format")
+        choose_option("Project Name", "No Project")
+        wait(process, lambda: main_citation() == APA, "APA after clearing the project")
+        for choice, expected in (("Français (France)", "fr-FR"), ("Use the style’s language", None)):
+            choose_option("Citation language", choice, "fr-FR")
+            wait(process, lambda: json.loads(settings.read_text(encoding="utf-8")).get("citation_locale") == expected,
+                 f"{choice} saved in the test profile")
+
+        # A directory in place of the settings side file blocks writes but leaves the saved menu readable.
+        open_popover()
+        wait(process, lambda: popover("APA", "apa").get("highlight") == "APA", "APA ready to pin")
+        if popover().get("saveError"):
+            raise AssertionError("Unexpected save error before pinning")
+        blocked = settings.with_suffix(".json.tmp")
+        blocked.mkdir()
+        try:
+            wait(process, lambda: format_action("PinAPA"), "pin APA")
+            wait(process, lambda: popover().get("saveError") and popover(choice="apa").get("highlight") == "APA",
+                 "a visible pin refusal inside the refreshed chooser")
+        finally:
+            blocked.rmdir()
+        escape_keeps_format()
 
         open_popover()
         preview_choice("APA", "apa", f"{SENTENCE} {APA}.", "References")
@@ -203,7 +241,9 @@ def exercise(app, environment, module, driver, pictures):
         press(0x28)
         preview_choice(CHICAGO_EDITION, CHICAGO_EDITION_ID, f"{SENTENCE} {CHICAGO}.",
                        "References", query=SCENARIO["formatQuery"], shots=False)
-        press(check.ENTER)  # With Remember off, accepting the highlighted row uses the format once.
+        preview_choice(CHICAGO_EDITION, CHICAGO_EDITION_ID, f"{SENTENCE} {CHICAGO}.",
+                       "References", query="chicag", shots=False)
+        press(check.ENTER)  # Enter uses the highlighted format once.
 
         def applied_edition():
             state = popover()
@@ -224,12 +264,12 @@ def exercise(app, environment, module, driver, pictures):
         press(check.ENTER)
         wait(process, lambda: read(window).get("preview") == APA, "APA restored for the two-reference preview")
         wait(process, lambda: read(window).get("focus") == "Search", "search focus after closing the popover")
-        press(check.SHIFT, check.ENTER)
+        press(check.TAB)
         wait(process, lambda: read(window, reviewQuery="").get("reviewQuery"), "the first reference to be chosen")
         require_foreground()
         driver.text("lantern gardens")
         wait(process, lambda: read(window).get("preview") == PAIR, "the two-reference APA citation")
-        press(check.SHIFT, check.ENTER)
+        press(check.TAB)
         wait(process, lambda: read(window).get("references") == 2, "both references to be chosen")
 
         open_popover()
@@ -263,9 +303,8 @@ def main():
     with review_document() as document:
         for theme in ("light", "dark") if args.shots else ("light",):
             print(f"{theme} format popover", flush=True)
-            with tempfile.TemporaryDirectory(prefix="ibis-winui-format-preview-") as profile:
-                environment = dict(os.environ, IBIS_CONFIG_DIR=profile, IBIS_TEST_PROFILE=os.environ.get("IBIS_TEST_PROFILE", "1"))
-                environment.pop("IBIS_PSEUDO_LANGUAGE", None)
+            with check.TestProfile(prefix="ibis-winui-format-preview-") as profile:
+                environment = check.profile_environment(profile)
                 for key, value in (("interface_language", "en-US"), ("output", "apa"),
                                    ("appearance", theme), ("paste", "false")):
                     subprocess.run([str(cli), "settings", "set", key, value], cwd=cli.parent, env=environment,
@@ -276,6 +315,7 @@ def main():
                 fixture = Path(profile) / "format-preview.csljson"
                 fixture.write_text(json.dumps(records), encoding="utf-8")
                 check.save_fixture(cli, fixture, environment)
+                check.change_settings(cli, environment, operation="save-project", name="Field Guide", format="pandoc")
                 show_window(driver, document, DOCUMENT_TITLE)
                 exercise(app, environment, module, driver, args.shots.resolve() / theme if args.shots else None)
 

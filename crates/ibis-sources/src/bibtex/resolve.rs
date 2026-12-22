@@ -37,7 +37,8 @@ const DATE_FIELDS: [&str; 9] = [
 ];
 
 /// Fields never inherited (BibLaTeX's non-inheritable fields plus links).
-const NOT_INHERITED: [&str; 18] = [
+const NOT_INHERITED: [&str; 19] = [
+    "groups",
     "ids",
     "crossref",
     "xref",

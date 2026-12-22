@@ -1,0 +1,464 @@
+using System.Text.Json;
+using IbisPicker;
+
+// Run from the checkout root against the real private picker and an invented library.
+#if WINDOWS
+// Exercise the actual unpackaged entry points before either can touch desktop content.
+if (!WindowsLoginItem.HasPackageIdentity())
+{
+    foreach (bool copied in new[] { false, true })
+    {
+        try
+        {
+            if (copied) await ScreenSnip.ReadCopiedAsync(default);
+            else await ScreenSnip.ReadAsync(0, default);
+        }
+        catch (ScreenSnip.UnavailableException error) when (error.Word == (copied ? "ocrIdentity" : "snipUnavailable"))
+        {
+            continue;
+        }
+        throw new Exception("Unpackaged capture must explain the unavailable capability.");
+    }
+}
+#endif
+// Only the matching system result can authorize token redemption.
+var snip = new Dictionary<string, object> {
+    ["code"] = 200, ["x-request-correlation-id"] = "current", ["file-access-token"] = "image"
+};
+if (SnipResult.Token(snip, "current") != "image")
+    throw new Exception("Matching snip rejected.");
+foreach (var (id, code, tokenValue) in new[] { ("late", 200, "image"), ("current", 200, ""), ("current", 408, "image") })
+{
+    try { SnipResult.Token(new Dictionary<string, object>(snip) { ["code"] = code, ["file-access-token"] = tokenValue }, id); }
+    catch (InvalidDataException) { continue; }
+    throw new Exception("Invalid snip accepted.");
+}
+snip["code"] = 499;
+if (SnipResult.Token(snip, "current") is not null)
+    throw new Exception("Cancelled snip accepted.");
+CheckTaggedReplies();
+await CheckPickerReplies();
+CheckHighContrastEvents();
+await CheckReaderShare();
+if (args is ["--reader-share"])
+    return;
+const string pickerLink = "ibis://cite?q=Invented%20Book";
+var cold = PickerLaunch.Parse([pickerLink]);
+if (cold is not { PickerLink: true, Target: pickerLink }) throw new Exception("Lost the cold picker link.");
+string reference = "id:" + new string('a', 64);
+var launch = PickerLaunch.Parse(["--reference", reference]);
+if (launch != new PickerLaunch(reference, Reference: true))
+    throw new Exception("Expected a reference activation.");
+foreach (PickerLaunch? request in new PickerLaunch?[] { null, new("invented-\u6587.pdf", "3"), cold, launch })
+foreach (bool accept in new[] { false, true })
+{
+    string pipe = "ibis-invented-" + Guid.NewGuid().ToString("N");
+    using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+    var listener = PickerLaunch.Listen(pipe, item => accept && item == request, stop.Token);
+    if (await Task.Run(() => PickerLaunch.Forward(pipe, request)) != accept)
+        throw new Exception("Activation forwarding must report the receiving dispatcher's decision.");
+    stop.Cancel();
+    await listener;
+}
+CheckPreviewReplies();
+string target = Environment.GetEnvironmentVariable("CARGO_TARGET_DIR") ?? "target";
+string binary = Path.GetFullPath(args.FirstOrDefault() ?? Path.Combine(target, "debug", "ibis.exe"));
+var home = Directory.CreateTempSubdirectory("ibis-delivery-");
+Environment.SetEnvironmentVariable("IBIS_TEST_PROFILE", "1");
+foreach (string variable in new[] { "IBIS_CONFIG_DIR", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP" })
+    Environment.SetEnvironmentVariable(variable, home.FullName);
+try
+{
+    string file = Path.Combine(home.FullName, "invented.bib");
+    File.WriteAllText(file, "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026},url={https://example.net/invented}}");
+    using var engine = new PickerEngine(binary, useDaemon: false);
+    using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+    var token = deadline.Token;
+    if (await engine.SystemActionAsync(new SystemActionPickerLink(cold.Target), token)
+        is not SystemActionResultText { Text: "Invented Book" })
+        throw new Exception("The URL did not seed the picker.");
+    using (var daemon = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(binary, "daemon")
+           { UseShellExecute = false, CreateNoWindow = true })!)
+    {
+        try
+        {
+            using var picker = new PickerEngine(binary, useDaemon: true);
+            using var watcher = new PickerEngine(binary, useDaemon: true);
+            await picker.SubscribeAsync(null, token);
+            var initial = await watcher.WatchLibrariesAsync(0, token);
+            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var wait = watcher.WatchLibrariesAsync(initial.Generation, cancel.Token);
+            var settings = picker.ReadSettingsAsync(token);
+            cancel.Cancel();
+            try { await wait; throw new Exception("The library watch survived cancellation."); }
+            catch (OperationCanceledException) { }
+            await settings;
+            if (!picker.Running || watcher.Running) throw new Exception("Cancellation crossed channels.");
+        }
+        finally
+        {
+            if (!daemon.HasExited) daemon.Kill();
+            await daemon.WaitForExitAsync();
+        }
+    }
+    var sync = await engine.SettingsDetailAsync(new(new SettingsDetailTargetLibrarySync(home.FullName)), token);
+    if (!sync.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Controls)
+            .OfType<SettingsDetailControlButton>().Any(button =>
+                button.Action is SettingsDetailActionPickFile { Purpose: SettingsFilePurpose.SyncFolder }))
+        throw new Exception("The sync review must request its own folder picker.");
+    var snapshot = await engine.SubscribeAsync(null, token);
+    if (snapshot.Session is null || snapshot.Changes is not [{ Event: EventSettings }])
+        throw new Exception("Expected the initial picker settings.");
+    var update = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    engine.SettingsChanged += () => update.TrySetResult();
+    await CheckEarlyPreviewChange(engine, token);
+    var local = await engine.CallAsync(EngineMethods.HomeLibrary, new HomeLibraryRequest(Language.EnUS, 0, [], []), token);
+    var create = local.Buttons.Single(button => button.Command == LibraryCommand.New);
+    var form = await engine.CallAsync(EngineMethods.HomeLibrary, new HomeLibraryRequest(Language.EnUS, local.Revision,
+        [], local.Fields.Select(field => field.Value).ToArray(), create.Command), token);
+    if (form.Fields.Length == 0 || !form.Buttons.Any(button => button.Command == LibraryCommand.Save))
+        throw new Exception("The local Library command did not open an editor.");
+    await engine.ChangeSettingsAsync(new SettingsChangeRequestChooseFile(file), token);
+    await update.Task.WaitAsync(token);
+    var overview = await engine.ReadHomeOverviewAsync(token);
+    if (overview.Path != file || overview.Page is not { Rows: [var row] } page)
+        throw new Exception("Home did not return the selected library.");
+    var choices = (SystemActionResultSpotlightLibraries)await engine.SystemActionAsync(new SystemActionSpotlightLibraries(), token);
+    string desktopLibrary = choices.Libraries.Single().Id;
+    await engine.CallAsync(EngineMethods.SystemSpotlightChange, new SpotlightChangeRequest(true, desktopLibrary), token);
+    using var provider = new PickerEngine(binary, useDaemon: false);
+    var hits = (SystemActionResultDesktopResults)await provider.SystemActionAsync(new SystemActionDesktopSearch("lantern"), token);
+    var resolved = (SystemActionResultText)await engine.SystemActionAsync(new SystemActionSpotlightOpen(hits.Rows.Single().Id), token);
+    var selected = await engine.ReadHomeOverviewAsync(token, page.Query with { Text = "lantern", Selected = row.Item });
+    if (selected.Page?.Actions.FirstOrDefault()?.Target is not HomeTargetCopyCitation copy || copy.Item != row.Item)
+        throw new Exception("Library lost the selected item in the action round trip.");
+    var opened = await engine.OpenAsync(file, token, app: "winword.exe", presentation: new PickerPresentation(PasteReady: true));
+    if (opened.Libraries.Any(library => library.Condition == PickerLibraryCondition.Loading))
+        await (engine.LibraryChange ?? throw new Exception("Expected a library change.")).WaitAsync(TimeSpan.FromSeconds(20));
+    var offer = await engine.ActAsync(new PickerIntentSuggest(PickerSuggestionKind.Clipboard, "lantern"), token);
+    if (offer.Suggestion?.Kind != PickerSuggestionKind.Clipboard ||
+        (await engine.ActAsync(new PickerIntentDismissSuggestion(), token)).Suggestion is not null)
+        throw new Exception("Clipboard suggestion did not round-trip.");
+    await engine.ActAsync(new PickerIntentUseFormat("apa"), token);
+    var found = await engine.ActAsync(new PickerIntentType(resolved.Text), token);
+    if (found.Rows.Single().Title != "Invented Lantern")
+        throw new Exception("The desktop result did not open its reference.");
+    var rowMenu = found.Screen.RowMenus.Single(menu => menu.Items.Contains(found.Screen.RowMenuTarget!));
+    if (!rowMenu.Actions.Contains(PickerActionId.Toggle) || !rowMenu.Groups.Any(group =>
+            group.Label is not null && group.Commands.Any(command => command.Id == PickerRowAction.CopyKey)))
+        throw new Exception("The reference menu lost its citation action or Copy submenu.");
+    var toggle = found.Screen.Actions.Single(action => action.Id == PickerActionId.Toggle);
+    if (toggle.Intent is not PickerIntentToggle edit || edit.Item != found.Highlight)
+        throw new Exception("The toggle request lost the displayed reference.");
+    await engine.ActAsync(new PickerIntentOpenPalette(), token);
+    var palette = await engine.ActAsync(new PickerIntentType("open reference"), token);
+    var command = palette.Rows.Single(row => row.Command == PickerActionId.OpenReference);
+    var link = await engine.ActAsync(new PickerIntentRunPalette(command.Id), token);
+    if (link.Effect is not PickerEffectOpen { Uri: "https://example.net/invented" } || link.Palette is not null)
+        throw new Exception("Open Reference did not return the highlighted work's link.");
+    var preview = (await engine.ActAsync(new PickerIntentPreview(), token)).Screen.Preview!;
+    var events = new List<string>();
+    string? operation = null;
+    var result = await engine.DeliverAsync(preview, new DeliveryIntentReturn(DeliveryAction.Paste), grant =>
+    {
+        if (grant.Word is null) throw new Exception("Expected a Word grant.");
+        events.Add("grant");
+        return PickerEngine.WordHeld;
+    }, _ => throw new Exception("Unexpected paste"), token, async (_, cancellation) =>
+    {
+        // This turn would be read as the acknowledgement if Held had not gone first.
+        await engine.ReadSettingsAsync(cancellation);
+        string path = Directory.GetFiles(home.FullName, "deliveries.json", SearchOption.AllDirectories).Single();
+        using var pending = JsonDocument.Parse(File.ReadAllText(path));
+        var outcome = pending.RootElement.GetProperty("entries")[0].GetProperty("outcome");
+        operation = outcome.GetProperty("operation").GetString();
+        if (outcome.GetProperty("status").GetString() != "unknown")
+            throw new Exception("Word was reported written before insertion");
+        events.Add("insert");
+        return new DeliveryEffectWordInserted();
+    });
+    if (result?.Effect is not DeliveryEffectWordInserted) throw new Exception("Missing receipt");
+    events.Add("receipt");
+    using var reader = new PickerEngine(binary, useDaemon: false);
+    var recovered = await reader.CallAsync(EngineMethods.WriteLookup, new WriteLookup(operation!, snapshot.Session), token);
+    if (recovered.Outcome.Status != WriteStatus.Committed || recovered.Receipt?.Effect is not DeliveryEffectWordInserted
+        || !events.SequenceEqual(new[] { "grant", "insert", "receipt" }))
+        throw new Exception("Delivery did not finish exactly once");
+
+    foreach (var credentialTarget in new SettingsDetailTarget[] {
+        new SettingsDetailTargetZoteroWeb(), new SettingsDetailTargetOnlineServices() })
+    {
+        var detail = await engine.SettingsDetailAsync(new SettingsDetailRequest(credentialTarget), token);
+        if (!detail.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Controls)
+                .OfType<SettingsDetailControlSecretEntry>().Any())
+            throw new Exception("Missing secure account control.");
+    }
+
+    var model = await engine.ReadHomeAsync(token);
+    string manuscript = Path.Combine(home.FullName, "draft.md");
+    File.WriteAllText(manuscript, "[@lantern]");
+    var packWork = new HomeWorkShare(model.PackDefaults, new HomePackSourceDocument(manuscript));
+    var reviewPack = await engine.RunHomeAsync(packWork, token, file);
+    if (reviewPack.Result is not HomeResultPack { Pack: var pack } || !File.Exists(pack.Path))
+        throw new Exception($"Missing staged pack: {reviewPack.Status}");
+    if (pack.Uploads is not [{ Confirmation: null, Destination.Length: > 0, Review.Length: > 0 }])
+        throw new Exception("Expected the offline upload explanation.");
+    var checkedJob = await engine.RunHomeAsync(new HomeWorkOpenDocument(manuscript), token, file);
+    if (checkedJob.Result is not HomeResultReport { Report.Tools: { Items: [var cited], Finish: null } tools }
+        || !tools.Exports.Select(option => option.Format).SequenceEqual(model.Exports.Select(option => option.Format))
+        || checkedJob.OpenedDocument?.Actions is not [{ Target: HomeTargetCheckDocument }, { Target: HomeTargetOpenDocument }, { Target: HomeTargetReveal }])
+        throw new Exception("Missing document controls.");
+    if ((await engine.RunHomeAsync(new HomeWorkOpenReference(cited), token, file)).Result
+        is not HomeResultOpen { Uri: "https://example.net/invented" })
+        throw new Exception("Wrong document reference.");
+    var choice = tools.Exports.Single(option => option.Format == HomeExportFormat.ReadingListMarkdown);
+    string output = Path.Combine(home.FullName, $"{choice.File.Basename}.{choice.File.Extension}");
+    if ((await engine.RunHomeAsync(new HomeWorkExportDocument(output, choice.Format, manuscript, "apa"), token, file)).Result
+        is not HomeResultReport { Report.Saved: var saved } || saved != output || !File.Exists(output))
+        throw new Exception("Missing reading list.");
+
+    // Pass the engine's nested fix straight back through the generated Bib request.
+    string library = Path.Combine(home.FullName, "library.bib");
+    string refs = Path.Combine(home.FullName, "refs.bib");
+    string document = Path.Combine(home.FullName, "draft.tex");
+    File.WriteAllText(library, "@book{lantern2026, author={Vale, Ada}, title={An Invented Lantern}, year={2026}}");
+    File.WriteAllText(refs, "@book{kept2020, title={Kept}, year={2020}}\n");
+    File.WriteAllText(document, @"\cite{vale2026lantern,kept2020}." + "\n" + @"\bibliography{refs}");
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+    var job = await engine.RunHomeAsync(new HomeWorkOpenDocument(document), timeout.Token, library);
+    if (job.Result is not HomeResultReport { Report: var report }
+        || report.Findings.Select(f => f.Action).SingleOrDefault(a => a?.Target is HomeTargetAdd)
+            is not { Target: HomeTargetAdd { Entries: [var entry] } add } action)
+        throw new Exception($"Missing Add action in document report: {job.Status}");
+    var request = new BibRequestAdd([new CitedAs(new ItemSelectorId(entry.Item), entry.Key)], add.File, Revision: action.Revision);
+    if (await engine.BibAsync(request, token) is not BibResultPreview review
+        || await engine.BibAsync(request with { Apply = review.Changes.Confirm }, token) is not BibResultApplied { Undo: { } undo }
+        || await engine.BibAsync(new BibRequestUndo(add.File, undo), token) is not BibResultUndone)
+        throw new Exception("Expected Preview, Applied and Undone replies.");
+    engine.Dispose();
+    if (File.ReadAllBytes(pack.Path).Length == 0)
+        throw new Exception("The delayed recipient lost its staged pack.");
+}
+finally
+{
+    // PickerEngine.Dispose requests process termination. Windows can still hold
+    // the test profile's files until the private engine has actually exited.
+    for (int attempt = 0; ; attempt++)
+    {
+        try { home.Delete(recursive: true); break; }
+        catch (IOException) when (attempt < 20) { await Task.Delay(50); }
+    }
+}
+
+static void CheckHighContrastEvents()
+{
+    var subscribed = false;
+    var stop = HighContrastEvents.Subscribe(() => subscribed = true, () => subscribed = false);
+    if (!subscribed || stop is null)
+        throw new Exception("Could not subscribe for high contrast changes.");
+    stop();
+    if (subscribed)
+        throw new Exception("The high contrast subscription was not removed.");
+
+    const int elementNotFound = unchecked((int)0x80070490);
+    var unavailable = HighContrastEvents.Subscribe(
+        () => throw new System.Runtime.InteropServices.COMException("Element not found.", elementNotFound),
+        () => throw new Exception("Cannot unsubscribe when registration failed."));
+    unavailable?.Invoke();
+
+    const int unexpected = unchecked((int)0x80004005);
+    try
+    {
+        HighContrastEvents.Subscribe(
+            () => throw new System.Runtime.InteropServices.COMException("Unexpected failure.", unexpected),
+            () => { });
+        throw new Exception("The high contrast registration swallowed an unexpected error.");
+    }
+    catch (System.Runtime.InteropServices.COMException error) when (error.HResult == unexpected)
+    {
+    }
+}
+
+static async Task CheckReaderShare()
+{
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern uint GetClipboardSequenceNumber();
+
+    foreach (string choice in new[] { "copy", "save", "cancel", "retry" })
+    {
+        var events = new List<string>();
+        int launches = 0;
+        uint sequence = OperatingSystem.IsWindows() ? GetClipboardSequenceNumber() : 0;
+        await ReaderShare.Review(failed =>
+        {
+            if (failed && OperatingSystem.IsWindows() && sequence != GetClipboardSequenceNumber())
+                throw new Exception("A failed Share changed the clipboard before the fallback choice.");
+            events.Add(failed ? choice : "share");
+            return Task.FromResult(!failed || choice == "retry");
+        }, () =>
+        {
+            events.Add("launch");
+            return ++launches == 2;
+        });
+        string[] expected = choice == "retry" ? ["share", "launch", "retry", "launch"] : ["share", "launch", choice];
+        if (!events.SequenceEqual(expected))
+            throw new Exception($"Share failure did not wait for explicit {choice}.");
+    }
+}
+
+static async Task CheckPickerReplies()
+{
+    static T Read<T>(string json) => JsonSerializer.Deserialize(json, EngineReader.For<T>()) ?? throw new JsonException();
+    static void Reject<T>(string json)
+    {
+        try { Read<T>(json); }
+        catch (JsonException) { return; }
+        throw new Exception($"Accepted a malformed {typeof(T).Name}.");
+    }
+
+    const string backup = """
+        {"offer":{"text":"Invented backup","saved_at":17,"identity":"source","changes":[],"copy_fingerprint":"copy"},"name":"Test"}
+        """;
+    if (Read<SettingsBackupFolder>(backup).Offer is not { Identity: "source", CopyFingerprint: "copy" })
+        throw new Exception("Lost the backup identity.");
+    Reject<SettingsBackupFolder>(backup.Replace("identity", "missing"));
+
+    const string history = """
+        {"operation":"set","key":"recent_citations","value":false}
+        """;
+    if (Read<SettingsChangeRequest>(history) is not SettingsChangeRequestSet
+        { Key: SettingsPreference.RecentCitations, Value: PreferenceValueBoolean { Value: false } })
+        throw new Exception("Lost the individual citation history choice.");
+    Reject<SettingsChangeRequest>(history.Replace("recent_citations", "future"));
+    Reject<SettingsChangeRequest>(history.Replace("value", "missing"));
+
+    const string receipt = """
+        {"copied_text":"Vale, p. 7","text":"Copied","show":true,"effect":{"reason":null,"outcome":"copied"},"counts_for_login":true,"needs_attention":false}
+        """;
+    if (Read<DeliveryReceipt>(receipt) is not { CopiedText: "Vale, p. 7", CountsForLogin: true, NeedsAttention: false, Effect: DeliveryEffectCopied })
+        throw new Exception("Lost copied text or login eligibility.");
+    Reject<DeliveryReceipt>(receipt.Replace("copied", "future"));
+    Reject<DeliveryReceipt>(receipt.Replace("counts_for_login", "missing"));
+    Reject<DeliveryReceipt>(receipt.Replace("needs_attention", "missing"));
+    Reject<DeliveryReceipt>(receipt[..^1]);
+
+    foreach (string frame in new[] { "Content-Len", "Content-Length: 16777217\r\n\r\n", "Content-Length: 3\r\n\r\n{}", "Content-Length: -1\r\n\r\n" })
+    {
+        try { await PickerEngine.ReadFrameAsync(new MemoryStream(System.Text.Encoding.ASCII.GetBytes(frame))); }
+        catch (IOException) { continue; }
+        throw new Exception("Accepted an invalid or truncated response.");
+    }
+}
+
+static void CheckTaggedReplies()
+{
+    const string sync = """
+        {"epoch":1,"session":"desktop","sequence":9,"revision":9,"event":{"needed":true,"kind":"sync-attention"}}
+        """;
+    if (JsonSerializer.Deserialize(sync, EngineReader.For<Change>())?.Event is not EventSyncAttention { Needed: true })
+        throw new Exception("Missing sync review signal.");
+
+    // Exercise the generated reader directly, including an array of findings with its own tag.
+    static string Report(string outcome, string fix) => $$$"""
+        {"epoch":1,"session":"home","sequence":7,"revision":1,"event":{"job":{
+          "cancellable":false,"id":1,"running":false,"status":"Done","result":{
+          "report":{"files":[],"message":"Check","findings":[
+            {"kind":"citation","text":"Rename","action":{
+              "revision":1,"consent":"review","label":"Use new","label_id":"home-fix-rename",
+              "short_label":"Use new","short_label_id":"home-fix-rename","help":"Use new","help_id":"home-fix-rename",
+              "accessible_name":"Use new","accessible_name_id":"home-fix-rename",
+              "target":{"after":"new","before":"old","from":"old","line":1,"path":"draft.tex","to":"new","command":"{{{fix}}}"}
+            }}
+          ]},"outcome":"{{{outcome}}}"}},"kind":"job"}}
+        """;
+    var change = JsonSerializer.Deserialize(Report("report", "rename"), EngineReader.For<Change>());
+    if (change?.Event is not EventJob { Job.Result: HomeResultReport {
+        Report.Findings: [{ Action.Target: HomeTargetRename { From: "old", To: "new" } }] } })
+        throw new Exception("Expected a nested rename with both tags last.");
+
+    foreach (string json in new[] { """{"outcome":"checked","findings":[]}""", """{"findings":[],"outcome":"checked"}""" })
+        if (JsonSerializer.Deserialize(json, EngineMethods.BibRun.Reply) is not BibResultChecked { Findings: [] })
+            throw new Exception("The position of the result tag changed the reply.");
+
+    foreach (string invalid in new[] { Report("unknown", "rename"), Report("report", "unknown") })
+    {
+        try { JsonSerializer.Deserialize(invalid, EngineReader.For<Change>()); }
+        catch (JsonException) { continue; }
+        throw new Exception("Accepted an unknown reply variant.");
+    }
+}
+
+static void CheckPreviewReplies()
+{
+    // A PDF inch spans 96 logical pixels at any raster resolution.
+    foreach (uint scale in new uint[] { 1000, 2000 })
+        if (Math.Abs(72 * scale / 1000 * PreviewScale.DipPerPixel(scale) - 96) > 0.001)
+            throw new Exception("PDF tiles do not cover the same page as the search highlights.");
+
+    using var opened = JsonDocument.Parse("""
+        {"jsonrpc":"2.0","id":7,"result":{"job":42,"kind":"started"}}
+        """);
+    var reply = PickerEngine.ReplyResult(opened.RootElement, 7).Deserialize(EngineMethods.PreviewOpen.Reply);
+    if (reply is not PreviewWireReplyStarted { Job: 42 })
+        throw new Exception("Expected the preview job from an unordered reply.");
+
+    string[] malformedReplies =
+    [
+        """{"kind":"tile","value":{"path":"tile"}}""",
+        """{"kind":"unknown"}""",
+        """{"value":{}}""",
+    ];
+    foreach (string malformed in malformedReplies)
+    {
+        try
+        {
+            JsonSerializer.Deserialize(malformed, EngineMethods.PreviewTile.Reply);
+        }
+        catch (JsonException)
+        {
+            continue;
+        }
+        throw new Exception("Accepted a malformed preview result.");
+    }
+
+    if (JsonSerializer.Deserialize("""{"kind":"empty"}""", EngineMethods.PreviewClose.Reply) is not PreviewWireReplyEmpty)
+        throw new Exception("Expected the explicit empty preview success.");
+    try
+    {
+        using var denied = JsonDocument.Parse("""
+            {"jsonrpc":"2.0","id":7,"error":{"code":-32602,"data":{"code":"bad-input","text":"Refused"}}}
+            """);
+        PickerEngine.ReplyResult(denied.RootElement, 7).Deserialize(EngineMethods.PreviewClose.Reply);
+        throw new Exception("A preview RPC refusal was accepted as an empty success.");
+    }
+    catch (PickerRequestException refusal) when (refusal.Code == -32602) { }
+}
+
+static async Task CheckEarlyPreviewChange(PickerEngine engine, CancellationToken token)
+{
+    static Change Cancelled(ulong job, ulong sequence) => JsonSerializer.Deserialize($$"""
+        {"event":{"job":{{job}},"reply":{"kind":"cancelled"},"kind":"preview"},
+         "sequence":{{sequence}},"epoch":1,"revision":{{job}}}
+        """, EngineReader.For<Change>()) ?? throw new Exception("Missing preview change.");
+
+    var current = engine.PreviewCompletion(42);
+    engine.PublishChange(Cancelled(42, 1) with { Revision = 41 });
+    engine.PublishChange(Cancelled(41, 1));
+    if (current.IsCompleted)
+        throw new Exception("An obsolete preview completion satisfied a newer job.");
+    engine.PublishChange(Cancelled(42, 2));
+    if (await current.WaitAsync(token) is not PreviewWireReplyCancelled ||
+        await engine.PreviewCompletion(41).WaitAsync(token) is not PreviewWireReplyCancelled)
+        throw new Exception("A preview completion was lost before the job was registered.");
+    engine.ForgetPreview(41);
+    engine.ForgetPreview(42);
+}
+
+namespace IbisPicker
+{
+    // The test process has no WinUI language service.
+    internal static class SettingsDeclaration
+    {
+        internal static string Text(string id) => id;
+    }
+}

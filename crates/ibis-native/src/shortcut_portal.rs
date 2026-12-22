@@ -57,11 +57,11 @@ fn trigger(shortcuts: Shortcuts) -> Option<String> {
     (!text.is_empty() && text.len() <= 1024 && !text.chars().any(char::is_control)).then_some(text)
 }
 
-fn binding() -> (&'static str, HashMap<&'static str, Value<'static>>) {
+fn binding(description: &str) -> (&'static str, HashMap<&'static str, Value<'_>>) {
     (
         ID,
         HashMap::from([
-            ("description", Value::from("Open Ibis")),
+            ("description", Value::from(description)),
             ("preferred_trigger", Value::from("CTRL+SHIFT+y")),
         ]),
     )
@@ -76,7 +76,7 @@ async fn bounded<T, E>(future: impl std::future::Future<Output = Result<T, E>>) 
 
 enum Request<'a> {
     Create,
-    Bind(&'a OwnedObjectPath, &'a str),
+    Bind(&'a OwnedObjectPath, &'a str, &'a str),
     List(&'a OwnedObjectPath),
 }
 
@@ -114,8 +114,8 @@ async fn request(proxy: &Proxy<'_>, request: Request<'_>) -> Result<(Dict, Seque
                 .map_err(|_| ())?
                 .map_err(create_failure)?
         }
-        Request::Bind(session, parent) => {
-            bounded(proxy.call("BindShortcuts", &(session, vec![binding()], parent, options))).await?
+        Request::Bind(session, parent, description) => {
+            bounded(proxy.call("BindShortcuts", &(session, vec![binding(description)], parent, options))).await?
         }
         Request::List(session) => bounded(proxy.call("ListShortcuts", &(session, options))).await?,
     };
@@ -227,7 +227,7 @@ impl Configure {
     }
 
     pub async fn open(&self, parent: &str) -> Result<(), Failure> {
-        if !self.supported() {
+        if !self.supported() || parent.is_empty() {
             return Err(Failure::Unavailable);
         }
         let proxy = bounded(Proxy::new(&self.connection, self.owner.as_str(), ROOT, INTERFACE)).await?;
@@ -308,7 +308,10 @@ impl Portal {
     /// Activation is coalesced until consent succeeds; denial emits no events.
     /// Closed/owner loss/transport failure ends this session. App wiring and owner restart
     /// recovery remain separate; callbacks must not block this signal loop.
-    pub async fn run(self, parent: &str, mut emit: impl FnMut(Event)) -> Result<(), Failure> {
+    pub async fn run(self, parent: &str, description: &str, mut emit: impl FnMut(Event)) -> Result<(), Failure> {
+        if parent.is_empty() || description.is_empty() {
+            return Err(Failure::Unavailable);
+        }
         let Self {
             connection,
             owner,
@@ -324,7 +327,7 @@ impl Portal {
             .map_err(|_| ())?
             .build();
         let mut signals = bounded(MessageStream::for_match_rule(rule, &connection, Some(64))).await?;
-        let mut binding = std::pin::pin!(Self::bind(&connection, &owner, &session, parent));
+        let mut binding = std::pin::pin!(Self::bind(&connection, &owner, &session, parent, description));
         emit(Event::WaitingForApproval);
         let mut ready = false;
         let mut completed = None;
@@ -400,9 +403,10 @@ impl Portal {
         owner: &str,
         session: &OwnedObjectPath,
         parent: &str,
+        description: &str,
     ) -> Result<(Option<String>, Sequence), Failure> {
         let proxy = bounded(Proxy::new(connection, owner, ROOT, INTERFACE)).await?;
-        let bound = request(&proxy, Request::Bind(session, parent)).await?;
+        let bound = request(&proxy, Request::Bind(session, parent, description)).await?;
         let listed = request(&proxy, Request::List(session)).await.unwrap_or(bound);
         Ok((
             listed
@@ -446,7 +450,8 @@ mod tests {
         assert_eq!(trigger(vec![entry(ID, "")]), None);
         assert_eq!(trigger(vec![entry(ID, &"x".repeat(1025))]), None);
         assert_eq!(trigger(vec![entry(ID, "bad\nlabel")]), None);
-        let options = binding();
+        let options = binding("Öffnen");
+        assert_eq!(<&str>::try_from(&options.1["description"]).ok(), Some("Öffnen"));
         assert_eq!(options.0, ID);
         assert_eq!(
             <&str>::try_from(&options.1["preferred_trigger"]).ok(),
@@ -680,7 +685,7 @@ mod tests {
                 assert_eq!(shortcuts.len(), 1);
                 assert_eq!(parent, PARENT);
                 assert_eq!(shortcuts[0].0, ID);
-                assert_eq!(<&str>::try_from(&shortcuts[0].1["description"]).ok(), Some("Open Ibis"));
+                assert_eq!(<&str>::try_from(&shortcuts[0].1["description"]).ok(), Some("Öffnen"));
                 assert_eq!(
                     <&str>::try_from(&shortcuts[0].1["preferred_trigger"]).ok(),
                     Some("CTRL+SHIFT+y")
@@ -834,6 +839,7 @@ mod tests {
                     let portal = Portal::connect(None).await.map_err(|_| "session failed")?;
                     assert_eq!(portal.session.as_str(), format!("{ROOT}/session/fake"));
                     assert_eq!(portal.configure.version, 2);
+                    assert_eq!(portal.configure.open("").await, Err(Failure::Unavailable));
                     assert_eq!(portal.configure.open(PARENT).await, Ok(()));
                     code.store(13, Ordering::Relaxed);
                     let v1 = Portal::connect(Some(APP_ID))
@@ -857,7 +863,7 @@ mod tests {
                         let session = portal.session.clone();
                         let result = tokio::time::timeout(Duration::from_secs(3), async {
                             let result = portal
-                                .run(PARENT, |event| {
+                                .run(PARENT, "Öffnen", |event| {
                                     if matches!(event, Event::Activated(_)) {
                                         code.store(0, Ordering::Relaxed);
                                         let server = server.clone();
@@ -976,7 +982,7 @@ mod tests {
                 let mut change_task = None;
                 let result = tokio::time::timeout(Duration::from_secs(3), async {
                     let result = portal
-                        .run(PARENT, |event| {
+                        .run(PARENT, "Öffnen", |event| {
                             if matches!(event, Event::Trigger(_)) && phase >= 8 {
                                 let old = server.clone();
                                 let new = replacement.clone();

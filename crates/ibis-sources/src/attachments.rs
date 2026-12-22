@@ -293,6 +293,18 @@ fn decode(text: &str) -> Option<(String, String, String)> {
     if text.len() > MAX_TOKEN_BYTES || text.chars().any(char::is_control) {
         return None;
     }
+    // In a Mendeley path:type pair the drive or file URI can contain
+    // another colon. Keep HTTP URLs intact, including their ports.
+    if let Some((path, kind)) = text.rsplit_once(':')
+        && is_media_type(kind)
+    {
+        if windows_drive(path) && !path[2..].contains(':') {
+            return Some((String::new(), path.trim().into(), normalize_media(kind)));
+        }
+        if let Some(location) = file_link_path(path) {
+            return Some((String::new(), location, normalize_media(kind)));
+        }
+    }
     // Recognise URI syntax before colons can be mistaken for MIME separators.
     if direct_uri(text) {
         if let Some(path) = file_link_path(text) {
@@ -511,10 +523,13 @@ mod tests {
 
     #[test]
     fn file_links_mendeley_backslashes_and_tex_escapes_name_the_file() {
-        #[cfg_attr(windows, allow(unused_variables))]
         let pdf = |path: &str| Some((String::new(), path.to_owned(), "application/pdf".to_owned()));
+        assert_eq!(decode(r"C:\papers\invented.pdf:pdf"), pdf(r"C:\papers\invented.pdf"));
+        assert_eq!(decode("D:/papers/a.pdf:application/pdf"), pdf("D:/papers/a.pdf"));
+        assert!(decode("D:/papers/a.pdf:stream:pdf").is_none());
         #[cfg(not(windows))]
         {
+            assert_eq!(decode("file:///invented/a%20b.pdf:pdf"), pdf("/invented/a b.pdf"));
             assert_eq!(decode("FILE:///invented/a%20b.pdf"), pdf("/invented/a b.pdf"));
             assert_eq!(
                 decode("file://localhost/invented/c%2520.pdf"),

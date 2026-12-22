@@ -57,6 +57,11 @@ pub fn matches(keys: &[Binding], key: gdk::Key, modifiers: gdk::ModifierType) ->
     Binding::parse(&binding(key, modifiers)).is_some_and(|pressed| keys.contains(&pressed))
 }
 
+/// GNOME's dedicated Menu key invokes the same enabled command as Shift+F10.
+pub fn matches_command(id: PickerActionId, keys: &[Binding], key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
+    (id == PickerActionId::RowMenu && key == gdk::Key::Menu && modifiers.is_empty()) || matches(keys, key, modifiers)
+}
+
 /// The same label GTK uses for its accelerators.
 pub fn shown(chord: &PickerKeyChord) -> String {
     accelerator(chord)
@@ -174,6 +179,37 @@ mod tests {
             let key = gdk::Key::from_name(name).unwrap_or_else(|| panic!("{name}"));
             assert_eq!(key.to_unicode().map(String::from).as_deref(), Some(symbol), "{name}");
         }
+    }
+
+    #[test]
+    fn footer_and_row_menu_keys_do_not_add_a_reference() {
+        use PickerActionId::{FocusFooter, RowMenu};
+        use ibis_core::destination::System;
+        let defaults = |id| {
+            ibis_engine::keys::defaults(id, System::Linux)
+                .iter()
+                .map(|key| Binding::parse(key).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let plain = gdk::ModifierType::empty();
+        let shift = gdk::ModifierType::SHIFT_MASK;
+        let add = [Binding::parse(ibis_engine::keys::TYPED_ADD).unwrap()];
+        assert!(matches(&add, gdk::Key::Tab, plain));
+        assert!(!matches_command(
+            FocusFooter,
+            &defaults(FocusFooter),
+            gdk::Key::Tab,
+            plain
+        ));
+        for key in [gdk::Key::Tab, gdk::Key::ISO_Left_Tab] {
+            assert!(matches_command(FocusFooter, &defaults(FocusFooter), key, shift));
+            assert!(!matches(&add, key, shift));
+        }
+        let menu = defaults(RowMenu);
+        assert!(matches_command(RowMenu, &menu, gdk::Key::F10, shift));
+        assert!(matches_command(RowMenu, &menu, gdk::Key::Menu, plain));
+        assert!(!matches_command(RowMenu, &menu, gdk::Key::Menu, shift));
+        assert!(!matches_command(RowMenu, &menu, gdk::Key::F10, plain));
     }
 
     #[test]

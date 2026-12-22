@@ -210,7 +210,8 @@ fn a_citation_joins_a_document_that_keeps_them_in_its_own_style() {
         Outcome::Written {
             written: 1,
             kept: 0,
-            changed: 0
+            changed: 0,
+            unresolved: 0,
         }
     );
     assert_eq!(paper.fields.len(), 2);
@@ -236,6 +237,45 @@ fn a_document_that_changes_meanwhile_keeps_no_empty_field() {
 }
 
 #[test]
+fn a_correction_in_the_library_reaches_the_document_only_when_asked() {
+    let folder = tempfile::tempdir().unwrap();
+    let library = folder.path().join("invented.bib");
+    let read = |year: &str| {
+        let entry = format!("@article{{tide,title={{Invented Tides}},author={{Vale, Mira}},year={{{year}}}}}\n");
+        std::fs::write(&library, entry).unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        engine.open_file_id(&library, &Cancellation::default()).unwrap();
+        engine
+    };
+    let mut paper = Paper::new();
+    let insert = Command::Insert(cite("tide"));
+    run(&mut paper, insert, Some("apa"), false, &mut ask(&read("2024"))).unwrap();
+    let corrected = read("2025");
+    run(&mut paper, Command::Refresh, None, false, &mut ask(&corrected)).unwrap();
+    assert_eq!(paper.fields[0].1, "(Vale, 2024)");
+    run(
+        &mut paper,
+        Command::RefreshFromLibrary,
+        None,
+        false,
+        &mut ask(&corrected),
+    )
+    .unwrap();
+    assert_eq!(paper.fields[0].1, "(Vale, 2025)");
+    // A reference the library lost keeps the details in the document.
+    let kept = run(
+        &mut paper,
+        Command::RefreshFromLibrary,
+        None,
+        false,
+        &mut ask(&engine()),
+    )
+    .unwrap();
+    assert!(matches!(kept, Outcome::Written { unresolved: 1, .. }), "{kept:?}");
+    assert_eq!(paper.fields[0].1, "(Vale, 2025)");
+}
+
+#[test]
 fn a_bibliography_lists_what_the_document_cites() {
     let engine = engine();
     let mut paper = Paper::new();
@@ -252,7 +292,8 @@ fn a_bibliography_lists_what_the_document_cites() {
         Outcome::Written {
             written: 0,
             kept: 0,
-            changed: 0
+            changed: 0,
+            unresolved: 0,
         }
     );
 }
@@ -317,7 +358,10 @@ fn spans_count_word_positions_across_paragraphs() {
         code: "code".to_owned(),
         paragraphs: vec![vec![run("Øster, ", false), run("Maps", true)], vec![run("𝔐", true)]],
         text: String::new(),
-        hanging_indent: true,
+        indent: Some(FieldIndent {
+            left_points: 36,
+            first_line_points: -36,
+        }),
         code_only: false,
     };
     let edit = Edit::new(&edit, "old");
@@ -327,11 +371,11 @@ fn spans_count_word_positions_across_paragraphs() {
 
 #[test]
 fn preferences_split_and_join_in_zotero_pieces() {
-    let prefs = "é".repeat(300);
+    let prefs = format!("{}🐦ن", "界".repeat(254));
     let pieces = pref_pieces(&prefs);
     assert_eq!(pieces.len(), 2);
     assert_eq!(pieces[0].0, "ZOTERO_PREF_1");
-    assert_eq!(pieces[0].1.chars().count(), 255);
+    assert!(pieces.iter().all(|(_, value)| value.encode_utf16().count() <= 255));
     let mut shuffled = pieces.clone();
     shuffled.reverse();
     shuffled.push(("Other".to_owned(), "x".to_owned()));

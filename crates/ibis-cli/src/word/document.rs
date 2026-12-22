@@ -4,7 +4,9 @@
 //! changed meanwhile. The document side is a [`Document`]: Apple Events on the
 //! Mac, COM on Windows, and a stand-in in tests.
 use ibis_core::contract::{DisplayRun, Script};
-use ibis_engine::{Field, FieldCite, FieldEdit, FieldSet, FieldsAnswer, FieldsApp, FieldsRequest, FieldsResult};
+use ibis_engine::{
+    Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRequest, FieldsResult,
+};
 use serde::Serialize;
 
 /// The code of a citation field before the engine fills it in.
@@ -17,7 +19,7 @@ const PREF_PIECE: usize = 255;
 /// One Zotero field as the document holds it. `id` is `b<n>` in the text,
 /// `n<note>.<n>` in a footnote and `e<note>.<n>` in an endnote; `at` orders a
 /// note's fields at its reference.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub(crate) struct DocField {
     pub id: String,
     #[serde(skip)]
@@ -76,7 +78,7 @@ pub(crate) struct Edit {
     pub code: String,
     pub text: String,
     pub spans: Vec<(usize, usize, String)>,
-    pub hanging: bool,
+    pub indent: Option<FieldIndent>,
     pub code_only: bool,
     /// The engine's edit as it came, for a client that writes runs itself.
     pub source: FieldEdit,
@@ -114,7 +116,7 @@ impl Edit {
                     .join("\r")
             },
             spans,
-            hanging: edit.hanging_indent,
+            indent: edit.indent,
             code_only: edit.code_only,
             source: edit.clone(),
         }
@@ -135,14 +137,22 @@ fn flags(run: &DisplayRun) -> String {
     .collect()
 }
 
-/// Preferences stored in 255-character pieces, as Zotero stores them.
+/// Preferences stored in pieces of at most 255 UTF-16 units, as Zotero stores them.
 pub(crate) fn pref_pieces(prefs: &str) -> Vec<(String, String)> {
-    let characters: Vec<char> = prefs.chars().collect();
-    characters
-        .chunks(PREF_PIECE)
-        .enumerate()
-        .map(|(index, piece)| (format!("{PREF}{}", index + 1), piece.iter().collect()))
-        .collect()
+    let mut pieces = Vec::new();
+    let (mut start, mut units) = (0, 0);
+    for (at, ch) in prefs.char_indices() {
+        if units + ch.len_utf16() > PREF_PIECE {
+            pieces.push((format!("{PREF}{}", pieces.len() + 1), prefs[start..at].to_owned()));
+            start = at;
+            units = 0;
+        }
+        units += ch.len_utf16();
+    }
+    if start < prefs.len() {
+        pieces.push((format!("{PREF}{}", pieces.len() + 1), prefs[start..].to_owned()));
+    }
+    pieces
 }
 
 /// Why a Word command stopped. The words never quote the document.
@@ -184,6 +194,7 @@ impl Problem {
             Self::Switched => "Another document came to the front; nothing more was changed.".to_owned(),
             Self::Changed => "The document changed while Ibis worked. Try again.".to_owned(),
             Self::ChangeUnconfirmed => "Word didn’t confirm the change. Check the document before retrying.".to_owned(),
+            Self::Refused(reason) if reason == "no-citations" => "This document has no citations yet.".to_owned(),
             Self::Refused(reason) if reason == "no-style" => {
                 "This document has no Ibis citations yet, so there is nothing to update.".to_owned()
             }
@@ -205,6 +216,9 @@ impl Problem {
 /// The front document in Word.
 pub(crate) trait Document {
     fn read(&mut self) -> Result<Snapshot, Problem>;
+    fn capture_placement(&mut self, _bibliography: bool) -> Result<(), Problem> {
+        Ok(())
+    }
     /// Adds an empty field with `code` at the end of the selection, in a new
     /// footnote when `footnote`, and returns its id. A bibliography with a
     /// `heading` gets its own paragraph under that heading, unless one the
@@ -238,8 +252,19 @@ fn misplaced(snapshot: &Snapshot, notes: bool) -> bool {
 pub(crate) enum Command {
     /// A citation at the selection.
     Insert(Vec<FieldCite>),
+    InsertResolved(Vec<ibis_core::contract::picker::PickerWordReference>),
+    Revise(DocField, FieldSet),
     Bibliography,
+    /// From the records the document carries.
     Refresh,
+    /// From the same references as the library has them now.
+    RefreshFromLibrary,
+}
+
+impl Command {
+    fn refreshes(&self) -> bool {
+        matches!(self, Self::Refresh | Self::RefreshFromLibrary)
+    }
 }
 
 /// What happened to the document.
@@ -251,7 +276,15 @@ pub(crate) enum Outcome {
         written: usize,
         kept: usize,
         changed: usize,
+        /// Citations with a reference the current library does not have.
+        #[serde(skip_serializing_if = "is_zero")]
+        unresolved: usize,
     },
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes the field by reference")]
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 /// Runs `command` on a Word `document`, asking `fields` what to write.
@@ -291,9 +324,17 @@ fn run_steps(
     fields: &mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>,
 ) -> Result<Outcome, Problem> {
     let snapshot = document.read()?;
+    if command.refreshes() && !restyle && snapshot.fields.is_empty() {
+        return Err(Problem::Refused("no-citations".into()));
+    }
+    let current_library = matches!(command, Command::RefreshFromLibrary);
+    if !command.refreshes() && !matches!(command, Command::Revise(..)) {
+        document.capture_placement(matches!(command, Command::Bibliography))?;
+    }
     let style = style.filter(|_| restyle || snapshot.prefs.is_none());
     let mut ask = |snapshot: &Snapshot, set: Option<(&str, FieldSet)>| -> Result<FieldsAnswer, Problem> {
         let request = FieldsRequest {
+            current_library,
             app,
             prefs: snapshot.prefs.clone(),
             style: style.map(str::to_owned),
@@ -323,7 +364,14 @@ fn run_steps(
         }
     };
     let (code, set) = match command {
-        Command::Refresh => {
+        Command::Revise(original, set) => {
+            if !snapshot.fields.contains(&original) {
+                return Err(Problem::Changed);
+            }
+            let answer = ask(&snapshot, Some((&original.id, set)))?;
+            return store(document, &snapshot, &answer, None);
+        }
+        Command::Refresh | Command::RefreshFromLibrary => {
             let answer = ask(&snapshot, None)?;
             if !misplaced(&snapshot, answer.notes) {
                 return store(document, &snapshot, &answer, None);
@@ -338,13 +386,14 @@ fn run_steps(
             return store(document, &moved, &answer, None);
         }
         Command::Insert(references) => (PLACEHOLDER, FieldSet::Citation(references)),
+        Command::InsertResolved(references) => (PLACEHOLDER, FieldSet::ResolvedCitation(references)),
         Command::Bibliography => (BIBLIOGRAPHY, FieldSet::Bibliography),
     };
     let code = match app {
         FieldsApp::Word => code,
-        FieldsApp::Libreoffice => code.trim().trim_start_matches("ADDIN "),
+        FieldsApp::Libreoffice | FieldsApp::GoogleDocs => code.trim().trim_start_matches("ADDIN "),
     };
-    let notes = if matches!(set, FieldSet::Citation(_)) {
+    let notes = if matches!(set, FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)) {
         // Resolve the new references before Word can change the selection or
         // add a space. The final formatting still uses the field's actual
         // position because it can change what the citation style prints.
@@ -456,6 +505,7 @@ fn store(
         written: edits.len() - changed.len(),
         kept: answer.kept.len(),
         changed: changed.len(),
+        unresolved: answer.unresolved.len(),
     })
 }
 

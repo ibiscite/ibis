@@ -3,6 +3,9 @@ use serde_json::Value;
 use std::io::{self, BufRead, Write};
 use thiserror::Error;
 
+mod client;
+pub use client::PipeClient;
+
 pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 /// Reserved for a worst-case escaped request ID, envelope fields and errors.

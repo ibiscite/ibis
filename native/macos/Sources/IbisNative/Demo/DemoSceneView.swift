@@ -18,6 +18,10 @@ struct DemoSceneView: View {
         if case let .report(report)? = session.sceneResults[tab.id]?.result { report } else { nil }
     }
 
+    private var pack: HomePack? {
+        if case let .pack(pack)? = session.sceneResults[tab.id]?.result { pack } else { nil }
+    }
+
     /// A check names each citation's works itself; a pack is read beforehand.
     private var citations: [HomeCitation] {
         (tab.id == .check ? report?.citations : nil) ?? session.sceneCitations[tab.id] ?? []
@@ -27,13 +31,17 @@ struct DemoSceneView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let margin = MacLayout.formInset
-            let gap = MacLayout.windowInset
+            let margin = DesignTokens.gapPage
+            let gap = DesignTokens.gapPage
             let column = DemoMetrics.tourWidth * scale
             let arrow = MacLayout.iconWidth * scale
             let room = max(0, geometry.size.width - margin * 2)
             let beside = room >= column * 2 + gap * 2 + arrow
             ScrollView {
+                if session.document.presenting {
+                    DemoStageHeading(tab: tab, scale: scale)
+                        .padding(.top, stageTop)
+                }
                 Group {
                     if beside {
                         HStack(alignment: .top, spacing: gap) {
@@ -53,15 +61,21 @@ struct DemoSceneView: View {
                 }
                 .padding(.horizontal, margin)
                 .padding(.top, max(stageTop, margin))
-                .padding(.bottom, margin)
+                .padding(.bottom, max(stageTop, margin))
                 .frame(maxWidth: .infinity)
             }
+            .defaultScrollAnchor(session.document.presenting ? .center : .top, for: .alignment)
         }
         .task { await session.readCitations(tab) }
         .onChange(of: session.sceneResults[tab.id]) { _, job in
-            if case let .report(report)? = job?.result {
+            let message: String? = switch job?.result {
+            case let .report(report)?: report.message
+            case let .pack(pack)?: pack.summary
+            default: nil
+            }
+            if let message {
                 NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
-                    .announcement: report.message, .priority: NSAccessibilityPriorityLevel.medium.rawValue
+                    .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue
                 ])
             }
         }
@@ -95,10 +109,10 @@ struct DemoSceneView: View {
                 WritingPlaceMark(place: .markdown)
             }
             Divider()
-            VStack(alignment: .leading, spacing: MacLayout.windowInset) {
+            VStack(alignment: .leading, spacing: DesignTokens.gapPage) {
                 if let text = session.manuscript(tab) {
                     Text(marked(text)).macTextStyle(.body, monospaced: true)
-                        .lineSpacing(MacLayout.tightSpacing * scale)
+                        .lineSpacing(DesignTokens.gapTight * scale)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -117,7 +131,7 @@ struct DemoSceneView: View {
                 }
                 if let failure { Text(failure).foregroundStyle(supportingInk) }
             }
-            .padding(MacLayout.windowInset)
+            .padding(DesignTokens.gapPage)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .modifier(DemoPaper())
@@ -155,6 +169,18 @@ struct DemoSceneView: View {
             ZStack(alignment: .topLeading) {
                 if let report {
                     result(report).transition(.opacity)
+                } else if let pack {
+                    VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
+                        Text(pack.summary).macTextStyle(.title3).fontWeight(.semibold)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(pack.titles.indices, id: \.self) { index in
+                            row(pack.titles[index], symbol: "text.book.closed.fill", tint: MacLayout.welcomeInk)
+                        }
+                        Divider()
+                        files(pack.files)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(.opacity)
                 } else if let job = session.sceneResults[tab.id] {
                     Text(job.status).foregroundStyle(supportingInk)
                 } else {
@@ -165,34 +191,25 @@ struct DemoSceneView: View {
                         .accessibilityHidden(true)
                 }
             }
-            .padding(MacLayout.windowInset)
+            .padding(DesignTokens.gapPage)
             .frame(maxWidth: .infinity, minHeight: MacLayout.codePreviewHeight * scale, alignment: .topLeading)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: report != nil)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: report != nil || pack != nil)
         }
         .modifier(DemoPaper())
     }
 
     private func result(_ report: HomeReport) -> some View {
         let works = citations.flatMap { $0.works ?? [] }
-        return VStack(alignment: .leading, spacing: MacLayout.columnGap) {
+        return VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
             Text(report.message)
                 .macTextStyle(.title3).fontWeight(.semibold)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            if tab.id == .check {
-                ForEach(Array(report.findings.enumerated()), id: \.offset) { _, finding in
-                    row(finding.text, symbol: "exclamationmark.triangle.fill", tint: .orange)
-                }
-                ForEach(Array(works.enumerated()), id: \.offset) { _, work in
-                    row(work, symbol: "checkmark.circle.fill", tint: .green)
-                }
-            } else {
-                // What goes out: the works the draft cites, then the files that carry them.
-                ForEach(Array(works.enumerated()), id: \.offset) { _, work in
-                    row(work, symbol: "text.book.closed.fill", tint: MacLayout.welcomeInk)
-                }
-                if !works.isEmpty { Divider() }
-                files(report.files)
+            ForEach(Array(report.findings.enumerated()), id: \.offset) { _, finding in
+                row(finding.text, symbol: "exclamationmark.triangle.fill", tint: .orange)
+            }
+            ForEach(Array(works.enumerated()), id: \.offset) { _, work in
+                row(work, symbol: "checkmark.circle.fill", tint: .green)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -210,9 +227,9 @@ struct DemoSceneView: View {
     private func files(_ names: [String]) -> some View {
         let icon = MacLayout.iconWidth * 1.5 * scale
         return LazyVGrid(columns: [GridItem(.adaptive(minimum: icon * 2.25), alignment: .top)],
-                         spacing: MacLayout.spacing) {
+                         spacing: DesignTokens.gapRelated) {
             ForEach(names, id: \.self) { name in
-                VStack(spacing: MacLayout.tightSpacing) {
+                VStack(spacing: DesignTokens.gapTight) {
                     DemoSymbol(name: "doc.text.fill")
                         .foregroundStyle(Color.accentColor)
                         .frame(width: icon, height: icon)

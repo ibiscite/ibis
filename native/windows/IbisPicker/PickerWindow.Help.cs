@@ -38,7 +38,7 @@ public sealed partial class PickerWindow
         string? report;
         try
         {
-            report = await done.Task.WaitAsync(TimeSpan.FromSeconds(10), closing.Token);
+            report = await done.Task.WaitAsync(TimeSpan.FromMilliseconds(EngineMethods.DiagnosticsReport.DeadlineMs), closing.Token);
         }
         catch (Exception error) when (error is TimeoutException or OperationCanceledException)
         {
@@ -65,22 +65,32 @@ public sealed partial class PickerWindow
         }
     }
 
+    /// <summary>Settings at the zotero.org page: the key, its libraries and sync.</summary>
+    private void ShowZoteroWeb() => ShowLibraryDetail(new SettingsDetailTargetZoteroWeb());
+
+    internal void ShowSyncSettings() => ShowLibraryDetail(new SettingsDetailTargetLibrarySync(null));
+
+    private void ShowLibraryDetail(SettingsDetailTarget target)
+    {
+        OpenSettings();
+        if (settingsWindow is { } settings)
+        {
+            SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(settings));
+            settings.ShowDetailWhenReady(SettingsPageId.Libraries, target);
+        }
+    }
+
     /// <summary>One Help item, as the engine declares Help for every system.</summary>
     private void RunHelp(HelpItem item)
     {
-        System.Action run = item.Command switch
-        {
-            HelpCommand.Welcome => ReopenWelcome,
-            // The Demo window is the Mac's; Windows Help does not list it.
-            HelpCommand.Demo => () => { },
-            HelpCommand.KeyboardShortcuts => () => ShowSettingsPage(SettingsPageId.Shortcuts),
-            HelpCommand.WhatsNew => () => OpenHelpLink(item.Link),
-            HelpCommand.ReportProblem => () => OpenFeedback(FeedbackKind.Problem, item.Link),
-            HelpCommand.SuggestIdea => () => OpenFeedback(FeedbackKind.Idea, item.Link),
-            HelpCommand.CopyDiagnostics => CopyDiagnosticsFromTray,
-            HelpCommand.About => ShowAbout,
-        };
-        run();
+        item.Command.Match(
+            onWelcome: _ => ReopenWelcome(),
+            onDemo: _ => throw new InvalidOperationException("macOS only"),
+            onKeyboardShortcuts: _ => ShowSettingsPage(SettingsPageId.Shortcuts),
+            onWhatsNew: link => OpenHelpLink(link.Url),
+            onFeedback: feedback => OpenFeedback(feedback.Form, feedback.Fallback),
+            onCopyDiagnostics: _ => CopyDiagnosticsFromTray(),
+            onAbout: _ => ShowAbout());
     }
 
     private static async void OpenHelpLink(string? link)
@@ -120,7 +130,7 @@ public sealed partial class PickerWindow
         string? link;
         try
         {
-            link = await done.Task.WaitAsync(TimeSpan.FromSeconds(5), closing.Token);
+            link = await done.Task.WaitAsync(TimeSpan.FromMilliseconds(EngineMethods.AppFeedback.DeadlineMs), closing.Token);
         }
         catch (Exception error) when (error is TimeoutException or OperationCanceledException)
         {

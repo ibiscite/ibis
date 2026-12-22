@@ -1,6 +1,6 @@
 import AppKit
+import Carbon
 import CIbisNative
-import PDFKit
 
 /// Puts the app into one named state for a screenshot, then prints where to
 /// capture it, so `scripts/native-macos.sh shots` can: `ready WINDOW` for one
@@ -19,6 +19,9 @@ enum ReviewState: String, CaseIterable {
     case refusedPaste = "refused-paste"
     case permission = "permission"
     case settingsGeneral = "settings-general"
+    case settingsCiting = "settings-citing"
+    case settingsShortcuts = "settings-shortcuts"
+    case settingsAi = "settings-ai"
     case settingsAppearance = "settings-appearance"
     case settingsLibrary = "settings-library"
     case settingsGeneralLarger = "settings-general-larger"
@@ -30,7 +33,6 @@ enum ReviewState: String, CaseIterable {
     case settingsGeneralIncreaseContrast = "settings-general-increase-contrast"
 
     case reloading
-    case permissionGuide = "permission-guide"
     case settingsSearch = "settings-search"
     case settingsUpdates = "settings-updates"
     case settingsUpdatesReady = "settings-updates-ready"
@@ -39,14 +41,9 @@ enum ReviewState: String, CaseIterable {
     case welcomePractice = "welcome-practice"
     case welcomeLanded = "welcome-landed"
     case welcomeRecording = "welcome-recording"
-    case welcomeOffice = "welcome-office"
-    case welcomeMoves = "welcome-moves"
-    case welcomeSettings = "welcome-settings"
-    case welcomeReady = "welcome-ready"
 
     case empty, chosen, palette, welcome
     case formatPopover = "format-popover"
-    case settingsPermissions = "settings-permissions"
     case settingsAbout = "settings-about"
     case settingsAboutLinks = "settings-about-links"
     case home
@@ -65,9 +62,11 @@ enum ReviewState: String, CaseIterable {
     case scopeSuggestions = "scope-suggestions"
     case homeAdd = "home-add"
     case homeShare = "home-share"
+    case homeShareDraft = "home-share-draft"
     case homeBibliography = "home-bibliography"
     case referenceAddition = "reference-addition"
     case citationVerification = "citation-verification"
+    case citationVerificationFixed = "citation-verification-fixed"
     case homeReviewChanges = "home-review-changes"
     case homeCheckLibrary = "home-check-library"
     case menuBar = "menu-bar"
@@ -94,7 +93,7 @@ enum ReviewState: String, CaseIterable {
     case chosenReduceTransparency = "chosen-reduce-transparency"
     case opening
     case settingsObsidian = "settings-obsidian"
-    case welcomeObsidian = "welcome-obsidian"
+    case settingsShortcutConflict = "settings-shortcut-conflict"
 
     private struct ScenarioList: Decodable {
         var format: String
@@ -165,17 +164,17 @@ enum ReviewState: String, CaseIterable {
     private var surface: Surface {
         if settingsPane != nil { return .settings }
         switch self {
-        case .home, .homeAdd, .homeShare, .homeBibliography, .homeReviewChanges, .homeCheckLibrary: return .home
+        case .home, .homeAdd, .homeShare, .homeShareDraft, .homeBibliography, .homeReviewChanges, .homeCheckLibrary: return .home
         case .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoFit, .demoWordWays,
              .demoNotes, .demoReveal: return .demo
-        case .choose, .practice, .permission, .permissionGuide: return .firstRun
+        case .choose, .practice, .permission: return .firstRun
         default: return showsWelcome ? .firstRun : .picker
         }
     }
 
     private var showsWelcome: Bool {
         switch self {
-        case .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting, .welcomeOffice, .welcomeObsidian, .welcomeMoves, .welcomeSettings, .welcomeReady: true
+        case .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting: true
         default: false
         }
     }
@@ -185,8 +184,8 @@ enum ReviewState: String, CaseIterable {
             return scenario.library == "ready" ? .library : Fixture(rawValue: scenario.library) ?? .none
         }
         switch self {
-        case .choose, .practice, .permission, .permissionGuide,
-             .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting, .welcomeOffice, .welcomeObsidian, .welcomeMoves, .welcomeSettings, .welcomeReady,
+        case .choose, .practice, .permission,
+             .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording, .welcomeWriting,
              .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoFit, .demoWordWays,
              .demoNotes, .demoReveal: return .none
         case .missingLibrary: return .missing
@@ -243,12 +242,14 @@ enum ReviewState: String, CaseIterable {
     private var settingsPane: SettingsPane? {
         switch self {
         case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure, .settingsGeneralIncreaseContrast,
-             .settingsSearch: .general
-        case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft,
-             .settingsObsidian: .citing
+             .settingsSearch, .settingsShortcutConflict: .general
+        case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft: .general
+        case .settingsCiting: .citing
+        case .settingsObsidian: .editors
+        case .settingsShortcuts: .shortcuts
+        case .settingsAi: .ai
         case .settingsLibrary, .settingsLibraryLarger: .libraries
         case .settingsUpdates, .settingsUpdatesReady: .general
-        case .settingsPermissions: .ai
         case .settingsAbout, .settingsAboutLinks: .about
         default: nil
         }
@@ -321,24 +322,27 @@ enum ReviewState: String, CaseIterable {
     }
     """
 
-    /// Invented vaults in each state a vault's plugin can be in. Review never
-    /// runs the command, so the person's own vaults never show.
-    private var obsidianVaults: (vaults: [ObsidianVault], notes: [String: ObsidianPane.Note])? {
+    /// Review uses only invented replies. It never requests vault access.
+    private func showIntegrationsForReview() {
+        guard self == .settingsObsidian else { return }
         let folder = "/Users/mira/Documents/"
-        let on = ObsidianVault(path: folder + "Field Notes", open: true, installed: true, current: true, enabled: true)
-        let off = ObsidianVault(path: folder + "Thesis Drafts", installed: false, current: false, enabled: false)
-        let disabled = ObsidianVault(path: folder + "Reading Log", installed: true, current: true, enabled: false)
-        let outdated = ObsidianVault(path: folder + "Lecture Notes", installed: true, current: false, enabled: true)
-        let failed = ObsidianVault(path: folder + "Recipes", installed: false, current: false, enabled: false)
-        switch self {
-        case .welcomeObsidian:
-            return ([on, off, disabled], [on.path: .reopen])
-        case .settingsObsidian:
-            return ([on, outdated, disabled, off, failed],
-                    [on.path: .reopen, failed.path: .failed(PickerWords.text(.settingsObsidianFailed))])
-        default:
-            return nil
-        }
+        let update = IntegrationButton(action: .updateVault(path: folder + "Lecture Notes"), before: nil,
+                                       label: PickerWords.text(.settingsObsidianUpdate), progress: nil)
+        let on = IntegrationVault(installed: true, name: "Field Notes", path: folder + "Field Notes",
+                                  status: PickerWords.text(.settingsObsidianVaultOn) + "\n" + PickerWords.text(.settingsObsidianReopen),
+                                  toggle: .removeVault(path: folder + "Field Notes"), update: nil)
+        let off = IntegrationVault(installed: false, name: "Thesis Drafts", path: folder + "Thesis Drafts",
+                                   status: PickerWords.text(.settingsObsidianVaultOff),
+                                   toggle: .setUpVault(path: folder + "Thesis Drafts"), update: nil)
+        let disabled = IntegrationVault(installed: true, name: "Reading Log", path: folder + "Reading Log",
+                                        status: PickerWords.text(.settingsObsidianVaultDisabled),
+                                        toggle: .removeVault(path: folder + "Reading Log"), update: nil)
+        let old = IntegrationVault(installed: true, name: "Lecture Notes", path: folder + "Lecture Notes",
+                                   status: PickerWords.text(.settingsObsidianVaultOutdated),
+                                   toggle: .removeVault(path: folder + "Lecture Notes"), update: update)
+        IntegrationPane.obsidian.showForReview(IntegrationResult(
+            button: nil, copies: nil, problem: self == .settingsObsidian ? PickerWords.text(.settingsObsidianFailed) : nil,
+            status: "", vaults: self == .settingsObsidian ? [on, old, disabled, off] : [on, off, disabled], wordServer: nil))
     }
 
     /// An invented updater for the Updates review states: builds without Sparkle have none.
@@ -399,7 +403,7 @@ enum ReviewState: String, CaseIterable {
             _ = await readyWindows { receipt.isVisible ? [receipt] : [] }
             // The beaks are marks, not words; Vision can join one to the bracket beside it.
             for mark in NoticeHUD.shared.reviewMarks.values {
-                let region = mark.insetBy(dx: -MacLayout.columnGap, dy: -MacLayout.spacing)
+                let region = mark.insetBy(dx: -DesignTokens.gapGroup, dy: -DesignTokens.gapRelated)
                 reportContrastRegion("symbol", region, in: receipt, capture: captureFrame(of: [receipt]))
             }
             if let area = area(of: [receipt]) { report(area) }
@@ -436,9 +440,16 @@ enum ReviewState: String, CaseIterable {
                 }
                 return
             }
-            if self == .homeShare {
-                store.sharing = true
-                await waitFor("the Share sheet") { window.attachedSheet?.isVisible == true }
+            if self == .homeShare || self == .homeShareDraft {
+                if self == .homeShareDraft {
+                    guard let draft = try? await store.searchReferences("shore"), !draft.isEmpty else { exit(1) }
+                    store.setDraft(draft.map(\.item))
+                }
+                if let words = store.model?.words { store.shareDraft(label: words.currentDraft) }
+                await waitFor("the Share sheet and draft summary") {
+                    window.attachedSheet?.isVisible == true && !store.busy
+                        && (self == .homeShareDraft ? store.reviewedPack != nil : store.packSource == nil)
+                }
                 if let sheet = window.attachedSheet {
                     _ = await readyWindows { [sheet] }
                     report("\(sheet.windowNumber)")
@@ -447,14 +458,23 @@ enum ReviewState: String, CaseIterable {
             }
             if self == .homeReviewChanges || self == .homeCheckLibrary {
                 if self == .homeCheckLibrary {
-                    var checkVisible = false
-                    store.didShowCheckLibrary = { checkVisible = true }
+                    var checkLibrary: (() -> Void)?
+                    store.didShowAction = { action, perform in
+                        if case .checkLibrary = action.target { checkLibrary = perform }
+                    }
+                    defer { store.didShowAction = nil }
                     store.select(.cited)
-                    await waitFor("Check Library in Cited") { checkVisible && !store.busy }
-                    store.checkLibrary()
+                    await waitFor("Check Library in Cited") { checkLibrary != nil && !store.busy }
+                    checkLibrary?()
                     await waitFor("the library report") {
                         store.reports[.cited]?.findings.contains { $0.text.contains("not-a-doi") } == true
+                            && !store.busy && store.inlineReview() != nil
                     }
+                    _ = await readyWindows { [window] }
+                    reportSidebarRegions(store.reviewSidebar, in: window)
+                    reportFieldRegions(in: window, capture: window.frame)
+                    report("\(window.windowNumber)")
+                    return
                 } else {
                     guard let file = Self.inventedFile("Field Notes.bib", Self.inventedBib) else { exit(1) }
                     store.preview { .fix(apply: $0, capitals: true, documents: nil, files: nil, journals: true, keys: .authorYear,
@@ -496,15 +516,6 @@ enum ReviewState: String, CaseIterable {
             report("\(window.windowNumber)")
             return
         }
-        if self == .permissionGuide {
-            Self.guide = PermissionGuide()
-            let guide = Self.guide!.showForReview()
-            backdrop(behind: guide)
-            await waitFor("the guide on screen") { guide.isVisible && guide.occlusionState.contains(.visible) }
-            try? await Task.sleep(for: .milliseconds(400))
-            if let area = area(of: [guide]) { report(area) }
-            return
-        }
         if self == .permission {
             let alert = PermissionHelper.shared.showForReview()
             backdrop(behind: alert)
@@ -524,45 +535,40 @@ enum ReviewState: String, CaseIterable {
                 return true
             }
             if let shown {
-                let area = shown.insetBy(dx: -24, dy: -24)
+                let area = shown.insetBy(dx: -DesignTokens.gapPage, dy: -DesignTokens.gapPage)
                 report("rect \(Int(area.minX)),\(Int(area.minY)),\(Int(area.width)),\(Int(area.height))")
             }
             return
         }
-        if let obsidian = obsidianVaults { ObsidianPane.shared.showForReview(obsidian.vaults, notes: obsidian.notes) }
+        showIntegrationsForReview()
         if showsWelcome {
             let welcome = welcome()
             welcome.showWindow(nil)
-            if self == .welcomeLibrary { welcome.selectSampleForReview() }
-            if self == .welcomePractice || self == .welcomeRecording { welcome.showStepForReview(.practice) }
-            if self == .welcomeLanded { welcome.showLandedForReview() }
-            if self == .welcomeWriting || self == .welcomeOffice || self == .welcomeObsidian {
-                welcome.chooseWritingForReview(office: self == .welcomeOffice)
+            if self == .welcomePractice || self == .welcomeLanded {
+                welcome.showStepForReview(.practice)
             }
-            if self == .welcomeMoves { welcome.showStepForReview(.moves) }
-            if self == .welcomeSettings { welcome.showStepForReview(.settings) }
-            if self == .welcomeReady { welcome.showStepForReview(.ready) }
+            if self == .welcomeWriting || self == .welcomeRecording {
+                welcome.showStepForReview(.writing)
+            }
             guard let window = welcome.window else { return }
             if let area = screen?.visibleFrame {
                 window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2,
                                               y: area.midY - window.frame.height / 2))
             }
             await waitFor("the Welcome window to load", timeout: .seconds(30)) { welcome.loadForReview() }
-            if self == .welcomeLibrary || self == .welcomeWriting {
-                await waitFor("the chosen rows to lay out") { welcome.reviewAnchors[.welcomeSelection] != nil }
+            if self == .welcomeLanded {
+                panel.summonPractice()
+                await waitFor("the sample picker to load") { panel.store.settled && panel.store.practicing }
+                panel.store.type("shannon")
+                await waitFor("the sample citation preview") { panel.store.settled && panel.store.practiceResult?.preview != nil }
+                panel.store.deliver()
+                await waitFor("the sample citation to land") { panel.store.practiceResult?.completed != nil }
+                await waitFor("the sample picker to close") { !panel.pickerIsOpen }
             }
             await readyKeyWindow(window)
             if self == .welcomeRecording { welcome.recordShortcut() }
             if let button = welcome.reviewAnchors[.systemButton] {
                 reportContrastRegion("default-button", button, in: window, capture: window.frame)
-            }
-            if let check = welcome.reviewAnchors[.welcomeSelection] {
-                reportContrastRegion("symbol", check.insetBy(dx: -MacLayout.tightSpacing, dy: -MacLayout.tightSpacing), in: window, capture: window.frame)
-            }
-            // An app's own icon is a picture, not words, whatever letters it draws.
-            if let icon = welcome.reviewAnchors[.welcomeAppIcon] {
-                reportContrastRegion("symbol", icon.insetBy(dx: -MacLayout.tightSpacing, dy: -MacLayout.tightSpacing),
-                                     in: window, capture: window.frame)
             }
             reportFieldRegions(in: window, capture: window.frame)
             report("\(window.windowNumber)")
@@ -597,9 +603,12 @@ enum ReviewState: String, CaseIterable {
                 await waitFor("Larger Text to apply", timeout: .seconds(30)) { settings.reviewTextSize == true }
             }
             if self == .settingsSearch {
-                // A query that finds rows on more than one pane.
                 settings.searchForReview("paste")
-                await waitFor("search results") { !settings.reviewMatches.isEmpty }
+                await waitFor("the Paste search result") { settings.reviewMatches.contains { $0.id == .paste } }
+                settings.revealForReview(.paste)
+                await waitFor("the highlighted Paste row in Citing") {
+                    window.title == SettingsPane.citing.title && settings.reviewSidebar[.measure("settings-search-reveal")] != nil
+                }
             }
             if self == .settingsAboutLinks {
                 settings.showAboutLinksForReview()
@@ -608,6 +617,10 @@ enum ReviewState: String, CaseIterable {
                 }
             }
             await readyKeyWindow(window)
+            if self == .settingsShortcutConflict {
+                await showShortcutConflict(settings, in: window)
+                await readyKeyWindow(window)
+            }
             if self == .settingsObsidian {
                 // Obsidian sits low on the pane: page down until its first and last vaults are in view.
                 await scrollSettings(window, untilVisible: { settings.reviewSidebar })
@@ -710,13 +723,17 @@ enum ReviewState: String, CaseIterable {
             await settle(store)
             guard store.inPalette, !store.showsFooter else { exit(1) }
             panel.focusSearch()
-        case .citationVerification:
+        case .citationVerification, .citationVerificationFixed:
             guard let actions = try? MacSystemActions.running() else { exit(1) }
             let text = "See (Iwata, 2016) and (Miro, 2024).\nVale, M. (2020). Reading the tide line."
             let verification = CitationVerification(text: text, file: store.file?.path, actions: actions)
             panel.showCitationVerification(verification)
             await waitFor("citation verification rows") {
                 verification.review?.rows.count == 3
+            }
+            if self == .citationVerificationFixed {
+                guard let index = verification.review?.rows.firstIndex(where: { !$0.fix.isEmpty }) else { exit(1) }
+                await verification.fix(index)
             }
         case .search, .copyReason, .refusedPaste: store.type("shore")
         case .noticeOffer:
@@ -787,30 +804,27 @@ enum ReviewState: String, CaseIterable {
             store.run(.peek)
             await waitFor("the local PDF in Peek", timeout: .seconds(20)) { panel.peekHasPDF }
             guard let window = NSApp.windows.first(where: { $0 is PeekPanel && $0.isVisible }) as? PeekPanel,
-                  let reader = window.reader else { exit(1) }
-            // The title is on every page, so the search's first match after page 1 may open page 2.
-            await waitFor("keyboard focus on the PDF once the opening search settles") {
-                window.isKeyWindow && reader.pageViewReady && !reader.openingFind && reader.pageIndex <= 1
-            }
-            for (arrow, code) in [("\u{f700}", UInt16(126)), ("\u{f701}", UInt16(125))] {
-                guard let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                                                 windowNumber: window.windowNumber, context: nil, characters: arrow,
-                                                 charactersIgnoringModifiers: arrow, isARepeat: false, keyCode: code) else { exit(1) }
-                window.sendEvent(key)
-            }
-            await waitFor("the displayed PDF page, its printed locator and steady search") {
-                guard let page = reader.pageView?.currentPage else { return false }
-                return reader.document.index(for: page) == 1 && store.settled
-                    && store.citation.first?.details.locator?.value == "42"
+                  let reader = window.engineReader else { exit(1) }
+            await waitFor("the displayed PDF page and steady search") {
+                reader.pageInfo[reader.current.page] != nil && store.settled
                     && store.query == query && abs(panel.frame.maxY - top) <= 1
             }
-            guard let selection = reader.document.findString("Each tide rewrote the edge of the harbour.", withOptions: []).first else { exit(1) }
-            reader.pageView?.setCurrentSelection(selection, animate: false)
-            await waitFor("the selected quotation") { reader.canQuote }
             if self == .peekPdfFind {
-                reader.openFind()
-                reader.searchPDF("harbour")
-                await waitFor("PDFKit search matches") { !reader.matches.isEmpty && reader.matchIndex != nil }
+                window.openReader()
+                await waitFor("the Reader handoff") {
+                    NSApp.windows.contains { ($0 as? PreviewNativeWindow)?.reader?.isReady == true }
+                }
+                guard let full = NSApp.windows.compactMap({ ($0 as? PreviewNativeWindow)?.reader }).first(where: \.isReady)
+                else { exit(1) }
+                full.showFind = true
+                full.query = "harbour"
+                full.find("harbour", moveToFirst: true)
+                await waitFor(full.word("matches")) { full.currentMatch != nil }
+                let windows = await readyWindows {
+                    NSApp.windows.filter { $0.isVisible && ($0 as? PreviewNativeWindow)?.reader === full }
+                }
+                if let capture = area(of: windows) { report(capture) }
+                return
             }
         case .scopeSuggestions:
             store.type("lib:")
@@ -845,8 +859,9 @@ enum ReviewState: String, CaseIterable {
             let height = panel.frame.height
             store.reload()
             await waitFor("the reloading footer") {
-                store.isOpening && store.anchors[.delivery] != nil
-                    && panel.keyboardFocus?.wrappedValue == .format && panel.frame.height == height
+                store.isReloading && store.anchors[.measure("reloadProgress")] != nil && store.anchors[.delivery] != nil
+                    && panel.keyboardFocus?.wrappedValue == nil && store.searchField?.hasFocus == true
+                    && panel.frame.height == height
             }
         }
         if self == .larger, store.resultsLayout.maximumOffset > 0, !(await checkArrowReveal(panel)) { exit(1) }
@@ -864,7 +879,7 @@ enum ReviewState: String, CaseIterable {
                 panel.focusSearch()
                 return []
             }
-            if [.peek, .peekPdf, .peekPdfFind].contains(self),
+            if [.peek, .peekPdf].contains(self),
                !windows.contains(where: { $0 is PeekPanel }) { return [] }
             if self == .keyHelp, store.anchors[.emptyBody] == nil { return [] }
             if self == .details || self == .citationDetails {
@@ -892,7 +907,7 @@ enum ReviewState: String, CaseIterable {
             }
             if let peek = window as? PeekPanel {
                 for case let (.sidebarIcon, beak) in peek.reviewAnchors {
-                    let mark = beak.insetBy(dx: -MacLayout.tightSpacing, dy: -MacLayout.tightSpacing)
+                    let mark = beak.insetBy(dx: -DesignTokens.gapTight, dy: -DesignTokens.gapTight)
                     reportContrastRegion("symbol", mark, in: peek, capture: frame)
                 }
             }
@@ -951,8 +966,8 @@ enum ReviewState: String, CaseIterable {
             return view
         }
         let stack = NSStackView(views: views)
-        stack.spacing = MacLayout.columnGap
-        stack.edgeInsets = NSEdgeInsets(top: 0, left: MacLayout.inset, bottom: 0, right: MacLayout.inset)
+        stack.spacing = DesignTokens.gapGroup
+        stack.edgeInsets = NSEdgeInsets(top: 0, left: DesignTokens.gapSection, bottom: 0, right: DesignTokens.gapSection)
         let bar = NSVisualEffectView()
         bar.material = .menu
         bar.blendingMode = .behindWindow
@@ -979,8 +994,7 @@ enum ReviewState: String, CaseIterable {
         return window
     }
     /// The margin a rect shot keeps around what it shows.
-    private static let capturePadding: CGFloat = 24
-    private static var guide: PermissionGuide?
+    private static let capturePadding = DesignTokens.gapPage
 
     /// The windows' union in screen points from the top left, as `screencapture -R` takes it.
     private func area(of windows: [NSWindow]) -> String? {
@@ -1050,7 +1064,7 @@ enum ReviewState: String, CaseIterable {
                 reportContrastRegion("symbol", region.insetBy(dx: -2, dy: -2), in: panel, capture: frame)
             case .citationQuote:
                 // Vision's box can extend into the padding around the beak.
-                let mark = region.insetBy(dx: -MacLayout.tightSpacing, dy: -MacLayout.tightSpacing)
+                let mark = region.insetBy(dx: -DesignTokens.gapTight, dy: -DesignTokens.gapTight)
                 reportContrastRegion("symbol", mark, in: panel, capture: frame)
             default: break
             }
@@ -1175,6 +1189,25 @@ enum ReviewState: String, CaseIterable {
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         _ = await readyWindows { NSApp.isActive && window.isKeyWindow ? [window] : [] }
+    }
+
+    private func showShortcutConflict(_ settings: NativeSettingsWindow, in window: NSWindow) async {
+        let other = HotKey {}
+        defer { withExtendedLifetime(other) {} }
+        guard let shortcut = try? OpeningShortcut.parse("Control+Alt+Shift+Command+F18"),
+              other.register(shortcut),
+              let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: shortcut.modifiers, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: shortcut.menuKey,
+                charactersIgnoringModifiers: shortcut.menuKey, isARepeat: false, keyCode: UInt16(kVK_F18)
+              ),
+              settings.recordShortcutForReview(event) else {
+            trace("could not reproduce the shortcut conflict")
+            exit(1)
+        }
+        await waitFor("the shortcut conflict warning") {
+            settings.reviewSidebar[.measure("settings-shortcut-warning")] != nil
+        }
     }
 
     /// Wait for layout and for the WindowServer to show the same opaque,
@@ -1532,7 +1565,7 @@ enum ReviewState: String, CaseIterable {
             session.document.scale = .presentation
             session.document.selected = self == .demoCheck ? .check : .share
             guard let tab = session.document.selectedTab,
-                  let job = try? await session.runScene(tab), case .report = job.result else {
+                  let job = try? await session.runScene(tab), job.result != nil else {
                 trace("the demo scene report did not render")
                 exit(1)
             }
@@ -1565,7 +1598,7 @@ enum ReviewState: String, CaseIterable {
             .compactMap { captureWindow.standardWindowButton($0) }
             .reduce(CGRect.null) { $0.union($1.convert($1.bounds, to: nil)) }
         if !trafficLights.isNull {
-            let rect = trafficLights.insetBy(dx: -MacLayout.spacing, dy: -MacLayout.spacing)
+            let rect = trafficLights.insetBy(dx: -DesignTokens.gapRelated, dy: -DesignTokens.gapRelated)
             reportContrastRegion("symbol", CGRect(x: rect.minX, y: captureWindow.frame.height - rect.maxY,
                                                    width: rect.width, height: rect.height),
                                  in: captureWindow, capture: captureWindow.frame)

@@ -65,81 +65,75 @@ function Find-Field($doc, $id) {
   }
 }
 
-# Built-in style ids: Normal, then Heading 1 to 9.
-$NormalStyle = -1
-function Heading-Style($level) { -1 - $level }
-
-# Where the document's own sections start: the highest heading level it uses, as in the pane.
-function Top-Heading($doc) {
-  foreach ($level in 1..9) {
-    $find = $doc.Content.Find
-    $find.ClearFormatting()
-    $find.Style = Heading-Style $level
-    $find.Text = ''
-    $find.Format = $true
-    if ($find.Execute()) { return $level }
-  }
-  1
+function Paragraph-Snapshot($paragraph) {
+  if ($null -eq $paragraph) { return $null }
+  @{ text = [string]$paragraph.Range.Text; style = [string]$paragraph.Style.NameLocal; outline_level = [int]$paragraph.OutlineLevel }
 }
 
-# The bibliography's heading above its empty paragraph at $range, after a blank line when text
-# comes before it, unless the person wrote one with its name just above. Returns the range the heading
-# took, or $null, and leaves $range at the bibliography's paragraph.
-function Add-Heading($doc, [ref]$range, $heading) {
-  $paragraph = $range.Value.Paragraphs.Item(1)
-  if ($paragraph.OutlineLevel -lt 10) { return $null } # wdOutlineLevelBodyText
-  $before = $paragraph.Previous(1)
-  # Only a heading with the bibliography's own name counts; a last section's heading does not.
-  if ($null -ne $before -and $before.OutlineLevel -lt 10 -and [string]$before.Range.Text.Trim() -ieq $heading) { return $null }
-  $level = Top-Heading $doc
-  $start = $range.Value.Start
-  $blank = $null -ne $before -and [string]$before.Range.Text.Trim()
-  $text = if ($blank) { "`r$heading`r" } else { "$heading`r" }
-  $doc.Range($start, $start).InsertBefore($text)
-  $body = $start + $text.Length
-  if ($blank) { $doc.Range($start, $start).Paragraphs.Item(1).Style = $NormalStyle }
-  $doc.Range($body - 1, $body - 1).Paragraphs.Item(1).Style = Heading-Style $level
-  # The list itself keeps the body's look, not the heading's.
-  $doc.Range($body, $body).Paragraphs.Item(1).Style = $NormalStyle
-  $range.Value = $doc.Range($body, $body)
-  $doc.Range($start, $body)
-}
-
-function Add-Placeholder($doc, $request) {
-  $range = $doc.ActiveWindow.Selection.Range
+function Selection-Snapshot($doc, $range, $outline) {
   if ($range.StoryType -ne 1) { throw 'Place the selection in the main text.' }
-  $range.Collapse(0) # wdCollapseEnd
-  $titled = $null
+  $kind = if ($range.Start -eq $range.End) { 'caret' } else { 'range' }
+  $range.Collapse(0)
+  $paragraph = $range.Paragraphs.Item(1)
+  $headings = @()
+  if ($outline) {
+    $headings = @(foreach ($item in $doc.Paragraphs) {
+      if ($item.OutlineLevel -lt 10) { Paragraph-Snapshot $item }
+    })
+  }
+  @{
+    selection = $kind
+    paragraph = Paragraph-Snapshot $paragraph
+    previous = Paragraph-Snapshot ($paragraph.Previous(1))
+    next = Paragraph-Snapshot ($paragraph.Next(1))
+    outline = $headings
+    preceding = [string]$doc.Range($paragraph.Range.Start, $range.Start).Text
+  }
+}
+
+function Add-Placeholder($doc, $range, $request) {
+  $range.Collapse(0)
+  $made = [Collections.Generic.List[object]]::new()
   try {
-    if ($request.footnote) {
-      $note = $doc.Footnotes.Add($range)
-      $range = $note.Range
-      $range.Collapse(0)
-    } elseif ($request.code.Contains('ZOTERO_BIBL')) {
-      # The bibliography's hanging indent formats its whole paragraph, so it
-      # gets a paragraph of its own after the one holding the cursor, as in
-      # the pane: the prose around the cursor is never split.
-      $paragraph = $range.Paragraphs.Item(1).Range
-      if ($paragraph.Text.Trim()) {
-        $paragraph.InsertParagraphAfter()
-        $range = $paragraph.Paragraphs.Last.Range
-        $range.Collapse(1) # wdCollapseStart
-      }
-      # A new bibliography goes under a heading of its own, as the style names its list.
-      if ($request.heading) { $titled = Add-Heading $doc ([ref]$range) $request.heading }
-    } elseif ($range.Start -gt 0) {
-      # A citation typed against a word or a closing mark gets a space, as in the pane.
-      $before = $doc.Range($range.Start - 1, $range.Start).Text
-      if ($before -match '^[^\s\x02-\x0e(\[{\u201C\u2018"''/\u2013\u2014-]$') {
-        $range.InsertAfter(' ')
-        $range.Collapse(0) # wdCollapseEnd
+    foreach ($step in $request.steps) {
+      switch ($step.step) {
+        'paragraph-after' {
+          $paragraph = $range.Paragraphs.Item(1).Range
+          $paragraph.InsertParagraphAfter()
+          $range = $paragraph.Paragraphs.Last.Range
+          $made.Add($range.Duplicate)
+          $range.Collapse(1)
+        }
+        'paragraph-before' {
+          $start = $range.Start
+          $text = [string]$step.text + "`r"
+          $doc.Range($start, $start).InsertBefore($text)
+          $inserted = $doc.Range($start, $start + $text.Length)
+          $inserted.Paragraphs.Item(1).Style = [int]$step.style
+          $made.Add($inserted)
+          $range = $doc.Range($inserted.End, $inserted.End)
+        }
+        'set-style' { $range.Paragraphs.Item(1).Style = [int]$step.id }
+        'insert-text' {
+          $range.InsertAfter([string]$step.text)
+          $made.Add($range.Duplicate)
+          $range.Collapse(0)
+        }
+        'insert-field' {
+          $code = $step.code
+          if ($step.footnote) {
+            $note = $doc.Footnotes.Add($range)
+            $range = $note.Range
+            $range.Collapse(0)
+          }
+        }
       }
     }
     # A new ADDIN lacks a writable result range on Windows. Start with a
     # QUOTE result, then set the ADDIN code, as Zotero does.
     $quoted = '"' + $request.placeholderText + '"'
     $field = $range.Fields.Add($range, [ref]35, [ref]$quoted, [ref]$true)
-    $field.Code.Text = $request.code
+    $field.Code.Text = $code
     if ($note) {
       $after = $note.Reference.Duplicate
       $after.Collapse(0)
@@ -156,7 +150,7 @@ function Add-Placeholder($doc, $request) {
     throw 'Word did not keep the new field.'
   } catch {
     if ($note) { $note.Delete() } elseif ($field) { $field.Delete() }
-    if ($titled) { $null = $titled.Delete() }
+    for ($i = $made.Count - 1; $i -ge 0; $i--) { $null = $made[$i].Delete() }
     throw
   }
 }
@@ -228,9 +222,9 @@ function Write-Edits($doc, $edits) {
     $result = $field.Result
     $result.Font.Italic = 0
     $result.Font.Bold = 0
-    if ($edit.hanging) {
-      $result.ParagraphFormat.LeftIndent = 36
-      $result.ParagraphFormat.FirstLineIndent = -36
+    if ($null -ne $edit.indent) {
+      $result.ParagraphFormat.LeftIndent = $edit.indent.left_points
+      $result.ParagraphFormat.FirstLineIndent = $edit.indent.first_line_points
     }
     $base = $result.Start
     $spanRange = $result.Duplicate
@@ -309,13 +303,39 @@ function Convert-Notes($doc, $notes) {
 # One request per line on standard input, one JSON answer per line on
 # standard output, so a citation costs one PowerShell start.
 $identity = $null
+$placement = $null
+$undo = $null
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   try {
     $request = ConvertFrom-Json -InputObject $line
+    # End the record we opened even if the active document has since changed.
+    if ($request.action -ceq 'end') {
+      if ($undo) {
+        $undo.EndCustomRecord()
+        $undo = $null
+      }
+      [Console]::Out.WriteLine('{"data":null}')
+      [Console]::Out.Flush()
+      continue
+    }
     $word = [Runtime.InteropServices.Marshal]::GetActiveObject('Word.Application')
     if ($word.Documents.Count -lt 1) { [Console]::Out.WriteLine('{"nodocument":true}'); [Console]::Out.Flush(); continue }
-    $doc = $word.ActiveDocument
-    if ($identity -and $doc.FullName -cne $identity) {
+    $window = $word.ActiveWindow
+    $doc = $window.Document
+    $switched = $identity -and $doc.FullName -cne $identity
+    if ($null -ne $request.window) {
+      if (!('Ibis.WordFocus' -as [type])) {
+        Add-Type -Namespace Ibis -Name WordFocus -MemberDefinition '
+          [System.Runtime.InteropServices.DllImport("user32.dll")]
+          public static extern System.IntPtr GetForegroundWindow();'
+      }
+      $switched = $switched -or $window.Hwnd -ne $request.window -or
+        [Ibis.WordFocus]::GetForegroundWindow().ToInt32() -ne $request.window
+    }
+    if ($request.action -in 'placement', 'placeholder') {
+      $switched = $switched -or $doc.ReadOnly -or $doc.ProtectionType -ne -1
+    }
+    if ($switched) {
       [Console]::Out.WriteLine('{"switched":true}')
       [Console]::Out.Flush()
       continue
@@ -324,13 +344,31 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     switch ($request.action) {
       # One Undo takes away everything a command wrote: the heading, the
       # field, its text and its formatting.
-      'begin' { if (!$word.UndoRecord.IsRecordingCustomRecord) { $word.UndoRecord.StartCustomRecord('Ibis') } }
-      'end' { if ($word.UndoRecord.IsRecordingCustomRecord) { $word.UndoRecord.EndCustomRecord() } }
+      'begin' {
+        $record = $word.UndoRecord
+        if (!$record.IsRecordingCustomRecord) {
+          $record.StartCustomRecord('Ibis')
+          $undo = $record
+        }
+      }
       'read' {
         $data = Read-Document $doc $request.pref
         if (!$identity) { $identity = $doc.FullName }
       }
-      'placeholder' { $data = Add-Placeholder $doc $request }
+      'placement' {
+        $range = $window.Selection.Range
+        $placement = @($window.Hwnd, $range.StoryType, $range.Start, $range.End)
+        $data = Selection-Snapshot $doc $range $request.outline
+      }
+      'placeholder' {
+        $range = $window.Selection.Range
+        if (!$placement -or ($placement -join ',') -cne (@($window.Hwnd, $range.StoryType, $range.Start, $range.End) -join ',')) {
+          [Console]::Out.WriteLine('{"switched":true}')
+          [Console]::Out.Flush()
+          continue
+        }
+        $data = Add-Placeholder $doc $range $request
+      }
       # Only the answer below may reach standard output: a stray value, such as the count
       # Range.Delete returns, would be read as the answer to this request.
       'remove' { $null = Remove-Placeholder $doc $request }

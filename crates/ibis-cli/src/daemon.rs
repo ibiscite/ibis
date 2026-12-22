@@ -1,10 +1,10 @@
 //! Same-user connections to the warm engine. The handshake precedes all RPC.
 use ibis_core::contract::{Fingerprint, Language};
-use ibis_engine::{Cancellation, protocol};
+use ibis_engine::{Cancellation, Deadline, protocol};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::io::{self, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
@@ -26,7 +26,7 @@ pub(crate) use native::create_user_file;
 use native::{Address, Stream};
 
 const PROTOCOL: u32 = 1;
-const START_TIMEOUT: Duration = Duration::from_secs(8);
+const START_TIMEOUT: Duration = Deadline::Startup.duration();
 const HELLO_TIMEOUT: Duration = Duration::from_secs(2);
 pub(super) const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const IDLE: Duration = Duration::from_secs(60);
@@ -40,6 +40,32 @@ struct Build {
     version: String,
     modified_ns: u64,
     bytes: u64,
+}
+
+#[test]
+fn daemon_replacement_orders_protocol_semver_and_build_identity() {
+    let build = |version: &str| Build {
+        protocol: 1,
+        version: version.into(),
+        modified_ns: 1,
+        bytes: 1,
+    };
+    for (new, old) in [
+        ("1.0.0-rc.10", "1.0.0-rc.2"),
+        ("1.0.0", "1.0.0-rc.10"),
+        ("0.0.0", "999.0"),
+        ("broken-b", "broken-a"),
+    ] {
+        assert!(build(new).newer_than(&build(old)), "{new} > {old}");
+        assert!(!build(old).newer_than(&build(new)));
+    }
+    let old = build("1.0.0+z");
+    let mut new = build("1.0.0+a");
+    assert!(!old.newer_than(&new));
+    new.bytes += 1;
+    assert!(new.newer_than(&old));
+    new.protocol = 0;
+    assert!(old.newer_than(&new));
 }
 
 impl Build {
@@ -65,18 +91,24 @@ impl Build {
     }
 
     fn newer_than(&self, other: &Self) -> bool {
-        fn version(version: &str) -> (Vec<u64>, bool, &str) {
-            let version = version.split('+').next().unwrap_or(version);
-            let (number, pre) = version.split_once('-').unwrap_or((version, ""));
-            let number = number
-                .split('.')
-                .map(str::parse)
-                .collect::<Result<Vec<u64>, _>>()
-                .unwrap_or_default();
-            (number, pre.is_empty(), pre)
-        }
-        (self.protocol, version(&self.version), self.modified_ns, self.bytes)
-            > (other.protocol, version(&other.version), other.modified_ns, other.bytes)
+        self.protocol
+            .cmp(&other.protocol)
+            .then_with(|| {
+                // Valid releases outrank malformed peers. Order two malformed
+                // versions literally so replacement stays deterministic.
+                match (
+                    semver::Version::parse(&self.version),
+                    semver::Version::parse(&other.version),
+                ) {
+                    (Ok(a), Ok(b)) => a.cmp_precedence(&b),
+                    (Ok(_), Err(_)) => std::cmp::Ordering::Greater,
+                    (Err(_), Ok(_)) => std::cmp::Ordering::Less,
+                    (Err(_), Err(_)) => self.version.cmp(&other.version),
+                }
+            })
+            .then_with(|| self.modified_ns.cmp(&other.modified_ns))
+            .then_with(|| self.bytes.cmp(&other.bytes))
+            .is_gt()
     }
 }
 
@@ -172,7 +204,7 @@ impl Endpoint {
     /// Connect to an existing daemon's public method-table transport.
     pub fn connect(&self, program: &Path) -> io::Result<Connection> {
         self.0.prepare()?;
-        self.open(Mode::Rpc, &Build::of(Some(program)))
+        self.open(&Mode::Rpc, &Build::of(Some(program)))
     }
 
     /// Open the same reading session as the native adapter in cross-platform tests.
@@ -180,7 +212,7 @@ impl Endpoint {
     pub fn connect_reading(&self, program: &Path, language: Language, file: Option<PathBuf>) -> io::Result<Connection> {
         self.0.prepare()?;
         self.open(
-            Mode::Reading(reading::Selection { language, file }),
+            &Mode::Reading(reading::Selection { language, file }),
             &Build::of(Some(program)),
         )
     }
@@ -189,24 +221,26 @@ impl Endpoint {
         Self::current()?.connect_or_start(Mode::Cli)
     }
 
-    fn open(&self, mode: Mode, build: &Build) -> io::Result<Connection> {
-        Self::handshake(self.0.connect()?, &mode, build, HELLO_TIMEOUT)
+    fn open(&self, mode: &Mode, build: &Build) -> io::Result<Connection> {
+        let until = Instant::now() + HELLO_TIMEOUT;
+        Self::handshake(self.0.connect()?, mode, build, until)
     }
 
-    fn handshake(stream: Stream, mode: &Mode, build: &Build, timeout: Duration) -> io::Result<Connection> {
-        let mut framed = Framed::hello_with_timeout(stream, timeout)?;
-        framed.send(&Hello {
+    fn handshake(stream: Stream, mode: &Mode, build: &Build, until: Instant) -> io::Result<Connection> {
+        let mut framed = Framed::new(stream)?;
+        let hello = Hello {
             build: build.clone(),
             mode,
-        })?;
-        match framed.receive()? {
+        };
+        send_frame_by(&mut framed.writer, &hello, until)?;
+        match framed.response_by(until)? {
             Welcome::Ready(status) => {
                 framed.session()?;
                 Ok(Connection { framed, status })
             }
             Welcome::DifferentBuild(server) if build.newer_than(&server) => {
-                framed.send(&"drain")?;
-                if !matches!(framed.receive()?, Welcome::Draining) {
+                send_frame_by(&mut framed.writer, &Value::from("drain"), until)?;
+                if !matches!(framed.response_by(until)?, Welcome::Draining) {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
                 Err(io::ErrorKind::WouldBlock.into())
@@ -223,19 +257,47 @@ impl Endpoint {
     fn connect_or_start(&self, mode: Mode) -> io::Result<Connection> {
         self.0.prepare()?;
         let build = Build::here();
-        let deadline = Instant::now() + START_TIMEOUT;
+        // Only an active delivery needs the longer startup window. A
+        // nonresponsive listener still gets the ordinary startup grace.
+        let mut delivering = self.0.lock("delivery")?.is_none();
+        if delivering && matches!(mode, Mode::Cli) {
+            // A starter (or a concurrent probe) can hold the delivery fence
+            // briefly. Give it time to clear before falling back. During an
+            // actual delivery Word still needs a local answer if there is no
+            // live daemon, since the successor is waiting for Word to finish.
+            let until = Instant::now() + HELLO_TIMEOUT;
+            loop {
+                let connection = self
+                    .0
+                    .connect()
+                    .and_then(|stream| Self::handshake(stream, &mode, build, until));
+                match connection {
+                    Err(error) if unavailable(&error) && Instant::now() < until => {}
+                    result => return result,
+                }
+                if self.0.lock("delivery")?.is_some() {
+                    delivering = false;
+                    break;
+                }
+                std::thread::sleep(ACCEPT_RETRY.min(until.saturating_duration_since(Instant::now())));
+            }
+        }
+        let deadline = Instant::now()
+            + if delivering {
+                START_TIMEOUT
+            } else {
+                START_TIMEOUT - Deadline::HeldWrite.duration() - Deadline::Delivery.duration()
+            };
         let mut pause = Duration::from_millis(10);
         let mut launch: Option<native::Process> = None;
         let mut starter = None;
         let mut launches = 0;
         let result = (|| {
             loop {
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                if remaining.is_zero() {
-                    return Err(io::ErrorKind::TimedOut.into());
-                }
+                remaining(deadline)?;
+                let until = deadline.min(Instant::now() + HELLO_TIMEOUT);
                 match self.0.connect() {
-                    Ok(stream) => match Self::handshake(stream, &mode, build, remaining.min(HELLO_TIMEOUT)) {
+                    Ok(stream) => match Self::handshake(stream, &mode, build, until) {
                         Ok(connection) => return Ok(connection),
                         Err(error) if unavailable(&error) => {}
                         Err(error) => return Err(error),
@@ -312,31 +374,12 @@ impl Connection {
         self.framed.receive()
     }
 
-    /// The daemon closed its end, looked for up to `wait`. Nothing it sent is
-    /// consumed; a connection that fails counts as closed.
-    fn closed_within(&mut self, wait: Duration) -> bool {
-        use std::io::BufRead;
-        if self
-            .framed
-            .reader
-            .get_mut()
-            .set_timeouts(Some(wait), WRITE_TIMEOUT)
-            .is_err()
-        {
-            return true;
-        }
-        let closed = match self.framed.reader.fill_buf() {
-            Ok(waiting) => waiting.is_empty(),
-            Err(error) => !matches!(error.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock),
-        };
-        closed || self.framed.session().is_err()
-    }
-
-    pub(super) fn exchange<T: DeserializeOwned>(&mut self, request: impl Serialize) -> io::Result<T> {
+    pub(super) fn exchange<T: DeserializeOwned>(&mut self, request: impl Serialize, budget: Deadline) -> io::Result<T> {
+        let until = Instant::now() + budget.duration();
         #[cfg(unix)]
         let _operation = self.framed.writer.settle_on_interrupt()?;
-        self.framed.send(&request)?;
-        self.framed.receive()
+        send_frame_by(&mut self.framed.writer, &request, until)?;
+        self.framed.response_by(until)
     }
 }
 
@@ -346,21 +389,18 @@ struct Framed {
 }
 
 impl Framed {
-    fn hello(stream: Stream) -> io::Result<Self> {
-        Self::hello_with_timeout(stream, HELLO_TIMEOUT)
-    }
-
-    fn hello_with_timeout(mut stream: Stream, timeout: Duration) -> io::Result<Self> {
-        stream.set_timeouts(Some(timeout), timeout)?;
+    fn new(stream: Stream) -> io::Result<Self> {
         Ok(Self {
             reader: BufReader::new(stream.try_clone()?),
             writer: stream,
         })
     }
 
+    /// A session can sit idle between turns (and MCP notifications). Picker
+    /// request budgets start at the first frame byte.
     fn session(&mut self) -> io::Result<()> {
-        self.reader.get_mut().set_timeouts(None, WRITE_TIMEOUT)?;
-        self.writer.set_timeouts(None, WRITE_TIMEOUT)
+        self.reader.get_mut().set_read_timeout(None)?;
+        self.writer.set_write_timeout(WRITE_TIMEOUT)
     }
 
     fn send(&mut self, message: &impl Serialize) -> io::Result<()> {
@@ -368,17 +408,158 @@ impl Framed {
     }
 
     fn receive<T: DeserializeOwned>(&mut self) -> io::Result<T> {
-        decode(protocol::read_response_frame(&mut self.reader))?.ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
+        read_started(&mut self.reader)?.ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
     }
 
-    fn request<T: DeserializeOwned>(&mut self) -> io::Result<Option<T>> {
-        decode(protocol::read_frame(&mut self.reader))
+    fn response_by<T: DeserializeOwned>(&mut self, until: Instant) -> io::Result<T> {
+        read_frame_by(&mut self.reader, FrameSize::Response, until)?.ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
+    }
+
+    fn request_by<T: DeserializeOwned>(&mut self, until: Instant) -> io::Result<Option<T>> {
+        read_frame_by(&mut self.reader, FrameSize::Request, until)
+    }
+}
+
+fn remaining(until: Instant) -> io::Result<Duration> {
+    until
+        .checked_duration_since(Instant::now())
+        .filter(|left| !left.is_zero())
+        .ok_or_else(|| io::ErrorKind::TimedOut.into())
+}
+
+enum FrameSize {
+    Request,
+    Response,
+}
+
+fn first_frame_byte(reader: &mut BufReader<Stream>) -> io::Result<bool> {
+    if reader.buffer().is_empty() {
+        reader.get_mut().set_read_timeout(None)?;
+    }
+    Ok(!reader.fill_buf()?.is_empty())
+}
+
+/// Idle sessions can wait indefinitely for the next frame. The first byte
+/// starts the deadline for completing its header and body.
+fn read_started<T: DeserializeOwned>(reader: &mut BufReader<Stream>) -> io::Result<Option<T>> {
+    if !first_frame_byte(reader)? {
+        return Ok(None);
+    }
+    read_frame_by(reader, FrameSize::Response, Instant::now() + Deadline::Read.duration())
+}
+
+fn read_frame_by<T: DeserializeOwned>(
+    reader: &mut BufReader<Stream>,
+    size: FrameSize,
+    until: Instant,
+) -> io::Result<Option<T>> {
+    let mut reader = ReadBy {
+        reader,
+        until,
+        error: None,
+    };
+    let frame = match size {
+        FrameSize::Request => protocol::read_frame(&mut reader),
+        FrameSize::Response => protocol::read_response_frame(&mut reader),
+    };
+    remaining(until)?;
+    if let Some(error) = reader.error {
+        return Err(error.into());
+    }
+    let frame = decode(frame)?;
+    remaining(until)?;
+    Ok(frame)
+}
+
+struct ReadBy<'a> {
+    reader: &'a mut BufReader<Stream>,
+    until: Instant,
+    error: Option<io::ErrorKind>,
+}
+
+impl Read for ReadBy<'_> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        let count = self.fill_buf()?.read(bytes)?;
+        self.consume(count);
+        Ok(count)
+    }
+}
+
+impl BufRead for ReadBy<'_> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        let left = remaining(self.until)?;
+        if self.reader.buffer().is_empty() {
+            self.reader
+                .get_mut()
+                .set_read_timeout(Some(left))
+                .map_err(|error| remember(&mut self.error, error))?;
+        }
+        self.reader.fill_buf().map_err(|error| remember(&mut self.error, error))
+    }
+
+    fn consume(&mut self, count: usize) {
+        self.reader.consume(count);
     }
 }
 
 fn send_frame(writer: &mut Stream, message: &impl Serialize) -> io::Result<()> {
+    send_frame_by(writer, message, Instant::now() + WRITE_TIMEOUT)
+}
+
+fn send_frame_by(writer: &mut Stream, message: &impl Serialize, until: Instant) -> io::Result<()> {
+    remaining(until)?;
     let message = serde_json::to_value(message).map_err(io::Error::other)?;
-    protocol::write_frame(writer, &message).map_err(frame_error)
+    send_value_by(writer, &message, until)
+}
+
+fn send_value_by(writer: &mut Stream, message: &Value, until: Instant) -> io::Result<()> {
+    remaining(until)?;
+    let mut writer = WriteBy {
+        writer,
+        until,
+        error: None,
+    };
+    let result = protocol::write_frame(&mut writer, message);
+    remaining(until)?;
+    if let Some(error) = writer.error {
+        return Err(error.into());
+    }
+    result.map_err(frame_error)
+}
+
+struct WriteBy<'a> {
+    writer: &'a mut Stream,
+    until: Instant,
+    error: Option<io::ErrorKind>,
+}
+
+impl Write for WriteBy<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let left = remaining(self.until)?;
+        self.writer
+            .set_write_timeout(left)
+            .and_then(|()| self.writer.write(bytes))
+            .map_err(|error| remember(&mut self.error, error))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        remaining(self.until)?;
+        self.writer.flush().map_err(|error| remember(&mut self.error, error))
+    }
+}
+
+/// Framing errors omit transport details. Keep the underlying error kind for
+/// fallback decisions without retaining the peer's data in diagnostics.
+fn remember(stored: &mut Option<io::ErrorKind>, error: io::Error) -> io::Error {
+    let kind = match error.kind() {
+        io::ErrorKind::WouldBlock => io::ErrorKind::TimedOut,
+        // The standard library retries Interrupted in read_exact/write_all.
+        kind => kind,
+    };
+    if kind != io::ErrorKind::Interrupted {
+        *stored = Some(kind);
+    }
+    kind.into()
 }
 
 fn decode<T: DeserializeOwned>(frame: Result<Option<Value>, protocol::FrameError>) -> io::Result<Option<T>> {
@@ -538,9 +719,7 @@ pub(super) fn run() -> io::Result<()> {
         }
     }
     clients.drain();
-    if let Some(editors) = host.editors.get() {
-        editors.wake();
-    }
+    host.wake_picker_watches();
     drop(
         clients
             .closed
@@ -555,11 +734,12 @@ fn accept_failure(operation: &str, error: &io::Error) {
 }
 
 fn reject_busy(stream: Stream) -> io::Result<()> {
-    let mut framed = Framed::hello(stream)?;
-    if framed.request::<Hello>()?.is_some() {
-        framed.send(&Welcome::Busy)?;
+    let until = Instant::now() + HELLO_TIMEOUT;
+    let mut framed = Framed::new(stream)?;
+    if framed.request_by::<Hello>(until)?.is_some() {
+        send_frame_by(&mut framed.writer, &Welcome::Busy, until)?;
         // On Windows closing the server end can discard unread pipe bytes.
-        let _ = framed.request::<Value>();
+        let _ = framed.request_by::<Value>(until);
     }
     Ok(())
 }
@@ -570,52 +750,61 @@ fn serve(
     connections: &Connections,
     delivery: &Mutex<()>,
 ) -> io::Result<()> {
-    let mut framed = Framed::hello(stream)?;
-    let Some(hello): Option<Hello<Value>> = framed.request()? else {
+    let until = Instant::now() + HELLO_TIMEOUT;
+    let mut framed = Framed::new(stream)?;
+    let Some(hello): Option<Hello<Value>> = framed.request_by(until)? else {
         return Ok(());
     };
     let local = Build::here();
     if connections.draining.load(Ordering::Acquire) {
-        return framed.send(&Welcome::Draining);
+        return send_frame_by(&mut framed.writer, &Welcome::Draining, until);
     }
     if hello.build != *local {
-        framed.send(&Welcome::DifferentBuild(local.clone()))?;
+        send_frame_by(&mut framed.writer, &Welcome::DifferentBuild(local.clone()), until)?;
         // Keep the pipe alive while either client reads the mismatch reply.
-        let next = framed.request::<String>()?;
+        let next = framed.request_by::<String>(until)?;
         if hello.build.newer_than(local) && next.as_deref() == Some("drain") {
-            framed.send(&Welcome::Draining)?;
+            send_frame_by(&mut framed.writer, &Welcome::Draining, until)?;
             connections.drain();
         }
         return Ok(());
     }
     let mode: Mode = serde_json::from_value(hello.mode).map_err(|_| io::ErrorKind::InvalidData)?;
-    framed.send(&Welcome::Ready(Status {
+    let ready = Welcome::Ready(Status {
         pid: std::process::id(),
         library_loads: host.library_loads(),
         cli_connections: connections.cli_connections.load(Ordering::Relaxed),
         mcp_sessions: connections.mcp_sessions.load(Ordering::Relaxed),
-    }))?;
+    });
+    send_frame_by(&mut framed.writer, &ready, until)?;
     framed.session()?;
     match mode {
-        Mode::Rpc => crate::server::serve(host.rpc_engine(), framed.reader, framed.writer).map_err(frame_error),
-        Mode::Reading(selection) => {
-            reading::serve(host.cli_engine(), selection, framed.reader, framed.writer).map_err(frame_error)
+        Mode::Rpc => {
+            let engine = host.rpc_engine().map_err(|_| io::Error::other("engine unavailable"))?;
+            crate::server::serve(engine, framed.reader, framed.writer).map_err(frame_error)
         }
+        Mode::Reading(selection) => reading::serve(
+            host.cli_engine(),
+            selection,
+            &host.picker_checks,
+            framed.reader,
+            framed.writer,
+        )
+        .map_err(frame_error),
         Mode::Cli => {
             connections.cli_connections.fetch_add(1, Ordering::Relaxed);
             serve_cli(framed, host, connections)
         }
         Mode::Picker => {
             let endpoint = Endpoint::current()?;
-            picker::serve(
-                &mut framed,
+            picker::warm(
+                framed,
                 host,
                 &connections.draining,
                 picker::Access::Warm {
                     turn: delivery,
                     paste: Some(&endpoint),
                 },
-                picker::PRIVATE_PROFILE,
             )
         }
     }
@@ -638,6 +827,7 @@ pub fn reading_stdio(
     reading::serve(
         crate::headless::engine(),
         reading::Selection { language, file },
+        &ibis_engine::picker::connection::Checks::default(),
         reader,
         writer,
     )
@@ -650,7 +840,7 @@ pub fn library_relay(language: Language, file: Option<PathBuf>) -> io::Result<bo
     let selection = reading::Selection { language, file };
     let connection = Endpoint::current().and_then(|endpoint| {
         drop(endpoint.connect_or_start(Mode::Rpc)?);
-        endpoint.open(Mode::Reading(selection), Build::here())
+        endpoint.open(&Mode::Reading(selection), Build::here())
     });
     let Connection {
         framed: Framed { mut reader, mut writer },
@@ -686,89 +876,126 @@ pub fn library_relay(language: Language, file: Option<PathBuf>) -> io::Result<bo
 ///
 /// WinUI and GTK perform the desktop write. Their relay holds the delivery
 /// fence until they acknowledge that the write has finished.
+pub fn picker_app() -> io::Result<()> {
+    picker::app()
+}
+
+fn picker_connection() -> io::Result<(Connection, Endpoint)> {
+    let endpoint = Endpoint::current()?;
+    // A second, single-attempt pipe open can race another channel for the
+    // listener. Keep the authenticated connection that handled startup.
+    Ok((endpoint.connect_or_start(Mode::Picker)?, endpoint))
+}
+
+/// Word owns a single ordered connection, without app channel framing.
 pub fn picker_daemon() -> io::Result<()> {
-    let connection = Endpoint::current().and_then(|endpoint| {
-        drop(endpoint.connect_or_start(Mode::Rpc)?);
-        Ok((endpoint.open(Mode::Picker, Build::here())?, endpoint))
-    });
-    match connection {
-        Ok((connection, endpoint)) => relay_picker(connection, Some(endpoint)),
+    match picker_connection() {
+        Ok((connection, endpoint)) => relay_picker(
+            picker::Relay::new(connection.framed, BufReader::new(io::stdin()), io::stdout()),
+            endpoint,
+        ),
         // No daemon, a full one, or another build's that will not drain: the
         // shell still gets a working picker on an engine of its own.
         Err(_) => private_picker(picker::PRIVATE_PROFILE, true),
     }
 }
 
-/// Relay the shell's frames in order. A granted delivery waits for the
-/// shell's word that its clipboard write ended and passes it on; a shell that
-/// never gives it closes the connection, as on the private engine's streams.
-/// A pasting relay holds the endpoint's delivery lock from the request until
-/// that word, as the macOS app does around its own turn.
-fn relay_picker(mut engine: Connection, fence: Option<Endpoint>) -> io::Result<()> {
+/// The endpoint fence belongs to the relay, independent of daemon lifetime.
+/// Even a lost Held acknowledgement must not release it during a Word write.
+fn relay_picker(mut relay: picker::Relay, endpoint: Endpoint) -> io::Result<()> {
     use crate::rpc::{self, Message, Request};
+    use ibis_core::contract::{ErrorCode, picker::DeliveryAck};
     use ibis_engine::ShellMethod;
-    use picker::Wire;
 
-    let mut shell = picker::Pipes::standard();
-    while let Some(frame) = shell.request()? {
-        match rpc::parse_message_for(&frame, ShellMethod::parse) {
+    let mut lease = picker::Lease::default();
+    while let Some((start, frame)) = relay.request(lease.limit())? {
+        let (id, method, params) = match rpc::parse_message_for(&frame, ShellMethod::parse) {
             Message::Request(Request {
-                id: Some(id), method, ..
-            }) => {
-                let held = method.turn() == ibis_engine::Turn::Held;
-                let _fence = match &fence {
-                    Some(endpoint) if held => match endpoint.0.lock("delivery")? {
-                        Some(lock) => Some(lock),
-                        // Another delivery, or a restart, holds the fence. The
-                        // engine would take theirs for this turn's, so the turn
-                        // is not forwarded and nothing is copied.
-                        None => {
-                            let busy = ibis_core::contract::EngineError::new(ibis_core::contract::ErrorCode::Cancelled);
-                            let busy =
-                                ibis_engine::picker::connection::refusal(ibis_engine::catalogue::language(), busy);
-                            shell.send(&rpc::shell_failure(Some(&id), &busy))?;
-                            continue;
-                        }
-                    },
-                    _ => None,
+                id: Some(id),
+                method,
+                params,
+            }) => (id, method, params),
+            Message::Reply(_) => {
+                let until = lease.deadline(start, Deadline::Read);
+                relay.forward(&frame, until)?;
+                let reply = relay.reply(until)?;
+                relay.send(&reply, until)?;
+                continue;
+            }
+            _ => continue,
+        };
+        let until = lease.deadline(start, method.deadline());
+        let refusal = |code: ErrorCode| {
+            let error = ibis_engine::picker::connection::refusal(ibis_engine::catalogue::language(), code.into());
+            rpc::shell_failure(Some(&id), &error)
+        };
+        let held = method.turn() == ibis_engine::Turn::Held;
+        let lock = if held {
+            let Some(lock) = endpoint.0.lock("delivery")? else {
+                relay.send(&refusal(ErrorCode::Cancelled), until)?;
+                continue;
+            };
+            Some(lock)
+        } else {
+            None
+        };
+        let receipt = lease.matches(method, params);
+        let response = |relay: &mut picker::Relay| -> io::Result<Value> {
+            let reply = relay.reply(until)?;
+            if reply["jsonrpc"] != "2.0"
+                || rpc::RequestId::parse(&reply["id"]).as_ref() != Some(&id)
+                || reply.get("result").is_some() == reply.get("error").is_some()
+            {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            Ok(reply)
+        };
+        let reply = relay.forward(&frame, until).and_then(|()| response(&mut relay));
+        let reply = match reply {
+            Ok(reply) => reply,
+            Err(error) => {
+                let code = match error.kind() {
+                    io::ErrorKind::InvalidData => ErrorCode::BadInput,
+                    io::ErrorKind::TimedOut => ErrorCode::TimedOut,
+                    _ => ErrorCode::SourceUnavailable,
                 };
-                let reply: Value = engine.exchange(frame)?;
-                if held && reply.get("result").is_some() {
-                    shell.send_in_time(&reply)?;
-                    let acknowledged = acknowledgement_while_granted(&mut shell, &mut engine)?;
-                    engine.send(&Value::Bool(acknowledged))?;
-                    if reply["result"]["editor"].is_object() {
-                        let completed: Value = engine.framed.receive()?;
-                        shell.send(&completed)?;
-                    }
-                } else {
-                    shell.send(&reply)?;
+                if let Some(limit) = lease.limit()
+                    && !receipt
+                {
+                    // The upstream turn is over. Keep the Word fence while the
+                    // shell finishes its native write and sends the receipt.
+                    relay.lost = true;
+                    relay.send(&refusal(code), limit.min(Instant::now() + WRITE_TIMEOUT))?;
+                    continue;
+                }
+                if code != ErrorCode::SourceUnavailable || receipt {
+                    relay.send(&refusal(code), until)?;
+                }
+                return Err(error);
+            }
+        };
+        relay.send(&reply, until)?;
+        if receipt && reply.get("result").is_some() {
+            lease.finish();
+        }
+        if held && reply.get("result").is_some() {
+            let ack = relay.acknowledgement(until)?;
+            if ack == DeliveryAck::Held {
+                if reply["result"]["editor"].is_object() {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                lease.hold(params["delivery"].clone(), reply["result"]["word"].is_object(), lock);
+                relay.lost = relay.forward(&serde_json::to_value(ack)?, until).is_err();
+            } else {
+                relay.forward(&serde_json::to_value(ack)?, until)?;
+                if reply["result"]["editor"].is_object() {
+                    let reply = response(&mut relay)?;
+                    relay.send(&reply, until)?;
                 }
             }
-            // The engine refuses a frame its table cannot answer, in the shell's words.
-            Message::Reply(_) => shell.send(&engine.exchange::<Value>(frame)?)?,
-            _ => {}
         }
     }
     Ok(())
-}
-
-/// The shell's word on a granted delivery. The grant lives in the daemon, so
-/// a daemon that quits meanwhile ends this relay at once, fence held to the
-/// end: the shell, which pastes only while this process runs, sees the grant
-/// gone before the fence lets another engine start.
-fn acknowledgement_while_granted(shell: &mut picker::Pipes, engine: &mut Connection) -> io::Result<bool> {
-    let until = picker::deadline();
-    loop {
-        if let Some(acknowledged) = shell.acknowledgement_by(until, Duration::from_millis(20))? {
-            return Ok(acknowledged);
-        }
-        // An engine gone mid-delivery ends the relay, so the shell sees its
-        // engine close and only copies.
-        if engine.closed_within(Duration::from_millis(5)) {
-            std::process::exit(1);
-        }
-    }
 }
 
 /// A picker engine of the shell's own over its standard streams, for when the
@@ -780,13 +1007,7 @@ pub fn picker_stdio() -> io::Result<()> {
 fn private_picker(profile: &str, paste: bool) -> io::Result<()> {
     ibis_engine::identity::use_saved_key(true).map_err(io::Error::other)?;
     let host = crate::headless::Host::new().map_err(|_| io::Error::other("engine unavailable"))?;
-    picker::serve(
-        &mut picker::Pipes::standard(),
-        &host,
-        &AtomicBool::new(false),
-        picker::Access::Private { paste },
-        profile,
-    )
+    picker::private(&host, profile, paste)
 }
 
 fn serve_cli(framed: Framed, host: &crate::headless::Host, connections: &Connections) -> io::Result<()> {
@@ -811,7 +1032,7 @@ fn serve_cli(framed: Framed, host: &crate::headless::Host, connections: &Connect
                 Ok(())
             })?;
         let input = loop {
-            match decode(protocol::read_response_frame(&mut reader)) {
+            match read_started(&mut reader) {
                 Ok(Some(Intent::StartMcp(options))) => break Ok(Some(options)),
                 Ok(Some(request)) => {
                     if requests.try_send(request).is_err() {
@@ -831,7 +1052,9 @@ fn serve_cli(framed: Framed, host: &crate::headless::Host, connections: &Connect
     })?;
     if let Some(options) = switch {
         connections.mcp_sessions.fetch_add(1, Ordering::Relaxed);
-        mcp::serve(engine, Framed { reader, writer }, options, &connections.draining)?;
+        let mut framed = Framed { reader, writer };
+        framed.session()?;
+        mcp::serve(engine, framed, options, &connections.draining)?;
     }
     Ok(())
 }

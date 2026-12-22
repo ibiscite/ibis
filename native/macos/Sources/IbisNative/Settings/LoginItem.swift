@@ -83,16 +83,9 @@ final class LoginItem: ObservableObject {
 
     private static let log = Logger(subsystem: "org.ibiscite.ibis", category: "login-item")
 
-    /// Open at Login is on by default: a fresh install registers once, before Welcome
-    /// shows, so closing Welcome early still leaves it on. macOS holds the choice after
-    /// that; the marker only stops the default from undoing a later "off".
-    static let defaultAppliedKey = "openAtLoginDefaultApplied"
+    var canResetToDefault: Bool { status == .off }
 
-    func applyDefaultOnce(defaults: PreferenceStore = UserDefaults.standard) {
-        guard defaults.integer(forKey: Self.defaultAppliedKey) == 0 else { return }
-        defaults.set(1, forKey: Self.defaultAppliedKey)
-        setEnabled(true)
-    }
+    func resetToDefault() { setEnabled(true) }
 
     func openSystemSettings() { SMAppService.openSystemSettingsLoginItems() }
 }

@@ -25,7 +25,7 @@ impl PickerPractice {
             .map_err(|_| ErrorCode::Internal)?;
         let engine = Engine::from_snapshot(Arc::new(snapshot));
         let (session, state) = PickerSession::open_practice(&engine, language, choices);
-        let practice = Self { engine, session };
+        let mut practice = Self { engine, session };
         let result = practice.result(state, false)?;
         Ok((practice, result))
     }
@@ -35,6 +35,7 @@ impl PickerPractice {
             PickerPracticeRequest::Type { query } => PickerIntent::Type { query },
             PickerPracticeRequest::Move { step } => PickerIntent::Move { step },
             PickerPracticeRequest::Highlight { item } => PickerIntent::Highlight { item },
+            PickerPracticeRequest::Add => PickerIntent::Add,
             PickerPracticeRequest::Complete => {
                 let state = self.session.refresh(&self.engine);
                 return self.result(state, true);
@@ -44,30 +45,27 @@ impl PickerPractice {
         self.result(state, false)
     }
 
-    fn result(&self, mut state: PickerState, complete: bool) -> Result<PickerPracticeResult, EngineError> {
-        // Practice returns one highlighted reference. Shorthand can help find
-        // it, but the exercise does not add locators or build citation groups.
-        state.citation.clear();
+    fn result(&mut self, mut state: PickerState, complete: bool) -> Result<PickerPracticeResult, EngineError> {
+        // Use the picker's staged works and highlight, but never issue a delivery
+        // ticket or apply shorthand locators in the sample sentence.
         state.reads_as = None;
-        let preview = self
-            .session
-            .practice_selection()
-            .map(|row| {
-                state.citation.push(PickerEntry {
-                    row: row.clone(),
-                    details: PickerDetails::default(),
-                    added: false,
-                    occurrence: None,
-                    note: None,
-                });
-                self.preview(row)
-            })
+        for entry in &mut state.citation {
+            entry.details = PickerDetails::default();
+            entry.note = None;
+        }
+        let preview = (!state.citation.is_empty() && !self.session.blocked())
+            .then(|| self.preview(&state.citation))
             .transpose()?;
         let completed = if complete {
             Some(preview.as_ref().ok_or(ErrorCode::BadInput)?.text.clone())
         } else {
             None
         };
+        self.session.announcements.update(
+            &mut state,
+            super::announcements::Change::Refresh,
+            self.session.language(),
+        );
         Ok(PickerPracticeResult {
             state,
             preview,
@@ -75,19 +73,22 @@ impl PickerPractice {
         })
     }
 
-    fn preview(&self, row: &PickerRow) -> Result<PickerPracticePreview, EngineError> {
+    fn preview(&self, entries: &[PickerEntry]) -> Result<PickerPracticePreview, EngineError> {
         let request = CitationRequest {
-            items: vec![CitationItem {
-                item: row.id.clone(),
-                expected_cite: Some(row.cite.clone()),
-                form: None,
-                locator: None,
-                prefix: vec![],
-                suffix: vec![],
-                suppress_author: false,
-                annotation: None,
-                expected_annotation_cite: None,
-            }],
+            items: entries
+                .iter()
+                .map(|entry| CitationItem {
+                    item: entry.row.id.clone(),
+                    expected_cite: Some(entry.row.cite.clone()),
+                    form: None,
+                    locator: None,
+                    prefix: vec![],
+                    suffix: vec![],
+                    suppress_author: false,
+                    annotation: None,
+                    expected_annotation_cite: None,
+                })
+                .collect(),
             output: OutputSpec::Csl { style: "apa".into() },
             form: CitationForm::Normal,
             keep_order: false,

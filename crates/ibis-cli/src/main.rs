@@ -1,5 +1,6 @@
 //! Native streams over the shared CLI parser and engine dispatcher.
 mod crash;
+mod render;
 mod stdio;
 
 use ibis_core::contract::{Envelope, ErrorCode, ExitCode, Language};
@@ -8,12 +9,47 @@ use std::path::PathBuf;
 
 fn main() -> std::process::ExitCode {
     let arguments: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    #[cfg(target_os = "macos")]
+    if arguments.len() == 2 && arguments[1] == "__install_image" {
+        return if ibis_engine::updates::install_image().is_ok() {
+            std::process::ExitCode::SUCCESS
+        } else {
+            std::process::ExitCode::FAILURE
+        };
+    }
+    if arguments.len() == 2 && arguments[1] == "__register_addons" {
+        return if ibis_engine::updates::Installation::running().is_some()
+            && ibis_engine::libreoffice::register_if_available().is_ok()
+        {
+            std::process::ExitCode::SUCCESS
+        } else {
+            std::process::ExitCode::FAILURE
+        };
+    }
+    if let [_, mode, after] = arguments.as_slice()
+        && mode == "__apply_update"
+        && let Some(pid) = after.to_str().and_then(|s| s.parse().ok())
+    {
+        return match ibis_engine::updates::apply_update(pid) {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("Update failed: {error:?}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
     #[cfg(unix)]
     if arguments
         .get(1)
         .is_some_and(|arg| arg == ibis_sources::adapter::GUARD_ARGUMENT)
     {
         return std::process::ExitCode::from(ibis_sources::adapter::run_guard());
+    }
+    if arguments
+        .get(1)
+        .is_some_and(|arg| arg == ibis_sources::pdf::render::CHILD_ARGUMENT)
+    {
+        return std::process::ExitCode::from(if arguments.len() == 2 { render::run() } else { 2 });
     }
     // The PDF extractor's child process, started only by `ibis` itself; it
     // reads no settings and opens no library (decision 0055).
@@ -114,6 +150,7 @@ fn main() -> std::process::ExitCode {
     }
     let picker = match arguments.as_slice() {
         [_, mode] if mode == "__picker_stdio" => Some(ibis::daemon::picker_stdio()),
+        [_, mode, arg] if mode == "__picker_daemon" && arg == "--app" => Some(ibis::daemon::picker_app()),
         [_, mode] if mode == "__picker_daemon" => Some(ibis::daemon::picker_daemon()),
         _ => None,
     };

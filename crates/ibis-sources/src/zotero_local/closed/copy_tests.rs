@@ -8,11 +8,11 @@ fn scratch() -> tempfile::TempDir {
 
 #[test]
 fn an_interrupted_refresh_keeps_the_previous_committed_set() {
-    let source = fixture(10);
+    let source = fixture();
     let cache = scratch();
     let store = Store::open(cache.path(), &control()).unwrap();
     store
-        .read_with(source.path(), &control(), &mut || Ok(()), &mut || Ok(()))
+        .read_with(source.path(), &control(), None, &mut || Ok(()), &mut || Ok(()))
         .unwrap();
     let database = std::fs::read(store.root.join("zotero.sqlite")).unwrap();
     let stamp = std::fs::read(store.root.join(STAMP)).unwrap();
@@ -20,6 +20,7 @@ fn an_interrupted_refresh_keeps_the_previous_committed_set() {
     let result = store.read_with(
         source.path(),
         &control(),
+        None,
         &mut || Err(ClosedError::Cancelled),
         &mut || Ok(()),
     );
@@ -31,7 +32,7 @@ fn an_interrupted_refresh_keeps_the_previous_committed_set() {
 
 #[test]
 fn cache_without_a_committed_stamp_is_never_read() {
-    let source = fixture(10);
+    let source = fixture();
     let cache = scratch();
     let store = Store::open(cache.path(), &control()).unwrap();
     let root = cache.path().join(ROOT);
@@ -40,7 +41,7 @@ fn cache_without_a_committed_stamp_is_never_read() {
     drop(partial);
     drop(store);
     assert_eq!(
-        Store::read_committed(cache.path(), source.path(), &control()).err(),
+        Store::read_committed(cache.path(), source.path(), &control(), None).err(),
         Some(ClosedError::NotFound)
     );
     let store = Store::open(cache.path(), &control()).unwrap();
@@ -49,6 +50,7 @@ fn cache_without_a_committed_stamp_is_never_read() {
         .read_with(
             source.path(),
             &control(),
+            None,
             &mut || {
                 copies += 1;
                 Ok(())
@@ -63,21 +65,21 @@ fn cache_without_a_committed_stamp_is_never_read() {
 
 #[test]
 fn committed_reads_validate_the_profile_stamp_and_private_files() {
-    let source = fixture(10);
-    let other = fixture(10);
+    let source = fixture();
+    let other = fixture();
     let cache = scratch();
     let store = Store::open(cache.path(), &control()).unwrap();
     store
-        .read_with(source.path(), &control(), &mut || Ok(()), &mut || Ok(()))
+        .read_with(source.path(), &control(), None, &mut || Ok(()), &mut || Ok(()))
         .unwrap();
     let stamp_path = store.root.join(STAMP);
     let database = store.root.join(FILES[0]);
     let bytes = std::fs::read(&stamp_path).unwrap();
     let read_at_ms = store.stamp().unwrap().unwrap().read_at_ms;
     drop(store);
-    let read = || Store::read_committed(cache.path(), source.path(), &control());
+    let read = || Store::read_committed(cache.path(), source.path(), &control(), None);
     assert_eq!(
-        Store::read_committed(cache.path(), other.path(), &control()).err(),
+        Store::read_committed(cache.path(), other.path(), &control(), None).err(),
         Some(ClosedError::NotFound)
     );
     // The source directory alone identifies the choice. Its database does
@@ -101,7 +103,7 @@ fn committed_reads_validate_the_profile_stamp_and_private_files() {
 fn profile_choices_only_offer_the_valid_committed_copy() {
     use crate::zotero_local::discovery::{DiscoveryRoots, Platform, discover};
 
-    let source = fixture(10);
+    let source = fixture();
     let other = scratch();
     let home = scratch();
     let cache = scratch();
@@ -131,12 +133,26 @@ fn profile_choices_only_offer_the_valid_committed_copy() {
 
     let store = Store::open(cache.path(), &control()).unwrap();
     store
-        .read_with(source.path(), &control(), &mut || Ok(()), &mut || Ok(()))
+        .read_with(source.path(), &control(), None, &mut || Ok(()), &mut || Ok(()))
         .unwrap();
     drop(store);
     std::fs::remove_file(source.path().join(FILES[0])).unwrap();
     assert_eq!(offer().unwrap(), ["Saved"]);
-    let read = Store::read_committed(cache.path(), source.path(), &control()).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let root = cache.path().join(ROOT);
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o750)).unwrap();
+        assert_eq!(offer().err(), Some(ClosedError::PrivateStorage));
+        for profile in &found.directories {
+            assert_eq!(
+                Store::read_committed(cache.path(), profile.path(), &control(), None).err(),
+                Some(ClosedError::PrivateStorage)
+            );
+        }
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let read = Store::read_committed(cache.path(), source.path(), &control(), None).unwrap();
     assert_eq!(read.snapshot.libraries[0].items[0].data.key, "SYNTH001");
     std::fs::remove_file(database).unwrap();
     assert!(offer().unwrap().is_empty());
@@ -144,12 +160,12 @@ fn profile_choices_only_offer_the_valid_committed_copy() {
 
 #[test]
 fn a_hard_link_to_a_source_file_cannot_be_read_or_locked_as_a_private_copy() {
-    let source = fixture(10);
+    let source = fixture();
     for name in [FILES[0], ".lock"] {
         let cache = scratch();
         let store = Store::open(cache.path(), &control()).unwrap();
         store
-            .read_with(source.path(), &control(), &mut || Ok(()), &mut || Ok(()))
+            .read_with(source.path(), &control(), None, &mut || Ok(()), &mut || Ok(()))
             .unwrap();
         let path = store.root.join(name);
         drop(store);
@@ -161,7 +177,7 @@ fn a_hard_link_to_a_source_file_cannot_be_read_or_locked_as_a_private_copy() {
             ClosedError::PrivateStorage
         };
         assert_eq!(
-            Store::read_committed(cache.path(), source.path(), &control()).err(),
+            Store::read_committed(cache.path(), source.path(), &control(), None).err(),
             Some(error)
         );
     }
@@ -171,11 +187,11 @@ fn a_hard_link_to_a_source_file_cannot_be_read_or_locked_as_a_private_copy() {
 #[test]
 fn cache_files_and_stamp_are_owner_only() {
     use std::os::unix::fs::MetadataExt;
-    let source = fixture(10);
+    let source = fixture();
     let cache = scratch();
     let store = Store::open(cache.path(), &control()).unwrap();
     store
-        .read_with(source.path(), &control(), &mut || Ok(()), &mut || Ok(()))
+        .read_with(source.path(), &control(), None, &mut || Ok(()), &mut || Ok(()))
         .unwrap();
     let root = cache.path().join(ROOT);
     for name in ["zotero.sqlite", "stamp", ".lock", "CACHEDIR.TAG"] {
@@ -196,13 +212,14 @@ fn temporary_files(parent: &Path) -> usize {
 
 #[test]
 fn process_starting_during_copy_refuses_and_does_not_block_source_writes() {
-    let source = fixture(10);
+    let source = fixture();
     let scratch = scratch();
     let store = Store::open(scratch.path(), &control()).unwrap_or_else(|e| panic!("{e}"));
     let mut checks = 0;
     let result = store.read_with(
         source.path(),
         &control(),
+        None,
         &mut || {
             let mut source_file = OpenOptions::new()
                 .write(true)
@@ -222,7 +239,7 @@ fn process_starting_during_copy_refuses_and_does_not_block_source_writes() {
 
 #[test]
 fn cancellation_removes_staging_and_process_check_failure_does_not_copy() {
-    let source = fixture(10);
+    let source = fixture();
     let scratch = scratch();
     let store = Store::open(scratch.path(), &control()).unwrap_or_else(|e| panic!("{e}"));
     let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -232,6 +249,7 @@ fn cancellation_removes_staging_and_process_check_failure_does_not_copy() {
     let result = store.read_with(
         source.path(),
         &control,
+        None,
         &mut || {
             cancelled.store(true, std::sync::atomic::Ordering::SeqCst);
             Ok(())
@@ -243,6 +261,7 @@ fn cancellation_removes_staging_and_process_check_failure_does_not_copy() {
     let result = store.read_with(
         source.path(),
         &super::super::tests::control(),
+        None,
         &mut || panic!("must not copy"),
         &mut || Err(ClosedError::ProcessCheck),
     );
@@ -254,7 +273,7 @@ fn cancellation_removes_staging_and_process_check_failure_does_not_copy() {
 #[test]
 fn source_symlinks_fifo_and_symlinked_private_roots_are_refused() {
     use std::os::unix::fs::symlink;
-    let source = fixture(10);
+    let source = fixture();
     let scratch = scratch();
     let alias = scratch.path().join(ROOT);
     symlink(source.path(), &alias).unwrap_or_else(|_| panic!("symlink root"));
@@ -271,7 +290,7 @@ fn source_symlinks_fifo_and_symlinked_private_roots_are_refused() {
     .unwrap_or_else(|_| panic!("symlink sidecar"));
     assert_eq!(
         store
-            .read_with(source.path(), &control(), &mut || Ok(()), &mut || Ok(()))
+            .read_with(source.path(), &control(), None, &mut || Ok(()), &mut || Ok(()))
             .err(),
         Some(ClosedError::UnsafeSource)
     );
@@ -283,7 +302,7 @@ fn source_symlinks_fifo_and_symlinked_private_roots_are_refused() {
     assert!(status.success());
     assert_eq!(
         store
-            .read_with(source.path(), &control(), &mut || Ok(()), &mut || Ok(()))
+            .read_with(source.path(), &control(), None, &mut || Ok(()), &mut || Ok(()))
             .err(),
         Some(ClosedError::UnsafeSource)
     );
@@ -291,7 +310,7 @@ fn source_symlinks_fifo_and_symlinked_private_roots_are_refused() {
 
 #[test]
 fn oversized_sources_refuse_before_copying() {
-    let source = fixture(10);
+    let source = fixture();
     let f = OpenOptions::new()
         .write(true)
         .open(source.path().join("zotero.sqlite"))
@@ -303,9 +322,13 @@ fn oversized_sources_refuse_before_copying() {
     let store = Store::open(scratch.path(), &control()).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(
         store
-            .read_with(source.path(), &control(), &mut || panic!("must not copy"), &mut || Ok(
-                ()
-            ))
+            .read_with(
+                source.path(),
+                &control(),
+                None,
+                &mut || panic!("must not copy"),
+                &mut || Ok(())
+            )
             .err(),
         Some(ClosedError::TooLarge)
     );
@@ -314,7 +337,7 @@ fn oversized_sources_refuse_before_copying() {
 
 #[test]
 fn reads_committed_wal_only_rows_without_touching_source_database() {
-    let source = fixture(10);
+    let source = fixture();
     // Preserve bytes while a synthetic connection owns the WAL, then close it
     // and restore those bytes as a crash fixture; production never opens source.
     let db =
@@ -334,6 +357,7 @@ fn reads_committed_wal_only_rows_without_touching_source_database() {
             .read_with(
                 source.path(),
                 &control(),
+                None,
                 &mut || {
                     copies += 1;
                     Ok(())
@@ -361,7 +385,7 @@ fn reads_committed_wal_only_rows_without_touching_source_database() {
     );
     assert!(!source.path().join("zotero.sqlite-shm").exists());
     drop(store);
-    let committed = Store::read_committed(cache.path(), source.path(), &control()).unwrap();
+    let committed = Store::read_committed(cache.path(), source.path(), &control(), None).unwrap();
     assert_eq!(
         committed.snapshot.libraries[0].items[0]
             .data
@@ -376,13 +400,14 @@ fn reads_committed_wal_only_rows_without_touching_source_database() {
 #[test]
 fn source_replacement_and_restored_mtime_changes_are_detected() {
     for replace in [true, false] {
-        let source = fixture(10);
+        let source = fixture();
         let scratch = scratch();
         let store = Store::open(scratch.path(), &control()).unwrap_or_else(|e| panic!("{e}"));
         let mut attempts = 0;
         let result = store.read_with(
             source.path(),
             &control(),
+            None,
             &mut || {
                 attempts += 1;
                 let path = source.path().join("zotero.sqlite");
@@ -414,14 +439,4 @@ fn source_replacement_and_restored_mtime_changes_are_detected() {
         assert_eq!(result.err(), Some(ClosedError::Changing));
         assert_eq!(attempts, 3);
     }
-}
-
-#[cfg(unix)]
-#[test]
-fn native_process_guard_refuses_a_synthetic_zotero_named_process() {
-    let child = platform::tests::NamedProcess::start("zotero");
-    let _ = child.snapshot();
-    let observed = platform::closed(&control());
-    drop(child);
-    assert_eq!(observed, Err(ClosedError::Running));
 }

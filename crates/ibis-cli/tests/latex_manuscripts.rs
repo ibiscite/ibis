@@ -16,11 +16,12 @@ use crate::corpus;
 use crate::readiness;
 use corpus::{Reader, TestResult, csl_json_reader, zotero_reader};
 use ibis_core::contract::{CitationRequest, ItemOutcome};
+use ibis_core::syntax::BibDialect;
 use ibis_engine::Cancellation;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::Duration;
 
 const FIXTURE: &str = "../../fixtures/latex";
@@ -42,7 +43,7 @@ fn tex_available() -> bool {
 }
 
 /// Runs `program` in `dir`; a timeout reports which program was still running.
-fn run(dir: &Path, program: &str, args: &[&str], limit: Duration) -> TestResult<()> {
+fn run(dir: &Path, program: &str, args: &[&str], limit: Duration) -> TestResult<ExitStatus> {
     let mut child = Command::new(program)
         .args(args)
         .current_dir(dir)
@@ -50,14 +51,14 @@ fn run(dir: &Path, program: &str, args: &[&str], limit: Duration) -> TestResult<
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
-    readiness::wait_for(&format!("{program} to exit"), limit, || {
+    let status = readiness::wait_for(&format!("{program} to exit"), limit, || {
         child.try_wait().transpose().ok_or("process is still running")
     })
     .inspect_err(|_| {
         let _ = child.kill();
         let _ = child.wait();
     })??;
-    Ok(())
+    Ok(status)
 }
 
 /// A title as letters and digits only, so case, punctuation and markup
@@ -107,7 +108,7 @@ fn compile(reader: &Reader, cases: &BTreeMap<String, Value>, style: &str, dir: &
     let mut names = BTreeMap::new();
     for (name, item) in &reader.items {
         let request: CitationRequest = serde_json::from_value(json!({
-            "items": [item], "form": "normal", "output": {"kind": "key", "syntax": "bibtex"}
+            "items": [item], "form": "normal", "output": BibDialect::Biblatex.output()
         }))?;
         let result = reader
             .engine
@@ -127,7 +128,11 @@ fn compile(reader: &Reader, cases: &BTreeMap<String, Value>, style: &str, dir: &
     std::fs::write(dir.join("main.tex"), manuscript(style))?;
     let limit = Duration::from_secs(300);
     run(dir, "pdflatex", &["-interaction=nonstopmode", "main"], limit)?;
-    run(dir, "biber", &["main"], limit)?;
+    let status = run(dir, "biber", &["main"], limit)?;
+    let biber_log = std::fs::read_to_string(dir.join("main.blg"));
+    if !status.success() {
+        return Err(format!("Biber {status}\n{}", biber_log.unwrap_or_default()).into());
+    }
     run(dir, "pdflatex", &["-interaction=nonstopmode", "main"], limit)?;
     let name_of = |text: &str| -> Option<String> {
         names
@@ -136,7 +141,7 @@ fn compile(reader: &Reader, cases: &BTreeMap<String, Value>, style: &str, dir: &
             .map(|(_, name)| name.clone())
     };
     // Biber's warnings and errors, each about one entry where it names one.
-    for line in std::fs::read_to_string(dir.join("main.blg"))?.lines() {
+    for line in biber_log?.lines() {
         if let Some(at) = line.find("WARN - ").or_else(|| line.find("ERROR - ")) {
             let message = &line[at..];
             let mut message = message.to_owned();
@@ -161,6 +166,14 @@ fn compile(reader: &Reader, cases: &BTreeMap<String, Value>, style: &str, dir: &
         .args(["-enc", "UTF-8", "main.pdf", "-"])
         .current_dir(dir)
         .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "pdftotext {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
     let page = String::from_utf8(output.stdout)?
         .split_whitespace()
         .collect::<Vec<_>>()

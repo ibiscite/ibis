@@ -6,15 +6,30 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { prefPieces, joinPrefs } from "../word/client.mjs";
 import { libreOffice } from "./writer.mjs";
 
 const office = libreOffice();
 const runner = fileURLToPath(new URL("writer.mjs", import.meta.url));
-const ibis = process.env.IBIS || fileURLToPath(new URL(process.platform === "win32"
-  ? "../../target/debug/ibis.exe" : "../../target/debug/ibis", import.meta.url));
+const ibis = process.env.IBIS;
+assert.ok(ibis, "Run cargo test --locked -p ibis --test all -- --exact plugins::libreoffice");
 const library = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
 @book{fen2023, author = {Fen, Rowan}, title = {Clouds over Invented Hills}, year = {2023}, publisher = {Paper Sky Press}}
 `;
+
+test("Word and Writer property pieces hold complete Unicode characters", () => {
+  const xml = "界".repeat(254) + "🐦ن";
+  const pieces = prefPieces(xml);
+  assert.ok(pieces.every(([, value]) => value.length <= 255 && value.isWellFormed()));
+  assert.equal(joinPrefs(pieces.reverse()), xml);
+});
+
+test("the headless runner prints Writer catalogue errors without starting LibreOffice", async () => {
+  const english = await readFile(new URL("../../locales/en-US.ftl", import.meta.url), "utf8");
+  const result = spawnSync(process.execPath, [runner, "read"], { encoding: "utf8", windowsHide: true });
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr.trim(), /^libreoffice-addon-document = (.+)$/m.exec(english)[1]);
+});
 
 function citation(field) {
   const match = /^ZOTERO_ITEM CSL_CITATION (\{.*\}) RND[\da-zA-Z]+$/u.exec(field.code);
@@ -23,7 +38,7 @@ function citation(field) {
 }
 
 for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", true]]) {
-  test(`headless Writer round trip with ${style}`, { skip: !office && "LibreOffice with bundled Python is absent" }, async (t) => {
+  test(`headless Writer round trip with ${style}`, { skip: !office && "LibreOffice with Python UNO is absent" }, async (t) => {
     const folder = await mkdtemp(join(tmpdir(), "ibis-writer-test-"));
     t.after(() => rm(folder, { recursive: true, force: true }));
     const config = join(folder, "ibis-config");
@@ -65,7 +80,6 @@ for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", tru
 
     const clean = { written: 0, changed: [], kept: [] };
     assert.deepEqual(writer("refresh"), clean);
-    assert.deepEqual(writer("refresh"), clean);
     const saved = await readFile(document);
     const refused = spawnSync(process.execPath, args("insert", "--key", "missing"), {
       env, encoding: "utf8", windowsHide: true, timeout: 120_000,
@@ -92,6 +106,18 @@ for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", tru
     assert.equal(entries.length, 2);
     assert.match(entries[0], /Clouds over [Ii]nvented [Hh]ills/);
     assert.match(entries[1], /Lanterns of the [Nn]orth/);
+
+    if (!notes) {
+      for (const target of ["chicago-notes-bibliography", "apa"]) {
+        writer("refresh", "--style", target);
+        const moved = writer("read").fields;
+        assert.deepEqual(moved.map(f => f.note), target === "apa" ? [0, 0, 0, 0] : [1, 2, 3, 0]);
+        assert.deepEqual(moved.slice(0, 3).map(f => citation(f).citationItems),
+          reopened.fields.slice(0, 3).map(f => citation(f).citationItems));
+        assert.match(moved[3].text, /Clouds/);
+        assert.deepEqual(writer("refresh"), clean);
+      }
+    }
 
     // A second citation at the end of a paragraph stays its own field.
     if (!notes) {

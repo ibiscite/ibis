@@ -4,6 +4,9 @@
   stdenv,
   rustPlatform,
   installShellFiles,
+  fetchurl,
+  python3,
+  autoPatchelfHook,
   poppler-utils,
   tesseract,
   # Read scanned PDF pages. Off leaves the helper looking only in the
@@ -26,6 +29,15 @@ let
     poppler-utils
     (tesseract.override { enableLanguages = ocrLanguages; })
   ];
+  pin = builtins.fromJSON (builtins.readFile ../scripts/pdfium.json);
+  host = stdenv.hostPlatform;
+  system = if host.isDarwin then "mac" else if host.isMusl then "linux-musl" else "linux";
+  arch = if host.isAarch64 then "arm64" else "x64";
+  target = "${system}-${arch}";
+  pdfium = fetchurl {
+    url = "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F${pin.build}/pdfium-${target}.tgz";
+    sha256 = pin.sha256.${target};
+  };
   # Nix updates this copy, so Ibis never offers to update itself.
   env = {
     IBIS_PACKAGER = "Nix";
@@ -51,13 +63,15 @@ rustPlatform.buildRustPackage {
   # folder; CI runs them on every pull request.
   doCheck = false;
 
-  nativeBuildInputs = [ installShellFiles ];
+  nativeBuildInputs = [ installShellFiles python3 ] ++ lib.optional host.isLinux autoPatchelfHook;
+  buildInputs = lib.optional host.isLinux stdenv.cc.cc.lib;
 
   # The page helper sits beside the program it serves, out of PATH.
   postInstall = ''
     mkdir -p $out/libexec/ibis
     mv $out/bin/ibis $out/bin/IbisOCR $out/libexec/ibis/
     ln -s ../libexec/ibis/ibis $out/bin/ibis
+    python3 scripts/pdfium.py ${target} --archive ${pdfium} --output "$out/libexec/ibis"
   ''
   + lib.optionalString (stdenv.buildPlatform.canExecute stdenv.hostPlatform) ''
     installShellCompletion --cmd ibis \
@@ -73,6 +87,6 @@ rustPlatform.buildRustPackage {
     homepage = "https://ibiscite.org";
     license = lib.licenses.agpl3Plus;
     mainProgram = "ibis";
-    platforms = lib.platforms.linux ++ [ "aarch64-darwin" ];
+    platforms = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
   };
 }

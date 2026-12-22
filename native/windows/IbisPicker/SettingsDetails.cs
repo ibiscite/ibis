@@ -19,6 +19,12 @@ public sealed partial class SettingsWindow
     private readonly Stack<SettingsDetailTarget> detailPath = new();
     private SettingsPageId activePage;
 
+    internal void RefreshSync()
+    {
+        if (detailPath.TryPeek(out var current) && current is SettingsDetailTargetLibrarySync)
+            DisplayDetail();
+    }
+
     private void ShowDetail(SettingsDetailTarget target)
     {
         DismissSearch();
@@ -35,10 +41,6 @@ public sealed partial class SettingsWindow
             else
                 DisplayDetail();
         }
-        else if (SettingsDeclaration.Pages.First(page => page.Id == activePage).Parent is { } parent)
-        {
-            SelectPage(parent);
-        }
     }
 
     private void DisplayDetail()
@@ -50,10 +52,10 @@ public sealed partial class SettingsWindow
 
     private StackPanel DetailContent(SettingsDetailTarget target, bool inline)
     {
-        var view = new StackPanel { Spacing = 4, Padding = inline ? new Thickness(0) : new Thickness(24, 0, 24, 24) };
+        var view = new StackPanel { Spacing = DesignTokens.GapTight, Padding = inline ? new Thickness(0) : new Thickness(DesignTokens.GapPage, 0, DesignTokens.GapPage, DesignTokens.GapPage) };
         var search = new TextBox { Visibility = Visibility.Collapsed };
         var problem = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var rows = new StackPanel { Spacing = 4 };
+        var rows = new StackPanel { Spacing = DesignTokens.GapTight };
         view.Children.Add(search);
         view.Children.Add(problem);
         view.Children.Add(rows);
@@ -126,12 +128,6 @@ public sealed partial class SettingsWindow
                     case SettingsDetailActionOpenLink open:
                         await Launcher.LaunchUriAsync(new Uri(open.Url));
                         return;
-                    case SettingsDetailActionLibrary library:
-                        if (library.Fix == PickerFix.OpenZotero)
-                            await Launcher.LaunchUriAsync(new Uri("zotero://select/library"));
-                        else
-                            repairLibrary(library.Fix);
-                        return;
                     case SettingsDetailActionRefresh: await Load(); return;
                     case SettingsDetailActionChange { Request: SettingsChangeRequestClearHistory history }:
                         // A private engine keeps its own last citation. Clear it on the picker's connection.
@@ -160,6 +156,14 @@ public sealed partial class SettingsWindow
                     case SettingsDetailActionAgent agent:
                         var reply = await engine.AiSettingsAsync(agent.Request, CancellationToken.None);
                         await Load(notice: reply.Outcome);
+                        break;
+                    case SettingsDetailActionPickFile { Purpose: SettingsFilePurpose.SyncFolder }:
+                        if (LibraryFilePicker.PickFolder(this, Text("settings-choose")) is { } syncFolder && view.IsLoaded)
+                        {
+                            if (detailPath.TryPeek(out var current) && current is SettingsDetailTargetLibrarySync)
+                                detailPath.Pop();
+                            ShowDetail(new SettingsDetailTargetLibrarySync(syncFolder));
+                        }
                         break;
                     case SettingsDetailActionPickFile { Purpose: SettingsFilePurpose.BackupFolder }:
                         if (LibraryFilePicker.PickFolder(this, Text("settings-choose")) is { } folder)
@@ -237,17 +241,21 @@ public sealed partial class SettingsWindow
             card.ContextFlyout = menu;
             ToolTipService.SetToolTip(card, key);
         }
-        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
         foreach (var control in row.Controls)
         {
             switch (control)
             {
+                case SettingsDetailControlButton { Action: SettingsDetailActionOpenLink link } open:
+                    controls.Children.Add(new HyperlinkButton { Content = open.Label, NavigateUri = new Uri(link.Url) });
+                    break;
                 case SettingsDetailControlButton press:
                     var button = new Button { Content = press.Label };
                     // Only the page's main action takes the accent, as Windows Settings marks it.
                     if (press.Main)
                         button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
                     AutomationProperties.SetName(button, $"{press.Label} · {row.Label}");
+                    AutomationProperties.SetHelpText(button, string.Join("\n", subtitle.OfType<string>()));
                     button.Click += async (_, _) => await perform(press.Action);
                     controls.Children.Add(button);
                     break;
@@ -276,7 +284,7 @@ public sealed partial class SettingsWindow
                     AutomationProperties.SetName(select, row.Label);
                     controls.Children.Add(select);
                     break;
-                case SettingsDetailControlEntry entry:
+                case SettingsDetailControlSecretEntry entry:
                     controls.Children.Add(Entry(entry, row.Label, perform));
                     break;
             }
@@ -286,53 +294,34 @@ public sealed partial class SettingsWindow
         return card;
     }
 
-    /// A text field with its button, as the engine declares it: what is typed goes back
-    /// with the entry's purpose and the field empties. A secret field is a PasswordBox.
-    private static StackPanel Entry(SettingsDetailControlEntry entry, string label, Func<SettingsDetailAction, Task> perform)
+    private static StackPanel Entry(SettingsDetailControlSecretEntry entry, string label, Func<SettingsDetailAction, Task> perform)
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
         var button = new Button { Content = entry.Label, IsEnabled = false };
         AutomationProperties.SetName(button, $"{entry.Label} · {label}");
-        Func<string> typed;
-        Action clear;
-        if (entry.Secret)
+        var field = new PasswordBox { PlaceholderText = entry.Placeholder, MinWidth = 240 };
+        AutomationProperties.SetName(field, label);
+        field.PasswordChanged += (_, _) => button.IsEnabled = !string.IsNullOrWhiteSpace(field.Password);
+        field.Unloaded += (_, _) => field.Password = "";
+        field.KeyDown += async (_, e) =>
         {
-            var field = new PasswordBox { PlaceholderText = entry.Placeholder, MinWidth = 240 };
-            AutomationProperties.SetName(field, label);
-            field.PasswordChanged += (_, _) => button.IsEnabled = !string.IsNullOrWhiteSpace(field.Password);
-            typed = () => field.Password;
-            clear = () => field.Password = "";
-            field.KeyDown += async (_, e) =>
+            if (e.Key == VirtualKey.Enter && button.IsEnabled)
             {
-                if (e.Key == VirtualKey.Enter && button.IsEnabled)
-                    await Send();
-            };
-            panel.Children.Add(field);
-        }
-        else
-        {
-            var field = new TextBox { PlaceholderText = entry.Placeholder, MinWidth = 240 };
-            AutomationProperties.SetName(field, label);
-            field.TextChanged += (_, _) => button.IsEnabled = !string.IsNullOrWhiteSpace(field.Text);
-            typed = () => field.Text;
-            clear = () => field.Text = "";
-            field.KeyDown += async (_, e) =>
-            {
-                if (e.Key == VirtualKey.Enter && button.IsEnabled)
-                    await Send();
-            };
-            panel.Children.Add(field);
-        }
+                e.Handled = true;
+                await Send();
+            }
+        };
+        panel.Children.Add(field);
         button.Click += async (_, _) => await Send();
         panel.Children.Add(button);
         return panel;
 
         async Task Send()
         {
-            var text = typed().Trim();
+            var text = field.Password.Trim();
             if (text.Length == 0)
                 return;
-            clear();
+            field.Password = "";
             await perform(new SettingsDetailActionChange(new SettingsChangeRequestEnter(entry.Purpose, text), false));
         }
     }
