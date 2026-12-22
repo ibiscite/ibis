@@ -71,7 +71,11 @@ impl LocalLibrary {
     }
 
     pub(crate) fn existing(base: &Path) -> Result<Option<Connection>> {
-        let root = base.join(paths::PROFILE);
+        // SQLite refuses a path through a link, and a home folder can be one.
+        let root = match base.join(paths::PROFILE).canonicalize() {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            root => root.map_err(unavailable)?,
+        };
         let path = root.join("library.sqlite");
         match private_database(&path, &root) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),

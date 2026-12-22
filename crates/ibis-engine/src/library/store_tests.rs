@@ -195,6 +195,21 @@ fn a_stale_snapshot_cannot_read_a_detached_pdf() {
 
 #[cfg(unix)]
 #[test]
+fn a_linked_home_folder_opens_and_reports_the_same_library() {
+    let real = tempfile::tempdir().unwrap();
+    let links = tempfile::tempdir().unwrap();
+    let home = links.path().join("home");
+    std::os::unix::fs::symlink(real.path(), &home).unwrap();
+    assert!(!LocalLibrary::has_records(&home).unwrap());
+    let mut library = LocalLibrary::open_in(&home).unwrap();
+    assert!(!LocalLibrary::has_records(&home).unwrap());
+    let fields = serde_json::from_value(serde_json::json!({"type":"book","title":"Invented tides"})).unwrap();
+    library.add(fields, None, None).unwrap().published.unwrap();
+    assert!(LocalLibrary::has_records(&home).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
 fn private_storage_refuses_links_and_replaced_bytes() {
     use std::os::unix::fs::{PermissionsExt, symlink};
     let home = TestHome::new().unwrap();
