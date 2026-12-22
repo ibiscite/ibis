@@ -23,11 +23,11 @@ impl LocalLibrary {
     /// A repeated or moved import is a refresh. Detaching stops observation
     /// and leaves both the record and the evidence needed to recognize it.
     pub fn import(&mut self, source: &LoadedLibrary, cancel: &Cancellation) -> Result<(), EngineError> {
-        let imported = self.ingest(source, cancel)?;
+        let imported = self.ingest(source, true, cancel)?;
         self.publish(imported.snapshot)
     }
 
-    fn ingest(&mut self, source: &LoadedLibrary, cancel: &Cancellation) -> Result<Imported, EngineError> {
+    fn ingest(&mut self, source: &LoadedLibrary, keep: bool, cancel: &Cancellation) -> Result<Imported, EngineError> {
         cancel.check()?;
         if source.cut_short || !source.damaged_keys.is_empty() {
             return Err(review(ErrorReason::DamagedEntry));
@@ -36,13 +36,15 @@ impl LocalLibrary {
             return Err(review(ErrorReason::DuplicateKey));
         }
         let file = (!matches!(source.kind, LibraryKind::Zotero | LibraryKind::ZoteroWeb)).then_some(&source.library);
-        self.apply(&source.snapshot, file, cancel)
+        self.apply(&source.snapshot, file, keep, cancel)
     }
 
+    /// Without `keep` the answer is the library as it would be, and nothing is saved.
     fn apply(
         &mut self,
         snapshot: &Snapshot,
         file: Option<&LibraryId>,
+        keep: bool,
         cancel: &Cancellation,
     ) -> Result<Imported, EngineError> {
         let private = file.is_none();
@@ -173,7 +175,18 @@ impl LocalLibrary {
             if let Some(candidate) = by_doi {
                 consider(candidate)?;
             }
-            if direct.is_none() && !private {
+            if let Some(&direct) = direct
+                && !private
+            {
+                // Entries that exchanged keys: a citation must not follow the key to another work.
+                let digest = Fingerprint::of_bytes(encoded.as_bytes());
+                if prior
+                    .get(&(true, scope.to_owned(), digest.as_str().to_owned()))
+                    .is_some_and(|owner| owner.is_some_and(|owner| owner != direct))
+                {
+                    return Err(review(ErrorReason::AdditionDuplicate));
+                }
+            } else if !private {
                 let digest = Fingerprint::of_bytes(encoded.as_bytes());
                 for (same_scope, name) in [(true, scope), (false, external.as_str())] {
                     if let Some(candidate) = prior.get(&(same_scope, name.to_owned(), digest.as_str().to_owned())) {
@@ -253,13 +266,28 @@ impl LocalLibrary {
             .collect();
         let snapshot = merge::snapshot(&tx, objects)?;
         cancel.check()?;
-        tx.commit().map_err(unavailable)?;
+        if keep {
+            tx.commit().map_err(unavailable)?;
+        }
         Ok(Imported {
             snapshot,
             refs,
             missing: !bases.is_empty(),
         })
     }
+}
+
+fn provider(state: &State) -> Result<Snapshot, EngineError> {
+    state
+        .index
+        .snapshot()
+        .merged_many(&[], |id| {
+            state
+                .libraries
+                .get(id)
+                .is_some_and(|info| matches!(info.kind, LibraryKind::Zotero | LibraryKind::ZoteroWeb))
+        })
+        .map_err(unavailable)
 }
 
 struct Imported {
@@ -296,7 +324,7 @@ impl Binding {
             snapshot,
             refs,
             missing,
-        } = local.ingest(file, cancel)?;
+        } = local.ingest(file, true, cancel)?;
         let saved = LoadedLibrary::new(local.id, LibraryKind::Snapshot, SourceCapability::SNAPSHOT, snapshot);
         let children = children(&file.snapshot, &refs);
         let children = Snapshot::new(children).map_err(unavailable)?;
@@ -417,17 +445,8 @@ impl Engine {
             return Ok(());
         }
         let mut local = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
-        let provider = state
-            .index
-            .snapshot()
-            .merged_many(&[], |id| {
-                state
-                    .libraries
-                    .get(id)
-                    .is_some_and(|info| matches!(info.kind, LibraryKind::Zotero | LibraryKind::ZoteroWeb))
-            })
-            .map_err(unavailable)?;
-        let imported = local.apply(&provider, None, &Cancellation::default())?;
+        let provider = provider(&state)?;
+        let imported = local.apply(&provider, None, true, &Cancellation::default())?;
         let children = Snapshot::new(children(&provider, &imported.refs)).map_err(unavailable)?;
         let mut next = (*state).clone();
         next.bind_desktop_refs(&imported.refs);
@@ -451,6 +470,20 @@ impl Engine {
         next.index = Arc::new(SnapshotIndex::updated(snapshot, &state.index));
         *self.shared.state.write().map_err(unavailable)? = Arc::new(next);
         self.shared.notify()
+    }
+
+    /// The person's library as the source open here has it now. Only the app
+    /// saves what a source reports: a command reading beside it could put an
+    /// older answer over a newer one.
+    pub(crate) fn observed_library(&self, settings: &Path, cancel: &Cancellation) -> Result<LocalLibrary, EngineError> {
+        let mut local = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
+        let registry = self.shared.sources.recover_lock();
+        let seen = match registry.slots.values().next() {
+            Some(slot) => local.ingest(&slot.loaded, false, cancel)?,
+            None => local.apply(&provider(&*self.state()?)?, None, false, cancel)?,
+        };
+        local.publish(seen.snapshot)?;
+        Ok(local)
     }
 
     /// Called only after the asynchronous opening has won the selection
@@ -551,6 +584,24 @@ mod tests {
             library.refresh().unwrap();
             assert_eq!(library.engine().snapshot().unwrap(), current);
         }
+    }
+
+    #[test]
+    fn entries_that_exchange_keys_never_exchange_their_citations() {
+        let home = TestHome::new().unwrap();
+        let mut library = LocalLibrary::open_in(&home.config_dir()).unwrap();
+        let path = home.path().join("invented.bib");
+        let mut import = |first: &str, second: &str| {
+            let text = format!("@book{{one,title={{{first}}}}}\n@book{{two,title={{{second}}}}}");
+            std::fs::write(&path, text).unwrap();
+            library.import(&ibis_sources::load_file(&path).unwrap(), &Cancellation::default())
+        };
+        import("Tides", "Lanterns").unwrap();
+        assert_eq!(
+            import("Lanterns", "Tides").unwrap_err().reason,
+            Some(ErrorReason::AdditionDuplicate)
+        );
+        import("Tides", "Lanterns, revised").unwrap();
     }
 
     #[test]
@@ -702,28 +753,28 @@ mod tests {
         engine.accept_file_reload(read).unwrap();
         assert_eq!(engine.accept_file_reload(stale).unwrap_err().code, ErrorCode::Cancelled);
         assert_eq!(engine.snapshot().unwrap().unique_key_owner("renamed"), Some(id));
-        let update =
-            || crate::picker::connection::update_library(Engine::new()?.without_file_watches(), &settings, cancel);
-        let committed = || {
-            let own = Engine::new().unwrap();
-            own.open_committed(&settings).unwrap();
-            own.snapshot().unwrap()
+        let current = || {
+            let engine = Engine::new().unwrap().without_file_watches();
+            crate::picker::connection::current_library(engine, &settings, cancel)
+                .unwrap()
+                .engine()
+                .snapshot()
+                .unwrap()
         };
+        // A document command reads the file's correction and leaves saving it to the app.
         write("corrected");
-        assert!(!committed().has_key("corrected"));
-        update().unwrap();
-        assert_eq!(committed().unique_key_owner("corrected"), Some(id));
+        assert_eq!(current().unique_key_owner("corrected"), Some(id));
         write("abandoned");
         let read = engine.prepare_file_reload(&path, cancel).unwrap();
         choose(false);
-        update().unwrap();
+        assert!(!current().has_key("abandoned"));
         assert_eq!(engine.accept_file_reload(read).unwrap_err().code, ErrorCode::Cancelled);
         let detached = Engine::new().unwrap();
         detached.open_committed(&settings).unwrap();
         let after = detached.snapshot().unwrap();
         assert_eq!(after.objects().len(), 1);
-        assert_eq!(after.unique_key_owner("corrected"), Some(id));
-        assert!(!after.has_key("abandoned"));
+        assert_eq!(after.unique_key_owner("renamed"), Some(id));
+        assert!(!after.has_key("corrected") && !after.has_key("abandoned"));
         assert!(detached.picker_file_uri(id, cancel).is_none());
     }
 }

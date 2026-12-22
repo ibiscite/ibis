@@ -722,30 +722,19 @@ impl PickerApplication {
         let state = Rc::downgrade(self);
         let app = app.downgrade();
         // The desktop's question takes the focus; that is no click away.
-        let asking = self.window.borrow().as_ref().map(|window| Rc::clone(&window.picker));
-        if let Some(picker) = &asking {
-            picker.outside.set(picker.outside.get() + 1);
-        }
-        let asking = Cell::new(asking);
-        let answered = move || {
-            if let Some(picker) = asking.take() {
-                picker.outside.set(picker.outside.get().saturating_sub(1));
-            }
-        };
+        let mut asking = self.window.borrow().as_ref().map(|window| Outside::new(&window.picker));
         glib::spawn_future_local(async move {
             let parent = match surface {
                 Some(surface) => shortcut::Parent::export(surface).await,
                 None => None,
             };
             let Some(parent) = parent else {
-                answered();
                 if let (Some(state), Some(app)) = (state.upgrade(), app.upgrade()) {
                     state.update_shortcut(&app, None, word("shortcuts-parent-unavailable"));
                 }
                 return;
             };
             let Ok(mut updates) = shortcut::start(application_id(), &parent) else {
-                answered();
                 if let (Some(state), Some(app)) = (state.upgrade(), app.upgrade()) {
                     state.update_shortcut(&app, None, word("shortcuts-failed"));
                 }
@@ -757,7 +746,7 @@ impl PickerApplication {
                     break;
                 };
                 if !matches!(update, Ok(Event::WaitingForApproval)) {
-                    answered();
+                    asking.take();
                     parent.take();
                 }
                 match update {
@@ -1330,6 +1319,24 @@ struct ReturnTarget {
     shown: Option<(DeliveryAction, Option<CopyReason>)>,
     started: Option<Instant>,
     press: Option<u64>,
+}
+
+/// A system window is open for the picker, which stays until this is dropped.
+struct Outside(std::rc::Weak<Picker>);
+
+impl Outside {
+    fn new(picker: &Rc<Picker>) -> Self {
+        picker.outside.set(picker.outside.get() + 1);
+        Self(Rc::downgrade(picker))
+    }
+}
+
+impl Drop for Outside {
+    fn drop(&mut self) {
+        if let Some(picker) = self.0.upgrade() {
+            picker.outside.set(picker.outside.get().saturating_sub(1));
+        }
+    }
 }
 
 enum Input {
@@ -5272,11 +5279,9 @@ impl Picker {
                 let dialog = gtk::FileDialog::builder().initial_name(name).build();
                 let window = self.search.root().and_downcast::<gtk::Window>();
                 let picker = Rc::downgrade(self);
-                self.outside.set(self.outside.get() + 1);
+                let outside = Outside::new(self);
                 dialog.save(window.as_ref(), gio::Cancellable::NONE, move |chosen| {
-                    if let Some(picker) = picker.upgrade() {
-                        picker.outside.set(picker.outside.get().saturating_sub(1));
-                    }
+                    drop(outside);
                     let destination = chosen
                         .ok()
                         .and_then(|file| file.path())
@@ -5573,11 +5578,9 @@ impl Picker {
             .initial_name("references.zip")
             .build();
         let picker = Rc::downgrade(self);
-        self.outside.set(self.outside.get() + 1);
+        let outside = Outside::new(self);
         save.save(Some(&window), gio::Cancellable::NONE, move |response| {
-            if let Some(picker) = picker.upgrade() {
-                picker.outside.set(picker.outside.get().saturating_sub(1));
-            }
+            drop(outside);
             if let Some(picker) = picker.upgrade()
                 && let Some(file) = response
                     .ok()
@@ -5832,7 +5835,7 @@ impl Picker {
         let folder = file
             .and_then(|file| std::path::Path::new(file).parent().map(gio::File::for_path))
             .filter(|folder| folder.query_exists(gio::Cancellable::NONE));
-        self.outside.set(self.outside.get() + 1);
+        let outside = Outside::new(self);
         settings::choose_file(
             &window,
             &self.library_extensions.borrow(),
@@ -5841,7 +5844,7 @@ impl Picker {
                 #[weak(rename_to = picker)]
                 self,
                 move |choice| {
-                    picker.outside.set(picker.outside.get().saturating_sub(1));
+                    drop(outside);
                     match choice {
                         settings::FileChoice::Selected(path) => picker.choose_source(path),
                         settings::FileChoice::Unavailable => {

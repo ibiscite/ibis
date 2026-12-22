@@ -832,6 +832,8 @@ fn manuscript_follows_reviewed_identity_after_rename_merge_and_restore() {
     assert!(request.needs_library());
     let renamed = answer(local.engine(), &request);
     assert!(renamed.edits[0].code.contains("Renamed"));
+    // The citation prints the same, so its text and look stay as they are.
+    assert!(renamed.edits[0].code_only);
     apply(&mut request, &renamed);
     let live = local.add(book("Final"), Some("final"), None).unwrap().item;
     local

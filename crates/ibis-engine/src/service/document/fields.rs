@@ -626,6 +626,12 @@ fn refresh(
                 if old_plain != Some(plain.as_str()) || !properties.contains_key("formattedCitation") {
                     properties.insert("formattedCitation".into(), Value::String(rtf(runs)));
                 }
+                // Corrected details that print the same leave the text, and
+                // what the person did to its look, alone.
+                let same = !convert
+                    && !new
+                    && field.text == plain
+                    && properties.get("formattedCitation").and_then(Value::as_str) == Some(rtf(runs).as_str());
                 properties.insert("plainCitation".into(), Value::String(plain.clone()));
                 properties.insert("noteIndex".into(), json!(field.note));
                 json.insert("properties".into(), Value::Object(properties));
@@ -640,10 +646,10 @@ fn refresh(
                         id: field.id.clone(),
                         expect: field.code.clone(),
                         code,
-                        paragraphs: vec![runs.clone()],
+                        paragraphs: if same { Vec::new() } else { vec![runs.clone()] },
                         text: plain,
                         indent: None,
-                        code_only: false,
+                        code_only: same,
                     });
                 }
             }

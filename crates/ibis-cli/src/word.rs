@@ -495,6 +495,29 @@ fn settings_stamp() -> Option<SystemTime> {
         .ok()
 }
 
+/// The person's library with what its source says now. A source that cannot
+/// answer in time leaves the details Ibis last had from it. The panes give up
+/// on a request after 20 seconds, so half of that is left for the document.
+fn current_library() -> Option<ibis_engine::library::store::LocalLibrary> {
+    let settings = settings_file()?;
+    let cancel = Cancellation::default();
+    let stop = cancel.clone();
+    let (send, read) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(
+            Engine::new().and_then(|engine| ibis_engine::picker::connection::current_library(engine, &settings, &stop)),
+        );
+    });
+    let answer = read.recv_timeout(Duration::from_secs(10));
+    cancel.cancel();
+    match answer {
+        Ok(Ok(library)) => return Some(library),
+        Ok(Err(failure)) => eprintln!("ibis: the linked library could not be read ({:?})", failure.code),
+        Err(_) => eprintln!("ibis: the linked library did not answer in time"),
+    }
+    None
+}
+
 fn settings_file() -> Option<PathBuf> {
     let root = ibis_engine::identity::config_dir()?;
     Some(root.join(ibis_engine::settings::PROFILE).join("settings.json"))
@@ -617,15 +640,8 @@ impl<'a> Libraries<'a> {
                     || args.get_flag("app-libraries")
             });
         own.then(|| {
-            // A source that cannot be read now leaves the details it last gave.
-            if let Some(settings) = settings_file()
-                && let Err(failure) = Engine::new().and_then(|engine| {
-                    ibis_engine::picker::connection::update_library(engine, &settings, &Cancellation::default())
-                })
-            {
-                eprintln!("ibis: the linked library could not be read ({:?})", failure.code);
-            }
-            ibis_engine::library::store::LocalLibrary::open()?
+            current_library()
+                .map_or_else(ibis_engine::library::store::LocalLibrary::open, Ok)?
                 .engine()
                 .document_fields(request, &Cancellation::default())
         })

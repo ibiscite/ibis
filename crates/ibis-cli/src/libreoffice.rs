@@ -31,7 +31,7 @@ pub(super) fn command() -> Command {
                 .subcommand_required(true)
                 .subcommand(
                     Command::new("insert")
-                        .arg(Arg::new("token").required(true))
+                        .arg(Arg::new("token").required(true).hide(true))
                         .about("The citation the picker sent, at the cursor"),
                 )
                 .subcommand(Command::new("bibliography").about("A bibliography at the cursor"))
