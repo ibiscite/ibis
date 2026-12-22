@@ -728,7 +728,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private func addReference() {
         guard !updates.restarting else { return }
         if panel.pickerIsOpen { panel.dismiss() }
-        showHome()
+        showHome(section: .library)
         homeWindow?.store.openAddReference()
     }
 

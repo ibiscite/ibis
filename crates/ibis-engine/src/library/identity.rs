@@ -70,7 +70,7 @@ pub(super) fn saved_record(
             aliases: vec![],
             warnings: vec![],
             identifiers: vec![],
-            added_at: None,
+            added_at: Some(jiff::Timestamp::now().to_string()),
         }
     };
     let used: std::collections::HashSet<_> = objects

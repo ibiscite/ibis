@@ -13,19 +13,17 @@ public sealed partial class IbisWindow
 
     private async Task ReadLibraryAsync(PickerEngine client)
     {
-        if (model is null)
+        await ReadLibraryBrowseAsync(client);
+        await ReadOverviewAsync(client);
+    }
+
+    private async Task ReadRecentDocumentsAsync()
+    {
+        if (model is not { } loaded)
             return;
-        var recent = LibraryFilePicker.RecentDocumentsAsync(model.DocumentExtensions);
-        try
-        {
-            await ReadOverviewAsync(client);
-        }
-        finally
-        {
-            var documents = await recent;
-            if (!closing.IsCancellationRequested)
-                RecentDocuments.ItemsSource = documents;
-        }
+        var documents = await LibraryFilePicker.RecentDocumentsAsync(loaded.DocumentExtensions);
+        if (!closing.IsCancellationRequested)
+            RecentDocuments.ItemsSource = documents;
     }
 
     private async void RecentDocumentClicked(object sender, RoutedEventArgs args)
@@ -45,7 +43,7 @@ public sealed partial class IbisWindow
         catch
         {
             overview = null;
-            LibrarySource.Visibility = Visibility.Collapsed;
+            librarySourceAvailable = false;
             ClearLibraryReport();
             throw;
         }
@@ -69,7 +67,7 @@ public sealed partial class IbisWindow
             BindAction(button, action);
             LibraryActions.Children.Add(button);
         }
-        LibrarySource.Visibility = Visibility.Visible;
+        librarySourceAvailable = overview.Kind.Length > 0;
     }
 
     private async Task CheckLibraryAsync(PickerEngine client)

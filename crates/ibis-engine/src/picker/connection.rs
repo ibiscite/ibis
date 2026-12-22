@@ -833,7 +833,18 @@ impl<'a> Connection<'a> {
         let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
         let engine = (self.services.engine)()?;
         let cancel = Cancellation::default();
-        crate::system_actions::open(&engine, saved, file, &cancel)?;
+        // A default picker opening records committed identities, including
+        // imports. An explicit file opening keeps its own source identities.
+        let committed = file
+            .is_none()
+            .then(|| engine.open_committed(&self.settings))
+            .transpose()?;
+        if !committed
+            .as_ref()
+            .is_some_and(|library| draft.items.iter().all(|(item, _)| &item.library == library))
+        {
+            crate::system_actions::open(&engine, saved, file, &cancel)?;
+        }
         let snapshot = engine.snapshot()?;
         if draft.items.iter().any(|(item, _)| snapshot.get(item).is_none()) {
             return Err(ErrorCode::NotFound.into());
@@ -1321,6 +1332,9 @@ impl<'a> Connection<'a> {
             }),
             ShellMethod::HomeModel => {
                 answer::<shell_methods::HomeModel>(params, |request| Ok(crate::home::model(request)))
+            }
+            ShellMethod::HomeBrowse => {
+                answer::<shell_methods::HomeBrowse>(params, |request| crate::home::browse(request, &self.settings))
             }
             ShellMethod::HomeOverview => answer::<shell_methods::HomeOverview>(params, |request| {
                 crate::home::overview(request, (self.services.engine)()?, self.settings.clone())

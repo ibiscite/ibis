@@ -5,8 +5,8 @@ mod relay;
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
 use ibis_core::contract::home::{
-    HomeJobRequest, HomeJobState, HomeLibraryOverview, HomeModel, HomeOverviewRequest, HomeReadRequest,
-    HomeStartRequest, HomeWork,
+    HomeBrowseRequest, HomeJobRequest, HomeJobState, HomeLibraryOverview, HomeLibraryQuery, HomeLibraryView, HomeModel,
+    HomeOverviewRequest, HomeReadRequest, HomeStartRequest, HomeWork,
 };
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction,
@@ -458,6 +458,13 @@ impl Stream {
         })
     }
 
+    pub fn home_browse(&mut self, query: HomeLibraryQuery) -> io::Result<HomeLibraryView> {
+        self.call::<shell_methods::HomeBrowse>(&HomeBrowseRequest {
+            language: catalogue::language(),
+            query,
+        })
+    }
+
     /// The Library page the window starts on with no document.
     pub fn home_overview(&mut self, library_file: Option<String>) -> io::Result<HomeLibraryOverview> {
         self.call::<shell_methods::HomeOverview>(&HomeOverviewRequest {
@@ -832,6 +839,10 @@ mod tests {
                 "system/reference-change" => decode::<SystemReferenceChanged>(reply.clone(), *id).map(drop),
                 "system/integration" => decode::<IntegrationResult>(reply.clone(), *id).map(drop),
                 "system/maintenance" => decode::<MaintenanceResult>(reply.clone(), *id).map(drop),
+                "home/model" => decode::<HomeModel>(reply.clone(), *id).map(drop),
+                "home/browse" => decode::<HomeLibraryView>(reply.clone(), *id).map(drop),
+                "home/overview" => decode::<HomeLibraryOverview>(reply.clone(), *id).map(drop),
+                "home/start" | "home/cancel" => decode::<HomeJobState>(reply.clone(), *id).map(drop),
                 _ => continue,
             };
             match decoded {

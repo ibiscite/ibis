@@ -11,6 +11,7 @@ pub(super) fn cases(s: &mut Session<'_>, root: &Path, file: &str) {
     system_actions(s, &state["highlight"], file);
     home(s, root, file);
     preview_cases(s);
+    offline_library(s, root, file);
 }
 
 fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
@@ -277,11 +278,11 @@ fn preview_cases(s: &mut Session<'_>) {
     );
 }
 
-fn job(s: &mut Session<'_>, file: &str, work: Value) -> Value {
+fn job<'a>(s: &mut Session<'_>, file: impl Into<Option<&'a str>>, work: Value) -> Value {
     s.run(ShellMethod::ChangesSubscribe, json!({}));
     let mut reply = s.run(
         ShellMethod::HomeStart,
-        json!({"language":Language::English,"library_file":file,"work":work}),
+        json!({"language":Language::English,"library_file":file.into(),"work":work}),
     );
     let deadline = Instant::now() + Duration::from_secs(10);
     while reply["running"] == true {
@@ -306,6 +307,7 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
     snapshot(
         &model,
         json!({"sections":[
+            {"section":"library","title":"My Library"},
             {"section":"this-document","title":"This Document"},
             {"section":"cited","title":"Cited"},
             {"section":"added-by-ai","title":"Added by AI"},
@@ -443,4 +445,142 @@ fn document(s: &mut Session<'_>, root: &Path) {
     assert!(after.contains("An Invented Lantern"), "{after}");
     assert_eq!(fs::read_to_string(&path).unwrap(), manuscript);
     assert_eq!(fs::read_to_string(&library).unwrap(), edited_library);
+}
+
+fn offline_library(s: &mut Session<'_>, root: &Path, configured: &str) {
+    use ibis_core::contract::home::HomeLibraryQuery;
+    use shell_methods::HomeBrowse;
+
+    let method = s.case::<HomeBrowse>();
+    let read = |s: &mut Session<'_>, query: &HomeLibraryQuery| {
+        s.run(method, json!({"language":Language::English,"query":query}))
+    };
+    let change = |s: &mut Session<'_>, change| job(s, None, json!({"action":"library-change","change":change}));
+    let added = change(
+        s,
+        json!({
+            "action":"add","title":"Synthetic River Survey","author":"Vale, Ada","year":"2024",
+            "notes":"First pass\nFollow up near the western bank."
+        }),
+    );
+    let item = &added["item"];
+    let mut query = HomeLibraryQuery {
+        query: "river".into(),
+        selected: Some(serde_json::from_value(item.clone()).unwrap()),
+        ..Default::default()
+    };
+    let found = read(s, &query);
+    assert_eq!(found["rows"].as_array().unwrap().len(), 1);
+    snapshot(
+        &found["selected"],
+        json!({
+            "item":item,"title":"Synthetic River Survey","year":"2024","notes":"First pass\nFollow up near the western bank."
+        }),
+    );
+    let edited = change(
+        s,
+        json!({
+            "action":"edit","item":item,"revision":found["selected"]["revision"],"title":"Synthetic River Survey",
+            "author":"Ada Vale","year":"2024","notes":"Revised prose\nAn unchanged second line."
+        }),
+    );
+    assert_eq!(edited["item"], *item);
+    change(s, json!({"action":"create-collection","name":"Water Studies"}));
+    let fresh = read(s, &query);
+    let collection = fresh["collections"][0]["id"].clone();
+    let revision = fresh["selected"]["revision"].clone();
+    change(
+        s,
+        json!({"action":"add-to-collection","item":item,"revision":revision,"collection":collection}),
+    );
+    query.collection = Some(collection.as_str().unwrap().to_owned());
+    assert_eq!(read(s, &query)["rows"][0]["item"], *item);
+    let copied = job(s, None, json!({"action":"copy-citation","items":[item]}));
+    assert!(!copied["text"].as_str().unwrap().is_empty());
+
+    change(s, json!({"action":"trash","item":item,"revision":revision}));
+    assert_eq!(read(s, &query)["rows"], json!([]));
+    query.trash = true;
+    let trash = read(s, &query);
+    assert_eq!(trash["selected"]["item"], *item);
+    assert_ne!(trash["selected"]["revision"], revision);
+    change(
+        s,
+        json!({"action":"restore","item":item,"revision":trash["selected"]["revision"]}),
+    );
+
+    query.trash = false;
+    query.collection = None;
+    change(s, json!({"action":"save-search","name":"River surveys","query":query}));
+    let saved = read(s, &query)["saved_searches"][0]["id"].as_str().unwrap().to_owned();
+    let file = root.join("river-import.ris");
+    std::fs::write(
+        &file,
+        "TY  - JOUR\nTI  - River Surveys at Night\nAU  - Ash, Al\nPY  - 2025\nER  - \n",
+    )
+    .unwrap();
+    change(s, json!({"action":"import-files","paths":[file]}));
+    let reopened = read(
+        s,
+        &HomeLibraryQuery {
+            saved_search: Some(saved),
+            selected: query.selected,
+            ..Default::default()
+        },
+    );
+    assert_eq!(reopened["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(reopened["query"]["query"], "river");
+    assert_eq!(
+        reopened["selected"]["notes"],
+        "Revised prose\nAn unchanged second line."
+    );
+
+    let library = crate::library::store::LocalLibrary::open_in(root).unwrap();
+    let snapshot = library.engine().snapshot().unwrap();
+    let item_ref = serde_json::from_value(item.clone()).unwrap();
+    let record = snapshot.get(&item_ref).unwrap().object.as_record().unwrap();
+    let key = record.citation_key().unwrap().unwrap();
+    let manuscript = root.join("offline-river.md");
+    std::fs::write(&manuscript, format!("An invented observation [@{key}, p. 4].\n")).unwrap();
+    let opened = job(s, None, json!({"action":"open-document","path":manuscript}));
+    assert_eq!(opened["report"]["citations"][0]["items"], json!([item]));
+
+    // The same document check can use My Library and the configured source.
+    std::fs::write(configured, "@book{harbor2026, title={Invented Harbor}, year={2026}}\n").unwrap();
+    std::fs::write(
+        &manuscript,
+        format!("An invented observation [@{key}]. See also [@harbor2026].\n"),
+    )
+    .unwrap();
+    let opened = job(s, None, json!({"action":"open-document","path":manuscript}));
+    let citations = opened["report"]["citations"].as_array().unwrap();
+    assert_eq!(citations.len(), 2);
+    assert_eq!(citations[0]["items"], json!([item]));
+    assert!(
+        citations[1]["items"][0]["key"]
+            .as_str()
+            .unwrap()
+            .ends_with("harbor2026")
+    );
+
+    let pdf = root.join("Invented tidal notes.pdf");
+    std::fs::write(
+        &pdf,
+        include_bytes!("../../../../../fixtures/native-macos/tidal-notebook.pdf"),
+    )
+    .unwrap();
+    let imported_pdf = change(s, json!({"action":"import-files","paths":[pdf]}));
+    let owned = imported_pdf["item"].clone();
+    let with_pdf = read(
+        s,
+        &HomeLibraryQuery {
+            pdf: Some(ibis_core::contract::home::HomeLibraryPdf::With),
+            selected: Some(serde_json::from_value(owned.clone()).unwrap()),
+            ..Default::default()
+        },
+    );
+    assert_eq!(with_pdf["selected"]["has_pdf"], true);
+    let opened = job(s, None, json!({"action":"open-reference","item":owned}));
+    assert!(opened["uri"].as_str().unwrap().starts_with("file:"));
+    assert!(!opened["uri"].as_str().unwrap().contains("Invented%20tidal%20notes"));
 }

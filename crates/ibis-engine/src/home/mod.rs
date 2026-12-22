@@ -6,12 +6,14 @@ mod document;
 mod library;
 mod references;
 
+pub(crate) use library::browse;
+
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
 use crate::request::{BibRequest, ItemSelector};
 use crate::{Cancellation, Engine, settings};
 use ibis_core::contract::home::*;
-use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, Language, Problem};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, Language, Problem};
 use ibis_os::sync::MutexExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
@@ -21,6 +23,7 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
     use HomeSection::*;
     HomeModel {
         sections: [
+            (Library, "home-my-library"),
             (ThisDocument, "home-document"),
             (Cited, "home-cited"),
             (AddedByAi, "home-added-by-ai"),
@@ -32,6 +35,10 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
         })
         .into(),
         document_extensions: document::EXTENSIONS.iter().map(|ext| (*ext).into()).collect(),
+        library_import_extensions: ibis_sources::library_file_extensions()
+            .chain(["pdf"])
+            .map(str::to_owned)
+            .collect(),
         cloud_folders: cloud::folders(),
         words: HomeWords {
             choose_document: words.get("home-choose-document"),
@@ -87,7 +94,7 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             finished_suffix: words.get("home-finished-suffix"),
             cancel: words.get("home-cancel"),
             documents: words.get("home-documents"),
-            library: words.get("picker-library-region"),
+            library: words.get("home-my-library"),
             needs_attention: words.get("home-needs-attention"),
             citations: words.get("home-citations"),
             bibliography: words.get("settings-project-bibliography"),
@@ -492,24 +499,74 @@ impl Work {
         }
         let defaults = settings::Settings::default();
         let saved = loaded.cites().unwrap_or(&defaults);
-        let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
         let work = request.work;
+        if let LibraryChange { change } = work {
+            let item = self.change_library(change).map_err(|error| self.words.error(error))?;
+            return Ok(HomeResult::LibraryChanged { item });
+        }
+        let explicit = request.library_file.is_some();
+        let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
+        let local = matches!(
+            work,
+            OpenDocument { .. }
+                | CheckDocument { .. }
+                | CheckDocumentLocal { .. }
+                | CopyCitation { .. }
+                | ReviewBibliography { .. }
+                | OpenReference { .. }
+                | ExportReferences { .. }
+                | FinishDocument { .. }
+                | ExportDocument { .. }
+                | RenameKey { .. }
+                | UndoRename { .. }
+                | Share { .. }
+                | Upload { .. }
+                | CheckLibrary {}
+        );
+        let committed = local
+            .then(|| self.engine.open_committed(&self.settings))
+            .transpose()
+            .map_err(|error| self.words.error(error))?;
+        // Actions on My Library rows work offline. Document jobs and actions on
+        // references from configured sources still need the selected source.
+        let committed_only = committed.as_ref().is_some_and(|library| match &work {
+            CopyCitation { items, .. } | ReviewBibliography { items, .. } | ExportReferences { items, .. } => {
+                items.iter().all(|item| &item.library == library)
+            }
+            OpenReference { item } => &item.library == library,
+            _ => false,
+        });
         if !matches!(
             work,
             ChooseDocument { .. } | StartReferences { .. } | ArchiveLink { .. }
         ) && let Some(source) = &source
+            && (explicit || !committed_only)
         {
             self.phase("home-loading-library")?;
-            crate::picker::open_library(
+            let read = crate::picker::open_library(
                 &self.engine,
                 source,
                 false,
                 saved.device.zotero_profile.as_deref(),
                 &self.cancel,
-            )
-            .map_err(|error| self.words.error(error))?;
+            );
+            if let Err(error) = read {
+                // A missing default file must not block opening a manuscript
+                // against the committed references still available offline.
+                let can_read_locally = !explicit
+                    && matches!(work, OpenDocument { .. } | CheckDocumentLocal { .. })
+                    && error.reason == Some(ErrorReason::MissingFile)
+                    && self
+                        .engine
+                        .snapshot()
+                        .is_ok_and(|snapshot| snapshot.objects().iter().any(|row| row.object.as_record().is_some()));
+                if !can_read_locally {
+                    return Err(self.words.error(error));
+                }
+            }
         }
         match work {
+            LibraryChange { .. } => unreachable!("handled before loading sources"),
             ChooseDocument { path } => Ok(HomeResult::Document {
                 document: self.document(path)?,
             }),
@@ -538,7 +595,10 @@ impl Work {
             Cited {} | CitedSinceOpening {} => self.cited(),
             CopyCitation { items, app } => self.copy(items, app, saved),
             ReviewBibliography { items, style } => self.bibliography(items, style, saved),
-            OpenReference { item } => self.open_reference(&item),
+            OpenReference { item } => match self.library_pdf(&item).map_err(|error| self.words.error(error))? {
+                Some(uri) => Ok(HomeResult::Open { uri }),
+                None => self.open_reference(&item),
+            },
             ExportReferences {
                 items,
                 format,

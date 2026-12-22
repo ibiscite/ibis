@@ -9,9 +9,19 @@ final class HomeStore: ObservableObject {
     var reviewSheet: [PickerStore.Anchor: CGRect] = [:]
     var didShowAction: ((HomeAction, @escaping () -> Void) -> Void)?
     @Published private(set) var model: HomeModel?
-    @Published private(set) var section: HomeSection = .thisDocument
+    @Published private(set) var section: HomeSection = .library
     @Published private(set) var document: HomeDocument?
-    /// The Library page's account of the library, shown while no document is open.
+    @Published private(set) var library: HomeLibraryView?
+    @Published private(set) var libraryReadError: String?
+    @Published private(set) var libraryFilters = LibraryFilters()
+    @Published private(set) var librarySavedSearch: String?
+    @Published private(set) var librarySelection: ItemRef?
+    @Published private(set) var libraryLoading = false
+    @Published var showingLibraryDetail = false
+    private var libraryTask: Task<Void, Never>?
+    private var pendingLibraryFiles: [String] = []
+
+    /// The configured library's file tools, also available from Cited.
     @Published private(set) var overview: HomeLibraryOverview?
     private var overviewTask: Task<Void, Never>?
     @Published private(set) var groups: [HomeCitedGroup] = []
@@ -172,7 +182,7 @@ final class HomeStore: ObservableObject {
             var seen = Set<ItemRef>()
             return (reports[.thisDocument]?.citations ?? []).flatMap(\.items).filter { seen.insert($0).inserted }
         case .cited: return citedReferences.map(\.item)
-        case .addedByAi, .share: return []
+        case .library, .addedByAi, .share: return []
         }
     }
 
@@ -226,7 +236,7 @@ final class HomeStore: ObservableObject {
     func select(_ section: HomeSection) {
         // Share is a sheet over the shown section, not a page of its own.
         if section == .share { sharing = true; return }
-        guard self.section != section else { return }
+        guard self.section != section, section != .thisDocument || document != nil else { return }
         if !busy { reviewing = nil }
         self.section = section
         if !busy { refresh() }
@@ -248,7 +258,9 @@ final class HomeStore: ObservableObject {
 
     func select(index: Int) -> Bool {
         guard let sections = model?.sections, sections.indices.contains(index) else { return false }
-        select(sections[index].section)
+        let requested = sections[index].section
+        guard requested != .thisDocument || document != nil else { return false }
+        select(requested)
         return true
     }
 
@@ -272,6 +284,9 @@ final class HomeStore: ObservableObject {
 
     func close() {
         task?.cancel()
+        libraryTask?.cancel()
+        overviewTask?.cancel()
+        pendingLibraryFiles.removeAll()
         Task { [engine] in await engine.closeHome() }
     }
 
@@ -280,7 +295,10 @@ final class HomeStore: ObservableObject {
         case .cited:
             readOverview()
             run(citedSinceOpening ? .citedSinceOpening : .cited)
-        case .thisDocument: readOverview()
+        case .library:
+            readLibrary()
+            readOverview()
+        case .thisDocument: break
         case .addedByAi, .share: break
         }
     }
@@ -306,19 +324,119 @@ final class HomeStore: ObservableObject {
         if busy {
             pendingDocument = (url, checkOnline)
         } else {
-            section = .thisDocument
+            // Keep the previous page until the engine has opened a document.
+            if document != nil { section = .thisDocument }
             run(checkOnline ? .chooseDocument(path: url.path) : .openDocument(path: url.path),
-                checkOnlineAfterChoosing: checkOnline)
+                in: .thisDocument, checkOnlineAfterChoosing: checkOnline)
         }
         return true
     }
 
     func drop(_ urls: [URL]) {
-        guard let file = urls.first(where: \.isFileURL) else { return }
-        if file.pathExtension.lowercased() == "pdf" {
-            if urls.count == 1 { dropPDF(file) }
-        } else {
-            open(file)
+        let files = urls.filter(\.isFileURL)
+        guard let file = files.first else { return }
+        let documentExtensions = Set(model?.documentExtensions ?? [])
+        if let manuscript = files.first(where: { documentExtensions.contains($0.pathExtension.lowercased()) }) {
+            open(manuscript)
+        } else if section == .library {
+            importLibraryFiles(files)
+        } else if file.pathExtension.lowercased() == "pdf", files.count == 1 {
+            dropPDF(file)
+        }
+    }
+
+    func chooseLibraryFiles() {
+        guard let window, let words = library?.words, !busy else { return }
+        let panel = NSOpenPanel()
+        panel.prompt = words.importFiles
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = (model?.libraryImportExtensions ?? [])
+            .compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
+        panel.allowsMultipleSelection = true
+        panel.beginSheetModal(for: window) { [weak self] result in
+            if result == .OK { self?.importLibraryFiles(panel.urls) }
+        }
+    }
+
+    private func importLibraryFiles(_ urls: [URL]) {
+        let paths = urls.filter(\.isFileURL).map(\.path)
+        guard !paths.isEmpty else { return }
+        if busy { pendingLibraryFiles.append(contentsOf: paths) }
+        else { changeLibrary(.importFiles(paths: paths)) }
+    }
+
+    func changeLibrary(_ change: HomeLibraryChange) {
+        run(.libraryChange(change: change), in: .library)
+    }
+
+    struct LibraryFilters {
+        var collection: String?
+        var pdf: HomeLibraryPdf?
+        var query = ""
+        var sort: HomeLibrarySort?
+        var trash = false
+
+        init() {}
+
+        init(_ query: HomeLibraryQuery) {
+            collection = query.collection
+            pdf = query.pdf
+            self.query = query.query
+            sort = query.sort
+            trash = query.trash
+        }
+
+        func request(savedSearch: String? = nil, selected: ItemRef? = nil) -> HomeLibraryQuery {
+            HomeLibraryQuery(collection: collection, pdf: pdf, query: query,
+                             savedSearch: savedSearch, selected: selected, sort: sort, trash: trash)
+        }
+    }
+
+    var displayedLibraryFilters: LibraryFilters {
+        if let librarySavedSearch, let query = library?.query, query.savedSearch == librarySavedSearch {
+            return LibraryFilters(query)
+        }
+        return libraryFilters
+    }
+
+    func setLibraryFilter<Value>(_ key: WritableKeyPath<LibraryFilters, Value>, to value: Value) {
+        var filters = displayedLibraryFilters
+        filters[keyPath: key] = value
+        libraryFilters = filters
+        librarySavedSearch = nil
+        readLibrary()
+    }
+
+    func selectLibrarySearch(_ id: String?) {
+        guard librarySavedSearch != id else { return }
+        librarySavedSearch = id
+        readLibrary()
+    }
+
+    func selectLibraryItem(_ item: ItemRef) {
+        showingLibraryDetail = true
+        guard librarySelection != item else { return }
+        librarySelection = item
+        readLibrary()
+    }
+
+    private func readLibrary() {
+        guard model != nil else { return }
+        libraryTask?.cancel()
+        let query = libraryFilters.request(savedSearch: librarySavedSearch, selected: librarySelection)
+        libraryLoading = true
+        libraryTask = Task { [weak self, engine] in
+            do {
+                let library = try await engine.homeBrowse(PickerWords.language, query: query)
+                guard !Task.isCancelled else { return }
+                self?.library = library
+                self?.libraryReadError = nil
+                self?.libraryLoading = false
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                libraryReadError = problem(error)
+                libraryLoading = false
+            }
         }
     }
 
@@ -772,13 +890,23 @@ final class HomeStore: ObservableObject {
         busy = true
         job = nil
         messages[destination] = nil
-        let source = libraryFile
+        let source: URL?
+        switch work {
+        case .copyCitation where destination == .library,
+             .reviewBibliography where destination == .library,
+             .openReference where destination == .library,
+             .libraryChange:
+            source = nil
+        default:
+            source = libraryFile
+        }
         task = Task { [weak self, startHome] in
             do {
                 let request = HomeStartRequest(language: PickerWords.language, libraryFile: source?.path, work: work)
                 for try await answer in try await startHome(request) {
                     try Task.checkCancellation()
                     if let opened = answer.openedDocument, self?.job?.openedDocument == nil {
+                        if destination == .thisDocument { self?.section = .thisDocument }
                         self?.setDocument(opened)
                     }
                     if !answer.running {
@@ -792,6 +920,7 @@ final class HomeStore: ObservableObject {
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 messages[destination] = problem(error)
+                if destination == .thisDocument, document == nil { messages[self.section] = messages[destination] }
                 end(section: destination)
             }
         }
@@ -802,11 +931,13 @@ final class HomeStore: ObservableObject {
                           onReport: ((HomeReport) -> Void)?) {
         guard let result = answer.result else {
             messages[destination] = answer.status
+            if destination == .thisDocument, document == nil { messages[section] = answer.status }
             end(section: destination)
             return
         }
         switch result {
         case let .document(next):
+            if destination == .thisDocument { section = .thisDocument }
             setDocument(next)
         case let .report(report):
             if let append = report.projectAppend { didAppendProject?(append) }
@@ -851,6 +982,11 @@ final class HomeStore: ObservableObject {
         case let .open(uri):
             if let url = URL(string: uri), NSWorkspace.shared.open(url) {}
             else { messages[destination] = PickerWords.text(.requestFailed) }
+        case let .libraryChanged(item):
+            if let item { librarySelection = item }
+            messages[destination] = answer.status
+            referenceRevision &+= 1
+            readLibrary()
         case let .library(message, path):
             let file = URL(fileURLWithPath: path)
             libraryFile = file
@@ -893,6 +1029,10 @@ final class HomeStore: ObservableObject {
         } else if let pendingDocument {
             self.pendingDocument = nil
             open(pendingDocument.url, checkOnline: pendingDocument.checkOnline)
+        } else if !pendingLibraryFiles.isEmpty {
+            let paths = pendingLibraryFiles
+            pendingLibraryFiles.removeAll()
+            changeLibrary(.importFiles(paths: paths))
         } else if let pendingCitedScope {
             self.pendingCitedScope = nil
             showCited(sinceOpening: pendingCitedScope)
