@@ -48,7 +48,7 @@ struct Pages {
     ids: Vec<OnboardingStepId>,
     parts: Vec<OnboardingPart>,
     skippable: Vec<bool>,
-    header: gtk::Label,
+    header: adw::WindowTitle,
     titles: Vec<&'static str>,
     back: gtk::Button,
     skip: gtk::Button,
@@ -103,7 +103,8 @@ impl Pages {
                 .text("onboarding-progress")
                 .replace("{IBIS_VALUE}", &(index + 1).to_string())
                 .replace("{IBIS_COUNT}", &self.ids.len().to_string());
-            self.header.set_label(&format!("{}\n{progress}", self.text(title)));
+            self.header.set_title(&self.text(title));
+            self.header.set_subtitle(&progress);
         }
         self.back.set_visible(index > 0);
         let landed = self.landed_text.borrow().is_some();
@@ -224,7 +225,7 @@ impl Welcome {
         let keep_open = keycap("");
 
         let parts = onboarding.steps.iter().map(|step| step.part).collect::<Vec<_>>();
-        let header = gtk::Label::builder().wrap(true).css_classes(["heading"]).build();
+        let header = adw::WindowTitle::new("", "");
         let try_marks = onboarding
             .try_steps
             .iter()
@@ -567,19 +568,10 @@ impl Welcome {
         ));
         pages.update();
 
-        let bar = adw::WrapBox::builder()
-            .child_spacing(design::GAP_RELATED)
-            .line_spacing(design::GAP_RELATED)
-            .margin_top(design::GAP_GROUP)
-            .margin_bottom(design::GAP_SECTION)
-            .margin_start(design::GAP_PAGE)
-            .margin_end(design::GAP_PAGE)
-            .build();
-        back.set_hexpand(true);
-        back.set_halign(gtk::Align::Start);
-        bar.append(&back);
-        bar.append(&skip);
-        bar.append(&next);
+        let bar = gtk::ActionBar::new();
+        bar.pack_start(&back);
+        bar.pack_end(&next);
+        bar.pack_end(&skip);
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&adw::HeaderBar::builder().title_widget(&header).build());
         toolbar.set_content(Some(&carousel));
@@ -688,7 +680,7 @@ impl Welcome {
     }
 }
 
-/// Let the two groups wrap at their natural widths, keeping reading order.
+/// Two columns side by side, stacked in reading order when the window or the text leaves no room.
 fn page(hero: &gtk::Widget, title: &str, line: &str, teach: &gtk::Box, content: &gtk::Box) -> gtk::Widget {
     let left = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -715,7 +707,7 @@ fn page(hero: &gtk::Widget, title: &str, line: &str, teach: &gtk::Box, content: 
     left.append(teach);
     content.set_hexpand(true);
     let columns = adw::WrapBox::builder()
-        .wrap_policy(adw::WrapPolicy::Natural)
+        .wrap_policy(adw::WrapPolicy::Minimum)
         .child_spacing(design::GAP_PAGE)
         .line_spacing(design::GAP_SECTION)
         .valign(gtk::Align::Center)
@@ -728,6 +720,7 @@ fn page(hero: &gtk::Widget, title: &str, line: &str, teach: &gtk::Box, content: 
     columns.append(content);
     gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
+        .hexpand(true)
         .child(&columns)
         .build()
         .upcast()
@@ -737,6 +730,7 @@ fn dim(text: &str) -> gtk::Label {
     gtk::Label::builder()
         .label(text)
         .wrap(true)
+        .max_width_chars(36)
         .xalign(0.0)
         .css_classes(["dim-label"])
         .build()
