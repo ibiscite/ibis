@@ -158,32 +158,28 @@ fn entries(source: &str) -> Result<BTreeMap<String, Facts>, String> {
     Ok(all)
 }
 
-/// The variables a message selects on, in its value or any attribute. A
-/// shell table cannot pick a form, so it never binds one of these.
-pub fn selectors(source: &str, id: &str) -> BTreeSet<String> {
-    entries(source)
-        .ok()
-        .and_then(|mut all| all.remove(id))
-        .map(|facts| facts.selectors)
-        .unwrap_or_default()
+/// The variables each message selects on, in its value or any attribute, by
+/// id. A shell table cannot pick a form, so it never binds one of these.
+pub fn selectors(source: &str) -> BTreeMap<String, BTreeSet<String>> {
+    each(source, |facts| facts.selectors)
 }
 
-/// The variables `id` selects on with a number as a key (`[0]`).
-pub fn numbered(source: &str, id: &str) -> BTreeSet<String> {
-    entries(source)
-        .ok()
-        .and_then(|mut all| all.remove(id))
-        .map(|facts| facts.numbered)
-        .unwrap_or_default()
+/// The variables each message selects on with a number as a key (`[0]`), by id.
+pub fn numbered(source: &str) -> BTreeMap<String, BTreeSet<String>> {
+    each(source, |facts| facts.numbered)
 }
 
 /// Each message's variables, in its value or any attribute, by id.
 pub fn variables(source: &str) -> BTreeMap<String, BTreeSet<String>> {
+    each(source, |facts| facts.variables)
+}
+
+fn each(source: &str, fact: impl Fn(Facts) -> BTreeSet<String>) -> BTreeMap<String, BTreeSet<String>> {
     entries(source)
         .unwrap_or_default()
         .into_iter()
         .filter(|(id, _)| !id.starts_with('-'))
-        .map(|(id, facts)| (id, facts.variables))
+        .map(|(id, facts)| (id, fact(facts)))
         .collect()
 }
 

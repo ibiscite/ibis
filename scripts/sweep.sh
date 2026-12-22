@@ -8,8 +8,10 @@
 #    only its build output.
 # 2. Build output, in every checkout including the main one. target/ goes once
 #    the checkout's own files are idle for IBIS_SWEEP_STALE_DAYS (3). Past
-#    IBIS_SWEEP_TARGET_MB (20480), its incremental data goes first, then the rest.
-#    A target written in the last 30 minutes is building and stays.
+#    IBIS_SWEEP_TARGET_MB (20480), the builds of Ibis's own crates go and the
+#    dependencies stay. Cargo keeps every old build, so a busy checkout can gain
+#    50 GB in a day. A target written in the last 3 minutes, or one a program
+#    runs from, stays.
 # 3. Scratch: ibis-* folders in the temporary folder untouched for a day, Ibis
 #    Xcode DerivedData idle for the stale days, and screenshots and clips in
 #    each checkout's .local/ untouched for the stale days. Notes there stay.
@@ -211,14 +213,23 @@ sweep() {
   freed=$((freed + size))
 }
 
+# The crates that live in this checkout, one a line.
+own() {
+  (cd "$1" && cargo tree --locked --offline --workspace --target all --prefix none --format '{p}' 2>/dev/null) |
+    awk '/ \((\/|[A-Za-z]:)/ {print $1}' | sort -u
+}
+
+running() { grep -qF -e "$1/" <<<"$(ps ax -o command= 2>/dev/null)"; }
+
 # Trims one checkout's build output: all of it when the checkout is idle,
-# otherwise down to the cap.
+# otherwise Ibis's own crates once it is over the cap.
 trim() {
-  local path=$1 target size before
+  local path=$1 target size crate crates
   for target in "$path/target" "$path/native/linux/target"; do
     [ -d "$target" ] || continue
     in_use "$target" && continue
-    [ -n "$(find "$target" -mmin -30 -print -quit 2>/dev/null)" ] && continue
+    [ -n "$(find "$target" -mmin -3 -print -quit 2>/dev/null)" ] && continue
+    running "$target" && continue
     size=$(kb "$target")
     if [ -z "$(find "$path" \( -name .git -o -name target -o -name node_modules -o -name .local -o -name .worktrees -o -name worktrees \) -prune \
         -o -type f -mmin "-$stale" -print -quit 2>/dev/null)" ]; then
@@ -226,12 +237,13 @@ trim() {
       gone "$target"
       freed=$((freed + size))
     elif [ "$size" -gt "$cap" ]; then
-      before=$size
       say "trim $target ($((size / 1048576)) GB is over the cap)"
-      $dry || find "$target" -maxdepth 3 -type d -name incremental -prune -exec rm -rf {} +
-      size=$($dry && echo "$size" || kb "$target")
-      if [ "$size" -gt "$cap" ]; then gone "$target"; size=0; fi
-      freed=$((freed + before - size))
+      $dry && continue
+      crates=()
+      while IFS= read -r crate; do crates+=(-p "$crate"); done < <(own "$(dirname "$target")")
+      # Cargo waits here for a build that has just started.
+      [ ${#crates[@]} -gt 0 ] && (cd "$(dirname "$target")" && cargo clean --quiet --offline --target-dir "$target" "${crates[@]}")
+      freed=$((freed + size - $(kb "$target")))
     fi
   done
 }

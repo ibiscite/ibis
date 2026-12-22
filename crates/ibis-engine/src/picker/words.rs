@@ -609,10 +609,11 @@ mod tests {
                     ])
                     .map(|(key, id)| (key, id, "name")),
             );
+        let selectors = Language::ALL.map(|language| (language, parity::selectors(source(language))));
         let mut found = Vec::new();
         for (key, id, name) in filled {
-            for language in Language::ALL {
-                if parity::selectors(source(language), id).contains(name) {
+            for (language, selectors) in &selectors {
+                if selectors.get(id).is_some_and(|names| names.contains(name)) {
                     found.push(format!(
                         "{key} ({id}) fills in ${name}, which {} selects on",
                         language.tag()
@@ -628,14 +629,17 @@ mod tests {
     /// plural category of (decision 0080).
     #[test]
     fn no_plugin_word_selects_on_what_the_plugin_fills_in() {
+        let selectors = Language::ALL.map(|language| (language, parity::selectors(source(language))));
         let mut found = Vec::new();
         for (id, variables) in parity::variables(crate::catalogue::SOURCE) {
             if !id.starts_with("obsidian-") && !id.starts_with("word-pane-") {
                 continue;
             }
-            for language in Language::ALL {
-                for name in parity::selectors(source(language), &id)
-                    .intersection(&variables)
+            for (language, selectors) in &selectors {
+                for name in selectors
+                    .get(&id)
+                    .into_iter()
+                    .flat_map(|names| names.intersection(&variables))
                     .filter(|name| *name != COUNT)
                 {
                     found.push(format!("{id} selects on ${name} in {}", language.tag()));
@@ -651,6 +655,7 @@ mod tests {
     /// written into the text would be taken for the count.
     #[test]
     fn counted_words_agree_across_each_category() {
+        let numbered = Language::ALL.map(|language| (language, parity::numbered(source(language))));
         let mut found = Vec::new();
         for (id, variables) in parity::variables(crate::catalogue::SOURCE) {
             if !(id.starts_with("obsidian-") || id.starts_with("word-pane-")) || !variables.contains(COUNT) {
@@ -662,8 +667,13 @@ mod tests {
                 .map(|name| (name.clone(), format!("{{{name}}}")))
                 .collect();
             let args: Vec<(&str, &str)> = placeholders.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
-            for language in Language::ALL {
-                for name in parity::numbered(source(language), &id).intersection(&variables) {
+            for (language, numbered) in &numbered {
+                let language = *language;
+                for name in numbered
+                    .get(&id)
+                    .into_iter()
+                    .flat_map(|names| names.intersection(&variables))
+                {
                     found.push(format!("{id} keys ${name} by a number in {}", language.tag()));
                 }
                 let rules = crate::catalogue::rules_language(language, &id).tag();
