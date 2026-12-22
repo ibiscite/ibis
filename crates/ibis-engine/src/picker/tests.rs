@@ -1037,6 +1037,34 @@ fn page_menu_key_and_palette_follow_the_focused_occurrence_and_reject_stale_targ
 }
 
 #[test]
+fn adding_an_already_cited_reference_explains_how_to_repeat_with_the_typed_page() {
+    let (_dir, engine) = library(vec![json!({"id":"taylor","type":"book","title":"Taylor field notes",
+            "author":[{"family":"Taylor"}],"issued":{"date-parts":[[2026]]}})]);
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"taylor p12"}));
+    let first = act(&mut picker, &engine, json!({"intent":"add"}));
+    act(&mut picker, &engine, json!({"intent":"type","query":"taylor p22"}));
+    let duplicate = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert_eq!(duplicate.citation.len(), 1);
+    let notice = duplicate.screen.notice.unwrap();
+    assert!(matches!(notice.kind, PickerNoticeKind::Remark));
+    assert!(notice.text.contains("Cite This Reference Again"));
+    let repeated = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"repeat","occurrence":first.citation[0].edit_target.occurrence}),
+    );
+    assert_eq!(
+        repeated
+            .citation
+            .iter()
+            .map(|entry| entry.details.locator.as_ref().unwrap().value.as_str())
+            .collect::<Vec<_>>(),
+        ["12", "22"]
+    );
+}
+
+#[test]
 fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
     let (dir, engine) = library(vec![
         json!({"id":"taylor","type":"book","title":"Taylor field notes",
