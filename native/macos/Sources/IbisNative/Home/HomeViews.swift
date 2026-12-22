@@ -824,7 +824,8 @@ private struct HomeShareSheet: View {
             }
             .padding(DesignTokens.gapSection)
         }
-        .frame(width: MacLayout.sheetSize.width, height: MacLayout.homeSize.height)
+        // Shorter than the window, so the buttons stay on screen.
+        .frame(width: MacLayout.sheetSize.width, height: MacLayout.sheetSize.height)
         .interactiveDismissDisabled(store.busy)
         .onChange(of: store.needsPackPreview, initial: true) { _, needed in
             if needed { store.preparePack() }
