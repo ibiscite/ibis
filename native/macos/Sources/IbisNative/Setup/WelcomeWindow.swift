@@ -58,7 +58,10 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
             finish: { [weak self] in self?.close() }
         ))
         host.sizingOptions = []
+        // Taking a controller shrinks the window to its empty view, so size it again.
+        let size = window.frame.size
         window.contentViewController = host
+        window.setContentSize(size)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -231,10 +234,11 @@ private struct WelcomeView: View {
                     page
                         .id(setup.step)
                         .transition(reduceMotion ? .identity : .opacity)
-                    navigation
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
+            .safeAreaBar(edge: .bottom, spacing: 0) { navigation }
+            .scrollEdgeEffectStyle(.hard, for: .bottom)
             .onChange(of: setup.step) { _, _ in scroll.scrollTo(0, anchor: .top) }
         }
         .background(alignment: .top) {
@@ -289,7 +293,7 @@ private struct WelcomeView: View {
             WelcomePage(title: title, line: line) {
                 symbol("books.vertical.fill")
             } teach: {
-                note(text(declaration.helloNote))
+                EmptyView()
             } content: {
                 WelcomeForm { librarySetup }
             }
@@ -688,17 +692,18 @@ private struct WelcomeView: View {
     /// Back and Continue in the standard place; practice pages add Skip
     /// Practice, which goes on to Where you write, until the citation lands.
     private var navigation: some View {
-        VStack(alignment: .trailing, spacing: DesignTokens.gapRelated) {
-            if index > 0 {
-                Button(text("onboarding-back")) { go(to: steps[index - 1]) }
-                    .buttonStyle(.glass)
-            }
+        HStack(spacing: DesignTokens.gapRelated) {
             if current?.skippable == true, setup.landed == nil,
                let after = steps.indices.last(where: { declaration.steps[$0].part == .practice }).map({ $0 + 1 }),
                after < steps.count {
                 Button(text(declaration.skipPractice)) { go(to: steps[after]) }
                     .buttonStyle(.plain)
                     .foregroundStyle(supportingInk)
+            }
+            Spacer()
+            if index > 0 {
+                Button(text("onboarding-back")) { go(to: steps[index - 1]) }
+                    .buttonStyle(.glass)
             }
             Button(continueTitle) {
                 if isLast { finish() } else { go(to: steps[index + 1]) }
@@ -709,8 +714,8 @@ private struct WelcomeView: View {
             .anchor(.systemButton, if: ReviewState.requested != nil)
         }
         .macTextStyle(.body)
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding([.horizontal, .bottom], DesignTokens.gapPage)
+        .padding(.horizontal, DesignTokens.gapPage)
+        .padding(.vertical, DesignTokens.gapRelated)
     }
 
     private var continueTitle: String {
@@ -749,11 +754,12 @@ private struct WelcomePage<Illustration: View, Teach: View, Content: View>: View
                 teach
                     .padding(.top, DesignTokens.gapRelated)
             }
+            // Grouped rows bring this margin themselves.
+            .padding(.horizontal, DesignTokens.gapPage)
             content
                 .frame(maxWidth: .infinity)
         }
         .multilineTextAlignment(.leading)
-        .padding(.horizontal, DesignTokens.gapPage)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

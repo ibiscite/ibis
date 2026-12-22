@@ -1594,7 +1594,7 @@ fn quote_rtf(quote: &str, citation: &str) -> Option<String> {
 
 #[test]
 fn citing_a_standalone_pdf_does_not_ask_for_a_printed_page() {
-    let root = tempfile::tempdir().unwrap();
+    let root = crate::test_support::scratch();
     let file = root.path().join("invented.pdf");
     std::fs::write(&file, b"%PDF-invented").unwrap();
     let engine = Engine::new().unwrap();
@@ -1662,7 +1662,7 @@ mod tests {
 
     #[test]
     fn reading_and_scan_review_save_only_selected_text_on_the_authorized_revision() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::test_support::scratch();
         let engine = Engine::new().unwrap();
         let settings = root.path().join("settings.json");
         let mut cx = Context {
@@ -1785,7 +1785,7 @@ mod tests {
 
     #[test]
     fn a_library_passage_and_the_reader_cite_the_printed_label_after_reopen() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::test_support::scratch();
         let settings = root.path().join("settings.json");
         let bib = root.path().join("voyage.bib");
         std::fs::write(

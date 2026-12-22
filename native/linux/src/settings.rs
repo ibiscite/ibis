@@ -265,6 +265,7 @@ impl Settings {
             for group in &page.groups {
                 let section = adw::PreferencesGroup::new();
                 let mut drawn = false;
+                let mut inline_pages = Vec::new();
                 // The rarer settings fold into one expander row under the page's everyday ones.
                 let folded = group.collapsed.then(|| {
                     let fold = adw::ExpanderRow::builder()
@@ -351,16 +352,19 @@ impl Settings {
                                 header.add_suffix(&press);
                                 header.set_activatable_widget(Some(&press));
                             } else {
-                                let inline = detail.inline(target.clone());
-                                // The access row already carries the title and explanation.
-                                let anchor: gtk::Widget = if matches!(target, SettingsDetailTarget::PauseAi {}) {
-                                    inline.clone().upcast()
-                                } else {
-                                    place(header.upcast_ref());
-                                    header.upcast()
-                                };
-                                place(inline.upcast_ref());
-                                drawn = true;
+                                // A page drawn in place is a group of its own, headed by its row's words.
+                                let inline = adw::PreferencesGroup::new();
+                                // These pages already open with their name and explanation.
+                                if !matches!(
+                                    target,
+                                    SettingsDetailTarget::PauseAi {} | SettingsDetailTarget::AboutVersion {}
+                                ) {
+                                    inline.set_title(&header.title());
+                                    inline.set_description(header.subtitle().as_deref());
+                                }
+                                inline.add(&detail.inline(target.clone()));
+                                let anchor = inline.clone().upcast();
+                                inline_pages.push(inline);
                                 targets.push((
                                     Hit {
                                         page: page.id,
@@ -537,6 +541,9 @@ impl Settings {
                 // A heading over rows this window does not draw would stand alone.
                 if drawn {
                     shown.add(&section);
+                }
+                for inline in &inline_pages {
+                    shown.add(inline);
                 }
             }
             if page.id == PageId::Shortcuts {

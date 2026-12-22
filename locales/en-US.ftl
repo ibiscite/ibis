@@ -2732,7 +2732,6 @@ settings-welcome-library-line = Start with an empty library or connect another s
 settings-welcome-library-footer = Continue to use Ibis offline. You can connect a source later in Settings.
 settings-welcome-office-footer = Your Mac asks for your password once. Then reopen Word, PowerPoint or Excel and choose Ibis on the Home tab.
 settings-welcome-paste-sentence = as information theory showed
-settings-welcome-intro-note = Keep references in Ibis or cite from a library you already use.
 settings-welcome-writing-title = Where do you write?
 settings-welcome-writing-line = Choose all that apply. The first sets your default.
 settings-welcome-writing-footer = Everything else stays one switch away in Settings, so nothing is locked in.

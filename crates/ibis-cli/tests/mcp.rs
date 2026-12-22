@@ -916,23 +916,18 @@ fn direct_cli_json_call_and_tool_return_the_same_styles_or_refusal() {
 
 #[test]
 fn mcp_operation_timing_is_opt_in_and_does_not_change_stdout() {
+    use ibis_engine::test_support::TestHome;
     use std::io::Write;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
-    let home = tempfile::tempdir().unwrap();
+    let home = TestHome::new().unwrap();
     let root = home.path();
     let library = root.join("invented-private-path.bib");
     std::fs::write(&library, BIB).unwrap();
     let mut stdout = None;
     for diagnostics in ["0", "1"] {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_ibis"))
-            .env("HOME", root)
-            .env("APPDATA", root)
-            .env("LOCALAPPDATA", root)
-            .env("XDG_CONFIG_HOME", root)
-            .env("XDG_RUNTIME_DIR", root)
-            .env("IBIS_CONFIG_DIR", root)
-            .env("IBIS_TEST_PROFILE", "1")
+        let mut child = home
+            .command(env!("CARGO_BIN_EXE_ibis"))
             .env("IBIS_OPERATION_TIMINGS", diagnostics)
             .arg("mcp")
             .arg("--file")

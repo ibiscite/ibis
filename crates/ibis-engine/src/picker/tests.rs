@@ -3256,7 +3256,12 @@ fn open_reference_resolves_a_pasted_identifier_without_a_library_hit_or_online_l
         act(&mut picker, &engine, json!({"intent":"type","query":query}));
         let state = act(&mut picker, &engine, json!({"intent":"type","query":">open reference"}));
         assert_eq!(
-            state.palette.unwrap().action,
+            // The Mac's own Open "references.bib" also matches these words.
+            state
+                .palette
+                .unwrap()
+                .action
+                .filter(|id| *id == PickerActionId::OpenReference),
             uri.map(|_| PickerActionId::OpenReference),
             "{query}"
         );

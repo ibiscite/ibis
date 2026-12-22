@@ -21,6 +21,7 @@
 
 /* Inline picker notices use the same card surface as the citation. */
 .ibis-state-card { padding: var(--ibis-gap-group); }
+.ibis-action-row { padding: var(--ibis-gap-related) 0; }
 .ibis-format-mark { margin-left: var(--ibis-gap-related); font-weight: 600; }
 
 /* Alt+number uses a keycap on the window's own surface. */
