@@ -45,6 +45,21 @@ test("Tab while a search is delayed stages just the new result once", async () =
   assert.deepEqual(staged, ["fen"]);
 });
 
+test("a refused search cancels the queued Add without replaying it on the old selection", async () => {
+  const sent = [];
+  const session = pickerSession(() => ({}), async (_, { frame }) => {
+    if (frame.method === "library/open") return { jsonrpc: "2.0", id: frame.id, result: opening("ready", 1) };
+    sent.push(frame.params.intent);
+    if (frame.params.query === "refused") throw Error("refused");
+    return { jsonrpc: "2.0", id: frame.id, result: { revision: frame.id } };
+  }, "unavailable");
+  const results = await Promise.allSettled([session.type("refused"), session.act({ intent: "add" })]);
+  assert.deepEqual(results.map(r => r.status), ["rejected", "rejected"]);
+  await session.type("fen");
+  await session.act({ intent: "add" });
+  assert.deepEqual(sent, ["type", "type", "add"]);
+});
+
 const opening = (condition, revision, state = { revision }) => ({ revision, state, libraries: [{ condition }] });
 
 test("adjacent typing coalesces without crossing an action or losing moves", async () => {

@@ -205,7 +205,18 @@ export function pickerSession(opening, call, unavailable, { follow, suggestions 
     queue = turn.catch(() => {});
     return turn;
   }
-  const act = (intent) => enqueue((input) => send("picker/act", input), intent);
+  // A refused Type leaves the old highlight in place. Keep the dependency
+  // even when the next Type is already queued behind this Add.
+  let search;
+  function act(intent) {
+    const required = intent.intent === "add" ? search : null;
+    const reply = enqueue(async input => {
+      if (required) await required;
+      return send("picker/act", input);
+    }, intent);
+    if (intent.intent === "type") search = reply;
+    return reply;
+  }
   return {
     close,
     onLibraryChange(render, error) {
@@ -216,6 +227,7 @@ export function pickerSession(opening, call, unavailable, { follow, suggestions 
     // Opening again, keeping the citation, reads what changed in the library
     // and what was just highlighted in Zotero.
     reopen: () => enqueue(async () => {
+      search = null;
       opened = await open({ ...opening(), resume: true });
       return opened.state;
     }),

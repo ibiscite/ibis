@@ -3121,7 +3121,7 @@ fn bibliography_delivery_palette_requires_a_supported_shell_and_preview_entry() 
 fn tab_behind_a_search_stages_only_the_new_match() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
-    for query in ["", "missing", "vale"] {
+    for query in ["", "missing", "missing;", "vale"] {
         let old = act(&mut picker, &engine, json!({"intent":"type","query":query}));
         assert_eq!(old.screen.pending_typed_add.unwrap().key, crate::keys::TYPED_ADD);
     }
