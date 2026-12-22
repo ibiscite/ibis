@@ -255,11 +255,7 @@ function Field-Range($field) {
 # places still to visit do not move.
 function Convert-Notes($doc, $notes, $ids) {
   $moving = @{}
-  $movingNotes = @{}
-  foreach ($id in $ids) {
-    $moving[$id] = $true
-    if ($id -cmatch '^([ne][0-9]+)\.') { $movingNotes[$Matches[1]] = $true }
-  }
+  foreach ($id in $ids) { $moving[$id] = $true }
   if ($notes) {
     for ($i = $doc.Fields.Count; $i -ge 1; $i--) {
       if (!$moving["b$i"]) { continue }
@@ -278,27 +274,39 @@ function Convert-Notes($doc, $notes, $ids) {
   }
   foreach ($kind in 'n', 'e') {
     if ($kind -eq 'n') { $list = $doc.Footnotes } else { $list = $doc.Endnotes }
+    $nextStart = $null
     for ($j = $list.Count; $j -ge 1; $j--) {
       $note = $list.Item($j)
       $cites = @(for ($i = 1; $i -le $note.Range.Fields.Count; $i++) {
         if ($moving["$kind$j.$i"]) { $note.Range.Fields.Item($i) }
       })
       if (!$cites.Count) { continue }
-      $rest = [string]$note.Range.Text
-      foreach ($field in $cites) { $rest = $rest.Replace([string]$field.Result.Text, '') }
+      # Inspect only what lies outside the moved fields, even when Word
+      # displays field codes or the prose repeats a citation's exact text.
+      $part = $note.Range.Duplicate
+      $end = $part.End
+      $rest = ''
+      foreach ($field in $cites) {
+        $part.End = $field.Code.Start - 1
+        $rest += [string]$part.Text
+        $part.SetRange(($field.Result.End + 1), $end)
+      }
+      $rest += [string]$part.Text
       $start = $note.Reference.Start
       # "text.1" becomes "text (Vale, 2024)."; a note at the start of a paragraph,
       # or after a space, gets no space of its own before its citation.
       $before = if ($start -gt 0) { [string]$doc.Range($start - 1, $start).Text } else { '' }
-      # Moving last to first, the preceding citation is still a note mark.
-      $joined = $j -gt 1 -and $movingNotes["$kind$($j - 1)"] -and $list.Item($j - 1).Reference.End -eq $start
-      $spaced = $joined -or ($before -and $before -notmatch '^[\s\x02-\x0e]$')
+      $spaced = $before -and $before -notmatch '^[\s\x02-\x0e]$'
+      # Only a deleted mark needs a space in its place before the next citation.
+      $gone = !($rest -replace '[\s\x02.,;]')
+      if ($gone -and $note.Reference.End -eq $nextStart) { $doc.Range($start, $start).InsertBefore(' ') }
+      $nextStart = $start
       for ($k = $cites.Count - 1; $k -ge 0; $k--) {
         $target = $doc.Range($start, $start)
         $target.FormattedText = (Field-Range $cites[$k]).FormattedText
         if ($k -gt 0 -or $spaced) { $doc.Range($start, $start).InsertBefore(' ') }
       }
-      if (!($rest -replace '[\s\x02.,;]')) {
+      if ($gone) {
         $note.Delete()
       } else {
         for ($k = $cites.Count - 1; $k -ge 0; $k--) { $null = (Field-Range $cites[$k]).Delete() }
