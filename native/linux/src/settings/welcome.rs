@@ -175,9 +175,17 @@ impl Welcome {
             .hide_on_close(true)
             .default_width(WELCOME_WIDTH as i32)
             .default_height(WELCOME_HEIGHT as i32)
+            .width_request(360)
+            .height_request(294)
             .build();
         window.set_application(parent.application().as_ref());
 
+        // Two columns need room for text on each side, more at a larger text size.
+        let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+            adw::BreakpointConditionLengthType::MaxWidth,
+            600.0,
+            adw::LengthUnit::Sp,
+        ));
         let carousel = adw::Carousel::builder()
             .interactive(false)
             .allow_long_swipes(false)
@@ -328,7 +336,6 @@ impl Welcome {
             let content = gtk::Box::builder()
                 .orientation(gtk::Orientation::Vertical)
                 .spacing(design::GAP_GROUP)
-                .valign(gtk::Align::Center)
                 .build();
             let hero: gtk::Widget = match step.id {
                 OnboardingStepId::Hello => {
@@ -528,7 +535,10 @@ impl Welcome {
                     crate::icons::mark_image(72).upcast()
                 }
             };
-            carousel.append(&page(&hero, &title, &line, &teach, &content));
+            let (page, columns) = page(&hero, &title, &line, &teach, &content);
+            narrow.add_setter(&columns, "orientation", Some(&gtk::Orientation::Vertical.to_value()));
+            narrow.add_setter(&columns, "homogeneous", Some(&false.to_value()));
+            carousel.append(&page);
         }
 
         back.connect_clicked(glib::clone!(
@@ -577,6 +587,7 @@ impl Welcome {
         toolbar.set_content(Some(&carousel));
         toolbar.add_bottom_bar(&bar);
         window.set_content(Some(&toolbar));
+        window.add_breakpoint(narrow);
         window.set_default_widget(Some(&next));
         gtk::prelude::GtkWindowExt::set_focus(&window, Some(&next));
         Self {
@@ -601,8 +612,16 @@ impl Welcome {
         self.window.present();
     }
 
-    pub fn window(&self) -> &adw::Window {
-        &self.window
+    /// Runs `ask` when the first practice page comes up.
+    pub fn connect_practice(&self, ask: impl Fn(&adw::Window) + 'static) {
+        let (pages, window) = (Rc::downgrade(&self.pages), self.window.downgrade());
+        self.pages.carousel.connect_page_changed(move |_, _| {
+            if let (Some(pages), Some(window)) = (pages.upgrade(), window.upgrade())
+                && pages.step() == OnboardingStepId::Practice
+            {
+                ask(&window);
+            }
+        });
     }
 
     pub fn apply_login_default_once(&self) {
@@ -680,8 +699,14 @@ impl Welcome {
     }
 }
 
-/// Two columns side by side, stacked in reading order when the window or the text leaves no room.
-fn page(hero: &gtk::Widget, title: &str, line: &str, teach: &gtk::Box, content: &gtk::Box) -> gtk::Widget {
+/// One page filling the window, and its two columns: what it teaches, then what it sets up.
+fn page(
+    hero: &gtk::Widget,
+    title: &str,
+    line: &str,
+    teach: &gtk::Box,
+    content: &gtk::Box,
+) -> (gtk::ScrolledWindow, gtk::Box) {
     let left = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(design::GAP_GROUP)
@@ -706,10 +731,10 @@ fn page(hero: &gtk::Widget, title: &str, line: &str, teach: &gtk::Box, content: 
     teach.set_margin_top(design::GAP_RELATED);
     left.append(teach);
     content.set_hexpand(true);
-    let columns = adw::WrapBox::builder()
-        .wrap_policy(adw::WrapPolicy::Minimum)
-        .child_spacing(design::GAP_PAGE)
-        .line_spacing(design::GAP_SECTION)
+    content.set_valign(gtk::Align::Center);
+    let columns = gtk::Box::builder()
+        .homogeneous(true)
+        .spacing(design::GAP_PAGE)
         .valign(gtk::Align::Center)
         .margin_top(design::GAP_GROUP)
         .margin_bottom(design::GAP_GROUP)
@@ -718,12 +743,12 @@ fn page(hero: &gtk::Widget, title: &str, line: &str, teach: &gtk::Box, content: 
         .build();
     columns.append(&left);
     columns.append(content);
-    gtk::ScrolledWindow::builder()
+    let page = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .hexpand(true)
         .child(&columns)
-        .build()
-        .upcast()
+        .build();
+    (page, columns)
 }
 
 fn dim(text: &str) -> gtk::Label {

@@ -1177,6 +1177,17 @@ impl PickerApplication {
                 if editor.is_none() {
                     window.picker.delivery.focus.capture(&window.window);
                 }
+                // Welcome asks for the shortcut where it is first tried; without
+                // Welcome, or if that closed early, the picker asks as it appears.
+                window.window.connect_map({
+                    let owner = Rc::downgrade(self);
+                    let app = app.downgrade();
+                    move |window| {
+                        if let (Some(owner), Some(app)) = (owner.upgrade(), app.upgrade()) {
+                            owner.start_shortcut(&app, window);
+                        }
+                    }
+                });
                 if may_show_welcome {
                     let owner = Rc::downgrade(self);
                     let weak_window = Rc::downgrade(&window);
@@ -1195,16 +1206,20 @@ impl PickerApplication {
                                     owner.shortcut_status.borrow().as_deref(),
                                 );
                                 welcome.apply_login_default_once();
-                                owner.start_shortcut(&app, welcome.window());
+                                let owner = Rc::downgrade(&owner);
+                                let app = app.downgrade();
+                                welcome.connect_practice(move |welcome| {
+                                    if let (Some(owner), Some(app)) = (owner.upgrade(), app.upgrade()) {
+                                        owner.start_shortcut(&app, welcome);
+                                    }
+                                });
                             } else {
                                 window.present(token.as_deref());
-                                owner.start_shortcut(&app, &window.window);
                             }
                         }
                     })));
                 } else {
                     window.present(token);
-                    self.start_shortcut(app, &window.window);
                 }
                 window.picker.start(true);
                 if editor.is_none()
