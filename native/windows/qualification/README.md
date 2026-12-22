@@ -304,3 +304,24 @@ Ibis can restore earlier plain text when Windows gives it access to the
 clipboard. Other formats, an unavailable clipboard, and a later copy can
 prevent restoration. Windows controls its snipping and clipboard history
 settings.
+
+## My Library and documents
+
+Run the Home journey against a staged build on an unlocked Windows desktop.
+
+```powershell
+python -B native/windows/qualification/check-home.py "$bundle/IbisPicker.exe"
+```
+
+It uses an isolated profile and invented references and documents. It checks
+offline creation, a note edit, citation copy, search, refresh, a named search,
+Trash and Restore, and selection after narrow Back and after visiting a
+document. It checks a recent manuscript and its citation report after a prose
+edit, then restarts Ibis and reopens the restored reference and its notes.
+
+For the delayed file-provider check, use invented files and a provider that
+delays returning StorageItems. Drop a bibliography into My Library, then switch
+to Documents or Cited while the provider is pending. When the drop finishes,
+return to My Library and verify that the imported references are searchable and
+the unrelated document did not open. Repeat with a cancelled provider and
+verify that no reference or recent document was added.

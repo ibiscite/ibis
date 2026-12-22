@@ -5,8 +5,8 @@ mod relay;
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
 use ibis_core::contract::home::{
-    HomeJobRequest, HomeJobState, HomeLibraryOverview, HomeModel, HomeOverviewRequest, HomeReadRequest,
-    HomeStartRequest, HomeWork,
+    HomeBrowseRequest, HomeJobRequest, HomeJobState, HomeLibraryOverview, HomeLibraryQuery, HomeLibraryView, HomeModel,
+    HomeOverviewRequest, HomeReadRequest, HomeStartRequest, HomeWork,
 };
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction,
@@ -455,6 +455,13 @@ impl Stream {
     pub fn home_model(&mut self) -> io::Result<HomeModel> {
         self.call::<shell_methods::HomeModel>(&HomeReadRequest {
             language: catalogue::language(),
+        })
+    }
+
+    pub fn home_browse(&mut self, query: HomeLibraryQuery) -> io::Result<HomeLibraryView> {
+        self.call::<shell_methods::HomeBrowse>(&HomeBrowseRequest {
+            language: catalogue::language(),
+            query,
         })
     }
 

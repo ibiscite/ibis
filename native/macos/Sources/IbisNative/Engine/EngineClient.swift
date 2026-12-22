@@ -136,6 +136,12 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    func homeBrowse(_ language: Language, query: HomeLibraryQuery) async throws -> HomeLibraryView {
+        try await onQueue {
+            try self.read(HomeBrowseMethod.self, HomeBrowseRequest(language: language, query: query), restoring: false)
+        }
+    }
+
     /// The Library page's account of the library: a quick read, never a window job.
     func homeOverview(_ language: Language, libraryFile: URL?) async throws -> HomeLibraryOverview {
         try await onQueue {

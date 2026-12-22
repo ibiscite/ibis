@@ -6,6 +6,8 @@ mod document;
 mod library;
 mod references;
 
+pub(crate) use library::browse;
+
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
 use crate::request::{BibRequest, ItemSelector};
@@ -21,6 +23,7 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
     use HomeSection::*;
     HomeModel {
         sections: [
+            (Library, "home-my-library"),
             (ThisDocument, "home-document"),
             (Cited, "home-cited"),
             (AddedByAi, "home-added-by-ai"),
@@ -32,6 +35,10 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
         })
         .into(),
         document_extensions: document::EXTENSIONS.iter().map(|ext| (*ext).into()).collect(),
+        library_import_extensions: ibis_sources::library_file_extensions()
+            .chain(["pdf"])
+            .map(str::to_owned)
+            .collect(),
         cloud_folders: cloud::folders(),
         words: HomeWords {
             choose_document: words.get("home-choose-document"),
@@ -87,7 +94,7 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             finished_suffix: words.get("home-finished-suffix"),
             cancel: words.get("home-cancel"),
             documents: words.get("home-documents"),
-            library: words.get("picker-library-region"),
+            library: words.get("home-my-library"),
             needs_attention: words.get("home-needs-attention"),
             citations: words.get("home-citations"),
             bibliography: words.get("settings-project-bibliography"),
@@ -492,12 +499,40 @@ impl Work {
         }
         let defaults = settings::Settings::default();
         let saved = loaded.cites().unwrap_or(&defaults);
-        let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
         let work = request.work;
+        if let LibraryChange { change } = work {
+            let item = self.change_library(change).map_err(|error| self.words.error(error))?;
+            return Ok(HomeResult::LibraryChanged { item });
+        }
+        let explicit = request.library_file.is_some();
+        let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
+        let local = matches!(
+            work,
+            OpenDocument { .. }
+                | CheckDocument { .. }
+                | CheckDocumentLocal { .. }
+                | CopyCitation { .. }
+                | ReviewBibliography { .. }
+                | OpenReference { .. }
+                | ExportReferences { .. }
+                | FinishDocument { .. }
+                | ExportDocument { .. }
+                | RenameKey { .. }
+                | UndoRename { .. }
+                | Share { .. }
+                | Upload { .. }
+                | CheckLibrary {}
+        );
+        if local {
+            self.engine
+                .open_committed(&self.settings)
+                .map_err(|error| self.words.error(error))?;
+        }
         if !matches!(
             work,
             ChooseDocument { .. } | StartReferences { .. } | ArchiveLink { .. }
         ) && let Some(source) = &source
+            && (!local || explicit || matches!(work, CheckLibrary {}))
         {
             self.phase("home-loading-library")?;
             crate::picker::open_library(
@@ -510,6 +545,7 @@ impl Work {
             .map_err(|error| self.words.error(error))?;
         }
         match work {
+            LibraryChange { .. } => unreachable!("handled before loading sources"),
             ChooseDocument { path } => Ok(HomeResult::Document {
                 document: self.document(path)?,
             }),
@@ -538,7 +574,10 @@ impl Work {
             Cited {} | CitedSinceOpening {} => self.cited(),
             CopyCitation { items, app } => self.copy(items, app, saved),
             ReviewBibliography { items, style } => self.bibliography(items, style, saved),
-            OpenReference { item } => self.open_reference(&item),
+            OpenReference { item } => match self.library_pdf(&item).map_err(|error| self.words.error(error))? {
+                Some(uri) => Ok(HomeResult::Open { uri }),
+                None => self.open_reference(&item),
+            },
             ExportReferences {
                 items,
                 format,

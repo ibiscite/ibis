@@ -98,7 +98,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                       comparison = $comparison }
         }
 
-        if ($Action -cin @('HomeSelectLibrary', 'HomeSelectCited', 'HomeCitedSinceOpening', 'HomeCitedState',
+        if ($Action -cin @('HomeSelectLibrary', 'HomeSelectDocuments', 'HomeSelectCited', 'HomeCitedSinceOpening', 'HomeCitedState',
                           'HomeCitedFocusRefresh', 'HomeCitedClipboard', 'HomeCitedExportMenu') -and
             $root.Current.Name -ceq 'Ibis' -and -not $root.Current.IsOffscreen) {
             if ($Action -ceq 'HomeCitedExportMenu') {
@@ -114,6 +114,9 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 Add-Type -AssemblyName System.Windows.Forms
                 $clipboard = [System.Windows.Forms.Clipboard]::GetDataObject()
                 if (-not $clipboard) { return @{} }
+                if ($ReviewQuery.title) {
+                    return @{ text = $clipboard.GetData('UnicodeText', $false) -like ('*' + $ReviewQuery.title + '*') }
+                }
                 $html = $clipboard.GetData('HTML Format', $false)
                 $fragment = $null
                 if ($html -match '(?m)^StartFragment:\s*(\d+)\r?\nEndFragment:\s*(\d+)') {
@@ -173,7 +176,11 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 $filter.SetFocus()
                 return @{ selected = $filter.Current.HasKeyboardFocus }
             }
-            $item = if ($Action -ceq 'HomeSelectLibrary') { Find-Id 'LibraryItem' } else { Find-Id 'CitedItem' }
+            $item = switch -CaseSensitive ($Action) {
+                'HomeSelectLibrary' { Find-Id 'LibraryItem' }
+                'HomeSelectDocuments' { Find-Id 'DocumentsItem' }
+                default { Find-Id 'CitedItem' }
+            }
             $selection = $null
             if ($item -and $item.Current.IsEnabled -and -not $item.Current.IsOffscreen -and
                 $item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
@@ -190,6 +197,52 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 $field.Current.HasKeyboardFocus -and ($field.Current.AutomationId -cin @('1148', '1001') -or
                 ($field.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
                  $field.Current.Name -ceq 'File name:'))) }
+        }
+
+        if ($Action -ceq 'HomeLibraryFocus' -and $root.Current.Name -ceq 'Ibis') {
+            $control = Find-Id $ReviewQuery.id
+            if ($control -and $ReviewQuery.id -ceq 'LibrarySearch') {
+                $edit = [System.Windows.Automation.PropertyCondition]::new($a::ControlTypeProperty,
+                    [System.Windows.Automation.ControlType]::Edit)
+                $control = $control.FindFirst($descendants, $edit)
+            }
+            if ($control -and $control.Current.IsEnabled -and -not $control.Current.IsOffscreen) {
+                $control.SetFocus()
+                return @{ ready = $control.Current.HasKeyboardFocus }
+            }
+            return @{ ready = $false }
+        }
+
+        if ($Action -ceq 'HomeLibraryRow' -and $root.Current.Name -ceq 'Ibis') {
+            $row = Find-Named $ReviewQuery.title ([System.Windows.Automation.ControlType]::ListItem)
+            $selection = $null
+            if ($row -and $row.Current.AutomationId -ceq 'LibraryRow' -and $row.Current.IsEnabled -and
+                $row.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
+                if ($ReviewQuery.select) { $selection.Select() }
+                if ($ReviewQuery.focus -and -not $row.Current.IsOffscreen) { $row.SetFocus() }
+                return @{ found = $true; selected = $selection.Current.IsSelected; focused = $row.Current.HasKeyboardFocus }
+            }
+            return @{ found = $false; selected = $false }
+        }
+
+        if ($Action -ceq 'HomeLibraryNotes' -and $root.Current.Name -ceq 'Ibis') {
+            $notes = Find-Id 'LibraryNotes'
+            return @{ found = [bool]($notes -and -not $notes.Current.IsOffscreen -and $notes.Current.Name -ceq $ReviewQuery.text) }
+        }
+
+        if ($Action -ceq 'HomeSavedSearch' -and $root.Current.Name -ceq 'Ibis') {
+            $filter = Find-Named 'Saved Searches' ([System.Windows.Automation.ControlType]::ComboBox)
+            if (-not $filter -or -not $filter.Current.IsEnabled) { return @{ found = $false } }
+            Expand-Control $filter
+            $option = Find-PopupItem $ReviewQuery.name ([System.Windows.Automation.ControlType]::ListItem)
+            if ($option -and $ReviewQuery.select) {
+                $selection = $option.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+                $selection.Select()
+            } else {
+                $menu = $filter.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+                $menu.Collapse()
+            }
+            return @{ found = [bool]$option }
         }
 
         if ($Action -ceq 'HomeRecentDocument' -and $root.Current.Name -ceq 'Ibis') {

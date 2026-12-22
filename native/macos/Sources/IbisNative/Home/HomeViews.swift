@@ -31,6 +31,11 @@ struct HomeSidebar: View {
     var body: some View {
         List(selection: selection) {
             if let words = store.model?.words {
+                if let library = store.model?.sections.first(where: { $0.section == .library }) {
+                    row(library.title, symbol: icon(.library), selected: store.section == .library,
+                        anchor: HomeSection.library.rawValue)
+                        .tag(Item.section(.library))
+                }
                 Section {
                     ForEach(store.sidebarDocuments, id: \.self) { url in
                         row(url.lastPathComponent, symbol: "doc.text", selected: store.section == .thisDocument
@@ -83,6 +88,7 @@ struct HomeSidebar: View {
 
     private func icon(_ section: HomeSection) -> String {
         switch section {
+        case .library: "books.vertical"
         case .thisDocument: "doc.text"
         case .cited: "clock"
         case .addedByAi: "sparkles"
@@ -112,7 +118,8 @@ struct HomeContent: View {
                 switch store.section {
                 case .thisDocument, .share:
                     if store.document != nil { HomeDocumentView(store: store, words: model.words) }
-                    else { HomeLibraryView(store: store, words: model.words) }
+                case .library:
+                    HomeLibraryBrowser(store: store, homeWords: model.words)
                 case .cited: HomeCitedView(store: store, words: model.words)
                 case .addedByAi:
                     if let additions = store.aiAdditions {
@@ -153,76 +160,9 @@ struct HomeContent: View {
     }
 }
 
-/// The page the window starts on with no document: the library and what can
-/// be done to it, then the documents opened before, as Pages and Xcode start.
-private struct HomeLibraryView: View {
-    @ObservedObject var store: HomeStore
-    let words: HomeWords
-
-    var body: some View {
-        Form {
-            HomeStatusRows(store: store, words: words)
-            Section(words.library) {
-                if let overview = store.overview {
-                    LabeledContent {
-                        if let references = overview.references { Text(references) }
-                    } label: {
-                        Text(overview.name)
-                        if !overview.kind.isEmpty {
-                            Text(overview.path ?? overview.kind).truncationMode(.middle).lineLimit(1)
-                        }
-                    }
-                    .help(overview.path ?? overview.kind)
-                    if let problem = overview.problem {
-                        Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
-                    } else {
-                        LabeledContent {
-                            HStack {
-                                HomeActionList(store: store, actions: overview.actions)
-                            }
-                        } label: {
-                            Text(overview.checked)
-                        }
-                    }
-                } else {
-                    ProgressView().controlSize(.small)
-                }
-                if let review = store.inlineReview() {
-                    ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
-                }
-            }
-            if let findings = store.reports[.thisDocument]?.findings, !findings.isEmpty {
-                Section(words.needsAttention) {
-                    ForEach(Array(findings.enumerated()), id: \.offset) { index, finding in
-                        HomeFindingRow(store: store, index: index, finding: finding, words: words)
-                    }
-                }
-            }
-            Section {
-                ForEach(store.sidebarDocuments, id: \.self) { url in
-                    Button {
-                        _ = store.open(url)
-                    } label: {
-                        Label(url.lastPathComponent, systemImage: "doc.text")
-                    }
-                    .buttonStyle(.plain)
-                    .help(url.path)
-                }
-                Button(words.chooseDocument, action: store.chooseDocument)
-            } header: {
-                Text(words.documents)
-            } footer: {
-                Text(words.dropDocument).macTextStyle(.caption).foregroundStyle(supportingInk)
-            }
-        }
-        .formStyle(.grouped)
-        .onAppear { if store.overview == nil { store.refresh() } }
-    }
-}
-
 /// The section every form starts with while there is something to say: a
 /// running job, a message, the Undo receipt of the last change.
-private struct HomeStatusRows: View {
+struct HomeStatusRows: View {
     @ObservedObject var store: HomeStore
     let words: HomeWords
     /// Off where an empty state says the message instead.

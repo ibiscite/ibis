@@ -21,6 +21,7 @@ public sealed partial class IbisWindow : Window
     private Func<PickerEngine, HomeWords, Task>? pendingCommand;
     internal Action<ItemRef, string?>? OpenCitedPreview { get; set; }
     private bool pendingCited;
+    private readonly Queue<Func<PickerEngine, Task>> pendingDrops = new();
     private HomeDocument? document;
     private StackPanel? inlinePreview;
     private FindingRow? previewRow;
@@ -61,12 +62,13 @@ public sealed partial class IbisWindow : Window
         closing.Token.ThrowIfCancellationRequested();
         model = loaded;
         var words = loaded.Words;
-        DocumentsHeader.Content = DocumentsTitle.Text = words.Documents;
+        DocumentsItem.Content = DocumentsTitle.Text = words.Documents;
         ChooseItem.Content = HomeChooseDocument.Content = words.ChooseDocument;
         DropHint.Text = words.DropDocument;
         CancelButton.Content = words.Cancel;
-        LibraryItem.Content = LibraryTitle.Text = words.Library;
+        LibraryItem.Content = LibraryTitle.Text = loaded.Sections.First(row => row.Section == HomeSection.Library).Title;
         LibraryRefresh.Content = words.Refresh;
+        DocumentItem.Content = loaded.Sections.First(row => row.Section == HomeSection.ThisDocument).Title;
         CitedItem.Content = CitedTitle.Text = loaded.Sections.First(row => row.Section == HomeSection.Cited).Title;
         CitedHistory.Header = words.History;
         CitedAll.Content = words.HistoryAll;
@@ -121,6 +123,8 @@ public sealed partial class IbisWindow : Window
             await ReadCitedAsync();
         else if (ReferenceEquals(args.SelectedItem, LibraryItem))
             await RunAsync(ReadLibraryAsync);
+        else if (ReferenceEquals(args.SelectedItem, DocumentsItem))
+            await RunAsync(_ => ReadRecentDocumentsAsync());
     }
 
     private async void CitedHistoryChanged(object sender, SelectionChangedEventArgs args)
@@ -368,23 +372,30 @@ public sealed partial class IbisWindow : Window
             if (await JobAsync(client, new HomeWorkCopyCitation([reference.Item], reference.App)) is not HomeResultCopied copied)
                 return;
 
-            try
-            {
-                var data = new DataPackage();
-                data.SetText(copied.Text);
-                if (copied.Html is { } html)
-                    data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
-                if (copied.Rtf is { } rtf)
-                    data.SetRtf(rtf);
-                Clipboard.SetContent(data);
-                Clipboard.Flush();
+            if (CopyHomeCitation(copied))
                 CitedStatus.Text = copied.Message;
-            }
-            catch (COMException)
-            {
-                ShowProblem(SettingsDeclaration.Text("requestFailed"));
-            }
         });
+    }
+
+    private bool CopyHomeCitation(HomeResultCopied copied)
+    {
+        try
+        {
+            var data = new DataPackage();
+            data.SetText(copied.Text);
+            if (copied.Html is { } html)
+                data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
+            if (copied.Rtf is { } rtf)
+                data.SetRtf(rtf);
+            Clipboard.SetContent(data);
+            Clipboard.Flush();
+            return true;
+        }
+        catch (COMException)
+        {
+            ShowProblem(SettingsDeclaration.Text("requestFailed"));
+            return false;
+        }
     }
 
     private void CitedExportBibtexClicked(object sender, RoutedEventArgs args) =>
@@ -437,21 +448,23 @@ public sealed partial class IbisWindow : Window
 
     private void DocumentDragOver(object sender, DragEventArgs args)
     {
-        if (model is not null && !busy && args.DataView.Contains(StandardDataFormats.StorageItems))
+        if (model is not null && args.DataView.Contains(StandardDataFormats.StorageItems))
             args.AcceptedOperation = DataPackageOperation.Copy;
     }
 
     private async void DocumentDropped(object sender, DragEventArgs args)
     {
-        if (model is null || busy || !args.DataView.Contains(StandardDataFormats.StorageItems))
+        if (model is null || !args.DataView.Contains(StandardDataFormats.StorageItems))
             return;
+        var target = Navigation.SelectedItem;
         var deferral = args.GetDeferral();
-        string? path = null;
+        string[] paths = [];
         try
         {
-            if ((await args.DataView.GetStorageItemsAsync()).OfType<StorageFile>().FirstOrDefault() is { } file)
-                path = file.Path;
+            paths = (await args.DataView.GetStorageItemsAsync()).OfType<StorageFile>()
+                .Select(file => file.Path).Where(path => path.Length > 0).ToArray();
         }
+        catch (OperationCanceledException) { }
         catch (COMException)
         {
             ShowProblem(SettingsDeclaration.Text("requestFailed"));
@@ -460,12 +473,27 @@ public sealed partial class IbisWindow : Window
         {
             deferral.Complete();
         }
-        if (path is not null)
-            await OpenPathAsync(path);
+        if (paths.Length == 0 || closing.IsCancellationRequested)
+            return;
+        // Resolve against the destination at drop time even when the provider responds later.
+        bool intoLibrary = ReferenceEquals(target, LibraryItem);
+        var references = intoLibrary ? paths.Where(IsLibraryDrop).ToArray() : Array.Empty<string>();
+        var documents = intoLibrary ? paths.Where(path => !IsLibraryDrop(path)).ToArray() : paths;
+        pendingDrops.Enqueue(async client =>
+        {
+            if (references.Length > 0)
+                await ApplyLibraryChangeAsync(client, new HomeLibraryChangeImportFiles(references));
+            foreach (var path in documents)
+                await OpenPathAsync(client, path);
+        });
+        if (!busy && pendingDrops.TryDequeue(out var drop))
+            await RunAsync(drop);
     }
 
-    private Task OpenPathAsync(string path) =>
-        RunAsync(async client => DrawReport(await JobAsync(client, new HomeWorkOpenDocument(path))));
+    private Task OpenPathAsync(string path) => RunAsync(client => OpenPathAsync(client, path));
+
+    private async Task OpenPathAsync(PickerEngine client, string path) =>
+        DrawReport(await JobAsync(client, new HomeWorkOpenDocument(path)));
 
     private void ClearFindings()
     {
@@ -498,7 +526,6 @@ public sealed partial class IbisWindow : Window
             DocumentActions.PrimaryCommands.Add(button);
         }
         HomeDocumentName.Text = opened.Name;
-        DocumentItem.Content = opened.Name;
         DocumentItem.Visibility = Visibility.Visible;
         LibraryFilePicker.RememberDocument(opened.Path);
         ToolTipService.SetToolTip(DocumentItem, opened.Name);
@@ -527,6 +554,8 @@ public sealed partial class IbisWindow : Window
         busy = true;
         JobStatus.Text = "";
         CitedStatus.Text = "";
+        if (libraryStatus is not null)
+            libraryStatus.Visibility = Visibility.Collapsed;
         Problem.IsOpen = false;
         RefreshControls();
         try
@@ -559,6 +588,8 @@ public sealed partial class IbisWindow : Window
                     pendingCommand = null;
                     RunWhenReady(command);
                 }
+                else if (pendingDrops.TryDequeue(out var drop))
+                    _ = RunAsync(drop);
             }
         }
     }
@@ -651,13 +682,17 @@ public sealed partial class IbisWindow : Window
     {
         bool cited = ReferenceEquals(Navigation.SelectedItem, CitedItem);
         bool library = ReferenceEquals(Navigation.SelectedItem, LibraryItem);
+        bool documents = ReferenceEquals(Navigation.SelectedItem, DocumentsItem);
         bool reading = ReferenceEquals(Navigation.SelectedItem, DocumentItem) && document is not null;
         DocumentItem.IsEnabled = document is not null && (!busy || reading);
         LibraryItem.IsEnabled = model is not null && (!busy || library);
         CitedItem.IsEnabled = model is not null && (!busy || cited);
         ChooseItem.IsEnabled = HomeChooseDocument.IsEnabled = RecentDocuments.IsEnabled = model is not null && !busy;
-        LibraryHeader.Visibility = LibraryDocuments.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
-        LibraryScroll.Visibility = library || cited ? Visibility.Visible : Visibility.Collapsed;
+        DocumentsItem.IsEnabled = model is not null && (!busy || documents);
+        LibraryHeader.Visibility = LibraryBrowser.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
+        LibraryDocuments.Visibility = documents ? Visibility.Visible : Visibility.Collapsed;
+        LibraryScroll.Visibility = library || cited || documents ? Visibility.Visible : Visibility.Collapsed;
+        RefreshLibraryControls(library);
         DocumentHeader.Visibility = reading ? Visibility.Visible : Visibility.Collapsed;
         Findings.Visibility = reading && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;
         Findings.IsEnabled = !busy;

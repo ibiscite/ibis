@@ -95,6 +95,9 @@ impl LocalLibrary {
              CREATE TABLE IF NOT EXISTS source_links (
                  source TEXT NOT NULL, external TEXT NOT NULL, item TEXT NOT NULL REFERENCES objects(id),
                  base TEXT NOT NULL, projection TEXT, PRIMARY KEY(source, external), UNIQUE(source, item)
+             );
+             CREATE TABLE IF NOT EXISTS saved_searches (
+                 id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL, query TEXT NOT NULL
              );",
         )
         .map_err(unavailable)?;
@@ -146,13 +149,23 @@ impl LocalLibrary {
     /// input. A key is a suggestion only when the caller explicitly supplies it.
     pub fn add(&mut self, fields: Csl, key: Option<&str>, pdf: Option<&[u8]>) -> Result<Saved> {
         let hash = pdf.map(|bytes| install_pdf(&self.root, bytes)).transpose()?;
-        self.save(None, fields, key, hash)
+        self.save(None, fields, key, hash, None)
     }
 
     /// The full fingerprint protects against stale edits by a second writer.
     /// Omitting the key retains the previously assigned one.
     pub fn edit(&mut self, item: &ItemRef, expected: &Fingerprint, fields: Csl, key: Option<&str>) -> Result<Saved> {
-        self.save(Some((item, expected)), fields, key, None)
+        self.save(Some((item, expected)), fields, key, None, None)
+    }
+
+    pub(crate) fn edit_reviewed(
+        &mut self,
+        item: &ItemRef,
+        expected: &Fingerprint,
+        history: &Fingerprint,
+        fields: Csl,
+    ) -> Result<Saved> {
+        self.save(Some((item, expected)), fields, None, None, Some(history))
     }
 
     fn save(
@@ -161,12 +174,22 @@ impl LocalLibrary {
         fields: Csl,
         key: Option<&str>,
         pdf: Option<Fingerprint>,
+        history: Option<&Fingerprint>,
     ) -> Result<Saved> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(unavailable)?;
         let mut objects = read_objects(&tx, &self.id)?;
+        if let Some(((item, _), history)) = edit.zip(history) {
+            let review = merge::review(&tx, &self.id)?;
+            if review.resolve(item) != Some(item) || review.revision(item) != Some(history) {
+                return Err(EngineError::because(
+                    ErrorCode::BadInput,
+                    ibis_core::contract::ErrorReason::AdditionChanged,
+                ));
+            }
+        }
         // Edits may rename the Ibis key, never copy provider metadata into
         // the saved record. Keep aliases with the device-local projection.
         let projected = if let Some((item, _)) = edit {
@@ -299,7 +322,7 @@ fn private_database(path: &Path, _root: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn pdf_path(root: &Path, hash: &Fingerprint) -> Result<PathBuf> {
+pub(crate) fn pdf_path(root: &Path, hash: &Fingerprint) -> Result<PathBuf> {
     let dir = root.join("pdf");
     paths::private_folder(&dir).map_err(unavailable)?;
     Ok(dir.join(format!("{}.pdf", hash.as_str())))

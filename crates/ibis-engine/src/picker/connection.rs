@@ -1329,6 +1329,9 @@ impl<'a> Connection<'a> {
             ShellMethod::HomeModel => {
                 answer::<shell_methods::HomeModel>(params, |request| Ok(crate::home::model(request)))
             }
+            ShellMethod::HomeBrowse => {
+                answer::<shell_methods::HomeBrowse>(params, |request| crate::home::browse(request, &self.settings))
+            }
             ShellMethod::HomeOverview => answer::<shell_methods::HomeOverview>(params, |request| {
                 crate::home::overview(request, (self.services.engine)()?, self.settings.clone())
             }),

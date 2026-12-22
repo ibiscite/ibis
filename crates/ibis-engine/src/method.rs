@@ -1017,6 +1017,8 @@ rows! {
         Feedback "app/feedback": ibis_core::contract::diagnostics::FeedbackRequest => ibis_core::contract::diagnostics::FeedbackLink { action: Feedback Direct, turn: Read, deadline: Read }
         /// The window's sections, supported files and controls.
         HomeModel "home/model": HomeReadRequest => ibis_core::contract::home::HomeModel { action: HomeModel Direct, turn: Read, deadline: Read }
+        /// Browse committed local references and resolve the selected item.
+        HomeBrowse "home/browse": ibis_core::contract::home::HomeBrowseRequest => ibis_core::contract::home::HomeLibraryView { action: HomeBrowse Direct, turn: Read, deadline: Read }
         /// The Library page the window starts on with no document.
         HomeOverview "home/overview": ibis_core::contract::home::HomeOverviewRequest => ibis_core::contract::home::HomeLibraryOverview { action: HomeOverview Direct, turn: Read, deadline: Read }
         /// The number of proposals waiting for approval.

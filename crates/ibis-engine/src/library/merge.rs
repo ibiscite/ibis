@@ -354,6 +354,10 @@ pub struct Review {
 }
 
 impl Review {
+    pub(crate) fn revision(&self, item: &ItemRef) -> Option<&Fingerprint> {
+        self.revisions.get(item)
+    }
+
     pub fn resolve(&self, item: &ItemRef) -> Option<&ItemRef> {
         self.redirects
             .get(item)

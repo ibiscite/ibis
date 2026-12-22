@@ -100,13 +100,13 @@ private struct HomeRoot: View {
 
     private var title: String {
         if store.section == .thisDocument {
-            // With no document open this is the Library start page.
-            return store.document?.name ?? store.model?.words.library ?? PickerWords.text(.library)
+            return store.document?.name ?? PickerWords.text(.app)
         }
         return store.model?.sections.first { $0.section == store.section }?.title ?? PickerWords.text(.app)
     }
 
     private var subtitle: String {
+        if store.section == .library { return store.library?.summary ?? "" }
         guard store.section == .thisDocument, store.document != nil else { return "" }
         return store.reports[.thisDocument]?.message ?? ""
     }
@@ -130,11 +130,18 @@ private struct HomeRoot: View {
                 }
                 Button(words.share, systemImage: "square.and.arrow.up") { store.sharing = true }
                     .help(words.share)
-                    // The Library start page has nothing of its own to share.
-                    .disabled(store.section == .thisDocument && store.document == nil)
+                    .disabled(store.section == .library)
                 Button(words.copyBibliography, systemImage: "document.on.document", action: store.copyBibliography)
                     .help(words.copyBibliography)
                     .disabled(store.bibliography == nil)
+                if store.section == .library, let overview = store.overview, !overview.actions.isEmpty {
+                    Menu {
+                        HomeActionList(store: store, actions: overview.actions)
+                    } label: {
+                        Label(overview.name, systemImage: "ellipsis.circle")
+                    }
+                    .disabled(store.busy)
+                }
                 if store.section == .thisDocument, let document = store.document {
                     Menu {
                         HomeExportOptions(words: words, export: store.exportDocument)

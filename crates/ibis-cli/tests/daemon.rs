@@ -2600,12 +2600,17 @@ fn shell_replies_are_captured_for_the_shells() {
     let manuscript = home.0.path().join("invented.md");
     std::fs::write(&manuscript, "Read [@lantern] and [@missing].\n").unwrap();
     let mut window = shell_turn(engine, "home/model", json!({"language":"en-US"}));
+    window.extend(shell_turn(
+        engine,
+        "home/browse",
+        json!({"language":"en-US", "query":{"query":"","trash":false}}),
+    ));
     let overview = shell_turn(
         engine,
         "home/overview",
         json!({"language":"en-US", "library_file":library}),
     );
-    assert_eq!(reply(&overview)["result"]["bib"], true);
+    assert_eq!(reply(&overview)["result"]["path"], json!(library));
     window.extend(overview);
     let mut window_engine = PrivateEngine::start(&home);
     let subscription = shell_turn(&mut window_engine, "changes/subscribe", json!({}));

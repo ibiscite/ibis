@@ -137,6 +137,7 @@ enum ActionId: String, Codable, Hashable, Sendable {
     case diagnosticsReport = "diagnostics/report"
     case appFeedback = "app/feedback"
     case homeModel = "home/model"
+    case homeBrowse = "home/browse"
     case homeOverview = "home/overview"
     case homeStart = "home/start"
 }
@@ -632,6 +633,15 @@ enum HomeModelMethod: ReconnectableRPC {
     typealias Reply = HomeModel
 }
 
+/// Browse committed local references and resolve the selected item.
+enum HomeBrowseMethod: ReconnectableRPC {
+    static let action = ActionId.homeBrowse
+    static let name = action.rawValue
+    static let deadlineMs = 10000
+    typealias Parameters = HomeBrowseRequest
+    typealias Reply = HomeLibraryView
+}
+
 /// The Library page the window starts on with no document.
 enum HomeOverviewMethod: ReconnectableRPC {
     static let action = ActionId.homeOverview
@@ -716,6 +726,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     DiagnosticsReportMethod.self,
     AppFeedbackMethod.self,
     HomeModelMethod.self,
+    HomeBrowseMethod.self,
     HomeOverviewMethod.self,
     HomeStartMethod.self,
     HomeCancelMethod.self,
@@ -1855,6 +1866,11 @@ struct HomeAddition: Codable, Hashable, Sendable {
     let key: String
 }
 
+struct HomeBrowseRequest: Codable, Hashable, Sendable {
+    let language: Language
+    let query: HomeLibraryQuery
+}
+
 struct HomeCitation: Codable, Hashable, Sendable {
     let items: [ItemRef]
     let place: String
@@ -1940,6 +1956,94 @@ struct HomeJobState: Codable, Hashable, Sendable {
     }
 }
 
+enum HomeLibraryChange: Codable, Hashable, Sendable {
+    case add(author: String, notes: String, title: String, year: String)
+    case edit(author: String, item: ItemRef, notes: String, revision: Fingerprint, title: String, year: String)
+    case trash(item: ItemRef, revision: Fingerprint)
+    case restore(item: ItemRef, revision: Fingerprint)
+    case createCollection(name: String)
+    case addToCollection(collection: String, item: ItemRef, revision: Fingerprint)
+    case saveSearch(name: String, query: HomeLibraryQuery)
+    case importFiles(paths: [String])
+
+    private enum CodingKeys: String, CodingKey {
+        case action = "action"
+        case author = "author"
+        case notes = "notes"
+        case title = "title"
+        case year = "year"
+        case item = "item"
+        case revision = "revision"
+        case name = "name"
+        case collection = "collection"
+        case query = "query"
+        case paths = "paths"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .action) {
+        case "add": self = .add(author: try container.decode(String.self, forKey: .author), notes: try container.decode(String.self, forKey: .notes), title: try container.decode(String.self, forKey: .title), year: try container.decode(String.self, forKey: .year))
+        case "edit": self = .edit(author: try container.decode(String.self, forKey: .author), item: try container.decode(ItemRef.self, forKey: .item), notes: try container.decode(String.self, forKey: .notes), revision: try container.decode(Fingerprint.self, forKey: .revision), title: try container.decode(String.self, forKey: .title), year: try container.decode(String.self, forKey: .year))
+        case "trash": self = .trash(item: try container.decode(ItemRef.self, forKey: .item), revision: try container.decode(Fingerprint.self, forKey: .revision))
+        case "restore": self = .restore(item: try container.decode(ItemRef.self, forKey: .item), revision: try container.decode(Fingerprint.self, forKey: .revision))
+        case "create-collection": self = .createCollection(name: try container.decode(String.self, forKey: .name))
+        case "add-to-collection": self = .addToCollection(collection: try container.decode(String.self, forKey: .collection), item: try container.decode(ItemRef.self, forKey: .item), revision: try container.decode(Fingerprint.self, forKey: .revision))
+        case "save-search": self = .saveSearch(name: try container.decode(String.self, forKey: .name), query: try container.decode(HomeLibraryQuery.self, forKey: .query))
+        case "import-files": self = .importFiles(paths: try container.decode([String].self, forKey: .paths))
+        default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown HomeLibraryChange")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .add(author, notes, title, year):
+            try container.encode("add", forKey: .action)
+            try container.encode(author, forKey: .author)
+            try container.encode(notes, forKey: .notes)
+            try container.encode(title, forKey: .title)
+            try container.encode(year, forKey: .year)
+        case let .edit(author, item, notes, revision, title, year):
+            try container.encode("edit", forKey: .action)
+            try container.encode(author, forKey: .author)
+            try container.encode(item, forKey: .item)
+            try container.encode(notes, forKey: .notes)
+            try container.encode(revision, forKey: .revision)
+            try container.encode(title, forKey: .title)
+            try container.encode(year, forKey: .year)
+        case let .trash(item, revision):
+            try container.encode("trash", forKey: .action)
+            try container.encode(item, forKey: .item)
+            try container.encode(revision, forKey: .revision)
+        case let .restore(item, revision):
+            try container.encode("restore", forKey: .action)
+            try container.encode(item, forKey: .item)
+            try container.encode(revision, forKey: .revision)
+        case let .createCollection(name):
+            try container.encode("create-collection", forKey: .action)
+            try container.encode(name, forKey: .name)
+        case let .addToCollection(collection, item, revision):
+            try container.encode("add-to-collection", forKey: .action)
+            try container.encode(collection, forKey: .collection)
+            try container.encode(item, forKey: .item)
+            try container.encode(revision, forKey: .revision)
+        case let .saveSearch(name, query):
+            try container.encode("save-search", forKey: .action)
+            try container.encode(name, forKey: .name)
+            try container.encode(query, forKey: .query)
+        case let .importFiles(paths):
+            try container.encode("import-files", forKey: .action)
+            try container.encode(paths, forKey: .paths)
+        }
+    }
+}
+
+struct HomeLibraryChoice: Codable, Hashable, Sendable {
+    let id: String
+    let title: String
+}
+
 struct HomeLibraryOverview: Codable, Hashable, Sendable {
     let actions: [HomeAction]
     let checked: String
@@ -1950,15 +2054,160 @@ struct HomeLibraryOverview: Codable, Hashable, Sendable {
     let references: String?
 }
 
+enum HomeLibraryPdf: String, Codable, Hashable, Sendable {
+    case with = "with"
+    case without = "without"
+}
+
+struct HomeLibraryQuery: Codable, Hashable, Sendable {
+    let collection: String?
+    let pdf: HomeLibraryPdf?
+    let query: String
+    let savedSearch: String?
+    let selected: ItemRef?
+    let sort: HomeLibrarySort?
+    let trash: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case collection = "collection"
+        case pdf = "pdf"
+        case query = "query"
+        case savedSearch = "saved_search"
+        case selected = "selected"
+        case sort = "sort"
+        case trash = "trash"
+    }
+}
+
+struct HomeLibraryRow: Codable, Hashable, Sendable {
+    let author: String
+    let collections: [String]
+    let hasPdf: Bool
+    let item: ItemRef
+    let notes: String
+    let revision: Fingerprint
+    let title: String
+    let year: String
+
+    enum CodingKeys: String, CodingKey {
+        case author = "author"
+        case collections = "collections"
+        case hasPdf = "has_pdf"
+        case item = "item"
+        case notes = "notes"
+        case revision = "revision"
+        case title = "title"
+        case year = "year"
+    }
+}
+
+enum HomeLibrarySort: String, Codable, Hashable, Sendable {
+    case dateAdded = "date-added"
+    case title = "title"
+    case author = "author"
+    case year = "year"
+    case relevance = "relevance"
+}
+
+struct HomeLibraryView: Codable, Hashable, Sendable {
+    let collections: [HomeLibraryChoice]
+    let query: HomeLibraryQuery
+    let rows: [HomeLibraryRow]
+    let savedSearches: [HomeLibraryChoice]
+    let selected: HomeLibraryRow?
+    let summary: String
+    let words: HomeLibraryWords
+
+    enum CodingKeys: String, CodingKey {
+        case collections = "collections"
+        case query = "query"
+        case rows = "rows"
+        case savedSearches = "saved_searches"
+        case selected = "selected"
+        case summary = "summary"
+        case words = "words"
+    }
+}
+
+struct HomeLibraryWords: Codable, Hashable, Sendable {
+    let add: String
+    let addToCollection: String
+    let all: String
+    let author: String
+    let back: String
+    let cancel: String
+    let cite: String
+    let collections: String
+    let dateAdded: String
+    let documents: String
+    let edit: String
+    let empty: String
+    let importFiles: String
+    let moveToTrash: String
+    let name: String
+    let newCollection: String
+    let notes: String
+    let pdf: String
+    let refresh: String
+    let relevance: String
+    let restore: String
+    let save: String
+    let saveSearch: String
+    let savedSearches: String
+    let search: String
+    let sort: String
+    let title: String
+    let trash: String
+    let withPdf: String
+    let withoutPdf: String
+    let year: String
+
+    enum CodingKeys: String, CodingKey {
+        case add = "add"
+        case addToCollection = "add_to_collection"
+        case all = "all"
+        case author = "author"
+        case back = "back"
+        case cancel = "cancel"
+        case cite = "cite"
+        case collections = "collections"
+        case dateAdded = "date_added"
+        case documents = "documents"
+        case edit = "edit"
+        case empty = "empty"
+        case importFiles = "import_files"
+        case moveToTrash = "move_to_trash"
+        case name = "name"
+        case newCollection = "new_collection"
+        case notes = "notes"
+        case pdf = "pdf"
+        case refresh = "refresh"
+        case relevance = "relevance"
+        case restore = "restore"
+        case save = "save"
+        case saveSearch = "save_search"
+        case savedSearches = "saved_searches"
+        case search = "search"
+        case sort = "sort"
+        case title = "title"
+        case trash = "trash"
+        case withPdf = "with_pdf"
+        case withoutPdf = "without_pdf"
+        case year = "year"
+    }
+}
+
 struct HomeModel: Codable, Hashable, Sendable {
     let cloudFolders: [HomeCloudFolder]
     let documentExtensions: [String]
+    let libraryImportExtensions: [String]
     let sections: [HomeSectionRow]
     let words: HomeWords
 
     enum CodingKeys: String, CodingKey {
         case cloudFolders = "cloud_folders"
         case documentExtensions = "document_extensions"
+        case libraryImportExtensions = "library_import_extensions"
         case sections = "sections"
         case words = "words"
     }
@@ -2057,6 +2306,7 @@ enum HomeResult: Codable, Hashable, Sendable {
     case bibliography(html: String?, rtf: String?, text: String)
     case open(uri: String)
     case library(message: String, path: String)
+    case libraryChanged(item: ItemRef?)
 
     private enum CodingKeys: String, CodingKey {
         case outcome = "outcome"
@@ -2069,6 +2319,7 @@ enum HomeResult: Codable, Hashable, Sendable {
         case text = "text"
         case uri = "uri"
         case path = "path"
+        case item = "item"
     }
 
     init(from decoder: Decoder) throws {
@@ -2081,6 +2332,7 @@ enum HomeResult: Codable, Hashable, Sendable {
         case "bibliography": self = .bibliography(html: try container.decodeIfPresent(String.self, forKey: .html), rtf: try container.decodeIfPresent(String.self, forKey: .rtf), text: try container.decode(String.self, forKey: .text))
         case "open": self = .open(uri: try container.decode(String.self, forKey: .uri))
         case "library": self = .library(message: try container.decode(String.self, forKey: .message), path: try container.decode(String.self, forKey: .path))
+        case "library-changed": self = .libraryChanged(item: try container.decodeIfPresent(ItemRef.self, forKey: .item))
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown HomeResult")
         }
     }
@@ -2116,11 +2368,15 @@ enum HomeResult: Codable, Hashable, Sendable {
             try container.encode("library", forKey: .outcome)
             try container.encode(message, forKey: .message)
             try container.encode(path, forKey: .path)
+        case let .libraryChanged(item):
+            try container.encode("library-changed", forKey: .outcome)
+            try container.encodeIfPresent(item, forKey: .item)
         }
     }
 }
 
 enum HomeSection: String, Codable, Hashable, Sendable {
+    case library = "library"
     case thisDocument = "this-document"
     case cited = "cited"
     case addedByAi = "added-by-ai"
@@ -2433,6 +2689,7 @@ enum HomeWork: Codable, Hashable, Sendable {
     case archiveLink(revision: UInt64, url: String)
     case startReferences(destination: String)
     case checkLibrary
+    case libraryChange(change: HomeLibraryChange)
     case renameKey(from: String, line: UInt64, path: String, revision: UInt64, to: String)
     case undoRename(path: String, token: Fingerprint)
 
@@ -2454,6 +2711,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case to = "to"
         case revision = "revision"
         case url = "url"
+        case change = "change"
         case from = "from"
         case line = "line"
         case token = "token"
@@ -2479,6 +2737,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "archive-link": self = .archiveLink(revision: try container.decode(UInt64.self, forKey: .revision), url: try container.decode(String.self, forKey: .url))
         case "start-references": self = .startReferences(destination: try container.decode(String.self, forKey: .destination))
         case "check-library": self = .checkLibrary
+        case "library-change": self = .libraryChange(change: try container.decode(HomeLibraryChange.self, forKey: .change))
         case "rename-key": self = .renameKey(from: try container.decode(String.self, forKey: .from), line: try container.decode(UInt64.self, forKey: .line), path: try container.decode(String.self, forKey: .path), revision: try container.decode(UInt64.self, forKey: .revision), to: try container.decode(String.self, forKey: .to))
         case "undo-rename": self = .undoRename(path: try container.decode(String.self, forKey: .path), token: try container.decode(Fingerprint.self, forKey: .token))
         default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown HomeWork")
@@ -2557,6 +2816,9 @@ enum HomeWork: Codable, Hashable, Sendable {
             try container.encode(destination, forKey: .destination)
         case .checkLibrary:
             try container.encode("check-library", forKey: .action)
+        case let .libraryChange(change):
+            try container.encode("library-change", forKey: .action)
+            try container.encode(change, forKey: .change)
         case let .renameKey(from, line, path, revision, to):
             try container.encode("rename-key", forKey: .action)
             try container.encode(from, forKey: .from)
