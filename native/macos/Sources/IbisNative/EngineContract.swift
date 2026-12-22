@@ -3430,6 +3430,8 @@ struct PersonName: Codable, Hashable, Sendable {
 
 struct PickerAction: Codable, Hashable, Sendable {
     let accessibleName: String
+    let checked: Bool?
+    let citationMenu: Bool
     let description: String
     let editTarget: PickerEditTarget?
     let enabled: Bool
@@ -3438,11 +3440,15 @@ struct PickerAction: Codable, Hashable, Sendable {
     let intent: PickerIntent?
     let keys: [PickerKeyChord]
     let label: String
+    let mayRepeat: Bool
     let refusal: PickerStatus?
     let shortLabel: String
+    let symbol: String
 
     enum CodingKeys: String, CodingKey {
         case accessibleName = "accessible_name"
+        case checked = "checked"
+        case citationMenu = "citation_menu"
         case description = "description"
         case editTarget = "edit_target"
         case enabled = "enabled"
@@ -3451,16 +3457,19 @@ struct PickerAction: Codable, Hashable, Sendable {
         case intent = "intent"
         case keys = "keys"
         case label = "label"
+        case mayRepeat = "may_repeat"
         case refusal = "refusal"
         case shortLabel = "short_label"
+        case symbol = "symbol"
     }
 }
 
 enum PickerActionId: String, Codable, Hashable, Sendable {
-    case respondToNotice = "respond-to-notice"
-    case dismissNotice = "dismiss-notice"
+    case focusFooter = "focus-footer"
     case toggle = "toggle"
     case page = "page"
+    case citationDetails = "citation-details"
+    case addReference = "add-reference"
     case peek = "peek"
     case quickLookPdf = "quick-look-pdf"
     case format = "format"
@@ -3470,57 +3479,56 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case redo = "redo"
     case startOver = "start-over"
     case reopenLast = "reopen-last"
+    case deliverBibliography = "deliver-bibliography"
+    case referenceList = "reference-list"
     case rowMenu = "row-menu"
-    case library = "library"
+    case clearSearch = "clear-search"
+    case searchFromScreen = "search-from-screen"
+    case respondToNotice = "respond-to-notice"
+    case dismissNotice = "dismiss-notice"
+    case openSource = "open-source"
     case openIbisWindow = "open-ibis-window"
     case shareReferences = "share-references"
     case verifyCitations = "verify-citations"
-    case openSource = "open-source"
-    case openReference = "open-reference"
-    case openAtPage = "open-at-page"
-    case revealInZotero = "reveal-in-zotero"
     case locateLibrary = "locate-library"
     case chooseLibrary = "choose-library"
     case reload = "reload"
+    case sortRelevance = "sort-relevance"
+    case sortYear = "sort-year"
+    case sortDateAdded = "sort-date-added"
+    case citedSinceOpening = "cited-since-opening"
     case largerText = "larger-text"
     case smallerText = "smaller-text"
     case resetTextSize = "reset-text-size"
+    case largerPicker = "larger-picker"
+    case keepOpen = "keep-open"
+    case resetPosition = "reset-position"
     case settings = "settings"
     case actions = "actions"
     case keyboardHelp = "keyboard-help"
-    case largerPicker = "larger-picker"
     case copy = "copy"
-    case deliverBibliography = "deliver-bibliography"
     case deliver = "deliver"
-    case referenceList = "reference-list"
-    case clearSearch = "clear-search"
-    case searchFromScreen = "search-from-screen"
     case practice = "practice"
-    case focusFooter = "focus-footer"
-    case allowPaste = "allow-paste"
-    case allowFileAccess = "allow-file-access"
     case lookupOnline = "lookup-online"
-    case enableOnlineLookup = "enable-online-lookup"
     case retractionCheck = "retraction-check"
     case findFreeCopy = "find-free-copy"
     case deadLinkCheck = "dead-link-check"
     case archiveLink = "archive-link"
     case saveArchiveLink = "save-archive-link"
-    case addLookupBibtex = "add-lookup-bibtex"
-    case addLookupZotero = "add-lookup-zotero"
-    case undoLookup = "undo-lookup"
     case copyOnlineResult = "copy-online-result"
     case wordBibliography = "word-bibliography"
     case wordRefresh = "word-refresh"
     case wordRestyle = "word-restyle"
-    case citationDetails = "citation-details"
-    case sortRelevance = "sort-relevance"
-    case sortYear = "sort-year"
-    case sortDateAdded = "sort-date-added"
-    case addReference = "add-reference"
-    case citedSinceOpening = "cited-since-opening"
-    case keepOpen = "keep-open"
-    case resetPosition = "reset-position"
+    case allowPaste = "allow-paste"
+    case allowFileAccess = "allow-file-access"
+    case library = "library"
+    case openReference = "open-reference"
+    case openAtPage = "open-at-page"
+    case revealInZotero = "reveal-in-zotero"
+    case enableOnlineLookup = "enable-online-lookup"
+    case addLookupBibtex = "add-lookup-bibtex"
+    case addLookupZotero = "add-lookup-zotero"
+    case undoLookup = "undo-lookup"
 }
 
 struct PickerAddition: Codable, Hashable, Sendable {
@@ -4055,7 +4063,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case reopenLast
     case rowAction(action: PickerRowAction, item: ItemRef)
     case citeSuggestion
-    case toggle(item: ItemRef)
+    case toggle(item: ItemRef, target: PickerEditTarget?)
     case toggleHighlighted
     case `repeat`(occurrence: UInt64)
     case remove(item: ItemRef, occurrence: UInt64?)
@@ -4075,6 +4083,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case clearSearch
     case clearDraft
     case setKeepOpen(on: Bool)
+    case toggleKeepOpen
+    case toggleKeepOrder
     case toggleLargerPicker
     case refreshNotice
     case noticeInteraction(id: UInt64, paused: Bool)
@@ -4148,7 +4158,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "reopen-last": self = .reopenLast
         case "row-action": self = .rowAction(action: try container.decode(PickerRowAction.self, forKey: .action), item: try container.decode(ItemRef.self, forKey: .item))
         case "cite-suggestion": self = .citeSuggestion
-        case "toggle": self = .toggle(item: try container.decode(ItemRef.self, forKey: .item))
+        case "toggle": self = .toggle(item: try container.decode(ItemRef.self, forKey: .item), target: try container.decodeIfPresent(PickerEditTarget.self, forKey: .target))
         case "toggle-highlighted": self = .toggleHighlighted
         case "repeat": self = .`repeat`(occurrence: try container.decode(UInt64.self, forKey: .occurrence))
         case "remove": self = .remove(item: try container.decode(ItemRef.self, forKey: .item), occurrence: try container.decodeIfPresent(UInt64.self, forKey: .occurrence))
@@ -4168,6 +4178,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "clear-search": self = .clearSearch
         case "clear-draft": self = .clearDraft
         case "set-keep-open": self = .setKeepOpen(on: try container.decode(Bool.self, forKey: .on))
+        case "toggle-keep-open": self = .toggleKeepOpen
+        case "toggle-keep-order": self = .toggleKeepOrder
         case "toggle-larger-picker": self = .toggleLargerPicker
         case "refresh-notice": self = .refreshNotice
         case "notice-interaction": self = .noticeInteraction(id: try container.decode(UInt64.self, forKey: .id), paused: try container.decode(Bool.self, forKey: .paused))
@@ -4239,9 +4251,10 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encode(item, forKey: .item)
         case .citeSuggestion:
             try container.encode("cite-suggestion", forKey: .intent)
-        case let .toggle(item):
+        case let .toggle(item, target):
             try container.encode("toggle", forKey: .intent)
             try container.encode(item, forKey: .item)
+            try container.encodeIfPresent(target, forKey: .target)
         case .toggleHighlighted:
             try container.encode("toggle-highlighted", forKey: .intent)
         case let .`repeat`(occurrence):
@@ -4297,6 +4310,10 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case let .setKeepOpen(on):
             try container.encode("set-keep-open", forKey: .intent)
             try container.encode(on, forKey: .on)
+        case .toggleKeepOpen:
+            try container.encode("toggle-keep-open", forKey: .intent)
+        case .toggleKeepOrder:
+            try container.encode("toggle-keep-order", forKey: .intent)
         case .toggleLargerPicker:
             try container.encode("toggle-larger-picker", forKey: .intent)
         case .refreshNotice:
@@ -4379,6 +4396,11 @@ struct PickerLocator: Codable, Hashable, Sendable {
         case shortName = "short_name"
         case term = "term"
     }
+}
+
+struct PickerMenuAction: Codable, Hashable, Sendable {
+    let id: PickerActionId
+    let label: String
 }
 
 struct PickerNotice: Codable, Hashable, Sendable {
@@ -4808,7 +4830,7 @@ enum PickerRowKind: String, Codable, Hashable, Sendable {
 }
 
 struct PickerRowMenu: Codable, Hashable, Sendable {
-    let actions: [PickerActionId]
+    let actions: [PickerMenuAction]
     let groups: [PickerRowGroup]
     let items: [ItemRef]
 }
@@ -7048,7 +7070,10 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case obsidianVaults = "obsidian-vaults"
     case editorEndpoint = "editor-endpoint"
     case keyPage = "key-page"
+    case keyCitationDetails = "key-citation-details"
+    case keyAddReference = "key-add-reference"
     case keyPeek = "key-peek"
+    case keyQuickLookPdf = "key-quick-look-pdf"
     case keyFormat = "key-format"
     case keyWhyFormat = "key-why-format"
     case keyKeepOrder = "key-keep-order"
@@ -7058,17 +7083,17 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyReopenLast = "key-reopen-last"
     case keyDeliverBibliography = "key-deliver-bibliography"
     case keyReferenceList = "key-reference-list"
-    case keyCitationDetails = "key-citation-details"
     case keyClearSearch = "key-clear-search"
     case keySearchFromScreen = "key-search-from-screen"
     case keyRespondToNotice = "key-respond-to-notice"
     case keyDismissNotice = "key-dismiss-notice"
     case keyOpenSource = "key-open-source"
+    case keyOpenIbisWindow = "key-open-ibis-window"
+    case keyShareReferences = "key-share-references"
+    case keyVerifyCitations = "key-verify-citations"
     case keyLocateLibrary = "key-locate-library"
     case keyChooseLibrary = "key-choose-library"
     case keyReload = "key-reload"
-    case keyAddReference = "key-add-reference"
-    case keyQuickLookPdf = "key-quick-look-pdf"
     case keySortRelevance = "key-sort-relevance"
     case keySortYear = "key-sort-year"
     case keySortDateAdded = "key-sort-date-added"
@@ -7084,9 +7109,6 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyKeyboardHelp = "key-keyboard-help"
     case keyCopy = "key-copy"
     case keyPractice = "key-practice"
-    case keyOpenIbisWindow = "key-open-ibis-window"
-    case keyShareReferences = "key-share-references"
-    case keyVerifyCitations = "key-verify-citations"
     case keyLookupOnline = "key-lookup-online"
     case keyRetractionCheck = "key-retraction-check"
     case keyFindFreeCopy = "key-find-free-copy"

@@ -1467,7 +1467,7 @@ enum Input {
     /// Copy the diagnostics report, as the Mac's Help menu does, with whether the shortcut is live.
     Diagnostics(bool),
     ChangeFormat(PickerChangeFormatRequest),
-    Online(PickerActionId),
+    CopyOnlineResult,
     /// Return or row activation, resolved after queued search and navigation.
     Submit {
         seen: Option<ItemRef>,
@@ -2370,7 +2370,7 @@ impl Picker {
             move |check| {
                 let on = check.is_active();
                 if picker.ordering.get().is_some_and(|current| current != on) {
-                    picker.enqueue(Input::Edit(PickerIntent::KeepOrder { on }));
+                    picker.enqueue(Input::Command(PickerActionId::KeepOrder));
                 }
             }
         ));
@@ -2846,7 +2846,13 @@ impl Picker {
                     .map(|(command, _)| *command);
                 if let Some(command) = command {
                     // The menu takes the key release. Its own open flag guards repeats.
-                    if command != PickerActionId::RowMenu {
+                    if command != PickerActionId::RowMenu
+                        && !picker
+                            .row_actions
+                            .borrow()
+                            .iter()
+                            .any(|a| a.id == command && a.may_repeat)
+                    {
                         held_submit.set(Some(code));
                     }
                     picker.run_command(command);
@@ -3516,7 +3522,7 @@ impl Picker {
             Input::Command(_)
             | Input::UseFormat(_)
             | Input::ChangeFormat(_)
-            | Input::Online(_)
+            | Input::CopyOnlineResult
             | Input::Reload
             | Input::StartPractice
             | Input::WelcomePractice => self.cancel_return(),
@@ -3785,11 +3791,6 @@ impl Picker {
                         }
                         continue;
                     }
-                    PickerActionId::ReopenLast => Turn::Edit(PickerIntent::ReopenLast),
-                    PickerActionId::ReferenceList => Turn::Edit(PickerIntent::ReferenceList),
-                    PickerActionId::KeepOpen => Turn::Edit(PickerIntent::SetKeepOpen {
-                        on: !self.keep_open.get(),
-                    }),
                     _ => {
                         let actions = self.row_actions.borrow();
                         let Some(intent) = actions
@@ -3858,11 +3859,10 @@ impl Picker {
                 }
                 Input::Diagnostics(shortcut) => Turn::Diagnostics(shell_facts(shortcut)),
                 Input::ChangeFormat(request) => Turn::ChangeFormat(request),
-                Input::Online(PickerActionId::CopyOnlineResult) => {
+                Input::CopyOnlineResult => {
                     self.copy_online_result();
                     continue;
                 }
-                Input::Online(command) => Turn::Online(command),
                 Input::Submit {
                     seen,
                     activated_row,
@@ -4109,6 +4109,7 @@ impl Picker {
                     PickerIntent::RefreshNotice {}
                         | PickerIntent::NoticeInteraction { .. }
                         | PickerIntent::SetKeepOpen { .. }
+                        | PickerIntent::ToggleKeepOpen {}
                         | PickerIntent::ToggleLargerPicker {}
                 )
             );
@@ -4731,7 +4732,7 @@ impl Picker {
         self.ordering.set(
             action(&state.screen, PickerActionId::KeepOrder)
                 .filter(|action| action.enabled)
-                .map(|_| state.keep_order),
+                .and_then(|action| action.checked),
         );
         if let Some(on) = self.ordering.get() {
             self.details_order_check.set_active(on);
@@ -4940,7 +4941,7 @@ impl Picker {
             self.section_heads.replace(heads);
             for row in &rows {
                 if palette {
-                    self.results.append(&command_row(row));
+                    self.results.append(&command_row(row, &self.row_actions.borrow()));
                 } else {
                     let mark = marked.iter().find(|(id, _)| *id == row.id);
                     self.results.append(&self.result_row(row, mark, show_type));
@@ -5156,7 +5157,10 @@ impl Picker {
         toggle.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
             self,
-            move |_| picker.enqueue(Input::Edit(PickerIntent::Toggle { item: item.clone() }))
+            move |_| picker.enqueue(Input::Edit(PickerIntent::Toggle {
+                item: item.clone(),
+                target: None
+            }))
         ));
         let peek = row_action("view-reveal-symbolic", &named("picker-peek-named"));
         peek.set_focusable(false);
@@ -5260,24 +5264,30 @@ impl Picker {
         let menu = gio::Menu::new();
         let section = gio::Menu::new();
         let actions = self.row_actions.borrow();
-        for &id in &model.actions {
-            let Some(action) = actions.iter().find(|action| action.id == id && action.enabled) else {
+        for item_action in &model.actions {
+            let id = item_action.id;
+            let Some(action) = actions.iter().find(|action| action.id == id) else {
                 continue;
             };
             let name = format!("{id:?}").to_lowercase();
             let run = gio::SimpleAction::new(&name, None);
             let target = item.clone();
+            let intent = action.intent.clone();
             run.connect_activate(glib::clone!(
                 #[weak(rename_to = picker)]
                 self,
                 move |_, _| {
                     if picker.current_menu_target(&target, revision) {
-                        picker.run_command(id);
+                        if let Some(intent) = intent.as_deref() {
+                            picker.enqueue(Input::Edit(intent.clone()));
+                        } else {
+                            picker.run_command(id);
+                        }
                     }
                 }
             ));
             group.add_action(&run);
-            let entry = gio::MenuItem::new(Some(&action.label), Some(&format!("row.{name}")));
+            let entry = gio::MenuItem::new(Some(&item_action.label), Some(&format!("row.{name}")));
             if let Some(accel) = action.keys.first().and_then(keys::accelerator) {
                 entry.set_attribute_value("accel", Some(&accel.to_variant()));
             }
@@ -5502,7 +5512,7 @@ impl Picker {
     /// A notice's fix, when it names a command this picker runs, and Dismiss when the engine allows it.
     fn show_notice_controls(&self, notice: Option<&PickerNotice>) {
         let fix = notice
-            .filter(|notice| notice.assistant_output.is_some() || notice.command.is_some_and(runs_from_notice))
+            .filter(|notice| notice.assistant_output.is_some() || notice.command.is_some())
             .map(|notice| {
                 notice.action_label.clone().unwrap_or_else(|| {
                     notice
@@ -5705,11 +5715,7 @@ impl Picker {
     fn run_command(self: &Rc<Self>, command: PickerActionId) {
         use PickerActionId::*;
         match command {
-            CopyOnlineResult | EnableOnlineLookup => self.enqueue(Input::Online(command)),
-            LookupOnline | RetractionCheck | FindFreeCopy | DeadLinkCheck | ArchiveLink | SaveArchiveLink
-            | AddLookupBibtex | AddLookupZotero | UndoLookup | QuickLookPdf | OpenReference | OpenAtPage
-            | RevealInZotero | LargerPicker | Page | Undo | Redo | KeepOrder | StartOver | ReopenLast
-            | SortRelevance | SortYear | SortDateAdded | ReferenceList => self.enqueue(Input::Command(command)),
+            CopyOnlineResult => self.enqueue(Input::CopyOnlineResult),
             Toggle => {
                 if self.palette.borrow().is_none() && !self.practice.get() {
                     self.enqueue(Input::Edit(PickerIntent::ToggleHighlighted));
@@ -5799,7 +5805,6 @@ impl Picker {
                     self.answer_notice();
                 }
             }
-            KeepOpen => self.enqueue(Input::Command(KeepOpen)),
             CitedSinceOpening => {
                 let _ = self.search.activate_action("app.cited-since-opening", None);
             }
@@ -5835,6 +5840,7 @@ impl Picker {
                 self.cancel_speech();
                 verification::show(&self.search, self.file.borrow().clone());
             }
+            _ => self.enqueue(Input::Command(command)),
         }
     }
 
@@ -6627,14 +6633,18 @@ fn section_header(kind: PickerSectionKind, title: Option<&str>, palette: bool) -
         .build()
 }
 
-fn command_row(row: &Row) -> gtk::ListBoxRow {
+fn command_row(row: &Row, actions: &[PickerAction]) -> gtk::ListBoxRow {
     let line = gtk::Box::builder()
         .spacing(design::GAP_GROUP)
         .margin_start(design::GAP_GROUP)
         .margin_end(design::GAP_GROUP)
         .build();
-    if let Some(command) = row.command {
-        let icon = gtk::Image::from_icon_name(icons::command_icon(command));
+    if let Some(action) = actions.iter().find(|a| Some(a.id) == row.command) {
+        let icon = gtk::Image::from_icon_name(if action.checked == Some(true) {
+            "object-select-symbolic"
+        } else {
+            &action.symbol
+        });
         icon.set_accessible_role(gtk::AccessibleRole::Presentation);
         line.append(&icon);
     }
@@ -6906,37 +6916,6 @@ fn restored_selection(previous: &[PickerEntry], entries: &[PickerEntry], index: 
         .unwrap_or_else(|| index.min(entries.len().saturating_sub(1)))
 }
 
-fn runs_from_notice(command: PickerActionId) -> bool {
-    use PickerActionId::*;
-    matches!(
-        command,
-        ChooseLibrary
-            | LocateLibrary
-            | OpenSource
-            | Reload
-            | ClearSearch
-            | Format
-            | Page
-            | Undo
-            | StartOver
-            | Settings
-            | RespondToNotice
-            | AllowPaste
-            | AllowFileAccess
-            | VerifyCitations
-            | LookupOnline
-            | EnableOnlineLookup
-            | RetractionCheck
-            | FindFreeCopy
-            | DeadLinkCheck
-            | ArchiveLink
-            | SaveArchiveLink
-            | AddLookupBibtex
-            | AddLookupZotero
-            | UndoLookup
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -7177,7 +7156,7 @@ mod tests {
         let mut command = reference;
         command.full_byline = word("picker-native-select-reference");
         command.bylines = vec![command.full_byline.clone()];
-        let disabled = command_row(&command);
+        let disabled = command_row(&command, &[]);
         assert!(disabled.tooltip_text().is_none());
         command.title = "Reload Library".into();
         for (binding, label) in [
@@ -7190,7 +7169,7 @@ mod tests {
         ] {
             command.bylines = vec![binding.into()];
             command.full_byline = binding.into();
-            let row = command_row(&command);
+            let row = command_row(&command, &[]);
             let shortcut = row.child().unwrap().last_child().and_downcast::<gtk::Label>().unwrap();
             assert_eq!(shortcut.text(), label);
             assert!(gtk::test_accessible_has_property(&row, gtk::AccessibleProperty::Label));

@@ -375,6 +375,13 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
     def invoke(action):
         wait(lambda: snapshot(action=action).get("chosen"), action)
 
+    def run_button_command(label):
+        invoke("ActionsButton")
+        wait(lambda: focused(snapshot(), "") and last.get("preview") == "unavailable", "Commands from its button")
+        send_checked(lambda: driver.text(label.lower()), "")
+        wait(lambda: focused(snapshot(), label.lower()) and last.get("selected") == [label], f"{label} in Commands")
+        send_checked(lambda: press(ENTER), label.lower())
+
     def expect_reference_menu(query):
         invoke("ReadReferenceMenu")
         send(lambda: press(ESCAPE))  # Copy submenu
@@ -422,8 +429,8 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         expect_first_in_apa()
         if bibliography:
             expect_bibliography_copy(
-                lambda: wait(lambda: snapshot(action=BIBLIOGRAPHY_ACTION).get("chosen"), "the Commands menu item"),
-                "the Commands menu",
+                lambda: run_button_command(BIBLIOGRAPHY_ACTION),
+                "the Commands button",
             )
             send_checked(lambda: driver.text("invented"), "")
             expect_first_in_apa()
@@ -442,7 +449,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
 
         send_checked(lambda: press(SHIFT, 0x79), "invented")  # Shift+F10
         expect_reference_menu("invented")
-        invoke("Reference Actions")
+        run_button_command("Reference Actions")
         expect_reference_menu("invented")
         expect_selection(TITLES[0], first)
 
@@ -563,7 +570,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
             wait(lambda: focused(snapshot(), "") and last.get("references") == 2, "the resumed citation")
         if last.get("resumed"):
             print("UIA verified the resumed-session line", flush=True)
-        wait(lambda: snapshot(action="StartOver").get("chosen"), "Start Over in Actions")
+        run_button_command("Start Over")
         wait(lambda: focused(snapshot(), "") and not last.get("references") and last.get("preview") == "unavailable",
              "Start Over clearing the restored citation")
         print("UIA verified that the citation resumed on reopening and Start Over cleared it", flush=True)

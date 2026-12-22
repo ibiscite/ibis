@@ -193,6 +193,11 @@ if [[ "$mode" == test ]]; then
   fi
   test_snapshot=$(mktemp -d "${TMPDIR:-/tmp}/ibis-native-tests.XXXXXXXX")
   trap 'rm -rf "$test_snapshot"' EXIT
+  if [[ "$replay_shell_replies" == false ]]; then
+    # Keep this run's engine even if another build replaces Cargo's output.
+    export IBIS_TEST_CLI="$test_snapshot/ibis"
+    cp -p "$rust_bin/ibis" "$IBIS_TEST_CLI"
+  fi
   preferences="${CFFIXED_USER_HOME:-$HOME}/Library/Preferences"
   snapshot_preferences() {
     if [[ -d "$preferences" ]]; then

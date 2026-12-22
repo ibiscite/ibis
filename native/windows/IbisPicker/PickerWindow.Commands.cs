@@ -1,6 +1,5 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
-using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
@@ -13,7 +12,6 @@ namespace IbisPicker;
 // place for and matches pressed keys against the engine's.
 public sealed partial class PickerWindow
 {
-    private readonly MenuFlyout actionsMenu = new() { Placement = FlyoutPlacementMode.TopEdgeAlignedLeft };
     private readonly Button noticeAction = new();
     private PickerScreen? screen;
     private PickerNotice? notice;
@@ -30,7 +28,6 @@ public sealed partial class PickerWindow
         // out from under the pointer before the release, and the click would not happen.
         ActionsButton.AddHandler(UIElement.PointerPressedEvent,
             new PointerEventHandler((sender, args) => actionsPressedByMouse = IsMousePress(sender, args)), true);
-        TrackFlyout(actionsMenu);
         copiedScreenshotAction.Click += (_, _) => UseCopiedScreenshot();
         var copied = new MenuFlyoutItem { Text = SettingsDeclaration.Text("useCopiedScreenshot") };
         copied.Click += (_, _) => UseCopiedScreenshot();
@@ -190,7 +187,7 @@ public sealed partial class PickerWindow
             if (intent is PickerIntentToggle && palette is not null)
                 return;
             SubmitAct(intent, clearSearch: intent is PickerIntentStartOver or PickerIntentClearSearch);
-            if (intent is PickerIntentStartOver or PickerIntentClearSearch)
+            if (intent is PickerIntentStartOver or PickerIntentClearSearch or PickerIntentReopenLast)
                 Search.Focus(FocusState.Programmatic);
             return;
         }
@@ -200,10 +197,8 @@ public sealed partial class PickerWindow
                 OpenSettings(origin ?? ActionsButton);
                 break;
             case PickerActionId.Actions:
-                OpenActions();
-                break;
-            case PickerActionId.KeepOpen:
-                SubmitAct(new PickerIntentSetKeepOpen(screen?.KeepOpen != true));
+                SubmitAct(palette is null ? new PickerIntentOpenPalette(FocusedCitation()) : new PickerIntentClosePalette());
+                Search.Focus(FocusState.Programmatic);
                 break;
             case PickerActionId.LargerText:
             case PickerActionId.SmallerText:
@@ -284,13 +279,6 @@ public sealed partial class PickerWindow
             case PickerActionId.ClearSearch when Practicing:
                 Search.Text = "";
                 break;
-            case PickerActionId.ReopenLast:
-                SubmitAct(new PickerIntentReopenLast());
-                Search.Focus(FocusState.Programmatic);
-                break;
-            case PickerActionId.EnableOnlineLookup:
-                SubmitAct(new PickerIntentOnline(id));
-                break;
             case PickerActionId.CopyOnlineResult:
                 // A problem can cover the result while its command is still available.
                 if (notice is { Dismissible: true, Prompt: null, AssistantOutput: null } result)
@@ -321,9 +309,6 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.CitedSinceOpening:
                 OpenIbisWindow(citedSinceOpening: true);
-                break;
-            case PickerActionId.ReferenceList:
-                SubmitAct(new PickerIntentReferenceList());
                 break;
             case PickerActionId.KeyboardHelp:
                 // Every key, where each can also be changed, as Help's Keyboard Shortcuts.
@@ -456,11 +441,7 @@ public sealed partial class PickerWindow
             if (!pressed.StartsWith("Control+", StringComparison.Ordinal) && !pressed.StartsWith("Alt+", StringComparison.Ordinal))
                 return false;
         }
-        // While a search is queued, Add follows that search. Its reply decides
-        // which pending works to stage and whether to clear the field.
-        if (inSearch && Search.Text.Trim().Length > 0 &&
-            ((shownState?.Screen.TypedAdd is { } typedAdd && PickerKeys.Has([typedAdd], pressed)) ||
-             (pressed == "Tab" && InputPending && palette is null && shownState?.Query != Search.Text)))
+        if (inSearch && screen?.TypedAdd is { } typedAdd && PickerKeys.Has([typedAdd], pressed))
         {
             if (!args.KeyStatus.WasKeyDown)
                 SubmitAct(new PickerIntentAdd(), clearSearch: true);
@@ -518,17 +499,11 @@ public sealed partial class PickerWindow
                 continue;
             if (CanRun(action.Id))
             {
-                // A held key runs its command once.
-                if (!args.KeyStatus.WasKeyDown)
+                if (!args.KeyStatus.WasKeyDown || action.MayRepeat)
                 {
-                    if (action.Id == PickerActionId.Actions && Search.IsEnabled && !Practicing)
-                    {
+                    if (action.Id == PickerActionId.Actions)
                         ReportInputUsed(mouse: false, action.Id);
-                        SubmitAct(palette is null ? new PickerIntentOpenPalette(FocusedCitation()) : new PickerIntentClosePalette());
-                        Search.Focus(FocusState.Programmatic);
-                    }
-                    else
-                        Run(action.Id, origin);
+                    Run(action.Id, origin);
                 }
                 return true;
             }
@@ -699,42 +674,19 @@ public sealed partial class PickerWindow
             await PerformEffect(effect);
     }
 
-    /// <summary>The pointer menu uses the engine's job names and key text, as in the searchable palette.</summary>
-    private void OpenActions()
-    {
-        actionsMenu.Items.Clear();
-        foreach (var group in (screen?.Actions ?? []).Where(action => action.Group is not null && CanRun(action.Id))
-                     .GroupBy(action => action.Group!))
-        {
-            actionsMenu.Items.Add(MenuHeading(group.Key));
-            foreach (var action in group)
-            {
-                var item = CommandItem(action);
-                item.Icon = new FontIcon { Glyph = CommandGlyphs.For(action.Id) };
-                actionsMenu.Items.Add(item);
-            }
-        }
-        if (actionsMenu.Items.Count != 0)
-            actionsMenu.ShowAt(ActionsButton);
-    }
-
     private MenuFlyoutItem CommandItem(PickerAction action, ItemRef? reference = null, ulong revision = 0)
     {
-        MenuFlyoutItem item = action.Id switch
-        {
-            PickerActionId.KeepOrder => new ToggleMenuFlyoutItem { IsChecked = shownState?.KeepOrder == true },
-            PickerActionId.KeepOpen => new ToggleMenuFlyoutItem { IsChecked = screen?.KeepOpen == true },
-            PickerActionId.LargerPicker => new ToggleMenuFlyoutItem { IsChecked = screen?.Size == PickerSize.Large },
-            _ => new MenuFlyoutItem(),
-        };
+        MenuFlyoutItem item = action.Checked is { } on ? new ToggleMenuFlyoutItem { IsChecked = on } : new MenuFlyoutItem();
         item.Text = action.Label;
         item.KeyboardAcceleratorTextOverride = PickerKeys.Shown(action) ?? "";
         var edit = FocusedCitation() ?? action.EditTarget;
         RunAfterMenu(item, () =>
         {
+            if (reference is not null && !CurrentRow(reference, revision))
+                return;
             if (action.Id == PickerActionId.Page)
                 EditDetails(edit);
-            else if (CanRun(action.Id) && (reference is null || CurrentRow(reference, revision)))
+            else if (CanRun(action.Id))
                 Run(action.Id);
         });
         return item;
@@ -750,17 +702,10 @@ public sealed partial class PickerWindow
     private void RunAfterMenu(MenuFlyoutItem item, System.Action run) =>
         item.Click += (_, _) => dispatcher.TryEnqueue(() => run());
 
-    private static MenuFlyoutItem MenuHeading(string label)
-    {
-        var heading = new MenuFlyoutItem { Text = label, IsEnabled = false };
-        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
-        return heading;
-    }
-
     private void ActionsClicked(object sender, RoutedEventArgs args)
     {
         if (CanRun(PickerActionId.Actions))
-            OpenActions();
+            Run(PickerActionId.Actions);
         if (actionsPressedByMouse)
             ReportInputUsed(mouse: true, PickerActionId.Actions);
         actionsPressedByMouse = false;
