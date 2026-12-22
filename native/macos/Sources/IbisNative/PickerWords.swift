@@ -122,8 +122,6 @@ enum PickerWord {
     case largerPicker
     case lastAiRequest
     case library
-    case libraryPassageChanged
-    case libraryReferenceChanged
     case light
     case locatorType
     case loginItem
@@ -1151,8 +1149,6 @@ enum PickerWords {
             .largerPicker: "منتقٍ أكبر",
             .lastAiRequest: "آخر طلب للذكاء الاصطناعي \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "المكتبة",
-            .libraryPassageChanged: "تغيّر ملف PDF هذا أو المقطع. ابحث مجددًا للعثور عليه.",
-            .libraryReferenceChanged: "تغيّر هذا المرجع. اعثر عليه في المنتقي وافتحه مجددًا.",
             .light: "فاتح",
             .locatorType: "نوع المحدِّد",
             .loginItem: "افتح عند تسجيل الدخول",
@@ -2112,8 +2108,6 @@ enum PickerWords {
             .largerPicker: "Larger Picker",
             .lastAiRequest: "Last AI request \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "Library",
-            .libraryPassageChanged: "This PDF or passage has changed. Search again to find it.",
-            .libraryReferenceChanged: "This reference has changed. Find it in the picker and open it again.",
             .light: "Light",
             .locatorType: "Locator type",
             .loginItem: "Open at login",
@@ -3073,8 +3067,6 @@ enum PickerWords {
             .largerPicker: "Selector más grande",
             .lastAiRequest: "Última solicitud de IA: \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "Biblioteca",
-            .libraryPassageChanged: "El PDF o el fragmento han cambiado. Vuelve a buscar el fragmento.",
-            .libraryReferenceChanged: "Esta referencia ha cambiado. Búscala en el selector y vuelve a abrirla.",
             .light: "Claro",
             .locatorType: "Tipo de localizador",
             .loginItem: "Abrir al iniciar sesión",
@@ -4034,8 +4026,6 @@ enum PickerWords {
             .largerPicker: "ピッカーを大きくする",
             .lastAiRequest: "最後のAIリクエスト：\u{2068}{IBIS_VALUE}\u{2069}",
             .library: "ライブラリ",
-            .libraryPassageChanged: "PDFまたは該当箇所が変更されました。検索し直してください。",
-            .libraryReferenceChanged: "この参考文献が変更されました。ピッカーで探して、もう一度開いてください。",
             .light: "ライト",
             .locatorType: "引用箇所の種類",
             .loginItem: "ログイン時に開く",
@@ -4995,8 +4985,6 @@ enum PickerWords {
             .largerPicker: "更大的选取器",
             .lastAiRequest: "上次 AI 请求 \u{2068}{IBIS_VALUE}\u{2069}",
             .library: "文献库",
-            .libraryPassageChanged: "此 PDF 或段落已更改。请重新搜索以找到它。",
-            .libraryReferenceChanged: "此参考文献已更改。请在选取器中找到它并重新打开。",
             .light: "浅色",
             .locatorType: "定位类型",
             .loginItem: "登录时打开",

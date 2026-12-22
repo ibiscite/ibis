@@ -593,7 +593,8 @@ pub struct PickerDeliverResult {
     pub word: Option<PickerWordCitation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_append: Option<ProjectAppendUndo>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Joins the receipt once the shell acknowledges the write.
+    #[serde(skip)]
     pub project_notice: Option<String>,
 }
 

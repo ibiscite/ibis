@@ -550,40 +550,21 @@ private struct AddReferenceSheet: View {
 }
 
 private struct HomeCitedView: View {
-    private struct Search: Equatable {
-        let query: String
-        let revision: UInt64
-    }
-
     @ObservedObject var store: HomeStore
     let words: HomeWords
-    @State private var query = ""
-    @State private var completed = ""
-    @State private var matches: [LibraryReferenceMatch] = []
-    @State private var failure: String?
-
-    private var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var hasLibraryActions: Bool { store.overview?.actions.isEmpty == false }
 
     var body: some View {
         Form {
             HomeStatusRows(store: store, words: words,
-                           showsMessage: searching || !store.groups.isEmpty || hasLibraryActions)
+                           showsMessage: !store.groups.isEmpty || hasLibraryActions)
             Section {
-                HStack {
-                    NativeTextField(text: query, placeholder: PickerWords.text(.search), style: .search,
-                                    change: { query = $0 })
-                    if !searching {
-                        Picker(words.history, selection: Binding(get: { store.citedSinceOpening }, set: store.showCited)) {
-                            Text(words.historyAll).tag(false)
-                            Text(words.historySinceOpening).tag(true)
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-                        .fixedSize()
-                        .disabled(store.busy)
-                    }
+                Picker(words.history, selection: Binding(get: { store.citedSinceOpening }, set: store.showCited)) {
+                    Text(words.historyAll).tag(false)
+                    Text(words.historySinceOpening).tag(true)
                 }
+                .pickerStyle(.menu)
+                .disabled(store.busy)
                 if let overview = store.overview, !overview.actions.isEmpty {
                     LabeledContent {
                         HStack {
@@ -608,65 +589,32 @@ private struct HomeCitedView: View {
                     }
                 }
             }
-            if !searching {
-                ForEach(Array(store.groups.enumerated()), id: \.offset) { _, group in
-                    Section {
-                        ForEach(group.references, id: \.item) { reference in
-                            referenceRow(reference.item, title: reference.title, app: group.app, byline: "")
-                        }
-                    } header: {
-                        HStack {
-                            Text(group.title)
-                            Spacer()
-                            Menu(words.exportReferences) { exportButtons(group.references.map(\.item)) }
-                                .menuStyle(.button).buttonStyle(.borderless).fixedSize()
-                        }
+            ForEach(Array(store.groups.enumerated()), id: \.offset) { _, group in
+                Section {
+                    ForEach(group.references, id: \.item) { reference in
+                        referenceRow(reference.item, title: reference.title, app: group.app)
                     }
-                }
-                HomeBibliographySection(store: store, words: words)
-            } else if completed == query {
-                if let failure {
-                    Section { Text(failure) }
-                } else if matches.isEmpty {
-                    ContentUnavailableView.search(text: query)
-                } else {
-                    Section {
-                        ForEach(matches, id: \.item) { reference in
-                            let display = reference.display
-                            let byline = ([display.byline] + display.matchReasons).filter { !$0.isEmpty }
-                                .joined(separator: " · ")
-                            referenceRow(reference.item, title: display.title, app: nil, byline: byline)
-                        }
+                } header: {
+                    HStack {
+                        Text(group.title)
+                        Spacer()
+                        Menu(words.exportReferences) { exportButtons(group.references.map(\.item)) }
+                            .menuStyle(.button).buttonStyle(.borderless).fixedSize()
                     }
                 }
             }
+            HomeBibliographySection(store: store, words: words)
         }
         .formStyle(.grouped)
         .overlay {
-            if !hasLibraryActions, !searching, store.groups.isEmpty, !store.busy,
+            if !hasLibraryActions, store.groups.isEmpty, !store.busy,
                let message = store.messages[.cited] {
                 ContentUnavailableView(message, systemImage: "clock")
             }
         }
-        .task(id: Search(query: query, revision: store.referenceRevision)) {
-            let current = query
-            guard !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            do {
-                try await Task.sleep(for: .milliseconds(80))
-                let found = try await store.searchReferences(current)
-                guard !Task.isCancelled else { return }
-                matches = found
-                failure = nil
-                completed = current
-            } catch {
-                guard !Task.isCancelled else { return }
-                failure = error.localizedDescription
-                completed = current
-            }
-        }
     }
 
-    private func referenceRow(_ item: ItemRef, title: String, app: String?, byline: String) -> some View {
+    private func referenceRow(_ item: ItemRef, title: String, app: String?) -> some View {
         LabeledContent {
             HStack {
                 Button(words.recopy) { store.copy([item], app: app) }.disabled(store.busy)
@@ -685,7 +633,6 @@ private struct HomeCitedView: View {
             }
         } label: {
             Text(title).lineLimit(1)
-            if !byline.isEmpty { Text(byline).foregroundStyle(supportingInk).lineLimit(1) }
         }
     }
 

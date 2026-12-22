@@ -83,9 +83,8 @@ impl Engine {
 mod preview;
 mod staged_files;
 pub(crate) use staged_files::{stage_export, stage_share};
-mod reader;
-pub use reader::{ReaderPage, ReaderPageRequest};
 mod quote;
+mod reader;
 pub use quote::QuoteResult;
 mod image;
 pub use image::PageImageResult;

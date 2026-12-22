@@ -56,18 +56,13 @@ of `ibis serve --stdio`. It frames requests and reads replies through the CLI pr
 
 The command line, MCP and every native app share a background `ibis daemon` process. A client starts
 it on demand. The apps reach it one way on every OS: they start the bundled
-`ibis __picker_daemon` (or `__library_daemon` for a Library view) on their
+`ibis __picker_daemon` on their
 standard streams, which relays frames to the daemon, holds the delivery fence
 and, when no daemon of its own build can be used (none starts, it is full, or
 another build runs it), serves the app from an engine of its own. The public socket protocol uses the same JSON-RPC dispatcher
 and method table as `ibis serve --stdio`. The CLI uses the engine's typed
 replies for its terminal output. Each `ibis mcp` still speaks MCP over stdio
 to its AI app and relays that session to the daemon's existing MCP runtime.
-Each Library view opens its own reading connection to the warm daemon.
-It chooses an explicit file or the app profile at opening. The connection uses
-the public search, attachment, passage, quote and Zotero link methods, with a
-separate library snapshot and the view's language. Parsed files are shared
-with other clients.
 Native shells call the shell section of the same method table. The engine
 answers each picker connection (`ibis_engine::picker::connection`); the daemon
 and `__picker_stdio` keep only framing, the delivery fence and the

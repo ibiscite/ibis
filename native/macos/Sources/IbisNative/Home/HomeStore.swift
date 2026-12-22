@@ -134,8 +134,6 @@ final class HomeStore: ObservableObject {
     private let lookup: (String) -> Void
     private var submittedReference: String?
     private var libraryFile: URL?
-    @Published private(set) var referenceRevision: UInt64 = 0
-    private var referenceSearch: LibraryEngine?
     private var draft: [ItemRef] = []
     private var task: Task<Void, Never>?
     private var pendingDocument: (url: URL, checkOnline: Bool)?
@@ -766,16 +764,6 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    func searchReferences(_ query: String) async throws -> [LibraryReferenceMatch] {
-        if referenceSearch == nil {
-            referenceSearch = engine.libraryReader(file: libraryFile) { [weak self] in
-                Task { @MainActor in self?.referenceRevision &+= 1 }
-            }
-        }
-        guard let referenceSearch else { return [] }
-        return try await referenceSearch.search(query, language: PickerWords.language)
-    }
-
     func openReference(_ item: ItemRef) { run(.openReference(item: item)) }
 
     func openAddReference(_ input: String = "") {
@@ -1035,14 +1023,12 @@ final class HomeStore: ObservableObject {
         case let .libraryChanged(item):
             if let item { librarySelection = item }
             messages[destination] = answer.status
-            referenceRevision &+= 1
             readLibrary()
             if !editingLibrary { runLibrary() }
         case let .library(message, path):
             let file = URL(fileURLWithPath: path)
             libraryFile = file
             overview = nil
-            referenceSearch = nil
             useLibrary(file)
             if addingReference { referenceTarget = file.lastPathComponent }
             receipt = nil

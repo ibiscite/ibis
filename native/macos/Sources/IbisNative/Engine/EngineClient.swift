@@ -93,10 +93,6 @@ final class EngineClient: @unchecked Sendable {
                      insertWord: insertWord, relay: relay)
     }
 
-    func libraryReader(file: URL?, changed: @escaping @Sendable () -> Void = {}) -> LibraryEngine {
-        LibraryEngine(binary: binary, file: file, configuration: configuration, changed: changed)
-    }
-
     func systemAction(_ request: SystemActionRequest) async throws -> SystemActionResult {
         try await onQueue { try self.read(SystemActionMethod.self, request, restoring: false) }
     }

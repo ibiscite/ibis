@@ -155,7 +155,7 @@ private final class EngineInbox: @unchecked Sendable {
 }
 
 /// The bundled `ibis` on the app's standard streams, the same way in as on
-/// Windows and Linux: `__picker_daemon` or `__library_daemon` relays to the warm
+/// Windows and Linux: `__picker_daemon` relays to the warm
 /// engine, holds the delivery fence and, when no engine of this build can be
 /// used, serves the app from an engine of its own.
 final class EngineProcess: EngineLink {

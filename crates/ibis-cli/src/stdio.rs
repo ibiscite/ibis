@@ -1,10 +1,9 @@
 //! An executable's stdout can fail while stdin remains open. The process can
 //! leave an OS stdin read behind after the framed server has shut down.
-use ibis_core::contract::{ExitCode, Language};
+use ibis_core::contract::ExitCode;
 use std::{
     ffi::OsString,
     io::{self, BufReader, Cursor, Read, Write},
-    path::PathBuf,
     sync::mpsc::{self, Receiver, SyncSender},
     thread,
 };
@@ -15,15 +14,6 @@ type Chunk = io::Result<Vec<u8>>;
 pub fn run(arguments: Vec<OsString>, stdout: impl Write + Send, mode: ibis::OutputMode) -> u8 {
     with_streams(stdout, |reader, writer| {
         ibis::run(arguments, reader, writer, io::stderr(), mode)
-    })
-}
-
-pub fn run_library(language: Language, file: Option<PathBuf>, stdout: impl Write + Send) -> u8 {
-    with_streams(stdout, |reader, writer| {
-        match ibis::daemon::reading_stdio(language, file, reader, writer) {
-            Ok(()) => ExitCode::Ok.value(),
-            Err(_) => ExitCode::Internal.value(),
-        }
     })
 }
 
