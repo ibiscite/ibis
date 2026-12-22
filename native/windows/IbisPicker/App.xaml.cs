@@ -185,11 +185,10 @@ public partial class App : Application
         }
         var launch = PickerLaunch.Parse(args);
         using var identity = WindowsIdentity.GetCurrent();
-        string name = $@"Local\org.ibiscite.IbisPicker.{identity.User!.Value}";
-        string activationPipe = $"org.ibiscite.IbisPicker.{identity.User!.Value}.Activation";
+        string? profile = null;
         if (WindowsLoginItem.TestProfile)
         {
-            var profile = Environment.GetEnvironmentVariable("IBIS_CONFIG_DIR") ?? "";
+            profile = Environment.GetEnvironmentVariable("IBIS_CONFIG_DIR") ?? "";
             if (Environment.GetEnvironmentVariable("IBIS_TEST_ROOT") is { } root)
             {
                 if (!Path.IsPathFullyQualified(root) || Path.GetFullPath(root) != root ||
@@ -199,11 +198,10 @@ public partial class App : Application
                     if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
                         throw new InvalidOperationException();
             }
-            var suffix = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(profile)));
-            name += "." + suffix;
-            activationPipe += "." + suffix;
         }
-        using var instance = new Mutex(false, name);
+        var key = PickerLaunch.InstanceKey(identity.User!.Value, AppContext.BaseDirectory, profile);
+        string activationPipe = key + ".Activation";
+        using var instance = new Mutex(false, @"Local\" + key);
         try
         {
             if (!instance.WaitOne(0))
@@ -280,10 +278,14 @@ public partial class App : Application
         void Dispatch(PickerLaunch? request)
         {
             if (picker is not { } window) return;
-            if (request is null) window.Summon();
-            else if (request.Reference) window.OpenDesktopReference(request.Target);
-            else if (request.PickerLink) window.Summon(pickerLink: request.Target);
-            else window.OpenPreviewArgument(request);
+            switch (request?.Kind)
+            {
+                case null: window.Summon(); break;
+                case LaunchKind.Reference: window.OpenDesktopReference(request.Target); break;
+                case LaunchKind.PickerLink: window.Summon(pickerLink: request.Target); break;
+                case LaunchKind.File: window.OpenManuscript(request); break;
+                case LaunchKind.Preview: window.OpenPreviewArgument(request); break;
+            }
         }
         var dispatcher = picker.DispatcherQueue;
         var lifetime = picker.Lifetime;
@@ -296,7 +298,8 @@ public partial class App : Application
             (_, _) => dispatcher.TryEnqueue(Quit), null, Timeout.Infinite, executeOnlyOnce: true);
         lifetime.Register(() => { picker = null; removal.Unregister(null); remove.Dispose(); });
         if (activationPipe is not null)
-            _ = PickerLaunch.Listen(activationPipe, request => dispatcher.TryEnqueue(() => Dispatch(request)), lifetime);
+            _ = Task.Run(() => PickerLaunch.Listen(activationPipe,
+                request => dispatcher.TryEnqueue(() => Dispatch(request)), lifetime));
         if (!WindowsLoginItem.TestProfile && RegisterNotifications(picker, dispatcher) is { } open)
             open();
         else if (launch is not null || !startup)

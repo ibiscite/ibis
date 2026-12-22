@@ -1,6 +1,9 @@
 #if DEBUG
 using System.Runtime.InteropServices;
-using System.Text;
+using Windows.Win32.UI.Shell;
+using Windows.Win32.UI.WindowsAndMessaging;
+using static Windows.Win32.PInvoke;
+using static Windows.Win32.UI.WindowsAndMessaging.MENU_ITEM_FLAGS;
 
 namespace IbisPicker;
 
@@ -9,7 +12,7 @@ internal sealed partial class NotificationArea
     // CI reads the same HMENU that Explorer would show, without registering a tray icon.
     internal static void CheckMenu()
     {
-        if (Marshal.SizeOf<IconData>() != 976 || Marshal.OffsetOf<IconData>(nameof(IconData.Guid)).ToInt32() != 952)
+        if (Marshal.SizeOf<NOTIFYICONDATAW>() != 976 || Marshal.OffsetOf<NOTIFYICONDATAW>(nameof(NOTIFYICONDATAW.guidItem)).ToInt32() != 952)
             throw new InvalidOperationException("Unexpected x64 NOTIFYICONDATAW layout.");
         int opened = 0;
         using (var keyboard = new NotificationArea(0, () => null, (_, _) => opened++, register: false))
@@ -50,8 +53,8 @@ internal sealed partial class NotificationArea
                     PendingAdditions = populated ? "Invented addition" : null,
                     AiConnected = populated,
                 };
-                nint menu = CreatePopupMenu();
-                if (menu == 0)
+                HMENU menu = CreatePopupMenu();
+                if (menu.IsNull)
                     throw new InvalidOperationException("Could not create the tray menu.");
                 try
                 {
@@ -79,11 +82,11 @@ internal sealed partial class NotificationArea
                         throw new InvalidOperationException($"{context}: expected {expected.Length} items, found {count}.");
                     for (int position = 0; position < count; position++)
                     {
-                        nint child = GetSubMenu(menu, position);
-                        var actual = child != 0
+                        HMENU child = GetSubMenu(menu, position);
+                        var actual = !child.IsNull
                             ? (choices.GetValueOrDefault(GetMenuItemID(child, 0))?.Command == Command.ChoosePreviewFile
                                 ? Command.Preview : Command.Help)
-                            : (GetMenuState(menu, (uint)position, 0x0400) & 0x0800) != 0
+                            : (GetMenuState(menu, (uint)position, MF_BYPOSITION) & (uint)MF_SEPARATOR) != 0
                                 ? separator
                                 : choices.GetValueOrDefault(GetMenuItemID(menu, position))?.Command ?? 0;
                         if (actual != expected[position])
@@ -94,7 +97,7 @@ internal sealed partial class NotificationArea
                     if (populated)
                         AssertMenuLabel(menu, Array.IndexOf(expected, Command.Recent), "Invented citation", context);
                     AssertMenuLabel(menu, helpPosition, help, context);
-                    nint submenu = GetSubMenu(menu, helpPosition);
+                    HMENU submenu = GetSubMenu(menu, helpPosition);
                     int reportCommand = Array.FindIndex(SettingsDeclaration.Help, item => item.Command is HelpCommand.Feedback { Form: FeedbackKind.Problem });
                     if (reportCommand < 0)
                         throw new InvalidOperationException($"{context}: Report a Problem is missing from Help.");
@@ -103,7 +106,7 @@ internal sealed partial class NotificationArea
                         if (choices.GetValueOrDefault(GetMenuItemID(submenu, position))?.Help?.Command is not HelpCommand.Feedback { Form: FeedbackKind.Problem })
                             continue;
                         AssertMenuLabel(submenu, position, report, context);
-                        if (position == 0 || (GetMenuState(submenu, (uint)(position - 1), 0x0400) & 0x0800) == 0)
+                        if (position == 0 || (GetMenuState(submenu, (uint)(position - 1), MF_BYPOSITION) & (uint)MF_SEPARATOR) == 0)
                             throw new InvalidOperationException($"{context}: the feedback group in Help needs a separator.");
                         reportCommand = -1;
                         break;
@@ -119,27 +122,13 @@ internal sealed partial class NotificationArea
         }
     }
 
-    private static void AssertMenuLabel(nint menu, int position, string expected, string context)
+    private static void AssertMenuLabel(HMENU menu, int position, string expected, string context)
     {
-        var text = new StringBuilder(256);
-        GetMenuString(menu, (uint)position, text, text.Capacity, 0x0400); // MF_BYPOSITION
-        if (text.ToString() != expected)
+        Span<char> buffer = stackalloc char[256];
+        int length = GetMenuString(menu, (uint)position, buffer, MF_BYPOSITION);
+        string text = buffer[..length].ToString();
+        if (text != expected)
             throw new InvalidOperationException($"{context}: expected “{expected}” at {position}, found “{text}”.");
     }
-
-    [DllImport("user32.dll")]
-    private static extern int GetMenuItemCount(nint menu);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetMenuItemID(nint menu, int position);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetMenuState(nint menu, uint item, uint flags);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetMenuString(nint menu, uint item, StringBuilder label, int length, uint flags);
-
-    [DllImport("user32.dll")]
-    private static extern nint GetSubMenu(nint menu, int position);
 }
 #endif

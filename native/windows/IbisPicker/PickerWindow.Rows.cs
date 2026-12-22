@@ -179,6 +179,8 @@ public sealed partial class PickerWindow
         Clipboard.SetContent(package);
     }
 
+    internal void OpenManuscript(PickerLaunch request) => OpenIbisWindow()?.OpenManuscript(request);
+
     /// <summary>Opens My Library or brings the existing Ibis window forward.</summary>
     private IbisWindow? OpenIbisWindow(bool citedSinceOpening = false)
     {
