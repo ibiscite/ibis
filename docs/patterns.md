@@ -401,24 +401,11 @@ grid and the same three meanings everywhere teach faster than a choice would.
 
 Use the system or host control, symbol, service or dialog for the job. Let it own focus, keyboard input, accessibility, contrast, motion, placement and permission prompts. For shared machinery, use the standard library or a maintained, compatible implementation of the relevant standard. Keep action meaning, eligibility, consent and outcomes in the engine. Keep OS calls and drawing in the native adapters. A shared behavior can have three different native presentations.
 
-Before adding custom drawing, a simulated control, a platform protocol implementation or a second parser, add a short exception here. Give it a stable ID, exact source symbol and platform, the alternative and its official documentation, the observed gap, the smallest custom part, the fallback, the test and the condition for removing it. A visual preference alone is insufficient. Revisit exceptions when deployment targets or dependencies change. Never use an exception to bypass a system refusal or add a parity gap.
+Before adding custom drawing, a simulated control or a second parser, look for a stock part that does the job. If none does, say why in one comment beside the code, with what would let us delete it. A visual preference alone is insufficient. System calls are the native way and need no reason. Never bypass a system refusal or add a parity gap.
 
 Use this rule for host controls, pickers, sharing, notifications, credentials,
 shortcut portals, autostart and search. Check high contrast before applying an
 accent override. Preserve system keyboard focus, including in Search.
-
-### Custom exceptions
-
-Place `ibis-exception ID` immediately before the named declaration. One row
-covers one boundary. The test reference is an exact file and test function.
-Run `scripts/dev.sh verify BASE` to compare with the integration branch.
-Existing unreviewed boundaries need review when changed. Keep licensed icons
-in the exact source and digest inventory in `brand/icons/SOURCES.json` with
-`brand/icons/LICENSE-phosphor`. No blanket vendor or plugin exemptions.
-
-| ID | Platform | Source | Symbol | Alternative and official documentation | Observed gap | Custom part | Fallback | Test | Remove when |
-|---|---|---|---|---|---|---|---|---|---|
-| WIN-FOOTER | Windows | native/windows/IbisPicker/PickerWindow.Look.cs | PickerFooter | [CommandBar](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar) | Overflow sends actions into a menu and loses the visible delivery target on a narrow picker | Measure and wrap native buttons in reading order with separate leading and trailing alignment | One native button per line, keyboard shortcuts remain active | crates/ibis-engine/tests/design_scale.rs#native_text_can_reflow | A stock panel can wrap both groups while preserving focus and the default action |
 
 ## Design review checklist
 
