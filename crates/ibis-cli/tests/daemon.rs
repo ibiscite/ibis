@@ -2840,7 +2840,11 @@ fn shell_replies_are_captured_for_the_shells() {
         ("preview-tile", "preview/tile", json!({"doc":doc,"page":1,"scale":1000})),
         ("preview-release", "preview/release", json!({"doc":doc,"lease":1})),
         ("preview-text", "preview/text", json!({"doc":doc,"page":1})),
-        ("preview-find", "preview/find", json!({"doc":doc,"query":"herons"})),
+        (
+            "preview-find",
+            "preview/find",
+            json!({"doc":doc,"query":"herons","mode":"text"}),
+        ),
         (
             "preview-select",
             "preview/select",

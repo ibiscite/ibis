@@ -4012,6 +4012,7 @@ enum SettingsDeclaration {
         "preview-pages": .previewPages,
         "preview-previous-match": .previewPreviousMatch,
         "preview-previous-page": .previewPreviousPage,
+        "preview-print": .previewPrint,
         "preview-recent": .previewRecent,
         "preview-retry": .previewRetry,
         "preview-save-as": .previewSaveAs,

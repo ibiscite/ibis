@@ -4967,6 +4967,7 @@ struct PreviewWireActRequest: Codable, Hashable, Sendable {
     let doc: UInt64
     let fromPage: UInt64?
     let page: UInt64?
+    let printPages: [UInt64]?
     let selection: UInt64?
 
     enum CodingKeys: String, CodingKey {
@@ -4974,6 +4975,7 @@ struct PreviewWireActRequest: Codable, Hashable, Sendable {
         case doc = "doc"
         case fromPage = "from_page"
         case page = "page"
+        case printPages = "print_pages"
         case selection = "selection"
     }
 }
@@ -4984,6 +4986,7 @@ enum PreviewWireAction: String, Codable, Hashable, Sendable {
     case copyWithCitation = "copy-with-citation"
     case citeSelection = "cite-selection"
     case share = "share"
+    case print = "print"
     case open = "open"
     case zotero = "zotero"
 }
@@ -5093,9 +5096,15 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
     }
 }
 
+enum PreviewWireFindMode: String, Codable, Hashable, Sendable {
+    case text = "text"
+    case printedPage = "printed-page"
+}
+
 struct PreviewWireFindRequest: Codable, Hashable, Sendable {
     let doc: UInt64
     let from: UInt64?
+    let mode: PreviewWireFindMode
     let query: String
 }
 

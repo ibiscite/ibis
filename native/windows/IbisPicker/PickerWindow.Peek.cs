@@ -355,7 +355,7 @@ public sealed partial class PickerWindow
         if (peekRecovery is { } recovery)
         {
             var fix = new Button { Content = SettingsDeclaration.Text(recovery.StartsWith("zotero:", StringComparison.OrdinalIgnoreCase)
-                ? "reader-open-in-zotero" : "openLibrary") };
+                ? "reader-open-in-zotero" : "preview-open-in") };
             fix.Click += async (_, _) => await LaunchAsync(recovery);
             stack.Children.Add(fix);
         }

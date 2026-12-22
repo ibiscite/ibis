@@ -108,6 +108,7 @@ pub enum PreviewWork {
     Outline,
     Text(u32),
     Objects(u32),
+    Print(Option<Vec<u32>>),
     Tile {
         tile: Tile,
         prefetch: bool,
@@ -121,6 +122,7 @@ pub enum PreviewResult {
     Contents { entries: Vec<Bookmark>, inferred: bool },
     Text(PageText),
     Objects(Vec<ObjectBounds>),
+    Print(tempfile::NamedTempFile),
     Tile(TileLease),
     Inspected(Vec<(PageInfo, Option<PageText>)>),
 }
@@ -138,6 +140,7 @@ struct Shared {
 
 struct Document {
     revision: Fingerprint,
+    snapshot: Arc<Vec<u8>>,
     cache: Arc<Mutex<cache::Cache>>,
     renderer: Mutex<Option<Renderer>>,
 }
@@ -179,6 +182,7 @@ impl Shared {
         let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
         let (source, bytes) = engine.preview_snapshot(target, cancel)?;
         let revision = Fingerprint::of_bytes(&bytes);
+        let bytes = Arc::new(bytes);
         if stopped() {
             cancel.check()?;
             return Err(RenderError::Timeout.into());
@@ -195,6 +199,7 @@ impl Shared {
             slot.upgrade().unwrap_or_else(|| {
                 let doc = Arc::new(Document {
                     revision: revision.clone(),
+                    snapshot: bytes.clone(),
                     cache: self.cache.clone(),
                     renderer: Mutex::default(),
                 });
@@ -204,7 +209,7 @@ impl Shared {
         };
         let mut guard = document.renderer.recover_lock();
         if guard.is_none() {
-            *guard = Some(Renderer::open(&self.program, Arc::new(bytes), &stopped)?);
+            *guard = Some(Renderer::open(&self.program, document.snapshot.clone(), &stopped)?);
         }
         let renderer = guard.as_mut().ok_or(PreviewError::Stale)?;
         let pages = renderer.pages();
@@ -248,12 +253,22 @@ fn page(renderer: &mut Renderer, n: u32, stopped: &dyn Fn() -> bool) -> Result<P
 
 impl Document {
     fn run(&self, task: PreviewWork, cancel: &Cancellation) -> Result<PreviewResult, PreviewError> {
+        cancel.check()?;
+        if matches!(task, PreviewWork::Print(None)) {
+            return stage_print(&self.snapshot, cancel);
+        }
         let mut guard = self.renderer.recover_lock();
         let renderer = guard.as_mut().ok_or(PreviewError::Stale)?;
         cancel.check()?;
         let stopped = || cancel.is_cancelled();
         let request = match task {
-            PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } => return Err(PreviewError::Stale),
+            PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } | PreviewWork::Print(None) => {
+                return Err(PreviewError::Stale);
+            }
+            PreviewWork::Print(Some(pages)) => {
+                let output = renderer.call(Request::Export(pages), &stopped)?;
+                return stage_print(&output.bytes, cancel);
+            }
             PreviewWork::Contents => {
                 let Reply::Outline(entries) = renderer.call(Request::Outline, &stopped)?.reply else {
                     return Err(RenderError::Damaged.into());
@@ -340,6 +355,20 @@ impl Document {
             _ => return Err(RenderError::Damaged.into()),
         })
     }
+}
+
+fn stage_print(bytes: &[u8], cancel: &Cancellation) -> Result<PreviewResult, PreviewError> {
+    use std::io::Write as _;
+    let mut file = tempfile::Builder::new()
+        .prefix("ibis-print-")
+        .suffix(".pdf")
+        .tempfile()
+        .map_err(|_| PreviewError::Cache)?;
+    for chunk in bytes.chunks(1024 * 1024) {
+        cancel.check()?;
+        file.write_all(chunk).map_err(|_| PreviewError::Cache)?;
+    }
+    Ok(PreviewResult::Print(file))
 }
 
 fn inferred_headings(page: u32, words: &PageText, entries: &mut Vec<Bookmark>) {

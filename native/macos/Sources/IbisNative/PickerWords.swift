@@ -977,6 +977,7 @@ enum PickerWord {
     case previewPages
     case previewPreviousMatch
     case previewPreviousPage
+    case previewPrint
     case previewRecent
     case previewRetry
     case previewSaveAs
@@ -2036,6 +2037,7 @@ enum PickerWords {
             .previewPages: "الصفحات",
             .previewPreviousMatch: "النتيجة السابقة",
             .previewPreviousPage: "الصفحة السابقة",
+            .previewPrint: "Print…",
             .previewRecent: "افتح المعاينة…",
             .previewRetry: "حاول مجددًا",
             .previewSaveAs: "احفظ باسم…",
@@ -3027,6 +3029,7 @@ enum PickerWords {
             .previewPages: "Pages",
             .previewPreviousMatch: "Previous Match",
             .previewPreviousPage: "Previous Page",
+            .previewPrint: "Print…",
             .previewRecent: "Open Preview…",
             .previewRetry: "Try Again",
             .previewSaveAs: "Save As…",
@@ -4018,6 +4021,7 @@ enum PickerWords {
             .previewPages: "Páginas",
             .previewPreviousMatch: "Coincidencia anterior",
             .previewPreviousPage: "Página anterior",
+            .previewPrint: "Print…",
             .previewRecent: "Abrir vista previa…",
             .previewRetry: "Volver a intentarlo",
             .previewSaveAs: "Guardar como…",
@@ -5009,6 +5013,7 @@ enum PickerWords {
             .previewPages: "ページ",
             .previewPreviousMatch: "前の検索結果",
             .previewPreviousPage: "前のページ",
+            .previewPrint: "Print…",
             .previewRecent: "プレビューを開く…",
             .previewRetry: "再試行",
             .previewSaveAs: "名前を付けて保存…",
@@ -6000,6 +6005,7 @@ enum PickerWords {
             .previewPages: "页面",
             .previewPreviousMatch: "上一个匹配项",
             .previewPreviousPage: "上一页",
+            .previewPrint: "Print…",
             .previewRecent: "打开预览…",
             .previewRetry: "重试",
             .previewSaveAs: "另存为…",

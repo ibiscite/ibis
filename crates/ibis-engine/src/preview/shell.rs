@@ -1,10 +1,10 @@
 //! Connection-scoped handles for the native preview window and Peek.
 use super::contract::{
     PreviewActRequest as Act, PreviewAction as Action, PreviewAnchor, PreviewCatalogueWord, PreviewDocument as Opened,
-    PreviewEffect as Effect, PreviewFindRequest as Find, PreviewHit, PreviewHits, PreviewOpenRequest as Open,
-    PreviewOutline, PreviewPageReply, PreviewPageRequest as PageRequest, PreviewPlaceRequest as Place,
-    PreviewPoint as Point, PreviewReply as Reply, PreviewSelectRequest as Select, PreviewSelection,
-    PreviewSelectionMode as Mode, PreviewSelectionPage, PreviewTargetRequest as Target, PreviewTile,
+    PreviewEffect as Effect, PreviewFindMode as FindMode, PreviewFindRequest as Find, PreviewHit, PreviewHits,
+    PreviewOpenRequest as Open, PreviewOutline, PreviewPageReply, PreviewPageRequest as PageRequest,
+    PreviewPlaceRequest as Place, PreviewPoint as Point, PreviewReply as Reply, PreviewSelectRequest as Select,
+    PreviewSelection, PreviewSelectionMode as Mode, PreviewSelectionPage, PreviewTargetRequest as Target, PreviewTile,
     PreviewTileRequest as TileRequest,
 };
 use super::*;
@@ -35,6 +35,7 @@ enum ReplyTo {
         requested: Option<String>,
         item: Option<ItemSelector>,
         library_file: Option<PathBuf>,
+        standalone_file: Option<PathBuf>,
         peek: Option<u64>,
         handoff: Option<Box<PreviewAnchor>>,
     },
@@ -44,11 +45,15 @@ enum ReplyTo {
     Outline,
     Find {
         query: String,
+        mode: FindMode,
         end: u32,
     },
     Select(Select),
     Act(Act),
     ShareRegion,
+    Print {
+        range: bool,
+    },
 }
 
 struct Pending {
@@ -68,6 +73,8 @@ struct View {
     leases: BTreeMap<u64, TileLease>,
     selection: Option<Selection>,
     exports: VecDeque<tempfile::TempDir>,
+    print: Option<tempfile::NamedTempFile>,
+    range_print: Option<tempfile::NamedTempFile>,
 }
 
 struct Selection {
@@ -84,7 +91,6 @@ pub(crate) struct Shell {
     session: Option<PreviewSession>,
     views: HashMap<u64, (PreviewView, View)>,
     pending: HashMap<u64, Pending>,
-    remembered: HashMap<String, PreviewPlace>,
     next: u64,
     ready: Arc<Mutex<Vec<u64>>>,
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -174,6 +180,7 @@ fn words() -> Vec<PreviewCatalogueWord> {
         "preview-copy",
         "preview-copy-with-citation",
         "preview-share",
+        "preview-print",
         "preview-open-in",
         "preview-open-original",
         "preview-open-zotero",
@@ -330,11 +337,6 @@ impl Shell {
                     y: place.y.unwrap_or_default().max(0),
                 };
                 view.place = Some(current);
-                if self.remembered.len() >= 200 && !self.remembered.contains_key(info.source.identity.as_str()) {
-                    self.remembered.clear();
-                }
-                self.remembered
-                    .insert(info.source.identity.as_str().to_owned(), current);
                 if let Some(places) = &cx.places {
                     let request = PickerPdfPlaceRequest {
                         key: info.source.identity.clone(),
@@ -350,7 +352,9 @@ impl Shell {
                         .and_then(|p| p.label.as_deref())
                         .and_then(citable_label)
                         .is_some();
-                    if places.remember(&request, labeled).is_ok()
+                    if places
+                        .remember_reader(&request, labeled, &info.revision, current)
+                        .is_ok()
                         && let Some(picker) = cx.picker.as_mut()
                     {
                         picker.forget_file_pages();
@@ -374,7 +378,7 @@ impl Shell {
                     return Err(ErrorCode::BadInput.into());
                 }
                 let query = find.query.trim().to_lowercase();
-                let text = printed_query(&query).is_none();
+                let text = matches!(find.mode, FindMode::Text);
                 let batch = if text { SEARCH_PAGES } else { LABEL_SEARCH_PAGES };
                 let end = count.min(from + batch);
                 (
@@ -383,7 +387,11 @@ impl Shell {
                         end,
                         text,
                     },
-                    ReplyTo::Find { query, end },
+                    ReplyTo::Find {
+                        query,
+                        mode: find.mode,
+                        end,
+                    },
                 )
             }
             ShellMethod::PreviewSelect => {
@@ -406,7 +414,23 @@ impl Shell {
             }
             ShellMethod::PreviewAct => {
                 let act: Act = decode(params)?;
-                if matches!(act.action, Action::Share)
+                if matches!(act.action, Action::Print) {
+                    let mut pages = act.print_pages;
+                    if let Some(pages) = &mut pages {
+                        if pages.is_empty()
+                            || pages.len() > count as usize
+                            || pages.iter().any(|n| !(1..=count).contains(n))
+                        {
+                            return Err(ErrorCode::BadInput.into());
+                        }
+                        pages.sort_unstable();
+                        pages.dedup();
+                    } else if let Some(file) = &view.print {
+                        return print_effect(file, &info.source);
+                    }
+                    let range = pages.is_some();
+                    (PreviewWork::Print(pages), ReplyTo::Print { range })
+                } else if matches!(act.action, Action::Share)
                     && let Some(selection) = act
                         .selection
                         .and_then(|id| view.selection.as_ref().filter(|s| s.id == id))
@@ -472,6 +496,10 @@ impl Shell {
             PreviewTarget::Item { item, .. } => Some(item.clone()),
             PreviewTarget::File(_) => None,
         };
+        let standalone_file = match &target {
+            PreviewTarget::File(path) => Some(path.clone()),
+            PreviewTarget::Item { .. } => None,
+        };
         let (mut printed, mut quote) = if let Some(revision) = open.peek {
             let Some(ItemSelector::Id(id)) = &item else {
                 return Err(ErrorCode::BadInput.into());
@@ -525,6 +553,7 @@ impl Shell {
                 handoff: open.handoff.map(Box::new),
                 item,
                 library_file,
+                standalone_file,
             },
         );
         if result.is_err() {
@@ -641,6 +670,7 @@ impl Shell {
                     mut title,
                     item,
                     library_file,
+                    standalone_file,
                     ..
                 } => {
                     let recovery_uri = item
@@ -669,6 +699,19 @@ impl Shell {
                             (word == "preview-error-missing")
                                 .then(|| url::Url::from_file_path(path).ok().map(String::from))
                                 .flatten()
+                        })
+                        .or_else(|| {
+                            if !matches!(
+                                word,
+                                "preview-error-password"
+                                    | "preview-error-damaged"
+                                    | "preview-error-large"
+                                    | "preview-error-slow"
+                                    | "preview-error-unavailable"
+                            ) {
+                                return None;
+                            }
+                            Some(url::Url::from_file_path(standalone_file?).ok()?.into())
                         });
                     self.close(pending.doc);
                     Ok(Reply::Failure {
@@ -698,24 +741,20 @@ impl Shell {
                 PreviewResult::Opened(info),
             ) => {
                 let source = &info.source;
-                let remembered = cx.places.as_ref().map(|places| places.place(&source.identity, false));
-                view.offset = remembered.as_ref().and_then(|place| place.offset);
+                let remembered = cx
+                    .places
+                    .as_ref()
+                    .and_then(|places| places.reader_place(&source.identity, &info.revision));
+                view.offset = remembered.and_then(|(_, offset)| offset);
                 let inferred = requested
                     .as_deref()
                     .and_then(|label| label.parse::<i32>().ok())
                     .zip(view.offset)
                     .and_then(|(label, offset)| u32::try_from(i64::from(label) - i64::from(offset)).ok())
                     .filter(|page| (1..=info.pages).contains(page));
-                let remembered_place = self
-                    .remembered
-                    .get(source.identity.as_str())
-                    .copied()
-                    .or_else(|| {
-                        remembered
-                            .and_then(|place| place.page)
-                            .map(|page| PreviewPlace { page, y: 0 })
-                    })
-                    .filter(|place| place.page <= info.pages);
+                let remembered_place = remembered
+                    .map(|(place, _)| place)
+                    .filter(|place| (1..=info.pages).contains(&place.page));
                 let at = info
                     .at
                     .or(inferred)
@@ -799,14 +838,37 @@ impl Shell {
                 Ok(result)
             }
             (ReplyTo::ShareRegion, PreviewResult::Tile(tile)) => view.export("bmp", |file| write_bitmap(file, &tile)),
+            (ReplyTo::Print { range }, PreviewResult::Print(file)) => {
+                let file = if range {
+                    view.range_print.insert(file)
+                } else {
+                    view.print.get_or_insert(file)
+                };
+                print_effect(file, &view.info.as_ref().ok_or(ErrorCode::NotFound)?.source)
+            }
             (ReplyTo::Outline, PreviewResult::Contents { entries, inferred }) => Ok(Reply::Outline {
                 value: PreviewOutline { entries, inferred },
             }),
-            (ReplyTo::Find { query, end }, PreviewResult::Inspected(pages)) => {
+            (ReplyTo::Find { query, mode, end }, PreviewResult::Inspected(pages)) => {
                 let count = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
                 let mut hits = Vec::new();
                 for (info, text) in pages {
-                    find_page(&query, &info, text.as_ref(), view.label(&info).as_deref(), &mut hits);
+                    match mode {
+                        FindMode::Text => {
+                            if let Some(text) = text.as_ref() {
+                                find_page(&query, info.page, text, &mut hits);
+                            }
+                        }
+                        FindMode::PrintedPage => {
+                            if let Some(label) = view.label(&info).filter(|label| label.to_lowercase() == query) {
+                                hits.push(PreviewHit {
+                                    place: PreviewPlace { page: info.page, y: 0 },
+                                    rects: vec![],
+                                    snippet: label,
+                                });
+                            }
+                        }
+                    }
                     view.pages.insert(info.page, info);
                 }
                 Ok(Reply::Hits {
@@ -1001,6 +1063,7 @@ impl View {
                 );
             }
             Action::Cite | Action::CiteSelection | Action::CopyWithCitation => {}
+            Action::Print => return Err(ErrorCode::BadInput.into()),
         }
         // A printed page can only complete a citation for a library reference.
         let Some(item) = info.source.reference.clone() else {
@@ -1083,6 +1146,18 @@ fn default_output() -> OutputSpec {
     }
 }
 
+fn print_effect(file: &tempfile::NamedTempFile, source: &PreviewSource) -> Result<Reply, EngineError> {
+    Ok(effect(Effect::File {
+        path: file.path().to_str().ok_or_else(unavailable)?.into(),
+        name: source
+            .path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(unavailable)?
+            .into(),
+    }))
+}
+
 fn check_snapshot(source: &PreviewSource) -> Result<(), EngineError> {
     let same = ibis_sources::pdf::LocalPdf::open(&source.path, Arc::new(|| false))
         .is_ok_and(|pdf| Some(pdf.stamp()) == source.stamp);
@@ -1101,10 +1176,6 @@ fn escape_html(text: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('\n', "<br>")
-}
-
-fn printed_query(query: &str) -> Option<&str> {
-    query.strip_prefix("p. ").or_else(|| query.strip_prefix("page "))
 }
 
 pub(super) fn quote_hit(page: u32, text: &PageText, quote: &str) -> Option<PreviewHit> {
@@ -1127,20 +1198,7 @@ pub(super) fn quote_hit(page: u32, text: &PageText, quote: &str) -> Option<Previ
     })
 }
 
-fn find_page(query: &str, page: &PageInfo, words: Option<&PageText>, label: Option<&str>, hits: &mut Vec<PreviewHit>) {
-    if let Some(printed) = printed_query(query) {
-        if label.is_some_and(|label| label.eq_ignore_ascii_case(printed)) {
-            hits.push(PreviewHit {
-                place: PreviewPlace { page: page.page, y: 0 },
-                rects: vec![],
-                snippet: printed.into(),
-            });
-        }
-        return;
-    }
-    let Some(words) = words else {
-        return;
-    };
+fn find_page(query: &str, page: u32, words: &PageText, hits: &mut Vec<PreviewHit>) {
     let mut folded = String::new();
     let mut mapping = Vec::new();
     for (index, character) in words.text.chars().enumerate() {
@@ -1169,7 +1227,7 @@ fn find_page(query: &str, page: &PageInfo, words: Option<&PageText>, label: Opti
             .collect::<Vec<_>>();
         let y = rects.first().map_or(0, |r| r.top);
         hits.push(PreviewHit {
-            place: PreviewPlace { page: page.page, y },
+            place: PreviewPlace { page, y },
             rects,
             snippet: snippet.into(),
         });
@@ -1395,6 +1453,32 @@ fn citing_a_standalone_pdf_does_not_ask_for_a_printed_page() {
 mod tests {
     use super::*;
     use ibis_core::contract::LibraryId;
+
+    #[test]
+    fn text_find_treats_page_prefix_as_document_text() {
+        let rect = PreviewRect {
+            left: 12_000,
+            top: 32_000,
+            right: 90_000,
+            bottom: 44_000,
+        };
+        let text = PageText {
+            text: "See page 17".into(),
+            chars: vec![
+                PreviewChar {
+                    rect: Some(rect),
+                    font_size: 12000
+                };
+                11
+            ],
+            runs: vec![],
+        };
+        let mut hits = Vec::new();
+        find_page("page 17", 2, &text, &mut hits);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].place, PreviewPlace { page: 2, y: rect.top });
+        assert_eq!(hits[0].rects, [rect]);
+    }
 
     #[test]
     fn handoff_keeps_visible_coordinates_and_refuses_a_replayed_or_modified_hit() {

@@ -80,8 +80,17 @@ pub struct PreviewReleaseRequest {
 #[schemars(rename = "PreviewWireFindRequest")]
 pub struct PreviewFindRequest {
     pub doc: u64,
+    pub mode: PreviewFindMode,
     pub query: String,
     pub from: Option<u32>,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(rename = "PreviewWireFindMode")]
+pub enum PreviewFindMode {
+    Text,
+    PrintedPage,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
@@ -120,6 +129,7 @@ pub enum PreviewAction {
     CopyWithCitation,
     CiteSelection,
     Share,
+    Print,
     Open,
     Zotero,
 }
@@ -131,6 +141,7 @@ pub struct PreviewActRequest {
     pub doc: u64,
     pub action: PreviewAction,
     pub page: Option<u32>,
+    pub print_pages: Option<Vec<u32>>,
     pub from_page: Option<u32>,
     pub selection: Option<u64>,
 }

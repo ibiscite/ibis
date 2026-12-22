@@ -1,5 +1,6 @@
 import AppKit
 import CIbisNative
+import PDFKit
 import SwiftUI
 
 @MainActor
@@ -41,6 +42,8 @@ final class PreviewReader: ObservableObject {
     private let connectedPicker: () -> Bool
     private let citeAdded: () -> Void
     private var openTask: Task<Void, Never>?
+    private var pageLookupTask: Task<Void, Never>?
+    private let sharing = FileSharingPicker()
     private var searchTask: Task<Void, Never>?
     private var outlineTask: Task<Void, Never>?
     private var placeTask: Task<Void, Never>?
@@ -147,6 +150,7 @@ final class PreviewReader: ObservableObject {
         openTask?.cancel()
         openTask = nil
         searchTask?.cancel()
+        pageLookupTask?.cancel()
         outlineTask?.cancel()
         placeTask?.cancel()
         selectTask?.cancel()
@@ -252,7 +256,7 @@ final class PreviewReader: ObservableObject {
         }
     }
 
-    func find(_ value: String, printedPage: String? = nil, moveToFirst: Bool = false) {
+    func find(_ value: String, moveToFirst: Bool = false) {
         searchTask?.cancel()
         matches = []
         currentMatch = nil
@@ -261,7 +265,7 @@ final class PreviewReader: ObservableObject {
         searching = true
         searchTask = Task { [weak self, client] in
             do {
-                if printedPage == nil { try await Task.sleep(for: .milliseconds(150)) }
+                try await Task.sleep(for: .milliseconds(150))
                 var from = 0
                 repeat {
                     let result = try await client.find(value, from: from, in: document.doc)
@@ -272,19 +276,7 @@ final class PreviewReader: ObservableObject {
                     if result.done || result.searchedPages <= from { break }
                     from = result.searchedPages
                 } while !Task.isCancelled
-                if !Task.isCancelled, let self {
-                    self.searching = false
-                    if let printedPage {
-                        switch self.matches.count {
-                        case 0: self.missedGo = printedPage
-                        case 1:
-                            self.chooseMatch(0)
-                            self.showGo = false
-                        default:
-                            self.goChoices = self.matches.map { PreviewPlace($0.place) }
-                        }
-                    }
-                }
+                if !Task.isCancelled { self?.searching = false }
             } catch {
                 if !Task.isCancelled { self?.searching = false }
             }
@@ -293,11 +285,36 @@ final class PreviewReader: ObservableObject {
 
     func goToPrinted() {
         let label = printed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !label.isEmpty else { return }
+        guard let document, !label.isEmpty else { return }
+        pageLookupTask?.cancel()
         missedGo = nil
         goChoices = []
         goLabel = label
-        find("page " + label, printedPage: label)
+        pageLookupTask = Task { [weak self, client] in
+            do {
+                var choices: [PreviewPlace] = []
+                var from = 0
+                while true {
+                    let result = try await client.find(label, from: from, in: document.doc, mode: .printedPage)
+                    try Task.checkCancellation()
+                    choices.append(contentsOf: result.hits.map { PreviewPlace($0.place) })
+                    if result.done || result.searchedPages <= from { break }
+                    from = result.searchedPages
+                }
+                guard let self, self.document?.doc == document.doc,
+                      self.printed.trimmingCharacters(in: .whitespacesAndNewlines) == label else { return }
+                if choices.count == 1 {
+                    self.move(to: choices[0])
+                    self.showGo = false
+                } else if choices.isEmpty {
+                    self.missedGo = label
+                } else {
+                    self.goChoices = choices
+                }
+            } catch {
+                if !Task.isCancelled { self?.status = pickerError(error) }
+            }
+        }
     }
 
     func chooseMatch(_ index: Int) {
@@ -346,7 +363,7 @@ final class PreviewReader: ObservableObject {
                     self.printed = ""
                     self.askedPage = Int(page)
                 } else {
-                    await self.perform(effect)
+                    await self.perform(effect, action: action)
                     if action == .cite, fromPage == nil { self.citeAnchor = page }
                 }
             } catch {
@@ -383,7 +400,7 @@ final class PreviewReader: ObservableObject {
         return PickerActionKey(open.key)?.matches(character, modifiers: modifiers) == true
     }
 
-    private func perform(_ effect: PreviewEffect) async {
+    private func perform(_ effect: PreviewEffect, action: PreviewAction) async {
         switch effect {
         case .copy(let html, let rtf, let text):
             let content = NSPasteboardItem()
@@ -396,13 +413,74 @@ final class PreviewReader: ObservableObject {
             if connectedPicker() { citeAdded() }
         case .uri(let uri):
             if let url = URL(string: uri) { NSWorkspace.shared.open(url) }
-        case .file(_, let path):
-            if let view = window?.contentView {
-                let picker = NSSharingServicePicker(items: [URL(fileURLWithPath: path)])
-                picker.show(relativeTo: CGRect(x: view.bounds.midX, y: view.bounds.maxY - 40, width: 1, height: 1),
-                            of: view, preferredEdge: .minY)
+        case .file(let name, let path):
+            let url = URL(fileURLWithPath: path)
+            if action == .print {
+                printPDF(at: url)
+            } else if let view = window?.contentView {
+                sharing.show(url, relativeTo: CGRect(x: view.bounds.midX, y: view.bounds.maxY - 40, width: 1, height: 1),
+                             of: view) { [weak self] in self?.offerSave(url, name: name) }
             }
         case .ask, .none: break
+        }
+    }
+
+    private func offerSave(_ file: URL, name: String) {
+        guard let window else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = name
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let destination = panel.url else { return }
+            do {
+                try Data(contentsOf: file).write(to: destination, options: .atomic)
+            } catch {
+                self?.status = pickerError(error)
+            }
+        }
+    }
+
+    private func printPDF(at url: URL) {
+        // PDFKit may read pages lazily while the panel is open. Own the bytes
+        // so this job remains valid if the engine retires the staged file.
+        guard let data = try? Data(contentsOf: url),
+              let pdf = PDFDocument(data: data),
+              let operation = pdf.printOperation(for: nil, scalingMode: .pageScaleDownToFit, autoRotate: true) else {
+            status = word("error-unavailable")
+            return
+        }
+        operation.jobTitle = title
+        operation.showsPrintPanel = true
+        operation.printPanel.options.insert(.showsPageRange)
+        withExtendedLifetime((data, pdf)) {
+            _ = operation.run()
+        }
+    }
+
+    func showPageText() {
+        guard let document else { return }
+        let page = current.page
+        Task { [weak self, client] in
+            do {
+                let reading = try await client.pageText(page, in: document.doc)
+                guard let self, let window = self.window, self.document?.doc == document.doc else { return }
+                let title = self.word("page-text")
+                let alert = NSAlert()
+                alert.messageText = title
+                alert.addButton(withTitle: PickerWords.text(.closeWindow))
+                let scroll = NSTextView.scrollableTextView()
+                scroll.frame.size = NSSize(width: 460, height: 270)
+                if let text = scroll.documentView as? NSTextView {
+                    text.isEditable = false
+                    text.isSelectable = true
+                    text.setAccessibilityLabel(title)
+                    text.string = reading.text.isEmpty ? self.word("no-text") : reading.text
+                }
+                alert.accessoryView = scroll
+                alert.window.initialFirstResponder = scroll.documentView
+                alert.beginSheetModal(for: window, completionHandler: nil)
+            } catch {
+                self?.status = pickerError(error)
+            }
         }
     }
 
@@ -568,6 +646,8 @@ private struct PreviewRoot: View {
                             .disabled(reader.selection?.text.isEmpty != false || !reader.canCite)
                         Button(reader.word("cite-selection")) { reader.act(.citeSelection, withSelection: true) }
                             .disabled(reader.selection == nil || !reader.canCite)
+                        Button(reader.word("print")) { reader.act(.print) }
+                        Button(reader.word("page-text"), action: reader.showPageText)
                         Button(reader.word("share")) { reader.act(.share, withSelection: reader.selection != nil) }
                         Divider()
                         Button(reader.word("open-in")) { reader.act(.open) }
@@ -790,7 +870,7 @@ struct PreviewOpenFailureView: View {
                     .multilineTextAlignment(.center)
                 if reader.canRetry { Button(reader.word("try-again")) { reader.open(compact: compact) } }
                 if let uri = reader.openFailure?.recoveryUri, let url = URL(string: uri) {
-                    Button(url.scheme == "zotero" ? reader.word("open-zotero") : PickerWords.text(.openLibrary)) { NSWorkspace.shared.open(url) }
+                    Button(url.scheme == "zotero" ? reader.word("open-zotero") : reader.word("open-in")) { NSWorkspace.shared.open(url) }
                 }
             }
             .padding()
