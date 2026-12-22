@@ -28,7 +28,7 @@ done"#;
 
 const FISH: &str = r#"source $SCRIPT
 while read -l line
-  complete -C "$line" | string replace -r '\t.*' '' | string join '|'; or echo
+  echo (complete -C "$line" | string replace -r '\t.*' '' | string join '|')
 end"#;
 
 // Zsh completes only inside its line editor, so a widget runs in a pseudoterminal.
