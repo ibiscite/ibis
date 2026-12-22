@@ -188,8 +188,26 @@ fn a_stale_snapshot_cannot_read_a_detached_pdf() {
         .unwrap()
         .object
         .id();
+    let engine = local
+        .engine()
+        .clone()
+        .with_online_settings(home.config_dir().join("settings.json"));
+    let preview = || {
+        engine.preview_snapshot(
+            crate::preview::PreviewTarget::Item {
+                item: crate::request::ItemSelector::Key("vale2026tides".into()),
+                attachment: None,
+            },
+            &Cancellation::default(),
+        )
+    };
+    let (source, hash, content) = preview().unwrap();
+    assert_eq!(source.title.as_deref(), Some("Tides"));
+    assert_eq!(hash, Fingerprint::of_bytes(&bytes));
+    assert_eq!(content, bytes);
     let other = Connection::open(local.root.join("library.sqlite")).unwrap();
     assert_eq!(other.execute("DELETE FROM objects WHERE id=?", [&file.key]).unwrap(), 1);
+    assert!(preview().is_err());
     assert!(local.pdf(file).is_err());
 }
 

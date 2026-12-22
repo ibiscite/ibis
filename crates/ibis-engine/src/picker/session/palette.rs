@@ -67,6 +67,25 @@ pub(crate) struct Links {
 }
 
 impl Links {
+    fn reveal(engine: &Engine, item: &ItemRef, cancel: &Cancellation) -> Option<String> {
+        engine
+            .zotero_link(
+                &ZoteroLinkRequest {
+                    item: ItemSelector::Id(item.clone()),
+                    target: ZoteroLinkTarget::Reveal {},
+                },
+                cancel,
+            )
+            .ok()
+            .map(|link| link.value.uri)
+    }
+
+    // Browsing must not try to open every attachment on a page.
+    pub(crate) fn can_open(record: &ibis_core::contract::Record, zotero: Option<&Engine>) -> bool {
+        super::row_menu::link(record).is_some()
+            || zotero.is_some_and(|engine| Self::reveal(engine, &record.id, &Cancellation::default()).is_some())
+    }
+
     pub fn for_reference(
         engine: &Engine,
         item: Option<&ItemRef>,
@@ -74,20 +93,7 @@ impl Links {
         cancel: &Cancellation,
     ) -> Self {
         let Some(item) = item else { return Self::default() };
-        let selector = ItemSelector::Id(item.clone());
-        let link = |target| {
-            engine
-                .zotero_link(
-                    &ZoteroLinkRequest {
-                        item: selector.clone(),
-                        target,
-                    },
-                    cancel,
-                )
-                .ok()
-                .map(|link| link.value.uri)
-        };
-        let zotero = link(ZoteroLinkTarget::Reveal {});
+        let zotero = Self::reveal(engine, item, cancel);
         let pdf = |page| pdf_link(engine, item, zotero.is_some(), page, cancel).ok();
         let web = || {
             let snapshot = engine.snapshot().ok()?;

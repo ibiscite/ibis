@@ -195,7 +195,7 @@ public sealed partial class PickerWindow
         }
         var window = new IbisWindow
         {
-            OpenCitedPreview = (item, library) => OpenPreviewWindow(WinPreviewTarget.Reference(item), libraryFile: library),
+            OpenReferencePreview = (item, library) => OpenPreviewWindow(WinPreviewTarget.Reference(item), libraryFile: library),
         };
         if (citedSinceOpening)
             window.ShowCitedSinceOpening();

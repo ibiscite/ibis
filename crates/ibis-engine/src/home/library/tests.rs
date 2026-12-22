@@ -39,7 +39,17 @@ fn stale_batches_do_nothing_and_undo_guards_both_sides_of_a_merge() {
     add(&w, "moon");
     add(&w, "sun");
     let query = HomeLibraryQuery::default();
-    let mut items = read(&w, query.clone()).selection;
+    let trash = read(
+        &w,
+        HomeLibraryQuery {
+            trash: true,
+            ..Default::default()
+        },
+    );
+    assert!(!trash.can_add && !trash.can_select_all);
+    let initial = read(&w, query.clone());
+    assert!(initial.rows.iter().all(|row| !row.can_open));
+    let mut items = initial.selection;
     w.change_library(SetVenue {
         items: vec![items[1].clone()],
         venue: "Atlas".into(),
@@ -148,7 +158,7 @@ fn source_and_year_share_the_local_key_and_disconnection_is_visible() {
     std::fs::write(&w.settings, json!({"library":{"bibtex":file}}).to_string()).unwrap();
     std::fs::write(
         &file,
-        "@book{lantern,title={Invented lamp},year={2024}}\n@book{drift,title={Invented cloud},year={2023}}",
+        "@book{lantern,title={Invented lamp},year={2024},url={https://example.org/lamp}}\n@book{drift,title={Invented cloud},year={2023}}",
     )
     .unwrap();
     let mut session = crate::home::Session::default();
@@ -172,6 +182,8 @@ fn source_and_year_share_the_local_key_and_disconnection_is_visible() {
         },
     );
     assert_eq!(all.total, 1);
+    assert_eq!(all.sort, HomeLibrarySort::Relevance);
+    assert!(all.can_select_all && all.can_add && all.rows[0].can_open);
     let query = HomeLibraryQuery {
         source: Some(all.sources[0].id.clone()),
         year: Some("2024".into()),
@@ -181,6 +193,7 @@ fn source_and_year_share_the_local_key_and_disconnection_is_visible() {
     assert_eq!(view.total, 1);
     assert_eq!(view.rows[0].item, all.rows[0].item);
     assert_eq!(view.rows[0].key, "lantern");
+    assert_eq!(view.sort, HomeLibrarySort::DateAdded);
     assert!(view.sources[0].problem.is_none());
     std::fs::remove_file(file).unwrap();
     let view = read(&w, query);
@@ -212,6 +225,8 @@ fn hundred_thousand_works_sort_before_paging() {
         )
         .unwrap();
     assert_eq!(view.total, 100000);
+    assert!(!view.can_select_all);
+    assert_eq!(view.sort, HomeLibrarySort::Title);
     assert_eq!(view.rows.len(), PAGE_ROWS);
     assert_eq!(view.rows[0].title, "A99001");
     let selected = view.rows[0].item.clone();

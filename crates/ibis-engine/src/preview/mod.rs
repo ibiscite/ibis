@@ -25,6 +25,14 @@ pub use ibis_sources::pdf::render::{
 };
 pub use jobs::{PreviewJob, PreviewResponse, PreviewSession, PreviewView};
 
+/// Manual widths are in logical points. A fitted page can already be outside
+/// the manual range, so reaching a limit must never reverse a zoom command.
+pub fn zoom_width(width: i32, page_millipoints: i32, factor: f64) -> i32 {
+    let page = f64::from(page_millipoints) / 1000.0;
+    let next = (f64::from(width) * factor).clamp(page * 0.5, page * 4.0).round() as i32;
+    if factor > 1.0 { next.max(width) } else { next.min(width) }
+}
+
 #[derive(Clone)]
 pub enum PreviewTarget {
     File(PathBuf),
@@ -109,7 +117,11 @@ pub enum PreviewWork {
         target: PreviewTarget,
         printed: Option<String>,
         quote: Option<String>,
-        library: Option<(std::path::PathBuf, crate::settings::LibrarySetting, crate::LibraryView)>,
+        library: Option<(
+            std::path::PathBuf,
+            Option<crate::settings::LibrarySetting>,
+            crate::LibraryView,
+        )>,
         profile: Option<String>,
     },
     Contents,

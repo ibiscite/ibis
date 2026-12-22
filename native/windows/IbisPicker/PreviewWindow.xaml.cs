@@ -14,13 +14,15 @@ public sealed partial class PreviewWindow : Window
     private string? libraryFile;
     private PreviewWireAnchor? handoff;
     private ulong? peekRevision;
-    private readonly Action<WinPreviewDoc>? settled;
+    private Action<WinPreviewDoc>? settled;
     private Action? refreshPicker;
     private PickerEngine? origin;
     private readonly Func<PreviewWindow, WinPreviewDoc, bool>? registerDocument;
-    private sealed record OpenRequest(PickerEngine? Origin, Func<Func<PickerEngine, Task>, Task>? Turn,
-        Action? Refresh, string? Printed, string? Find, bool Cite, WinPreviewTarget? Alias, string? Library, PreviewWireAnchor? Handoff, ulong? Peek);
-    private OpenRequest? pendingOpen;
+    private sealed record Incoming(WinPreviewDoc Document, PreviewEngine Engine, PreviewConnection? Connection,
+        PickerEngine? Origin, Action? Refresh, WinPreviewTarget Target, string? Library, ulong? Peek,
+        Action<WinPreviewDoc>? Settled);
+    private sealed record OpenRequest(string? Printed, string? Find, bool Cite, PreviewWireAnchor? Handoff, Incoming? Incoming);
+    private readonly PreviewOpenQueue<OpenRequest> openRequests = new();
     private bool handlingOpen;
     private PreviewEngine engine;
     private PreviewConnection? ownConnection;
@@ -49,8 +51,10 @@ public sealed partial class PreviewWindow : Window
         Func<Func<PickerEngine, Task>, Task>? pickerTurn = null, Action? refreshPicker = null,
         Action<WinPreviewDoc>? settled = null,
         PickerEngine? origin = null, Func<PreviewWindow, WinPreviewDoc, bool>? registerDocument = null,
-        PreviewWireAnchor? handoff = null, ulong? peek = null)
+        PreviewWireAnchor? handoff = null, ulong? peek = null, bool citeOnOpen = false)
     {
+        if (citeOnOpen)
+            openRequests.Enqueue(new(null, null, true, null, null), false, null);
         this.target = target;
         this.handoff = handoff;
         peekRevision = peek;
@@ -134,7 +138,7 @@ public sealed partial class PreviewWindow : Window
         return button;
     }
 
-    private async Task Load()
+    private async Task Load(WinPreviewDoc? transferred = null)
     {
         if (opening || lifetime.IsCancellationRequested)
             return;
@@ -153,7 +157,7 @@ public sealed partial class PreviewWindow : Window
             UpdateActions();
             if (previous is { Doc: > 0 })
                 await engine.Close(previous.Doc, lifetime.Token);
-            var opened = await engine.Open(target, initialPage, libraryFile, token, peekRevision, handoff);
+            var opened = transferred ?? await engine.Open(target, initialPage, libraryFile, token, peekRevision, handoff);
             if (token.IsCancellationRequested)
             {
                 if (opened.Doc > 0)
@@ -162,15 +166,22 @@ public sealed partial class PreviewWindow : Window
             }
             document = opened;
             savedMarks = [];
+            outline = null;
             ReferenceTitle.Text = opened.Title;
             ReferenceByline.Text = string.Join(" · ", new[] { opened.Authors, opened.Year }.Where(s => !string.IsNullOrWhiteSpace(s)));
             ReferenceByline.Visibility = ReferenceByline.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             AutomationProperties.SetName(Viewport, opened.Title);
             AutomationProperties.SetLocalizedLandmarkType(Viewport, Word("preview-pages"));
-            if (registerDocument?.Invoke(this, opened) == false)
+            if (transferred is null && registerDocument?.Invoke(this, opened) == false)
                 return;
             EmptyState.Visibility = Visibility.Collapsed;
+            selectionTurn++;
+            selection = null;
+            CancelDrag();
+            back.Clear();
+            forward.Clear();
             SetDocumentPages(opened);
+            UpdateSidebar();
             await Navigate(opened.OpenAt, jump: false);
             if (opened.Anchor.Quote is { Length: > 0 } quote)
                 SetNotice(quote);
@@ -186,8 +197,7 @@ public sealed partial class PreviewWindow : Window
             }
             _ = LoadOutline(opened);
             _ = RunAction("passages", quiet: true);
-            if (!string.IsNullOrWhiteSpace(initialFind) && ShowFind())
-                FindField.Text = initialFind;
+            ApplyFind(initialFind, handoff);
         }
         catch (OperationCanceledException)
         {
@@ -216,20 +226,50 @@ public sealed partial class PreviewWindow : Window
         }
     }
 
-    internal void Reopen(PickerEngine? picker, Func<Func<PickerEngine, Task>, Task>? turn, Action? refresh,
-        string? printed = null, string? find = null, bool cite = false,
-        WinPreviewTarget? alias = null, string? library = null, PreviewWireAnchor? anchor = null, ulong? peek = null)
+    internal PickerEngine? Reopen(PreviewWindow candidate, WinPreviewDoc opened, PickerEngine? activePicker)
     {
         if (lifetime.IsCancellationRequested)
-            return;
-        if (pendingOpen is { } pending && printed is null && find is null && !cite && anchor is null && peek is null)
-            pendingOpen = pending with { Origin = picker, Turn = turn, Refresh = refresh, Alias = alias, Library = library };
-        else
-            pendingOpen = new(picker, turn, refresh, printed, find, cite, alias, library, anchor, peek);
-        if (anchor is not null || peek is not null || picker != origin)
+            return null;
+        bool cite = candidate.openRequests.Take()?.Cite == true;
+        Incoming? incoming = null;
+        if (opened.HandleKey != document?.HandleKey || (candidate.origin ?? activePicker) != origin)
+        {
+            // The connection and its handle move together. Closing the candidate must release neither.
+            incoming = new(opened, candidate.engine, candidate.ownConnection, candidate.origin, candidate.refreshPicker,
+                candidate.target, candidate.libraryFile, candidate.peekRevision, candidate.settled);
+            candidate.document = null;
+            candidate.ownConnection = null;
+        }
+        else if (!cite && candidate.handoff is null && candidate.peekRevision is null &&
+            candidate.initialPage is null && candidate.initialFind is null)
+            return origin;
+
+        DiscardPendingOpen();
+        openRequests.Enqueue(new(candidate.initialPage, candidate.initialFind, cite, candidate.handoff, incoming),
+            incoming is not null || candidate.handoff is not null || candidate.peekRevision is not null ||
+            candidate.initialPage is not null, cancelPageField);
+        if (incoming is not null)
             loadOperation?.Cancel();
         if (xamlRoot is not null && !opening)
             _ = ApplyOpenRequests();
+        return incoming is null ? origin : incoming.Origin;
+    }
+
+    private void DiscardPendingOpen()
+    {
+        if (openRequests.Take()?.Incoming is { } discarded)
+            _ = Release(discarded.Engine, discarded.Connection, discarded.Document);
+    }
+
+    private static async Task Release(PreviewEngine engine, PreviewConnection? connection, WinPreviewDoc? document)
+    {
+        try
+        {
+            if (document is { Doc: > 0 })
+                await engine.Close(document.Doc, CancellationToken.None);
+        }
+        catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
+        finally { connection?.Dispose(); }
     }
 
     private async Task ApplyOpenRequests()
@@ -239,68 +279,54 @@ public sealed partial class PreviewWindow : Window
         handlingOpen = true;
         try
         {
-            while (pendingOpen is { } request && !lifetime.IsCancellationRequested)
+            while (!lifetime.IsCancellationRequested && openRequests.Take() is { } request)
             {
-                pendingOpen = null;
-                if (request.Handoff is not null || request.Peek is not null || request.Origin != origin || request.Origin is not null && request.Alias is { Kind: "item" } alias && alias != target)
+                int revision = openRequests.Revision;
+                if (request.Incoming is { } incoming)
                 {
-                    cancelPageField?.Invoke();
-                    initialPage = initialFind = null;
-                    handoff = request.Handoff;
-                    peekRevision = request.Peek;
                     navigation?.Cancel();
                     rendering?.Cancel();
                     search?.Cancel();
                     ClearSidebarImages();
-                    var previous = document;
+                    _ = Release(engine, ownConnection, document);
                     document = null;
-                    try
-                    {
-                        if (previous is { Doc: > 0 })
-                            await engine.Close(previous.Doc, lifetime.Token);
-                    }
-                    catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
-                    finally
-                    {
-                        ownConnection?.Dispose();
-                        ownConnection = null;
-                    }
-                    if (lifetime.IsCancellationRequested)
-                        return;
-                    var turn = request.Turn;
-                    if (turn is null)
-                    {
-                        ownConnection = new PreviewConnection();
-                        turn = ownConnection.Turn;
-                    }
-                    engine = new PreviewEngine(turn);
-                    if (request.Origin is not null && request.Alias is { Kind: "item" } itemTarget)
-                    {
-                        target = itemTarget;
-                        libraryFile = request.Library;
-                    }
-                    origin = request.Origin;
-                    refreshPicker = request.Refresh;
-                    await Load();
+                    engine = incoming.Engine;
+                    ownConnection = incoming.Connection;
+                    origin = incoming.Origin;
+                    refreshPicker = incoming.Refresh;
+                    settled = incoming.Settled;
+                    target = incoming.Target;
+                    libraryFile = incoming.Library;
+                    peekRevision = incoming.Peek;
+                    handoff = request.Handoff;
+                    initialPage = request.Printed;
+                    initialFind = request.Find;
+                    await Load(incoming.Document);
                 }
-                if (document is not { Pages: > 0 } opened || lifetime.IsCancellationRequested)
+                if (revision != openRequests.Revision || document is not { Pages: > 0 } opened || lifetime.IsCancellationRequested)
                     continue;
 
-                if (request.Printed is { } printed)
+                if (request.Incoming is null && request.Handoff is { } anchor)
+                {
+                    cancelPageField?.Invoke();
+                    handoff = anchor;
+                    moveToFirstMatch = false;
+                    await Navigate(PreviewEngine.Place(anchor.Place), jump: true);
+                    if (anchor.Quote is { Length: > 0 } quote)
+                        SetNotice(quote);
+                }
+                else if (request.Incoming is null && request.Printed is { } printed)
                 {
                     cancelPageField?.Invoke();
                     if (await ResolvePrintedPage(opened, "preview-go-to-page", printed, allowPhysical: true) is { } destination)
                         await Navigate(destination, jump: true);
                 }
-                if (!string.IsNullOrWhiteSpace(request.Find) && ShowFind())
-                {
-                    if (FindField.Text == request.Find && hits.Count > 0)
-                        MoveMatch(-matchIndex);
-                    else
-                        FindField.Text = request.Find;
-                }
+                if (revision != openRequests.Revision)
+                    continue;
+                if (request.Incoming is null)
+                    ApplyFind(request.Find, request.Handoff);
                 if (request.Cite)
-                    await RunAction("cite");
+                    await RunAction("cite", toPage: request.Handoff is { } source ? PreviewEngine.Place(source.Place).Page : null);
             }
         }
         catch (OperationCanceledException) { }
@@ -312,7 +338,10 @@ public sealed partial class PreviewWindow : Window
     {
         try
         {
-            outline = await engine.Outline(opened.Doc, lifetime.Token);
+            var loaded = await engine.Outline(opened.Doc, lifetime.Token);
+            if (!ReferenceEquals(document, opened))
+                return;
+            outline = loaded;
             if (SidebarMode.SelectedIndex == 0)
             {
                 if (outline.Entries.Length == 0)
@@ -388,6 +417,7 @@ public sealed partial class PreviewWindow : Window
         {
             back.Add(place);
             forward.Clear();
+            selectionTurn++;
             selection = null;
             CancelDrag();
         }
@@ -503,12 +533,15 @@ public sealed partial class PreviewWindow : Window
 
     private void ViewportResized(object sender, SizeChangedEventArgs args)
     {
+        if (zoom.FitsWidth)
+            FitWidth();
         if (!navigating)
             _ = DrawTiles();
     }
 
     private void ViewportChanged(object sender, ScrollViewerViewChangedEventArgs args)
     {
+        zoom.ObserveZoom(Viewport.ZoomFactor);
         if (pageTops.Length < 3 || layingOut || navigating)
             return;
         if (args.IsIntermediate)
@@ -547,6 +580,7 @@ public sealed partial class PreviewWindow : Window
     private async void CloseDocument()
     {
         lifetime.Cancel();
+        DiscardPendingOpen();
         cancelPageField?.Invoke();
         sharePresenter.Dispose();
         CancelDrag();
@@ -556,18 +590,10 @@ public sealed partial class PreviewWindow : Window
             xamlRoot.Changed -= RasterChanged;
         try
         {
-            if (document is { Doc: > 0 } opened)
-            {
-                try
-                {
-                    if (page is not null)
-                        await engine.Place(opened.Doc, place, null, CancellationToken.None);
-                }
-                finally { await engine.Close(opened.Doc, CancellationToken.None); }
-            }
+            if (document is { Doc: > 0 } opened && page is not null)
+                await engine.Place(opened.Doc, place, null, CancellationToken.None);
         }
-        catch (OperationCanceledException) { }
         catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
-        finally { ownConnection?.Dispose(); }
+        finally { await Release(engine, ownConnection, document); }
     }
 }

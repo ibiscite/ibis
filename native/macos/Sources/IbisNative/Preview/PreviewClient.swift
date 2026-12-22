@@ -8,6 +8,9 @@ struct PreviewOpenRequest {
     var libraryFile: String? = nil
     var peek: UInt64? = nil
     var handoff: PreviewWireAnchor? = nil
+    var pendingCitation: Int? = nil
+
+    var recent: Self { Self(target: target, libraryFile: libraryFile) }
 }
 
 extension PreviewWireTargetRequest {
@@ -23,21 +26,27 @@ struct PreviewDocumentHandle: Hashable, Sendable {
 struct PreviewDocumentInfo {
     let doc: PreviewDocumentHandle
     let identity: String
+    let handleKey: String
     let title: String
     let authors: String?
     let year: String?
     let reference: ItemRef?
     let pages: Int
     let first: PreviewPageInfo?
+    func matches(_ other: PreviewDocumentInfo) -> Bool {
+        !identity.isEmpty && identity == other.identity
+    }
+
     var openAt: PreviewPlace { PreviewPlace(anchor.place) }
     let requestedMissing: String?
-    let anchor: PreviewWireAnchor
+    var anchor: PreviewWireAnchor
     let peekOpenLabel: String?
     var zotero: Bool
 
     init(_ value: PreviewWireDocument, generation: UInt64) {
         doc = PreviewDocumentHandle(id: value.doc, generation: generation)
         identity = value.identity
+        handleKey = value.handleKey
         pages = Int(value.pages)
         title = value.title
         authors = value.authors

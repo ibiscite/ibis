@@ -2423,6 +2423,7 @@ struct HomeLibraryQuery: Codable, Hashable, Sendable {
 
 struct HomeLibraryRow: Codable, Hashable, Sendable {
     let author: String
+    let canOpen: Bool
     let collections: [String]
     let hasPdf: Bool
     let item: ItemRef
@@ -2436,6 +2437,7 @@ struct HomeLibraryRow: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case author = "author"
+        case canOpen = "can_open"
         case collections = "collections"
         case hasPdf = "has_pdf"
         case item = "item"
@@ -2464,6 +2466,8 @@ struct HomeLibrarySource: Codable, Hashable, Sendable {
 }
 
 struct HomeLibraryView: Codable, Hashable, Sendable {
+    let canAdd: Bool
+    let canSelectAll: Bool
     let canUndo: Bool
     let collections: [HomeLibraryChoice]
     let matches: String
@@ -2472,13 +2476,15 @@ struct HomeLibraryView: Codable, Hashable, Sendable {
     let savedSearches: [HomeLibraryChoice]
     let selected: HomeLibraryRow?
     let selection: [HomeLibraryItem]
-    let selectionLimit: UInt64
+    let sort: HomeLibrarySort
     let sources: [HomeLibrarySource]
     let total: UInt64
     let words: HomeLibraryWords
     let years: [String]
 
     enum CodingKeys: String, CodingKey {
+        case canAdd = "can_add"
+        case canSelectAll = "can_select_all"
         case canUndo = "can_undo"
         case collections = "collections"
         case matches = "matches"
@@ -2487,7 +2493,7 @@ struct HomeLibraryView: Codable, Hashable, Sendable {
         case savedSearches = "saved_searches"
         case selected = "selected"
         case selection = "selection"
-        case selectionLimit = "selection_limit"
+        case sort = "sort"
         case sources = "sources"
         case total = "total"
         case words = "words"
@@ -2497,6 +2503,7 @@ struct HomeLibraryView: Codable, Hashable, Sendable {
 
 struct HomeLibraryWords: Codable, Hashable, Sendable {
     let add: String
+    let addMenu: String
     let addToCollection: String
     let all: String
     let applyVenue: String
@@ -2515,6 +2522,7 @@ struct HomeLibraryWords: Codable, Hashable, Sendable {
     let empty: String
     let export: String
     let files: String
+    let filter: String
     let importFiles: String
     let keep: String
     let key: String
@@ -2549,6 +2557,7 @@ struct HomeLibraryWords: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case add = "add"
+        case addMenu = "add_menu"
         case addToCollection = "add_to_collection"
         case all = "all"
         case applyVenue = "apply_venue"
@@ -2567,6 +2576,7 @@ struct HomeLibraryWords: Codable, Hashable, Sendable {
         case empty = "empty"
         case export = "export"
         case files = "files"
+        case filter = "filter"
         case importFiles = "import_files"
         case keep = "keep"
         case key = "key"
@@ -5512,6 +5522,7 @@ struct PreviewWireDocument: Codable, Hashable, Sendable {
     let authors: String?
     let doc: UInt64
     let first: PreviewWirePageReply?
+    let handleKey: Fingerprint
     let identity: Fingerprint
     let pages: UInt64
     let peekOpenLabel: String?
@@ -5526,6 +5537,7 @@ struct PreviewWireDocument: Codable, Hashable, Sendable {
         case authors = "authors"
         case doc = "doc"
         case first = "first"
+        case handleKey = "handle_key"
         case identity = "identity"
         case pages = "pages"
         case peekOpenLabel = "peek_open_label"

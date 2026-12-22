@@ -8,7 +8,7 @@ public sealed partial class PickerWindow
     private readonly List<RecentPreview> recentPreviews = [];
     private readonly HashSet<PreviewWindow> previewWindows = [];
     private readonly Dictionary<(WinPreviewTarget Target, string? Library), PreviewWindow> previewRequests = [];
-    private readonly Dictionary<(string Identity, string Revision), PreviewWindow> previewDocuments = [];
+    private readonly Dictionary<string, PreviewWindow> previewDocuments = [];
     private PreviewWindow? pickerPreview;
     private WinPreviewShortcut[] previewKeys = [];
 
@@ -67,20 +67,13 @@ public sealed partial class PickerWindow
                 {
                     if (string.IsNullOrEmpty(doc.Identity))
                         return true;
-                    var documentKey = (doc.Identity, doc.Anchor.Revision);
-                    if (handoff is null && previewDocuments.TryGetValue(documentKey, out var matching) &&
+                    var documentKey = doc.Identity;
+                    if (previewDocuments.TryGetValue(documentKey, out var matching) &&
                         !ReferenceEquals(candidate, matching))
                     {
                         previewRequests[request] = matching;
-                        var matchingOrigin = origin ?? (AppWindow.IsVisible && ReferenceEquals(matching, pickerPreview) ? engine : null);
-                        if (matchingOrigin is not null && matchingOrigin != origin)
-                        {
-                            matching.Reopen(matchingOrigin, work => PreviewTurn(matchingOrigin, work),
-                                () => RefreshPreviewCitation(matchingOrigin), printed, find, cite, target, libraryFile, anchor: handoff, peek: peek);
-                        }
-                        else
-                            matching.Reopen(origin, turn, refresh, printed, find, cite, target, libraryFile, anchor: handoff, peek: peek);
-                        FocusPreview(matching, matchingOrigin);
+                        var activePicker = AppWindow.IsVisible && ReferenceEquals(matching, pickerPreview) ? engine : null;
+                        FocusPreview(matching, matching.Reopen(candidate, doc, activePicker));
                         candidate.Close();
                         return false;
                     }
@@ -91,10 +84,9 @@ public sealed partial class PickerWindow
                     if (doc.Reference is { } item)
                         previewRequests.TryAdd((WinPreviewTarget.Reference(item), libraryFile), candidate);
                     return true;
-                }, handoff, peek);
+                }, handoff, peek, cite);
             previewWindows.Add(reader);
             previewRequests[request] = reader;
-            reader.Reopen(origin, turn, refresh, cite: cite);
             reader.Closed += (_, _) =>
             {
                 previewWindows.Remove(reader);

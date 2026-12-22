@@ -198,7 +198,7 @@ impl PreviewSession {
                             .as_ref()
                             .map_or(Ok(()), |(path, source, view)| {
                                 engine
-                                    .open_chosen(path, Some(source), profile.as_deref(), *view, &cancel)
+                                    .open_chosen(path, source.as_ref(), profile.as_deref(), *view, &cancel)
                                     .map(|_| ())
                             })
                             .map_err(PreviewError::from)
