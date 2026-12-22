@@ -776,6 +776,47 @@ fn google_docs_named_ranges_refresh_without_word_or_reference_mark_wrappers() {
 }
 
 #[test]
+fn a_source_citation_follows_the_active_library_link_without_changing_its_identity() {
+    let (source, folder) = open(Some(LIBRARY));
+    let mut request = FieldsRequest {
+        app: FieldsApp::Libreoffice,
+        adopt_zotero: false,
+        current_library: false,
+        prefs: None,
+        style: Some("apa".into()),
+        fields: vec![
+            field("one", 0, Some(FieldSet::Citation(vec![cite("vale2024", Some("7"))]))),
+            field("bib", 0, Some(FieldSet::Bibliography)),
+        ],
+    };
+    let first = answer(&source, &request);
+    apply(&mut request, &first);
+    let original = code_json(&request.fields[0].code)["citationItems"][0]["uris"].clone();
+    let path = folder.path().canonicalize().unwrap().join("refs.bib");
+    std::fs::write(&path, LIBRARY.replace("Lanterns of the North", "Revised Lanterns")).unwrap();
+    let linked = Engine::new().unwrap().without_file_watches();
+    let stop = Cancellation::default();
+    linked.open_file(&path, &stop).unwrap();
+    linked
+        .finish_chosen(
+            &folder.path().join("settings.json"),
+            crate::LibraryView::Document,
+            Some(Ok(())),
+            &stop,
+        )
+        .unwrap();
+    request.current_library = true;
+    let updated = answer(&linked, &request);
+    assert!(updated.unresolved.is_empty());
+    assert!(bibliography(&updated).contains("Revised Lanterns"));
+    apply(&mut request, &updated);
+    assert_eq!(code_json(&request.fields[0].code)["citationItems"][0]["uris"], original);
+    assert!(answer(&linked, &request).edits.is_empty());
+    let (other, _other) = open(Some(LIBRARY));
+    assert_eq!(answer(&other, &request).unresolved.len(), 1);
+}
+
+#[test]
 fn word_docs_return_preserves_citation_identity_and_revised_locator() {
     let (engine, _folder) = open(None);
     for name in ["apa", "notes"] {

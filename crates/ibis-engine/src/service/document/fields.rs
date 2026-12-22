@@ -450,7 +450,7 @@ fn refresh(
         }
     }
 
-    let current = request.current_library.then(|| engine.snapshot()).transpose()?;
+    let current = request.current_library.then(|| engine.state()).transpose()?;
     let mut unresolved = BTreeMap::<String, Vec<usize>>::new();
     let mut redirects = BTreeMap::new();
     // The works the document cites, one record each, by their first URI.
@@ -499,18 +499,22 @@ fn refresh(
             let Some(mut uri) = first_uri(entry) else {
                 return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
             };
-            if let Some(snapshot) = &current {
-                if let Some(record) = snapshot.cited_record(&uri)
+            if let Some(state) = &current {
+                if let Some((record, linked)) = state.document_record(&uri)
                     && entry.get("uris").and_then(Value::as_array).is_none_or(|uris| {
                         uris.iter().all(|u| {
                             u.as_str()
-                                .and_then(|s| snapshot.cited_record(s))
-                                .is_some_and(|r| r.id == record.id)
+                                .and_then(|s| state.document_record(s))
+                                .is_some_and(|(r, _)| r.id == record.id)
                         })
                     })
                 {
-                    let (live, data) = field_record(record)?;
-                    if live != uri {
+                    let (live, mut data) = field_record(record)?;
+                    if linked {
+                        // A link is not a merge. Keep the source identity usable
+                        // by the next reader, even on another computer.
+                        data.insert("id".into(), json!(uri));
+                    } else if live != uri {
                         redirects.insert(uri, live.clone());
                         uri = live;
                         entry["id"] = json!(uri);
@@ -1005,6 +1009,20 @@ fn field_item(
         item["suppress-author"] = json!(true);
     }
     item
+}
+
+impl super::State {
+    /// Resolve against one publication, including the source handles of
+    /// actively linked records. Never look up a citation key or a title.
+    fn document_record(&self, uri: &str) -> Option<(&ibis_core::contract::Record, bool)> {
+        let snapshot = self.index.snapshot();
+        if let Some(record) = snapshot.cited_record(uri) {
+            return Some((record, false));
+        }
+        let source = format!("id:{}", uri.strip_prefix("urn:ibis:")?);
+        let local = self.desktop_refs.get(&source)?;
+        Some((snapshot.get(local)?.object.as_record()?, true))
+    }
 }
 
 /// The URI a citation item's work is known by: its first, as Zotero matches them.
