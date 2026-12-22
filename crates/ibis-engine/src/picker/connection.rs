@@ -954,7 +954,9 @@ impl<'a> Connection<'a> {
                 if let Some(changes) = &self.changes {
                     changes.delivery(request.delivery.clone(), ack, Some(request.effect));
                 }
-                let (delivered_text, project_notice) = self.last_delivery.take()
+                let (delivered_text, project_notice) = self
+                    .last_delivery
+                    .take()
                     .map(|(_, _, text, notice)| (Some(text), notice))
                     .unwrap_or_default();
                 let mut receipt = delivery::receipt(
