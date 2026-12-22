@@ -10,6 +10,7 @@
 //! records in its own settings folder. Obsidian's list of vaults is read for
 //! their names alone, so a vault in Documents, Desktop or iCloud Drive that
 //! the person never chose is never opened and never asks for access.
+use crate::settings::without_bom;
 use ibis_core::contract::ErrorCode;
 use serde::Serialize;
 use serde_json::Value;
@@ -196,7 +197,7 @@ fn listed(profile: Option<&Path>) -> Vec<(PathBuf, bool)> {
     let Some(text) = profile.and_then(|profile| fs::read_to_string(profile.join("obsidian.json")).ok()) else {
         return Vec::new();
     };
-    let Ok(Value::Object(root)) = serde_json::from_str::<Value>(&text) else {
+    let Ok(Value::Object(root)) = serde_json::from_str::<Value>(without_bom(&text)) else {
         return Vec::new();
     };
     let Some(Value::Object(vaults)) = root.get("vaults") else {
@@ -393,7 +394,7 @@ fn enabled_list(vault: &Path) -> Result<Vec<String>, Error> {
         return Err(enabled_list_failure(vault));
     }
     match fs::read_to_string(enabled_list_path(vault)) {
-        Ok(text) => serde_json::from_str(&text).map_err(|_| enabled_list_failure(vault)),
+        Ok(text) => serde_json::from_str(without_bom(&text)).map_err(|_| enabled_list_failure(vault)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(_) => Err(enabled_list_failure(vault)),
     }
@@ -447,6 +448,22 @@ mod tests {
     }
 
     #[test]
+    fn a_byte_order_mark_hides_no_vault_or_plugin() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let vault = temp.path();
+        for mark in ["", "\u{feff}"] {
+            let vaults = serde_json::json!({ "vaults": { "x": { "path": vault, "open": true } } });
+            fs::write(vault.join("obsidian.json"), format!("{mark}{vaults}"))?;
+            assert_eq!(listed(Some(vault)), [(vault.to_path_buf(), true)]);
+            fs::create_dir_all(vault.join(".obsidian"))?;
+            fs::write(enabled_list_path(vault), format!(r#"{mark}["other-plugin"]"#))?;
+            change_plugin(vault, false).unwrap();
+            assert_eq!(enabled_list(vault).unwrap(), ["other-plugin"]);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn invalid_enabled_list_leaves_plugin_files_alone() -> io::Result<()> {
         let temp = tempfile::tempdir()?;
         let vault = temp.path();
@@ -457,7 +474,7 @@ mod tests {
         }
 
         let list = enabled_list_path(vault);
-        for invalid in ["[", r#"{"ibis":true}"#, r#"["other-plugin",42]"#] {
+        for invalid in ["[", "\u{feff}[", r#"{"ibis":true}"#, r#"["other-plugin",42]"#] {
             fs::write(&list, invalid)?;
             for result in [
                 change_plugin(vault, true),
