@@ -5510,6 +5510,7 @@ struct PreviewWireDocument: Codable, Hashable, Sendable {
     let authors: String?
     let doc: UInt64
     let first: PreviewWirePageReply?
+    let handleKey: Fingerprint
     let identity: Fingerprint
     let pages: UInt64
     let peekOpenLabel: String?
@@ -5524,6 +5525,7 @@ struct PreviewWireDocument: Codable, Hashable, Sendable {
         case authors = "authors"
         case doc = "doc"
         case first = "first"
+        case handleKey = "handle_key"
         case identity = "identity"
         case pages = "pages"
         case peekOpenLabel = "peek_open_label"

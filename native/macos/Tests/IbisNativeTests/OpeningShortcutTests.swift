@@ -78,6 +78,8 @@ final class OpeningShortcutTests: XCTestCase {
         let restarted = try fixture.identifyDaemon()
         XCTAssertNotEqual(restarted, original)
         XCTAssertEqual(startup?.shortcut, custom.savedValue)
+        XCTAssertNil(shortcuts.active, "A new profile keeps the chord free until Welcome explains it.")
+        shortcuts.enableRegistration()
         XCTAssertEqual(shortcuts.active, custom)
         XCTAssertTrue(shortcuts.hasCustomShortcut)
 

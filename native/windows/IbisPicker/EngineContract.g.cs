@@ -5433,6 +5433,7 @@ public sealed partial record PreviewWireDocRequest(
 public sealed partial record PreviewWireDocument(
     [property: JsonPropertyName("anchor"), JsonRequired] PreviewWireAnchor Anchor,
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
+    [property: JsonPropertyName("handle_key"), JsonRequired] string HandleKey,
     [property: JsonPropertyName("identity"), JsonRequired] string Identity,
     [property: JsonPropertyName("pages"), JsonRequired] ulong Pages,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
