@@ -490,10 +490,14 @@ struct Opened<'a> {
 
 /// When the app's settings file last changed, so a new library choice reopens.
 fn settings_stamp() -> Option<SystemTime> {
-    let root = ibis_engine::identity::config_dir()?;
-    std::fs::metadata(root.join(ibis_engine::settings::PROFILE).join("settings.json"))
+    std::fs::metadata(settings_file()?)
         .and_then(|file| file.modified())
         .ok()
+}
+
+fn settings_file() -> Option<PathBuf> {
+    let root = ibis_engine::identity::config_dir()?;
+    Some(root.join(ibis_engine::settings::PROFILE).join("settings.json"))
 }
 
 impl<'a> Libraries<'a> {
@@ -598,10 +602,42 @@ impl<'a> Libraries<'a> {
         }
     }
 
+    /// Picker grants carry the app's stable IDs, not the provider handles
+    /// exposed by the command line. Read a fresh committed view only on
+    /// explicit refresh, never for a named source.
+    fn committed_fields(
+        &self,
+        request: &ibis_engine::FieldsRequest,
+    ) -> Option<Result<ibis_engine::FieldsResult, EngineError>> {
+        let own = request.current_library
+            && self.defaults == Defaults::App
+            && self.matches.is_some_and(|args| {
+                crate::library_arguments(args).is_empty()
+                    && crate::source_values::<ibis_engine::settings::WebLibrary>(args, "zotero-web").is_empty()
+                    || args.get_flag("app-libraries")
+            });
+        own.then(|| {
+            // A source that cannot be read now leaves the details it last gave.
+            if let Some(settings) = settings_file()
+                && let Err(failure) = Engine::new().and_then(|engine| {
+                    ibis_engine::picker::connection::update_library(engine, &settings, &Cancellation::default())
+                })
+            {
+                eprintln!("ibis: the linked library could not be read ({:?})", failure.code);
+            }
+            ibis_engine::library::store::LocalLibrary::open()?
+                .engine()
+                .document_fields(request, &Cancellation::default())
+        })
+    }
+
     pub(crate) fn fields(
         &self,
         request: &ibis_engine::FieldsRequest,
     ) -> Result<ibis_engine::FieldsResult, document::Problem> {
+        if let Some(answer) = self.committed_fields(request) {
+            return answer.map_err(|_| document::Problem::Engine);
+        }
         if !request.needs_library() {
             return self
                 .engine
@@ -959,21 +995,9 @@ fn pane_call(libraries: &Libraries<'_>, call: &Value) -> Result<Value, Refusal> 
         Some("fields") => {
             let request: ibis_engine::FieldsRequest =
                 serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
-            // Picker grants carry the app's stable IDs, not the provider
-            // handles exposed by the command line. Read a fresh committed
-            // view only on explicit refresh, never for a named source.
-            if request.current_library
-                && libraries.defaults == Defaults::App
-                && libraries.matches.is_some_and(|args| {
-                    crate::library_arguments(args).is_empty()
-                        && crate::source_values::<ibis_engine::settings::WebLibrary>(args, "zotero-web").is_empty()
-                        || args.get_flag("app-libraries")
-                })
-            {
-                let answer = ibis_engine::library::store::LocalLibrary::open()
-                    .and_then(|local| local.engine().document_fields(&request, &Cancellation::default()))
-                    .map_err(|_| refuse(BAD, "engine-request"))?;
-                serde_json::to_value(answer).map_err(|_| refuse(BAD, "reply"))?
+            if let Some(answer) = libraries.committed_fields(&request) {
+                serde_json::to_value(answer.map_err(|_| refuse(BAD, "engine-request"))?)
+                    .map_err(|_| refuse(BAD, "reply"))?
             } else if request.needs_library() {
                 libraries.call(call)?
             } else {

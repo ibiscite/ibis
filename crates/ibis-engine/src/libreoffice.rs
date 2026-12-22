@@ -275,6 +275,8 @@ fn extension() -> Vec<u8> {
     for (key, id) in [
         ("step-restyle", "picker-word-restyle"),
         ("style", "word-pane-style"),
+        ("step-refresh-library", "word-pane-refresh-library"),
+        ("embedded-kept", "word-pane-embedded-kept"),
         ("refusal-no-citations", "home-document-no-citations"),
         ("apply", "picker-apply"),
         ("cancel", "word-pane-cancel"),
@@ -327,7 +329,8 @@ fn extension() -> Vec<u8> {
                 .replace("@ADD_BIBLIOGRAPHY@", &xml(say("add-bibliography")))
                 .replace("@RESTYLE@", &xml(say("restyle")))
                 .replace("@LOCATOR@", &xml(say("locator")))
-                .replace("@REFRESH@", &xml(say("refresh")));
+                .replace("@REFRESH@", &xml(say("refresh")))
+                .replace("@REFRESH_LIBRARY@", &xml(word("word-pane-refresh-library")));
             (*name, text)
         })
         .chain([("python/pythonpath/ibis_build.py", module)]);

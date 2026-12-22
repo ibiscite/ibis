@@ -20,7 +20,11 @@ In Writer:
   locator such as `ch. 3`. Clear the value to remove it.
 - **Ibis › Add Bibliography** adds a heading and a bibliography after the
   cursor, with the style’s hanging indent.
-- **Ibis › Refresh Citations** updates citations and the bibliography.
+- **Ibis › Refresh Citations** updates citations and the bibliography from the
+  details the document carries.
+- **Ibis › Refresh from Current Library** first reads the library Ibis uses,
+  such as Zotero, and brings its corrections into the document. A reference it
+  no longer holds keeps the details in the document.
 - **Ibis › Restyle Document** changes the style and moves citations into or
   out of notes. Other text in a note stays there.
 

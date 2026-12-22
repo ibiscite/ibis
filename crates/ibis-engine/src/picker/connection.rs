@@ -121,6 +121,47 @@ impl Selection {
     }
 }
 
+/// Bring Ibis's own library level with the source it is linked to, for a
+/// command that promises current details without a picker opening first.
+/// `engine` must be a fresh one; an unlinked library has nothing to read.
+pub fn update_library(engine: Engine, path: &Path, cancel: &Cancellation) -> Result<(), EngineError> {
+    let saved = settings::load(path);
+    let choice = saved.cites().map_err(settings::SettingsError::code)?;
+    let Some(source) = choice
+        .portable
+        .library
+        .clone()
+        .filter(|_| choice.portable.search_library())
+    else {
+        return Ok(());
+    };
+    let selection = Selection::new(source, Some(choice));
+    let mut engine = selection.configure(engine.with_online_settings(path.to_owned()));
+    match &selection.source {
+        settings::LibrarySetting::Bibtex(_) => {
+            super::open_library(&engine, &selection.source, false, None, cancel)?;
+            return engine.accept_import(path);
+        }
+        settings::LibrarySetting::Zotero(libraries) => {
+            // The saved copy makes this a read of what changed since.
+            let cache = Arc::<crate::service::sources::picker::Cache>::default();
+            if cache.open(&mut engine, libraries.libraries(), selection.profile(), false, cancel)? {
+                let check = cache.check(&engine, cancel, true, true)?;
+                if let Some(read) = check.read {
+                    engine.accept_zotero_reload(read)?;
+                }
+                if !check.healthy {
+                    return Err(ErrorCode::SourceUnavailable.into());
+                }
+            }
+        }
+        settings::LibrarySetting::ZoteroWeb(_) => {
+            super::open_library(&engine, &selection.source, true, None, cancel)?;
+        }
+    }
+    engine.accept_manager(path)
+}
+
 /// One pending read per connection. The worker's identity is independent of
 /// the visible opening revision, which can change when another opening joins.
 struct Loading {

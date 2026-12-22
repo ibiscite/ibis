@@ -255,7 +255,16 @@ pub(crate) enum Command {
     InsertResolved(Vec<ibis_core::contract::picker::PickerWordReference>),
     Revise(DocField, FieldSet),
     Bibliography,
+    /// From the records the document carries.
     Refresh,
+    /// From the same references as the library has them now.
+    RefreshFromLibrary,
+}
+
+impl Command {
+    fn refreshes(&self) -> bool {
+        matches!(self, Self::Refresh | Self::RefreshFromLibrary)
+    }
 }
 
 /// What happened to the document.
@@ -267,7 +276,15 @@ pub(crate) enum Outcome {
         written: usize,
         kept: usize,
         changed: usize,
+        /// Citations with a reference the current library does not have.
+        #[serde(skip_serializing_if = "is_zero")]
+        unresolved: usize,
     },
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes the field by reference")]
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 /// Runs `command` on a Word `document`, asking `fields` what to write.
@@ -307,16 +324,17 @@ fn run_steps(
     fields: &mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>,
 ) -> Result<Outcome, Problem> {
     let snapshot = document.read()?;
-    if matches!(command, Command::Refresh) && !restyle && snapshot.fields.is_empty() {
+    if command.refreshes() && !restyle && snapshot.fields.is_empty() {
         return Err(Problem::Refused("no-citations".into()));
     }
-    if !matches!(command, Command::Refresh | Command::Revise(..)) {
+    let current_library = matches!(command, Command::RefreshFromLibrary);
+    if !command.refreshes() && !matches!(command, Command::Revise(..)) {
         document.capture_placement(matches!(command, Command::Bibliography))?;
     }
     let style = style.filter(|_| restyle || snapshot.prefs.is_none());
     let mut ask = |snapshot: &Snapshot, set: Option<(&str, FieldSet)>| -> Result<FieldsAnswer, Problem> {
         let request = FieldsRequest {
-            current_library: false,
+            current_library,
             app,
             prefs: snapshot.prefs.clone(),
             style: style.map(str::to_owned),
@@ -353,7 +371,7 @@ fn run_steps(
             let answer = ask(&snapshot, Some((&original.id, set)))?;
             return store(document, &snapshot, &answer, None);
         }
-        Command::Refresh => {
+        Command::Refresh | Command::RefreshFromLibrary => {
             let answer = ask(&snapshot, None)?;
             if !misplaced(&snapshot, answer.notes) {
                 return store(document, &snapshot, &answer, None);
@@ -487,6 +505,7 @@ fn store(
         written: edits.len() - changed.len(),
         kept: answer.kept.len(),
         changed: changed.len(),
+        unresolved: answer.unresolved.len(),
     })
 }
 

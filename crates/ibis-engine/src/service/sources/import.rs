@@ -702,15 +702,27 @@ mod tests {
         engine.accept_file_reload(read).unwrap();
         assert_eq!(engine.accept_file_reload(stale).unwrap_err().code, ErrorCode::Cancelled);
         assert_eq!(engine.snapshot().unwrap().unique_key_owner("renamed"), Some(id));
+        let update =
+            || crate::picker::connection::update_library(Engine::new()?.without_file_watches(), &settings, cancel);
+        let committed = || {
+            let own = Engine::new().unwrap();
+            own.open_committed(&settings).unwrap();
+            own.snapshot().unwrap()
+        };
+        write("corrected");
+        assert!(!committed().has_key("corrected"));
+        update().unwrap();
+        assert_eq!(committed().unique_key_owner("corrected"), Some(id));
         write("abandoned");
         let read = engine.prepare_file_reload(&path, cancel).unwrap();
         choose(false);
+        update().unwrap();
         assert_eq!(engine.accept_file_reload(read).unwrap_err().code, ErrorCode::Cancelled);
         let detached = Engine::new().unwrap();
         detached.open_committed(&settings).unwrap();
         let after = detached.snapshot().unwrap();
         assert_eq!(after.objects().len(), 1);
-        assert_eq!(after.unique_key_owner("renamed"), Some(id));
+        assert_eq!(after.unique_key_owner("corrected"), Some(id));
         assert!(!after.has_key("abandoned"));
         assert!(detached.picker_file_uri(id, cancel).is_none());
     }

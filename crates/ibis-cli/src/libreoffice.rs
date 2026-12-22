@@ -37,7 +37,8 @@ pub(super) fn command() -> Command {
                 .subcommand(Command::new("bibliography").about("A bibliography at the cursor"))
                 .subcommand(Command::new("restyle"))
                 .subcommand(Command::new("locator"))
-                .subcommand(Command::new("refresh").about("Every citation and bibliography brought up to date")),
+                .subcommand(Command::new("refresh").about("Every citation and bibliography brought up to date"))
+                .subcommand(Command::new("refresh-library").about("The same, with details from the current library")),
         )
 }
 
@@ -158,6 +159,7 @@ fn change(
             Edit::Refresh
         }
         "locator" => writer.revise()?,
+        "refresh-library" => Edit::RefreshFromLibrary,
         _ => Edit::Refresh,
     };
     let libraries = Libraries::new(engine, matches, defaults);

@@ -157,7 +157,7 @@ def edit(command, *args):
         "write": writer.apply,
         "after": writer.after,
     }
-    failed = None
+    failed, embedded_kept = None, False
     undo = None
     try:
         process = subprocess.Popen(
@@ -194,6 +194,7 @@ def edit(command, *args):
             elif "failed" in message:
                 failed = message["failed"]
             elif "done" in message:
+                embedded_kept = bool(message["done"].get("unresolved"))
                 break
         else:
             failed = failed or "unfinished"
@@ -215,6 +216,8 @@ def edit(command, *args):
         return
     if failed:
         say(WORDS.get(failed, WORDS["unfinished"]))
+    elif embedded_kept:
+        say(WORDS["embedded-kept"])
 
 
 # The Ibis picker sends a citation here, and `ibis` holds what it chose.
@@ -239,6 +242,10 @@ def refresh(*_):
     edit("refresh")
 
 
+def refresh_library(*_):
+    edit("refresh-library")
+
+
 # Opens the Ibis picker over Writer; its Enter comes back through `insert`.
 def add_citation(*_):
     if writer_document() is None:
@@ -259,4 +266,4 @@ def add_citation(*_):
         say(WORDS["no-picker"])
 
 
-g_exportedScripts = (add_citation, add_bibliography, refresh, insert, locator, restyle)
+g_exportedScripts = (add_citation, add_bibliography, refresh, refresh_library, insert, locator, restyle)
