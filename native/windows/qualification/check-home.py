@@ -355,7 +355,7 @@ def journey(app, env, step):
                 press(picker, check.CTRL, 0x41)
                 driver.text("zznosuchwork")
                 press(picker, check.ENTER)
-                wait(process, lambda: (state := read(picker)).get("query") == "zznosuchwork" and
+                wait(process, lambda: (state := read(picker, reviewQuery="zznosuchwork")).get("reviewQuery") and
                      not state.get("selected") and state.get("preview") == "unavailable", "no stale result")
                 require(picker)
                 if sequence() != before or driver.message(editor.edit, 0xB8):
