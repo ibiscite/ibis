@@ -10,8 +10,7 @@ impl Job {
         if pack.acknowledge != Some(revision) {
             return None;
         }
-        let (handoff, stage) = self.withheld.take()?;
-        let _ = stage.keep();
+        let handoff = self.withheld.take()?;
         next.upload = self.upload.take();
         Some(HomePack {
             acknowledge: None,
@@ -22,13 +21,12 @@ impl Job {
 }
 
 impl Work {
-    pub(super) fn review_pack(&self, mut pack: HomePack, handoff: HomeHandoff, stage: tempfile::TempDir) -> HomeResult {
+    pub(super) fn review_pack(&self, mut pack: HomePack, handoff: HomeHandoff) -> HomeResult {
         if pack.exclusions.is_empty() {
-            let _ = stage.keep();
             pack.handoff = Some(handoff);
         } else {
             pack.acknowledge = Some(self.revision);
-            self.progress.update(|job, _| job.withheld = Some((handoff, stage)));
+            self.progress.update(|job, _| job.withheld = Some(handoff));
         }
         HomeResult::Pack { pack }
     }

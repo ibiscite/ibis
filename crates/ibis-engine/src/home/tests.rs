@@ -540,6 +540,46 @@ fn a_file_saved_in_the_library_still_shares_every_reference_file() {
 }
 
 #[test]
+fn reviewed_packs_are_kept_for_a_day() {
+    let mut fixture = Fixture::new();
+    let manuscript = fixture.path("invented.md");
+    fs::write(&manuscript, "Read [@lantern2026].").unwrap();
+    let pack = |fixture: &mut Fixture| {
+        let job = fixture.run(HomeWork::Share {
+            source: HomePackSource::Document {
+                path: manuscript.clone(),
+            },
+            options: HomePackOptions::default(),
+        });
+        let Some(HomeResult::Pack { pack }) = job.result else {
+            panic!("{}", job.status);
+        };
+        PathBuf::from(pack.handoff.unwrap().path)
+    };
+    let older = pack(&mut fixture);
+    let recent = pack(&mut fixture);
+    let stage = older.parent().unwrap();
+    assert_eq!(
+        stage.parent().unwrap(),
+        crate::identity::cache_dir().unwrap().join("staged-packs")
+    );
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.write(true).custom_flags(0x02000000); // FILE_FLAG_BACKUP_SEMANTICS
+    }
+    options
+        .open(stage)
+        .and_then(|dir| dir.set_modified(std::time::SystemTime::now() - Duration::from_secs(25 * 60 * 60)))
+        .unwrap();
+    Fixture::engine().unwrap();
+    assert!(!older.exists());
+    assert!(recent.is_file());
+}
+
+#[test]
 fn check_exports_and_packs_the_references_a_document_cites() {
     let mut fixture = Fixture::new();
     let path = fixture.path("invented.qmd");

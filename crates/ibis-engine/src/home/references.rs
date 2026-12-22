@@ -10,6 +10,27 @@ use ibis_core::contract::{
 };
 use ibis_core::destination::AppId;
 use ibis_os::atomic_file::AtomicFile;
+use std::{fs, io, path::PathBuf, time::Duration};
+
+/// Removes staged packs older than a day and returns their folder, which it does not create.
+pub(crate) fn clear_old_packs() -> io::Result<PathBuf> {
+    let root = crate::identity::cache_dir()
+        .ok_or(io::ErrorKind::NotFound)?
+        .join("staged-packs");
+    for entry in fs::read_dir(&root).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with("ibis-pack-")
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && entry
+                .metadata()
+                .and_then(|info| info.modified())
+                .and_then(|time| time.elapsed().map_err(io::Error::other))
+                .is_ok_and(|age| age > Duration::from_secs(24 * 60 * 60))
+        {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+    Ok(root)
+}
 
 /// A library record's title as people read it, or its key when it has none.
 pub(super) fn record_title(snapshot: &Snapshot, item: &ItemRef) -> Option<String> {
@@ -261,15 +282,11 @@ impl Work {
         if !choice.folder {
             filename.push_str(".zip");
         }
-        let mut stage = tempfile::Builder::new();
-        stage.prefix("ibis-pack-");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            stage.permissions(std::fs::Permissions::from_mode(0o700));
-        }
-        let stage = stage
-            .tempdir()
+        let stage = clear_old_packs()
+            .and_then(|root| {
+                ibis_os::paths::private_folder(&root)?;
+                tempfile::Builder::new().prefix("ibis-pack-").tempdir_in(root)
+            })
             .map_err(|_| self.words.get("picker-native-request-failed"))?;
         let path = stage.path().join(&filename);
         let mut review = crate::service::PackReview::default();
@@ -320,8 +337,9 @@ impl Work {
         );
         self.cancel.check().map_err(|error| self.words.error(error))?;
         // Native sheets, drags and clipboard recipients can read after this
-        // window or process exits. Leave published copies to OS temp cleanup.
+        // window or process exits. Keep the staging directory for a day.
         let uploads = self.upload_offers(review.upload)?;
+        let _ = stage.keep();
         let handoff = HomeHandoff {
             uploads,
             filename: filename.clone(),
@@ -340,7 +358,6 @@ impl Work {
                 exclusions,
             },
             handoff,
-            stage,
         ))
     }
 

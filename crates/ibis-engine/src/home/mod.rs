@@ -12,6 +12,7 @@ mod review;
 pub(crate) use checked_documents::CheckedDocuments;
 
 pub(crate) use library::browse;
+pub(crate) use references::clear_old_packs;
 
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
@@ -178,7 +179,7 @@ struct DocumentActions {
 }
 
 struct Job {
-    withheld: Option<(HomeHandoff, tempfile::TempDir)>,
+    withheld: Option<HomeHandoff>,
     upload: Option<crate::service::UploadPlan>,
     state: Arc<HomeJobState>,
     words: Words,
