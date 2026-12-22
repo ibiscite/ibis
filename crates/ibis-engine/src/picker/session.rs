@@ -452,10 +452,18 @@ impl PickerSession {
         self.delivered();
     }
 
-    pub(super) fn set_receipt(&mut self, receipt: &DeliveryReceipt) {
-        if matches!(receipt.effect, DeliveryEffect::Copied { .. }) {
-            self.notices.set_receipt(receipt, Instant::now());
+    pub(super) fn set_receipt(&mut self, receipt: &mut DeliveryReceipt, project_notice: Option<String>) {
+        // An append can fail independently of the clipboard or editor write.
+        if let Some(problem) = project_notice {
+            receipt.text = if receipt.show {
+                format!("{}\n{problem}", receipt.text)
+            } else {
+                problem
+            };
+            receipt.show = true;
+            receipt.copied_text = None;
         }
+        self.notices.set_receipt(receipt, Instant::now());
     }
 
     pub(super) fn has_remark(&self) -> bool {
@@ -637,14 +645,12 @@ impl PickerSession {
         if self.query.is_empty()
             && let Some(format) = self.suggestion_format.clone()
         {
-            let selection = !self.word_pane();
             self.suggestion_read = SuggestionRead::start(
                 engine,
                 format,
                 self.language,
                 self.choices.details,
-                selection,
-                titles,
+                (!self.word_pane()).then_some(titles),
                 self.wake.clone(),
                 change,
             );
@@ -2234,6 +2240,10 @@ impl PickerSession {
         }
         if palette.is_none() && !self.practice && self.opening.ready() {
             screen.row_menus = self.row_menus(engine, &sections);
+            for menu in &mut screen.row_menus {
+                menu.actions
+                    .retain(|id| screen.actions.iter().any(|action| action.id == *id && action.enabled));
+            }
             if sections.is_empty() {
                 screen.no_match_actions = self.no_match_actions(&screen.actions);
             }

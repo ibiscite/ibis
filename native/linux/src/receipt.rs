@@ -47,8 +47,7 @@ impl Receipt {
     }
 
     /// Shows `text` with a check when `done`, a warning otherwise, and says it once.
-    /// A put-away picker shows nothing: the system notification carries that receipt,
-    /// and an old receipt never greets the next opening.
+    /// Transient local feedback stays in the active picker.
     pub fn show(&self, text: &str, done: bool) {
         if !self.line.is_mapped() {
             return;

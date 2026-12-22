@@ -17,6 +17,7 @@ enum PickerWord {
     case accessWhy
     case actionsTitle
     case add
+    case addNamed
     case addReferenceMenu
     case after
     case afterExample
@@ -72,6 +73,7 @@ enum PickerWord {
     case copyKey
     case copyMode
     case copyVersion
+    case currentFormat
     case dark
     case deliveryAppConfirmedGeneric
     case deliveryAppUnconfirmedCopyFailed
@@ -156,6 +158,7 @@ enum PickerWord {
     case pasted
     case peek
     case peekKey
+    case peekNamed
     case pickerWindow
     case pinFormat
     case practiceConfirm
@@ -199,6 +202,7 @@ enum PickerWord {
     case rememberedFormat
     case remove
     case removeFilter
+    case removeNamed
     case requestFailed
     case resetConfirm
     case resetConfirmButton
@@ -1075,6 +1079,7 @@ enum PickerWords {
             .accessWhy: "يحتاج \u{2068}{IBIS_VALUE}\u{2069} إلى إذن تسهيلات الاستخدام ليضغط ⌘V في التطبيق الذي أتيت منه. لا يقرأ أبدًا ما تكتبه.",
             .actionsTitle: "الأوامر",
             .add: "أضف إلى الاستشهاد",
+            .addNamed: "أضف \u{2068}{IBIS_VALUE}\u{2069} إلى الاستشهاد",
             .addReferenceMenu: "أضف مرجعًا…",
             .after: "نص بعده",
             .afterExample: "التشديد مضاف",
@@ -1130,6 +1135,7 @@ enum PickerWords {
             .copyKey: "انسخ مفتاح الاستشهاد",
             .copyMode: "ينسخ Ibis الاستشهادات. اضغط ⌘V للصق.",
             .copyVersion: "انسخ الإصدار",
+            .currentFormat: "التنسيق الحالي",
             .dark: "داكن",
             .deliveryAppConfirmedGeneric: "أُدرج الاستشهاد في التطبيق.",
             .deliveryAppUnconfirmedCopyFailed: "أُرسل الاستشهاد. تحقّق من مستندك. تعذّر على Ibis نسخ الاستشهاد.",
@@ -1214,6 +1220,7 @@ enum PickerWords {
             .pasted: "القائمة الملصقة",
             .peek: "ألقِ نظرة على المرجع",
             .peekKey: "المفتاح",
+            .peekNamed: "ألقِ نظرة على \u{2068}{IBIS_VALUE}\u{2069}",
             .pickerWindow: "منتقي Ibis",
             .pinFormat: "ثبّت التنسيق",
             .practiceConfirm: "استشهاد تجريبي",
@@ -1257,6 +1264,7 @@ enum PickerWords {
             .rememberedFormat: "محفوظ لهذا التطبيق: \u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "أزل من الاستشهاد",
             .removeFilter: "أزل \u{2068}{IBIS_VALUE}\u{2069}",
+            .removeNamed: "أزل \u{2068}{IBIS_VALUE}\u{2069} من الاستشهاد",
             .requestFailed: "تعذّر على Ibis إكمال هذا الطلب. حاول مجددًا.",
             .resetConfirm: "أتعيد ضبط كل الإعدادات؟",
             .resetConfirmButton: "أعد الضبط",
@@ -2065,6 +2073,7 @@ enum PickerWords {
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.",
             .actionsTitle: "Commands",
             .add: "Add to Citation",
+            .addNamed: "Add \u{2068}{IBIS_VALUE}\u{2069} to citation",
             .addReferenceMenu: "Add Reference…",
             .after: "Text after",
             .afterExample: "emphasis added",
@@ -2120,6 +2129,7 @@ enum PickerWords {
             .copyKey: "Copy Citation Key",
             .copyMode: "Ibis copies citations. Press ⌘V to paste.",
             .copyVersion: "Copy Version",
+            .currentFormat: "Current format",
             .dark: "Dark",
             .deliveryAppConfirmedGeneric: "Cited in the app.",
             .deliveryAppUnconfirmedCopyFailed: "Citation sent. Check your document. Ibis couldn’t copy the citation.",
@@ -2204,6 +2214,7 @@ enum PickerWords {
             .pasted: "Pasted list",
             .peek: "Peek at Reference",
             .peekKey: "Key",
+            .peekNamed: "Peek at \u{2068}{IBIS_VALUE}\u{2069}",
             .pickerWindow: "Ibis Picker",
             .pinFormat: "Pin Format",
             .practiceConfirm: "Practice Citation",
@@ -2247,6 +2258,7 @@ enum PickerWords {
             .rememberedFormat: "Remembered for this app: \u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "Remove from Citation",
             .removeFilter: "Remove \u{2068}{IBIS_VALUE}\u{2069}",
+            .removeNamed: "Remove \u{2068}{IBIS_VALUE}\u{2069} from citation",
             .requestFailed: "Ibis couldn’t finish this request. Try again.",
             .resetConfirm: "Reset all settings?",
             .resetConfirmButton: "Reset",
@@ -3055,6 +3067,7 @@ enum PickerWords {
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} necesita permiso de Accesibilidad para pulsar ⌘V en la app desde la que lo abriste. Nunca lee lo que escribes.",
             .actionsTitle: "Comandos",
             .add: "Añadir a la cita",
+            .addNamed: "Añadir \u{2068}{IBIS_VALUE}\u{2069} a la cita",
             .addReferenceMenu: "Añadir referencia…",
             .after: "Texto posterior a la cita",
             .afterExample: "énfasis añadido",
@@ -3110,6 +3123,7 @@ enum PickerWords {
             .copyKey: "Copiar clave de cita",
             .copyMode: "Ibis copia las citas. Pulsa ⌘V para pegarlas.",
             .copyVersion: "Copiar versión",
+            .currentFormat: "Formato actual",
             .dark: "Oscuro",
             .deliveryAppConfirmedGeneric: "Cita insertada en la aplicación.",
             .deliveryAppUnconfirmedCopyFailed: "Cita enviada. Revisa el documento. Ibis no pudo copiar la cita.",
@@ -3194,6 +3208,7 @@ enum PickerWords {
             .pasted: "lista pegada",
             .peek: "Mostrar la vista rápida de la referencia",
             .peekKey: "Clave",
+            .peekNamed: "Mostrar la vista rápida de \u{2068}{IBIS_VALUE}\u{2069}",
             .pickerWindow: "Selector de Ibis",
             .pinFormat: "Fijar formato",
             .practiceConfirm: "Cita de práctica",
@@ -3237,6 +3252,7 @@ enum PickerWords {
             .rememberedFormat: "Formato guardado para esta app: \u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "Eliminar de la cita",
             .removeFilter: "Quitar \u{2068}{IBIS_VALUE}\u{2069}",
+            .removeNamed: "Eliminar \u{2068}{IBIS_VALUE}\u{2069} de la cita",
             .requestFailed: "Ibis no pudo finalizar esta solicitud. Inténtalo de nuevo.",
             .resetConfirm: "¿Restablecer todos los ajustes?",
             .resetConfirmButton: "Restablecer",
@@ -4045,6 +4061,7 @@ enum PickerWords {
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} が元のアプリで ⌘V を押すには、アクセシビリティへのアクセスが必要です。入力した内容は読み取りません。",
             .actionsTitle: "コマンド",
             .add: "引用に追加",
+            .addNamed: "\u{2068}{IBIS_VALUE}\u{2069}を引用に追加",
             .addReferenceMenu: "参考文献を追加…",
             .after: "後ろに付けるテキスト",
             .afterExample: "強調は引用者",
@@ -4100,6 +4117,7 @@ enum PickerWords {
             .copyKey: "引用キーをコピー",
             .copyMode: "Ibisが引用をコピーします。⌘Vでペーストしてください。",
             .copyVersion: "バージョンをコピー",
+            .currentFormat: "現在の形式",
             .dark: "ダーク",
             .deliveryAppConfirmedGeneric: "アプリに引用を挿入しました。",
             .deliveryAppUnconfirmedCopyFailed: "引用を送信しました。書類を確認してください。Ibisは引用をコピーできませんでした。",
@@ -4184,6 +4202,7 @@ enum PickerWords {
             .pasted: "ペーストしたリスト",
             .peek: "参考文献をプレビュー",
             .peekKey: "キー",
+            .peekNamed: "\u{2068}{IBIS_VALUE}\u{2069} をプレビュー",
             .pickerWindow: "Ibisピッカー",
             .pinFormat: "形式をピンで固定",
             .practiceConfirm: "引用を練習",
@@ -4227,6 +4246,7 @@ enum PickerWords {
             .rememberedFormat: "このアプリ用に記憶した形式：\u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "引用から削除",
             .removeFilter: "\u{2068}{IBIS_VALUE}\u{2069}を解除",
+            .removeNamed: "\u{2068}{IBIS_VALUE}\u{2069}を引用から削除",
             .requestFailed: "リクエストを完了できませんでした。もう一度お試しください。",
             .resetConfirm: "すべての設定をリセットしますか？",
             .resetConfirmButton: "リセット",
@@ -5035,6 +5055,7 @@ enum PickerWords {
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} 需要辅助功能权限，才能在你来自的应用中按 ⌘V。它绝不会读取你输入的内容。",
             .actionsTitle: "命令",
             .add: "添加到引用",
+            .addNamed: "将 \u{2068}{IBIS_VALUE}\u{2069} 添加到引用",
             .addReferenceMenu: "添加参考文献…",
             .after: "后置文本",
             .afterExample: "着重号为引者所加",
@@ -5090,6 +5111,7 @@ enum PickerWords {
             .copyKey: "拷贝引用键",
             .copyMode: "Ibis 会拷贝引用。按 ⌘V 粘贴。",
             .copyVersion: "拷贝版本",
+            .currentFormat: "当前格式",
             .dark: "深色",
             .deliveryAppConfirmedGeneric: "已在应用中插入引用。",
             .deliveryAppUnconfirmedCopyFailed: "已发送引用。请检查文稿。Ibis 未能拷贝引用。",
@@ -5174,6 +5196,7 @@ enum PickerWords {
             .pasted: "已粘贴的列表",
             .peek: "速览参考文献",
             .peekKey: "键",
+            .peekNamed: "速览\u{2068}{IBIS_VALUE}\u{2069}",
             .pickerWindow: "Ibis 选取器",
             .pinFormat: "固定格式",
             .practiceConfirm: "练习引用",
@@ -5217,6 +5240,7 @@ enum PickerWords {
             .rememberedFormat: "为此应用记住的格式：\u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "从引用中移除",
             .removeFilter: "移除 \u{2068}{IBIS_VALUE}\u{2069}",
+            .removeNamed: "从引用中移除 \u{2068}{IBIS_VALUE}\u{2069}",
             .requestFailed: "Ibis 无法完成此请求。请重试。",
             .resetConfirm: "要重置所有设置吗？",
             .resetConfirmButton: "重置",

@@ -20,7 +20,6 @@ public sealed partial class PickerWindow : Window
     private readonly CancellationTokenSource closing = new();
     private readonly LinkedList<(Func<PickerEngine, Task> Run, PickerIntent? Intent)> turns = new();
     private readonly UISettings appearance = new();
-    private readonly Windows.UI.ViewManagement.AccessibilitySettings accessibility = new();
     private readonly Microsoft.UI.Dispatching.DispatcherQueue dispatcher;
     private XamlRoot? layoutRoot;
     private (double Display, double Text, double Preference) limitsScale;
@@ -80,9 +79,7 @@ public sealed partial class PickerWindow : Window
         Resize();
         Layout.Loaded += LayoutLoaded;
         appearance.TextScaleFactorChanged += TextScaleChanged;
-        var stopWatchingContrast = HighContrastEvents.Subscribe(
-            () => accessibility.HighContrastChanged += ContrastChanged,
-            () => accessibility.HighContrastChanged -= ContrastChanged);
+        appearance.ColorValuesChanged += ContrastChanged;
         Activated += (_, args) =>
         {
             active = args.WindowActivationState != WindowActivationState.Deactivated;
@@ -100,7 +97,7 @@ public sealed partial class PickerWindow : Window
                 preview.Close();
             ReleasePopupShortcut();
             appearance.TextScaleFactorChanged -= TextScaleChanged;
-            stopWatchingContrast?.Invoke();
+            appearance.ColorValuesChanged -= ContrastChanged;
             if (layoutRoot is not null)
                 layoutRoot.Changed -= ViewportChanged;
             CloseSetupWindows();
@@ -122,7 +119,7 @@ public sealed partial class PickerWindow : Window
 
     private void TextScaleChanged(UISettings sender, object args) => dispatcher.TryEnqueue(RefreshSizeLimits);
 
-    private void ContrastChanged(Windows.UI.ViewManagement.AccessibilitySettings sender, object args) =>
+    private void ContrastChanged(UISettings sender, object args) =>
         dispatcher.TryEnqueue(() =>
         {
             if (!closing.IsCancellationRequested)
@@ -879,10 +876,8 @@ public sealed partial class PickerWindow : Window
                 ReopenPinnedPicker();
         }
 
-        // A copy receipt belongs to the reopened picker when it can show it.
-        if (hidden && delivered is { Show: true } && !closing.IsCancellationRequested &&
-            (!AppWindow.IsVisible || delivered.Effect is not DeliveryEffectCopied))
-            notificationArea?.Notify(delivered.CopiedText is { } copiedText ? $"{delivered.Text}\n{copiedText}" : delivered.Text);
+        // The engine publishes the outcome on the delivery stream. A hidden
+        // picker must never forward the citation or target to a tray balloon.
         // The tray's recent citations follow the delivery, as on the Mac and GNOME.
         if (delivered is not null && delivered.Effect is not DeliveryEffectWriteFailed && !closing.IsCancellationRequested)
             Enqueue(ReadSetupSettings);
@@ -1093,7 +1088,7 @@ public sealed partial class PickerWindow : Window
         if (previous == PickerMode.Formats)
         {
             formatMenuRequest = null;
-            formatHighlight = null;
+            formatList.Items.Clear();
             FormatError.IsOpen = false;
             ClearFormatPreview();
             SetSearchText(inputQuery);
@@ -1243,7 +1238,7 @@ public sealed partial class PickerWindow : Window
             }
         }
         SetNoticePaused(AppWindow.IsVisible && NoticeBar.IsOpen && (pointerOnNotice || focused) &&
-            notice is { Kind: PickerNoticeKind.Removal } shown
+            notice is { } shown && (shown.RemainingMs is not null || pausedNotice == shown.Id)
             ? shown.Id : null);
     }
 

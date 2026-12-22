@@ -42,7 +42,6 @@ struct PickerNoticeLine: View {
     }
 
     private var interactingNotice: UInt64? {
-        guard notice.kind == .removal else { return nil }
         if hovering { return notice.id }
         if case .notice? = focus.wrappedValue { return notice.id }
         return nil

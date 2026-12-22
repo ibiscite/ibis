@@ -493,7 +493,7 @@ pub struct Connection<'a> {
     editors: Arc<Editors>,
     editor: Option<editors::Request>,
     editor_listener: Option<Attached>,
-    last_delivery: Option<(DeliveryId, delivery::Expected, String)>,
+    last_delivery: Option<(DeliveryId, delivery::Expected, String, Option<String>)>,
     ai_files: Option<watches::Files>,
     ai_dirty: Arc<AtomicBool>,
     library_files: Option<watches::Files>,
@@ -596,7 +596,11 @@ impl<'a> Connection<'a> {
                 },
             ));
         }
-        let mut pending = self.changes.as_ref().map(|changes| changes.drain_workers(events)).unwrap_or_default();
+        let mut pending = self
+            .changes
+            .as_ref()
+            .map(|changes| changes.drain_workers(events))
+            .unwrap_or_default();
         if self.ai_files.is_some() {
             let settings = pending.iter().any(|c| matches!(c.event, Event::Settings { .. }));
             if settings {
@@ -913,7 +917,7 @@ impl<'a> Connection<'a> {
                 super::capture_policy(&request, &self.settings)
             }),
             ShellMethod::DeliveryReceipt => answer::<shell_methods::DeliveryReceipt>(params, |request| {
-                let Some((id, expected, _)) = &self.last_delivery else {
+                let Some((id, expected, ..)) = &self.last_delivery else {
                     return Err(ErrorCode::BadInput.into());
                 };
                 if *id != request.delivery || !expected.accepts(request.effect) {
@@ -949,14 +953,16 @@ impl<'a> Connection<'a> {
                 if let Some(changes) = &self.changes {
                     changes.delivery(request.delivery.clone(), ack, Some(request.effect));
                 }
-                let delivered_text = self.last_delivery.take().map(|(_, _, text)| text);
-                let receipt = delivery::receipt(
+                let (delivered_text, project_notice) = self.last_delivery.take()
+                    .map(|(_, _, text, notice)| (Some(text), notice))
+                    .unwrap_or_default();
+                let mut receipt = delivery::receipt(
                     crate::SYSTEM,
                     request,
                     &self.owner().view().settings.portable,
                     delivered_text,
                 );
-                self.session.set_receipt(&receipt);
+                self.session.set_receipt(&mut receipt, project_notice);
                 Ok(receipt)
             }),
             ShellMethod::Bib => answer::<shell_methods::Bib>(params, |request| {
@@ -2608,6 +2614,7 @@ impl<'a> Connection<'a> {
                     delivery.clone(),
                     delivery::Expected::from_grant(&result, accepted),
                     result.text.clone(),
+                    result.project_notice,
                 ));
                 if (accepted != DeliveryAck::Declined || result.destination_send.is_some()) && remember_citation {
                     citation_text = Some(SystemCitation {

@@ -4300,6 +4300,11 @@ enum PickerRowFlagKind: String, Codable, Hashable, Sendable {
     case retraction = "retraction"
 }
 
+struct PickerRowGroup: Codable, Hashable, Sendable {
+    let commands: [PickerRowCommand]
+    let label: String?
+}
+
 enum PickerRowKind: String, Codable, Hashable, Sendable {
     case article = "article"
     case book = "book"
@@ -4311,7 +4316,8 @@ enum PickerRowKind: String, Codable, Hashable, Sendable {
 }
 
 struct PickerRowMenu: Codable, Hashable, Sendable {
-    let commands: [PickerRowCommand]
+    let actions: [PickerActionId]
+    let groups: [PickerRowGroup]
     let items: [ItemRef]
 }
 

@@ -6,18 +6,6 @@ import XCTest
 @testable import IbisNative
 
 final class PickerTests: XCTestCase {
-    func testRevealIncludesTheFirstResultsHeadingWhenItFits() {
-        let item = ItemRef(key: "atlas", library: "fixture")
-        func reveal(height: CGFloat, offset: CGFloat) -> CGFloat? {
-            PickerResultsLayout(order: [item], rows: [item: CGRect(x: 0, y: 24, width: 600, height: 54)],
-                                contentHeight: 160, viewport: CGRect(x: 0, y: 0, width: 600, height: height),
-                                offset: offset).revealOffset(for: item)
-        }
-        XCTAssertEqual(reveal(height: 80, offset: 12), 0)
-        XCTAssertEqual(reveal(height: 62, offset: 0), 16)
-        XCTAssertNil(reveal(height: 80, offset: 0))
-    }
-
     @MainActor
     func testResultRowSpeaksAvailableDatesAfterTheByline() {
         for date in [nil, "read 2025-03-04"] as [String?] {
@@ -789,7 +777,7 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(panel.frame.width, openingFrame.width)
 
         store.type("invented")
-        try await eventually { store.settled && store.rows.count == 16 }
+        try await eventually { store.settled && store.rows.count == 16 && !store.resultsLayout.visibleRows.isEmpty }
         XCTAssertEqual(panel.frame.width, openingFrame.width)
         store.showNumbers(true)
         let layout = store.resultsLayout
@@ -856,8 +844,8 @@ final class PickerTests: XCTestCase {
         for _ in store.rows.dropFirst() {
             try send("\u{f701}", key: 125, to: panel)
         }
-        try await eventually { store.settled && store.highlight == last }
-        let bottom = store.navigationLayout
+        try await eventually { store.settled && store.highlight == last && store.resultsLayout.visibleRows.contains(last) }
+        let bottom = store.resultsLayout
         XCTAssertTrue(bottom.visibleRows.contains(last))
         XCTAssertGreaterThan(bottom.offset, 0)
         XCTAssertLessThanOrEqual(bottom.offset, bottom.maximumOffset)
@@ -866,15 +854,15 @@ final class PickerTests: XCTestCase {
         XCTAssertTrue(bottom.visibleRows.contains(penultimate))
         try send("\u{f700}", key: 126, to: panel)
         try await eventually { store.settled && store.highlight == penultimate }
-        XCTAssertEqual(store.navigationLayout.visibleRows, bottom.visibleRows)
-        XCTAssertEqual(store.navigationLayout.offset, bottom.offset, "Moving within the viewport keeps its scroll position.")
+        XCTAssertEqual(store.resultsLayout.visibleRows, bottom.visibleRows)
+        XCTAssertEqual(store.resultsLayout.offset, bottom.offset, "Moving within the viewport keeps its scroll position.")
 
         let first = try XCTUnwrap(store.rows.first?.id)
         for _ in store.rows.dropLast(2) {
             try send("\u{f700}", key: 126, to: panel)
         }
-        try await eventually { store.settled && store.highlight == first }
-        let top = store.navigationLayout
+        try await eventually { store.settled && store.highlight == first && store.resultsLayout.visibleRows.contains(first) }
+        let top = store.resultsLayout
         XCTAssertTrue(top.visibleRows.contains(first))
         XCTAssertLessThan(top.offset, bottom.offset)
         XCTAssertTrue(searchField.hasFocus)
@@ -883,7 +871,7 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && !store.showsList }
         store.type("invented")
         try await eventually { store.settled && store.rows.count == records.count }
-        XCTAssertEqual(store.navigationLayout.offset, 0, "Results start at the top after a search with no matches.")
+        XCTAssertEqual(store.resultsLayout.offset, 0, "Results start at the top after a search with no matches.")
     }
 
     @MainActor

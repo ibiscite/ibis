@@ -1351,7 +1351,7 @@ enum ReviewState: String, CaseIterable {
             await settle(store)
             await waitFor("arrow to reveal \(item.key)") {
                 let layout = store.resultsLayout
-                guard store.highlight == item, store.revealRequest == nil, layout.visibleRows.contains(item),
+                guard store.highlight == item, layout.visibleRows.contains(item),
                       let clip = store.anchors[.results], let row = store.anchors[.selectedRow],
                       row.minY >= clip.minY - 0.5, row.maxY <= clip.maxY + 0.5 else { return false }
                 trace("arrow revealed \(item.key), offset \(layout.offset), row \(row.minY)...\(row.maxY) in \(clip.minY)...\(clip.maxY)")

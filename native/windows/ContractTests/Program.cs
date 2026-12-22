@@ -95,6 +95,10 @@ try
     var found = await engine.ActAsync(new PickerIntentType(resolved.Text), token);
     if (found.Rows.Single().Title != "Invented Lantern")
         throw new Exception("The desktop result did not open its reference.");
+    var rowMenu = found.Screen.RowMenus.Single(menu => menu.Items.Contains(found.Screen.RowMenuTarget!));
+    if (!rowMenu.Actions.Contains(PickerActionId.Toggle) || !rowMenu.Groups.Any(group =>
+            group.Label is not null && group.Commands.Any(command => command.Id == PickerRowAction.CopyKey)))
+        throw new Exception("The reference menu lost its citation action or Copy submenu.");
     var toggle = found.Screen.Actions.Single(action => action.Id == PickerActionId.Toggle);
     if (toggle.Intent is not PickerIntentToggle edit || edit.Item != found.Highlight)
         throw new Exception("The toggle request lost the displayed reference.");

@@ -318,9 +318,17 @@ struct ReferenceMenu: View {
     let item: ItemRef
 
     var body: some View {
-        let actions = store.referenceMenu(for: item)
-        ForEach(actions.indices, id: \.self) { index in
-            Button(actions[index].label, action: actions[index].perform)
+        let groups = store.referenceMenu(for: item)
+        ForEach(groups.indices, id: \.self) { index in
+            let group = groups[index]
+            let entries = ForEach(group.actions.indices, id: \.self) { i in
+                Button(group.actions[i].label, action: group.actions[i].perform)
+            }
+            if let label = group.label {
+                Menu(label) { entries }
+            } else {
+                entries
+            }
         }
     }
 }

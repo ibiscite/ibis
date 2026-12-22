@@ -1708,8 +1708,9 @@ fn after_add_return_and_reference_actions_use_the_shelf_until_down_selects_a_vis
     assert!(returned.screen.row_menus.iter().any(|menu| {
         menu.items.contains(&vale)
             && menu
-                .commands
+                .groups
                 .iter()
+                .flat_map(|group| &group.commands)
                 .any(|command| command.id == PickerRowAction::CopyKey)
     }));
     let copy = picker
@@ -2504,7 +2505,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
         "Copied. Ibis doesn’t paste into password fields. Press ⌘V to paste."
     );
     assert_eq!(copied(System::Linux, None, None), "Copied. Press Ctrl+V to paste.");
-    let sent = receipt(
+    let mut sent = receipt(
         System::Windows,
         PickerDeliveryReceiptRequest {
             delivery: "a".repeat(32).try_into().unwrap(),
@@ -2519,7 +2520,13 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
         None,
     );
     assert_eq!(crate::catalogue::unmarked(&sent.text), "Paste sent to Word.");
-    let uncertain = receipt(
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    sent.show = false;
+    picker.set_receipt(&mut sent, Some("Invented project refusal".into()));
+    assert!(sent.show);
+    assert_eq!(sent.text, "Invented project refusal");
+    let mut uncertain = receipt(
         System::Windows,
         PickerDeliveryReceiptRequest {
             delivery: "a".repeat(32).try_into().unwrap(),
@@ -2535,6 +2542,12 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
         &preferences,
         None,
     );
+    picker.set_receipt(&mut uncertain, None);
+    let shown = act(&mut picker, &engine, json!({"intent":"refresh-notice"}));
+    let notice = shown.screen.notice.unwrap();
+    assert_eq!(notice.text, uncertain.text);
+    assert!(matches!(notice.kind, PickerNoticeKind::Remark));
+    assert!(notice.command.is_none());
     assert_eq!(
         crate::catalogue::unmarked(&uncertain.text),
         "Ibis couldn’t finish sending paste. Check Word and press Ctrl+V there only if the citation is missing."
@@ -3155,14 +3168,16 @@ fn references_with_the_same_commands_share_one_menu() {
     let without = menus.iter().find(|menu| menu.items.len() == 1).unwrap();
     assert!(
         with_doi
-            .commands
+            .groups
             .iter()
+            .flat_map(|group| &group.commands)
             .any(|command| command.id == PickerRowAction::CopyDoi)
     );
     assert!(
         !without
-            .commands
+            .groups
             .iter()
+            .flat_map(|group| &group.commands)
             .any(|command| command.id == PickerRowAction::CopyDoi)
     );
 }
@@ -3189,8 +3204,9 @@ fn quick_look_follows_the_reference_from_results_to_shelf_and_commands() {
         assert!(screen.row_menus.iter().any(|menu| {
             menu.items.contains(&item)
                 && menu
-                    .commands
+                    .groups
                     .iter()
+                    .flat_map(|group| &group.commands)
                     .any(|command| command.id == PickerRowAction::QuickLookPdf)
         }));
     }
@@ -3269,7 +3285,18 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
     let mut picker = session(&engine, "pandoc");
     let shown = act(&mut picker, &engine, json!({"intent":"type", "query":"lanterns"}));
     let menu = &shown.screen.row_menus[0];
-    let offered: Vec<_> = menu.commands.iter().map(|command| command.id).collect();
+    let wire = serde_json::to_value(menu).unwrap();
+    assert_eq!(wire["actions"], json!(["toggle", "page", "peek", "open-source"]));
+    assert_eq!(wire["groups"][0]["commands"][0]["id"], "open-link");
+    assert_eq!(wire["groups"][1]["label"], "Copy");
+    assert_eq!(wire["groups"][1]["commands"][0]["id"], "copy-citation");
+    assert!(wire["groups"][2].is_null(), "a work without files has no Files submenu");
+    let offered: Vec<_> = menu
+        .groups
+        .iter()
+        .flat_map(|group| &group.commands)
+        .map(|command| command.id)
+        .collect();
     for action in [
         PickerRowAction::CopyRis,
         PickerRowAction::CopyCslJson,

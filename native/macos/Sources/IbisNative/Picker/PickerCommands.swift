@@ -219,25 +219,50 @@ extension PickerStore {
         return true
     }
 
-    func referenceMenu(for item: ItemRef) -> [(label: String, perform: () -> Void)] {
-        let added = isAdded(item)
-        var actions: [(label: String, perform: () -> Void)] = [
-            (PickerWords.text(added ? .remove : .add), { [weak self] in self?.toggle(item) }),
-            (PickerWords.text(.peek), { [weak self] in self?.togglePeek(item) })
-        ]
-        if entry(item) != nil { actions.insert((PickerWords.text(.editPage), { [weak self] in self?.edit(item) }), at: 1) }
-        for command in rowCommands(for: item) {
-            actions.append((command.label, { [weak self] in self?.send(.rowAction(action: command.id, item: item)) }))
-        }
-        if offersReferenceFile(item) {
-            actions.append((PickerWords.text(.copyFile), { [weak self] in self?.shareReferenceFile(item, copy: true) }))
-            actions.append((PickerWords.text(.windowShare), { [weak self] in self?.shareReferenceFile(item, copy: false) }))
-        }
-        return actions
-    }
+    typealias ReferenceAction = (label: String, perform: () -> Void)
+    typealias ReferenceGroup = (label: String?, actions: [ReferenceAction])
 
-    func rowCommands(for item: ItemRef) -> [PickerRowCommand] {
-        screen?.rowMenus.first(where: { $0.items.contains(item) })?.commands ?? []
+    func referenceMenu(for item: ItemRef) -> [ReferenceGroup] {
+        guard let menu = screen?.rowMenus.first(where: { $0.items.contains(item) }),
+              let revision = state?.revision else { return [] }
+        let current = { [weak self] in
+            guard let self, self.settled, !self.inPalette, self.state?.revision == revision else { return false }
+            return self.screen?.rowMenus.contains { $0.items.contains(item) } == true
+        }
+        let actions: [ReferenceAction] = menu.actions.compactMap { id in
+            guard let action = self.action(id), action.enabled else { return nil }
+            let label = id == .toggle && screen?.rowMenuTarget != item
+                ? PickerWords.text(isAdded(item) ? .remove : .add) : action.label
+            if id == .page && entry(item) == nil { return nil }
+            return (label, { [weak self] in
+                guard let self, current() else { return }
+                switch id {
+                case .toggle: self.toggle(item)
+                case .page: self.edit(item)
+                case .peek: self.togglePeek(item)
+                default: self.run(id)
+                }
+            })
+        }
+        var groups: [ReferenceGroup] = [(nil, actions)]
+        for group in menu.groups {
+            var commands: [ReferenceAction] = group.commands.map { command in
+                (command.label, { [weak self] in
+                    guard current() else { return }
+                    self?.send(.rowAction(action: command.id, item: item))
+                })
+            }
+            if group.commands.contains(where: { $0.id == .revealPdf }), offersReferenceFile(item) {
+                commands.append((PickerWords.text(.copyFile), { [weak self] in
+                    if current() { self?.shareReferenceFile(item, copy: true) }
+                }))
+                commands.append((PickerWords.text(.windowShare), { [weak self] in
+                    if current() { self?.shareReferenceFile(item, copy: false) }
+                }))
+            }
+            groups.append((group.label, commands))
+        }
+        return groups
     }
 
     private func shareReferenceFile(_ item: ItemRef, copy: Bool) {
@@ -268,8 +293,18 @@ extension PickerStore {
             return
         }
         let menu = NSMenu()
-        for action in referenceMenu(for: item) {
-            menu.addItem(PickerMenuItem(action.label, perform: action.perform))
+        for group in referenceMenu(for: item) {
+            let target: NSMenu
+            if let label = group.label {
+                let parent = menu.addItem(withTitle: label, action: nil, keyEquivalent: "")
+                target = NSMenu(title: label)
+                parent.submenu = target
+            } else {
+                target = menu
+            }
+            for action in group.actions {
+                target.addItem(PickerMenuItem(action.label, perform: action.perform))
+            }
         }
         panel?.popUp(menu, at: highlight == item ? anchors[.selectedRow] : anchors[.citation])
         restoreSearchFocus()
