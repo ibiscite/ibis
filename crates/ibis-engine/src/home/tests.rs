@@ -513,6 +513,40 @@ fn starts_an_empty_bibliography() {
 }
 
 #[test]
+fn switching_to_the_local_library_drops_the_external_page_and_its_actions() {
+    let fixture = Fixture::new();
+    let engine = Fixture::engine().unwrap();
+    let read = |library_file, browse| {
+        overview(
+            HomeOverviewRequest {
+                language: Language::English,
+                library_file,
+                browse,
+            },
+            engine.clone(),
+            fixture.settings.clone(),
+        )
+        .unwrap()
+    };
+    let page = read(Some(fixture.library.to_str().unwrap().into()), None).page.unwrap();
+    let local = read(
+        None,
+        Some(HomeLibraryQuery {
+            selected: Some(page.rows[0].item.clone()),
+            ..page.query
+        }),
+    );
+    assert!(local.problem.is_none());
+    assert!(local.page.is_none() && local.path.is_none());
+    assert_eq!(
+        local.references,
+        Some(Words(Language::English).counted("home-library-references", &[("count", 0)]))
+    );
+    assert_eq!(local.actions.len(), 1);
+    assert!(matches!(local.actions[0].target, HomeTarget::CheckLibrary {}));
+}
+
+#[test]
 fn library_refresh_follows_the_selected_item_across_pages_and_forgets_removed_items() {
     let fixture = Fixture::new();
     let read = |browse| {
