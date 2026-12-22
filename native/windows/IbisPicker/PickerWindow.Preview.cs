@@ -23,8 +23,24 @@ public sealed partial class PickerWindow
         catch (Exception error) when (IsEngineError(error)) { }
     }
 
-    internal void OpenPreviewArgument(PickerLaunch request) =>
-        OpenPreviewWindow(WinPreviewTarget.Argument(request.Target), request.Page, request.Find);
+    internal void OpenPreviewArgument(PickerLaunch request)
+    {
+        void Open() => OpenPreviewWindow(WinPreviewTarget.Argument(request.Target), request.Page, request.Find);
+        if (savedSettings is not null || !EnsureEngine())
+        {
+            Open();
+            return;
+        }
+        Enqueue(async client =>
+        {
+            try
+            {
+                if (savedSettings is null)
+                    await ReadSetupSettings(client);
+            }
+            finally { Open(); }
+        });
+    }
 
     private void OpenPreviewFor(ItemRef item, string? printed = null, bool cite = false,
         PreviewWireAnchor? handoff = null, ulong? peek = null) =>
@@ -98,7 +114,7 @@ public sealed partial class PickerWindow
                         Search.Focus(FocusState.Programmatic);
                 }
             };
-            reader.SetReaderTheme(Layout.ActualTheme);
+            ApplyAppearance(reader);
             FocusPreview(reader, origin);
         }
         catch (Exception error) when (IsEngineError(error) || error is System.Runtime.InteropServices.COMException)

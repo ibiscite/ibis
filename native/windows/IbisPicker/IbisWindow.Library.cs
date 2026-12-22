@@ -48,7 +48,7 @@ public sealed partial class IbisWindow
         var previous = overview;
         try
         {
-            overview = await client.ReadHomeOverviewAsync(closing.Token);
+            overview = await client.HomeOverviewAsync(new(client.InterfaceLanguage), closing.Token);
             closing.Token.ThrowIfCancellationRequested();
         }
         catch

@@ -3740,6 +3740,7 @@ picker-native-screen-capture-unavailable = El escritorio no permitió a Ibis hac
 picker-native-screen-reader-missing = Para leer texto en pantalla, instala Tesseract (paquete tesseract-ocr) y vuelve a intentarlo.
 picker-native-screen-area = Arrastra sobre el texto que quieras leer. Pulsa Esc para cancelar.
 picker-native-repeat-reference = Volver a citar esta referencia
+picker-reference-already-added = Esta obra ya está en la cita. Elige «{ picker-native-repeat-reference }» para añadirla de nuevo.
 picker-native-paste-reference-bibtex = Pegar BibTeX de las referencias citadas
 picker-native-copy-reference-bibtex = Copiar BibTeX de las referencias citadas
 picker-delivery-sent-to-app = { $named ->

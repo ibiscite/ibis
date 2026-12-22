@@ -3930,6 +3930,7 @@ picker-native-access-turn-on = Turn on { $app } in the list
 picker-native-access-drag = Not there? Drag this icon in.
 picker-native-move-earlier = Move Earlier
 picker-native-repeat-reference = Cite This Reference Again
+picker-reference-already-added = This work is already in the citation. Choose { picker-native-repeat-reference } to add it again.
 picker-native-move-later = Move Later
 picker-native-reference-count = { $count } chosen
 picker-native-read-locator = { $term } { $value }

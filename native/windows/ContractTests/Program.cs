@@ -114,7 +114,7 @@ try
     await CheckEarlyPreviewChange(engine, token);
     await engine.SettingsChangeAsync(new SettingsChangeRequestChooseFile(file), token);
     await update.Task.WaitAsync(token);
-    var overview = await engine.ReadHomeOverviewAsync(token);
+    var overview = await engine.HomeOverviewAsync(new(engine.InterfaceLanguage), token);
     if (overview.Path != file)
         throw new Exception("Home did not return the selected library.");
     var choices = (SystemActionResultSpotlightLibraries)await engine.SystemActionAsync(new SystemActionSpotlightLibraries(), token);
@@ -134,10 +134,10 @@ try
     var found = await engine.PickerActAsync(new PickerIntentType(resolved.Text), token);
     if (found.Rows.Single().Title != "Invented Lantern")
         throw new Exception("The desktop result did not open its reference.");
-    var page = await engine.ReadHomeBrowseAsync(new HomeLibraryQuery(0, "lantern", false), token, true);
+    var page = await engine.HomeBrowseAsync(new(engine.InterfaceLanguage, new HomeLibraryQuery(0, "lantern", false), true), token);
     if (page.Rows is not [var row] || page.Selection.Single().Item != row.Item)
         throw new Exception("The linked reference was not selected in My Library.");
-    var selected = await engine.ReadHomeBrowseAsync(page.Query with { Selected = row.Item }, token);
+    var selected = await engine.HomeBrowseAsync(new(engine.InterfaceLanguage, page.Query with { Selected = row.Item }), token);
     if (selected.Selected?.Item != row.Item) throw new Exception("The opened reference changed.");
     var rowMenu = found.Screen.RowMenus.Single(menu => menu.Items.Contains(found.Screen.RowMenuTarget!));
     if (!rowMenu.Actions.Any(action => action.Id == PickerActionId.Toggle) || !rowMenu.Groups.Any(group =>
@@ -190,7 +190,7 @@ try
             throw new Exception("Missing secure account control.");
     }
 
-    var model = await engine.ReadHomeAsync(token);
+    var model = await engine.HomeModelAsync(new(engine.InterfaceLanguage), token);
     string manuscript = Path.Combine(home.FullName, "draft.md");
     File.WriteAllText(manuscript, "[@lantern]");
     var packWork = new HomeWorkShare(model.PackDefaults, new HomePackSourceDocument(manuscript));
@@ -227,9 +227,9 @@ try
             is not { Target: HomeTargetAdd { Entries: [var entry] } add } action)
         throw new Exception($"Missing Add action in document report: {job.Status}");
     var request = new BibRequestAdd([new CitedAs(new ItemSelectorId(entry.Item), entry.Key)], add.File, Revision: action.Revision);
-    if (await engine.BibAsync(request, token) is not BibResultPreview review
-        || await engine.BibAsync(request with { Apply = review.Changes.Confirm }, token) is not BibResultApplied { Undo: { } undo }
-        || await engine.BibAsync(new BibRequestUndo(add.File, undo), token) is not BibResultUndone)
+    if (await engine.BibRunAsync(request, token) is not BibResultPreview review
+        || await engine.BibRunAsync(request with { Apply = review.Changes.Confirm }, token) is not BibResultApplied { Undo: { } undo }
+        || await engine.BibRunAsync(new BibRequestUndo(add.File, undo), token) is not BibResultUndone)
         throw new Exception("Expected Preview, Applied and Undone replies.");
     engine.Dispose();
     if (File.ReadAllBytes(pack.Path).Length == 0)
@@ -327,6 +327,12 @@ static async Task CheckPickerReplies()
         throw new Exception("Lost the individual citation history choice.");
     Reject<SettingsChangeRequest>(history.Replace("recent_citations", "future"));
     Reject<SettingsChangeRequest>(history.Replace("value", "missing"));
+
+    // Settings reads each saved value by its key.
+    var saved = EngineContractJson.Default.SettingsPreferences.Properties.Select(property => property.Name).ToHashSet();
+    foreach (var key in Enum.GetValues<SettingsPreference>())
+        if (!saved.Contains(SettingsPreferenceConverter.Wire(key)))
+            throw new Exception($"No saved value for the {key} setting.");
 
     const string receipt = """
         {"copied_text":"Vale, p. 7","text":"Copied","show":true,"effect":{"reason":null,"outcome":"copied"},"counts_for_login":true,"needs_attention":false}

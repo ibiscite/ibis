@@ -5418,6 +5418,7 @@ public sealed partial record PreviewWireDocument(
     [property: JsonPropertyName("zotero"), JsonRequired] bool Zotero,
     [property: JsonPropertyName("authors")] string? Authors = null,
     [property: JsonPropertyName("first")] PreviewWirePageReply? First = null,
+    [property: JsonPropertyName("peek_open_label")] string? PeekOpenLabel = null,
     [property: JsonPropertyName("reference")] ItemRef? Reference = null,
     [property: JsonPropertyName("requested_missing")] string? RequestedMissing = null,
     [property: JsonPropertyName("year")] string? Year = null);

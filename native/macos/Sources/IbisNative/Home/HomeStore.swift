@@ -215,7 +215,7 @@ final class HomeStore: ObservableObject {
         loading = true
         defer { loading = false }
         do {
-            model = try await engine.homeModel(PickerWords.language)
+            model = try await engine.requestHomeModel(.init(language: PickerWords.language))
             messages[section] = nil
             if !busy, let pendingShare {
                 self.pendingShare = nil
@@ -490,7 +490,7 @@ final class HomeStore: ObservableObject {
         libraryLoading = true
         libraryTask = Task { [weak self, engine] in
             do {
-                let result = try await engine.homeBrowse(PickerWords.language, query: query, selectAll: all)
+                let result = try await engine.requestHomeBrowse(.init(language: PickerWords.language, query: query, selectAll: all))
                 try Task.checkCancellation()
                 if all, let self {
                     chosen = Dictionary(uniqueKeysWithValues: result.selection.map { ($0.item, $0) })
@@ -500,7 +500,7 @@ final class HomeStore: ObservableObject {
                 var rows = more ? (self?.libraryRows ?? []) + result.rows : result.rows
                 while !more && rows.count < loaded && rows.count < result.total {
                     let next = filters.request(savedSearch: saved, selected: selected, offset: UInt64(rows.count))
-                    let page = try await engine.homeBrowse(PickerWords.language, query: next)
+                    let page = try await engine.requestHomeBrowse(.init(language: PickerWords.language, query: next))
                     try Task.checkCancellation()
                     guard !page.rows.isEmpty else { break }
                     rows += page.rows
@@ -604,7 +604,7 @@ final class HomeStore: ObservableObject {
         let source = libraryFile
         overviewTask = Task { [weak self, engine] in
             do {
-                let result = try await engine.homeOverview(PickerWords.language, libraryFile: source)
+                let result = try await engine.requestHomeOverview(.init(language: PickerWords.language, libraryFile: source?.path))
                 guard !Task.isCancelled, let self, libraryFile == source else { return }
                 if overview?.path != result.path || overview?.name != result.name || result.problem != nil {
                     reports[.library] = nil
@@ -630,7 +630,7 @@ final class HomeStore: ObservableObject {
         Task {
             defer { end(section: destination) }
             do {
-                switch try await engine.bib(request(nil)) {
+                switch try await engine.requestBibRun(request(nil)) {
                 case let .preview(changes, _, _, _, _, _, _, _, _, _):
                     guard section == destination else { return }
                     switch changes.presentation {
@@ -698,7 +698,7 @@ final class HomeStore: ObservableObject {
         Task {
             var recheck: String?
             do {
-                switch try await engine.bib(review.request) {
+                switch try await engine.requestBibRun(review.request) {
                 case let .applied(changes, _, _, _, _, _, _, _, _, undo):
                     reviewing = nil
                     receipt = undo.map { token in
@@ -745,7 +745,7 @@ final class HomeStore: ObservableObject {
             Task {
                 var recheck: String?
                 do {
-                    if case .undone = try await engine.bib(.undo(path: path, token: token)) {
+                    if case .undone = try await engine.requestBibRun(.undo(path: path, token: token)) {
                         recheck = document
                         if document == nil, let file = libraryFile { useLibrary(file) }
                     } else {

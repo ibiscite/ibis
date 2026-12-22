@@ -254,11 +254,18 @@ public sealed partial class PreviewWindow
             await RunAction("cite", Math.Min(first, destination.Page), Math.Max(first, destination.Page));
     }
 
-    private void ShowFind()
+    private bool ShowFind()
     {
+        if (document is null)
+        {
+            if (RecoveryActions.Children.FirstOrDefault() is not Button recovery || !recovery.Focus(FocusState.Programmatic))
+                SetNotice(Problem.Text);
+            return false;
+        }
         FindBar.Visibility = Visibility.Visible;
         FindField.Focus(FocusState.Programmatic);
         FindField.SelectAll();
+        return true;
     }
 
     private void HideFind()

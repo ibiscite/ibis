@@ -20,7 +20,7 @@ internal sealed record WinPreviewPoint(uint Page, int X, int Y);
 internal sealed record WinPreviewPage(uint Page, int Width, int Height, int Rotation, string? Label, string Indicator, string Description);
 internal sealed record WinPreviewDoc(ulong Doc, string Identity, string Title, string? Authors, string? Year,
     uint Pages, WinPreviewPage? First,
-    string? RequestedMissing, ItemRef? Reference, PreviewWireAnchor Anchor, bool Zotero)
+    string? RequestedMissing, ItemRef? Reference, PreviewWireAnchor Anchor, string? PeekOpenLabel, bool Zotero)
 {
     internal WinPreviewPlace OpenAt => PreviewEngine.Place(Anchor.Place);
 }
@@ -125,7 +125,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
                 throw InvalidReply();
             return new(doc.Doc, doc.Identity, doc.Title, doc.Authors, doc.Year, checked((uint)doc.Pages),
                 doc.First is { } first ? Page(first) : null, doc.RequestedMissing,
-                doc.Reference, doc.Anchor, doc.Zotero);
+                doc.Reference, doc.Anchor, doc.PeekOpenLabel, doc.Zotero);
         }
         catch
         {

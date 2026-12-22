@@ -114,6 +114,7 @@ struct Reader {
     back: gtk::Button,
     forward: gtk::Button,
     change_selection: gtk::Box,
+    find_button: gtk::Button,
     find_bar: gtk::Box,
     find: gtk::SearchEntry,
     find_count: gtk::Label,
@@ -164,46 +165,61 @@ pub fn peek(
     target: PreviewTargetRequest,
     library: Option<String>,
     revision: u64,
-    expand: impl Fn(Option<PreviewAnchor>) + 'static,
-    updated: impl Fn() + 'static,
+    expand: Rc<dyn Fn(PreviewAnchor)>,
+    updated: Rc<dyn Fn()>,
 ) {
     let slot = slot.downgrade();
-    let expand = Rc::new(expand);
-    let updated = Rc::new(updated);
     glib::spawn_future_local(async move {
         glib::timeout_future(std::time::Duration::from_millis(300)).await;
         let current = || slot.upgrade().is_some_and(|view| view.root().is_some());
-        let result = client
-            .request_preview_open(
-                &PreviewOpenRequest {
-                    target,
-                    library_file: library,
-                    peek: Some(revision),
-                    handoff: None,
-                    printed: None,
-                },
-                current,
-            )
-            .await;
+        let request = PreviewOpenRequest {
+            target,
+            library_file: library,
+            peek: Some(revision),
+            handoff: None,
+            printed: None,
+        };
+        let result = client.request_preview_open(&request, current).await;
         let Some(view) = slot.upgrade().filter(|_| current()) else {
             return;
         };
-        let open = gtk::Button::with_label(&word("preview-open-window"));
-        view.append(&open);
         let opened = match result {
             Ok(Reply::Open { value }) => value,
             other => {
-                let (message, uri) = match other {
+                let (message, uri, retry) = match other {
                     Ok(Reply::Failure {
-                        error, recovery_uri, ..
-                    }) => (error, recovery_uri),
-                    _ => ("picker-native-request-failed".to_owned(), None),
+                        error,
+                        recovery_uri,
+                        retry,
+                        ..
+                    }) => (error, recovery_uri, retry),
+                    _ => ("picker-native-request-failed".to_owned(), None, false),
                 };
                 view.append(&gtk::Label::new(Some(&word(&message))));
+                if retry {
+                    let button = gtk::Button::with_label(&word("preview-retry"));
+                    let retry_slot = slot.clone();
+                    button.connect_clicked(move |_| {
+                        if let Some(view) = retry_slot.upgrade() {
+                            while let Some(child) = view.first_child() {
+                                view.remove(&child);
+                            }
+                            peek(
+                                &view,
+                                client.clone(),
+                                request.target.clone(),
+                                request.library_file.clone(),
+                                revision,
+                                expand.clone(),
+                                updated.clone(),
+                            );
+                        }
+                    });
+                    view.append(&button);
+                }
                 if let Some(uri) = uri {
                     view.append(&peek_recovery(slot.clone(), uri));
                 }
-                open.connect_clicked(move |_| expand(None));
                 return;
             }
         };
@@ -215,9 +231,13 @@ pub fn peek(
             view.append(&label);
         }
         let marks = anchor.hit.as_ref().map(|hit| hit.rects.clone()).unwrap_or_default();
-        let expand = Rc::new(move || expand(Some(anchor.clone())));
-        let show = expand.clone();
-        open.connect_clicked(move |_| show());
+        let expand = Rc::new(move || expand(anchor.clone()));
+        if let Some(label) = opened.peek_open_label {
+            let open = gtk::Button::with_label(&label);
+            let show = expand.clone();
+            open.connect_clicked(move |_| show());
+            view.append(&open);
+        }
         drop(view);
         let lease = Rc::new(PeekDocument {
             client,
@@ -514,6 +534,7 @@ pub fn open(
     let share = button("document-send-symbolic", "preview-share");
     let print = button("document-print-symbolic", "preview-print");
     let find_button = button("edit-find-symbolic", "preview-find");
+    find_button.set_sensitive(false);
     let handoff = button("document-open-symbolic", "preview-open-in");
     print.set_sensitive(false);
     handoff.set_sensitive(false);
@@ -631,6 +652,7 @@ pub fn open(
         back,
         forward,
         change_selection,
+        find_button: find_button.clone(),
         find_bar,
         find,
         find_count,
@@ -902,6 +924,7 @@ impl Reader {
             reader.document_key.replace(Some(key));
             crate::tray::remember_preview(opened.title.clone(), target, library_file);
             reader.doc.set(Some(opened.doc));
+            reader.find_button.set_sensitive(true);
             reader.page_count.set(opened.pages);
             reader.title.set_title(&opened.title);
             if let Some(window) = candidate {
@@ -1760,6 +1783,19 @@ impl Reader {
     }
 
     fn show_find(&self) {
+        if self.doc.get().is_none() {
+            if let Some(state) = self.scroll.child().and_downcast::<adw::StatusPage>() {
+                if !state
+                    .child()
+                    .is_some_and(|actions| actions.child_focus(gtk::DirectionType::TabForward))
+                {
+                    self.say(&state.title());
+                }
+            } else {
+                self.say(&word("preview-loading"));
+            }
+            return;
+        }
         self.find_bar.set_visible(true);
         self.find.grab_focus();
     }

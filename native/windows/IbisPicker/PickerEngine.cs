@@ -110,14 +110,14 @@ internal sealed class PickerEngine : IDisposable
     internal event Action? SettingsChanged;
     internal event Action? Resync;
     internal event Action<EventDelivery>? DeliveryChanged;
-    private readonly Language interfaceLanguage;
+    internal Language InterfaceLanguage { get; }
     private int nextId;
     private Language language = Language.EnUS;
     private bool greeted;
 
     public PickerEngine(string program, bool useDaemon, Language interfaceLanguage = Language.EnUS)
     {
-        this.interfaceLanguage = interfaceLanguage;
+        InterfaceLanguage = interfaceLanguage;
         this.program = program;
         this.useDaemon = useDaemon;
         lock (Gate)
@@ -320,22 +320,10 @@ internal sealed class PickerEngine : IDisposable
     }
 
     public Task<SystemActionResult> SystemActionAsync(SystemAction action, CancellationToken cancellation, string? file = null) =>
-        CallAsync(EngineMethods.SystemAction, new SystemActionRequest(action, interfaceLanguage, file), cancellation);
-
-    public Task<SystemReferenceChanged> ChangeReferenceAsync(SystemReferenceChange change, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SystemReferenceChange, change, cancellation);
+        CallAsync(EngineMethods.SystemAction, new SystemActionRequest(action, InterfaceLanguage, file), cancellation);
 
     public Task<ProjectUndoResult> UndoProjectAppendAsync(ProjectAppendUndo append, CancellationToken cancellation) =>
-        this.PickerProjectUndoAsync(new ProjectUndoRequest(interfaceLanguage, append.Project, append.Token), cancellation);
-
-    public Task<HomeModel> ReadHomeAsync(CancellationToken cancellation) =>
-        CallAsync(EngineMethods.HomeModel, new HomeReadRequest(interfaceLanguage), cancellation);
-
-    public Task<HomeLibraryView> ReadHomeBrowseAsync(HomeLibraryQuery query, CancellationToken cancellation, bool selectAll = false) =>
-        CallAsync(EngineMethods.HomeBrowse, new HomeBrowseRequest(interfaceLanguage, query, selectAll), cancellation);
-
-    public Task<HomeLibraryOverview> ReadHomeOverviewAsync(CancellationToken cancellation) =>
-        CallAsync(EngineMethods.HomeOverview, new HomeOverviewRequest(interfaceLanguage), cancellation);
+        this.PickerProjectUndoAsync(new ProjectUndoRequest(InterfaceLanguage, append.Project, append.Token), cancellation);
 
     public async Task<HomeJobState> RunHomeAsync(HomeWork work, CancellationToken closing, string? libraryFile = null,
         Action<HomeJobState>? draw = null, CancellationToken cancel = default)
@@ -354,8 +342,8 @@ internal sealed class PickerEngine : IDisposable
         }
         try
         {
-            var request = new HomeStartRequest(interfaceLanguage, work, libraryFile);
-            var job = await CallAsync(EngineMethods.HomeStart, request, closing);
+            var request = new HomeStartRequest(InterfaceLanguage, work, libraryFile);
+            var job = await this.HomeStartAsync(request, closing);
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(closing, cancel);
             while (job.Running)
             {
@@ -368,7 +356,7 @@ internal sealed class PickerEngine : IDisposable
                 }
                 catch (OperationCanceledException) when (cancel.IsCancellationRequested && !closing.IsCancellationRequested)
                 {
-                    job = await CallAsync(EngineMethods.HomeCancel, new HomeJobRequest(job.Id), closing);
+                    job = await this.HomeCancelAsync(new HomeJobRequest(job.Id), closing);
                     continue;
                 }
                 if (!updates.Reader.TryRead(out var next)) continue;
@@ -382,10 +370,6 @@ internal sealed class PickerEngine : IDisposable
             lock (Gate) home = null;
         }
     }
-
-    /// <summary>Check, preview, make or undo a change to a .bib file.</summary>
-    public Task<BibResult> BibAsync(BibRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.BibRun, request, cancellation);
 
     public async Task<bool> CopyAsync(PickerPreviewResult preview, Func<string, bool> write, CancellationToken cancellation) =>
         (await DeliverAsync(preview, new DeliveryIntentCopy(), grant => write(grant.Text) ? 1u : 0u,
@@ -554,10 +538,10 @@ internal sealed class PickerEngine : IDisposable
 
     private async Task GreetAsync(CancellationToken cancellation)
     {
-        if (greeted || interfaceLanguage == Language.EnUS)
+        if (greeted || InterfaceLanguage == Language.EnUS)
             return;
         await WithinAsync(EngineMethods.PickerHello.DeadlineMs, cancellation,
-            token => ExchangeAsync(EngineMethods.PickerHello, new PickerHelloRequest(interfaceLanguage), token));
+            token => ExchangeAsync(EngineMethods.PickerHello, new PickerHelloRequest(InterfaceLanguage), token));
         greeted = true;
     }
 

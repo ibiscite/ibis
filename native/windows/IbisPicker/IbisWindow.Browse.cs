@@ -32,12 +32,12 @@ public sealed partial class IbisWindow
             prior.Source == libraryQuery.Source && prior.Collection == libraryQuery.Collection &&
             prior.Year == libraryQuery.Year && prior.Trash == libraryQuery.Trash && prior.Pdf == libraryQuery.Pdf
                 ? libraryView.Rows.Length : 0;
-        var view = await client.ReadHomeBrowseAsync(libraryQuery with { Offset = more ? (ulong)loaded : 0 }, closing.Token, all);
+        var view = await client.HomeBrowseAsync(new(client.InterfaceLanguage, libraryQuery with { Offset = more ? (ulong)loaded : 0 }, all), closing.Token);
         if (more && libraryView is { } previous)
             view = view with { Rows = [.. previous.Rows, .. view.Rows], Query = view.Query with { Offset = 0 } };
         while (!all && !more && view.Rows.Length < loaded && (ulong)view.Rows.Length < view.Total)
         {
-            var page = await client.ReadHomeBrowseAsync(view.Query with { Offset = (ulong)view.Rows.Length }, closing.Token);
+            var page = await client.HomeBrowseAsync(new(client.InterfaceLanguage, view.Query with { Offset = (ulong)view.Rows.Length }), closing.Token);
             if (page.Rows.Length == 0) break;
             view = view with { Rows = [.. view.Rows, .. page.Rows] };
         }

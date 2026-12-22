@@ -3637,6 +3637,7 @@ picker-native-screen-capture-unavailable = このデスクトップではIbisに
 picker-native-screen-reader-missing = 画面のテキストを読み取るにはTesseract（tesseract-ocrパッケージ）をインストールしてやり直してください。
 picker-native-screen-area = 読み取るテキストをドラッグで囲んでください。Escでキャンセルできます。
 picker-native-repeat-reference = この参考文献を再度引用
+picker-reference-already-added = この文献はすでに引用に含まれています。もう一度追加するには「{ picker-native-repeat-reference }」を選んでください。
 picker-native-paste-reference-bibtex = 引用した文献のBibTeXをペースト
 picker-native-copy-reference-bibtex = 引用した文献のBibTeXをコピー
 picker-delivery-sent-to-app = { $named ->

@@ -195,8 +195,13 @@ pub(crate) fn read(
                 .about_links
                 .into_iter()
                 .map(|link| {
-                    Row::new(&link.url, link.label)
-                        .button("settings-about-links-button", Effect::OpenLink { url: link.url })
+                    let mut row = Row::new(&link.url, link.label.clone());
+                    row.controls.push(Control::Button {
+                        label: link.label,
+                        action: Effect::OpenLink { url: link.url },
+                        main: false,
+                    });
+                    row
                 })
                 .collect(),
         ),

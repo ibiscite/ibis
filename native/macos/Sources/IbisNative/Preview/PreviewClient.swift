@@ -32,6 +32,7 @@ struct PreviewDocumentInfo {
     var openAt: PreviewPlace { PreviewPlace(anchor.place) }
     let requestedMissing: String?
     let anchor: PreviewWireAnchor
+    let peekOpenLabel: String?
     var zotero: Bool
 
     init(_ value: PreviewWireDocument, generation: UInt64) {
@@ -45,6 +46,7 @@ struct PreviewDocumentInfo {
         first = value.first.map(PreviewPageInfo.init)
         requestedMissing = value.requestedMissing
         anchor = value.anchor
+        peekOpenLabel = value.peekOpenLabel
         zotero = value.zotero
     }
 

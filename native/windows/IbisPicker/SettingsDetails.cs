@@ -234,6 +234,15 @@ public sealed partial class SettingsWindow
         var subtitle = new[] { row.Help, row.Value, row.Timestamp is { } time ?
             DateTimeOffset.FromUnixTimeSeconds((long)time).ToLocalTime().ToString("g", SettingsDeclaration.Culture) : null };
         var card = new SettingsCard { Header = row.Label, Description = string.Join("\n", subtitle.OfType<string>()) };
+        if (row.Controls is [SettingsDetailControlButton { Action: SettingsDetailActionOpenLink destination } openLink] &&
+            openLink.Label == row.Label && row.SettingsKey is null)
+        {
+            card.IsClickEnabled = true;
+            card.ActionIcon = new FontIcon { Glyph = "\uE8A7" };
+            AutomationProperties.SetName(card, openLink.Label);
+            card.Click += async (_, _) => await perform(destination);
+            return card;
+        }
         if (row.SettingsKey is { } key)
         {
             var menu = new MenuFlyout();

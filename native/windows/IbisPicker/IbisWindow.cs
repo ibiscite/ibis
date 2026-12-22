@@ -71,7 +71,7 @@ public sealed partial class IbisWindow : Window
 
     private Task LoadAsync() => RunAsync(async client =>
     {
-        var loaded = await client.ReadHomeAsync(closing.Token);
+        var loaded = await client.HomeModelAsync(new(client.InterfaceLanguage), closing.Token);
         closing.Token.ThrowIfCancellationRequested();
         model = loaded;
         var words = loaded.Words;
@@ -259,7 +259,7 @@ public sealed partial class IbisWindow : Window
         ClearPreview();
         var section = Navigation.SelectedItem;
         if (model is not { Words: var words } ||
-            await client.BibAsync(request(null), closing.Token) is not BibResultPreview preview)
+            await client.BibRunAsync(request(null), closing.Token) is not BibResultPreview preview)
         {
             ShowProblem(SettingsDeclaration.Text("requestFailed"));
             return;
@@ -340,7 +340,7 @@ public sealed partial class IbisWindow : Window
 
     private async Task ApplyAsync(PickerEngine client, BibRequest change, string? recheck = null)
     {
-        var result = await client.BibAsync(change, closing.Token);
+        var result = await client.BibRunAsync(change, closing.Token);
         ClearLibraryReport();
         if (result is not BibResultApplied applied || model is null)
         {
@@ -384,7 +384,7 @@ public sealed partial class IbisWindow : Window
                     DrawReport(report);
                     break;
                 case BibliographyUndo bib:
-                    if (await client.BibAsync(bib.Request, closing.Token) is not BibResultUndone)
+                    if (await client.BibRunAsync(bib.Request, closing.Token) is not BibResultUndone)
                     {
                         ShowProblem(SettingsDeclaration.Text("requestFailed"));
                         return;

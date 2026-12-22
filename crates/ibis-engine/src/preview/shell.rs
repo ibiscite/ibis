@@ -820,6 +820,7 @@ impl Shell {
                         pages: info.pages,
                         first: info.first.as_ref().ok().map(|p| view.page(p, info.pages)),
                         anchor,
+                        peek_open_label: peek.map(|_| word("preview-open-window", &[])),
                         zotero,
                         requested_missing: requested.filter(|_| info.at.or(inferred).is_none()),
                     }),
