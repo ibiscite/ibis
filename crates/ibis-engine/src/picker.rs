@@ -1338,7 +1338,7 @@ fn preview(
             .info
             .citation_index
             .and_then(|index| entries.get(index))
-            .and_then(|entry| entry.occurrence);
+            .and_then(|entry| entry.edit_target.occurrence);
         let item = problem.info.item.map(|item| *item);
         PickerStatus {
             kind: PickerStatusKind::Citation,

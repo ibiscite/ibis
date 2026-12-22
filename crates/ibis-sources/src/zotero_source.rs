@@ -339,7 +339,7 @@ impl ZoteroSource {
         self.refresh_discovered(
             DEFAULT_PORT,
             found.as_ref().map_err(|error| *error),
-            cache.as_deref(),
+            cache.as_deref().map(closed::ClosedReader::new),
             reload,
             cancelled,
             on_full,
@@ -361,7 +361,7 @@ impl ZoteroSource {
         &mut self,
         port: u16,
         found: Result<&discovery::Discovery, ZoteroError>,
-        cache: Option<&Path>,
+        reader: Option<closed::ClosedReader>,
         reload: bool,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
         on_full: &mut impl FnMut() -> Result<(), LiveError>,
@@ -377,11 +377,11 @@ impl ZoteroSource {
                 return Ok(loaded);
             }
             Err(refusal @ ZoteroError::Live(LiveError::NotAllowed)) => {
-                let (Ok(data), Some(cache)) = (data, cache) else {
+                let (Ok(data), Some(reader)) = (data, reader) else {
                     return Err(refusal);
                 };
                 on_full()?;
-                return self.publish_committed(&data, cache, cancelled);
+                return self.publish_committed(&data, reader, cancelled);
             }
             Err(ZoteroError::Live(LiveError::Transport(TransportError::Unreachable))) => (),
             Err(error) => return Err(error),
@@ -391,9 +391,10 @@ impl ZoteroSource {
             return Err(LiveError::Cancelled.into());
         }
         let data = data?;
-        let cache = cache.ok_or(closed::ClosedError::PrivateStorage)?;
-        let acquired = read_closed_at(&data, cache, self.libraries(), cancelled.clone())
-            .map_err(|error| chosen_read_failed(error, self.profile_name.as_deref()))?;
+        let reader = reader.ok_or(closed::ClosedError::PrivateStorage)?;
+        let acquired = reader
+            .read_selected(&data, self.libraries(), cancelled.clone())
+            .map_err(|error| chosen_read_failed(error.into(), self.profile_name.as_deref()))?;
         self.publish_closed(&acquired, Some(&data), &|| cancelled())
     }
 
@@ -416,13 +417,13 @@ impl ZoteroSource {
         let profile = self.profile_name.as_deref().ok_or(ZoteroError::ProfileNeeded)?;
         let data = chosen_directory(found, Some(profile))?;
         self.use_discovery(found);
-        self.publish_committed(&data, cache, cancelled)
+        self.publish_committed(&data, closed::ClosedReader::new(cache), cancelled)
     }
 
     fn publish_committed(
         &mut self,
         data: &Path,
-        cache: &Path,
+        reader: closed::ClosedReader,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
         let unavailable = |error: ZoteroError| {
@@ -432,7 +433,7 @@ impl ZoteroSource {
                 LiveError::NotAllowed.into()
             }
         };
-        let copy = closed::ClosedReader::new(cache)
+        let copy = reader
             .read_committed(data, self.libraries(), cancelled.clone())
             .map_err(|error| unavailable(error.into()))?;
         let mode = ZoteroMode::Cached {
@@ -1735,18 +1736,6 @@ impl<T: Transport> Transport for BbtGroupTransport<'_, T> {
         }
         self.transport.get(path)
     }
-}
-
-// Hold the existing private-root lease only while reading. An idle desktop
-// must not keep the per-user cache locked against a separate CLI.
-fn read_closed_at(
-    data: &Path,
-    cache: &Path,
-    selection: Vec<Library>,
-    cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-) -> Result<closed::ClosedSnapshot, ZoteroError> {
-    let reader = closed::ClosedReader::new(cache);
-    reader.read_selected(data, selection, cancelled).map_err(Into::into)
 }
 
 /// The groups a closed copy lists, named as the live list names them.
@@ -3159,7 +3148,9 @@ mod tests {
             &rusqlite::Connection::open(data.path().join("zotero.sqlite")).unwrap(),
             &items,
         );
-        let acquired = read_closed_at(data.path(), cache.path(), vec![Library::User], Arc::new(|| false)).unwrap();
+        let acquired = closed::ClosedReader::new(cache.path())
+            .read_selected(data.path(), vec![Library::User], Arc::new(|| false))
+            .unwrap();
         let closed = ZoteroSource::default()
             .publish_closed(&acquired, None, &|| false)
             .unwrap()
@@ -3199,7 +3190,9 @@ mod tests {
         db.execute_batch("INSERT INTO items VALUES(17,1,'SYNTH002',1,1,'2020-01-01 00:00:00','2020-02-02 00:00:00'); INSERT INTO itemData VALUES(17,1,6);").unwrap();
         drop(db);
         let before = std::fs::read(data.path().join("zotero.sqlite")).unwrap();
-        let acquired = read_closed_at(data.path(), cache.path(), vec![Library::User], Arc::new(|| false)).unwrap();
+        let acquired = closed::ClosedReader::new(cache.path())
+            .read_selected(data.path(), vec![Library::User], Arc::new(|| false))
+            .unwrap();
         // A completed source load must release its cache lease for another
         // process/reader, rather than retaining it for the app's lifetime.
         closed::ClosedReader::new(cache.path()).read(data.path()).unwrap();

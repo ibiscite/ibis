@@ -1,6 +1,5 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 using Windows.ApplicationModel.DataTransfer;
 
 namespace IbisPicker;
@@ -10,7 +9,7 @@ namespace IbisPicker;
 // Ctrl+Shift+L.
 public sealed partial class PickerWindow
 {
-    private readonly MenuFlyout rowMenu = new() { Placement = FlyoutPlacementMode.Auto };
+    private readonly MenuFlyout rowMenu = new();
     private IbisWindow? ibisWindow;
 
     private void ConfigureRows()

@@ -95,7 +95,7 @@ impl Announcements {
                 .iter()
                 .map(|entry| Reference {
                     item: entry.row.id.clone(),
-                    occurrence: entry.occurrence,
+                    occurrence: entry.edit_target.occurrence,
                     title: entry.row.title.clone(),
                     added: entry.added,
                 })
@@ -161,9 +161,12 @@ impl SpokenState {
             .filter(|entry| entry.added || *change == Change::StartOver);
         let after = state.citation.iter().filter(|entry| entry.added);
         let old: HashSet<_> = before.clone().map(|entry| (&entry.item, entry.occurrence)).collect();
-        let new: HashSet<_> = after.clone().map(|entry| (&entry.row.id, entry.occurrence)).collect();
+        let new: HashSet<_> = after
+            .clone()
+            .map(|entry| (&entry.row.id, entry.edit_target.occurrence))
+            .collect();
         let mut messages = Vec::new();
-        for entry in after.filter(|entry| !old.contains(&(&entry.row.id, entry.occurrence))) {
+        for entry in after.filter(|entry| !old.contains(&(&entry.row.id, entry.edit_target.occurrence))) {
             messages.push(format!(
                 "{}, {}",
                 entry.row.title,

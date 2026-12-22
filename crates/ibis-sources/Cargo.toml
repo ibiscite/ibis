@@ -10,6 +10,8 @@ publish = false
 autotests = false
 
 [features]
+# Only invented databases in the engine and source tests.
+test-fixtures = []
 # Only the CLI serves the live EndNote adapter, in its own process.
 endnote = []
 # Only the CLI parses documents, in its own `ibis __document` child (decision 0060).

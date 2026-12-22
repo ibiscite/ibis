@@ -678,8 +678,8 @@ final class EngineClientTests: XCTestCase {
         XCTAssertEqual(row.journal, "Journal of Imaginary Cities")
         let details = PickerDetails(form: .narrative, locator: Locator(term: .page, value: "chapter 12"),
                                     prefix: nil, suffix: nil)
-        _ = try await client.act(.useFormat(id: "apa"))
-        let edited = try await client.act(.details(details: details, item: row.id, keepSearch: nil, occurrence: nil))
+        let editedState = try await client.act(.useFormat(id: "apa"))
+        let edited = try await client.act(.details(details: details, keepSearch: nil, target: editedState.citation[0].editTarget))
         XCTAssertEqual(edited.citation.map(\.added), [true])
         let preview = try XCTUnwrap(edited.screen.preview)
         XCTAssertTrue(preview.text.contains("chapter 12"), preview.text)
@@ -731,8 +731,8 @@ final class EngineClientTests: XCTestCase {
 
         let copyOnly = try await client.openWhenRead(fixture.opening)
         XCTAssertFalse(copyOnly.pasteEnabled)
-        _ = try await client.act(.useFormat(id: "apa"))
-        let copyPreviewReply = try await client.act(.details(details: details, item: row.id, keepSearch: nil, occurrence: nil))
+        let copyPreviewReplyState = try await client.act(.useFormat(id: "apa"))
+        let copyPreviewReply = try await client.act(.details(details: details, keepSearch: nil, target: copyPreviewReplyState.citation[0].editTarget))
         let copyPreview = try XCTUnwrap(copyPreviewReply.screen.preview)
         let enabled = try await preferences.setPreference(.paste, .boolean(true))
         XCTAssertTrue(enabled.preferences.paste)

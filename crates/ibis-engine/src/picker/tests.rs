@@ -159,7 +159,7 @@ proptest::proptest! {
             let intent = match kind {
                 0 => PickerIntent::Type { query: i.to_string() },
                 1 => PickerIntent::Details {
-                    item, occurrence: Some(occurrence), keep_search,
+                    target: PickerEditTarget {item, occurrence: Some(occurrence), revision:1, index:0}, keep_search,
                     details: PickerDetails { suffix: Some(i.to_string()), ..Default::default() },
                 },
                 2 => PickerIntent::Move { step: 1 },
@@ -292,7 +292,7 @@ fn screen_text_searches_like_typing_and_empty_text_preserves_the_search() {
     );
     act(&mut picker, &engine, json!({"intent":"clear-search"}));
     // The menu bar can start a screen search with Commands still open.
-    let commands = picker.act(&engine, PickerIntent::OpenPalette).unwrap();
+    let commands = picker.act(&engine, PickerIntent::OpenPalette { target: None }).unwrap();
     assert!(commands.palette.is_some());
     let snipped = act(
         &mut picker,
@@ -339,18 +339,20 @@ fn undoing_removed_reference_preserves_newer_locator_edits() {
             act(&mut picker, &engine, json!({"intent":"add"})).citation
         };
         let first = add("lanterns")[0].row.id.clone();
-        let second = add("bridges")[1].row.id.clone();
-        let mut page = |item: &ItemRef, number, prefix| {
+        let pair = add("bridges");
+        let second = pair[1].row.id.clone();
+        let mut page = |target: &PickerEditTarget, number, prefix| {
             act(
                 &mut picker,
                 &engine,
-                json!({"intent":"details","item":item,"details":{
+                json!({"intent":"details","target":target,"details":{
                     "locator":{"term":"page","value":number}, "prefix":prefix,
                 }}),
             )
         };
-        let first_details = page(&first, "3", "see").citation[0].details.clone();
-        page(&second, "12", "before");
+        let first_edit = page(&pair[0].edit_target, "3", "see");
+        let first_details = first_edit.citation[0].details.clone();
+        page(&first_edit.citation[1].edit_target, "12", "before");
         let removed = act(&mut picker, &engine, json!({"intent":remove,"item":first}));
         assert_eq!(removed.citation.len(), 1);
         assert!(removed.can_undo);
@@ -358,7 +360,7 @@ fn undoing_removed_reference_preserves_newer_locator_edits() {
         let edited = act(
             &mut picker,
             &engine,
-            json!({"intent":"details","item":second,"details":{
+            json!({"intent":"details","target":removed.citation[0].edit_target,"details":{
                 "locator":{"term":"page","value":"28"}, "prefix":"compare",
             }}),
         );
@@ -388,7 +390,7 @@ fn undoing_removed_reference_respects_current_format() {
     let detailed = act(
         &mut picker,
         &engine,
-        json!({"intent":"details","item":item,"details":{"form":"year-only"}}),
+        json!({"intent":"details","target":added.citation[0].edit_target,"details":{"form":"year-only"}}),
     );
     assert_eq!(detailed.citation[0].details.form, Some(CitationForm::YearOnly));
     act(&mut picker, &engine, json!({"intent":"remove","item":item}));
@@ -413,7 +415,7 @@ fn undoing_reorder_respects_current_format() {
     let detailed = act(
         &mut picker,
         &engine,
-        json!({"intent":"details","item":item,"details":{"form":"year-only"}}),
+        json!({"intent":"details","target":both.citation[0].edit_target,"details":{"form":"year-only"}}),
     );
     assert_eq!(detailed.citation[0].details.form, Some(CitationForm::YearOnly));
     let reordered = act(&mut picker, &engine, json!({"intent":"reorder","item":item,"step":1}));
@@ -799,13 +801,13 @@ fn locator_recovery_names_the_reference_that_needs_editing() {
     act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
     let state = act(&mut picker, &engine, json!({"intent":"add"}));
     let owner = state.citation[0].row.id.clone();
-    let original = state.citation[0].occurrence.unwrap();
+    let original = state.citation[0].edit_target.occurrence.unwrap();
     let state = act(&mut picker, &engine, json!({"intent":"repeat","occurrence":original}));
-    let repeated = state.citation[1].occurrence.unwrap();
+    let repeated = state.citation[1].edit_target.occurrence.unwrap();
     let state = act(
         &mut picker,
         &engine,
-        json!({"intent":"details","item":owner,"occurrence":repeated,
+        json!({"intent":"details","target":state.citation[1].edit_target,
             "details":{"locator":{"term":"page","value":"17 [appendix]"},
             "prefix":null,"suffix":"and compare","form":null}}),
     );
@@ -894,12 +896,12 @@ fn toggle_preserves_a_compound_query_and_tab_stages_every_pending_reference() {
         assert_eq!(removed.query, query);
         assert!(removed.citation.iter().all(|entry| !entry.added));
         let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
-        assert_eq!(restored.citation[0].occurrence, one.occurrence);
+        assert_eq!(restored.citation[0].edit_target.occurrence, one.edit_target.occurrence);
         assert!(restored.screen.typed_add.is_some());
         let both = act(&mut picker, &engine, json!({"intent":"add"}));
         assert!(both.query.is_empty() && both.citation.iter().all(|entry| entry.added));
         assert_eq!(both.citation.len(), 2);
-        assert_eq!(both.citation[0].occurrence, one.occurrence);
+        assert_eq!(both.citation[0].edit_target.occurrence, one.edit_target.occurrence);
         assert_eq!(both.citation[1].row.id, vale);
         assert_eq!(both.citation[1].note.as_deref(), Some("p. 12"));
         act(&mut picker, &engine, json!({"intent":"type","query":"fen"}));
@@ -908,7 +910,7 @@ fn toggle_preserves_a_compound_query_and_tab_stages_every_pending_reference() {
         assert_eq!(again.citation.len(), 2, "Tab never removes a duplicate");
         let undo = act(&mut picker, &engine, json!({"intent":"undo"}));
         assert_eq!(undo.citation.len(), 1);
-        assert_eq!(undo.citation[0].occurrence, one.occurrence);
+        assert_eq!(undo.citation[0].edit_target.occurrence, one.edit_target.occurrence);
     }
 }
 
@@ -962,6 +964,67 @@ fn tab_adds_and_the_citation_keeps_its_own_order_with_undo() {
 }
 
 #[test]
+fn page_menu_key_and_palette_follow_the_focused_occurrence_and_reject_stale_targets() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"vale 12"}));
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    let first = &added.citation[0].edit_target;
+    let mut state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"repeat","occurrence":first.occurrence}),
+    );
+    let edit = |target: &PickerEditTarget, value| {
+        json!({"intent":"details", "target":target,
+        "details":{"locator":{"term":"chapter","value":value}}})
+    };
+    for index in [0, 1] {
+        let row = &state.citation[index].edit_target;
+        act(&mut picker, &engine, json!({"intent":"input-used","mouse":false}));
+        let commands = act(&mut picker, &engine, json!({"intent":"open-palette","target":row}));
+        let command = commands
+            .screen
+            .sections
+            .iter()
+            .flat_map(|section| &section.rows)
+            .find(|row| row.command == Some(PickerActionId::Page))
+            .unwrap();
+        let run = act(&mut picker, &engine, json!({"intent":"run-palette","item":command.id}));
+        assert!(matches!(
+            run.effect,
+            Some(PickerEffect::Run {
+                action: PickerActionId::Page
+            })
+        ));
+        let key = run
+            .screen
+            .actions
+            .iter()
+            .find(|a| a.id == PickerActionId::Page)
+            .unwrap();
+        let target = key.edit_target.as_ref().unwrap();
+        assert_eq!(target, &run.citation[index].edit_target);
+        assert_eq!(target.occurrence, row.occurrence);
+        state = act(&mut picker, &engine, edit(target, ["3", "7"][index]));
+    }
+    let stale = &state.citation[1].edit_target;
+    act(&mut picker, &engine, json!({"intent":"keep-order","on":true}));
+    let state = act(&mut picker, &engine, edit(stale, "99"));
+    let mut wrong = state.citation[1].edit_target.clone();
+    wrong.occurrence = first.occurrence;
+    let state = act(&mut picker, &engine, edit(&wrong, "99"));
+    assert_eq!(
+        state
+            .citation
+            .iter()
+            .map(|entry| entry.details.locator.as_ref().unwrap().value.as_str())
+            .collect::<Vec<_>>(),
+        ["3", "7"]
+    );
+}
+
+#[test]
 fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
     let (dir, engine) = library(vec![
         json!({"id":"taylor","type":"book","title":"Taylor field notes",
@@ -978,19 +1041,42 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
     assert!(single.screen.repeat_reference.is_some());
     assert_eq!(single.screen.preview.as_ref().unwrap().text, "(Taylor, 2026, p. 12)");
     let item = &single.citation[0].row.id;
-    let original = single.citation[0].occurrence.unwrap();
+    let original = single.citation[0].edit_target.occurrence.unwrap();
     assert_eq!(
         single.screen.shelf,
         Some(PickerShelf::Edit {
-            item: item.clone(),
-            occurrence: Some(original)
+            target: single.citation[0].edit_target.clone()
         })
     );
     let pair = add("rivera");
-    let rivera = pair.citation[1].occurrence.unwrap();
+    let rivera = pair.citation[1].edit_target.occurrence.unwrap();
+    // Editing the first row in the shelf does not select it in search.
+    let edited = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"details","target":pair.citation[0].edit_target,
+            "details":{"locator":{"term":"page","value":"12"}}}),
+    );
+    let page = edited
+        .screen
+        .actions
+        .iter()
+        .find(|a| a.id == PickerActionId::Page)
+        .unwrap();
+    assert_eq!(page.edit_target.as_ref(), Some(&edited.citation[1].edit_target));
     act(&mut picker, &engine, json!({"intent":"keep-order","on":true}));
     let repeated = act(&mut picker, &engine, json!({"intent":"repeat","occurrence":original}));
-    let later = repeated.citation[2].occurrence.unwrap();
+    let later = repeated.citation[2].edit_target.occurrence.unwrap();
+    let command = repeated
+        .screen
+        .actions
+        .iter()
+        .find(|a| a.id == PickerActionId::Page)
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(command).unwrap()["edit_target"],
+        json!({"item":item,"occurrence":later,"revision":repeated.revision,"index":2})
+    );
     assert_eq!(repeated.screen.shelf, Some(PickerShelf::References {}));
     assert_ne!(original, later);
     assert_eq!(repeated.citation[2].row.id, *item);
@@ -1007,18 +1093,18 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
         "a chosen work stays in the card, not the list"
     );
 
-    let page = |occurrence, value| {
-        json!({"intent":"details", "item":item, "occurrence":occurrence,
+    let page = |target: &PickerEditTarget, value| {
+        json!({"intent":"details", "target":target,
         "details":{"locator":{"term":"page","value":value}}})
     };
     let ids = |state: &PickerState| {
         state
             .citation
             .iter()
-            .map(|entry| entry.occurrence.unwrap())
+            .map(|entry| entry.edit_target.occurrence.unwrap())
             .collect::<Vec<_>>()
     };
-    let detailed = act(&mut picker, &engine, page(later, "47"));
+    let detailed = act(&mut picker, &engine, page(command.edit_target.as_ref().unwrap(), "47"));
     let in_order = "(Taylor, 2026, p. 12; Rivera, 2024; Taylor, 2026, p. 47)";
     let reversed = "(Taylor, 2026, p. 47; Rivera, 2024; Taylor, 2026, p. 12)";
     let preview = detailed.screen.preview.unwrap();
@@ -1054,9 +1140,9 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
     let remove = json!({"intent":"remove","item":item,"occurrence":original});
     let removed = act(&mut picker, &engine, remove.clone());
     assert_eq!(ids(&removed), [later, rivera]);
-    let stale = act(&mut picker, &engine, page(original, "99"));
+    let stale = act(&mut picker, &engine, page(&moved.citation[2].edit_target, "99"));
     assert_eq!(stale.citation[0].note.as_deref(), Some("p. 47"));
-    act(&mut picker, &engine, page(later, "48"));
+    act(&mut picker, &engine, page(&stale.citation[0].edit_target, "48"));
     let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
     assert_eq!(restored.screen.shelf, Some(PickerShelf::References {}));
     assert_eq!(ids(&restored), [later, rivera, original]);
@@ -1066,8 +1152,8 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
     );
     let removed_again = act(&mut picker, &engine, json!({"intent":"redo"}));
     assert_eq!(ids(&removed_again), [later, rivera]);
-    act(&mut picker, &engine, json!({"intent":"undo"}));
-    act(&mut picker, &engine, page(later, "47"));
+    let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
+    act(&mut picker, &engine, page(&restored.citation[0].edit_target, "47"));
 
     let draft = picker.draft();
     let resumed = picker.open(
@@ -1106,7 +1192,7 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
     act(&mut entries_only, &engine, json!({"intent":"type","query":"taylor"}));
     let state = act(&mut entries_only, &engine, json!({"intent":"add"}));
     assert!(state.screen.repeat_reference.is_none());
-    let occurrence = state.citation[0].occurrence.unwrap();
+    let occurrence = state.citation[0].edit_target.occurrence.unwrap();
     let state = act(
         &mut entries_only,
         &engine,
@@ -1121,11 +1207,10 @@ fn a_format_used_once_drops_forms_it_cannot_write() {
     let mut picker = session(&engine, "apa");
     act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
     let state = act(&mut picker, &engine, json!({"intent":"add"}));
-    let vale = state.citation[0].row.id.clone();
     let state = act(
         &mut picker,
         &engine,
-        json!({"intent":"details","item":vale,"details":{"locator":null,"prefix":null,"suffix":null,"form":"narrative"}}),
+        json!({"intent":"details","target":state.citation[0].edit_target,"details":{"locator":null,"prefix":null,"suffix":null,"form":"narrative"}}),
     );
     assert_eq!(state.citation[0].details.form, Some(CitationForm::Narrative));
     let state = act(&mut picker, &engine, json!({"intent":"use-format","id":"cite"}));
@@ -1220,11 +1305,10 @@ fn format_preview_renders_the_highlight_and_draft_without_changing_the_delivery_
 
     let long = "invented ".repeat(65);
     let state = act(&mut picker, &engine, json!({"intent":"use-format","id":"apa"}));
-    let item = &state.citation[0].row.id;
     let state = act(
         &mut picker,
         &engine,
-        json!({"intent":"details","item":item,"details":{"prefix":long}}),
+        json!({"intent":"details","target":state.citation[0].edit_target,"details":{"prefix":long}}),
     );
     let capped = picker
         .format_preview(&engine, request(state.revision, "apa"))
@@ -1328,7 +1412,7 @@ fn drag_reads_one_visible_work_or_the_whole_shelf_without_consuming_its_ticket()
         .iter()
         .find(|action| action.id == PickerActionId::Page)
         .unwrap();
-    assert_eq!(page.edit_item.as_ref(), Some(&vale));
+    assert_eq!(page.edit_target.as_ref().map(|target| &target.item), Some(&vale));
     let row = read(&picker, visible.revision, Some(vale)).unwrap();
     assert!(row.text.contains("Vale") && row.text.contains("12"), "{}", row.text);
     assert!(!row.text.contains("Fen"));
@@ -1344,8 +1428,7 @@ fn rendered_peek_uses_the_row_without_editing_the_citation() {
     assert_eq!(
         state.screen.shelf,
         Some(PickerShelf::Edit {
-            item: item.clone(),
-            occurrence: None
+            target: state.citation[0].edit_target.clone()
         })
     );
     let request = |revision| PickerPeekRequest {
@@ -1434,11 +1517,11 @@ fn redo_repeats_the_last_citation_edit_and_a_new_edit_replaces_it() {
         removed_again.screen.notice.unwrap().kind,
         PickerNoticeKind::Removal
     ));
-    act(&mut picker, &engine, json!({"intent":"undo"}));
+    let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
     let edited = act(
         &mut picker,
         &engine,
-        json!({"intent":"details","item":item,
+        json!({"intent":"details","target":restored.citation[0].edit_target,
         "details":{"locator":{"term":"page","value":"13"}}}),
     );
     assert!(!edited.can_redo);
@@ -1616,7 +1699,7 @@ fn enter_delivers_only_a_decided_citation_or_the_row_on_screen() {
     act(
         &mut picker,
         &engine,
-        json!({"intent":"details","item":other,"details":{"locator":{"term":"page","value":"12"}}}),
+        json!({"intent":"details","target":state.citation[0].edit_target,"details":{"locator":{"term":"page","value":"12"}}}),
     );
     let page = |value| json!({"item":other,"locator":{"term":"page","value":value}});
     let state = act(
@@ -1768,7 +1851,7 @@ fn editing_one_typed_reference_keeps_the_others() {
     let state = act(
         &mut picker,
         &engine,
-        json!({"intent":"details","item":fen,"details":{"locator":{"term":"chapter","value":"3"},
+        json!({"intent":"details","target":typed.citation[1].edit_target,"details":{"locator":{"term":"chapter","value":"3"},
             "prefix":null,"suffix":null,"form":null}}),
     );
     assert_eq!(state.query, "");

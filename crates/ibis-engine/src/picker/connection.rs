@@ -2225,7 +2225,7 @@ impl<'a> Connection<'a> {
         let before = matches!(
             intent,
             PickerIntent::Type { .. }
-                | PickerIntent::OpenPalette
+                | PickerIntent::OpenPalette { .. }
                 | PickerIntent::InputUsed { mouse: false, .. }
                 | PickerIntent::NoticeContext { .. }
         )

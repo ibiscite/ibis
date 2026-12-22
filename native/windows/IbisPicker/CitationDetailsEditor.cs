@@ -17,14 +17,12 @@ internal sealed class CitationDetailsEditor
     private PickerDetails details;
     private bool showingForms;
 
-    internal ItemRef Item { get; }
-    internal ulong? Occurrence { get; }
+    internal PickerEditTarget Target { get; }
     internal StackPanel Content { get; } = new() { Width = 300, Spacing = DesignTokens.GapRelated };
 
     internal CitationDetailsEditor(PickerEntry entry, PickerLocator[] locators, Action<PickerDetails> changed, Action close)
     {
-        Item = entry.Row.Id;
-        Occurrence = entry.Occurrence;
+        Target = entry.EditTarget;
         details = entry.Details;
         this.changed = changed;
 

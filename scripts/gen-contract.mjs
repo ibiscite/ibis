@@ -9,6 +9,17 @@ const SCALARS = new Set(["boolean", "string", "integer"]);
 // change or a held delivery never is.
 const TURNS = new Set(["read", "change", "held"]);
 
+/** Check the names that will actually be emitted in a single native scope. */
+export function uniqueNames(scope, wires, convert) {
+  const seen = new Map();
+  return wires.map((wire) => {
+    const member = convert(wire);
+    if (seen.has(member)) throw new Error(`${scope}: ${seen.get(member)} and ${wire} are both ${member}`);
+    seen.set(member, wire);
+    return member;
+  });
+}
+
 /** Join action IDs to their routes before emitting any native code. */
 export function checkActions(ids, publicDeadlines, shell) {
   const handlers = new Set(Object.keys(publicDeadlines));
@@ -169,7 +180,7 @@ export function pickerAdjacentInputs(types, inputs) {
 
 export function wordPickerInputs(types, inputs) {
   function equal(type, path) {
-    if (type.kind === "ref" && type.name === "ItemRef") {
+    if (type.kind === "ref" && ["PickerEditTarget", "ItemRef"].includes(type.name)) {
       const { fields } = types.find(({ name }) => name === type.name).shape;
       return fields.map(({ type, wire }) => equal(type, `${path}.${wire}`)).join(" && ");
     }

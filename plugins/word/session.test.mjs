@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deadlineMs } from "./deadlines.generated.mjs";
+import { replacesAdjacentPickerInput } from "./picker-inputs.generated.mjs";
 import { copyText, resultKey, watchQuery, paneRequest, pickerEdit, pickerSession } from "./session.mjs";
 
 test("Tab stages a completed search and Shift+Return only toggles a highlighted work", () => {
@@ -249,4 +250,13 @@ test("only an explicit Copy writes, with the engine reply for the shown revision
   assert.deepEqual(writes, ["Vale (2026)"]);
   await assert.rejects(request(), /unavailable/);
   assert.deepEqual(calls, [{}, { intent: "row-action", item, action: "copy-citation" }]);
+});
+
+test("locator typing only replaces edits of the same bound citation row", () => {
+  const target = { index: 1, item: { library: "invented", key: "vale" }, occurrence: 4, revision: 9 };
+  const edit = { intent: "details", target };
+  assert.ok(replacesAdjacentPickerInput(edit, structuredClone(edit)));
+  for (const change of [{ index: 0 }, { occurrence: 3 }, { revision: 8 }, { item: { ...target.item, key: "fen" } }]) {
+    assert.equal(replacesAdjacentPickerInput(edit, { ...edit, target: { ...target, ...change } }), false);
+  }
 });

@@ -1485,12 +1485,7 @@ mod tests {
         );
 
         let first = now_ms();
-        let seed = ClosedReader::new(&cache).read(&data);
-        if seed == Err(ibis_sources::zotero_source::ClosedError::Running) {
-            eprintln!("close Zotero to run the synthetic closed-acquisition fixture");
-            return;
-        }
-        seed.unwrap();
+        ClosedReader::for_fixture(&cache).read(&data).unwrap();
         let last = now_ms();
         // The open fallback cannot need a source database handle.
         std::fs::remove_file(&path).unwrap();
