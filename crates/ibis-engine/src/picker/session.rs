@@ -678,7 +678,14 @@ impl PickerSession {
         self.start_suggestion(engine, titles, None);
     }
 
+    pub(super) fn suggestion_deadline(&self) -> Option<Instant> {
+        self.suggestion_card.as_ref()?.expires
+    }
+
     pub(super) fn take_suggestion(&mut self) -> Option<(u64, Option<PickerSuggestion>)> {
+        if self.expire_suggestion() {
+            return Some((self.revision, None));
+        }
         let card = self.suggestion_read.as_ref()?.take()?;
         self.suggestion_read = None;
         self.suggestion_card = card;
