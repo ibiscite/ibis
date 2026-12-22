@@ -88,8 +88,18 @@ struct PickerFormatChooser: View {
     @ObservedObject var mode: PickerFormatMode
     let compact: Bool
     @Environment(\.pickerLayout) private var scale
+    /// Where each line of the list ends, in the list's own space, so the list
+    /// can end on a whole line rather than cut one at its edge.
+    @State private var lineEnds: [String: CGFloat] = [:]
+    @State private var listHeight: CGFloat = 0
+
+    /// As tall as the room allows; a list taller than that ends on its last whole line.
     private var height: CGFloat {
-        min(scale.formatChooserHeight, max(scale.bodyPoints, store.heightLimit - store.measurements.chromeHeight))
+        if compact { return scale.formatChooserHeight }
+        let first = lineEnds.values.min() ?? scale.bodyPoints
+        let room = max(first, min(scale.formatChooserHeight, store.heightLimit - store.measurements.chromeHeight))
+        guard listHeight > room, let fitted = lineEnds.values.filter({ $0 <= room }).max(), fitted > 0 else { return room }
+        return fitted
     }
 
     var body: some View {
@@ -131,22 +141,28 @@ struct PickerFormatChooser: View {
                 Text(PickerWords.text(.noFormats)).macTextStyle(.body).pickerTextColumn()
             } else {
                 ScrollViewReader { scroll in
-                    List(selection: Binding<String?>(
-                        get: { mode.selection },
-                        set: { if let id = $0 { mode.select(id); store.focusSearch(caretAtEnd: false) } }
-                    )) {
-                        ForEach(menu.groups, id: \.label) { group in
-                            Section {
-                                ForEach(group.formats, id: \.id) { option in
-                                    formatRow(option).tag(option.id).id(option.id)
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(menu.groups, id: \.label) { group in
+                                Section {
+                                    ForEach(group.formats, id: \.id) { option in
+                                        formatRow(option).id(option.id).recordingEnd(option.id, in: $lineEnds)
+                                    }
+                                } header: {
+                                    SectionHeading(title: group.label).pickerTextColumn()
+                                        .recordingEnd("heading \(group.label)", in: $lineEnds)
                                 }
-                            } header: {
-                                SectionHeading(title: group.label)
                             }
                         }
+                        .scrollTargetLayout()
+                        .coordinateSpace(.named(formatLines))
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
+                        .background { PickerOverlayScroller().allowsHitTesting(false) }
                     }
-                    .listStyle(.plain)
+                    // Scrolling stops on a line's top, so the list's edges stay on whole lines.
+                    .scrollTargetBehavior(.viewAligned)
                     .onChange(of: mode.selection, initial: true) { _, next in if let next { scroll.scrollTo(next) } }
+                    .onChange(of: menu.groups) { lineEnds = [:] }
                 }
             }
         } else {
@@ -254,6 +270,7 @@ struct PickerFormatChooser: View {
     }
 
     private func formatRow(_ option: PickerFormatOption) -> some View {
+        let selected = mode.selection == option.id
         let current = option.id == store.state?.format
         let pin = PickerWords.text(option.pinned ? .unpinFormat : .pinFormat)
         // The format in use is checked in the icon column, as a menu checks its item.
@@ -261,20 +278,39 @@ struct PickerFormatChooser: View {
             PickerSymbol(name: "checkmark").macTextStyle(.body)
                 .opacity(current ? 1 : 0).accessibilityHidden(true)
         } content: {
-            Text(option.name).macTextStyle(.body)
-                .lineLimit(nil)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .measured("format.row \(option.id)")
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityValue(current ? PickerWords.text(.currentFormat) : "")
+            Button { mode.select(option.id) } label: {
+                // Editions and variants often differ only in the middle of a long name.
+                Text(option.name).macTextStyle(.body)
+                    .lineLimit(nil)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .measured("format.row \(option.id)")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(option.name)
+            .accessibilityLabel(option.name)
+            .accessibilityValue(current ? PickerWords.text(.currentFormat) : "")
+            .accessibilityAddTraits(selected ? .isSelected : [])
         } trailing: {
             RowButton(symbol: option.pinned ? "star.fill" : "star", label: option.pinned ? .unpinFormat : .pinFormat,
-                      ink: .secondary, animatesSymbol: false) {
+                      ink: MacLayout.selectionInk(selected, otherwise: .secondary), animatesSymbol: false) {
                 store.changeFormat(.pin(format: option.id, pinned: !option.pinned))
             }
-            .buttonStyle(.borderless)
             .accessibilityLabel(pin)
         }
+        .foregroundStyle(MacLayout.selectionInk(selected))
+        .pickerRow(fill: selected ? MacLayout.selection(true) : .clear, compact: true)
+    }
+}
+
+/// The format list's own space, where its lines' ends are measured.
+private let formatLines = "formatLines"
+
+private extension View {
+    /// Records where this line ends in the format list's space.
+    func recordingEnd(_ id: String, in ends: Binding<[String: CGFloat]>) -> some View {
+        onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(formatLines)).maxY } action: { ends.wrappedValue[id] = $0 }
     }
 }
