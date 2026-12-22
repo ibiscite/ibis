@@ -118,7 +118,7 @@ internal sealed record SettingsStatusAction(SettingsAction Id, string Label);
 internal sealed record SettingsStatusState(SettingsStatusAction? Action, string Id, string Text);
 internal enum StatusCommand { Quit, Open, SearchFromScreen, IbisWindow, OpenPreview, AddReference, RecentCitations, Library, ReviewAiAdditions, UndoProjectAppend, PasteAccess, AiAccess, Settings, Update, Help }
 internal sealed record StatusItem(StatusCommand Command, bool GroupStart);
-internal enum WritingApp { Word, Obsidian, LibreOffice }
+internal enum WritingApp { Word, Obsidian, LibreOffice, GoogleDocs }
 internal sealed record SettingsPage(string ChangedMarker, SettingsGroup[] Groups, SettingsPageId Id, string Reset, string Symbol, string Title);
 
 internal static partial class SettingsDeclaration {
@@ -1177,11 +1177,9 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.OpenLink(
-                                "https://github.com/ibiscite/ibis/tree/main/plugins/google-docs#install"
-                            ),
+                            new SettingsBinding.Control(),
                             SettingsCapability.Always,
-                            new SettingsControl.Action("settings-google-docs-add"),
+                            new SettingsControl.Integration(WritingApp.GoogleDocs),
                             null,
                             "settings-google-docs-line",
                             "settings-google-docs-line",
@@ -2446,11 +2444,9 @@ internal static partial class SettingsDeclaration {
                 null
             ),
             new SettingsRow(
-                new SettingsBinding.OpenLink(
-                    "https://github.com/ibiscite/ibis/tree/main/plugins/google-docs#install"
-                ),
+                new SettingsBinding.Control(),
                 SettingsCapability.Always,
-                new SettingsControl.Action("settings-google-docs-add"),
+                new SettingsControl.Integration(WritingApp.GoogleDocs),
                 null,
                 "settings-google-docs-line",
                 "settings-google-docs-line",
@@ -2988,9 +2984,8 @@ internal static partial class SettingsDeclaration {
             ["settings-format-default"] = "التنسيق المقترح",
             ["settings-found-title"] = "الموجود على هذا الحاسوب",
             ["settings-general"] = "عام",
-            ["settings-google-docs"] = "??????? Google",
-            ["settings-google-docs-add"] = "????? ??? ??????? Google",
-            ["settings-google-docs-line"] = "???? ??????????? ??????? ?? ?????? ??????? ?? Ibis ?? ??????? Google.",
+            ["settings-google-docs"] = "مستندات Google",
+            ["settings-google-docs-line"] = "أدرج الاستشهادات وحدّثها من شريط Ibis الجانبي في مستندات Google.",
             ["settings-import"] = "استورد الإعدادات",
             ["settings-import-button"] = "استورد…",
             ["settings-import-confirm"] = "أتستورد الإعدادات؟",
@@ -3832,7 +3827,6 @@ internal static partial class SettingsDeclaration {
             ["settings-found-title"] = "Found on This Computer",
             ["settings-general"] = "General",
             ["settings-google-docs"] = "Google Docs",
-            ["settings-google-docs-add"] = "Add to Google Docs",
             ["settings-google-docs-line"] = "Insert and update citations from the Ibis sidebar in Google Docs.",
             ["settings-import"] = "Import settings",
             ["settings-import-button"] = "Import…",
@@ -4675,7 +4669,6 @@ internal static partial class SettingsDeclaration {
             ["settings-found-title"] = "Encontrado en este equipo",
             ["settings-general"] = "General",
             ["settings-google-docs"] = "Google Docs",
-            ["settings-google-docs-add"] = "A?adir a Google Docs",
             ["settings-google-docs-line"] = "Inserta y actualiza citas desde la barra lateral de Ibis en Google Docs.",
             ["settings-import"] = "Importar ajustes",
             ["settings-import-button"] = "Importar…",
@@ -5517,9 +5510,8 @@ internal static partial class SettingsDeclaration {
             ["settings-format-default"] = "おすすめの形式",
             ["settings-found-title"] = "このコンピュータで見つかった項目",
             ["settings-general"] = "一般",
-            ["settings-google-docs"] = "Google ??????",
-            ["settings-google-docs-add"] = "Google ?????????",
-            ["settings-google-docs-line"] = "Google ???????Ibis???????????????????",
+            ["settings-google-docs"] = "Google Docs",
+            ["settings-google-docs-line"] = "Google DocsのIbisサイドバーから引用を挿入、更新できます。",
             ["settings-import"] = "設定を読み込む",
             ["settings-import-button"] = "読み込む…",
             ["settings-import-confirm"] = "設定を読み込みますか？",
@@ -6360,9 +6352,8 @@ internal static partial class SettingsDeclaration {
             ["settings-format-default"] = "建议格式",
             ["settings-found-title"] = "在本机上找到",
             ["settings-general"] = "通用",
-            ["settings-google-docs"] = "Google ??",
-            ["settings-google-docs-add"] = "??? Google ??",
-            ["settings-google-docs-line"] = "?? Google ???? Ibis ???????????",
+            ["settings-google-docs"] = "Google 文档",
+            ["settings-google-docs-line"] = "在 Google 文档的 Ibis 边栏中插入和更新引用。",
             ["settings-import"] = "导入设置",
             ["settings-import-button"] = "导入…",
             ["settings-import-confirm"] = "要导入设置吗？",

@@ -327,7 +327,7 @@ enum ReviewState: String, CaseIterable {
         guard self == .settingsObsidian else { return }
         let folder = "/Users/mira/Documents/"
         let update = IntegrationButton(action: .updateVault(path: folder + "Lecture Notes"), before: nil,
-                                       label: PickerWords.text(.settingsObsidianUpdate), progress: nil)
+                                       label: PickerWords.text(.settingsObsidianUpdate), open: nil, progress: nil)
         let on = IntegrationVault(installed: true, name: "Field Notes", path: folder + "Field Notes",
                                   status: PickerWords.text(.settingsObsidianVaultOn) + "\n" + PickerWords.text(.settingsObsidianReopen),
                                   toggle: .removeVault(path: folder + "Field Notes"), update: nil)

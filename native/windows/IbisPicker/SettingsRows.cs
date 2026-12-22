@@ -206,6 +206,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 WritingApp.Obsidian => ObsidianVaults.Card(card, window, label, helpLine),
                 WritingApp.Word => IntegrationCards.Card(card, window, label, helpLine, new IntegrationActionWordStatus()),
                 WritingApp.LibreOffice => IntegrationCards.Card(card, window, label, helpLine, new IntegrationActionLibreOfficeStatus()),
+                WritingApp.GoogleDocs => IntegrationCards.Card(card, window, label, helpLine, new IntegrationActionGoogleDocsStatus()),
             },
             onStatus: _ =>
             {

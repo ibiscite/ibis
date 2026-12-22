@@ -18,7 +18,7 @@ impl Destination for Module {
         )
     }
 
-    fn setup(&self, request: IntegrationRequest) -> Result<IntegrationResult, EngineError> {
+    fn setup(&self, request: IntegrationRequest, _: &Owner) -> Result<IntegrationResult, EngineError> {
         use IntegrationAction::*;
         let language = request.language;
         let text = |id| crate::catalogue::say(language, id, &[]);

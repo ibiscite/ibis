@@ -112,7 +112,8 @@ export class FakeDoc {
   }
 }
 
-export async function mountSidebar(html, doc, events, fetch) {
+/** `kept` is what this browser still has from an earlier sidebar. */
+export async function mountSidebar(html, doc, events, fetch, kept = new Map()) {
   const script = {
     withSuccessHandler(resolve) {
       return { withFailureHandler(reject) {
@@ -152,6 +153,11 @@ export async function mountSidebar(html, doc, events, fetch) {
     document, google: { script: { run: script } }, crypto, performance, AbortController, TextDecoderStream, setTimeout, clearTimeout,
     Option: class { constructor(title, value) { this.title = title; this.value = value; } },
     fetch,
+    localStorage: {
+      getItem: name => kept.get(name) ?? null,
+      setItem: (name, value) => kept.set(name, String(value)),
+      removeItem: name => kept.delete(name),
+    },
   });
   return { elements, main, document };
 }
