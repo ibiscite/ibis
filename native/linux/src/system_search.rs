@@ -1,6 +1,6 @@
 //! Desktop providers share the picker daemon and the device's library grants.
 //! Only opaque reference selectors cross the session bus.
-use crate::{engine, icons, word, word_with};
+use crate::{design, engine, icons, word, word_with};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use ibis_core::contract::system_actions::{
@@ -259,6 +259,9 @@ pub fn refresh(group: &gtk::Box) {
         else {
             return;
         };
+        if !libraries.is_empty() {
+            section.set_margin_top(design::GAP_GROUP);
+        }
         for library in libraries {
             let title = word_with("picker-desktop-search-library", &[("name", &library.name)]);
             let row = adw::SwitchRow::builder()
