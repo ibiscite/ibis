@@ -113,10 +113,7 @@ struct HomeContent: View {
             if let model = store.model {
                 switch store.section {
                 case .library:
-                    TabView {
-                        HomeLibraryBrowser(store: store, homeWords: model.words).tabItem { Text(model.words.library) }
-                        HomeLibraryTools(store: store, words: model.words).tabItem { Text(model.words.allReferences) }
-                    }
+                    HomeLibraryBrowser(store: store, homeWords: model.words)
                 case .thisDocument: HomeDocumentView(store: store, words: model.words)
                 case .cited: HomeCitedView(store: store, words: model.words)
                 case .addedByAi:
@@ -159,54 +156,13 @@ struct HomeContent: View {
 }
 
 /// The Library stays reachable alongside the open document.
-private struct HomeLibraryTools: View {
+struct HomeLibraryTools: View {
     @ObservedObject var store: HomeStore
     let words: HomeWords
 
     var body: some View {
         Form {
             HomeStatusRows(store: store, words: words)
-            if let page = store.libraryPage {
-                Section(page.heading) {
-                    if let message = page.message {
-                        Text(message).foregroundStyle(.secondary)
-                    }
-                    ForEach(page.fields.indices, id: \.self) { index in
-                        let field = page.fields[index]
-                        if field.choices.isEmpty {
-                            TextField(field.label, text: $store.libraryValues[index])
-                        } else {
-                            Picker(field.label, selection: $store.libraryValues[index]) {
-                                ForEach(field.choices, id: \.self) { choice in
-                                    Text(choice).tag(choice)
-                                }
-                            }
-                        }
-                    }
-                    ForEach(page.buttons.indices, id: \.self) { index in
-                        let button = page.buttons[index]
-                        Button(button.label) { store.runLibrary(button.command) }
-                    }
-                    ForEach(page.rows, id: \.id) { row in
-                        Toggle(isOn: Binding(
-                            get: { store.editorSelection.contains(row.id) },
-                            set: { checked in
-                                if checked { store.editorSelection.insert(row.id) }
-                                else { store.editorSelection.remove(row.id) }
-                            }
-                        )) {
-                            VStack(alignment: .leading) {
-                                Text(row.title)
-                                if !row.detail.isEmpty {
-                                    Text(row.detail).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        .toggleStyle(.checkbox)
-                    }
-                }
-                .disabled(store.libraryBusy)
-            }
             Section(words.library) {
                 if store.syncPending, let review = store.reviewSync {
                     Button(PickerWords.text(.syncAlertTitle), action: review)
@@ -239,10 +195,6 @@ private struct HomeLibraryTools: View {
                     ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
                 }
             }
-            if let page = store.overview?.page {
-                LibraryBrowser(store: store, words: words, page: page)
-                    .disabled(store.busy)
-            }
             if let findings = store.reports[.library]?.findings, !findings.isEmpty {
                 Section(words.needsAttention) {
                     ForEach(Array(findings.enumerated()), id: \.offset) { index, finding in
@@ -268,63 +220,6 @@ private struct HomeLibraryTools: View {
             }
         }
         .formStyle(.grouped)
-    }
-}
-
-private struct LibraryBrowser: View {
-    @ObservedObject var store: HomeStore
-    let words: HomeWords
-    let page: HomeBrowsePage
-    @State private var search = ""
-
-    private func browse(_ offset: UInt64, _ item: ItemRef? = nil) {
-        store.readOverview(HomeSourceQuery(offset: offset, selected: item, text: page.query.text, year: page.query.year))
-    }
-
-    var body: some View {
-        Section {
-            TextField(words.searchReferences, text: $search)
-                .textFieldStyle(.roundedBorder)
-                .onChange(of: page.query.text, initial: true) { _, text in search = text }
-                .onSubmit {
-                    store.readOverview(HomeSourceQuery(offset: 0, selected: nil, text: search, year: page.query.year))
-                }
-            Picker(words.year, selection: Binding(get: { page.query.year }, set: { year in
-                store.readOverview(HomeSourceQuery(offset: 0, selected: nil, text: search, year: year))
-            })) {
-                Text(words.allReferences).tag(String?.none)
-                ForEach(page.years, id: \.self) { year in Text(year).tag(Optional(year)) }
-            }
-            HStack {
-                Text(page.matches)
-                Spacer()
-                Button(words.previous) { if let offset = page.previous { browse(offset) } }
-                    .disabled(page.previous == nil)
-                Button(words.next) { if let offset = page.next { browse(offset) } }
-                    .disabled(page.next == nil)
-            }
-            ForEach(page.rows, id: \.item) { row in
-                let selected = page.query.selected == row.item
-                Button { browse(page.query.offset, row.item) } label: {
-                    VStack(alignment: .leading) {
-                        Text(row.title)
-                        if !row.byline.isEmpty { Text(row.byline).foregroundStyle(.secondary) }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint(words.peek)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                if selected, let peek = page.peek {
-                    VStack(alignment: .leading) {
-                        Text(words.peek).font(.headline)
-                        Text(peek).textSelection(.enabled)
-                        HStack { HomeActionList(store: store, actions: page.actions) }
-                    }
-                }
-            }
-        }
     }
 }
 

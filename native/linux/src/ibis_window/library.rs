@@ -1,29 +1,52 @@
 //! Native controls for the engine's committed Library view.
 use super::*;
 use ibis_core::contract::home::{
-    HomeLibraryChange, HomeLibraryPdf, HomeLibraryQuery, HomeLibraryRow, HomeLibrarySort, HomeLibraryView,
+    HomeLibraryChange, HomeLibraryItem, HomeLibraryPdf, HomeLibraryQuery, HomeLibraryRow, HomeLibrarySort,
+    HomeLibraryView,
 };
 
 #[derive(Default)]
 pub(super) struct Browser {
     pub query: RefCell<HomeLibraryQuery>,
     view: RefCell<Option<HomeLibraryView>>,
-    search: RefCell<Option<gtk::SearchEntry>>,
+    widgets: std::cell::OnceCell<Widgets>,
+    pub chosen: RefCell<std::collections::BTreeMap<ItemRef, Fingerprint>>,
+    updating: Cell<bool>,
     pub detail: Cell<bool>,
-    focus_row: Cell<bool>,
     pub stale: Cell<bool>,
     pub reading: Cell<bool>,
     pub pending: RefCell<Vec<String>>,
     updating_search: Cell<bool>,
 }
 
+type Run = Box<dyn Fn(&Rc<Home>)>;
+
+struct Widgets {
+    root: gtk::Box,
+    search: gtk::SearchEntry,
+    menus: gtk::Box,
+    found: gtk::Box,
+    rows: gtk::StringList,
+    selection: gtk::MultiSelection,
+    scroller: gtk::ScrolledWindow,
+    bar: adw::WrapBox,
+}
 impl Browser {
-    pub fn detach_search(&self) {
-        if let Some(search) = self.search.borrow().as_ref()
-            && let Some(parent) = search.parent().and_downcast::<gtk::Box>()
-        {
-            parent.remove(search);
-        }
+    pub fn retains(&self, child: &gtk::Widget) -> bool {
+        self.widgets.get().is_some_and(|w| w.root == *child)
+    }
+    fn items(&self) -> Vec<HomeLibraryItem> {
+        self.chosen
+            .borrow()
+            .iter()
+            .map(|(item, revision)| HomeLibraryItem {
+                item: item.clone(),
+                revision: revision.clone(),
+            })
+            .collect()
+    }
+    fn ids(&self) -> Vec<ItemRef> {
+        self.chosen.borrow().keys().cloned().collect()
     }
 }
 
@@ -77,76 +100,276 @@ impl Home {
     }
 
     pub(super) fn read_library(self: &Rc<Self>) {
+        self.load_library(false, false)
+    }
+
+    fn load_library(self: &Rc<Self>, more: bool, all: bool) {
         if self.busy.replace(true) {
-            self.library.stale.set(true);
+            if !more {
+                self.library.stale.set(true)
+            }
             return;
         }
         self.library.stale.set(false);
         self.library.reading.set(true);
         let query = self.library.query.borrow().clone();
-        let restore_focus = self
+        let mut sent = query.clone();
+        let loaded = self
             .library
-            .search
+            .view
             .borrow()
             .as_ref()
-            .is_some_and(gtk::prelude::WidgetExt::has_focus);
+            .filter(|v| {
+                v.query.query == query.query
+                    && v.query.collection == query.collection
+                    && v.query.year == query.year
+                    && v.query.source == query.source
+                    && v.query.trash == query.trash
+                    && v.query.pdf == query.pdf
+            })
+            .map_or(0, |v| v.rows.len());
+        if more {
+            sent.offset = loaded
+        }
         let home = self.clone();
-        let destination = HomeSection::Library;
+        let source = self.library_file.borrow().clone();
+        let check = self.overview_stale.replace(false)
+            || self.overview.borrow().is_none()
+            || (!more && !all && self.library.view.borrow().as_ref().is_some_and(|v| v.query == query));
         glib::spawn_future_local(async move {
-            let sent = query.clone();
-            let source = home.library_file.borrow().clone();
-            let browse = home.library_query();
-            home.overview_stale.set(false);
-            if home.library_page.borrow().is_none() {
-                let page = home.call(|stream| stream.home_library(None, 0, vec![], vec![])).await;
-                match page {
-                    Ok(page) => {
-                        home.library_page
-                            .replace(Some((page.revision, home.library_browser(&page))));
-                    }
-                    Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
-                    Err(error) => home.messages.borrow_mut()[slot(destination)] = Some(problem(&error)),
-                }
-            }
             let result = home
                 .call(move |stream| {
-                    let view = stream.home_browse(sent)?;
-                    let overview = stream.home_overview(source, browse)?;
-                    Ok((view, Some(overview)))
+                    let overview = check.then(|| stream.home_overview(source)).transpose()?;
+                    let mut view = stream.home_browse(sent, all)?;
+                    while !all && !more && view.rows.len() < view.total.min(loaded) {
+                        let mut next = view.query.clone();
+                        next.offset = view.rows.len();
+                        let page = stream.home_browse(next, false)?;
+                        if page.rows.is_empty() {
+                            break;
+                        }
+                        view.rows.extend(page.rows);
+                    }
+                    Ok((view, overview))
                 })
                 .await;
             home.library.reading.set(false);
+            let destination = HomeSection::Library;
             if query == *home.library.query.borrow() {
                 match result {
-                    Ok((view, overview)) => {
-                        home.library.query.replace(view.query.clone());
-                        if let Some(search) = home.library.search.borrow().as_ref()
-                            && search.text() != view.query.query
-                        {
-                            home.library.updating_search.set(true);
-                            search.set_text(&view.query.query);
-                            home.library.updating_search.set(false);
+                    Ok((mut view, overview)) => {
+                        if more && let Some(old) = home.library.view.take() {
+                            let mut rows = old.rows;
+                            rows.append(&mut view.rows);
+                            view.rows = rows;
+                            view.query.offset = 0;
                         }
-                        home.library.view.replace(Some(view));
+                        if all {
+                            if let Some(previous) = home.library.view.take() {
+                                view.rows = previous.rows;
+                            }
+                            home.library
+                                .chosen
+                                .replace(view.selection.drain(..).map(|i| (i.item, i.revision)).collect());
+                        }
                         if let Some(overview) = overview {
                             home.overview.replace(Some(overview));
                         }
+                        home.library.query.replace(view.query.clone());
+                        home.library.view.replace(Some(view));
+                        home.update_rows();
                     }
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
                     Err(error) => home.messages.borrow_mut()[slot(destination)] = Some(problem(&error)),
                 }
             } else {
-                home.library.stale.set(true);
+                home.library.stale.set(true)
             }
             home.end(destination);
-            if restore_focus
-                && home.section.get() == destination
-                && let Some(search) = home.library.search.borrow().as_ref()
-                && search.parent().is_some()
+        });
+    }
+
+    fn library_widgets(self: &Rc<Self>) -> Widgets {
+        let root = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
+        let search = gtk::SearchEntry::new();
+        let weak = Rc::downgrade(self);
+        search.connect_search_changed(move |entry| {
+            if let Some(h) = weak.upgrade()
+                && !h.library.updating_search.get()
             {
-                search.grab_focus();
+                h.filter_library(|q| q.query = entry.text().into());
             }
         });
+        let tools = buttons();
+        let menus = buttons();
+        let found = buttons();
+        let rows = gtk::StringList::new(&[]);
+        let selection = gtk::MultiSelection::new(Some(rows.clone()));
+        let weak = Rc::downgrade(self);
+        selection.connect_selection_changed(move |sel, start, n| {
+            if let Some(h) = weak.upgrade()
+                && !h.library.updating.get()
+                && let Some(view) = h.library.view.borrow().as_ref()
+            {
+                let mut chosen = h.library.chosen.borrow_mut();
+                for i in start..start + n {
+                    if let Some(r) = view.rows.get(i as usize) {
+                        if sel.is_selected(i) {
+                            chosen.entry(r.item.clone()).or_insert_with(|| r.revision.clone());
+                        } else {
+                            chosen.remove(&r.item);
+                        }
+                    }
+                }
+                drop(chosen);
+                h.library_bar();
+            }
+        });
+        let factory = gtk::SignalListItemFactory::new();
+        factory.connect_setup(|_, obj| {
+            let lines = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .margin_top(design::GAP_RELATED)
+                .margin_bottom(design::GAP_RELATED)
+                .margin_start(design::GAP_RELATED)
+                .margin_end(design::GAP_RELATED)
+                .build();
+            for classes in [vec![], vec!["dim-label", "caption"]] {
+                lines.append(
+                    &gtk::Label::builder()
+                        .xalign(0.0)
+                        .ellipsize(gtk::pango::EllipsizeMode::End)
+                        .css_classes(classes)
+                        .build(),
+                );
+            }
+            if let Some(item) = obj.downcast_ref::<gtk::ListItem>() {
+                item.set_child(Some(&lines));
+            }
+        });
+        factory.connect_bind(|_, obj| {
+            if let Some(item) = obj.downcast_ref::<gtk::ListItem>()
+                && let Some(value) = item.item().and_downcast::<gtk::StringObject>()
+                && let Some(title) = item
+                    .child()
+                    .and_then(|lines| lines.first_child())
+                    .and_downcast::<gtk::Label>()
+                && let Some(detail) = title.next_sibling().and_downcast::<gtk::Label>()
+            {
+                let text = value.string();
+                let (first, second) = text.split_once('\n').unwrap_or((&text, ""));
+                title.set_label(first);
+                detail.set_label(second);
+                item.set_accessible_label(&text);
+            }
+        });
+        let list = gtk::ListView::new(Some(selection.clone()), Some(factory));
+        list.add_css_class("navigation-sidebar");
+        let weak = Rc::downgrade(self);
+        list.connect_activate(move |_, i| {
+            if let Some(h) = weak.upgrade()
+                && let Some(view) = h.library.view.borrow().as_ref()
+                && let Some(r) = view.rows.get(i as usize)
+            {
+                h.library.query.borrow_mut().selected = Some(r.item.clone());
+                h.library.detail.set(true);
+                h.read_library();
+            }
+        });
+        let scroller = gtk::ScrolledWindow::builder()
+            .child(&list)
+            .min_content_height(300)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .overflow(gtk::Overflow::Hidden)
+            .css_classes(["card"])
+            .build();
+        let weak = Rc::downgrade(self);
+        scroller.connect_edge_reached(move |_, edge| {
+            if edge == gtk::PositionType::Bottom
+                && let Some(h) = weak.upgrade()
+                && h.library.view.borrow().as_ref().is_some_and(|v| v.rows.len() < v.total)
+            {
+                h.load_library(true, false);
+            }
+        });
+        let bar = adw::WrapBox::builder()
+            .child_spacing(design::GAP_RELATED)
+            .line_spacing(design::GAP_RELATED)
+            .visible(false)
+            .build();
+        search.set_hexpand(true);
+        tools.append(&search);
+        tools.append(&menus);
+        root.append(&tools);
+        root.append(&found);
+        root.append(&scroller);
+        root.append(&bar);
+        Widgets {
+            root,
+            search,
+            menus,
+            found,
+            rows,
+            selection,
+            scroller,
+            bar,
+        }
+    }
+
+    fn update_rows(self: &Rc<Self>) {
+        let w = self.library.widgets.get_or_init(|| self.library_widgets());
+        let state = self.library.view.borrow();
+        let Some(view) = state.as_ref() else { return };
+        self.library.updating.set(true);
+        let labels = view
+            .rows
+            .iter()
+            .map(|r| {
+                let sources = view
+                    .sources
+                    .iter()
+                    .filter(|s| r.sources.contains(&s.id))
+                    .map(|s| s.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!(
+                    "{}\n{}",
+                    r.title,
+                    [&r.author, &r.year, &r.key, &sources]
+                        .into_iter()
+                        .filter(|s| !s.is_empty())
+                        .map(String::as_str)
+                        .collect::<Vec<_>>()
+                        .join(" · ")
+                )
+            })
+            .collect::<Vec<_>>();
+        let prefix = labels
+            .iter()
+            .enumerate()
+            .take_while(|(i, s)| w.rows.string(*i as u32).as_deref() == Some(s.as_str()))
+            .count() as u32;
+        let suffix = labels
+            .iter()
+            .skip(prefix as usize)
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        if !suffix.is_empty() || prefix < w.rows.n_items() {
+            w.rows.splice(prefix, w.rows.n_items() - prefix, &suffix)
+        }
+        for (i, r) in view.rows.iter().enumerate() {
+            let i = i as u32;
+            let selected = self.library.chosen.borrow().contains_key(&r.item);
+            if selected != w.selection.is_selected(i) {
+                if selected {
+                    w.selection.select_item(i, false);
+                } else {
+                    w.selection.unselect_item(i);
+                }
+            }
+        }
+        w.scroller.set_visible(!view.rows.is_empty());
+        self.library.updating.set(false);
     }
 
     pub(super) fn library_section(self: &Rc<Self>, model: &HomeModel) {
@@ -159,6 +382,21 @@ impl Home {
         };
         let words = &view.words;
         let query = self.library.query.borrow();
+        let w = self.library.widgets.get_or_init(|| self.library_widgets());
+        if w.root.parent().is_none() {
+            self.page.append(&w.root)
+        }
+        self.library
+            .detail
+            .set(self.library.detail.get() && view.selected.is_some());
+        w.root.set_visible(!self.library.detail.get());
+        while let Some(child) = w.menus.first_child() {
+            w.menus.remove(&child)
+        }
+        while let Some(child) = w.found.first_child() {
+            w.found.remove(&child)
+        }
+        self.library_bar();
         if self.library.detail.get()
             && let Some(row) = &view.selected
             && query.selected.as_ref() == Some(&row.item)
@@ -167,8 +405,12 @@ impl Home {
             back.set_halign(gtk::Align::Start);
             self.on_click(&back, |home| {
                 home.library.detail.set(false);
-                home.library.focus_row.set(true);
                 home.render();
+                if let Some(w) = home.library.widgets.get()
+                    && let Some(list) = w.scroller.child()
+                {
+                    list.grab_focus();
+                }
             });
             self.page.append(&back);
             self.page.append(&label(&row.title));
@@ -186,237 +428,515 @@ impl Home {
                 .child_spacing(design::GAP_RELATED)
                 .line_spacing(design::GAP_RELATED)
                 .build();
-            if query.trash {
-                let restore = button(&words.restore, true);
-                let row = row.clone();
-                self.on_click(&restore, move |home| {
-                    home.change_library(HomeLibraryChange::Restore {
-                        item: row.item.clone(),
-                        revision: row.revision.clone(),
-                    })
-                });
-                tools.append(&restore);
-            } else {
-                let cite = button(&words.cite, true);
-                let item = row.item.clone();
-                self.on_click(&cite, move |home| {
-                    home.run(HomeWork::CopyCitation {
-                        items: vec![item.clone()],
-                        app: None,
-                    })
-                });
-                tools.append(&cite);
+            self.page.append(&dim(&format!("{} · {}", row.key, row.venue)));
+            if !query.trash {
                 let edit = button(&words.edit, false);
                 let editing = row.clone();
                 self.on_click(&edit, move |home| home.edit_library(Some(editing.clone())));
                 tools.append(&edit);
-                if row.has_pdf {
-                    let pdf = button(&words.pdf, false);
-                    let item = row.item.clone();
-                    self.on_click(&pdf, move |home| {
-                        home.run(HomeWork::OpenReference { item: item.clone() })
-                    });
-                    tools.append(&pdf);
-                }
-                let choices = view
-                    .collections
-                    .iter()
-                    .filter(|choice| !row.collections.contains(&choice.id))
-                    .collect::<Vec<_>>();
-                if !choices.is_empty() {
-                    let adding = row.clone();
-                    let pick = self.dropdown(
-                        &words.add_to_collection,
-                        std::iter::once((None, words.add_to_collection.as_str())).chain(
-                            choices
-                                .iter()
-                                .map(|choice| (Some(choice.id.clone()), choice.title.as_str())),
-                        ),
-                        &None,
-                        move |home, collection| {
-                            if let Some(collection) = collection {
-                                home.change_library(HomeLibraryChange::AddToCollection {
-                                    item: adding.item.clone(),
-                                    revision: adding.revision.clone(),
-                                    collection,
-                                });
-                            }
-                        },
-                    );
-                    tools.append(&pick);
-                }
-                let trash = button(&words.move_to_trash, false);
-                let row = row.clone();
-                self.on_click(&trash, move |home| {
-                    home.change_library(HomeLibraryChange::Trash {
-                        item: row.item.clone(),
-                        revision: row.revision.clone(),
-                    })
+                let open = button(&words.open, false);
+                let item = row.item.clone();
+                self.on_click(&open, move |home| {
+                    home.run(HomeWork::OpenReference { item: item.clone() })
                 });
-                tools.append(&trash);
+                tools.append(&open);
             }
             self.page.append(&tools);
             return;
         }
 
-        let search = self
-            .library
-            .search
-            .borrow_mut()
-            .get_or_insert_with(|| {
-                let entry = gtk::SearchEntry::builder().hexpand(true).build();
-                entry.set_text(&query.query);
-                let home = Rc::downgrade(self);
-                entry.connect_search_changed(move |entry| {
-                    if let Some(home) = home.upgrade() {
-                        home.filter_library(|query| query.query = entry.text().into());
-                    }
-                });
-                entry
-            })
-            .clone();
+        let search = &w.search;
         search.set_placeholder_text(Some(&words.search));
         search.update_property(&[gtk::accessible::Property::Label(&words.search)]);
-        self.page.append(&search);
-
-        let tools = adw::WrapBox::builder()
-            .child_spacing(design::GAP_RELATED)
-            .line_spacing(design::GAP_RELATED)
-            .build();
-        let add = button(&words.add, true);
-        self.on_click(&add, |home| home.edit_library(None));
-        tools.append(&add);
-        let import = button(&words.import_files, false);
-        let prompt = words.import_files.clone();
-        let extensions = model.library_import_extensions.clone();
-        self.on_click(&import, move |home| home.choose_import(&prompt, &extensions));
-        tools.append(&import);
-        let new = button(&words.new_collection, false);
-        self.on_click(&new, |home| home.name_library(false));
-        tools.append(&new);
-        let save = button(&words.save_search, false);
-        save.set_sensitive(query.saved_search.is_none());
-        self.on_click(&save, |home| home.name_library(true));
-        tools.append(&save);
-        let trash = gtk::ToggleButton::builder()
-            .label(&words.trash)
-            .active(query.trash)
-            .build();
-        let home = Rc::downgrade(self);
-        trash.connect_toggled(move |toggle| {
-            if let Some(home) = home.upgrade() {
-                home.filter_library(|query| query.trash = toggle.is_active());
+        if search.text() != query.query {
+            self.library.updating_search.set(true);
+            search.set_text(&query.query);
+            self.library.updating_search.set(false);
+        }
+        let actions = gio::SimpleActionGroup::new();
+        w.menus.insert_action_group("home", Some(&actions));
+        let command = |menu: &gio::Menu, id: &str, label: &str, enabled: bool, run: Run| {
+            self.action(&actions, id, run);
+            if let Some(action) = actions.lookup_action(id).and_downcast::<gio::SimpleAction>() {
+                action.set_enabled(enabled);
             }
-        });
-        tools.append(&trash);
-        self.page.append(&tools);
+            menu.append(Some(label), Some(&format!("home.{id}")));
+        };
 
-        let filters = adw::WrapBox::builder()
-            .child_spacing(design::GAP_RELATED)
-            .line_spacing(design::GAP_RELATED)
-            .build();
-        filters.append(&self.dropdown(
-            &words.collections,
-            filter_choices(&words.all, &view.collections),
+        let filters = gio::Menu::new();
+        let place = gio::Menu::new();
+        let any = words.all.as_str();
+        self.choices(
+            (&filters, &actions),
+            ("collection", &words.collections),
+            filter_choices(any, &view.collections),
             &query.collection,
             |home, choice| home.filter_library(|query| query.collection = choice),
-        ));
-        filters.append(&self.dropdown(
-            &words.saved_searches,
-            filter_choices(&words.all, &view.saved_searches),
+        );
+        self.choices(
+            (&filters, &actions),
+            ("saved", &words.saved_searches),
+            filter_choices(any, &view.saved_searches),
             &query.saved_search,
             |home, choice| {
-                home.library.query.borrow_mut().saved_search = choice;
+                home.library.chosen.borrow_mut().clear();
+                *home.library.query.borrow_mut() = HomeLibraryQuery {
+                    saved_search: choice,
+                    ..Default::default()
+                };
                 home.read_library();
             },
-        ));
-        filters.append(&self.dropdown(
-            &words.pdf,
+        );
+        self.choices(
+            (&filters, &actions),
+            ("source", &words.source),
+            std::iter::once((None, any)).chain(view.sources.iter().map(|s| (Some(s.id.clone()), s.name.as_str()))),
+            &query.source,
+            |home, id| home.filter_library(|query| query.source = id),
+        );
+        self.choices(
+            (&filters, &actions),
+            ("year", &words.year),
+            std::iter::once((None, any)).chain(view.years.iter().map(|year| (Some(year.clone()), year.as_str()))),
+            &query.year,
+            |home, year| home.filter_library(|query| query.year = year),
+        );
+        self.choices(
+            (&filters, &actions),
+            ("pdf", &words.files),
             [
-                (None, words.all.as_str()),
+                (None, any),
                 (Some(HomeLibraryPdf::With), words.with_pdf.as_str()),
                 (Some(HomeLibraryPdf::Without), words.without_pdf.as_str()),
             ],
             &query.pdf,
             |home, value| home.filter_library(|query| query.pdf = value),
-        ));
-        let order = [
-            (HomeLibrarySort::DateAdded, words.date_added.as_str()),
-            (HomeLibrarySort::Title, &words.title),
-            (HomeLibrarySort::Author, &words.author),
-            (HomeLibrarySort::Year, &words.year),
-            (HomeLibrarySort::Relevance, &words.relevance),
-        ];
-        let active = query.sort.unwrap_or(if query.query.trim().is_empty() {
-            HomeLibrarySort::DateAdded
-        } else {
-            HomeLibrarySort::Relevance
-        });
-        filters.append(&self.dropdown(&words.sort, order, &active, |home, value| {
-            home.filter_library(|query| query.sort = Some(value));
-        }));
-        self.page.append(&filters);
-        self.page.append(&dim(&view.summary));
-
-        let list = gtk::ListBox::builder()
-            .css_classes(["boxed-list"])
-            .selection_mode(gtk::SelectionMode::Single)
-            .build();
-        for row in &view.rows {
-            let detail = [row.author.as_str(), row.year.as_str()]
-                .into_iter()
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join(" · ");
-            let entry = adw::ActionRow::builder()
-                .title(&row.title)
-                .subtitle(detail)
-                .use_markup(false)
-                .activatable(true)
-                .build();
-            entry.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-            list.append(&entry);
-            if query.selected.as_ref() == Some(&row.item) {
-                list.select_row(Some(&entry));
+        );
+        let trash = gio::SimpleAction::new_stateful("trash", None, &query.trash.to_variant());
+        let home = Rc::downgrade(self);
+        trash.connect_activate(move |_, _| {
+            if let Some(home) = home.upgrade() {
+                home.filter_library(|query| query.trash = !query.trash);
             }
-            let home = Rc::downgrade(self);
-            let item = row.item.clone();
-            entry.connect_activated(move |_| {
-                if let Some(home) = home.upgrade() {
-                    home.library.detail.set(true);
-                    home.library.query.borrow_mut().selected = Some(item.clone());
-                    home.read_library();
-                }
+        });
+        actions.add_action(&trash);
+        place.append(Some(&words.trash), Some("home.trash"));
+        filters.append_section(None, &place);
+        let named = view
+            .saved_searches
+            .iter()
+            .find(|choice| Some(&choice.id) == query.saved_search.as_ref())
+            .or_else(|| {
+                view.collections
+                    .iter()
+                    .find(|choice| Some(&choice.id) == query.collection.as_ref())
             });
-        }
-        self.page.append(&list);
-        if self.library.focus_row.take()
-            && let Some(row) = list.selected_row()
+        let showing = if query.trash {
+            &words.trash
+        } else {
+            named.map_or(&words.all, |choice| &choice.title)
+        };
+        w.menus
+            .append(&gtk::MenuButton::builder().label(showing).menu_model(&filters).build());
+
+        let order = gio::Menu::new();
+        self.choices(
+            (&order, &actions),
+            ("sort", ""),
+            [
+                (HomeLibrarySort::DateAdded, words.date_added.as_str()),
+                (HomeLibrarySort::Title, &words.title),
+                (HomeLibrarySort::Author, &words.author),
+                (HomeLibrarySort::Year, &words.year),
+                (HomeLibrarySort::Relevance, &words.relevance),
+            ],
+            &query.sort.unwrap_or(if query.query.trim().is_empty() {
+                HomeLibrarySort::DateAdded
+            } else {
+                HomeLibrarySort::Relevance
+            }),
+            |home, value| {
+                let mut query = home.library.query.borrow_mut();
+                query.saved_search = None;
+                query.sort = Some(value);
+                drop(query);
+                home.read_library();
+            },
+        );
+        w.menus
+            .append(&menu_button("view-sort-descending-symbolic", &words.sort, &order));
+
+        let add = gio::Menu::new();
+        command(
+            &add,
+            "add",
+            &words.add,
+            !query.trash,
+            Box::new(|home| home.edit_library(None)),
+        );
+        let (prompt, extensions) = (words.import_files.clone(), model.library_import_extensions.clone());
+        command(
+            &add,
+            "import",
+            &words.import_files,
+            !query.trash,
+            Box::new(move |home| home.choose_import(&prompt, &extensions)),
+        );
+        command(
+            &add,
+            "collection-new",
+            &words.new_collection,
+            true,
+            Box::new(|home| home.name_library(false)),
+        );
+        w.menus.append(&menu_button("list-add-symbolic", &words.add, &add));
+
+        let more = gio::Menu::new();
+        command(
+            &more,
+            "all",
+            &words.select_all,
+            view.total > 0 && view.total <= view.selection_limit,
+            Box::new(|home| home.load_library(false, true)),
+        );
+        command(
+            &more,
+            "save-search",
+            &words.save_search,
+            query.saved_search.is_none(),
+            Box::new(|home| home.name_library(true)),
+        );
+        if let Some(c) = view
+            .collections
+            .iter()
+            .find(|c| Some(&c.id) == query.collection.as_ref())
+            && let Some(revision) = c.revision.clone()
         {
-            row.grab_focus();
+            let group = gio::Menu::new();
+            let (heading, name, title) = (words.rename_collection.clone(), words.name.clone(), c.title.clone());
+            let (collection, rev) = (c.id.clone(), revision.clone());
+            command(
+                &group,
+                "collection-rename",
+                &words.rename_collection,
+                true,
+                Box::new(move |home| {
+                    let (collection, revision) = (collection.clone(), rev.clone());
+                    home.library_prompt((&heading, &name, &heading), &title, true, move |home, name| {
+                        home.change_library(HomeLibraryChange::RenameCollection {
+                            collection,
+                            revision,
+                            name,
+                        })
+                    })
+                }),
+            );
+            let collection = c.id.clone();
+            command(
+                &group,
+                "collection-delete",
+                &words.delete_collection,
+                true,
+                Box::new(move |home| {
+                    home.change_library(HomeLibraryChange::DeleteCollection {
+                        collection: collection.clone(),
+                        revision: revision.clone(),
+                    })
+                }),
+            );
+            more.append_section(None, &group);
+        }
+        w.menus
+            .append(&menu_button("view-more-symbolic", &word("picker-more"), &more));
+
+        let matches = dim(&view.matches);
+        matches.set_hexpand(true);
+        w.found.append(&matches);
+        let flat = |label: &str, run: fn(&Rc<Home>)| {
+            let button = button(label, false);
+            button.add_css_class("flat");
+            self.on_click(&button, run);
+            w.found.append(&button);
+        };
+        if view.can_undo {
+            flat(&words.undo, |home| home.change_library(HomeLibraryChange::Undo {}));
+        }
+        let unfiltered = HomeLibraryQuery {
+            sort: query.sort,
+            selected: query.selected.clone(),
+            offset: query.offset,
+            ..Default::default()
+        };
+        if *query != unfiltered {
+            flat(&words.clear_filters, |home| {
+                home.filter_library(|query| *query = HomeLibraryQuery::default())
+            });
         }
     }
 
-    fn dropdown<'a, T: Clone + PartialEq + 'static>(
+    fn library_bar(self: &Rc<Self>) {
+        use HomeLibraryChange::*;
+        let Some(w) = self.library.widgets.get() else { return };
+        let state = self.library.view.borrow();
+        let Some(view) = state.as_ref() else { return };
+        let words = &view.words;
+        let n = self.library.chosen.borrow().len();
+        let bar = &w.bar;
+        bar.set_visible(n > 0);
+        bar.remove_all();
+        if n == 0 {
+            return;
+        }
+        bar.append(&dim(&n.to_string()));
+        let action = |name: &str, run: fn(&Rc<Home>)| {
+            let b = button(name, false);
+            self.on_click(&b, run);
+            bar.append(&b);
+        };
+        action(&words.cancel, |h| {
+            h.library.chosen.borrow_mut().clear();
+            if let Some(w) = h.library.widgets.get() {
+                w.selection.unselect_all();
+            }
+            h.library_bar();
+        });
+        if view.query.trash {
+            action(&words.restore, |h| {
+                h.change_library(Restore {
+                    items: h.library.items(),
+                })
+            });
+            action(&words.delete_permanently, |h| {
+                let v = h.library.view.borrow();
+                let Some(words) = v.as_ref().map(|v| &v.words) else {
+                    return;
+                };
+                h.confirm_library(
+                    &words.confirm_delete,
+                    &words.delete_permanently,
+                    DeletePermanently {
+                        items: h.library.items(),
+                        confirmed: true,
+                    },
+                );
+            });
+            return;
+        }
+        action(&words.cite, |h| {
+            h.run(HomeWork::CopyCitation {
+                items: h.library.ids(),
+                app: None,
+            })
+        });
+        if n == 1 {
+            action(&words.open, |h| {
+                h.run(HomeWork::OpenReference {
+                    item: h.library.ids().remove(0),
+                })
+            });
+        }
+        let menu = gio::Menu::new();
+        let actions = gio::SimpleActionGroup::new();
+        bar.insert_action_group("home", Some(&actions));
+        let command = |menu: &gio::Menu, id: &str, label: &str, run: fn(&Rc<Home>)| {
+            self.action(&actions, id, run);
+            menu.append(Some(label), Some(&format!("home.{id}")));
+        };
+        if let Some(model) = self.model.borrow().as_ref() {
+            let exports = gio::Menu::new();
+            Self::append_exports(&exports, &model.exports, "library", |name, choice| {
+                let choice = choice.clone();
+                self.action(&actions, name, move |home| {
+                    home.export_references(home.library.ids(), &choice)
+                });
+            });
+            menu.append_submenu(Some(&words.export), &exports);
+        }
+        command(&menu, "share", &words.share, |h| {
+            h.share_options(HomePackSource::Selection { items: h.library.ids() }, None)
+        });
+        let change = gio::Menu::new();
+        if !view.collections.is_empty() {
+            for (id, add, label) in [
+                ("group-add", true, &words.add_to_collection),
+                ("group-remove", false, &words.remove_from_collection),
+            ] {
+                self.choices(
+                    (&change, &actions),
+                    (id, label),
+                    view.collections.iter().map(|c| (Some(c.id.clone()), c.title.as_str())),
+                    &None,
+                    move |h, id| {
+                        if let Some(collection) = id {
+                            let items = h.library.items();
+                            h.change_library(if add {
+                                AddToCollection { items, collection }
+                            } else {
+                                RemoveFromCollection { items, collection }
+                            });
+                        }
+                    },
+                );
+            }
+        }
+        command(&change, "venue", &words.apply_venue, |h| {
+            let state = h.library.view.borrow();
+            let Some(v) = state.as_ref() else { return };
+            let items = h.library.items();
+            let (heading, apply) = (v.words.venue.clone(), v.words.apply_venue.clone());
+            let before = v
+                .rows
+                .iter()
+                .filter(|r| h.library.chosen.borrow().contains_key(&r.item))
+                .take(5)
+                .map(|r| format!("{} · {}", r.title, r.venue))
+                .collect::<Vec<_>>()
+                .join("\n");
+            h.library_prompt(
+                (&v.words.apply_venue, &v.words.venue, &v.words.preview),
+                "",
+                false,
+                move |h, venue| {
+                    h.confirm_library(
+                        &format!("{before}\n{heading} ({}) → {venue}", items.len()),
+                        &apply,
+                        SetVenue { items, venue },
+                    );
+                },
+            );
+        });
+        if n == 2 {
+            let items = self.library.items();
+            let keep = gio::Menu::new();
+            self.choices(
+                (&keep, &actions),
+                ("merge", ""),
+                items.iter().enumerate().map(|(i, item)| {
+                    (
+                        Some(i),
+                        view.rows
+                            .iter()
+                            .find(|r| r.item == item.item)
+                            .map_or(item.item.key.as_str(), |r| r.title.as_str()),
+                    )
+                }),
+                &None,
+                |h, i| {
+                    let items = h.library.items();
+                    let state = h.library.view.borrow();
+                    let (Some(i), Some(words)) = (i, state.as_ref().map(|v| &v.words)) else {
+                        return;
+                    };
+                    h.confirm_library(
+                        &words.keep,
+                        &words.merge,
+                        Merge {
+                            keep: items[i].clone(),
+                            retire: items[1 - i].clone(),
+                        },
+                    );
+                },
+            );
+            let merge = gio::Menu::new();
+            merge.append_section(Some(&words.keep), &keep);
+            change.append_submenu(Some(&words.merge), &merge);
+        }
+        menu.append_section(None, &change);
+        let end = gio::Menu::new();
+        command(&end, "trash-items", &words.move_to_trash, |h| {
+            h.change_library(Trash {
+                items: h.library.items(),
+            })
+        });
+        menu.append_section(None, &end);
+        bar.append(&menu_button("view-more-symbolic", &word("picker-more"), &menu));
+    }
+
+    fn confirm_library(self: &Rc<Self>, body: &str, apply: &str, change: HomeLibraryChange) {
+        let state = self.library.view.borrow();
+        let dialog = adw::AlertDialog::new(Some(apply), Some(body));
+        let Some(v) = state.as_ref() else { return };
+        responses(&dialog, apply, &v.words.cancel);
+        dialog.set_default_response(Some("cancel"));
+        let weak = Rc::downgrade(self);
+        dialog.choose(Some(&self.window), gio::Cancellable::NONE, move |response| {
+            if response == "save"
+                && let Some(h) = weak.upgrade()
+            {
+                h.change_library(change)
+            }
+        });
+    }
+
+    /// Ask for one line, such as a collection's name.
+    fn library_prompt(
         self: &Rc<Self>,
-        name: &str,
+        (title, name, apply): (&str, &str, &str),
+        value: &str,
+        required: bool,
+        save: impl FnOnce(&Rc<Self>, String) + 'static,
+    ) {
+        let state = self.library.view.borrow();
+        let Some(words) = state.as_ref().map(|v| &v.words) else {
+            return;
+        };
+        let dialog = adw::AlertDialog::new(Some(title), None);
+        let (holder, entry) = field(name, value);
+        entry.set_activates_default(true);
+        dialog.set_extra_child(Some(&holder));
+        responses(&dialog, apply, &words.cancel);
+        if required {
+            require(&dialog, &entry);
+        }
+        AdwDialogExt::set_focus(&dialog, Some(&entry));
+        let weak = Rc::downgrade(self);
+        dialog.choose(Some(&self.window), gio::Cancellable::NONE, move |response| {
+            if response == "save"
+                && let Some(h) = weak.upgrade()
+            {
+                save(&h, entry.text().into())
+            }
+        });
+    }
+
+    /// One choice among several, the current one marked: a submenu, or plain items without a label.
+    fn choices<'a, T: Clone + PartialEq + 'static>(
+        self: &Rc<Self>,
+        (menu, actions): (&gio::Menu, &gio::SimpleActionGroup),
+        (id, label): (&str, &str),
         options: impl IntoIterator<Item = (T, &'a str)>,
         value: &T,
         changed: impl Fn(&Rc<Self>, T) + 'static,
-    ) -> gtk::DropDown {
+    ) {
         let (values, labels): (Vec<_>, Vec<_>) = options.into_iter().unzip();
-        let dropdown = gtk::DropDown::from_strings(&labels);
-        dropdown.update_property(&[gtk::accessible::Property::Label(name)]);
-        if let Some(index) = values.iter().position(|choice| choice == value) {
-            dropdown.set_selected(index as u32);
-        }
+        let current = values
+            .iter()
+            .position(|choice| choice == value)
+            .map_or(-1, |index| index as i32);
+        let action = gio::SimpleAction::new_stateful(id, Some(glib::VariantTy::INT32), &current.to_variant());
         let home = Rc::downgrade(self);
-        dropdown.connect_selected_notify(move |dropdown| {
-            if let (Some(home), Some(choice)) = (home.upgrade(), values.get(dropdown.selected() as usize)) {
+        action.connect_activate(move |_, chosen| {
+            if let Some(home) = home.upgrade()
+                && let Some(choice) = chosen
+                    .and_then(|index| index.get::<i32>())
+                    .and_then(|index| values.get(index as usize))
+            {
                 changed(&home, choice.clone());
             }
         });
-        dropdown
+        actions.add_action(&action);
+        let items = gio::Menu::new();
+        for (index, label) in labels.into_iter().enumerate() {
+            // A menu reads one underscore as an access key.
+            let item = gio::MenuItem::new(Some(&label.replace('_', "__")), None);
+            item.set_action_and_target_value(Some(&format!("home.{id}")), Some(&(index as i32).to_variant()));
+            items.append_item(&item);
+        }
+        if label.is_empty() {
+            menu.append_section(None, &items);
+        } else {
+            menu.append_submenu(Some(label), &items);
+        }
     }
 
     fn filter_library(self: &Rc<Self>, filter: impl FnOnce(&mut HomeLibraryQuery)) {
@@ -428,6 +948,9 @@ impl Home {
                 return;
             }
             query.saved_search = None;
+            query.offset = 0;
+            query.selected = None;
+            self.library.chosen.borrow_mut().clear();
         }
         self.library.detail.set(false);
         self.read_library();
@@ -465,26 +988,15 @@ impl Home {
         } else {
             &words.new_collection
         };
-        let dialog = adw::AlertDialog::new(Some(heading), None);
-        let name = field(&words.name, "");
-        dialog.set_extra_child(Some(&name.0));
-        responses(&dialog, &words.save, &words.cancel);
-        let home = Rc::downgrade(self);
-        dialog.choose(Some(&self.window), gio::Cancellable::NONE, move |response| {
-            if response == "save"
-                && let Some(home) = home.upgrade()
-            {
-                let name = name.1.text().into();
-                let change = if search {
-                    HomeLibraryChange::SaveSearch {
-                        name,
-                        query: home.library.query.borrow().clone(),
-                    }
-                } else {
-                    HomeLibraryChange::CreateCollection { name }
-                };
-                home.change_library(change);
-            }
+        self.library_prompt((heading, &words.name, heading), "", true, move |home, name| {
+            home.change_library(if search {
+                HomeLibraryChange::SaveSearch {
+                    name,
+                    query: home.library.query.borrow().clone(),
+                }
+            } else {
+                HomeLibraryChange::CreateCollection { name }
+            })
         });
     }
 
@@ -499,7 +1011,9 @@ impl Home {
         let title = field(&words.title, existing.as_ref().map_or("", |row| &row.title));
         let author = field(&words.author, existing.as_ref().map_or("", |row| &row.author));
         let year = field(&words.year, existing.as_ref().map_or("", |row| &row.year));
-        for holder in [&title.0, &author.0, &year.0] {
+        let key = field(&words.key, existing.as_ref().map_or("", |r| &r.key));
+        let venue = field(&words.venue, existing.as_ref().map_or("", |r| &r.venue));
+        for holder in [&title.0, &author.0, &year.0, &key.0, &venue.0] {
             fields.append(holder);
         }
         let notes = gtk::TextView::builder()
@@ -514,13 +1028,8 @@ impl Home {
         fields.append(&framed(&notes, 84));
         dialog.set_extra_child(Some(&fields));
         responses(&dialog, &words.save, &words.cancel);
-        dialog.set_response_enabled("save", !title.1.text().trim().is_empty());
-        let watch = dialog.downgrade();
-        title.1.connect_changed(move |entry| {
-            if let Some(dialog) = watch.upgrade() {
-                dialog.set_response_enabled("save", !entry.text().trim().is_empty());
-            }
-        });
+        require(&dialog, &title.1);
+        AdwDialogExt::set_focus(&dialog, Some(&title.1));
         let home = Rc::downgrade(self);
         dialog.choose(Some(&self.window), gio::Cancellable::NONE, move |response| {
             if response == "save"
@@ -539,12 +1048,16 @@ impl Home {
                         title,
                         author,
                         year,
+                        key: key.1.text().into(),
+                        venue: venue.1.text().into(),
                         notes,
                     },
                     None => HomeLibraryChange::Add {
                         title,
                         author,
                         year,
+                        key: key.1.text().into(),
+                        venue: venue.1.text().into(),
                         notes,
                     },
                 };
@@ -552,6 +1065,16 @@ impl Home {
             }
         });
     }
+}
+
+fn menu_button(icon: &str, name: &str, menu: &gio::Menu) -> gtk::MenuButton {
+    let shown = gtk::MenuButton::builder()
+        .icon_name(icon)
+        .tooltip_text(name)
+        .menu_model(menu)
+        .build();
+    shown.update_property(&[gtk::accessible::Property::Label(name)]);
+    shown
 }
 
 fn filter_choices<'a>(
@@ -569,14 +1092,27 @@ fn field(name: &str, value: &str) -> (gtk::Box, gtk::Entry) {
     let holder = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
     let entry = gtk::Entry::builder()
         .text(value)
+        .activates_default(true)
         .input_hints(gtk::InputHints::NO_SPELLCHECK)
         .build();
     let title = label(name);
+    title.set_selectable(false);
     title.set_mnemonic_widget(Some(&entry));
     entry.update_property(&[gtk::accessible::Property::Label(name)]);
     holder.append(&title);
     holder.append(&entry);
     (holder, entry)
+}
+
+fn require(dialog: &adw::AlertDialog, entry: &gtk::Entry) {
+    let filled = |entry: &gtk::Entry| !entry.text().trim().is_empty();
+    dialog.set_response_enabled("save", filled(entry));
+    let watch = dialog.downgrade();
+    entry.connect_changed(move |entry| {
+        if let Some(dialog) = watch.upgrade() {
+            dialog.set_response_enabled("save", filled(entry));
+        }
+    });
 }
 
 fn responses(dialog: &adw::AlertDialog, save: &str, cancel: &str) {

@@ -80,15 +80,6 @@ public sealed partial class IbisWindow : Window
         DropHint.Text = words.DropDocument;
         CancelButton.Content = words.Cancel;
         LibraryItem.Content = LibraryTitle.Text = loaded.Sections.First(row => row.Section == HomeSection.Library).Title;
-        LibrarySearch.PlaceholderText = words.SearchReferences;
-        AutomationProperties.SetName(LibrarySearch, words.SearchReferences);
-        AutomationProperties.SetName(LibraryRows, words.AllReferences);
-        AutomationProperties.SetHelpText(LibraryRows, words.Peek);
-        AutomationProperties.SetName(LibraryYear, words.Year);
-        ToolTipService.SetToolTip(LibraryYear, words.Year);
-        LibraryPrevious.Content = words.Previous;
-        LibraryNext.Content = words.Next;
-        PeekHeading.Text = words.Peek;
         LibraryRefresh.Content = words.Refresh;
         DocumentItem.Content = loaded.Sections.First(row => row.Section == HomeSection.ThisDocument).Title;
         CitedItem.Content = CitedTitle.Text = loaded.Sections.First(row => row.Section == HomeSection.Cited).Title;
@@ -154,7 +145,6 @@ public sealed partial class IbisWindow : Window
         RefreshControls();
         if (model is null || busy)
             return;
-        LibraryScroll.ChangeView(null, 0, null, true);
         if (ReferenceEquals(args.SelectedItem, CitedItem))
             await ReadCitedAsync();
         else if (ReferenceEquals(args.SelectedItem, LibraryItem))
@@ -440,14 +430,14 @@ public sealed partial class IbisWindow : Window
         if (sender is not Button { DataContext: CitedReference reference })
             return;
 
-        await RunAsync(client => CopyCitationAsync(client, reference.Item, reference.App, CitedStatus));
+        await RunAsync(client => CopyCitationAsync(client, [reference.Item], reference.App, CitedStatus));
         if (sender is Button { IsLoaded: true } button && ReferenceEquals(button.DataContext, reference))
             button.Focus(FocusState.Programmatic);
     }
 
-    private async Task CopyCitationAsync(PickerEngine client, ItemRef item, string? app, TextBlock status)
+    private async Task CopyCitationAsync(PickerEngine client, ItemRef[] items, string? app, TextBlock status)
     {
-        if (await JobAsync(client, new HomeWorkCopyCitation([item], app)) is not HomeResultCopied copied)
+        if (await JobAsync(client, new HomeWorkCopyCitation(items, app)) is not HomeResultCopied copied)
             return;
 
         if (CopyText(copied.Text, copied.Html, copied.Rtf))
@@ -478,7 +468,11 @@ public sealed partial class IbisWindow : Window
     private Task OpenReferenceAsync(ItemRef item) => RunAsync(async client =>
     {
         if (await JobAsync(client, new HomeWorkOpenReference(item)) is HomeResultOpen reference)
-            await OpenLinkAsync(reference.Uri);
+        {
+            var uri = new Uri(reference.Uri);
+            if (uri.IsFile) await OpenDocumentAsync(uri.LocalPath);
+            else await OpenLinkAsync(reference.Uri);
+        }
     });
 
     private MenuFlyout CitedMenu(ItemRef[] items, string title, ItemRef? reference = null)
@@ -678,8 +672,6 @@ public sealed partial class IbisWindow : Window
         busy = true;
         JobStatus.Text = "";
         LibraryStatus.Text = CitedStatus.Text = "";
-        if (libraryStatus is not null)
-            libraryStatus.Visibility = Visibility.Collapsed;
         Problem.IsOpen = false;
         RefreshControls();
         try
@@ -714,6 +706,8 @@ public sealed partial class IbisWindow : Window
                 }
                 else if (pendingDrops.TryDequeue(out var drop))
                     _ = RunAsync(drop);
+                else if (pendingSearch is { } text)
+                    _ = SearchLibraryAsync(text);
             }
         }
     }
@@ -878,15 +872,10 @@ public sealed partial class IbisWindow : Window
         foreach (var button in ReviewControls.Children.OfType<Button>())
             button.IsEnabled = tools?.Review.Primary.Kind != ReviewKind.Bibliography || documentList is not null;
         CitedHeader.Visibility = CitedContent.Visibility = cited ? Visibility.Visible : Visibility.Collapsed;
-        LocalLibrary.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
-        LocalLibrary.IsHitTestVisible = !busy;
         LibraryScroll.IsEnabled = !cited || !busy;
         DocumentActions.IsEnabled = CitedScope.IsEnabled = CitedStyle.IsEnabled = CitedHistory.IsEnabled = CitedRefresh.IsEnabled = !busy;
-        SourceBrowser.Visibility = library && overview?.Page is not null ? Visibility.Visible : Visibility.Collapsed;
-        LibraryRefresh.IsEnabled = LibrarySearch.IsEnabled = LibraryYear.IsEnabled = LibraryRows.IsEnabled = !busy;
-        LibraryPrevious.IsEnabled = !busy && overview?.Page?.Previous is not null;
-        LibraryNext.IsEnabled = !busy && overview?.Page?.Next is not null;
-        foreach (var control in LibraryActions.Children.Concat(ReferenceActions.Children).OfType<Button>())
+        LibraryRefresh.IsEnabled = !busy;
+        foreach (var control in LibraryActions.Children.OfType<Button>())
             control.IsEnabled = !busy;
         UndoChange.IsEnabled = !busy;
         Activity.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
