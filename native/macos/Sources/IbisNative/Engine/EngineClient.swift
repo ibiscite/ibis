@@ -316,7 +316,7 @@ final class EngineClient: @unchecked Sendable {
                 home.continuation.finish()
                 self.home = nil
             }
-        case .settings: settingsListener?.yield(())
+        case .settings, .library: settingsListener?.yield(())
         case .preview(let job, let reply) where change.session == changeCursor?.session && change.revision == job:
             previews[job]?.complete(reply)
         case .peek(let includePdf, let item, let peek) where change.session == changeCursor?.session:

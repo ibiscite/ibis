@@ -89,10 +89,15 @@ and deployment IDs outside the checkout.
    click **Allow**. Cancel or a 60-second timeout grants nothing.
 4. In Chrome on Mac, Windows and Ubuntu, check **Connections → Add to
    Google Docs** in Settings and confirm the pairing notice on each system.
+   Deny once, allow, then pair from a second sidebar. The first should
+   return focus to Connect without retrying. Disconnect and pair again.
+   Accept an IME candidate with Enter and check that nothing was inserted.
    Insert two references, edit a page, insert a bibliography at a paragraph
    boundary, refresh, then change from APA to Chicago author-date. After
    each change, undo once and refresh to check that both the visible text
    and the stored citation agree. Redo or repeat the change before continuing.
+   Hand-edit a citation. Refresh, choose Keep, then Restore. Check the
+   other citation stays in place and the edit survives until Restore.
    Close and reopen the Doc. Try **File → Make a copy** and copy-paste into
    another Doc. Refresh both and capture the sidebar on each OS. These
    checks are **not run**.
@@ -121,10 +126,11 @@ Advanced Docs footnote creation would need a separate integration.
 The server binds only `http://127.0.0.1:37478`. Every request needs the
 literal Host and pinned Origin. A JSON POST to `/pair` sends a unique
 notice to the native app. Only an affirmative reply matching that notice
-on the app pipe issues a bearer token. The sidebar saves it in user
-properties. Re-pairing or quitting Ibis revokes the grant. POST `/rpc`
-checks that token and exposes only `styles`, Google Docs `fields` and the
-sidebar's picker turns. The picker opens the app's chosen library without
+on the app pipe issues a bearer token. The open sidebar alone holds it in memory.
+Disconnect, re-pairing or quitting Ibis revokes the grant. After closing the
+sidebar or losing the connection, choose Connect to Ibis again. POST `/rpc`
+checks that token and exposes only Disconnect, styles, field review,
+Google Docs fields and the sidebar's picker turns. The picker opens the app's chosen library without
 a native target. It always returns editable citations, even with editable
 Word citations off, and cannot append to a project file. The shared session
 acknowledges a grant, writes once and reports the outcome before reloading

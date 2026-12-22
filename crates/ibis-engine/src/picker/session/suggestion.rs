@@ -22,8 +22,7 @@ impl SuggestionRead {
         format: Option<String>,
         language: Language,
         details: RowDetails,
-        selection: bool,
-        titles: Vec<String>,
+        selection_titles: Option<Vec<String>>,
         wake: Option<Arc<dyn Fn() + Send + Sync>>,
         change: Option<Completion>,
     ) -> Option<Self> {
@@ -53,9 +52,7 @@ impl SuggestionRead {
                     }) {
                         return Some(card);
                     }
-                    if !selection {
-                        return None;
-                    }
+                    let titles = selection_titles?;
                     // Without Better BibTeX, the titles the shell read name the selection.
                     let selected = reading
                         .selected_items(port, Duration::from_secs(1))
@@ -63,9 +60,7 @@ impl SuggestionRead {
                     worker.check().ok()?;
                     SuggestionCard::selection(&engine, selected, format, language, details, &worker)
                 })();
-                if send.send(found).is_ok()
-                    && !worker.is_cancelled()
-                {
+                if send.send(found).is_ok() && !worker.is_cancelled() {
                     if let Some(wake) = wake {
                         wake();
                     }
@@ -121,7 +116,7 @@ fn titled(
         let LibraryObject::Record(record) = &object.object else {
             continue;
         };
-        if !reading.reads(&record.id.library) {
+        if !reading.reads(&engine.manager_counterpart(&record.id).library) {
             continue;
         }
         let Some(title) = record.csl.get("title").and_then(serde_json::Value::as_str) else {
@@ -211,10 +206,10 @@ impl SuggestionCard {
                     && !label.chars().any(char::is_control)
             })?,
         };
-        let item = ItemRef {
+        let item = engine.manager_counterpart(&ItemRef {
             library,
             key: highlight.parent_key,
-        };
+        });
         let snapshot = engine.snapshot().ok()?;
         let row = super::super::row(snapshot.get(&item)?, language, details)?;
         let short = crate::catalogue::say(language, "locator-short-page", &[]);
@@ -256,7 +251,15 @@ impl SuggestionCard {
         let entries: Vec<(PickerRow, PickerDetails)> = selected
             .iter()
             .filter(|item| seen.insert((*item).clone()))
-            .filter_map(|item| super::super::row(snapshot.get(item)?, language, details))
+            .filter_map(|item| {
+                super::super::row(
+                    snapshot
+                        .get(item)
+                        .or_else(|| snapshot.get(&engine.manager_counterpart(item)))?,
+                    language,
+                    details,
+                )
+            })
             .map(|row| (row, PickerDetails::default()))
             .collect();
         let (first, _) = entries.first()?;

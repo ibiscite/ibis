@@ -20,8 +20,8 @@ pub(crate) use zotero::Pdf;
 pub(crate) use folder::csl as pdf_fields;
 pub use folder::{KEEP_BATCH, Kept};
 pub use ibis_core::contract::write::{MAX_PENDING, MAX_PROPOSAL_BYTES, WriteProblem};
-pub(crate) use key::KeyStyle;
 pub use key::citation_key;
+pub(crate) use key::{ImportKeys, KeyStyle};
 pub(crate) use review::{authorize_zotero, state as review_state};
 pub use store::{MAX_BACKUPS, Proposals};
 
@@ -294,7 +294,7 @@ pub fn enabled(path: &Path, app: Option<&str>) -> bool {
 
 fn permission(saved: Option<&settings::Settings>, app: &str) -> Result<(), WriteProblem> {
     saved
-        .filter(|saved| !saved.device.pause_ai && agent_access::adding_enabled(saved, app))
+        .filter(|saved| agent_access::adding_enabled(saved, app))
         .map(|_| ())
         .ok_or(WriteProblem::AddingDisabled)
 }

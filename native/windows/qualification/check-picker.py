@@ -124,7 +124,7 @@ def run_references(executable, environment):
 
     library, = action("spotlight-libraries")["libraries"]
     picker_request(cli, environment, "system/spotlight-change", {"library": library["id"], "enabled": True})
-    hits = action("desktop-search", query="invented")["references"]
+    hits = action("desktop-search", query="invented")["rows"]
     ids = {hit["title"]: hit["id"] for hit in hits}
     module = load_driver()
     driver = module.Windows()

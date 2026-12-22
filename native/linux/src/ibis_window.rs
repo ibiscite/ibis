@@ -1747,21 +1747,41 @@ impl Home {
             line.append(&self.addition_button("ai-add-confirm-no", move || AiAdditionDecision::DontAdd { id: id.clone() }));
             self.page.append(&line);
         }
-        if !state.unreviewed.is_empty() {
-            let keep_all = self.addition_button("ai-add-keep-all", || AiAdditionDecision::KeepAll {});
+        if let Some(batch) = state.keep_all.clone() {
+            let keep_all = self.addition_button("ai-add-keep-all", move || batch.clone());
             keep_all.set_halign(gtk::Align::Start);
             self.page.append(&keep_all);
+        }
+        if !state.unreviewed.is_empty() {
             let group = adw::PreferencesGroup::new();
             for entry in &state.unreviewed {
                 let row = adw::ActionRow::builder()
                     .title(&entry.title)
-                    .subtitle(format!("{} · {}", entry.app, entry.library))
+                    .subtitle(&entry.detail)
                     .use_markup(false)
                     .build();
                 let id = entry.id.clone();
                 row.add_suffix(&self.addition_button("ai-add-keep", move || AiAdditionDecision::Keep { id: id.clone() }));
                 let id = entry.id.clone();
-                let remove = self.addition_button("ai-add-remove", move || AiAdditionDecision::Remove { id: id.clone() });
+                let remove = button(&word("ai-add-remove"), false);
+                remove.set_valign(gtk::Align::Center);
+                let (title, detail) = (entry.title.clone(), entry.detail.clone());
+                self.on_click(&remove, move |home| {
+                    let dialog = adw::AlertDialog::new(Some(&title), Some(&detail));
+                    dialog.set_heading_use_markup(false);
+                    dialog.set_body_use_markup(false);
+                    dialog.add_responses(&[("cancel", &word("writing-cancel")), ("remove", &word("ai-add-remove"))]);
+                    dialog.set_default_response(Some("cancel"));
+                    dialog.set_close_response("cancel");
+                    dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+                    let (home, id) = (home.clone(), id.clone());
+                    glib::spawn_future_local(async move {
+                        if dialog.choose_future(Some(&home.window)).await == "remove" {
+                            let decision = AiAdditionDecision::Remove { id };
+                            home.read_ai_additions(home.ai_offset.get(), Some(SystemReferenceChange::ReviewAiAddition { decision }));
+                        }
+                    });
+                });
                 remove.add_css_class("destructive-action");
                 row.add_suffix(&remove);
                 group.add(&row);

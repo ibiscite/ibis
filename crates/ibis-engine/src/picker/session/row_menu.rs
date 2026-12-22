@@ -220,6 +220,14 @@ impl PickerSession {
         available
     }
 
+    // Word exposes a toolbar for the highlighted result only. Check this
+    // same scope on dispatch, including commands that bypass the normal menu.
+    fn row_allowed(&self, item: &ItemRef, action: PickerRowAction) -> bool {
+        !self.word_pane()
+            || (self.highlight.as_ref() == Some(item)
+                && matches!(action, PickerRowAction::CopyCitation | PickerRowAction::OpenPdf))
+    }
+
     fn row_page(&self, item: &ItemRef) -> Option<NonZeroU32> {
         self.pending().into_iter().find_map(|entry| {
             let locator = entry.details.locator?;
@@ -289,12 +297,13 @@ impl PickerSession {
                             bibdesk: bibdesk && lookup.is_none(),
                         },
                     ))
+                    .filter(|(id, _)| self.row_allowed(&row.id, *id))
                     .map(|(id, label)| PickerRowCommand {
                         id,
                         label: crate::catalogue::say(self.language, label, &[]),
                     })
                     .collect::<Vec<_>>();
-                Some((row.id.clone(), commands))
+                (!commands.is_empty()).then(|| (row.id.clone(), commands))
             });
         for (item, commands) in rows {
             match menus.iter_mut().find(|menu| menu.commands == commands) {
@@ -315,7 +324,7 @@ impl PickerSession {
         action: PickerRowAction,
     ) -> Result<PickerState, EngineError> {
         use PickerRowAction::*;
-        if self.practice || !self.opening.ready() || self.palette_input().is_some() {
+        if self.practice || !self.opening.ready() || self.palette_input().is_some() || !self.row_allowed(item, action) {
             return Err(ErrorCode::Usage.into());
         }
         let row = self
@@ -361,7 +370,7 @@ impl PickerSession {
                 let status = engine.online_status();
                 let retracted = engine
                     .zotero_reading_now()
-                    .is_some_and(|zotero| zotero.retracted(&record.id));
+                    .is_some_and(|zotero| zotero.retracted(&engine.manager_counterpart(&record.id)));
                 super::super::flag(status.as_deref(), record, retracted, self.language)?.1
             });
             Some(page.ok_or(ErrorCode::NotFound)?)

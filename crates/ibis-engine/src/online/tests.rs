@@ -6,6 +6,7 @@ use std::io::{BufRead, Read, Write};
 use std::sync::{Arc, Mutex, Weak};
 use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, LazyBuffers, NextTimeout, Transport};
 
+mod catalogues;
 mod web_legal;
 
 #[derive(Debug)]
@@ -163,6 +164,10 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
         headers: headers.clone(),
         body,
     };
+    if let Some(reply) = catalogues::reply(path, target) {
+        send_reply(socket, "200 OK", "", reply);
+        return request;
+    }
     if let Some((status, extra, reply)) = web_legal::reply(path, target) {
         send_reply(socket, status, extra, reply);
         return request;
@@ -1269,6 +1274,10 @@ fn authoritative_ai_additions_are_immediately_citable_without_confirmation() {
         &WriteProblem::AlreadyInLibrary.problem()
     );
 
+    engine
+        .review_ai_addition(&settings, state.keep_all.unwrap(), &cancel)
+        .unwrap();
+    assert_eq!(review_state(&settings, Language::default(), 0).unwrap().count, 0);
     let mismatch = add(
         "10.5555/lanterns",
         json!({"type":"book","title":"A totally different invented work"})

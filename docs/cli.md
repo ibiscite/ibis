@@ -526,7 +526,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | Option | Does |
 | --- | --- |
 | `TEXT` | Citations or a reference list, or a text file that holds one. Omit to read stdin. |
-| `--online` | Resolve cited DOIs that are missing locally, and check every matched DOI for retractions, if Online actions are enabled. |
+| `--online` | Resolve missing DOIs and case citations online, and check every matched DOI for retractions, if Online actions are enabled. |
 | `--search` | With `online`: also search Crossref, then OpenAlex, by title for references that have no identifier or whose DOI no registry knows. |
 | `--related DIRECTION` | With --online and one DOI, ask OpenAlex for up to 25 references or citing works |
 

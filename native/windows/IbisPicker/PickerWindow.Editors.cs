@@ -20,7 +20,7 @@ public sealed partial class PickerWindow
                         return;
                     if (change is EventAiAdditions { State: var state } && notificationArea is { } tray)
                     {
-                        tray.PendingAdditions = state.Count > 0 ? state.Label : state.Confirmation?.Title;
+                        tray.PendingAdditions = state.Count > 0 ? state.Label : null;
                         await RefreshTrayAsync(client, tray);
                     }
                     if (change is EventUpdate update)

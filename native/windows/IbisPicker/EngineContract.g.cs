@@ -596,9 +596,8 @@ internal sealed class AccentConverter : JsonConverter<Accent>
 }
 
 public sealed partial record AiAddition(
-    [property: JsonPropertyName("app"), JsonRequired] string App,
+    [property: JsonPropertyName("detail"), JsonRequired] string Detail,
     [property: JsonPropertyName("id"), JsonRequired] string Id,
-    [property: JsonPropertyName("library"), JsonRequired] string Library,
     [property: JsonPropertyName("title"), JsonRequired] string Title);
 
 public sealed partial record AiAdditionConfirmation(
@@ -620,7 +619,8 @@ public sealed partial record AiAdditionDecisionDontAdd(
     [property: JsonPropertyName("id"), JsonRequired] string Id) : AiAdditionDecision;
 public sealed partial record AiAdditionDecisionKeep(
     [property: JsonPropertyName("id"), JsonRequired] string Id) : AiAdditionDecision;
-public sealed partial record AiAdditionDecisionKeepAll : AiAdditionDecision;
+public sealed partial record AiAdditionDecisionKeepAll(
+    [property: JsonPropertyName("ids"), JsonRequired] string[] Ids) : AiAdditionDecision;
 public sealed partial record AiAdditionDecisionRemove(
     [property: JsonPropertyName("id"), JsonRequired] string Id) : AiAdditionDecision;
 public sealed partial record AiAdditionDecisionAcknowledge(
@@ -636,6 +636,7 @@ public sealed partial record AiAdditionState(
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("unreviewed"), JsonRequired] AiAddition[] Unreviewed,
     [property: JsonPropertyName("confirmation")] AiAdditionConfirmation? Confirmation = null,
+    [property: JsonPropertyName("keep_all")] AiAdditionDecision? KeepAll = null,
     [property: JsonPropertyName("next")] ulong? Next = null,
     [property: JsonPropertyName("previous")] ulong? Previous = null,
     [property: JsonPropertyName("receipt")] AiAdditionReceipt? Receipt = null);
@@ -1480,6 +1481,15 @@ internal sealed class DensityConverter : JsonConverter<Density>
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record DesktopRow(
+    [property: JsonPropertyName("authors"), JsonRequired] string[] Authors,
+    [property: JsonPropertyName("full_byline"), JsonRequired] string FullByline,
+    [property: JsonPropertyName("id"), JsonRequired] string Id,
+    [property: JsonPropertyName("kind"), JsonRequired] PickerRowKind Kind,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("item_type")] string? ItemType = null,
+    [property: JsonPropertyName("year")] string? Year = null);
+
 [JsonConverter(typeof(DestinationSendConverter))]
 public enum DestinationSend { Confirmed, Unconfirmed }
 
@@ -1853,7 +1863,8 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 public abstract partial record Event;
 public sealed partial record EventLibrary(
     [property: JsonPropertyName("libraries"), JsonRequired] ulong Libraries,
-    [property: JsonPropertyName("objects"), JsonRequired] ulong Objects) : Event;
+    [property: JsonPropertyName("objects"), JsonRequired] ulong Objects,
+    [property: JsonPropertyName("sync")] SyncHealth? Sync = null) : Event;
 public sealed partial record EventSettings(
     [property: JsonPropertyName("pause_ai"), JsonRequired] bool PauseAi,
     [property: JsonPropertyName("preferences"), JsonRequired] SettingsPreferences Preferences,
@@ -3052,12 +3063,15 @@ internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
 }
 
 [JsonConverter(typeof(OnlineServiceConverter))]
-public enum OnlineService { Crossref, Pubmed, Arxiv, OpenLibrary, Openalex, Wikidata, Wayback, Websites, Unpaywall, Orcid }
+public enum OnlineService { ClinicalTrials, FederalRegister, CourtListener, Crossref, Pubmed, Arxiv, OpenLibrary, Openalex, Wikidata, Wayback, Websites, Unpaywall, Orcid }
 
 internal sealed class OnlineServiceConverter : JsonConverter<OnlineService>
 {
     internal static OnlineService? Parse(string? wire) => wire switch
     {
+        "clinical-trials" => OnlineService.ClinicalTrials,
+        "federal-register" => OnlineService.FederalRegister,
+        "court-listener" => OnlineService.CourtListener,
         "crossref" => OnlineService.Crossref,
         "pubmed" => OnlineService.Pubmed,
         "arxiv" => OnlineService.Arxiv,
@@ -3073,6 +3087,9 @@ internal sealed class OnlineServiceConverter : JsonConverter<OnlineService>
 
     internal static string Wire(OnlineService value) => value switch
     {
+        OnlineService.ClinicalTrials => "clinical-trials",
+        OnlineService.FederalRegister => "federal-register",
+        OnlineService.CourtListener => "court-listener",
         OnlineService.Crossref => "crossref",
         OnlineService.Pubmed => "pubmed",
         OnlineService.Arxiv => "arxiv",
@@ -5252,6 +5269,7 @@ public sealed partial record SettingsAiAction(
     [property: JsonPropertyName("request"), JsonRequired] SettingsAiChangeRequest Request);
 
 public sealed partial record SettingsAiActivity(
+    [property: JsonPropertyName("succeeded"), JsonRequired] bool Succeeded,
     [property: JsonPropertyName("time"), JsonRequired] ulong Time,
     [property: JsonPropertyName("tool"), JsonRequired] string Tool,
     [property: JsonPropertyName("library")] string? Library = null,
@@ -6587,6 +6605,55 @@ public sealed partial record Subscribe(
     [property: JsonPropertyName("desktop")] bool? Desktop = null,
     [property: JsonPropertyName("resume")] string? Resume = null);
 
+public sealed partial record SyncHealth(
+    [property: JsonPropertyName("conflicts"), JsonRequired] ulong Conflicts,
+    [property: JsonPropertyName("local_saved"), JsonRequired] ulong LocalSaved,
+    [property: JsonPropertyName("outstanding_files"), JsonRequired] ulong OutstandingFiles,
+    [property: JsonPropertyName("waiting_for_peers"), JsonRequired] ulong WaitingForPeers,
+    [property: JsonPropertyName("compacted_through")] long? CompactedThrough = null,
+    [property: JsonPropertyName("last_folder_write")] ulong? LastFolderWrite = null,
+    [property: JsonPropertyName("last_peer_acknowledgement")] ulong? LastPeerAcknowledgement = null,
+    [property: JsonPropertyName("not_syncing_since")] ulong? NotSyncingSince = null,
+    [property: JsonPropertyName("problem")] SyncProblem? Problem = null);
+
+[JsonConverter(typeof(SyncProblemConverter))]
+public enum SyncProblem { Folder, Waiting, Format, Damaged, Fork, Limit, Rejoin, Review }
+
+internal sealed class SyncProblemConverter : JsonConverter<SyncProblem>
+{
+    internal static SyncProblem? Parse(string? wire) => wire switch
+    {
+        "folder" => SyncProblem.Folder,
+        "waiting" => SyncProblem.Waiting,
+        "format" => SyncProblem.Format,
+        "damaged" => SyncProblem.Damaged,
+        "fork" => SyncProblem.Fork,
+        "limit" => SyncProblem.Limit,
+        "rejoin" => SyncProblem.Rejoin,
+        "review" => SyncProblem.Review,
+        _ => null,
+    };
+
+    internal static string Wire(SyncProblem value) => value switch
+    {
+        SyncProblem.Folder => "folder",
+        SyncProblem.Waiting => "waiting",
+        SyncProblem.Format => "format",
+        SyncProblem.Damaged => "damaged",
+        SyncProblem.Fork => "fork",
+        SyncProblem.Limit => "limit",
+        SyncProblem.Rejoin => "rejoin",
+        SyncProblem.Review => "review",
+        _ => throw new JsonException($"Unknown SyncProblem {value}"),
+    };
+
+    public override SyncProblem Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown SyncProblem");
+
+    public override void Write(Utf8JsonWriter writer, SyncProblem value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SystemActionPickerLink), "picker-link")]
 [JsonDerivedType(typeof(SystemActionSearch), "search")]
@@ -6603,6 +6670,7 @@ public sealed partial record Subscribe(
 [JsonDerivedType(typeof(SystemActionMcpClients), "mcp-clients")]
 [JsonDerivedType(typeof(SystemActionMcpSetup), "mcp-setup")]
 [JsonDerivedType(typeof(SystemActionDesktopSearch), "desktop-search")]
+[JsonDerivedType(typeof(SystemActionDesktopReferences), "desktop-references")]
 [JsonDerivedType(typeof(SystemActionSpotlightLibraries), "spotlight-libraries")]
 [JsonDerivedType(typeof(SystemActionSpotlightPage), "spotlight-page")]
 [JsonDerivedType(typeof(SystemActionSpotlightOpen), "spotlight-open")]
@@ -6640,6 +6708,8 @@ public sealed partial record SystemActionMcpSetup(
     [property: JsonPropertyName("client"), JsonRequired] string Client) : SystemAction;
 public sealed partial record SystemActionDesktopSearch(
     [property: JsonPropertyName("query"), JsonRequired] string Query) : SystemAction;
+public sealed partial record SystemActionDesktopReferences(
+    [property: JsonPropertyName("ids"), JsonRequired] string[] Ids) : SystemAction;
 public sealed partial record SystemActionSpotlightLibraries : SystemAction;
 public sealed partial record SystemActionSpotlightPage(
     [property: JsonPropertyName("offset"), JsonRequired] ulong Offset,
@@ -6653,6 +6723,7 @@ public sealed partial record SystemActionRequest(
     [property: JsonPropertyName("file")] string? File = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(SystemActionResultDesktopResults), "desktop-results")]
 [JsonDerivedType(typeof(SystemActionResultReferences), "references")]
 [JsonDerivedType(typeof(SystemActionResultCitation), "citation")]
 [JsonDerivedType(typeof(SystemActionResultText), "text")]
@@ -6663,6 +6734,8 @@ public sealed partial record SystemActionRequest(
 [JsonDerivedType(typeof(SystemActionResultSpotlightLibraries), "spotlight-libraries")]
 [JsonDerivedType(typeof(SystemActionResultSpotlightPage), "spotlight-page")]
 public abstract partial record SystemActionResult;
+public sealed partial record SystemActionResultDesktopResults(
+    [property: JsonPropertyName("rows"), JsonRequired] DesktopRow[] Rows) : SystemActionResult;
 public sealed partial record SystemActionResultReferences(
     [property: JsonPropertyName("references"), JsonRequired] SystemReference[] References) : SystemActionResult;
 public sealed partial record SystemActionResultCitation(

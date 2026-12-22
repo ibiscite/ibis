@@ -149,8 +149,9 @@ Settings › Community plugins.
 
 - Type a page or a signal with the search: `see vale lanterns p 12` inserts
   `[see @vale2024lanterns, p. 12]`. A `-` first leaves out the author.
-- Click a chosen reference above the search to change its page, chapter, the
-  words around it, or how the author shows.
+- Open a chosen reference above the search to change its locator, wording, or
+  how the author shows. Tab to a reference and press Enter to open it from the
+  keyboard. Use **Move Earlier** and **Move Later** to change citation order.
 - An empty search lists the works this note cites, then those you cite most.
 - A DOI, arXiv ID or ISBN no library has gets a **Look up … online** row. Ibis
   shows the entry and, on **Apply**, adds it to your first `.bib` file or
@@ -160,8 +161,9 @@ Settings › Community plugins.
 also answers `@`, set the trigger to `[@` or `@@`.
 
 **Ibis: Edit citation at cursor**, or right-click a citation, opens it in the
-search with everything already set, and Enter writes the new one in its
-place.
+search with its references and locators filled in. Enter applies the edit in
+place. If you leave the citation as it was, Ibis keeps its original Markdown.
+Use Obsidian's Undo to restore the citation after an edit.
 
 ### See citations in style
 

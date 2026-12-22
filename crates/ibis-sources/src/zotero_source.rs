@@ -346,6 +346,15 @@ impl ZoteroSource {
         )
     }
 
+    fn live_directory(&self, choice: Result<PathBuf, ZoteroError>) -> Option<PathBuf> {
+        // A profile selected for closed reads cannot establish which
+        // directory the running API serves.
+        match self.profile {
+            Profile::Known(_) => choice.ok().map(|data| closed::trusted_folder(&data)),
+            Profile::Running => None,
+        }
+    }
+
     /// Refresh through the local API and the caller's discovered directories.
     /// Only an explicit sharing refusal can select the committed-copy reader.
     pub fn refresh_discovered(
@@ -364,7 +373,7 @@ impl ZoteroSource {
         let data = found.and_then(|found| chosen_directory(found, self.profile_name.as_deref()));
         match self.refresh_observed(port, reload, &|| cancelled(), on_full) {
             Ok(loaded) => {
-                self.data = data.ok().map(|data| closed::trusted_folder(&data));
+                self.data = self.live_directory(data);
                 return Ok(loaded);
             }
             Err(refusal @ ZoteroError::Live(LiveError::NotAllowed)) => {
@@ -1111,12 +1120,15 @@ impl ZoteroReading {
         &self,
         transport: LocalZotero,
         content: &mut ibis_core::search::SearchContent,
+        resolve: impl Fn(ItemRef) -> ItemRef,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) {
         let mut transport = transport.with_byte_budget(32 * 1024 * 1024);
-        let item = |library: &LibraryId, key: &str| ItemRef {
-            library: library.clone(),
-            key: key.into(),
+        let item = |library: &LibraryId, key: &str| {
+            resolve(ItemRef {
+                library: library.clone(),
+                key: key.into(),
+            })
         };
         for (id, library) in &self.libraries {
             if cancelled() || !content.has_room() {
@@ -2010,6 +2022,11 @@ mod tests {
     fn a_profiles_ini_with_several_profiles_asks_and_a_choice_reads_that_one() {
         let (_home, found) = registry(&[("Home", "/invented/home"), ("Work", "/invented/work")]);
         assert_eq!(profile_names(&found).unwrap(), ["Home", "Work"]);
+        let mut live = ZoteroSource::new(&[Library::User])
+            .unwrap()
+            .with_profile(Some("Work".into()));
+        live.use_discovery(&found);
+        assert_eq!(live.live_directory(chosen_directory(&found, live.profile())), None);
         assert_eq!(chosen_directory(&found, None), Err(ZoteroError::ProfileNeeded));
         assert_eq!(
             ZoteroError::ProfileNeeded.reason(),

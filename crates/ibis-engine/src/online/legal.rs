@@ -4,7 +4,7 @@ use ibis_core::contract::{Csl, EngineError, Fingerprint};
 use serde_json::{Value, json};
 
 /// A recognized legal input stays local even when its citation is incomplete.
-pub(super) fn parse(text: &str) -> Option<Result<Value, EngineError>> {
+pub(crate) fn parse(text: &str) -> Option<Result<Value, EngineError>> {
     let parse = if text.contains(" v. ") {
         case
     } else if text.contains('§') || text.contains("Pub. L. No.") {
@@ -167,4 +167,96 @@ fn reporter(text: &str) -> Option<(&str, &str, &str)> {
 
 fn digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// A Federal Register document number, independent of the page it appeared on.
+pub(super) fn federal_register(http: &super::Http, number: &str) -> Result<Value, EngineError> {
+    let (year, serial) = number.split_once('-').ok_or_else(input)?;
+    if year.len() != 4 || serial.len() != 5 || !digits(year) || !digits(serial) {
+        return Err(input());
+    }
+    let url = http.endpoint(&format!(
+        "https://www.federalregister.gov/api/v1/documents/{number}.json"
+    ))?;
+    let document = super::metadata(http, &url, super::JSON)?;
+    if document["document_number"] != number {
+        return Err(super::not_found());
+    }
+    let issued = document["publication_date"]
+        .as_str()
+        .and_then(super::lookup_websites::date)
+        .ok_or_else(super::service)?;
+    normalize_record(
+        json!({
+            "type":"article-journal", "container-title":"Federal Register", "title":document["title"],
+            "number":number, "volume":document["volume"].as_u64().map(|v|v.to_string()),
+            "page":document["start_page"].as_u64().map(|v|v.to_string()), "issued":issued,
+            "URL":format!("https://www.federalregister.gov/d/{number}")
+        }),
+        &format!("fr:{number}"),
+    )
+}
+
+/// Only known reporter abbreviations can cross the network boundary. The
+/// local import parser also accepts unfamiliar reporters and longer labels.
+pub(crate) fn reported_case(text: &str) -> Option<(String, Option<&str>, Option<u16>)> {
+    let (body, year) = parenthetical(text).map_or((text, None), |(body, _, year)| (body, Some(year)));
+    let (name, citation) = match body.rsplit_once(',') {
+        Some((name, cite)) if name.contains(" v. ") => (Some(name.trim()), cite),
+        Some(_) => return None,
+        None => (None, body),
+    };
+    let (volume, series, page) = reporter(citation)?;
+    if volume.len() > 4
+        || page.len() > 6
+        || !matches!(
+            series,
+            "U.S."
+                | "S. Ct."
+                | "L. Ed."
+                | "L. Ed. 2d"
+                | "F."
+                | "F.2d"
+                | "F.3d"
+                | "F.4th"
+                | "F. Supp."
+                | "F. Supp. 2d"
+                | "F. Supp. 3d"
+        )
+    {
+        return None;
+    }
+    Some((format!("{volume} {series} {page}"), name, year))
+}
+
+pub(crate) fn matches_reporter(id: Option<&str>, volume: &Value, series: &Value, page: &Value) -> bool {
+    let Some(series) = series.as_str() else { return false };
+    let number = |v: &Value| {
+        v.as_str()
+            .map(str::to_owned)
+            .or_else(|| v.as_u64().map(|n| n.to_string()))
+    };
+    let (Some(volume), Some(page)) = (number(volume), number(page)) else {
+        return false;
+    };
+    id.is_some_and(|id| id == format!("{volume} {series} {page}"))
+}
+
+pub(crate) fn court_listener(
+    http: &super::Http,
+    citations: &str,
+    cancel: &crate::Cancellation,
+) -> Result<Option<Value>, EngineError> {
+    #[cfg(test)]
+    let token = String::from("invented");
+    #[cfg(not(test))]
+    let Some(token) = std::env::var("COURTLISTENER_API_TOKEN")
+        .ok()
+        .filter(|t| !t.trim().is_empty())
+    else {
+        return Ok(None);
+    };
+    let response = http.court_listener(citations, &token, cancel)?;
+    cancel.check()?;
+    super::metadata_response(response).map(Some)
 }

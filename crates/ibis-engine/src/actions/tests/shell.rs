@@ -207,13 +207,33 @@ fn system_actions(s: &mut Session<'_>, item: &Value, file: &str) {
         .unwrap();
     assert_eq!(undo["undone"], false);
     let review = s
-        .request::<SystemReferenceChange>(json!({"action":"review-ai-addition","decision":{"choice":"keep-all"}}))
+        .request::<SystemReferenceChange>(
+            json!({"action":"review-ai-addition","decision":{"choice":"keep-all","ids":[]}}),
+        )
         .unwrap();
     assert_eq!(review["completed"], true);
+    let search = json!({"language":language,"action":{"action":"desktop-search","query":"lantern"}});
+    let id = serde_json::from_value::<ibis_core::contract::ItemRef>(item.clone())
+        .unwrap()
+        .opaque_reference();
+    let metas = json!({"language":language,"action":{"action":"desktop-references","ids":["stale",id]}});
+    for request in [&search, &metas] {
+        assert_eq!(s.run(ShellMethod::SystemAction, request.clone())["rows"], json!([]));
+    }
     let grant = s
         .request::<SpotlightChange>(json!({"library":item["library"],"enabled":true}))
         .unwrap();
     assert_eq!(grant, json!({"enabled":true}));
+    for request in [search, metas.clone()] {
+        let reply = s.run(ShellMethod::SystemAction, request);
+        assert_eq!(reply["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(reply["rows"][0]["id"], id);
+    }
+    s.run(
+        ShellMethod::SpotlightChange,
+        json!({"library":item["library"],"enabled":false}),
+    );
+    assert_eq!(s.run(ShellMethod::SystemAction, metas)["rows"], json!([]));
     let vaults = s
         .request::<Integration>(json!({"language":language,"action":{"action":"obsidian-status"}}))
         .unwrap();

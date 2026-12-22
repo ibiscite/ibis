@@ -91,15 +91,16 @@ pub fn missing_work(candidate: &ClueCandidate) -> String {
 /// Keys a letter or two from `key`, ignoring case: one edit for short keys,
 /// two for keys of eight characters or more.
 fn near_keys(keys: &[String], key: &str) -> Vec<String> {
-    let wanted: Vec<char> = key.to_lowercase().chars().collect();
-    let most = if wanted.len() >= 8 { 2 } else { 1 };
+    let wanted = key.to_lowercase();
+    let length = wanted.chars().count();
+    let most = if length >= 8 { 2 } else { 1 };
     let mut near: Vec<(usize, &String)> = keys
         .iter()
         .filter(|candidate| candidate.as_str() != key)
         .filter_map(|candidate| {
-            let other: Vec<char> = candidate.to_lowercase().chars().collect();
-            (other.len().abs_diff(wanted.len()) <= most)
-                .then(|| distance(&wanted, &other))
+            let other = candidate.to_lowercase();
+            (other.chars().count().abs_diff(length) <= most)
+                .then(|| strsim::osa_distance(&wanted, &other))
                 .filter(|edits| *edits <= most)
                 .map(|edits| (edits, candidate))
         })
@@ -107,30 +108,6 @@ fn near_keys(keys: &[String], key: &str) -> Vec<String> {
     near.sort();
     near.dedup_by(|a, b| a.1 == b.1);
     near.into_iter().take(MAX_NEAR).map(|(_, key)| key.clone()).collect()
-}
-
-/// Edits between two keys, a swap of neighbours counting as one.
-fn distance(a: &[char], b: &[char]) -> usize {
-    let mut rows = vec![vec![0usize; b.len() + 1]; a.len() + 1];
-    for (i, row) in rows.iter_mut().enumerate() {
-        row[0] = i;
-    }
-    for (j, cell) in rows[0].iter_mut().enumerate() {
-        *cell = j;
-    }
-    for i in 1..=a.len() {
-        for j in 1..=b.len() {
-            let cost = usize::from(a[i - 1] != b[j - 1]);
-            let mut best = (rows[i - 1][j] + 1)
-                .min(rows[i][j - 1] + 1)
-                .min(rows[i - 1][j - 1] + cost);
-            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-                best = best.min(rows[i - 2][j - 2] + 1);
-            }
-            rows[i][j] = best;
-        }
-    }
-    rows[a.len()][b.len()]
 }
 
 /// References the key's words point to: all its words first, then its first
@@ -230,6 +207,8 @@ mod tests {
             ["Smith2020Deep", "smith2020dep", "smith2021deep"]
         );
         assert!(near_keys(&keys, "vale").is_empty());
-        assert_eq!(near_keys(&["okafro".into()], "okafor"), ["okafro"]);
+        let candidates = ["Été2026a", "été2062", "été2062", "Été2027", "été2062b"].map(String::from);
+        assert_eq!(near_keys(&candidates, "été2026"), ["Été2026a", "Été2027", "été2062"]);
+        assert_eq!(near_keys(&["été2062b".into()], "ÉTÉ2026a"), ["été2062b"]);
     }
 }

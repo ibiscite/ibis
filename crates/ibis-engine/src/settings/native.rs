@@ -1589,19 +1589,19 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
                 }
                 return change_device(owner, |settings| {
                     let device = &mut settings.device;
-                    if key == "attachment_text" {
-                        device.attachment_text = ids;
+                    let (selected, other) = if key == "attachment_text" {
+                        (&mut device.attachment_text, &mut device.attachment_text_once)
                     } else {
-                        device.attachment_text_once = ids;
-                    }
-                    device.attachment_text_grants.retain(|id, _| {
-                        device.attachment_text.contains(id) || device.attachment_text_once.contains(id)
-                    });
-                    for id in device.attachment_text.iter().chain(&device.attachment_text_once) {
-                        device
-                            .attachment_text_grants
-                            .entry(id.clone())
-                            .or_insert_with(|| super::agent_access::attribution(SettingsGrantActor::CommandLine));
+                        (&mut device.attachment_text_once, &mut device.attachment_text)
+                    };
+                    other.retain(|id| !ids.contains(id));
+                    *selected = ids;
+                    device.attachment_text_grants.retain(|id, _| other.contains(id));
+                    for id in selected {
+                        device.attachment_text_grants.insert(
+                            id.clone(),
+                            super::agent_access::attribution(SettingsGrantActor::CommandLine),
+                        );
                     }
                 });
             }

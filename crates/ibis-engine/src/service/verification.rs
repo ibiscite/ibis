@@ -1,5 +1,6 @@
 //! Resolve evidence in pasted citations without turning it into library
 //! records, and find the one work a single pasted reference names.
+mod cases;
 use super::{Cancellation, DispatchResult, Engine, health};
 use crate::online::{self, RetractionStatus, UpdateKind, WorkUpdate};
 use ibis_core::contract::settings::OnlineService;
@@ -30,7 +31,7 @@ const MAX_UPDATES: usize = 50;
 pub struct VerifyRequest {
     /// Pasted prose or a reference list, with one entry per line.
     pub text: String,
-    /// Resolve cited DOIs that are missing locally, and check every matched
+    /// Resolve missing DOIs and case citations online, and check every matched
     /// DOI for retractions, if Online actions are enabled.
     #[serde(default)]
     pub online: bool,
@@ -89,7 +90,7 @@ pub struct VerifiedCitation {
     pub retraction_checked: Option<u64>,
     /// Every source asked about this reference, whatever it answered.
     pub checked: Vec<VerificationSource>,
-    /// Distinct DOIs, OpenAlex links or local keys to review for an ambiguous match.
+    /// Distinct DOIs, OpenAlex or CourtListener links or local keys to review for an ambiguous match.
     pub candidates: Vec<String>,
     #[serde(skip)]
     #[schemars(skip)]
@@ -124,6 +125,7 @@ pub enum VerificationSource {
     Crossref,
     /// OpenAlex's search.
     Openalex,
+    CourtListener,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -162,6 +164,7 @@ struct Evidence<'a> {
     page_clause: Option<&'a str>,
     page: Option<&'a str>,
     number: Option<u32>,
+    reporter: Option<String>,
 }
 
 #[derive(Clone)]
@@ -450,6 +453,7 @@ impl Engine {
         let mut searches = 0;
         let mut citations = Vec::new();
         let mut online = BTreeMap::new();
+        let mut pending = Vec::new();
         for item in evidence {
             cancel.check()?;
             let mut result = VerifiedCitation::new(&item);
@@ -502,7 +506,16 @@ impl Engine {
                     {
                         other_years += 1;
                     }
-                    let rank = if item.doi.is_some() && item.doi == metadata.doi {
+                    let rank = if item.reporter.is_some()
+                        && record.csl["type"] == "legal_case"
+                        && online::legal::matches_reporter(
+                            item.reporter.as_deref(),
+                            &record.csl["volume"],
+                            &record.csl["container-title"],
+                            &record.csl["page"],
+                        ) {
+                        4
+                    } else if item.doi.is_some() && item.doi == metadata.doi {
                         3
                     } else if author_matches && title.is_some() && title == metadata.title {
                         2
@@ -553,6 +566,11 @@ impl Engine {
             } else if best.0 > 0 {
                 result.source = Some(VerificationSource::Library);
                 result.ambiguous(candidates);
+            } else if item.reporter.is_some() {
+                result.status = VerificationStatus::NotChecked;
+                pending.push((citations.len(), item));
+                citations.push(result);
+                continue;
             } else if other_years == 1 && item.title.is_none() && item.doi.is_none() {
                 result.problems.push(VerificationProblem::YearMismatch);
             } else if let Some(http) = &http
@@ -620,6 +638,7 @@ impl Engine {
             }
             citations.push(result);
         }
+        cases::check(http.as_ref(), &pending, &mut citations, cancel)?;
         self.updates(http.as_ref(), &mut citations, cancel)?;
         cancel.check()?;
         Ok(health::Checked {
@@ -973,16 +992,24 @@ fn parse_text<'a>(text: &'a str, citations: &mut Vec<Evidence<'a>>, cancel: &Can
         let line = line.trim();
         let at = index + 1;
         let (number, rest) = numbered(line).unwrap_or((0, line));
-        let list = reference(rest).or_else(|| {
-            if number == 0 {
-                return None;
-            }
-            let [doi]: [String; 1] = dois_in(rest).try_into().ok()?;
-            Some(Evidence {
-                doi: Some(doi),
+        let list = online::legal::reported_case(rest)
+            .map(|(reporter, title, year)| Evidence {
+                reporter: Some(reporter),
+                title,
+                year,
                 ..Evidence::default()
             })
-        });
+            .or_else(|| reference(rest))
+            .or_else(|| {
+                if number == 0 {
+                    return None;
+                }
+                let [doi]: [String; 1] = dois_in(rest).try_into().ok()?;
+                Some(Evidence {
+                    doi: Some(doi),
+                    ..Evidence::default()
+                })
+            });
         if number != 0
             && let Some(item) = list
         {

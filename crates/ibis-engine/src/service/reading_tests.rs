@@ -30,6 +30,25 @@ fn attachment_consent_is_bound_to_the_complete_profile_library_identity() {
     settings.device.attachment_text = vec![first_library.clone()];
     assert!(engine.attachment_text_allowed(&settings, None, &first_library).unwrap());
     assert!(!engine.attachment_text_allowed(&settings, None, &other_library).unwrap());
+    settings.device.pause_ai = true;
+    assert!(!engine.attachment_text_allowed(&settings, None, &first_library).unwrap());
+    settings.device.pause_ai = false;
+    settings
+        .device
+        .ai_grants
+        .entry("cursor".into())
+        .or_default()
+        .disconnected = true;
+    assert!(
+        !engine
+            .attachment_text_allowed(&settings, Some("cursor"), &first_library)
+            .unwrap()
+    );
+    assert!(
+        engine
+            .attachment_text_allowed(&settings, Some("codex"), &first_library)
+            .unwrap()
+    );
 }
 
 fn attachment_snapshot(title: &str, media_type: &str, content: &[u8]) -> Snapshot {

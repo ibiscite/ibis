@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { BIBLIOGRAPHY, joinPrefs, prefPieces, WordActionError } from "../word/client.mjs";
+import { BIBLIOGRAPHY, PLACEHOLDER, joinPrefs, prefPieces, WordActionError } from "../word/client.mjs";
 
 export function script(name, ...args) {
   return new Promise((resolve, reject) => {
@@ -18,6 +18,12 @@ export function googleDocument(call = script) {
       const fields = base.fields.map(({ id, code, text }) => ({ id, code, text, note: 0 }));
       if (pending) fields.splice(pending.at, 0, { id: pending.id, code: pending.code, text: "", note: 0 });
       return { prefs: joinPrefs(base.pieces), fields };
+    },
+    async insertCitation(_target, _snapshot, notes, format, beginWrite) {
+      const id = this.placeholder(PLACEHOLDER, notes);
+      const ordered = await this.read();
+      const answer = await format(ordered, id);
+      return this.apply(ordered, answer, beginWrite);
     },
     placeholder(code, notes, heading) {
       if (notes) throw new WordActionError("actionStylePlacement");

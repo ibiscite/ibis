@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 import { citations, documentStyle, engineCall, run, TimedOut } from "../word/client.mjs";
-import { citationValues, pickerSession, pickerEdit } from "../word/session.mjs";
-import { googleDocument, script } from "./gdocs.mjs";
+import { citationValues, pickerSession, pickerEdit, resultKey, reviewCitations, showPickerActions, watchQuery } from "../word/session.mjs";
+import { googleDocument } from "./gdocs.mjs";
 
 // The build supplies catalogue. All document and library text stays text.
-const { language, direction, picker, words, terms } = catalogue;
+const { language, direction, picker, words } = catalogue;
+const terms = Object.fromEntries(catalogue.terms);
 const get = id => document.getElementById(id);
 const query = get("query"), styles = get("style"), main = document.querySelector("main");
 document.documentElement.lang = language;
 document.documentElement.dir = direction;
 for (const el of document.querySelectorAll("[data-word]")) el.textContent = words[el.dataset.word];
+get("results").setAttribute("aria-label", words.references);
 query.placeholder = words.searchLibrary;
 query.setAttribute("aria-label", words.searchLibrary);
 const tell = message => { get("status").textContent = message; };
@@ -35,27 +37,33 @@ async function perform(work) {
   finally { busy = false; document.body.removeAttribute("aria-busy"); }
 }
 
+function disconnect() {
+  session?.close();
+  token = session = state = currentStyle = null;
+  main.hidden = true;
+  query.value = "";
+  for (const id of ["results", "empty", "basket", "preview", "citations", "style"]) get(id).replaceChildren();
+  get("connect").hidden = false;
+  get("connect").focus();
+}
+
 function post(path, body, signal) {
   const headers = { "Content-Type": "application/json" };
-  if (path === "/rpc") headers.Authorization = "Bearer " + token;
+  if (path === "/rpc") {
+    if (!token) throw Error("connect");
+    headers.Authorization = "Bearer " + token;
+  }
   return fetch("http://127.0.0.1:37478" + path, {
     method: "POST", headers, body: JSON.stringify(body), signal, credentials: "omit", redirect: "error",
   });
 }
-async function disconnect(expired) {
-  if (expired !== token) return;
-  token = null;
-  session?.close();
-  main.hidden = true;
-  get("connect").hidden = false;
-  if (expired) await script("clearPairing", expired);
-}
 async function rpc(method, params, budget) {
-  const sent = token;
+  const grant = token;
   const { response, answer } = await engineCall(method, params,
     signal => post("/rpc", { method, params }, signal), words.unavailable, budget);
+  if (grant !== token) throw Error("connect");
   if (response.status === 401) {
-    await disconnect(sent);
+    disconnect();
     throw Error("connect");
   }
   if (answer.error === "timed-out") throw new TimedOut(words.unavailable);
@@ -66,13 +74,17 @@ const act = intent => session.act(intent).then(render);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 function render(next) {
+  if (!token) return next;
   state = next;
   const screen = state.screen, list = get("results");
+  showPickerActions(screen, get("insert"), get("add"));
   list.replaceChildren();
   let active = null;
   for (const section of screen.sections) {
     if (!section.rows.length) continue;
-    list.append(element("h3", picker[section.kind] || ""));
+    const heading = element("h3", picker[section.kind] || "");
+    heading.setAttribute("role", "presentation");
+    list.append(heading);
     for (const row of section.rows) {
       const button = element("button", row.title || words.untitled);
       button.className = "row";
@@ -93,9 +105,11 @@ function render(next) {
   active?.scrollIntoView({ block: "nearest" });
   get("empty").textContent = [screen.empty?.title, screen.empty?.detail].filter(Boolean).join(" ");
   get("basket").replaceChildren(...state.citation.filter(e => e.added).map(({ row, occurrence }) => {
-    const chip = element("button", row.title + " ×");
-    chip.setAttribute("aria-label", words.remove.replace("{title}", row.title));
-    chip.onclick = () => perform(() => act({ intent: "remove", item: row.id, occurrence }));
+    const chip = element("button", words.remove.replace("{title}", () => row.title || words.untitled));
+    chip.onclick = () => perform(async () => {
+      await act({ intent: "remove", item: row.id, occurrence });
+      query.focus();
+    });
     return chip;
   }));
   get("preview").textContent = [screen.preview?.text || screen.shown_preview?.text,
@@ -109,17 +123,25 @@ async function listDocument(result) {
   const doc = googleDocument();
   currentStyle = await documentStyle(doc);
   if (currentStyle && ![...styles.options].some(o => o.value === currentStyle)) styles.add(new Option(currentStyle, currentStyle));
-  styles.value = currentStyle || styles.value || "apa";
+  styles.value = currentStyle || styles.value || words.defaultStyle;
   const listed = await citations(doc);
+  const review = await reviewCitations(listed, rpc);
   const rows = get("citations");
   rows.replaceChildren();
   if (!listed.length) rows.append(element("small", words.nothingCited));
-  for (const original of listed) {
+  for (const [at, original] of listed.entries()) {
     rows.append(element("strong", original.text));
+    const { issues, actions } = review[at];
+    if (issues.length) rows.append(element("small", issues.map(id => words[id]).join(" · ")));
+    for (const action of actions) {
+      const choice = element("button", words[action]);
+      choice.onclick = () => perform(() => command(action, { field: original.id, original }));
+      rows.append(choice);
+    }
     original.items.forEach((item, index) => {
       const pageInput = element("input", "");
       pageInput.placeholder = terms[item.label] || terms.page;
-      pageInput.setAttribute("aria-label", pageInput.placeholder);
+      pageInput.setAttribute("aria-label", words.locatorFor.replace("{title}", () => item.title || words.untitled));
       pageInput.value = item.locator;
       const save = element("button", words.save);
       save.onclick = () => perform(() => command("revise", { original, field: original.id, index,
@@ -162,16 +184,17 @@ async function insert(clicked = null) {
   await act({ intent: "start-over" });
   await listDocument(result);
   await act({ intent: "use-format", id: styles.value });
+  query.focus();
 }
 async function add() {
   query.value = (await act({ intent: "add" })).query || "";
   query.focus();
 }
-query.oninput = () => session.type(query.value).then(render, failed);
+watchQuery(query, () => session?.type(query.value).then(render, failed));
 query.onkeydown = event => {
-  if (busy || event.isComposing || event.keyCode === 229 || (event.key === "Enter" && event.repeat)) return;
+  if (busy || !session || event.isComposing || event.keyCode === 229 || (event.key === "Enter" && event.repeat)) return;
   const edit = pickerEdit(event, state?.screen, query.value);
-  const down = event.key === "ArrowDown";
+  const key = resultKey(event);
   let work;
   if (edit) {
     event.preventDefault();
@@ -181,9 +204,9 @@ query.onkeydown = event => {
       query.select();
       work = () => act({ intent: edit });
     }
-  } else if (event.key === "Enter") work = event.ctrlKey || event.metaKey ? add : insert;
-  else if (down || event.key === "ArrowUp") work = () => act({ intent: "move", step: down ? 1 : -1 });
-  else if (event.key === "Escape" && query.value) work = () => { query.value = ""; return act({ intent: "clear-search" }); };
+  } else if (key === "choose") work = event.ctrlKey || event.metaKey ? add : insert;
+  else if (key?.intent === "move") work = () => act(key);
+  else if (key === "clear" && query.value) work = () => { query.value = ""; return act({ intent: "clear-search" }); };
   if (work) { event.preventDefault(); return perform(work); }
 };
 get("insert").onclick = () => perform(insert);
@@ -202,11 +225,9 @@ styles.onchange = () => perform(async () => {
 async function openSidebar() {
   const result = await rpc("styles", { limit: 100 });
   styles.replaceChildren(...result.styles.map(({ title, id }) => new Option(title, id)));
-  styles.value = "apa";
+  styles.value = words.defaultStyle;
   await listDocument();
-  // Reconnecting after Ibis restarts also needs a new engine session.
-  query.value = "";
-  session?.close();
+
   session = pickerSession(() => ({
     language, rows_first: true, summoned: true, resume: false, presentation: { word_pane: true },
   }), rpc, words.unavailable, {
@@ -214,7 +235,7 @@ async function openSidebar() {
     follow: async (session, signal) => {
       const paired = token;
       const response = await post("/rpc", { method: "changes", params: { session } }, signal);
-      if (response.status === 401 && !signal.aborted) await disconnect(paired).catch(failed);
+      if (response.status === 401 && !signal.aborted && paired === token) disconnect();
       return response;
     },
   });
@@ -231,10 +252,10 @@ get("connect").onclick = () => perform(async () => {
   const reply = await (await post("/pair", {})).json();
   if (!reply.ok) throw Error(reply.error);
   token = reply.data.token;
-  await script("savePairing", token);
-  await openSidebar();
+  try { await openSidebar(); }
+  catch (error) { disconnect(); throw error; }
 });
-perform(async () => {
-  token = await script("pairingToken");
-  if (token) await openSidebar();
+get("disconnect").onclick = () => perform(async () => {
+  try { await rpc("disconnect", {}); }
+  finally { disconnect(); }
 });

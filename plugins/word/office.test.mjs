@@ -445,39 +445,53 @@ test("Cite All leaves the document alone when a clue changes after Find Placehol
   assert.deepEqual(word.texts(), ["[cite: Fen invented hills]"]);
 });
 
-test("the pane rewrites a selected field's page and fixes manual text using its embedded reference", async () => {
+test("the pane edits the field at the caret and leaves its rich result to Word until Restore", async () => {
   const word = new Word();
   const doc = document(word.context);
   await run("insert", { style: "apa", key: "vale2024", page: "7" }, doc, ibis);
   const [original] = await citations(doc);
-  assert.equal(original.edited, false);
-  assert.equal(original.missing, false);
+  const field = word.main[0];
+  for (const value of ["AdjacentAfter", "OverlapsBefore", "Contains", "Equal"]) {
+    field.result.compareLocationWith = () => ({ value });
+    const { caret } = await survey(doc);
+    assert.equal(caret, ["Contains", "Equal"].includes(value) ? original.id : null);
+  }
+  delete field.result.compareLocationWith;
   const embeddedOnly = (params) => fields(executable, [], params);
   await run("revise", { field: original.id, original, index: 0, page: "41" }, doc, embeddedOnly);
   assert.match(word.texts()[0], /41/);
   word.main[0].result.insertText("Edited by hand", "Replace");
   const [edited] = await citations(doc);
-  assert.equal(edited.edited, true);
-  await run("fix", { field: edited.id, original: edited }, doc, embeddedOnly);
+  const runs = field.result.runs;
+  await run("keep", { field: edited.id, original: edited }, doc, embeddedOnly);
+  assert.equal(field.result.runs, runs);
+  await assert.rejects(run("restore", { field: edited.id, original: edited }, doc, embeddedOnly), { word: "actionCitationChanged" });
+  const [kept] = await citations(doc);
+  await run("restore", { field: kept.id, original: kept }, doc, embeddedOnly);
   assert.match(word.texts()[0], /41/);
-  assert.equal((await citations(doc))[0].edited, false);
 
-  const field = word.main[0];
+  // Word undoes the batch. The pane rereads that state and never replays it.
+  const restored = (await citations(doc))[0];
+  field.code = kept.code;
+  field.result.runs = runs;
+  const [undone] = (await survey(doc)).citations;
+  assert.equal(undone.text, edited.text);
+  assert.equal(undone.code, kept.code);
+  field.code = restored.code;
+  field.result.insertText(restored.text, "Replace");
   const marker = field.code.indexOf("{");
   const data = JSON.parse(field.code.slice(marker));
   delete data.citationItems[0].itemData;
   field.code = field.code.slice(0, marker) + JSON.stringify(data);
   const [missing] = await citations(doc);
-  assert.equal(missing.missing, true);
   assert.equal(missing.items[0].missing, true);
   const { clues } = await lookup({ clues: ["Fen invented hills"] });
   const replacement = clues[0].references[0].candidates[0].item;
   await run("revise", { field: missing.id, original: missing, index: 0, item: replacement, page: "2" }, doc, ibis);
   assert.match(word.texts()[0], /Fen.*2/);
-  assert.equal((await citations(doc))[0].missing, false);
 });
 
-test("Save applies every edited page together and leaves them alone when a swap is refused", async () => {
+test("Update Citation applies every edited page together and leaves them alone when a swap is refused", async () => {
   const word = new Word();
   const doc = document(word.context);
   word.type("[cite: Fen invented hills, p. 2; Vale lanterns, p. 7]");

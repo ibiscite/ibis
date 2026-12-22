@@ -530,7 +530,7 @@ pub struct Portable {
     /// Custom picker keys per command and system; defaults stay unwritten.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub keys: BTreeMap<ibis_core::contract::picker::PickerActionId, Shortcuts>,
-    /// Library to open at start.
+    /// Optional provider to refresh. Removing it leaves the Ibis library intact.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub library: Option<LibrarySetting>,
     /// The default output: an id from the engine's `outputs` list, written
@@ -762,6 +762,19 @@ impl Settings {
 /// actions on, and update checks wait to be asked.
 pub fn test_profile() -> bool {
     std::env::var_os("IBIS_TEST_PROFILE").is_some_and(|value| value == "1" || value == "shots")
+}
+
+/// An isolated settings profile (including a demo) owns a separate store.
+/// The installed profile always uses private local app data, even when
+/// settings backups travel through a shared folder.
+pub(crate) fn library_root(settings: &Path) -> Result<PathBuf, ibis_core::contract::EngineError> {
+    if ibis_os::paths::settings_file().as_deref() == Some(settings) {
+        return crate::library::store::LocalLibrary::data_root();
+    }
+    Ok(settings
+        .parent()
+        .ok_or(ibis_core::contract::ErrorCode::BadInput)?
+        .to_owned())
 }
 
 fn online_default() -> bool {

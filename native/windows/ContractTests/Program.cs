@@ -86,8 +86,8 @@ try
     string desktopLibrary = choices.Libraries.Single().Id;
     await engine.CallAsync(EngineMethods.SystemSpotlightChange, new SpotlightChangeRequest(true, desktopLibrary), token);
     using var provider = new PickerEngine(binary, useDaemon: false);
-    var hits = (SystemActionResultReferences)await provider.SystemActionAsync(new SystemActionDesktopSearch("lantern"), token);
-    var resolved = (SystemActionResultText)await engine.SystemActionAsync(new SystemActionSpotlightOpen(hits.References.Single().Id), token);
+    var hits = (SystemActionResultDesktopResults)await provider.SystemActionAsync(new SystemActionDesktopSearch("lantern"), token);
+    var resolved = (SystemActionResultText)await engine.SystemActionAsync(new SystemActionSpotlightOpen(hits.Rows.Single().Id), token);
     var opened = await engine.OpenAsync(file, token, app: "winword.exe", presentation: new PickerPresentation(PasteReady: true));
     if (opened.Libraries.Any(library => library.Condition == PickerLibraryCondition.Loading))
         await (engine.LibraryChange ?? throw new Exception("Expected a library change.")).WaitAsync(TimeSpan.FromSeconds(20));

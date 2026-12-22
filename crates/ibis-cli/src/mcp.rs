@@ -392,13 +392,16 @@ impl Session {
 
     fn paused(&self) -> bool {
         self.access_path()
-            .is_some_and(ibis_engine::settings::agent_access::paused)
+            .is_some_and(|path| ibis_engine::settings::agent_access::paused(path, self.settings_client.as_deref()))
     }
 
     fn search_enabled(&self) -> bool {
         self.settings_client.as_deref().is_none_or(|app| {
-            self.access_path()
-                .is_some_and(|path| ibis_engine::settings::agent_access::search_enabled(path, app))
+            self.access_path().is_some_and(|path| {
+                ibis_engine::settings::load(path)
+                    .cites()
+                    .is_ok_and(|saved| ibis_engine::settings::agent_access::search_enabled(saved, app))
+            })
         })
     }
 
@@ -414,7 +417,7 @@ impl Session {
             .is_some_and(|(app, path)| ibis_engine::picker::assistant::permitted(path, app))
     }
 
-    fn record(&self, engine: &Engine, tool: &str, arguments: &Value) {
+    fn record(&self, engine: &Engine, tool: &str, arguments: &Value, succeeded: bool) {
         let Some(path) = self.access_path() else { return };
         // Explicit CLI bindings come from the configured command. Clients can
         // name themselves in the handshake, so that name grants no authority.
@@ -431,7 +434,7 @@ impl Session {
                 Some(library.id.clone())
             });
         let query = arguments.get("query").and_then(Value::as_str);
-        ibis_engine::settings::agent_access::record(path, app, tool, library.as_ref(), query);
+        ibis_engine::settings::agent_access::record(path, app, tool, library.as_ref(), query, succeeded);
     }
 
     /// Choose `for_app` formats from the app's settings file, read at each call
@@ -656,10 +659,7 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
                 Vec::new()
             };
             let tool = tools::resolve_tool(engine, session, name, cancel);
-            if let Ok(Some(tool)) = &tool {
-                session.record(engine, tool.name, &original);
-            }
-            match tool {
+            let reply = match tool {
                 // The rest of the request is checked first, with a stand-in
                 // page, so the person is asked only about a citation that
                 // can be made, and about works the library holds.
@@ -678,7 +678,12 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
                 Ok(Some(tool)) => tools::call(engine, session, tool, &arguments, cancel),
                 Ok(None) => return Some(error(id, -32602, "Unknown tool")),
                 Err(refusal) => tools::tool_error(refusal),
+            };
+            // Unknown names returned above. Never log a refused query or PDF content.
+            if let Some(name) = name {
+                session.record(engine, name, &original, reply["isError"] == false);
             }
+            reply
         }
         method if resources::METHODS.contains(&method) => match resources::answer(method, &params) {
             Ok(result) => result,

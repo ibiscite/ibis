@@ -19,11 +19,12 @@ use super::super::formatting::formatter_error;
 use super::super::{Cancellation, Engine, error, select};
 use super::format::office_request;
 use super::{Problem as KeyProblem, key_problem};
+pub(crate) use crate::library::identity::field_record;
 use crate::request::ItemSelector;
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::{
-    CitationError, CitationForm, CitationItem, DisplayRun, EngineError, ErrorCode, Fingerprint, LibraryId,
-    LibraryObject, Locator, LocatorTerm, Script, TextRun,
+    CitationError, CitationForm, CitationItem, DisplayRun, EngineError, ErrorCode, LibraryId, LibraryObject, Locator,
+    LocatorTerm, Script, TextRun,
 };
 use ibis_csl::DocumentOptions;
 use schemars::JsonSchema;
@@ -116,8 +117,65 @@ pub enum FieldSet {
         item: Option<ItemSelector>,
         locator: Option<Locator>,
     },
+    /// Lock the existing result without rewriting its runs.
+    Keep,
     /// Restore the formatted text using the references carried by the citation.
-    Fix,
+    Restore,
+}
+
+/// Review uses the stored code and visible result, even without a library or a usable style.
+#[derive(Serialize)]
+pub struct FieldReview {
+    issues: Vec<&'static str>,
+    actions: Vec<FieldSet>,
+}
+
+fn kept_reason(properties: &Value, text: &str) -> Option<KeptReason> {
+    if properties["dontUpdate"] == true {
+        Some(KeptReason::DontUpdate)
+    } else if properties["plainCitation"].as_str().is_some_and(|plain| plain != text)
+        || properties["custom"].as_str().is_some_and(|custom| !custom.is_empty())
+    {
+        Some(KeptReason::Edited)
+    } else {
+        None
+    }
+}
+
+impl Field {
+    pub fn review(&self) -> FieldReview {
+        let mut review = FieldReview {
+            issues: Vec::new(),
+            actions: Vec::new(),
+        };
+        let Some(Read::Citation { json, .. }) = Read::parse(&self.code) else {
+            review.issues.push("missing");
+            return review;
+        };
+        let missing = json.get("citationItems").and_then(Value::as_array).is_none_or(|items| {
+            items.is_empty()
+                || items
+                    .iter()
+                    .any(|item| first_uri(item).is_none() || !item["itemData"].is_object())
+        });
+        if let Some(reason) = json.get("properties").and_then(|props| kept_reason(props, &self.text)) {
+            review.issues.push(if reason == KeptReason::Edited {
+                "manual"
+            } else {
+                "locked"
+            });
+            if !missing {
+                if reason == KeptReason::Edited {
+                    review.actions.push(FieldSet::Keep);
+                }
+                review.actions.push(FieldSet::Restore);
+            }
+        }
+        if missing {
+            review.issues.push("missing");
+        }
+        review
+    }
 }
 
 /// One reference in a citation, from a library or an online lookup.
@@ -483,23 +541,14 @@ fn refresh(
                 let runs = &formatted.citations[cluster];
                 let plain: String = runs.iter().map(|run| run.text.as_str()).collect();
                 let old = json.get("properties").cloned().unwrap_or_else(|| json!({}));
-                let new = field.set.is_some();
+                // A locator or replacement changes the embedded references.
+                // Only an explicit restore may discard the person's result.
+                let new = matches!(
+                    field.set,
+                    Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) | FieldSet::Restore)
+                );
                 let old_plain = old.get("plainCitation").and_then(Value::as_str);
-                let kept_as = if new {
-                    None
-                } else if old.get("dontUpdate").and_then(Value::as_bool) == Some(true) {
-                    Some(KeptReason::DontUpdate)
-                } else if old_plain.is_some_and(|old_plain| old_plain != field.text)
-                    || old
-                        .get("custom")
-                        .and_then(Value::as_str)
-                        .is_some_and(|custom| !custom.is_empty())
-                {
-                    Some(KeptReason::Edited)
-                } else {
-                    None
-                };
-                if let Some(reason) = kept_as {
+                if let Some(reason) = kept_reason(&old, &field.text) {
                     kept.push(keep(reason));
                     // The person's text stays, but a copy needs its own identity
                     // and every citation of a work carries its newest record, or
@@ -639,7 +688,8 @@ fn revise(
                 _ => unreachable!(),
             };
             json.insert("citationItems".into(), Value::Array(new.clone()));
-            json.insert("properties".into(), json!({}));
+            // Preserve unsorted, custom and dontUpdate on a whole-cluster edit.
+            // Only Restore clears the protection on a manual result.
             new
         }
         FieldSet::Revise { index, item, locator } => {
@@ -675,13 +725,25 @@ fn revise(
             }
             new
         }
-        FieldSet::Fix | FieldSet::Bibliography => Vec::new(),
-    };
-    if let Some(properties) = json.get_mut("properties").and_then(Value::as_object_mut) {
-        for key in ["custom", "dontUpdate", "plainCitation", "formattedCitation"] {
-            properties.remove(key);
+        FieldSet::Keep => {
+            let properties = json
+                .entry("properties")
+                .or_insert_with(|| json!({}))
+                .as_object_mut()
+                .ok_or(Ok(error(ErrorCode::BadInput)))?;
+            properties.insert("dontUpdate".into(), Value::Bool(true));
+            Vec::new()
         }
-    }
+        FieldSet::Restore => {
+            if let Some(properties) = json.get_mut("properties").and_then(Value::as_object_mut) {
+                for key in ["custom", "dontUpdate", "plainCitation", "formattedCitation"] {
+                    properties.remove(key);
+                }
+            }
+            Vec::new()
+        }
+        FieldSet::Bibliography => Vec::new(),
+    };
     Ok(new
         .into_iter()
         .filter_map(|item| Some((first_uri(&item)?, item.get("itemData")?.clone())))
@@ -723,18 +785,6 @@ fn new_items(engine: &Engine, cites: &[FieldCite]) -> Result<Vec<Value>, Result<
         ));
     }
     Ok(items)
-}
-
-/// The same identity and projection for key-based and granted citations.
-pub(crate) fn field_record(record: &ibis_core::contract::Record) -> Result<(String, Map<String, Value>), EngineError> {
-    let identity = serde_json::to_vec(&record.id).map_err(|_| error(ErrorCode::Internal))?;
-    let uri = format!("urn:ibis:{}", Fingerprint::of_bytes(&identity).as_str());
-    let mut data = match serde_json::to_value(CitableFields::for_shared_file(record.csl.to_map())) {
-        Ok(Value::Object(data)) => data,
-        _ => return Err(error(ErrorCode::Internal)),
-    };
-    data.insert("id".into(), Value::String(uri.clone()));
-    Ok((uri, data))
 }
 
 fn resolved_items(

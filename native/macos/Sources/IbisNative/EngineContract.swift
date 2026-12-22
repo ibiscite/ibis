@@ -732,9 +732,8 @@ enum Accent: String, Codable, Hashable, Sendable {
 }
 
 struct AiAddition: Codable, Hashable, Sendable {
-    let app: String
+    let detail: String
     let id: String
-    let library: String
     let title: String
 }
 
@@ -748,13 +747,14 @@ enum AiAdditionDecision: Codable, Hashable, Sendable {
     case add(id: String)
     case dontAdd(id: String)
     case keep(id: String)
-    case keepAll
+    case keepAll(ids: [String])
     case remove(id: String)
     case acknowledge(id: String)
 
     private enum CodingKeys: String, CodingKey {
         case choice = "choice"
         case id = "id"
+        case ids = "ids"
     }
 
     init(from decoder: Decoder) throws {
@@ -763,7 +763,7 @@ enum AiAdditionDecision: Codable, Hashable, Sendable {
         case "add": self = .add(id: try container.decode(String.self, forKey: .id))
         case "dont-add": self = .dontAdd(id: try container.decode(String.self, forKey: .id))
         case "keep": self = .keep(id: try container.decode(String.self, forKey: .id))
-        case "keep-all": self = .keepAll
+        case "keep-all": self = .keepAll(ids: try container.decode([String].self, forKey: .ids))
         case "remove": self = .remove(id: try container.decode(String.self, forKey: .id))
         case "acknowledge": self = .acknowledge(id: try container.decode(String.self, forKey: .id))
         default: throw DecodingError.dataCorruptedError(forKey: .choice, in: container, debugDescription: "Unknown AiAdditionDecision")
@@ -782,8 +782,9 @@ enum AiAdditionDecision: Codable, Hashable, Sendable {
         case let .keep(id):
             try container.encode("keep", forKey: .choice)
             try container.encode(id, forKey: .id)
-        case .keepAll:
+        case let .keepAll(ids):
             try container.encode("keep-all", forKey: .choice)
+            try container.encode(ids, forKey: .ids)
         case let .remove(id):
             try container.encode("remove", forKey: .choice)
             try container.encode(id, forKey: .id)
@@ -803,6 +804,7 @@ struct AiAdditionState: Codable, Hashable, Sendable {
     let authorizeZotero: Bool
     let confirmation: AiAdditionConfirmation?
     let count: UInt64
+    let keepAll: AiAdditionDecision?
     let label: String
     let next: UInt64?
     let previous: UInt64?
@@ -813,6 +815,7 @@ struct AiAdditionState: Codable, Hashable, Sendable {
         case authorizeZotero = "authorize_zotero"
         case confirmation = "confirmation"
         case count = "count"
+        case keepAll = "keep_all"
         case label = "label"
         case next = "next"
         case previous = "previous"
@@ -1404,6 +1407,26 @@ enum Density: String, Codable, Hashable, Sendable {
     case compact = "compact"
 }
 
+struct DesktopRow: Codable, Hashable, Sendable {
+    let authors: [String]
+    let fullByline: String
+    let id: String
+    let itemType: String?
+    let kind: PickerRowKind
+    let title: String
+    let year: String?
+
+    enum CodingKeys: String, CodingKey {
+        case authors = "authors"
+        case fullByline = "full_byline"
+        case id = "id"
+        case itemType = "item_type"
+        case kind = "kind"
+        case title = "title"
+        case year = "year"
+    }
+}
+
 enum DestinationSend: String, Codable, Hashable, Sendable {
     case confirmed = "confirmed"
     case unconfirmed = "unconfirmed"
@@ -1604,7 +1627,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
 }
 
 enum Event: Codable, Hashable, Sendable {
-    case library(libraries: UInt64, objects: UInt64)
+    case library(libraries: UInt64, objects: UInt64, sync: SyncHealth?)
     case settings(pauseAi: Bool, preferences: SettingsPreferences, readable: Bool)
     case opened(opening: PickerOpenResult)
     case editor(request: String?)
@@ -1622,6 +1645,7 @@ enum Event: Codable, Hashable, Sendable {
         case kind = "kind"
         case libraries = "libraries"
         case objects = "objects"
+        case sync = "sync"
         case pauseAi = "pause_ai"
         case preferences = "preferences"
         case readable = "readable"
@@ -1643,7 +1667,7 @@ enum Event: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .kind) {
-        case "library": self = .library(libraries: try container.decode(UInt64.self, forKey: .libraries), objects: try container.decode(UInt64.self, forKey: .objects))
+        case "library": self = .library(libraries: try container.decode(UInt64.self, forKey: .libraries), objects: try container.decode(UInt64.self, forKey: .objects), sync: try container.decodeIfPresent(SyncHealth.self, forKey: .sync))
         case "settings": self = .settings(pauseAi: try container.decode(Bool.self, forKey: .pauseAi), preferences: try container.decode(SettingsPreferences.self, forKey: .preferences), readable: try container.decode(Bool.self, forKey: .readable))
         case "opened": self = .opened(opening: try container.decode(PickerOpenResult.self, forKey: .opening))
         case "editor": self = .editor(request: try container.decodeIfPresent(String.self, forKey: .request))
@@ -1663,10 +1687,11 @@ enum Event: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .library(libraries, objects):
+        case let .library(libraries, objects, sync):
             try container.encode("library", forKey: .kind)
             try container.encode(libraries, forKey: .libraries)
             try container.encode(objects, forKey: .objects)
+            try container.encodeIfPresent(sync, forKey: .sync)
         case let .settings(pauseAi, preferences, readable):
             try container.encode("settings", forKey: .kind)
             try container.encode(pauseAi, forKey: .pauseAi)
@@ -2867,6 +2892,9 @@ enum NoticePrompt: String, Codable, Hashable, Sendable {
 }
 
 enum OnlineService: String, Codable, Hashable, Sendable {
+    case clinicalTrials = "clinical-trials"
+    case federalRegister = "federal-register"
+    case courtListener = "court-listener"
     case crossref = "crossref"
     case pubmed = "pubmed"
     case arxiv = "arxiv"
@@ -5171,6 +5199,7 @@ struct SettingsAiAction: Codable, Hashable, Sendable {
 struct SettingsAiActivity: Codable, Hashable, Sendable {
     let library: LibraryId?
     let query: String?
+    let succeeded: Bool
     let time: UInt64
     let tool: String
 }
@@ -6722,6 +6751,41 @@ struct Subscribe: Codable, Hashable, Sendable {
     let resume: String?
 }
 
+struct SyncHealth: Codable, Hashable, Sendable {
+    let compactedThrough: Int64?
+    let conflicts: UInt64
+    let lastFolderWrite: UInt64?
+    let lastPeerAcknowledgement: UInt64?
+    let localSaved: UInt64
+    let notSyncingSince: UInt64?
+    let outstandingFiles: UInt64
+    let problem: SyncProblem?
+    let waitingForPeers: UInt64
+
+    enum CodingKeys: String, CodingKey {
+        case compactedThrough = "compacted_through"
+        case conflicts = "conflicts"
+        case lastFolderWrite = "last_folder_write"
+        case lastPeerAcknowledgement = "last_peer_acknowledgement"
+        case localSaved = "local_saved"
+        case notSyncingSince = "not_syncing_since"
+        case outstandingFiles = "outstanding_files"
+        case problem = "problem"
+        case waitingForPeers = "waiting_for_peers"
+    }
+}
+
+enum SyncProblem: String, Codable, Hashable, Sendable {
+    case folder = "folder"
+    case waiting = "waiting"
+    case format = "format"
+    case damaged = "damaged"
+    case fork = "fork"
+    case limit = "limit"
+    case rejoin = "rejoin"
+    case review = "review"
+}
+
 enum SystemAction: Codable, Hashable, Sendable {
     case pickerLink(url: String)
     case search(query: String)
@@ -6738,6 +6802,7 @@ enum SystemAction: Codable, Hashable, Sendable {
     case mcpClients
     case mcpSetup(client: String)
     case desktopSearch(query: String)
+    case desktopReferences(ids: [String])
     case spotlightLibraries
     case spotlightPage(offset: UInt64, revision: Fingerprint?)
     case spotlightOpen(id: String)
@@ -6781,6 +6846,7 @@ enum SystemAction: Codable, Hashable, Sendable {
         case "mcp-clients": self = .mcpClients
         case "mcp-setup": self = .mcpSetup(client: try container.decode(String.self, forKey: .client))
         case "desktop-search": self = .desktopSearch(query: try container.decode(String.self, forKey: .query))
+        case "desktop-references": self = .desktopReferences(ids: try container.decode([String].self, forKey: .ids))
         case "spotlight-libraries": self = .spotlightLibraries
         case "spotlight-page": self = .spotlightPage(offset: try container.decode(UInt64.self, forKey: .offset), revision: try container.decodeIfPresent(Fingerprint.self, forKey: .revision))
         case "spotlight-open": self = .spotlightOpen(id: try container.decode(String.self, forKey: .id))
@@ -6839,6 +6905,9 @@ enum SystemAction: Codable, Hashable, Sendable {
         case let .desktopSearch(query):
             try container.encode("desktop-search", forKey: .action)
             try container.encode(query, forKey: .query)
+        case let .desktopReferences(ids):
+            try container.encode("desktop-references", forKey: .action)
+            try container.encode(ids, forKey: .ids)
         case .spotlightLibraries:
             try container.encode("spotlight-libraries", forKey: .action)
         case let .spotlightPage(offset, revision):
@@ -6859,6 +6928,7 @@ struct SystemActionRequest: Codable, Hashable, Sendable {
 }
 
 enum SystemActionResult: Codable, Hashable, Sendable {
+    case desktopResults(rows: [DesktopRow])
     case references(references: [SystemReference])
     case citation(citation: SystemCitation)
     case text(text: String)
@@ -6871,6 +6941,7 @@ enum SystemActionResult: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case outcome = "outcome"
+        case rows = "rows"
         case references = "references"
         case citation = "citation"
         case text = "text"
@@ -6888,6 +6959,7 @@ enum SystemActionResult: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .outcome) {
+        case "desktop-results": self = .desktopResults(rows: try container.decode([DesktopRow].self, forKey: .rows))
         case "references": self = .references(references: try container.decode([SystemReference].self, forKey: .references))
         case "citation": self = .citation(citation: try container.decode(SystemCitation.self, forKey: .citation))
         case "text": self = .text(text: try container.decode(String.self, forKey: .text))
@@ -6904,6 +6976,9 @@ enum SystemActionResult: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
+        case let .desktopResults(rows):
+            try container.encode("desktop-results", forKey: .outcome)
+            try container.encode(rows, forKey: .rows)
         case let .references(references):
             try container.encode("references", forKey: .outcome)
             try container.encode(references, forKey: .references)

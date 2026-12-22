@@ -136,6 +136,12 @@ With nothing typed, **Cite** shows the works this document already cites, one
 click from citing again. The highlighted result shows where it appeared, its DOI,
 abstract and tags. A citation typed straight after a word gets a space before it.
 
+In **Cite** and **Swap**, highlight a result and press Shift+F10 to focus
+its commands. Escape returns to the search. **Copy** puts just that result
+on the clipboard. **Open PDF** opens the local attachment in your PDF reader
+when available. Neither changes the references staged in the pane. Each
+open pane keeps its own draft.
+
 When the highlighted reference has a PDF with text, **Find in PDF** searches it.
 Each match shows its page and sentence. **Show Page** shows the page itself
 where Ibis can draw PDF pages, and its text elsewhere. **Cite** inserts the citation with that
@@ -147,11 +153,14 @@ out.
 In **Document**, citations are listed in order, under the heading each one
 follows. Opening one selects it in the text. **Copy Cited Works** puts the works
 the document cites on the clipboard as BibTeX, RIS, CSL-JSON or a reading list.
-Open a citation to edit its locator or choose **Swap**
-to find a replacement. **Save** applies the changes. **Fix** restores
-formatted text from the reference carried in the document, even if it has
-left the library. If the citation is missing its reference details, use
-**Swap** to pick a replacement from the library.
+Place the caret inside a citation and open **Document** to edit its locator
+or choose **Swap** to find a replacement. Highlight a replacement and press
+Enter. **Update Citation** applies the changes. Use Word's Undo to reverse them.
+
+If you edited the displayed text by hand, **Keep** protects that result
+through refreshes. **Restore** formats it again from the reference carried
+in the document, even if it has left the library. If the citation is missing
+its reference details, use **Swap** to pick a replacement from the library.
 
 Also in **Document**, **Citation language** writes the citations and bibliography
 in another language, kept in the document as Zotero keeps it. **Unlink Citations**

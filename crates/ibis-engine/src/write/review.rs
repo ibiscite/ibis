@@ -59,6 +59,31 @@ impl Proposals {
     }
 }
 
+const PAGE: usize = 100;
+
+fn verified(proposal: &Proposal) -> bool {
+    proposal.status == Status::Applied && proposal.source.is_some() && proposal.unverified.is_none()
+}
+
+fn evidence(proposal: &Proposal) -> String {
+    let fields = CitableFields::new(proposal.fields.clone());
+    let author = ["author", "editor"]
+        .iter()
+        .find_map(|role| fields.names(role).first())
+        .and_then(|name| name.family.as_deref().or(name.literal.as_deref()))
+        .map(clean_label);
+    let year = Identity::read(|field| proposal.fields.get(field), vec![]).year;
+    let identifier = ["DOI", "ISBN", "PMID"]
+        .iter()
+        .find_map(|key| proposal.fields.get(*key)?.as_str())
+        .map(clean_label);
+    [author, year.map(|year| year.to_string()), identifier]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> Result<AiAdditionState, WriteError> {
     let store = Proposals::beside(settings_path);
     let entries = store.list()?;
@@ -73,63 +98,84 @@ pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> 
     let loaded = settings::load(settings_path);
     let saved = loaded.cites().ok();
     let word = |id, vars: &[(&str, &str)]| crate::catalogue::text_in(language, id, None, vars).unwrap_or_default();
-    const PAGE: usize = 100;
+
     let applied = entries
         .iter()
         .filter(|proposal| proposal.status == Status::Applied && proposal.source.is_some());
-    let count = applied.clone().count();
-    let offset = (offset.min(count.saturating_sub(1)) / PAGE) * PAGE;
+    let applied_count = applied.clone().count();
+    let offset = (offset.min(applied_count.saturating_sub(1)) / PAGE) * PAGE;
+    let mut ids = Vec::new();
     let unreviewed = applied
         .skip(offset)
         .take(PAGE)
         .filter_map(|proposal| {
             let source = proposal.source.as_ref()?;
+            if verified(proposal) {
+                ids.push(proposal.id.clone());
+            }
+            let reason = proposal
+                .unverified
+                .map_or_else(|| word("ai-add-verified", &[]), |reason| reason.message(language));
+            let detail = [
+                source.name.as_str(),
+                proposal.target.name(),
+                &evidence(proposal),
+                &reason,
+            ]
+            .into_iter()
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
             Some(AiAddition {
                 id: proposal.id.clone(),
                 title: clean_label(proposal.title()),
-                app: source.name.clone(),
-                library: proposal.target.name().to_owned(),
+                detail,
             })
         })
         .collect();
-    let confirmation = entries
+    let mut pending = entries
         .iter()
         .rev()
         .filter(|proposal| proposal.status == Status::Pending)
-        .find_map(|proposal| {
-            let source = proposal.source.as_ref()?;
-            permission(saved, &source.app).ok()?;
-            let reason = proposal.unverified?.message(language);
-            let title = clean_label(proposal.title());
-            Some(AiAdditionConfirmation {
-                id: proposal.id.clone(),
-                title: word("ai-add-confirm-title", &[("app", &source.name)]),
-                explanation: word(
-                    "ai-add-confirm-message",
-                    &[
-                        ("reference", &title),
-                        ("library", proposal.target.name()),
-                        ("reason", &reason),
-                    ],
-                ),
-            })
+        .filter(|proposal| {
+            proposal
+                .source
+                .as_ref()
+                .is_some_and(|source| permission(saved, &source.app).is_ok())
         });
+    let count = applied_count + pending.clone().count();
+    let confirmation = pending.next().and_then(|proposal| {
+        let source = proposal.source.as_ref()?;
+        let reason = proposal.unverified?.message(language);
+        let title = [clean_label(proposal.title()), evidence(proposal)]
+            .into_iter()
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        Some(AiAdditionConfirmation {
+            id: proposal.id.clone(),
+            title: word("ai-add-confirm-title", &[("app", &source.name)]),
+            explanation: word(
+                "ai-add-confirm-message",
+                &[
+                    ("reference", &title),
+                    ("library", proposal.target.name()),
+                    ("reason", &reason),
+                ],
+            ),
+        })
+    });
     let receipt = entries
         .iter()
         .rev()
         .filter(|proposal| proposal.status == Status::Applied && !proposal.notified)
         .find_map(|proposal| {
             let source = proposal.source.as_ref()?;
-            let fields = CitableFields::new(proposal.fields.clone());
-            let author = ["author", "editor"]
-                .iter()
-                .find_map(|role| fields.names(role).first())
-                .and_then(|name| name.family.as_deref().or(name.literal.as_deref()));
-            let year = Identity::read(|field| proposal.fields.get(field), vec![]).year;
-            let reference = match (author, year) {
-                (Some(author), Some(year)) => format!("{author} {year}"),
-                (Some(author), None) => author.to_owned(),
-                _ => clean_label(proposal.title()),
+            let reference = evidence(proposal);
+            let reference = if reference.is_empty() {
+                clean_label(proposal.title())
+            } else {
+                reference
             };
             Some(AiAdditionReceipt {
                 id: proposal.id.clone(),
@@ -137,11 +183,15 @@ pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> 
             })
         });
     Ok(AiAdditionState {
-        label: crate::catalogue::counted_in(language, "ai-add-review-count", &[], &[("count", count)])
-            .unwrap_or_default(),
+        label: if count == 0 {
+            word("ai-add-reviewed", &[])
+        } else {
+            crate::catalogue::counted_in(language, "ai-add-review-count", &[], &[("count", count)]).unwrap_or_default()
+        },
+        keep_all: (!ids.is_empty()).then_some(AiAdditionDecision::KeepAll { ids }),
         count,
         previous: offset.checked_sub(PAGE),
-        next: (offset + PAGE < count).then_some(offset + PAGE),
+        next: (offset + PAGE < applied_count).then_some(offset + PAGE),
         unreviewed,
         confirmation,
         receipt,
@@ -196,18 +246,26 @@ impl Engine {
                 }
                 Ok(())
             }
-            KeepAll {} => {
-                for proposal in store
-                    .list()?
-                    .into_iter()
-                    .filter(|proposal| proposal.status == Status::Applied)
-                {
-                    store.decide(&proposal.id, Status::Kept)?;
+            KeepAll { ids } => {
+                // Validate the whole displayed batch under the journal lock.
+                // Never include arrivals since the page was drawn.
+                if ids.len() > PAGE || ids.iter().any(|id| !store.get(id).is_ok_and(|p| verified(&p))) {
+                    return Err(WriteProblem::Decided.into());
+                }
+                for id in ids {
+                    store.decide(&id, Status::Kept)?;
                 }
                 Ok(())
             }
             Remove { id } => {
-                if store.get(&id)?.source.is_none() {
+                if !matches!(
+                    store.get(&id)?,
+                    Proposal {
+                        source: Some(_),
+                        status: Status::Applied,
+                        ..
+                    }
+                ) {
                     return Err(WriteProblem::Decided.into());
                 }
                 self.remove_addition(settings, &store, &id, cancel).map(|_| ())

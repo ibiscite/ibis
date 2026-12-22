@@ -114,7 +114,11 @@ struct HomeContent: View {
                     if store.document != nil { HomeDocumentView(store: store, words: model.words) }
                     else { HomeLibraryView(store: store, words: model.words) }
                 case .cited: HomeCitedView(store: store, words: model.words)
-                case .addedByAi: HomeAddedByAiView(store: store, additions: store.aiAdditions, words: model.words)
+                case .addedByAi:
+                    if let additions = store.aiAdditions {
+                        Form { AiAdditionsSettings(additions: additions) }
+                            .formStyle(.grouped)
+                    }
                 }
             } else if let message = store.messages[store.section] {
                 ContentUnavailableView {
@@ -366,84 +370,6 @@ private struct HomeBibliographySection: View {
                     ProgressView().controlSize(.small)
                 }
             }
-        }
-    }
-}
-
-/// Added by AI: what assistants added, to keep or remove, with the same row
-/// and badge as Review Changes.
-private struct HomeAddedByAiView: View {
-    @ObservedObject var store: HomeStore
-    let additions: AiAdditions?
-    let words: HomeWords
-
-    var body: some View {
-        if let additions { HomeAddedByAiList(additions: additions, words: words) }
-    }
-}
-
-private struct HomeAddedByAiList: View {
-    @ObservedObject var additions: AiAdditions
-    let words: HomeWords
-
-    var body: some View {
-        if let state = additions.state, state.unreviewed.isEmpty, additions.problem == nil,
-           state.previous == nil, state.next == nil, !state.authorizeZotero {
-            ContentUnavailableView(state.label, systemImage: "sparkles")
-        } else {
-            Form {
-                if let state = additions.state {
-                    Section {
-                        LabeledContent(state.label) {
-                            if !state.unreviewed.isEmpty {
-                                Button(PickerWords.text(.aiKeepAll)) { additions.review(.keepAll) }
-                            }
-                        }
-                        if let problem = additions.problem { Text(problem) }
-                    }
-                    if !state.unreviewed.isEmpty {
-                        Section(words.reviewChanges) {
-                            ForEach(state.unreviewed, id: \.id) { entry in
-                                LabeledContent {
-                                    HStack {
-                                        Button(PickerWords.text(.aiKeep)) { additions.review(.keep(id: entry.id)) }
-                                        Button(PickerWords.text(.aiRemove), role: .destructive) {
-                                            additions.review(.remove(id: entry.id))
-                                        }
-                                    }
-                                } label: {
-                                    HStack(alignment: .firstTextBaseline) {
-                                        ChangeBadge(kind: .added, label: words.changeAdded)
-                                        VStack(alignment: .leading) {
-                                            Text(entry.title).lineLimit(1)
-                                            Text([entry.app, entry.library].joined(separator: " · "))
-                                                .foregroundStyle(supportingInk)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if state.previous != nil || state.next != nil || state.authorizeZotero {
-                        Section {
-                            HStack {
-                                if let previous = state.previous {
-                                    Button(PickerWords.text(.aiReviewPrevious)) { additions.page(previous) }
-                                }
-                                if let next = state.next {
-                                    Button(PickerWords.text(.aiReviewNext)) { additions.page(next) }
-                                }
-                                Spacer()
-                                if state.authorizeZotero {
-                                    Button(PickerWords.text(.aiAuthorizeZotero)) { additions.authorizeZotero() }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .formStyle(.grouped)
-            .disabled(additions.busy)
         }
     }
 }

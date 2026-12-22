@@ -117,6 +117,7 @@ pub mod recents;
 pub mod citations;
 pub mod library;
 pub mod picker;
+pub mod sync;
 
 /// Library changes agents propose and the person confirms (decision 0055).
 pub mod write;

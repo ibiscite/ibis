@@ -1,6 +1,7 @@
 //! Command-line questions and reports for the engine's shared AI app connections.
 use crate::Failure;
 use clap::{Arg, ArgAction, ArgMatches, Command};
+use ibis_core::contract::settings::{SettingsAiOperation, SettingsGrantActor};
 use ibis_core::contract::{ErrorCode, ExitCode};
 use ibis_engine::{
     DispatchResult,
@@ -77,7 +78,9 @@ pub(crate) fn run<R: BufRead, E: Write>(
     interactive: bool,
 ) -> Result<DispatchResult, Failure> {
     let home = home_here().ok_or_else(|| Failure::new(ErrorCode::SourceUnavailable, "no home folder is known here"))?;
-    run_in(&home, matches, input, errors, interactive)
+    run_in(&home, matches, input, errors, interactive, || {
+        crate::settings_backup::settings_file().map(|(_, path)| path)
+    })
 }
 
 fn run_in<R: BufRead, E: Write>(
@@ -86,6 +89,7 @@ fn run_in<R: BufRead, E: Write>(
     input: &mut R,
     errors: &mut E,
     interactive: bool,
+    settings: impl Fn() -> Result<std::path::PathBuf, Failure>,
 ) -> Result<DispatchResult, Failure> {
     let (action, args) = matches.subcommand().unwrap_or(("status", matches));
     let chosen: Vec<&str> = args
@@ -148,39 +152,23 @@ fn run_in<R: BufRead, E: Write>(
                         ),
                     );
                 }
-                let mut change = if setup {
-                    app.connect(home, go && !dry_run, dry_run, replace)
-                } else {
-                    app.disconnect(home, go && !dry_run, dry_run)
-                };
-                if go
-                    && !dry_run
-                    && (change.outcome == Outcome::Removed
-                        || change.outcome == Outcome::Replaced
-                        || (change.outcome == Outcome::Connected
-                            && app.state != AgentAppState::Connected
-                            && app.state != AgentAppState::Plugin))
-                    && let Ok((_, path)) = crate::settings_backup::settings_file()
-                {
-                    use ibis_core::contract::settings::SettingsGrantActor;
-                    // The app's settings changed either way; say that Ibis's own record did not.
-                    if ibis_engine::settings::agent_access::note_connection(
-                        &path,
-                        app.id,
-                        change.outcome != Outcome::Removed,
-                        SettingsGrantActor::CommandLine,
-                    )
-                    .is_err()
-                    {
-                        let note =
-                            "Ibis couldn't record this in its own settings, so its permissions there are unchanged";
-                        change.detail = if change.detail.is_empty() {
-                            note.to_owned()
-                        } else {
-                            format!("{}; {note}", change.detail)
-                        };
+                let change = if go && !dry_run {
+                    let operation = if setup {
+                        SettingsAiOperation::Connect
+                    } else {
+                        SettingsAiOperation::Remove
+                    };
+                    let (mut change, notice) =
+                        app.apply(home, &settings()?, operation, replace, SettingsGrantActor::CommandLine);
+                    if let Some(notice) = notice {
+                        change.detail = notice;
                     }
-                }
+                    change
+                } else if setup {
+                    app.connect(home, false, dry_run, replace)
+                } else {
+                    app.disconnect(home, false, dry_run)
+                };
                 lines.push(Line { app, change });
             }
         }

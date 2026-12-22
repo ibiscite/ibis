@@ -324,7 +324,9 @@ impl PickerSession {
             return Err(ErrorCode::BadInput.into());
         }
         if command == PickerActionId::LookupOnline
-            && (!engine.online_actions_enabled() || self.online.pdf.is_some() && !confirmed)
+            && (self.online.pdf.is_some() && !confirmed
+                || !engine.online_actions_enabled()
+                    && crate::online::legal::parse(self.reference_query().trim()).is_none())
         {
             self.online.confirmation = Some(self.online_inputs(engine).lookup.ok_or_else(crate::online::input)?);
             return Ok(());

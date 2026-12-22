@@ -64,15 +64,6 @@ fn search_text(text: &str) -> bool {
         })
 }
 
-/// Whether the lookup reads only what it was given: a pasted reference or a
-/// local CITATION.cff file. Everything else may go online.
-pub(super) fn local(request: &LookupRequest) -> bool {
-    let text = request.identifier.trim_start_matches('\u{feff}').trim();
-    request.pdf.is_none()
-        && text.len() <= MAX_INPUT
-        && (pasted_format(text).is_some() || matches!(software::parse(text), Some(software::Source::Cff(_))))
-}
-
 pub(super) fn record(
     engine: &Engine,
     request: &LookupRequest,
@@ -83,6 +74,7 @@ pub(super) fn record(
         if !text.is_empty() {
             return Err(input());
         }
+        engine.check_online_actions(cancel)?;
         return from_pdf(engine, pdf, cancel).map(|record| (record, None));
     }
     if text.len() > MAX_INPUT {
@@ -90,6 +82,10 @@ pub(super) fn record(
     }
     if let Some(format) = pasted_format(text) {
         return pasted(format, text).map(|record| (record, None));
+    }
+    if let Some(found) = catalogue(engine, text, cancel) {
+        cancel.check()?;
+        return found.map(|record| (record, None));
     }
     // Before identifiers and links: a Zenodo DOI or a GitHub link names software.
     if let Some(source) = software::parse(text) {
@@ -127,6 +123,62 @@ pub(super) fn record(
         return Err(input());
     }
     lookup_openalex::first(&engine.online_http(cancel)?, text)
+}
+
+/// Classify registry URLs before generic web pages and DOI-bearing publisher
+/// links. Invalid IDs on a known path must not fall through to another service.
+fn catalogue(engine: &Engine, text: &str, cancel: &Cancellation) -> Option<Result<Value, EngineError>> {
+    let url = http::link(text).ok();
+    let decoded;
+    let id = if let Some(url) = &url {
+        let path = url.path().trim_end_matches('/');
+        let (prefix, value) = match url.host_str()? {
+            "clinicaltrials.gov" | "www.clinicaltrials.gov" => (
+                "NCT",
+                path.strip_prefix("/study/")
+                    .or_else(|| path.strip_prefix("/ct2/show/"))?,
+            ),
+            "www.isrctn.com" | "isrctn.com" => ("ISRCTN", path.strip_prefix('/')?),
+            "pmc.ncbi.nlm.nih.gov" => ("PMC", path.strip_prefix("/articles/")?),
+            "www.federalregister.gov" | "federalregister.gov" => ("FR Doc. ", path.strip_prefix("/d/")?),
+            _ => return None,
+        };
+        let value = ibis_core::identifier::percent_decode(value);
+        if url.port().is_some() || (prefix != "FR Doc. " && !value.to_ascii_uppercase().starts_with(prefix)) {
+            return Some(Err(input()));
+        }
+        decoded = if prefix == "FR Doc. " {
+            format!("{prefix}{value}")
+        } else {
+            value.into_owned()
+        };
+        decoded.as_str()
+    } else {
+        text
+    };
+    if let Some(trial) = crate::trials::lookup_id(id) {
+        return Some(
+            trial.and_then(|(registry, number)| super::medical::trial(&engine.online_http(cancel)?, registry, &number)),
+        );
+    }
+    if let Some(number) = id.strip_prefix("FR Doc. ").or_else(|| id.strip_prefix("fr:")) {
+        return Some(
+            engine
+                .online_http(cancel)
+                .and_then(|http| legal::federal_register(&http, number)),
+        );
+    }
+    if id.get(..3).is_some_and(|start| start.eq_ignore_ascii_case("PMC")) {
+        let Some(pmc) = ibis_core::identifier::parse_query(id).filter(|id| id.kind == "pmcid") else {
+            return Some(Err(input()));
+        };
+        return Some(
+            engine
+                .online_http(cancel)
+                .and_then(|http| lookup_pubmed::summary(&http, "pmc", &pmc.value[3..])),
+        );
+    }
+    (url.is_some() || id.starts_with("FR Doc.")).then(|| Err(input()))
 }
 
 fn pasted(format: &str, text: &str) -> Result<Value, EngineError> {

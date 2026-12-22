@@ -81,9 +81,9 @@ internal sealed partial class References : DynamicListPage
             using var engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"),
                 useDaemon: true, interfaceLanguage: SettingsDeclaration.Language);
             var reply = await engine.SystemActionAsync(new SystemActionDesktopSearch(newSearch), turn.Token);
-            if (reply is not SystemActionResultReferences hits)
+            if (reply is not SystemActionResultDesktopResults hits)
                 return;
-            IListItem[] results = hits.References.Select(hit => new ListItem(
+            IListItem[] results = hits.Rows.Select(hit => new ListItem(
                 new AnonymousCommand(() => Open(hit.Id)) { Name = Text("openReference") })
             {
                 Title = hit.Title,

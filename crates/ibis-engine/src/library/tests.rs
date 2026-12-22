@@ -58,3 +58,35 @@ fn the_opening_deadline_cancels_the_read_and_discards_its_late_result() {
     );
     drop(release);
 }
+
+#[test]
+fn refreshing_an_unchanged_second_source_preserves_the_first_import_date() {
+    use crate::test_support::TestHome;
+    use ibis_core::contract::{LibraryKind, LibraryObject, Snapshot};
+    use ibis_sources::{LoadedLibrary, SourceCapability};
+    let home = TestHome::new().unwrap();
+    let mut local = store::LocalLibrary::open_in(&home.config_dir()).unwrap();
+    let source = |file: &str, date| {
+        let path = home.path().join(file);
+        std::fs::write(&path, "@book{tide, title={Tides},doi={10.1234/tides}}").unwrap();
+        let source = ibis_sources::load_file(&path).unwrap();
+        let mut record = source.snapshot.objects()[0].object.as_record().unwrap().clone();
+        record.added_at = date;
+        LoadedLibrary::new(
+            source.library,
+            LibraryKind::Snapshot,
+            SourceCapability::SNAPSHOT,
+            Snapshot::new(vec![LibraryObject::Record(record)]).unwrap(),
+        )
+    };
+    let first = source("first.bib", Some("2026-01-15".into()));
+    let second = source("second.bib", None);
+    for file in [&first, &second, &second] {
+        local.import(file, &Cancellation::default()).unwrap();
+    }
+    let view = local.engine().snapshot().unwrap();
+    assert_eq!(
+        view.objects()[0].object.as_record().unwrap().added_at.as_deref(),
+        Some("2026-01-15")
+    );
+}

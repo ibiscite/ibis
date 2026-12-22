@@ -577,6 +577,7 @@ enum PickerWord {
     case settingsAccent
     case settingsAccentIbis
     case settingsAccentLine
+    case settingsAiAccess
     case settingsAiApps
     case settingsAppDeliveryLine
     case settingsAppFormatsEmpty
@@ -1083,7 +1084,7 @@ enum PickerWords {
             .aiConfirmAdd: "أضف",
             .aiDontAdd: "لا تضف",
             .aiKeep: "أبقِ",
-            .aiKeepAll: "أبقِ الكل",
+            .aiKeepAll: "أبقِ كل الإضافات الموثّقة",
             .aiRemove: "أزل",
             .aiReviewNext: "التالي",
             .aiReviewPrevious: "السابق",
@@ -1635,6 +1636,7 @@ enum PickerWords {
             .settingsAccent: "لون التمييز",
             .settingsAccentIbis: "Ibis",
             .settingsAccentLine: "اختر لون التمييز في المنتقي.",
+            .settingsAiAccess: "وصول الذكاء الاصطناعي",
             .settingsAiApps: "تطبيقات الذكاء الاصطناعي",
             .settingsAppDeliveryLine: "اختر ما يفعله Enter في كل تطبيق.",
             .settingsAppFormatsEmpty: "لم تُحفظ تنسيقات لأي تطبيق أو موقع بعد.",
@@ -2073,7 +2075,7 @@ enum PickerWords {
             .aiConfirmAdd: "Add",
             .aiDontAdd: "Don’t Add",
             .aiKeep: "Keep",
-            .aiKeepAll: "Keep All",
+            .aiKeepAll: "Keep All Verified",
             .aiRemove: "Remove",
             .aiReviewNext: "Next",
             .aiReviewPrevious: "Previous",
@@ -2625,6 +2627,7 @@ enum PickerWords {
             .settingsAccent: "Accent",
             .settingsAccentIbis: "Ibis",
             .settingsAccentLine: "Choose the picker’s accent colour.",
+            .settingsAiAccess: "AI access",
             .settingsAiApps: "AI Apps",
             .settingsAppDeliveryLine: "Choose what Enter does in each app.",
             .settingsAppFormatsEmpty: "No app or site formats remembered yet.",
@@ -3063,7 +3066,7 @@ enum PickerWords {
             .aiConfirmAdd: "Añadir",
             .aiDontAdd: "No añadir",
             .aiKeep: "Conservar",
-            .aiKeepAll: "Conservar todo",
+            .aiKeepAll: "Conservar todas las verificadas",
             .aiRemove: "Quitar",
             .aiReviewNext: "Siguiente",
             .aiReviewPrevious: "Anterior",
@@ -3615,6 +3618,7 @@ enum PickerWords {
             .settingsAccent: "Color de resaltado",
             .settingsAccentIbis: "Ibis",
             .settingsAccentLine: "Elige el color de resaltado del selector.",
+            .settingsAiAccess: "Acceso de la IA",
             .settingsAiApps: "Apps de IA",
             .settingsAppDeliveryLine: "Elige qué hace la tecla Intro en cada app.",
             .settingsAppFormatsEmpty: "Aún no se ha guardado ningún formato para una app o sitio web.",
@@ -4053,7 +4057,7 @@ enum PickerWords {
             .aiConfirmAdd: "追加",
             .aiDontAdd: "追加しない",
             .aiKeep: "残す",
-            .aiKeepAll: "すべて残す",
+            .aiKeepAll: "確認済みをすべて残す",
             .aiRemove: "削除",
             .aiReviewNext: "次へ",
             .aiReviewPrevious: "前へ",
@@ -4605,6 +4609,7 @@ enum PickerWords {
             .settingsAccent: "アクセントカラー",
             .settingsAccentIbis: "Ibis",
             .settingsAccentLine: "ピッカーのアクセントカラーを選択します。",
+            .settingsAiAccess: "AI のアクセス",
             .settingsAiApps: "AIアプリ",
             .settingsAppDeliveryLine: "Enterキーを押したときの動作をアプリごとに設定します。",
             .settingsAppFormatsEmpty: "アプリやサイトごとの形式はまだ保存されていません。",
@@ -5043,7 +5048,7 @@ enum PickerWords {
             .aiConfirmAdd: "添加",
             .aiDontAdd: "不添加",
             .aiKeep: "保留",
-            .aiKeepAll: "全部保留",
+            .aiKeepAll: "保留所有已验证的条目",
             .aiRemove: "移除",
             .aiReviewNext: "下一个",
             .aiReviewPrevious: "上一个",
@@ -5595,6 +5600,7 @@ enum PickerWords {
             .settingsAccent: "强调色",
             .settingsAccentIbis: "Ibis",
             .settingsAccentLine: "选择选取器的强调色。",
+            .settingsAiAccess: "AI 访问权限",
             .settingsAiApps: "AI 应用",
             .settingsAppDeliveryLine: "选择在每个应用中按 Enter 时的操作。",
             .settingsAppFormatsEmpty: "尚未为任何应用或网站记住格式。",

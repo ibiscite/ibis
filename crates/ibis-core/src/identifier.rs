@@ -522,7 +522,7 @@ fn link_path(path: &str) -> &str {
 }
 
 /// Decode `%XX` escapes that a copied link may contain.
-fn percent_decode(text: &str) -> Cow<'_, str> {
+pub fn percent_decode(text: &str) -> Cow<'_, str> {
     percent_decode_str(text).decode_utf8().unwrap_or(Cow::Borrowed(text))
 }
 

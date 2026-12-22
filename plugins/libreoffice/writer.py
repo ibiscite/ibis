@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).with_name("extension") / "python" / "pytho
 from ibis_writer import Writer, WriterError, property_value  # noqa: E402
 
 
-def serve(request, desktop):
+def serve(request, desktop, context):
     document = desktop.loadComponentFromURL(request["url"], "_blank", 0, (
         property_value("Hidden", True), property_value("ReadOnly", request["readOnly"]),
         property_value("MacroExecutionMode", NEVER_EXECUTE), property_value("UpdateDocMode", NO_UPDATE),
@@ -32,7 +32,7 @@ def serve(request, desktop):
             raise WriterError("format")
         if not request["readOnly"] and document.isReadonly():
             raise WriterError("read-only")
-        writer = Writer(document, request["at"])
+        writer = Writer(document, request["at"], context=context)
         actions = {"read": writer.read, "placeholder": writer.placeholder, "save": writer.save}
         reply(result=None)
         for line in sys.stdin:
@@ -87,7 +87,7 @@ def main():
                         raise WriterError("start") from None
                     time.sleep(0.1)
             desktop = remote.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", remote)
-            serve(request, desktop)
+            serve(request, desktop, remote)
         finally:
             stop(office, desktop)
 

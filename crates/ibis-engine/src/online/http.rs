@@ -272,8 +272,47 @@ impl Http {
             .map_err(unreached)
     }
 
+    /// Only send the printed reporter triples, never names or the pasted reference list.
+    /// This fixed endpoint alone receives the engine's CourtListener credential.
+    pub(super) fn court_listener(
+        &self,
+        citations: &str,
+        token: &str,
+        cancel: &crate::Cancellation,
+    ) -> Result<Response<Body>, EngineError> {
+        let url = self.endpoint("https://www.courtlistener.com/api/rest/v4/citation-lookup/")?;
+        cancel.check()?;
+        self.catalogue_request(&url, |target, remaining| {
+            self.agent
+                .post(target.as_str())
+                .header("Authorization", format!("Token {token}"))
+                .header("Accept", "application/json")
+                .config()
+                .timeout_global(Some(remaining))
+                .build()
+                .send_form([("text", citations)])
+        })
+    }
+
     pub(super) fn get(&self, url: &Url, accept: &str) -> Result<Response<Body>, EngineError> {
         self.check_catalogue(url)?;
+        self.catalogue_request(url, |target, remaining| {
+            let mut request = self.agent.get(target.as_str()).header("Accept", accept);
+            if url.host_str() == Some("www.wikidata.org") {
+                request = request.header(
+                    "User-Agent",
+                    concat!("Ibis/", env!("CARGO_PKG_VERSION"), " (https://ibiscite.org)"),
+                );
+            }
+            request.config().timeout_global(Some(remaining)).build().call()
+        })
+    }
+
+    fn catalogue_request(
+        &self,
+        url: &Url,
+        send: impl FnOnce(&Url, Duration) -> Result<Response<Body>, ureq::Error>,
+    ) -> Result<Response<Body>, EngineError> {
         let target = self.target(url)?;
         let host = url.host_str().ok_or_else(service)?;
         let limit = match host {
@@ -313,15 +352,8 @@ impl Http {
         if !cfg!(test) {
             provider.next = Some(started + spacing(url));
         }
-        let mut request = self.agent.get(target.as_str()).header("Accept", accept);
-        if host == "www.wikidata.org" {
-            request = request.header(
-                "User-Agent",
-                concat!("Ibis/", env!("CARGO_PKG_VERSION"), " (https://ibiscite.org)"),
-            );
-        }
         self.cancel.check()?;
-        let response = request.config().timeout_global(Some(remaining)).build().call();
+        let response = send(&target, remaining);
         self.cancel.check()?;
         let mut response = response.map_err(unreached)?;
         if let Some(delay) = advertised_spacing(&response) {

@@ -113,6 +113,20 @@ impl Pairing {
         token.ok_or(Denied)
     }
 
+    /// Only the current grant can disconnect its own sessions.
+    pub fn disconnect(&self, header: Option<&[u8]>, revoke: impl FnOnce()) -> bool {
+        self.token.lock().is_ok_and(|mut saved| {
+            if saved
+                .take_if(|token| header == Some(format!("Bearer {token}").as_bytes()))
+                .is_none()
+            {
+                return false;
+            }
+            revoke();
+            true
+        })
+    }
+
     pub fn accepts(&self, header: Option<&[u8]>) -> bool {
         self.token.lock().is_ok_and(|saved| {
             saved
