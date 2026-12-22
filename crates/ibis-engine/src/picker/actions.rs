@@ -322,7 +322,7 @@ impl ScreenInput<'_> {
                     ),
                     Some(w("picker-native-library-missing-hint")),
                     Some(LocateLibrary),
-                    None,
+                    Some(ChooseLibrary),
                 ),
                 Some(library) if library.condition == PickerLibraryCondition::Unreadable => (
                     E::Unreadable,
@@ -391,6 +391,7 @@ impl ScreenInput<'_> {
                         action.label = w("picker-native-open-library")
                     }
                     (E::Unreadable, OpenSource) => action.label = w("picker-open-zotero"),
+                    (E::Missing, ChooseLibrary) => action.label = w("picker-native-settings-replace-library"),
                     (E::PracticeOffer | E::PracticeSearch, ChooseLibrary) => action.label = w("picker-use-own-library"),
                     (E::NoMatches, LookupOnline) => action.label = lookup_label(lang, self.query.trim()),
                     _ => {}

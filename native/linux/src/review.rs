@@ -164,6 +164,7 @@ mod tests {
             presentation: ChangePresentation::Batch,
             summary: "Invented changes".into(),
             apply: "Apply".into(),
+            destructive: false,
             entries: (0..count)
                 .map(|index| {
                     EntryChange::new(

@@ -1286,6 +1286,7 @@ enum ChangePresentation: String, Codable, Hashable, Sendable {
 struct ChangeSet: Codable, Hashable, Sendable {
     let apply: String
     let confirm: Fingerprint
+    let destructive: Bool
     let diff: String
     let entries: [EntryChange]
     let file: String

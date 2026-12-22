@@ -9139,6 +9139,10 @@
                 "$ref": "#/$defs/Fingerprint",
                 "description": "Send this back to make exactly this change; a file that changed since\nis refused."
               },
+              "destructive": {
+                "description": "Applying removes at least one reference.",
+                "type": "boolean"
+              },
               "diff": {
                 "description": "The whole change as `diff -u` writes it; empty when nothing changes.",
                 "type": "string"
@@ -9168,6 +9172,7 @@
               "file",
               "summary",
               "apply",
+              "destructive",
               "entries",
               "diff",
               "confirm"
@@ -15089,6 +15094,10 @@
                 "$ref": "#/$defs/Fingerprint",
                 "description": "Send this back to make exactly this change; a file that changed since\nis refused."
               },
+              "destructive": {
+                "description": "Applying removes at least one reference.",
+                "type": "boolean"
+              },
               "diff": {
                 "description": "The whole change as `diff -u` writes it; empty when nothing changes.",
                 "type": "string"
@@ -15118,6 +15127,7 @@
               "file",
               "summary",
               "apply",
+              "destructive",
               "entries",
               "diff",
               "confirm"
@@ -33237,6 +33247,10 @@
                 "$ref": "#/$defs/Fingerprint",
                 "description": "Send this back to make exactly this change; a file that changed since\nis refused."
               },
+              "destructive": {
+                "description": "Applying removes at least one reference.",
+                "type": "boolean"
+              },
               "diff": {
                 "description": "The whole change as `diff -u` writes it; empty when nothing changes.",
                 "type": "string"
@@ -33266,6 +33280,7 @@
               "file",
               "summary",
               "apply",
+              "destructive",
               "entries",
               "diff",
               "confirm"

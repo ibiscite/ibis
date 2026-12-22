@@ -2309,7 +2309,9 @@ fn picker_open_names_the_library_and_offers_its_fix() {
     let empty = missing.state.screen.empty.unwrap();
     assert!(matches!(empty.kind, PickerEmptyKind::Missing));
     assert!(matches!(empty.primary.unwrap().id, PickerActionId::LocateLibrary));
-    assert!(empty.secondary.is_none());
+    let replace = empty.secondary.unwrap();
+    assert_eq!(replace.id, PickerActionId::ChooseLibrary);
+    assert_eq!(replace.label, "Replace Library…");
 
     let zotero = settings::LibrarySetting::Zotero(ibis_core::zotero::Library::User.into());
     let sharing_off = EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroSharingOff);

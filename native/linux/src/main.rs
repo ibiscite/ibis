@@ -1608,7 +1608,6 @@ struct Picker {
     sample_button: gtk::Button,
     empty_others: [gtk::Button; 3],
     empty_other_actions: [Cell<Option<PickerActionId>>; 3],
-    replace_library: gtk::Button,
     empty_icon: gtk::Image,
     empty_card: gtk::Box,
     empty_actions: adw::WrapBox,
@@ -1836,11 +1835,6 @@ impl Picker {
             .build();
         empty_card.append(&empty_icon);
         empty_card.append(&empty_text);
-        let replace_library = gtk::Button::builder()
-            .label(word("picker-native-settings-replace-library"))
-            .visible(false)
-            .css_classes(["pill"])
-            .build();
         let sample_button = gtk::Button::builder().visible(false).css_classes(["pill"]).build();
         // The engine's other ways out, such as Open Library or Clear Search.
         let empty_others = [(); 3].map(|_| gtk::Button::builder().visible(false).css_classes(["pill"]).build());
@@ -1855,7 +1849,6 @@ impl Picker {
         for button in &empty_others {
             empty_actions.append(button);
         }
-        empty_actions.append(&replace_library);
         empty_text.append(&empty_title);
         empty_text.append(&empty_detail);
         empty_text.append(&empty_actions);
@@ -2177,7 +2170,6 @@ impl Picker {
             sample_button,
             empty_others,
             empty_other_actions: Default::default(),
-            replace_library,
             empty_icon,
             empty_card,
             empty_actions,
@@ -2587,11 +2579,6 @@ impl Picker {
             #[weak(rename_to = picker)]
             self,
             move |_| picker.open_chooser(picker.locating.get())
-        ));
-        self.replace_library.connect_clicked(glib::clone!(
-            #[weak(rename_to = picker)]
-            self,
-            move |_| picker.open_chooser(false)
         ));
         self.add_reference.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
@@ -4799,9 +4786,6 @@ impl Picker {
                 self.locating.set(action.id == PickerActionId::LocateLibrary);
                 self.choose_library.set_sensitive(action.enabled);
             }
-            self.replace_library.set_visible(
-                empty.is_some_and(|empty| matches!(empty.kind, PickerEmptyKind::Missing) && empty.secondary.is_none()),
-            );
             style(&self.choose_library, choose.map(|action| action.id));
             style(&self.sample_button, sample.map(|action| action.id));
             // The engine's other choices, such as Open Library and Clear Search.

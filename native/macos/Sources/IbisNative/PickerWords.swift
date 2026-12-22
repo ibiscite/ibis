@@ -105,6 +105,7 @@ enum PickerWord {
     case editorDeliveryUnconfirmed
     case findSource
     case format
+    case formatBackToReferences
     case formatDefault
     case formatForOne
     case formatForget
@@ -1131,6 +1132,7 @@ enum PickerWords {
             .editorDeliveryUnconfirmed: "تعذّر على Ibis التأكّد من وصول الاستشهاد إلى المحرّر.",
             .findSource: "ابحث…",
             .format: "التنسيق",
+            .formatBackToReferences: "عُد إلى المراجع",
             .formatDefault: "التنسيق الافتراضي",
             .formatForOne: "هذا اللصق فقط",
             .formatForget: "انسَ التنسيق لـ \u{2068}{IBIS_VALUE}\u{2069}",
@@ -2089,6 +2091,7 @@ enum PickerWords {
             .editorDeliveryUnconfirmed: "Ibis couldn’t confirm that the editor received the citation.",
             .findSource: "Find…",
             .format: "Format",
+            .formatBackToReferences: "Back to References",
             .formatDefault: "Default format",
             .formatForOne: "This paste only",
             .formatForget: "Forget format for \u{2068}{IBIS_VALUE}\u{2069}",
@@ -3047,6 +3050,7 @@ enum PickerWords {
             .editorDeliveryUnconfirmed: "Ibis no pudo confirmar que el editor recibiera la cita.",
             .findSource: "Localizar…",
             .format: "Formato",
+            .formatBackToReferences: "Volver a las referencias",
             .formatDefault: "Formato por omisión",
             .formatForOne: "Solo esta vez",
             .formatForget: "Borrar el formato guardado para \u{2068}{IBIS_VALUE}\u{2069}",
@@ -4005,6 +4009,7 @@ enum PickerWords {
             .editorDeliveryUnconfirmed: "Ibisはエディターに引用が届いたことを確認できませんでした。",
             .findSource: "場所を探す…",
             .format: "形式",
+            .formatBackToReferences: "参考文献に戻る",
             .formatDefault: "デフォルトの形式",
             .formatForOne: "今回のペーストのみ",
             .formatForget: "\u{2068}{IBIS_VALUE}\u{2069}用に記憶した形式を解除",
@@ -4963,6 +4968,7 @@ enum PickerWords {
             .editorDeliveryUnconfirmed: "Ibis 无法确认编辑器是否已收到引文。",
             .findSource: "查找…",
             .format: "格式",
+            .formatBackToReferences: "返回参考文献",
             .formatDefault: "默认格式",
             .formatForOne: "仅本次粘贴",
             .formatForget: "忘记 \u{2068}{IBIS_VALUE}\u{2069} 的格式",
