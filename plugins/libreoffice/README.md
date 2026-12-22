@@ -44,10 +44,10 @@ yet.
 `addon.test.mjs` installs the add-on into a real LibreOffice with a throwaway
 profile, cites through the picker request, adds and updates a bibliography and
 checks Undo. It needs a display (for example `xvfb-run -a`), LibreOffice's Python
-scripting and a non-root user, and skips otherwise.
+scripting and a non-root user. Run it against Cargo's CLI with
 
 ```sh
-IBIS=$PWD/target/debug/ibis xvfb-run -a node --test plugins/libreoffice/addon.test.mjs
+xvfb-run -a cargo test --locked -p ibis --test all -- --ignored --exact plugins::libreoffice_addon
 ```
 
 ## The file runner

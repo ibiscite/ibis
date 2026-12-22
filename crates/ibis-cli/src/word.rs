@@ -28,7 +28,7 @@ pub(crate) mod document;
 pub(crate) mod gdocs;
 #[cfg(any(target_os = "macos", windows))]
 mod install;
-mod picker;
+pub(crate) mod picker;
 
 const PORT: u16 = 37477;
 const CERT: &str = "localhost.pem";
@@ -938,18 +938,20 @@ fn send(output: &mut impl Write, status: &str, kind: &str, body: &[u8]) -> io::R
         ("no-store", "same-origin")
     };
     // Show Page puts a drawn PDF page in the pane as a data: image.
+    // With no-referrer, a browser sends the pane's own requests as
+    // `Origin: null`, which this server refuses.
     write!(
         output,
         "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\
         Connection: close\r\nCache-Control: {cache}\r\nX-Content-Type-Options: nosniff\r\n\
-        Cross-Origin-Resource-Policy: {resource}\r\nReferrer-Policy: no-referrer\r\n\
+        Cross-Origin-Resource-Policy: {resource}\r\nReferrer-Policy: same-origin\r\n\
         Content-Security-Policy: default-src 'self'; script-src 'self' https://appsforoffice.microsoft.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'\r\n\r\n",
         body.len()
     )?;
     output.write_all(body)
 }
 
-pub(crate) struct Refusal {
+pub struct Refusal {
     status: &'static str,
     kind: &'static str,
 }

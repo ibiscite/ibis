@@ -929,8 +929,14 @@ pub struct PickerCitationToken {
 pub struct PickerRowMenu {
     pub items: Vec<ItemRef>,
     /// Ordered references to the screen's live actions and key bindings.
-    pub actions: Vec<PickerActionId>,
+    pub actions: Vec<PickerMenuAction>,
     pub groups: Vec<PickerRowGroup>,
+}
+
+#[derive(PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerMenuAction {
+    pub id: PickerActionId,
+    pub label: String,
 }
 
 #[derive(PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -1105,95 +1111,22 @@ pub struct PickerSortOption {
     pub label: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerActionId {
-    RespondToNotice,
-    DismissNotice,
-    Toggle,
-    Page,
-    Peek,
-    QuickLookPdf,
-    Format,
-    WhyFormat,
-    KeepOrder,
-    Undo,
-    Redo,
-    StartOver,
-    ReopenLast,
-    RowMenu,
-    Library,
-    OpenIbisWindow,
-    ShareReferences,
-    VerifyCitations,
-    OpenSource,
-    OpenReference,
-    OpenAtPage,
-    RevealInZotero,
-    LocateLibrary,
-    ChooseLibrary,
-    Reload,
-    LargerText,
-    SmallerText,
-    ResetTextSize,
-    Settings,
-    Actions,
-    KeyboardHelp,
-    LargerPicker,
-    Copy,
-    DeliverBibliography,
-    Deliver,
-    ReferenceList,
-    ClearSearch,
-    SearchFromScreen,
-    Practice,
-    FocusFooter,
-    AllowPaste,
-    AllowFileAccess,
-    LookupOnline,
-    EnableOnlineLookup,
-    RetractionCheck,
-    FindFreeCopy,
-    DeadLinkCheck,
-    ArchiveLink,
-    SaveArchiveLink,
-    AddLookupBibtex,
-    AddLookupZotero,
-    UndoLookup,
-    CopyOnlineResult,
-    // In Word: the bibliography at the cursor, every citation brought up to
-    // date, and the document restyled in the picker's format.
-    WordBibliography,
-    WordRefresh,
-    WordRestyle,
-    CitationDetails,
-    SortRelevance,
-    SortYear,
-    SortDateAdded,
-    AddReference,
-    CitedSinceOpening,
-    KeepOpen,
-    ResetPosition,
+macro_rules! action_ids {
+    ($($id:ident $([$($key:tt)*])? => $body:tt)* @buttons $($button:ident => $extra:tt)*) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+        #[serde(rename_all = "kebab-case")]
+        pub enum PickerActionId { $($id,)* $($button,)* }
+    };
 }
-
-impl PickerActionId {
-    pub const ONLINE: [Self; 10] = [
-        Self::LookupOnline,
-        Self::RetractionCheck,
-        Self::FindFreeCopy,
-        Self::DeadLinkCheck,
-        Self::ArchiveLink,
-        Self::SaveArchiveLink,
-        Self::AddLookupBibtex,
-        Self::AddLookupZotero,
-        Self::UndoLookup,
-        Self::CopyOnlineResult,
-    ];
-}
+picker_commands!(action_ids);
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerAction {
     pub id: PickerActionId,
+    pub symbol: String,
+    pub checked: Option<bool>,
+    pub may_repeat: bool,
+    pub citation_menu: bool,
     /// The bound engine edit, when the command does not need native handling.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub intent: Option<Box<PickerIntent>>,
@@ -1363,6 +1296,7 @@ pub enum PickerIntent {
     /// Add a listed reference, or remove it if it is already in the citation.
     Toggle {
         item: ItemRef,
+        target: Option<PickerEditTarget>,
     },
     /// Shift+Return: toggle the visible highlight after earlier input, retaining search.
     ToggleHighlighted,
@@ -1423,6 +1357,8 @@ pub enum PickerIntent {
     SetKeepOpen {
         on: bool,
     },
+    ToggleKeepOpen {},
+    ToggleKeepOrder {},
     ToggleLargerPicker {},
     /// Project the currently eligible notice after its advertised lifetime.
     RefreshNotice {},

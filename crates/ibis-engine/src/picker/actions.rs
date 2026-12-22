@@ -1,3 +1,4 @@
+use super::commands::{self, Run, Target, command};
 use super::problem_status;
 use super::session::surface::Surface;
 use crate::outputs;
@@ -28,6 +29,7 @@ pub(super) struct ScreenInput<'a> {
     /// The open library holds no references at all.
     pub library_empty: bool,
     pub keep_order: bool,
+    pub sort: PickerSort,
     pub reference: Option<&'a PickerRow>,
     pub entries: &'a [PickerEntry],
     pub focused: Option<&'a PickerEditTarget>,
@@ -110,7 +112,6 @@ impl ScreenInput<'_> {
             }
             .map(|entry| &entry.edit_target)
         });
-        let locate = self.library.is_some_and(|library| library.file.is_some() && !ready);
         let opens_zotero = self
             .library_problem
             .is_some_and(|problem| problem.fix == Some(PickerFix::OpenZotero));
@@ -121,11 +122,6 @@ impl ScreenInput<'_> {
             .library_problem
             .filter(|problem| problem.cause == PickerProblemKind::SettingsUnreadable);
         let can_format = ready && !editor && self.scope.is_some();
-        let (larger, smaller, reset) = (
-            self.text_size != Size::Larger,
-            self.text_size != Size::Smaller,
-            self.text_size != Size::Default,
-        );
         let toggle = self
             .entries
             .iter()
@@ -135,12 +131,7 @@ impl ScreenInput<'_> {
                 |entry| crate::catalogue::say(lang, "picker-remove-named", &[("name", &entry.row.title)]),
             );
         use PickerActionId::*;
-        use Refusal::*;
-        let can_order = self.can_keep_order && self.entries.iter().filter(|entry| entry.added).count() > 1;
         let notice_command = self.notice.and_then(|notice| notice.command);
-        let dismissible = self.notice.is_some_and(|notice| notice.dismissible);
-        let can_clear = !self.query.trim().is_empty();
-        let has_reference_list = self.reference_list.is_some();
         let pastes = self
             .reference_list
             .as_ref()
@@ -170,86 +161,28 @@ impl ScreenInput<'_> {
                 .format
                 .and_then(outputs::find)
                 .is_some_and(|format| matches!(format.output, ibis_core::contract::OutputSpec::Csl { .. }));
-        // Keys come from settings and the per-system defaults; shells map modifier names to their toolkit.
-        #[rustfmt::skip]
-        let commands = [
-            (FocusFooter, "palette-citation", ready && !self.practice && !self.palette, LibraryRequired, true),
-            (Toggle, "palette-citation", selected.is_some(), Select, false),
-            (Page, "palette-citation", edit_target.is_some(), Select, true),
-            (CitationDetails, "palette-citation", self.can_deliver || self.entries.iter().any(|entry| entry.added), NoCitation, true),
-            (Peek, "palette-citation", self.reference.is_some(), Select, false),
-            (QuickLookPdf, "palette-library", self.quick_look, Select, true),
-            (Format, "palette-citation", can_format, LibraryRequired, false),
-            (WhyFormat, "palette-citation", can_format && self.format.and_then(outputs::find).is_some(), LibraryRequired, false),
-            (KeepOrder, "palette-citation", can_order, Order, false),
-            (Undo, "palette-citation", self.can_undo, NothingToUndo, false),
-            (Redo, "palette-citation", self.can_redo, NothingToRedo, false),
-            (StartOver, "palette-citation", self.has_draft, NoDraft, false),
-            (ReopenLast, "palette-citation", ready && !editor && self.has_last_citation, NoCitation, false),
-            (RowMenu, "palette-reference", self.reference.is_some(), Select, false),
-            (ClearSearch, "palette-citation", can_clear, EmptySearch, false),
-            (ReferenceList, "palette-citation", has_reference_list, NoCitation, false),
-            (SearchFromScreen, "palette-citation", ready && !self.practice, LibraryRequired, false),
-            (RespondToNotice, "palette-citation", notice_command == Some(RespondToNotice), NoNotice, true),
-            (DismissNotice, "palette-citation", dismissible, NoNotice, true),
-            (AllowPaste, "", notice_command == Some(AllowPaste), NoNotice, true),
-            (AllowFileAccess, "palette-library", allows_files || notice_command == Some(AllowFileAccess), LibraryRequired, true),
-            (Library, "palette-library", self.library.is_some(), LibraryRequired, true),
-            (OpenIbisWindow, "palette-ibis", !self.practice, LibraryRequired, true),
-            (ShareReferences, "palette-ibis", ready && !self.entries.is_empty() && !self.practice, NoCitation, true),
-            (VerifyCitations, "palette-ibis", !self.practice, LibraryRequired, true),
-            (OpenSource, "palette-library", (ready && !self.library.is_some_and(|l| l.kind == LibraryKind::Snapshot)) || opens_zotero, LibraryRequired, true),
-            (OpenReference, "", self.open_reference, Select, false),
-            (OpenAtPage, "", self.open_at_page, OpenPage, false),
-            (RevealInZotero, "", self.reveal_in_zotero, Select, false),
-            (LocateLibrary, "palette-library", locate, NoMissingFile, true),
-            (ChooseLibrary, "palette-library", true, LibraryRequired, false),
-            (Reload, "palette-library", self.library.is_some(), LibraryRequired, false),
-            (LargerText, "palette-ibis", larger, TextSize, false),
-            (SmallerText, "palette-ibis", smaller, TextSize, false),
-            (ResetTextSize, "palette-ibis", reset, TextSize, false),
-            (Settings, "palette-ibis", true, LibraryRequired, false),
-            (Actions, "", true, LibraryRequired, false),
-            (AddReference, "palette-library", !self.practice, LibraryRequired, true),
-            (CitedSinceOpening, "palette-library", !self.practice, LibraryRequired, true),
-            (KeepOpen, "palette-ibis", !self.practice, LibraryRequired, false),
-            (ResetPosition, "palette-ibis", true, LibraryRequired, true),
-            (SortRelevance, "palette-library", ready, LibraryRequired, true),
-            (SortYear, "palette-library", ready, LibraryRequired, true),
-            (SortDateAdded, "palette-library", ready, LibraryRequired, true),
-            (KeyboardHelp, "palette-ibis", true, LibraryRequired, false),
-            (LargerPicker, "palette-ibis", true, LibraryRequired, true),
-            (Copy, "", self.can_deliver, NoCitation, false),
-            (DeliverBibliography, "palette-citation", self.can_copy_entry && !self.practice, NoCitation, !cfg!(any(windows, target_os = "linux"))),
-            (Deliver, "", self.can_deliver, NoCitation, false),
-            (Practice, "", can_practice, LibraryRequired, true),
-            (WordBibliography, "palette-word", in_word && ready, LibraryRequired, false),
-            (WordRefresh, "palette-word", in_word && ready, LibraryRequired, false),
-            (WordRestyle, "palette-word", in_word && can_restyle, LibraryRequired, false),
-        ];
-        let actions = commands
-            .into_iter()
-            .chain(
-                self.online
-                    .iter()
-                    .map(|&id| (id, "settings-online-actions", true, Select, false)),
-            )
-            // Where each command runs is declared once, in `keys::available`; the
-            // rest (a row's own buttons, a notice's fixes) stay out of the Commands
-            // list off the Mac, which shows them where they apply.
-            .filter(|(id, _, _, _, mac_only)| {
-                if crate::keys::COMMANDS.contains(id) {
-                    crate::keys::available(*id, crate::SYSTEM)
-                } else {
-                    !self.palette || !mac_only || mac
-                }
-            })
-            .filter(|(id, ..)| !mac || *id != Library)
-            .filter(|(id, ..)| *id != SearchFromScreen || !crate::keys::defaults(*id, crate::SYSTEM).is_empty())
-            .filter(|(id, ..)| *id != ReferenceList || has_reference_list)
-            .filter(|(id, ..)| in_word || !matches!(id, WordBibliography | WordRefresh | WordRestyle))
-            .map(|(id, group, enabled, refusal, _)| {
-                let words = crate::keys::words(id);
+        let (escape_steps, stay_rules, keep_open, size) = self.surface.project(self.size);
+        let context = commands::Context {
+            input: self,
+            ready,
+            editor,
+            edit: edit_target,
+            can_format,
+            can_practice,
+            opens_zotero,
+            allows_files,
+            can_restyle,
+            in_word,
+            size,
+        };
+        let mut actions = commands::ALL
+            .iter()
+            .copied()
+            .map(command)
+            .filter(|cmd| (cmd.shown)(&context) && (cmd.online.is_none() || self.online.contains(&cmd.id)))
+            .map(|cmd| {
+                let id = cmd.id;
+                let enabled = (cmd.enabled)(&context) || notice_command == Some(id);
                 let label = match id {
                     Toggle => toggle.clone(),
                     ReferenceList => reference_list_label.clone(),
@@ -260,7 +193,7 @@ impl ScreenInput<'_> {
                     WordRestyle => {
                         crate::catalogue::say(lang, "picker-word-restyle-named", &[("format", &format_name)])
                     }
-                    _ => w(words.label),
+                    _ => w(cmd.label),
                 };
                 let label = match self.notice {
                     Some(notice) if notice.command == Some(id) => notice.action_label.clone().unwrap_or(label),
@@ -271,32 +204,36 @@ impl ScreenInput<'_> {
                     _ if mac && id == ChooseLibrary && ready => w("picker-switch-library"),
                     _ => label,
                 };
-                let enabled = enabled || notice_command == Some(id);
-                let localized = |key| if key == words.label { label.clone() } else { w(key) };
                 PickerAction {
                     id,
+                    symbol: cmd.symbol.to_owned(),
+                    may_repeat: cmd.repeat,
+                    citation_menu: cmd.citation_menu,
+                    checked: match cmd.run {
+                        Run::Sort(value, _) => Some(self.sort == value),
+                        _ => cmd.checked.map(|checked| checked(&context)),
+                    },
                     intent: if !enabled {
                         None
-                    } else if self.palette && matches!(id, QuickLookPdf | OpenReference | OpenAtPage | RevealInZotero) {
-                        // Resolve the underlying reference after closing Commands, just as Return does.
+                    } else if self.palette && cmd.via_palette {
                         Some(Box::new(PickerIntent::RunPalette {
                             item: Some(super::session::palette::command_id(id)),
                         }))
                     } else {
-                        crate::keys::intent(id, selected, self.keep_order).map(Box::new)
+                        cmd.intent(selected, edit_target).map(Box::new)
                     },
-                    edit_target: edit_target.filter(|_| id == Page).cloned(),
+                    edit_target: edit_target.filter(|_| cmd.target == Target::Occurrence).cloned(),
                     short_label: match id {
                         Deliver => self.delivery_plan.short_title.clone(),
                         Copy if editor => self.delivery_plan.short_title.clone(),
-                        _ => localized(words.short_label),
+                        _ => cmd.short.map_or_else(|| label.clone(), w),
                     },
-                    description: localized(words.description),
-                    accessible_name: localized(words.accessible_name),
+                    description: label.clone(),
+                    accessible_name: label.clone(),
                     label,
-                    group: (!group.is_empty()).then(|| w(group)),
+                    group: (!cmd.group.is_empty()).then(|| w(cmd.group)),
                     enabled,
-                    refusal: (!enabled).then(|| self.refusal(id, refusal)),
+                    refusal: (!enabled).then(|| self.refusal(id, cmd.refusal)),
                     keys: self.keys.get(&id).map_or_else(
                         || crate::keys::default_chords(id, crate::SYSTEM),
                         |keys| keys.iter().map(crate::keys::Binding::chord).collect(),
@@ -304,6 +241,7 @@ impl ScreenInput<'_> {
                 }
             })
             .collect::<Vec<_>>();
+        actions.sort_by_key(|a| command(a.id).rank);
         let reference_list = self.reference_list.as_ref().map(|(count, plan)| PickerReferenceList {
             detail: self
                 .presentation
@@ -508,17 +446,16 @@ impl ScreenInput<'_> {
                                     .as_ref()
                                     .and_then(|empty| empty.primary.as_ref())
                                     .is_some_and(|primary| primary.id == action.id))
-                            && (!self.palette || matches!(action.id, Actions | KeyboardHelp))
+                            && (!self.palette || command(action.id).palette_help)
                     })
                     .map(|action| PickerKey {
                         label: action.label.clone(),
                         keys: action.keys.clone(),
-                        group: Some(match action.id {
-                            // The guide names finding and finishing apart from editing the citation.
-                            ClearSearch | SearchFromScreen | Actions => w("picker-keys-search"),
-                            Copy | Deliver | DeliverBibliography => w("picker-keys-deliver"),
-                            _ => action.group.clone().unwrap_or_else(|| w("palette-citation")),
-                        }),
+                        group: command(action.id)
+                            .help
+                            .map(w)
+                            .or_else(|| action.group.clone())
+                            .or_else(|| Some(w("palette-citation"))),
                     }),
             )
             .chain(
@@ -533,7 +470,6 @@ impl ScreenInput<'_> {
                     }),
             )
             .collect();
-        let (escape_steps, stay_rules, keep_open, size) = self.surface.project(self.size);
         PickerScreen {
             actions,
             escape_steps,
@@ -646,7 +582,8 @@ pub(super) fn owner_name(target_app: Option<&str>, target_name: Option<&str>, id
         .map(|app| app.name.to_owned())
 }
 
-enum Refusal {
+#[derive(Clone, Copy)]
+pub(super) enum Refusal {
     Select,
     NoCitation,
     LibraryRequired,

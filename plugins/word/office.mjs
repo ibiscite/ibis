@@ -11,7 +11,7 @@ import { checkUnchanged, editText, joinPrefs, PLACEHOLDER, PREF, prefPieces, Wor
 // Word for Windows gives a new Addin field no result, so text written into it
 // lands after the field. A field from Open XML keeps an empty result to fill.
 const PART = "http://schemas.openxmlformats.org";
-const FIELD = [
+const fieldXml = (properties) => [
   '<pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage">',
   `<pkg:part pkg:name="/_rels/.rels" pkg:contentType="application/vnd.openxmlformats-package.relationships+xml">`,
   `<pkg:xmlData><Relationships xmlns="${PART}/package/2006/relationships">`,
@@ -20,19 +20,58 @@ const FIELD = [
   '<pkg:part pkg:name="/word/document.xml"',
   ' pkg:contentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml">',
   `<pkg:xmlData><w:document xmlns:w="${PART}/wordprocessingml/2006/main"><w:body><w:p>`,
-  '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> ADDIN </w:instrText></w:r>',
-  '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>',
+  ...['<w:fldChar w:fldCharType="begin"/>', '<w:instrText xml:space="preserve"> ADDIN </w:instrText>',
+    '<w:fldChar w:fldCharType="separate"/>', '<w:fldChar w:fldCharType="end"/>'].map((part) => `<w:r>${properties}${part}</w:r>`),
   "</w:p></w:body></w:document></pkg:xmlData></pkg:part></pkg:package>",
 ].join("");
 
+/** A run's own font. Text typed after the field takes it on from the field's last run. */
+function runProperties({ name, size, color } = {}) {
+  const value = (text) => text.replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
+  const properties = [
+    name && ["ascii", "hAnsi", "cs"].map((script) => `w:${script}="${value(name)}"`).join(" ").replace(/^/, "<w:rFonts ").concat("/>"),
+    color && `<w:color w:val="${value(color.replace("#", ""))}"/>`,
+    size && `<w:sz w:val="${Math.round(size * 2)}"/>`,
+  ].filter(Boolean).join("");
+  return properties && `<w:rPr>${properties}</w:rPr>`;
+}
+
+/**
+ * The font of the text at each range where it is not its paragraph style's.
+ * A citation takes it on; one in the style's own font is left to the style.
+ * At a caret Word gives the font of what follows, so the text `before` it in
+ * the paragraph counts first, unless its fonts are mixed.
+ */
+async function ownFonts(context, ranges, before = false) {
+  const read = "name,size,color";
+  const places = ranges.map((range) => {
+    const paragraph = range.paragraphs.getFirst();
+    const fonts = [...(before ? [paragraph.getRange("Start").expandTo(range).font] : []), range.font];
+    paragraph.load("style");
+    for (const font of fonts) font.load(read);
+    return { fonts, paragraph };
+  });
+  await context.sync();
+  const styles = places.map(({ paragraph }) => {
+    const style = context.document.getStyles().getByNameOrNullObject(paragraph.style);
+    style.load("isNullObject");
+    style.font.load(read);
+    return style;
+  });
+  await context.sync();
+  return places.map(({ fonts }, at) => (styles[at].isNullObject ? {} : Object.fromEntries(read.split(",")
+    .map((key) => [key, fonts.map((font) => font[key]).find(Boolean)])
+    .filter(([key, value]) => value && value !== styles[at].font[key]))));
+}
+
 /** A new, empty Addin field at `where` in `range`, with this code. */
-function newField(range, where, code) {
-  return placeField(range, where, code).field;
+function newField(range, where, code, font) {
+  return placeField(range, where, code, font).field;
 }
 
 /** A new field and the range it was put in, to put more after it. */
-function placeField(range, where, code) {
-  const placed = range.insertOoxml(FIELD, where);
+function placeField(range, where, code, font) {
+  const placed = range.insertOoxml(fieldXml(runProperties(font)), where);
   const field = placed.fields.getFirst();
   field.code = code;
   // Word for Windows shows a new field's code until told otherwise.
@@ -47,6 +86,31 @@ function isZotero(field) {
 const precedes = (place) => place.value === "Before" || place.value === "AdjacentBefore";
 const follows = (place) => place.value === "After" || place.value === "AdjacentAfter";
 const order = (a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1] || a.key[2] - b.key[2] || a.key[3] - b.key[3];
+
+/**
+ * Word's Undo and Redo change the citations but not the properties that hold
+ * the style. So Ibis remembers the citations on both sides of each change it
+ * made to the preferences, with the preferences they had. When one side is
+ * back, its preferences count until Ibis next stores them. Properties written
+ * by anything else, as Zotero, are always taken as they are.
+ */
+const styled = { stored: null, prefs: null, sides: new Map() };
+
+function currentPrefs(stored, state, cited) {
+  if (stored !== styled.stored) Object.assign(styled, { stored, prefs: stored, sides: new Map() });
+  else if (cited) styled.prefs = styled.sides.get(state) ?? styled.prefs;
+  return styled.prefs;
+}
+
+async function stateOf(fields) {
+  const text = JSON.stringify(fields.map(({ field, result }) => [field.code, result.text]));
+  return String(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
+}
+
+function writePrefs(found, prefs) {
+  for (const item of found.properties.items) if (item.key.startsWith(PREF)) item.delete();
+  for (const [key, value] of prefPieces(prefs)) found.properties.add(key, value);
+}
 
 /** Every field with its Word object, in document order; a note's at its reference. */
 async function locate(context, selection) {
@@ -91,11 +155,16 @@ async function locate(context, selection) {
   const caret = places?.findIndex(({ value }) => ["Contains", "ContainsStart", "ContainsEnd", "Equal"].includes(value));
   const selected = found[caret]?.id ?? null;
   found.sort(order);
+  const stored = joinPrefs(props.items.map((item) => [item.key, item.value]));
+  const zotero = found.filter(({ field }) => isZotero(field));
+  const state = await stateOf(zotero);
   return {
     caret: selected,
-    prefs: joinPrefs(props.items.map((item) => [item.key, item.value])),
+    stored,
+    state,
+    prefs: currentPrefs(stored, state, zotero.length > 0),
     properties: props,
-    fields: found.filter(({ field }) => isZotero(field)),
+    fields: zotero,
     all: found,
     body,
     notes: notes.map(({ kind, index, note, body }, at) => ({
@@ -198,7 +267,7 @@ function style(range, run) {
 }
 
 /** Replace a field's visible text with the edit's styled runs. */
-function write(field, edit) {
+function write(field, edit, font = {}) {
   // The hanging indent goes on the field's paragraph before the text, so each
   // entry's new paragraph takes it on and Word keeps the whole write as one Undo step.
   const indent = (paragraph) => {
@@ -217,6 +286,7 @@ function write(field, edit) {
     });
   });
   if (first) field.result.insertText(editText(edit), "Replace");
+  if (Object.keys(font).length) field.result.font.set(font);
   if (edit.indent) {
     indent(field.result.paragraphs.getFirst());
     indent(field.result.paragraphs.getLast());
@@ -231,10 +301,7 @@ export async function apply(context, original, answer) {
 }
 
 async function writeAll(context, found, snapshot, answer, replacements) {
-  if (answer.prefs !== snapshot.prefs) {
-    for (const item of found.properties.items) if (item.key.startsWith(PREF)) item.delete();
-    for (const [key, value] of prefPieces(answer.prefs)) found.properties.add(key, value);
-  }
+  if (answer.prefs !== found.stored) writePrefs(found, answer.prefs);
   const byId = new Map(found.fields.map((entry) => [entry.id, entry]));
   const newById = new Map(replacements.map((entry) => [entry.id, entry]));
   const texts = new Map(snapshot.fields.map((field) => [field.id, field.text]));
@@ -242,17 +309,17 @@ async function writeAll(context, found, snapshot, answer, replacements) {
   for (const edit of answer.edits) {
     const replacement = newById.get(edit.id);
     if (replacement) {
-      const { range, newNote } = replacement;
+      const { range, newNote, font } = replacement;
       if (replacement.caret) {
-        const { field, note } = placeSteps(range, replacement.paragraph, replacement.steps);
-        write(field, edit);
+        const { field, note } = placeSteps(range, replacement.paragraph, replacement.steps, font);
+        write(field, edit, font);
         (note ? note.reference : field).select("End");
         continue;
       }
       const field = newNote
         ? newField(range.getRange("Start").insertFootnote("").body.getRange("Start"), "Start", edit.code)
-        : newField(range, "Replace", edit.code);
-      write(field, edit);
+        : newField(range, "Replace", edit.code, font);
+      write(field, edit, newNote ? undefined : font);
       if (newNote) range.delete();
       continue;
     }
@@ -267,6 +334,8 @@ async function writeAll(context, found, snapshot, answer, replacements) {
     write(entry.field, edit);
   }
   await context.sync();
+  Object.assign(styled, { stored: answer.prefs, prefs: answer.prefs });
+  if (snapshot.fields.length && answer.prefs !== snapshot.prefs) await rememberSides(context, found.state, snapshot.prefs, answer.prefs);
   return { written: answer.edits.length - changed.length, changed, kept: answer.kept };
 }
 
@@ -292,6 +361,21 @@ function plan(found, clues, selected, notes) {
     return { ...value, note: value.note + offset };
   });
   return { fields, prefs: original.prefs, original: original.fields, replacements };
+}
+
+/** Read now: by the next action the change may already be undone. What is written stays written if this fails. */
+async function rememberSides(context, before, old, prefs) {
+  const { sides } = styled;
+  try {
+    const { stored, state } = await locate(context);
+    if (stored !== prefs) return;
+    styled.prefs = prefs;
+    // Citations that look the same in both styles cannot tell which one is back.
+    if (state === before) sides.clear();
+    else sides.set(before, old).set(state, prefs);
+  } catch {
+    sides.clear();
+  }
 }
 
 /**
@@ -404,7 +488,7 @@ async function readyToInsert(context, placement, target, original, insert) {
   return { ...current, found, steps };
 }
 
-function placeSteps(range, paragraph, steps) {
+function placeSteps(range, paragraph, steps, font) {
   const titled = [];
   let field, note, space;
   for (const step of steps) {
@@ -429,7 +513,7 @@ function placeSteps(range, paragraph, steps) {
       case "insert-field":
         note = step.footnote ? range.insertFootnote("") : null;
         field = note ? newField(note.body.getRange("Start"), "Start", step.code)
-          : space ? newField(space, "After", step.code) : newField(range, "End", step.code);
+          : space ? newField(space, "After", step.code, font) : newField(range, "End", step.code, font);
         break;
     }
   }
@@ -449,7 +533,7 @@ async function insertCitation(context, placement, target, original, notes, forma
   checkUnchanged(snapshot(found), original);
   const { range } = target;
   const position = locateCaret(found, range);
-  await context.sync();
+  const [font] = await ownFonts(context, [range], true);
   const caret = position();
   const ordered = plan(found, [caret], [{ index: 0 }], notes);
   const [replacement] = ordered.replacements;
@@ -461,7 +545,7 @@ async function insertCitation(context, placement, target, original, notes, forma
   if (caret.footnotes !== currentCaret.footnotes || caret.key.some((part, at) => part !== currentCaret.key[at])) {
     throw new WordActionError("actionDocumentChanged");
   }
-  Object.assign(replacement, { range: currentRange, paragraph, steps });
+  Object.assign(replacement, { range: currentRange, paragraph, steps, font: notes ? undefined : font });
   beginWrite();
   return writeAll(context, current, original, answer, ordered.replacements);
 }
@@ -614,12 +698,14 @@ export function document(context, placement) {
       check(current);
       const ordered = plan(current.found, current.clues, selected, notes);
       const answer = await format(ordered);
+      const fonts = await ownFonts(context, selected.map(({ index }) => current.clues[index].range));
       const now = await locateClues(context);
       check(now);
       const ready = plan(now.found, now.clues, selected, notes);
       if (!ready.replacements.every(({ id }) => answer.edits.some((edit) => edit.id === id && edit.expect === PLACEHOLDER))) {
         throw new WordActionError("actionCluesNotFormatted");
       }
+      ready.replacements.forEach((replacement, at) => Object.assign(replacement, { font: fonts[at] }));
       return writeAll(context, now.found, snapshot(now.found), answer, ready.replacements);
     },
     async placeholder(code, _footnote, heading, target, original, beginWrite) {

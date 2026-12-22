@@ -477,12 +477,8 @@ fn missing_windows_runners(source: &str) -> Vec<PickerActionId> {
         }
     }
     // A bound command travels through one typed runner. Only native commands need a case.
-    let item = ibis_core::contract::ItemRef {
-        library: ibis_core::contract::LibraryId::digest(b"invented library"),
-        key: "invented".into(),
-    };
     missing_runners(System::Windows, |command| {
-        if keys::intent(command, Some(&item), false).is_some() {
+        if keys::engine_command(command) {
             return execute.contains("SubmitAct(intent,");
         }
         let variant = format!("{command:?}");
@@ -492,10 +488,10 @@ fn missing_windows_runners(source: &str) -> Vec<PickerActionId> {
 
 #[test]
 fn an_available_command_needs_a_handler_in_the_dispatcher() {
-    let missing_handler = WINDOWS_PICKER.replace("case PickerActionId.KeepOpen:", "case PickerActionId.KeepClosed:");
-    assert_eq!(missing_windows_runners(&missing_handler), [PickerActionId::KeepOpen]);
-    let no_op = WINDOWS_PICKER.replace("SubmitAct(new PickerIntentSetKeepOpen(screen?.KeepOpen != true));", "");
-    assert_eq!(missing_windows_runners(&no_op), [PickerActionId::KeepOpen]);
+    let missing = WINDOWS_PICKER.replace("case PickerActionId.ResetPosition:", "case PickerActionId.Unknown:");
+    assert_eq!(missing_windows_runners(&missing), [PickerActionId::ResetPosition]);
+    let unbound = WINDOWS_PICKER.replace("SubmitAct(intent,", "");
+    assert!(missing_windows_runners(&unbound).contains(&PickerActionId::KeepOpen));
 }
 
 fn gnome_runners(method: &str) -> BTreeSet<String> {
@@ -524,7 +520,12 @@ fn gnome_runs_every_available_picker_command() {
     {
         runners.insert("Actions".into());
     }
-    let missing = missing_runners(System::Linux, |command| runners.contains(&format!("{command:?}")));
+    let missing = missing_runners(System::Linux, |command| {
+        if keys::engine_command(command) {
+            return commands.contains("Input::Command(command)") && GNOME_PICKER.contains("action.intent.as_deref()");
+        }
+        runners.contains(&format!("{command:?}"))
+    });
     assert!(missing.is_empty(), "GNOME needs picker runners for {missing:?}");
 }
 
@@ -539,6 +540,9 @@ fn mac_runs_every_available_picker_command() {
         .map(|variant| variant.trim().trim_start_matches('.').to_owned())
         .collect();
     let missing = missing_runners(System::Macos, |command| {
+        if keys::engine_command(command) {
+            return run.contains("action(command)?.intent") && run.contains("send(intent)");
+        }
         if command == PickerActionId::RespondToNotice {
             return run.contains("notice.command == command {\n            actOnNotice(notice)");
         }

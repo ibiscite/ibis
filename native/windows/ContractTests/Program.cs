@@ -144,7 +144,7 @@ try
     if (found.Rows.Single().Title != "Invented Lantern")
         throw new Exception("The desktop result did not open its reference.");
     var rowMenu = found.Screen.RowMenus.Single(menu => menu.Items.Contains(found.Screen.RowMenuTarget!));
-    if (!rowMenu.Actions.Contains(PickerActionId.Toggle) || !rowMenu.Groups.Any(group =>
+    if (!rowMenu.Actions.Any(action => action.Id == PickerActionId.Toggle) || !rowMenu.Groups.Any(group =>
             group.Label is not null && group.Commands.Any(command => command.Id == PickerRowAction.CopyKey)))
         throw new Exception("The reference menu lost its citation action or Copy submenu.");
     var toggle = found.Screen.Actions.Single(action => action.Id == PickerActionId.Toggle);

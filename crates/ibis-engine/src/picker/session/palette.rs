@@ -1,4 +1,5 @@
 use super::*;
+use crate::picker::commands::{Keywords, Link, Run, command};
 
 use crate::request::{ItemSelector, ZoteroLinkRequest, ZoteroLinkTarget};
 use ibis_core::search::normalize;
@@ -9,7 +10,7 @@ impl PickerSession {
         use PickerActionId as Action;
         use PickerIntent as Intent;
 
-        let Some((action, effect)) = item
+        let Some((action, effect, intent)) = item
             .or(self.palette_highlight.as_ref())
             .and_then(|id| self.palette_commands.get(id))
             .cloned()
@@ -23,9 +24,7 @@ impl PickerSession {
         }
 
         let dismiss = action == Action::DismissNotice && self.online.notice(self.language, &[]).is_some();
-        let Some(intent) = crate::keys::intent(action, selected.as_ref(), self.keep_order)
-            .or_else(|| dismiss.then_some(Intent::DismissOnlineResult))
-        else {
+        let Some(intent) = intent.or_else(|| dismiss.then_some(Intent::DismissOnlineResult)) else {
             self.palette_feedback = match action {
                 Action::Peek | Action::Page => self.reference_target().map(|row| row.title.clone()),
                 _ => {
@@ -42,10 +41,10 @@ impl PickerSession {
             return Ok(state);
         };
         let feedback = match &intent {
-            Intent::Toggle { item } if self.added_index(item, None).is_some() => "palette-removed",
+            Intent::Toggle { item, .. } if self.added_index(item, None).is_some() => "palette-removed",
             Intent::Toggle { .. } => "palette-added",
-            Intent::KeepOrder { on: false } => "palette-style-order",
-            Intent::KeepOrder { on: true } => "palette-your-order",
+            Intent::ToggleKeepOrder {} if self.keep_order => "palette-style-order",
+            Intent::ToggleKeepOrder {} => "palette-your-order",
             Intent::Undo => "palette-undone",
             Intent::Redo => "palette-redone",
             Intent::StartOver => "palette-started-over",
@@ -107,10 +106,10 @@ impl Links {
 
     /// The link an action opens, and for a local PDF the page to open it at.
     pub fn for_action(&self, action: PickerActionId) -> (Option<String>, Option<NonZeroU32>) {
-        match action {
-            PickerActionId::OpenReference => (self.open.clone(), None),
-            PickerActionId::OpenAtPage => self.page.clone().map_or((None, None), |(uri, page)| (Some(uri), page)),
-            PickerActionId::RevealInZotero => (self.zotero.clone(), None),
+        match command(action).run {
+            Run::Link(Link::Reference) => (self.open.clone(), None),
+            Run::Link(Link::Page) => self.page.clone().map_or((None, None), |(uri, page)| (Some(uri), page)),
+            Run::Link(Link::Zotero) => (self.zotero.clone(), None),
             _ => (None, None),
         }
     }
@@ -166,9 +165,8 @@ pub(super) fn actions<'a>(screen: &'a PickerScreen, input: &str, language: Langu
         .iter()
         .filter_map(|action| {
             use PickerActionId::*;
-            if action.id == Actions
-                || (action.id == LookupOnline && crate::keys::available(AddReference, crate::SYSTEM))
-            {
+            let cmd = command(action.id);
+            if !cmd.palette {
                 return None;
             }
             if action.id == Copy && deliver.is_some_and(|deliver| deliver.label == action.label) {
@@ -177,17 +175,18 @@ pub(super) fn actions<'a>(screen: &'a PickerScreen, input: &str, language: Langu
             if input.is_empty() && !action.enabled {
                 return None;
             }
-            let keywords = match action.id {
-                Peek => crate::catalogue::say(language, "palette-words-peek", &[]),
-                Settings => crate::catalogue::say(language, "palette-words-settings", &[]),
-                Deliver => "cite".to_owned(),
-                AddReference | LookupOnline => crate::method::Method::Lookup.as_str().to_owned(),
-                SortRelevance | SortYear | SortDateAdded => crate::catalogue::say(language, "picker-sort", &[]),
-                _ => String::new(),
+            let keywords = match cmd.keywords {
+                Keywords::Literal(text) => text.to_owned(),
+                Keywords::Lookup => crate::method::Method::Lookup.as_str().to_owned(),
+                Keywords::Words(key) => crate::catalogue::say(language, key, &[]),
             };
             let label = normalize(&action.label);
             let keywords = normalize(&keywords);
-            let terms = if action.id == OpenAtPage { &page_terms } else { &terms };
+            let terms = if matches!(cmd.run, Run::Link(Link::Page)) {
+                &page_terms
+            } else {
+                &terms
+            };
             let matches = terms
                 .split_whitespace()
                 .all(|term| label.contains(term) || keywords.contains(term));
@@ -202,12 +201,7 @@ pub(super) fn actions<'a>(screen: &'a PickerScreen, input: &str, language: Langu
         // order they first appear. Cite and copy lead the citation's group.
         let groups: Vec<_> = actions.iter().map(|action| heading(action, language)).collect();
         let rank = |group: &str| groups.iter().position(|first| first == group);
-        actions.sort_by_cached_key(|action| {
-            (
-                rank(&heading(action, language)),
-                !matches!(action.id, PickerActionId::Deliver | PickerActionId::Copy),
-            )
-        });
+        actions.sort_by_cached_key(|action| (rank(&heading(action, language)), !command(action.id).primary));
     }
     actions
 }
@@ -218,12 +212,17 @@ pub(super) fn actions<'a>(screen: &'a PickerScreen, input: &str, language: Langu
 /// ungrouped (they route their keys apart) still get one: cite and copy finish
 /// this citation; the rest act on the highlighted reference.
 fn heading(action: &PickerAction, language: Language) -> String {
-    use PickerActionId::*;
-    match (&action.group, action.id) {
-        (_, Deliver | Copy) => crate::catalogue::say(language, "palette-citation", &[]),
-        (Some(group), _) => group.clone(),
-        (None, _) => crate::catalogue::say(language, "palette-reference", &[]),
-    }
+    action.group.clone().unwrap_or_else(|| {
+        crate::catalogue::say(
+            language,
+            if command(action.id).primary {
+                "palette-citation"
+            } else {
+                "palette-reference"
+            },
+            &[],
+        )
+    })
 }
 
 pub(super) fn sections(

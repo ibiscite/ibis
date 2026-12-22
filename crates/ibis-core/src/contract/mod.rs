@@ -17,6 +17,9 @@ pub mod home;
 pub mod integration;
 mod language;
 pub mod model;
+#[macro_use]
+mod picker_commands;
+
 pub mod picker;
 pub mod preview;
 pub mod settings;

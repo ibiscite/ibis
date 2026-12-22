@@ -25,6 +25,7 @@ extension PickerStore {
     /// The reply decides availability. A native operation can still be in flight.
     func canRun(_ id: PickerActionId) -> Bool {
         guard !isOpening, !isDelivering, !isSearchingScreen, action(id)?.enabled == true else { return false }
+        if case .online? = action(id)?.intent { return settled }
         return switch id {
         case .focusFooter: searchField?.hasFocus == true
         case .format: !isChangingFormat
@@ -32,8 +33,7 @@ extension PickerStore {
         case .referenceList: settled && !isChangingFormat && !choosingForHome
         case .addReference: settled && !inPalette
         case .chooseLibrary, .locateLibrary: !choosingLibrary
-        case .lookupOnline, .enableOnlineLookup, .retractionCheck, .findFreeCopy, .deadLinkCheck, .archiveLink, .saveArchiveLink,
-             .addLookupBibtex, .addLookupZotero, .undoLookup, .copyOnlineResult: settled
+        case .copyOnlineResult: settled
         default: true
         }
     }
@@ -57,7 +57,7 @@ extension PickerStore {
             return true
         }
         guard canRun(command) else { return false }
-        if repeating { return true }
+        if repeating && action(command)?.mayRepeat != true { return true }
         if [.page, .toggle, .actions].contains(command), NSApp?.currentEvent?.type == .keyDown {
             reportInput(command, mouse: false)
         }
@@ -80,16 +80,12 @@ extension PickerStore {
         case .format: openFormatMenu()
         case .whyFormat: openWhyFormat()
         case .startOver: startOver()
-        case .reopenLast:
-            send(.reopenLast)
-            focusSearch()
         case .rowMenu: openRowMenu()
         case .library: choosePickerLibrary()
         case .addReference:
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { panel?.addReference?() }
             else { return beginLookup(.lookupText(text: query)) }
         case .citedSinceOpening: panel?.openCited?()
-        case .keepOpen: toggleKeepOpen()
         case .resetPosition: panel?.resetPosition()
         case .openIbisWindow: panel?.openHome?([])
         case .verifyCitations: panel?.checkClipboardCitations?()
@@ -110,13 +106,6 @@ extension PickerStore {
             focusSearch()
         case .keyboardHelp: keyboardHelpOpen.toggle()
         case .practice: startPractice()
-        case .openReference, .openAtPage, .revealInZotero, .quickLookPdf,
-             .keepOrder, .undo, .redo, .sortRelevance, .sortYear, .sortDateAdded, .largerPicker,
-             .lookupOnline, .retractionCheck, .findFreeCopy, .deadLinkCheck, .archiveLink, .saveArchiveLink,
-             .addLookupBibtex, .addLookupZotero, .undoLookup:
-            guard let intent = action(command)?.intent else { return false }
-            send(intent)
-        case .enableOnlineLookup: send(.online(command: command))
         case .copyOnlineResult:
             if let notice = engineNotice, notice.kind == .onlineResult {
                 return copyText(notice.text)
@@ -129,9 +118,12 @@ extension PickerStore {
         case .copy: deliver(copyOnly: true)
         case .deliverBibliography: deliverBibliography()
         case .deliver: deliver()
-        case .referenceList: send(.referenceList)
         case .allowPaste: PermissionHelper.shared.show()
         case .allowFileAccess: Self.openPrivacy("Privacy_FilesAndFolders")
+        default:
+            guard let intent = action(command)?.intent else { return false }
+            send(intent)
+            if command == .reopenLast { focusSearch() }
         }
         return true
     }
@@ -229,16 +221,16 @@ extension PickerStore {
             guard let self, self.settled, !self.inPalette, self.state?.revision == revision else { return false }
             return self.screen?.rowMenus.contains { $0.items.contains(item) } == true
         }
-        let actions: [ReferenceAction] = menu.actions.compactMap { id in
-            guard let action = self.action(id), action.enabled else { return nil }
-            let label = id == .toggle && screen?.rowMenuTarget != item
-                ? PickerWords.text(isAdded(item) ? .remove : .add) : action.label
-            if id == .page && action.editTarget?.item != item { return nil }
-            return (label, { [weak self] in
+        let actions: [ReferenceAction] = menu.actions.map { entry in
+            let id = entry.id
+            let command = action(id)
+            return (entry.label, { [weak self] in
                 guard let self, current() else { return }
                 switch id {
-                case .toggle: self.toggle(item)
-                case .page: self.edit(action.editTarget)
+                case .toggle:
+                    if self.screen?.rowMenuTarget == item, let intent = command?.intent { self.send(intent) }
+                    else { self.toggle(item) }
+                case .page: self.edit(command?.editTarget)
                 case .peek: self.togglePeek(item)
                 default: self.run(id)
                 }

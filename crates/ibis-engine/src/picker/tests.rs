@@ -1004,12 +1004,24 @@ fn page_menu_key_and_palette_follow_the_focused_occurrence_and_reject_stale_targ
             .find(|a| a.id == PickerActionId::Page)
             .unwrap();
         let target = key.edit_target.as_ref().unwrap();
+        assert!(run.screen.row_menus.iter().any(|menu| menu.items.contains(&row.item)
+            && menu.actions.iter().any(|a| a.id == key.id && a.label == key.label)));
         assert_eq!(target, &run.citation[index].edit_target);
         assert_eq!(target.occurrence, row.occurrence);
         state = act(&mut picker, &engine, edit(target, ["3", "7"][index]));
     }
     let stale = &state.citation[1].edit_target;
+    let remove = state
+        .screen
+        .actions
+        .iter()
+        .find(|a| a.id == PickerActionId::Toggle)
+        .unwrap()
+        .intent
+        .clone()
+        .unwrap();
     act(&mut picker, &engine, json!({"intent":"keep-order","on":true}));
+    picker.act(&engine, *remove).unwrap();
     let state = act(&mut picker, &engine, edit(stale, "99"));
     let mut wrong = state.citation[1].edit_target.clone();
     wrong.occurrence = first.occurrence;
@@ -3001,20 +3013,27 @@ fn word_document_commands_show_only_over_word_on_windows_and_mac() {
 }
 
 #[test]
-fn keep_open_is_available_in_every_picker_command_list() {
+fn queued_toggles_read_the_current_state_when_applied() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
-    let search = picker.state(&engine);
-    let palette = act(&mut picker, &engine, json!({"intent":"open-palette"}));
-
-    for state in [search, palette] {
-        assert!(
-            state
-                .screen
-                .actions
-                .iter()
-                .any(|action| action.id == PickerActionId::KeepOpen && action.enabled)
-        );
+    act(&mut picker, &engine, json!({"intent":"type", "query":"vale; fen"}));
+    let mut state = act(&mut picker, &engine, json!({"intent":"add"}));
+    for id in [
+        PickerActionId::KeepOpen,
+        PickerActionId::KeepOrder,
+        PickerActionId::LargerPicker,
+    ] {
+        let action = state.screen.actions.iter().find(|a| a.id == id).unwrap();
+        let initial = action.checked.unwrap();
+        let intent = *action.intent.clone().unwrap();
+        for expected in [!initial, initial] {
+            state = picker.act(&engine, intent.clone()).unwrap();
+            assert_eq!(
+                state.screen.actions.iter().find(|a| a.id == id).unwrap().checked,
+                Some(expected),
+                "{id:?}"
+            );
+        }
     }
 }
 
@@ -3241,6 +3260,14 @@ fn references_with_the_same_commands_share_one_menu() {
     ]);
     let mut picker = session(&engine, "pandoc");
     let shown = act(&mut picker, &engine, json!({"intent":"type", "query":"imaginary"}));
+    let other = shown
+        .screen
+        .sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .find(|r| r.id.key == "record:orr")
+        .unwrap();
+    let shown = act(&mut picker, &engine, json!({"intent":"highlight", "item":other.id}));
     let menus = &shown.screen.row_menus;
     let keys = |menu: &PickerRowMenu| {
         let mut keys: Vec<_> = menu.items.iter().map(|item| item.key.clone()).collect();
@@ -3376,7 +3403,15 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
     let shown = act(&mut picker, &engine, json!({"intent":"type", "query":"lanterns"}));
     let menu = &shown.screen.row_menus[0];
     let wire = serde_json::to_value(menu).unwrap();
-    assert_eq!(wire["actions"], json!(["toggle", "page", "peek", "open-source"]));
+    assert_eq!(
+        menu.actions.iter().map(|a| a.id).collect::<Vec<_>>(),
+        [
+            PickerActionId::Toggle,
+            PickerActionId::Page,
+            PickerActionId::Peek,
+            PickerActionId::OpenSource
+        ]
+    );
     assert_eq!(wire["groups"][0]["commands"][0]["id"], "open-link");
     assert_eq!(wire["groups"][1]["label"], "Copy");
     assert_eq!(wire["groups"][1]["commands"][0]["id"], "copy-citation");

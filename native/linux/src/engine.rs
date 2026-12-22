@@ -162,7 +162,6 @@ pub enum Turn {
     Diagnostics(ShellFacts),
     ChangeFormat(PickerChangeFormatRequest),
     RunPalette(Option<ItemRef>),
-    Online(PickerActionId),
     Copy(Preview, String, DeliveryIntent),
 }
 
@@ -362,7 +361,6 @@ impl Stream {
             Turn::Move(step) => self.act(&PickerIntent::Move { step }),
             Turn::Highlight(item) => self.act(&PickerIntent::Highlight { item }),
             Turn::RunPalette(item) => self.act(&PickerIntent::RunPalette { item }),
-            Turn::Online(command) => self.act(&PickerIntent::Online { command }),
             Turn::UseFormat(id) => self.act(&PickerIntent::UseFormat { id: Some(id) }),
             Turn::FormatMenu(generation, request) => self
                 .call::<shell_methods::FormatMenu>(&request)

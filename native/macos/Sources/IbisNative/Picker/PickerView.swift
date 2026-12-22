@@ -531,7 +531,7 @@ private struct PickerPaletteRow: View {
         let key = PickerActionKey(action.keys.first)?.glyph
         // Each command shows what it does at a glance, as an Actions menu does.
         PickerIconLine(alignment: .center) {
-            Image(systemName: action.id.symbol).macTextStyle(.body)
+            Image(systemName: action.checked == true ? "checkmark" : action.symbol).macTextStyle(.body)
                 .foregroundStyle(MacLayout.selectionInk(highlighted && isKey, otherwise: .secondary))
                 .accessibilityHidden(true)
         } content: {

@@ -11,12 +11,15 @@ from pathlib import Path
 from queue import Empty, Queue
 import subprocess
 import sys
-import tempfile
 from threading import Thread
 from time import monotonic, sleep
 
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "scripts"))
+import native_check
+from native_check import TestProfile, profile_environment
+
 # The picker's keyboard order by AutomationId (the XAML x:Name). Tab walks it
 # round to search again (Tab in a typed search adds instead); Shift+Tab from
 # search goes to the citation preview and walks back from there.
@@ -33,35 +36,12 @@ class Refused(Exception):
     """The check would have had to send keys to a window that is not Ibis's."""
 
 
-class TestProfile(tempfile.TemporaryDirectory):
-    """The detached engine may still be releasing its files after job termination."""
-
-    def cleanup(self):
-        deadline = monotonic() + 5
-        while True:
-            try:
-                return super().cleanup()
-            except PermissionError as error:
-                if error.winerror != 32 or monotonic() >= deadline:
-                    raise
-                sleep(.1)
-
-
 def load_driver():
     script = Path(__file__).with_name("win32.py")
     spec = importlib.util.spec_from_file_location("ibis_win32", script)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def profile_environment(profile, *, shots=False):
-    """Isolate discovery as well as saved settings, as in the engine's test homes."""
-    env = dict(os.environ, IBIS_TEST_PROFILE="shots" if shots else "1")
-    env.pop("IBIS_PSEUDO_LANGUAGE", None)
-    for name in ("IBIS_CONFIG_DIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"):
-        env[name] = profile
-    return env
 
 
 def main():
@@ -183,11 +163,11 @@ def windows_powershell():
     return Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
 
 
-def require_picker_closed():
+def require_picker_closed(environment=None):
     subprocess.run([str(windows_powershell()), "-NoProfile", "-NonInteractive", "-Command",
                     "if (Get-Process IbisPicker -ErrorAction SilentlyContinue | Where-Object SessionId -eq "
                     "(Get-Process -Id $PID).SessionId) { throw 'Quit Ibis from its tray icon first.' }"],
-                   check=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+                   check=True, timeout=10, env=environment, creationflags=subprocess.CREATE_NO_WINDOW)
 
 
 @contextmanager
@@ -202,7 +182,7 @@ def open_picker(executable, environment, module, driver, *arguments):
             raise
         helper = Path(__file__).with_suffix(".ps1")
         with subprocess.Popen([str(windows_powershell()), "-NoProfile", "-NonInteractive", "-File", str(helper)],
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW) as automation:
             try:
                 yield process, automation
@@ -395,6 +375,13 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
     def invoke(action):
         wait(lambda: snapshot(action=action).get("chosen"), action)
 
+    def run_button_command(label):
+        invoke("ActionsButton")
+        wait(lambda: focused(snapshot(), "") and last.get("preview") == "unavailable", "Commands from its button")
+        send_checked(lambda: driver.text(label.lower()), "")
+        wait(lambda: focused(snapshot(), label.lower()) and last.get("selected") == [label], f"{label} in Commands")
+        send_checked(lambda: press(ENTER), label.lower())
+
     def expect_reference_menu(query):
         invoke("ReadReferenceMenu")
         send(lambda: press(ESCAPE))  # Copy submenu
@@ -442,8 +429,8 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         expect_first_in_apa()
         if bibliography:
             expect_bibliography_copy(
-                lambda: wait(lambda: snapshot(action=BIBLIOGRAPHY_ACTION).get("chosen"), "the Commands menu item"),
-                "the Commands menu",
+                lambda: run_button_command(BIBLIOGRAPHY_ACTION),
+                "the Commands button",
             )
             send_checked(lambda: driver.text("invented"), "")
             expect_first_in_apa()
@@ -462,7 +449,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
 
         send_checked(lambda: press(SHIFT, 0x79), "invented")  # Shift+F10
         expect_reference_menu("invented")
-        invoke("Reference Actions")
+        run_button_command("Reference Actions")
         expect_reference_menu("invented")
         expect_selection(TITLES[0], first)
 
@@ -583,7 +570,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
             wait(lambda: focused(snapshot(), "") and last.get("references") == 2, "the resumed citation")
         if last.get("resumed"):
             print("UIA verified the resumed-session line", flush=True)
-        wait(lambda: snapshot(action="StartOver").get("chosen"), "Start Over in Actions")
+        run_button_command("Start Over")
         wait(lambda: focused(snapshot(), "") and not last.get("references") and last.get("preview") == "unavailable",
              "Start Over clearing the restored citation")
         print("UIA verified that the citation resumed on reopening and Start Over cleared it", flush=True)
