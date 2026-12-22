@@ -10,6 +10,7 @@ use tempfile::TempDir;
 
 /// A scratch folder under its real path: macOS links /var, and Ibis never
 /// follows a link to a library or an attachment.
+#[expect(clippy::expect_used, reason = "a test without a scratch folder has to stop")]
 pub fn scratch() -> TempDir {
     let root = std::env::temp_dir();
     // Windows would spell the real path in its verbatim form.

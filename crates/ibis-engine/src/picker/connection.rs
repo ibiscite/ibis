@@ -2349,7 +2349,7 @@ impl<'a> Connection<'a> {
         {
             return Err(ErrorCode::BadInput.into());
         }
-        let approved = assistant::decide(&self.settings, &id, decision, |proposal| {
+        let approved = assistant::decide(&self.engine, &self.settings, &id, decision, |proposal| {
             if !self.session.can_review_output(proposal.kind) {
                 return Err(ErrorCode::BadInput.into());
             }

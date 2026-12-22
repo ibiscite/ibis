@@ -32,6 +32,7 @@ pub fn config_dir() -> Option<PathBuf> {
 
 /// Per-user cache shared by the desktop and CLI, including closed Zotero reads.
 /// Keep platform paths here; the reader receives only the resolved cache parent.
+/// A profile kept elsewhere, as every test's is, keeps its cache with it.
 pub fn cache_dir() -> Option<PathBuf> {
     let var = |name: &str| {
         std::env::var_os(name)
@@ -39,7 +40,9 @@ pub fn cache_dir() -> Option<PathBuf> {
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
     };
-    let root = if cfg!(target_os = "macos") {
+    let root = if let Some(profile) = var("IBIS_CONFIG_DIR") {
+        Some(profile.join("cache"))
+    } else if cfg!(target_os = "macos") {
         var("HOME").map(|home| home.join("Library/Caches"))
     } else if cfg!(windows) {
         var("LOCALAPPDATA")

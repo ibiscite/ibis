@@ -355,7 +355,7 @@ impl State {
     fn bind_desktop_refs(&mut self, refs: &HashMap<ItemRef, ItemRef>) {
         self.desktop_refs = Arc::new(
             refs.iter()
-                .map(|(local, external)| (external.opaque_reference(), local.opaque_reference()))
+                .map(|(local, external)| (external.opaque_reference(), local.clone()))
                 .collect(),
         );
     }
@@ -370,7 +370,16 @@ impl State {
 impl Engine {
     pub(crate) fn picker_reference(&self, query: &str) -> Option<String> {
         query.strip_prefix("id:")?;
-        self.state().ok()?.desktop_refs.get(query).cloned()
+        Some(self.state().ok()?.desktop_refs.get(query)?.opaque_reference())
+    }
+
+    /// Ibis's own ID for a reference that a process without this link, such as
+    /// an assistant's, names by its source's.
+    pub(crate) fn linked_reference(&self, id: &ItemRef) -> ItemRef {
+        self.state()
+            .ok()
+            .and_then(|state| state.desktop_refs.get(&id.opaque_reference()).cloned())
+            .unwrap_or_else(|| id.clone())
     }
 
     // A document check sees provider IDs. Match only the active binding,

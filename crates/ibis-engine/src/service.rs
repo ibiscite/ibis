@@ -398,7 +398,7 @@ struct State {
     accepted: Arc<()>,
     manager: Arc<std::collections::HashMap<ItemRef, ItemRef>>,
     /// Desktop selectors for the active source, scoped to this picker publication.
-    desktop_refs: Arc<std::collections::HashMap<String, String>>,
+    desktop_refs: Arc<std::collections::HashMap<String, ItemRef>>,
     zotero_generation: u64,
     zotero_ready: bool,
     /// A Zotero read failed since the last one that succeeded: the next is

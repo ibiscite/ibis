@@ -3487,8 +3487,12 @@ fn the_diagnostics_report_keeps_refusals_and_never_library_text() {
 
     let result = &report["result"];
     assert_eq!(result["engine"], "private", "{report}");
-    assert_eq!(result["sources"].as_array().map(Vec::len), Some(1), "{report}");
-    assert_eq!(result["sources"][0]["references"], 1, "{report}");
+    // The chosen file, and Ibis's own library that it is linked into.
+    let kinds = result["sources"].as_array().unwrap().iter().map(|source| {
+        assert_eq!(source["references"], 1, "{report}");
+        source["kind"].as_str().unwrap()
+    });
+    assert_eq!(kinds.collect::<Vec<_>>(), ["snapshot", "file"], "{report}");
     assert_eq!(result["problems"][0]["method"], "picker/forms", "{report}");
     assert_ne!(result["problems"][0]["code"], "cancelled", "{report}");
     let raw = report.to_string();
@@ -4018,6 +4022,8 @@ fn interrupt_word(mode: &str, restart: bool) {
         shell.next += 1;
         let log = home.config().join(PICKER_PROFILE).join("deliveries.json");
         wait_for("durable claim", READINESS_TIMEOUT, || std::fs::metadata(&log)).unwrap();
+        // The claim is saved before the grant leaves the service: wait for that too.
+        assert!(!shell.output.fill_buf().unwrap().is_empty());
         if phase != BeforeGrant {
             let reply = read_response_frame(&mut shell.output).unwrap().unwrap();
             assert!(reply["result"]["word"].is_object(), "{reply}");
