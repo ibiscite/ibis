@@ -305,8 +305,9 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
         Ok(changed)
     }
 
-    fn convert(&mut self, notes: bool) -> Result<(), Problem> {
-        self.ask(json!({"action":"convert", "notes":notes})).map(drop)
+    fn convert(&mut self, notes: bool, ids: &[String]) -> Result<(), Problem> {
+        self.ask(json!({"action":"convert", "notes":notes, "ids":ids}))
+            .map(drop)
     }
 }
 
