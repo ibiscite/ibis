@@ -9,7 +9,7 @@ struct SavedLibrarySummary: View {
             if let saved = libraries.saved {
                 source(name: saved.name, detail: saved.status)
             } else {
-                source(name: PickerWords.text(.noLibrarySelected), detail: PickerWords.text(.chooseHint))
+                Text(PickerWords.text(.noLibrarySelected))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

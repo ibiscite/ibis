@@ -1,16 +1,15 @@
-use super::{FileChoice, LibraryChoice, SettingsAct, choose_file};
+use super::SettingsAct;
 use crate::layout_tokens::design;
 use crate::{engine::Process, word};
 use adw::prelude::*;
 use gtk::{gio, glib};
-use ibis_core::contract::picker::PickerFix;
 use ibis_core::contract::settings::{
     SettingsDetailAction as Effect, SettingsDetailControl as Control, SettingsDetailRequest,
     SettingsDetailTarget as Target, SettingsFilePurpose,
 };
 use ibis_engine::settings::declaration::Declaration;
 use ibis_engine::settings::detail::SettingsDetailRow;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::io;
 use std::path::Path;
 use std::rc::Rc;
@@ -21,7 +20,7 @@ pub(super) struct Host {
     pub navigation: glib::WeakRef<adw::NavigationView>,
     pub pages: glib::WeakRef<adw::ViewStack>,
     pub declaration: Rc<Declaration>,
-    pub select: Rc<dyn Fn(LibraryChoice)>,
+    pub sync: Rc<RefCell<std::rc::Weak<Content>>>,
     pub settings_act: Rc<dyn Fn(SettingsAct)>,
 }
 
@@ -45,34 +44,11 @@ impl Host {
         ));
         navigation.push(&page);
     }
-
-    fn library(&self, fix: PickerFix, file: Option<String>) {
-        match fix {
-            PickerFix::ReloadLibrary => (self.settings_act)(SettingsAct::ReloadLibrary),
-            PickerFix::OpenZotero => launch("zotero://select/library"),
-            _ => {
-                let Some(window) = self.window.upgrade() else { return };
-                let folder = file
-                    .as_deref()
-                    .and_then(|file| Path::new(file).parent())
-                    .map(gio::File::for_path);
-                let select = self.select.clone();
-                let extensions = ibis_engine::library_file_extensions()
-                    .map(str::to_owned)
-                    .collect::<Vec<_>>();
-                choose_file(&window, &extensions, folder.as_ref(), move |choice| {
-                    if let FileChoice::Selected(file) = choice {
-                        select(LibraryChoice::File(file));
-                    }
-                });
-            }
-        }
-    }
 }
 
-struct Content {
+pub(super) struct Content {
     host: Host,
-    target: Target,
+    target: RefCell<Target>,
     page: Option<glib::WeakRef<adw::NavigationPage>>,
     search: glib::WeakRef<gtk::SearchEntry>,
     rows: glib::WeakRef<gtk::Box>,
@@ -101,7 +77,7 @@ impl Content {
         container.append(&rows);
         let content = Rc::new(Self {
             host,
-            target,
+            target: RefCell::new(target),
             page,
             search: search.downgrade(),
             rows: rows.downgrade(),
@@ -109,17 +85,20 @@ impl Content {
             revision: Cell::new(0),
             busy: Cell::new(false),
         });
+        if matches!(*content.target.borrow(), Target::LibrarySync { .. }) {
+            content.host.sync.replace(Rc::downgrade(&content));
+        }
         let changed = content.clone();
         search.connect_search_changed(move |_| changed.read(None));
         container.connect_map(move |_| content.read(None));
         container
     }
 
-    fn read(self: &Rc<Self>, notice: Option<String>) {
+    pub(super) fn read(self: &Rc<Self>, notice: Option<String>) {
         let Some(search) = self.search.upgrade() else { return };
         let query = search.text();
         let request = SettingsDetailRequest {
-            target: self.target.clone(),
+            target: self.target.borrow().clone(),
             query: (!query.is_empty()).then(|| query.to_string()),
         };
         let revision = self.revision.get() + 1;
@@ -196,7 +175,7 @@ impl Content {
             .join("\n");
         let card = adw::ActionRow::builder()
             .title(&row.label)
-            .subtitle(description)
+            .subtitle(&description)
             .use_markup(false)
             .build();
         if let Some(key) = row.settings_key {
@@ -227,6 +206,10 @@ impl Content {
                 }
                 Control::Button { label, action, main } => {
                     let button = gtk::Button::with_label(&label);
+                    button.update_property(&[
+                        gtk::accessible::Property::Label(&format!("{label} · {}", row.label)),
+                        gtk::accessible::Property::Description(&description),
+                    ]);
                     button.set_valign(gtk::Align::Center);
                     // Only the page's main action takes the accent, as GNOME Settings marks it.
                     if main {
@@ -354,7 +337,6 @@ impl Content {
                     launch(&gio::File::for_path(folder).uri());
                 }
             }
-            Effect::Library { fix, file } => self.host.library(fix, file),
             Effect::PickFile { purpose } => self.pick_file(purpose),
             Effect::InstallUserPath { .. } => {}
             Effect::Agent { request } => self.write(false, false, move |stream| {
@@ -377,10 +359,15 @@ impl Content {
         let Some(window) = self.host.window.upgrade() else {
             return;
         };
-        if matches!(purpose, SettingsFilePurpose::BackupFolder) {
+        let sync = matches!(purpose, SettingsFilePurpose::SyncFolder);
+        if sync || matches!(purpose, SettingsFilePurpose::BackupFolder) {
             let dialog = gtk::FileDialog::builder()
                 .modal(true)
-                .title(word("settings-backup-folder"))
+                .title(word(if sync {
+                    "settings-library-sync"
+                } else {
+                    "settings-backup-folder"
+                }))
                 .build();
             let content = Rc::downgrade(self);
             dialog.select_folder(Some(&window), gio::Cancellable::NONE, move |response| {
@@ -390,6 +377,11 @@ impl Content {
                     .and_then(|folder| folder.path())
                     .and_then(|path| path.into_os_string().into_string().ok())
                 {
+                    if sync {
+                        content.target.replace(Target::LibrarySync { folder: Some(folder) });
+                        content.read(None);
+                        return;
+                    }
                     let request =
                         ibis_core::contract::settings::SettingsChangeRequest::SetBackupFolder { folder: Some(folder) };
                     content.write(false, true, move |stream| {

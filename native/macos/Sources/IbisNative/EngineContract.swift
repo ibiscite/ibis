@@ -1627,6 +1627,7 @@ enum Event: Codable, Hashable, Sendable {
     case editor(request: String?)
     case aiAdditions(state: AiAdditionState)
     case update(result: UpdatesResult)
+    case syncAttention(needed: Bool)
     case wordSuggestion(opening: UInt64)
     case job(job: HomeJobState)
     case delivery(ack: DeliveryAck, delivery: DeliveryId, effect: DeliveryEffect?)
@@ -1646,6 +1647,7 @@ enum Event: Codable, Hashable, Sendable {
         case request = "request"
         case state = "state"
         case result = "result"
+        case needed = "needed"
         case job = "job"
         case ack = "ack"
         case delivery = "delivery"
@@ -1666,6 +1668,7 @@ enum Event: Codable, Hashable, Sendable {
         case "editor": self = .editor(request: try container.decodeIfPresent(String.self, forKey: .request))
         case "ai-additions": self = .aiAdditions(state: try container.decode(AiAdditionState.self, forKey: .state))
         case "update": self = .update(result: try container.decode(UpdatesResult.self, forKey: .result))
+        case "sync-attention": self = .syncAttention(needed: try container.decode(Bool.self, forKey: .needed))
         case "word-suggestion": self = .wordSuggestion(opening: try container.decode(UInt64.self, forKey: .opening))
         case "job": self = .job(job: try container.decode(HomeJobState.self, forKey: .job))
         case "delivery": self = .delivery(ack: try container.decode(DeliveryAck.self, forKey: .ack), delivery: try container.decode(DeliveryId.self, forKey: .delivery), effect: try container.decodeIfPresent(DeliveryEffect.self, forKey: .effect))
@@ -1701,6 +1704,9 @@ enum Event: Codable, Hashable, Sendable {
         case let .update(result):
             try container.encode("update", forKey: .kind)
             try container.encode(result, forKey: .result)
+        case let .syncAttention(needed):
+            try container.encode("sync-attention", forKey: .kind)
+            try container.encode(needed, forKey: .needed)
         case let .wordSuggestion(opening):
             try container.encode("word-suggestion", forKey: .kind)
             try container.encode(opening, forKey: .opening)
@@ -5599,6 +5605,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setZoteroWebLibrary(include: Bool, library: String)
     case forgetAccount(purpose: SettingsEntryPurpose)
     case syncZoteroWeb
+    case reviewSync(ticket: String)
     case enter(purpose: SettingsEntryPurpose, text: String)
     case setZoteroBetterBibtex(enabled: Bool)
     case setOutsideFiles(enabled: Bool)
@@ -5640,6 +5647,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case group = "group"
         case include = "include"
         case purpose = "purpose"
+        case ticket = "ticket"
         case text = "text"
         case token = "token"
         case folder = "folder"
@@ -5690,6 +5698,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-zotero-web-library": self = .setZoteroWebLibrary(include: try container.decode(Bool.self, forKey: .include), library: try container.decode(String.self, forKey: .library))
         case "forget-account": self = .forgetAccount(purpose: try container.decode(SettingsEntryPurpose.self, forKey: .purpose))
         case "sync-zotero-web": self = .syncZoteroWeb
+        case "review-sync": self = .reviewSync(ticket: try container.decode(String.self, forKey: .ticket))
         case "enter": self = .enter(purpose: try container.decode(SettingsEntryPurpose.self, forKey: .purpose), text: try container.decode(String.self, forKey: .text))
         case "set-zotero-better-bibtex": self = .setZoteroBetterBibtex(enabled: try container.decode(Bool.self, forKey: .enabled))
         case "set-outside-files": self = .setOutsideFiles(enabled: try container.decode(Bool.self, forKey: .enabled))
@@ -5839,6 +5848,9 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
             try container.encode(purpose, forKey: .purpose)
         case .syncZoteroWeb:
             try container.encode("sync-zotero-web", forKey: .operation)
+        case let .reviewSync(ticket):
+            try container.encode("review-sync", forKey: .operation)
+            try container.encode(ticket, forKey: .ticket)
         case let .enter(purpose, text):
             try container.encode("enter", forKey: .operation)
             try container.encode(purpose, forKey: .purpose)
@@ -5875,7 +5887,6 @@ enum SettingsDetailAction: Codable, Hashable, Sendable {
     case copyDiagnostics
     case reveal(path: String)
     case openLink(url: String)
-    case library(file: String?, fix: PickerFix)
     case pickFile(purpose: SettingsFilePurpose)
     case installUserPath(directory: String)
 
@@ -5888,8 +5899,6 @@ enum SettingsDetailAction: Codable, Hashable, Sendable {
         case text = "text"
         case path = "path"
         case url = "url"
-        case file = "file"
-        case fix = "fix"
         case purpose = "purpose"
         case directory = "directory"
     }
@@ -5906,7 +5915,6 @@ enum SettingsDetailAction: Codable, Hashable, Sendable {
         case "copy-diagnostics": self = .copyDiagnostics
         case "reveal": self = .reveal(path: try container.decode(String.self, forKey: .path))
         case "open-link": self = .openLink(url: try container.decode(String.self, forKey: .url))
-        case "library": self = .library(file: try container.decodeIfPresent(String.self, forKey: .file), fix: try container.decode(PickerFix.self, forKey: .fix))
         case "pick-file": self = .pickFile(purpose: try container.decode(SettingsFilePurpose.self, forKey: .purpose))
         case "install-user-path": self = .installUserPath(directory: try container.decode(String.self, forKey: .directory))
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown SettingsDetailAction")
@@ -5942,10 +5950,6 @@ enum SettingsDetailAction: Codable, Hashable, Sendable {
         case let .openLink(url):
             try container.encode("open-link", forKey: .kind)
             try container.encode(url, forKey: .url)
-        case let .library(file, fix):
-            try container.encode("library", forKey: .kind)
-            try container.encodeIfPresent(file, forKey: .file)
-            try container.encode(fix, forKey: .fix)
         case let .pickFile(purpose):
             try container.encode("pick-file", forKey: .kind)
             try container.encode(purpose, forKey: .purpose)
@@ -6061,6 +6065,7 @@ struct SettingsDetailRow: Codable, Hashable, Sendable {
 }
 
 enum SettingsDetailTarget: Codable, Hashable, Sendable {
+    case librarySync(folder: String?)
     case library
     case zoteroProfile
     case zoteroGroups
@@ -6099,6 +6104,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case kind = "kind"
+        case folder = "folder"
         case app = "app"
         case id = "id"
         case file = "file"
@@ -6107,6 +6113,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .kind) {
+        case "library-sync": self = .librarySync(folder: try container.decodeIfPresent(String.self, forKey: .folder))
         case "library": self = .library
         case "zotero-profile": self = .zoteroProfile
         case "zotero-groups": self = .zoteroGroups
@@ -6149,6 +6156,9 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
+        case let .librarySync(folder):
+            try container.encode("library-sync", forKey: .kind)
+            try container.encodeIfPresent(folder, forKey: .folder)
         case .library:
             try container.encode("library", forKey: .kind)
         case .zoteroProfile:
@@ -6247,6 +6257,7 @@ struct SettingsFile: Codable, Hashable, Sendable {
 }
 
 enum SettingsFilePurpose: String, Codable, Hashable, Sendable {
+    case syncFolder = "sync-folder"
     case importSettings = "import-settings"
     case exportSettings = "export-settings"
     case importStyle = "import-style"
@@ -6626,6 +6637,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case aboutDiagnostics = "about-diagnostics"
     case reloadLibrary = "reload-library"
     case libraryDetails = "library-details"
+    case librarySync = "library-sync"
     case importPreflight = "import-preflight"
     case keptBib = "kept-bib"
     case zoteroProfile = "zotero-profile"

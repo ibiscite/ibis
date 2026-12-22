@@ -64,7 +64,7 @@ impl Welcome {
         let skip = gtk::Button::with_label(&text(onboarding.skip_practice));
         let next = gtk::Button::builder().css_classes(["suggested-action"]).build();
 
-        let library = LibraryRow::new(&onboarding.library, words, &window, select);
+        let library = LibraryRow::new(&onboarding.library, words, select);
         let shortcut = if Compositor::current() == Compositor::Hyprland {
             opening_shortcut(&onboarding.shortcut, words)
         } else {
@@ -130,6 +130,7 @@ impl Welcome {
                         group.add(&row);
                     }
                     content.append(&group);
+                    content.append(&library.found);
                 }
                 OnboardingStepId::Practice => {
                     let sentence = label(&text(onboarding.try_sentence));

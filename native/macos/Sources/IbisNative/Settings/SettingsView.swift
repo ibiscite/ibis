@@ -15,7 +15,7 @@ struct SettingsRoot: View {
     let loginItem: LoginItem
     let libraries: LibrarySources
     let aiAdditions: AiAdditions?
-    let fixLibrary: (PickerFix) -> Void
+    let reloadLibrary: () -> Void
     @FocusState private var searchFocus: Bool
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var narrow = false
@@ -38,7 +38,7 @@ struct SettingsRoot: View {
                                 .disabled(model.busy)
                         } else {
                             SettingsDetailContents(
-                            target: target, model: model, fixLibrary: fixLibrary,
+                            target: target, model: model,
                             copyDiagnostics: {
                                 model.copyDiagnostics(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil)
                             },
@@ -52,7 +52,7 @@ struct SettingsRoot: View {
                     .environment(\.backgroundMaterial, nil)
                 } else {
                     SettingsPaneView(pane: model.pane, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                                 libraries: libraries, aiAdditions: aiAdditions, fixLibrary: fixLibrary)
+                                 libraries: libraries, aiAdditions: aiAdditions, reloadLibrary: reloadLibrary)
                     .id(model.pane)
                 }
                 if let undo = model.resetUndo {
@@ -208,7 +208,7 @@ private struct SettingsPaneView: View {
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
     let aiAdditions: AiAdditions?
-    let fixLibrary: (PickerFix) -> Void
+    let reloadLibrary: () -> Void
     @State private var flashed: SettingsReveal?
     @State private var confirmingPageReset = false
     /// Closed groups the person opened, or a search opened, on this page.
@@ -360,7 +360,7 @@ private struct SettingsPaneView: View {
         ForEach(rows, id: \.id) { row in
             let landing = model.revealed.flatMap { $0.row == row.id ? $0 : nil }
             SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                            libraries: libraries, fixLibrary: fixLibrary, focus: $focused)
+                            libraries: libraries, reloadLibrary: reloadLibrary, focus: $focused)
                 .frame(minHeight: MacLayout.settingsRowHeight)
                 .padding(.leading, follows(row, in: rows) ? DesignTokens.gapSection : 0)
                 .listRowBackground(flashed?.row == row.id ? Color.accentColor.opacity(MacLayout.flashOpacity) : nil)
@@ -463,20 +463,20 @@ struct SettingsRowView: View {
     @ObservedObject var shortcuts: OpeningShortcuts
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
-    let fixLibrary: (PickerFix) -> Void
+    let reloadLibrary: () -> Void
     let focus: FocusState<SettingsRowId?>.Binding
     @State private var confirmingReset = false
 
     /// Settings and Welcome draw declared rows with this one view.
     init(row: SettingsRow, model: SettingsModel, shortcuts: OpeningShortcuts, loginItem: LoginItem,
-         libraries: LibrarySources, fixLibrary: @escaping (PickerFix) -> Void,
+         libraries: LibrarySources, reloadLibrary: @escaping () -> Void,
          focus: FocusState<SettingsRowId?>.Binding) {
         self.row = row
         self.model = model
         self.shortcuts = shortcuts
         self.loginItem = loginItem
         self.libraries = libraries
-        self.fixLibrary = fixLibrary
+        self.reloadLibrary = reloadLibrary
         self.focus = focus
     }
 
@@ -566,7 +566,7 @@ struct SettingsRowView: View {
                     .modifier(revealFocus(activate: open))
             } else {
                 SettingsDetailContents(
-                    target: target, model: model, fixLibrary: fixLibrary,
+                    target: target, model: model,
                     copyDiagnostics: {
                         model.copyDiagnostics(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil)
                     }
@@ -701,16 +701,12 @@ struct SettingsRowView: View {
 
     @ViewBuilder private var library: some View {
         LabeledContent {
-            if libraries.saved == nil {
-                Button(PickerWords.text(.choose)) { fixLibrary(.chooseLibrary) }
-                    .focused(focus, equals: row.id)
-            } else if let saved = libraries.saved {
+            if let saved = libraries.saved {
                 SpotlightSettings(library: saved).focused(focus, equals: row.id)
             }
         } label: {
             SavedLibrarySummary(libraries: libraries)
         }
-        FoundLibraryRows(model: model, libraries: libraries)
     }
 
     /// The state macOS reports for a native status row.
@@ -751,7 +747,7 @@ struct SettingsRowView: View {
         case .resetSettings: confirmingReset = true
         case .repairIbis: model.maintain(.repair)
         case .removeIbis: model.maintain(.uninstall)
-        case .reloadLibrary: fixLibrary(.reloadLibrary)
+        case .reloadLibrary: reloadLibrary()
         case .openPage: if let target = row.target { model.choose(target) }
         case .openLanguageSettings:
             // Language & Region, where Applications sets Ibis's own language.

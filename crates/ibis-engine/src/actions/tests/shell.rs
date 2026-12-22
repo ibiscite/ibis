@@ -81,9 +81,12 @@ fn preferences(s: &mut Session<'_>, root: &Path, file: &str) {
     let search = s.request::<SettingsSearch>(json!({"query":"Reload Library"})).unwrap();
     assert_eq!(search["hits"][0], json!({"page":"libraries","row":"reload-library"}));
     let detail = s
-        .request::<SettingsDetail>(json!({"target":{"kind":"online-services"}}))
+        .request::<SettingsDetail>(json!({"target":{"kind":"library-sync"}}))
         .unwrap();
-    assert!(!detail["groups"].as_array().unwrap().is_empty());
+    snapshot(
+        &detail["groups"][0]["rows"][0]["controls"][0],
+        json!({"kind":"button","main":true,"action":{"kind":"pick-file","purpose":"sync-folder"}}),
+    );
     let ai = s.request::<SettingsAi>(json!({})).unwrap();
     assert!(!ai["apps"].as_array().unwrap().is_empty());
     let stale = s.request::<SettingsAiChange>(json!({"app":"invented","operation":"connect","revision":key}));

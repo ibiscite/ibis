@@ -101,6 +101,11 @@ try
             await daemon.WaitForExitAsync();
         }
     }
+    var sync = await engine.SettingsDetailAsync(new(new SettingsDetailTargetLibrarySync(home.FullName)), token);
+    if (!sync.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Controls)
+            .OfType<SettingsDetailControlButton>().Any(button =>
+                button.Action is SettingsDetailActionPickFile { Purpose: SettingsFilePurpose.SyncFolder }))
+        throw new Exception("The sync review must request its own folder picker.");
     var snapshot = await engine.SubscribeAsync(null, token);
     if (snapshot.Session is null || snapshot.Changes is not [{ Event: EventSettings }])
         throw new Exception("Expected the initial picker settings.");
@@ -336,6 +341,12 @@ static async Task CheckPickerReplies()
 
 static void CheckTaggedReplies()
 {
+    const string sync = """
+        {"epoch":1,"session":"desktop","sequence":9,"revision":9,"event":{"needed":true,"kind":"sync-attention"}}
+        """;
+    if (JsonSerializer.Deserialize(sync, EngineReader.For<Change>())?.Event is not EventSyncAttention { Needed: true })
+        throw new Exception("Missing sync review signal.");
+
     // Exercise the generated reader directly, including an array of findings with its own tag.
     static string Report(string outcome, string fix) => $$$"""
         {"epoch":1,"session":"home","sequence":7,"revision":1,"event":{"job":{

@@ -508,6 +508,29 @@ impl PickerApplication {
         ));
         app.add_action(&settings);
 
+        let sync = gio::SimpleAction::new_stateful("sync-review", None, &false.to_variant());
+        sync.connect_activate(glib::clone!(
+            #[weak(rename_to = state)]
+            self,
+            #[weak]
+            app,
+            move |_, _| {
+                if state.window.borrow().is_none() {
+                    state.show(&app, None, None, false);
+                }
+                app.activate_action("settings", None);
+                if let Some(window) = state.window.borrow().as_ref()
+                    && let Some(view) = window.picker.settings.get()
+                {
+                    view.open_detail(
+                        ibis_engine::settings::declaration::PageId::Libraries,
+                        ibis_core::contract::settings::SettingsDetailTarget::LibrarySync { folder: None },
+                    );
+                }
+            }
+        ));
+        app.add_action(&sync);
+
         let welcome = gio::SimpleAction::new("welcome", None);
         welcome.connect_activate(glib::clone!(
             #[weak(rename_to = state)]
@@ -865,6 +888,7 @@ impl PickerApplication {
         glib::spawn_future_local(async move {
             let mut shown = None;
             let mut told = None;
+            let mut sync_pending = false;
             while owner.upgrade().is_some() {
                 let connected = gio::spawn_blocking(|| {
                     let (process, mut stream) = Process::start_picker()?;
@@ -889,6 +913,28 @@ impl PickerApplication {
                             match change.event {
                                 Event::Editor { request } => owner.editor_changed(&app, request, &mut shown),
                                 Event::AiAdditions { state } => tray::set_ai_additions(&state),
+                                Event::SyncAttention { needed } => {
+                                    if needed && !sync_pending && !app.windows().iter().any(|w| w.is_active()) {
+                                        let alert = gio::Notification::new(&word("sync-alert-title"));
+                                        alert.set_body(Some(&word("sync-alert-body")));
+                                        alert.set_default_action("app.sync-review");
+                                        app.send_notification(Some("sync"), &alert);
+                                    } else if !needed && sync_pending {
+                                        app.withdraw_notification("sync");
+                                    }
+                                    if let Some(action) = app
+                                        .lookup_action("sync-review")
+                                        .and_then(|action| action.downcast::<gio::SimpleAction>().ok())
+                                    {
+                                        action.set_state(&needed.to_variant());
+                                    }
+                                    if let Some(window) = owner.window.borrow().as_ref()
+                                        && let Some(settings) = window.picker.settings.get()
+                                    {
+                                        settings.refresh_sync();
+                                    }
+                                    sync_pending = needed;
+                                }
                                 Event::Update { result } => settings::updates::changed(&app, &result, &mut told),
                                 _ => {}
                             }

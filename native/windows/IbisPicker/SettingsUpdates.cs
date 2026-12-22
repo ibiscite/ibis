@@ -31,7 +31,6 @@ internal sealed class SettingsUpdates
     private string? problem;
     private static event Action<UpdatesResult>? BackgroundResult;
     private static string? notifiedVersion;
-    internal static bool OpensSettings(string? argument) => argument == "action=updates";
     internal static bool CanNotify(AppNotificationSetting setting) => setting == AppNotificationSetting.Enabled;
 
     private static string Text(string id) => SettingsDeclaration.Text(id);
@@ -282,7 +281,7 @@ internal sealed class SettingsUpdates
         if (visible is not null || !HasUnattendedOffer(result) || result.Version == notifiedVersion)
             return;
         notifiedVersion = result.Version;
-        (Application.Current as App)?.NotifyUpdate();
+        (Application.Current as App)?.Notify(sync: false);
     }
 
     internal static bool HasUnattendedOffer(UpdatesResult result) =>
@@ -291,14 +290,15 @@ internal sealed class SettingsUpdates
     internal static bool NotificationUnavailable(Exception error) =>
         error is COMException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException or FileNotFoundException;
 
-    internal static void Notify(AppNotificationManager manager)
+    internal static void Notify(AppNotificationManager manager, bool sync)
     {
         if (!CanNotify(manager.Setting))
             return;
         manager.Show(new AppNotificationBuilder()
-            .AddArgument("action", "updates")
-            .AddText(Text("updateOfferTitle"))
-            .AddText(Text("updateOfferBody"))
+            .SetTag(sync ? "sync" : "updates")
+            .AddArgument("action", sync ? "sync" : "updates")
+            .AddText(Text(sync ? "syncAlertTitle" : "updateOfferTitle"))
+            .AddText(Text(sync ? "syncAlertBody" : "updateOfferBody"))
             .BuildNotification());
     }
 }

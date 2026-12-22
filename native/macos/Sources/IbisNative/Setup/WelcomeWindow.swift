@@ -271,6 +271,6 @@ private struct WelcomeView: View {
 
     private func settingsRow(_ row: SettingsRow) -> some View {
         SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                        libraries: libraries, fixLibrary: { _ in }, focus: $focusedRow)
+                        libraries: libraries, reloadLibrary: {}, focus: $focusedRow)
     }
 }
