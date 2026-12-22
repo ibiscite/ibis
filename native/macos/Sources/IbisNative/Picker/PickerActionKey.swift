@@ -31,23 +31,13 @@ struct PickerKeycap: View {
 }
 
 extension View {
-    /// Hints share their control's centre line. The footer reserves their space
-    /// so holding Command never moves a target.
-    func pickerKeyHint(_ key: PickerActionKey?, shown: Bool, reservesSpace: Bool = false) -> some View {
-        modifier(PickerKeyHint(key: shown || reservesSpace ? key : nil, shown: shown))
-    }
-}
-
-private struct PickerKeyHint: ViewModifier {
-    @Environment(\.pickerLayout) private var scale
-    let key: PickerActionKey?
-    let shown: Bool
-
-    func body(content: Content) -> some View {
-        HStack(spacing: scale.tightSpacing) {
-            content
-            if let key {
-                PickerKeycap(glyph: key.glyph).opacity(shown ? 1 : 0).allowsHitTesting(false)
+    /// Holding Command badges a control's corner with its key, so no control moves
+    /// and no empty space waits beside it.
+    func pickerKeyHint(_ key: PickerActionKey?, shown: Bool) -> some View {
+        overlay(alignment: .topTrailing) {
+            if shown, let key {
+                PickerKeycap(glyph: key.glyph).offset(x: DesignTokens.gapRelated, y: -DesignTokens.gapRelated)
+                    .allowsHitTesting(false)
             }
         }
     }

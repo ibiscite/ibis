@@ -38,7 +38,7 @@ internal abstract record HelpCommand {
     }
 }
 internal sealed record HelpItem(HelpCommand Command, bool GroupStart, string Label);
-internal sealed record Onboarding(string Change, string Create, Demo Demo, string Done, OnboardingFact[] Facts, string File, string Finish, string HelloFound, string HelloNote, string Home, SettingsRow[] Integrations, string IntegrationsTitle, OnboardingTip[] Keep, SettingsRow Library, OnboardingTip[] Moves, string Open, OnboardingPartWords[] Parts, string ReadyHelp, SettingsRecommended Recommended, string Sample, SettingsRow Shortcut, string SkipPractice, OnboardingStep[] Steps, string Title, string TryDoneButton, string TryOpen, string TrySentence, string TryStepButton, string[] TrySteps, OnboardingWriting[] Writing, string WritingFooter, string Zotero, string ZoteroFound, string ZoteroOpening, string ZoteroWeb, string ZoteroWebLine);
+internal sealed record Onboarding(string Change, string Create, Demo Demo, string Done, OnboardingFact[] Facts, string File, string Finish, string HelloFound, string Home, SettingsRow[] Integrations, string IntegrationsTitle, OnboardingTip[] Keep, SettingsRow Library, OnboardingTip[] Moves, string Open, OnboardingPartWords[] Parts, string ReadyHelp, SettingsRecommended Recommended, string Sample, SettingsRow Shortcut, string SkipPractice, OnboardingStep[] Steps, string Title, string TryDoneButton, string TryOpen, string TrySentence, string TryStepButton, string[] TrySteps, OnboardingWriting[] Writing, string WritingFooter, string Zotero, string ZoteroFound, string ZoteroOpening, string ZoteroWeb, string ZoteroWebLine);
 internal sealed record OnboardingFact(OnboardingFactId Id, string Line, string Title);
 internal enum OnboardingFactId { Library, Anywhere, Local }
 internal enum OnboardingPart { SetUp, Practice, Yours }
@@ -2463,7 +2463,6 @@ internal static partial class SettingsDeclaration {
         "settings-welcome-file",
         "settings-welcome-finish",
         "settings-welcome-hello-found",
-        "settings-welcome-intro-note",
         "settings-welcome-home-windows",
         [
             new SettingsRow(
@@ -3406,7 +3405,6 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-get-started"] = "ابدأ",
             ["settings-welcome-hello-found"] = "عثر Ibis على مكتبة Zotero الخاصة بك.",
             ["settings-welcome-home-windows"] = "يبقى Ibis في منطقة الإعلام. اضغط اختصارك في أي تطبيق أو انقر على الطائر.",
-            ["settings-welcome-intro-note"] = "ليس Ibis مدير مراجع. إنه يستشهد من المدير الذي تستخدمه بالفعل.",
             ["settings-welcome-library-footer"] = "تابع لاستخدام Ibis دون اتصال. يمكنك ربط مصدر لاحقًا في الإعدادات.",
             ["settings-welcome-library-line"] = "ابدأ بمكتبة فارغة أو اتصل بمصدر آخر.",
             ["settings-welcome-moves-line"] = "جرّبها في منتقي التدريب. تعمل بالطريقة نفسها في مكتبتك.",
@@ -4286,7 +4284,6 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-get-started"] = "Get Started",
             ["settings-welcome-hello-found"] = "Ibis found your Zotero library.",
             ["settings-welcome-home-windows"] = "Ibis waits in the notification area. Press your shortcut in any app, or click the bird.",
-            ["settings-welcome-intro-note"] = "Ibis isn’t a reference manager. It cites from the one you already use.",
             ["settings-welcome-library-footer"] = "Continue to use Ibis offline. You can connect a source later in Settings.",
             ["settings-welcome-library-line"] = "Start with an empty library or connect another source.",
             ["settings-welcome-moves-line"] = "Try them in the practice picker. Each one works the same in your own library.",
@@ -5166,7 +5163,6 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-get-started"] = "Empezar",
             ["settings-welcome-hello-found"] = "Ibis encontró tu biblioteca de Zotero.",
             ["settings-welcome-home-windows"] = "Ibis está en el área de notificación. Pulsa el atajo en cualquier aplicación o haz clic en el pájaro.",
-            ["settings-welcome-intro-note"] = "Ibis trabaja con tu gestor de referencias habitual y cita desde esa biblioteca.",
             ["settings-welcome-library-footer"] = "Continúa para usar Ibis sin conexión. Puedes conectar una fuente más tarde en Ajustes.",
             ["settings-welcome-library-line"] = "Empieza con una biblioteca vacía o conecta otra fuente.",
             ["settings-welcome-moves-line"] = "Pruébalos en el selector de práctica. Funcionan igual en tu biblioteca.",
@@ -6046,7 +6042,6 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-get-started"] = "はじめる",
             ["settings-welcome-hello-found"] = "Zoteroライブラリが見つかりました。",
             ["settings-welcome-home-windows"] = "Ibisは通知領域で待機します。どのアプリからでもショートカットを押すか、鳥のアイコンをクリックしてください。",
-            ["settings-welcome-intro-note"] = "Ibisは、普段お使いの文献管理ツールのライブラリから引用します。",
             ["settings-welcome-library-footer"] = "そのまま進むと Ibis をオフラインで使えます。ソースは後から「設定」で接続できます。",
             ["settings-welcome-library-line"] = "空のライブラリで始めるか、別のソースに接続します。",
             ["settings-welcome-moves-line"] = "練習用ピッカーで試してください。自分のライブラリでも同じように操作できます。",
@@ -6926,7 +6921,6 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-get-started"] = "开始使用",
             ["settings-welcome-hello-found"] = "Ibis 找到了你的 Zotero 文献库。",
             ["settings-welcome-home-windows"] = "Ibis 在通知区域中等候。在任意应用中按快捷键，或单击小鸟图标。",
-            ["settings-welcome-intro-note"] = "Ibis 不是文献管理器。它从你已在使用的文献管理器中引用。",
             ["settings-welcome-library-footer"] = "继续离线使用 Ibis。稍后可以在“设置”中连接来源。",
             ["settings-welcome-library-line"] = "从空文献库开始，或连接其他来源。",
             ["settings-welcome-moves-line"] = "在练习选取器中试一试。在你的文献库中也可以进行相同的操作。",

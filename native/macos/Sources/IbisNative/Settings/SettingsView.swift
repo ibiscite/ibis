@@ -621,8 +621,7 @@ struct SettingsRowView: View {
         let activate = { perform(key) }
         if row.target != nil {
             SettingsDisclosure(action: activate, value: nil) {
-                Text(title).macTextStyle(.body)
-                if !helpLine.isEmpty { Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(.primary) }
+                label
             }
             .modifier(revealFocus(activate: activate))
         } else {
@@ -630,9 +629,7 @@ struct SettingsRowView: View {
                 Button(SettingsDeclaration.text(button), action: activate)
                     .modifier(revealFocus(activate: activate))
             } label: {
-                Text(title).macTextStyle(.body)
-                let line = row.id == .settingsFile ? model.file?.note ?? helpLine : helpLine
-                if !line.isEmpty { Text(line).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(.primary) }
+                label(row.id == .settingsFile ? model.file?.note ?? helpLine : helpLine)
             }
         }
     }
@@ -656,9 +653,11 @@ struct SettingsRowView: View {
         } label: { label }
     }
 
-    @ViewBuilder private var label: some View {
+    private var label: some View { label(helpLine) }
+
+    @ViewBuilder private func label(_ line: String) -> some View {
         Text(title).macTextStyle(.body)
-        if !helpLine.isEmpty { Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(supportingInk) }
+        if !line.isEmpty { Text(line).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(supportingInk) }
     }
 
     private var isOn: Binding<Bool>? {
@@ -709,12 +708,10 @@ struct SettingsRowView: View {
                 recorder().focused(focus, equals: row.id)
             }
         } label: {
-            Text(title).macTextStyle(.body)
+            label(note == nil ? helpLine : "")
             if let note {
                 SettingsWarning(message: note)
                     .anchor(.measure("settings-shortcut-warning"), if: ReviewState.requested == .settingsShortcutConflict)
-            } else if !helpLine.isEmpty {
-                Text(helpLine).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(.primary)
             }
         }
     }

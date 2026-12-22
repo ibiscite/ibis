@@ -2215,8 +2215,6 @@ pub struct Onboarding {
     pub ready_help: &'static str,
     /// Under the bird on the first page when Zotero is found on this computer.
     pub hello_found: &'static str,
-    /// Ibis is not a reference manager: it cites from the one already used.
-    pub hello_note: &'static str,
     /// The Try it page: a practice line in Welcome, filled by the real picker over sample references.
     pub try_sentence: &'static str,
     pub try_open: &'static str,
@@ -2339,7 +2337,6 @@ fn onboarding(platform: Platform) -> Onboarding {
         recommended: recommended(platform),
         steps: steps(),
         hello_found: "settings-welcome-hello-found",
-        hello_note: "settings-welcome-intro-note",
         try_sentence: "settings-welcome-paste-sentence",
         try_open: "settings-welcome-try-open",
         try_done_button: "settings-welcome-try-again",
@@ -3250,7 +3247,6 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     }
     for id in [
         onboarding.hello_found,
-        onboarding.hello_note,
         onboarding.try_sentence,
         onboarding.try_open,
         onboarding.try_done_button,
