@@ -1414,6 +1414,26 @@ struct ReturnTarget {
     press: Option<u64>,
 }
 
+/// Consume the native target on completion, including a refusal. An opening
+/// replay must never enqueue a second paste.
+fn finish_held_return(
+    returning: &Cell<Option<ReturnTarget>>,
+    answer: Option<u64>,
+    deliver: bool,
+    same_query: bool,
+    ticket: Option<&str>,
+) -> Option<Input> {
+    let target = returning.take()?;
+    let ticket = ticket?;
+    ibis_core::contract::picker::matches_held_return(
+        target.press.unwrap_or_default(),
+        answer.unwrap_or_default(),
+        deliver,
+        same_query,
+    )
+    .then(|| Input::Deliver(target, ticket.to_owned()))
+}
+
 /// A system window is open for the picker, which stays until this is dropped.
 struct Outside(std::rc::Weak<Picker>);
 
@@ -4055,17 +4075,20 @@ impl Picker {
             first_open(opened.first_run);
         }
         if completing
-            && let Some(target) = picker.returning.take()
-            && target.press.is_some()
-            && target.press == opened.state.held_return
-            && opened.state.deliver
-            && picker.format.reference_query() == opened.state.query
-            && let Some(preview) = &opened.state.screen.preview
+            && let Some(input) = finish_held_return(
+                &picker.returning,
+                opened.state.held_return,
+                opened.state.deliver,
+                picker.format.reference_query() == opened.state.query,
+                opened
+                    .state
+                    .screen
+                    .preview
+                    .as_ref()
+                    .map(|preview| preview.ticket.as_str()),
+            )
         {
-            picker
-                .pending
-                .borrow_mut()
-                .push_front(Input::Deliver(target, preview.ticket.clone()));
+            picker.pending.borrow_mut().push_front(input);
         }
         if completing && picker.revision.get() > opened.state.revision {
             picker.stream.set(Some(stream));
@@ -6919,6 +6942,23 @@ fn restored_selection(previous: &[PickerEntry], entries: &[PickerEntry], index: 
 mod tests {
     use super::*;
     use ibis_core::contract::citation::{DisplayNode, DisplayRun};
+
+    #[test]
+    fn held_return_consumes_the_target_on_the_first_library_completion() {
+        let target = ReturnTarget {
+            copy_only: false,
+            shown: None,
+            started: None,
+            press: Some(42),
+        };
+        let pending = Cell::new(Some(target));
+        let complete = |unchanged| finish_held_return(&pending, Some(42), true, unchanged, Some("new"));
+        assert!(matches!(complete(true), Some(Input::Deliver(_, ticket)) if ticket == "new"));
+        assert!(complete(true).is_none());
+        pending.set(Some(target));
+        assert!(complete(false).is_none());
+        assert!(complete(true).is_none());
+    }
 
     #[test]
     fn rich_preview_marks_styled_runs_and_escapes_text() {

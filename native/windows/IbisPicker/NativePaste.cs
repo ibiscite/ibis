@@ -37,6 +37,11 @@ internal static class NativePaste
 {
     private const string Library = "ibis_native_ffi";
 
+    [DllImport(Library, EntryPoint = "ibis_native_matches_held_return", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static extern bool MatchesHeldReturn(ulong press, ulong answer,
+        [MarshalAs(UnmanagedType.U1)] bool deliver, [MarshalAs(UnmanagedType.U1)] bool sameQuery);
+
     /// <summary>Remember the app in front before the picker shows. Its target is null when there is none to paste
     /// into; the whole capture is null only when the library's answer could not be read.</summary>
     internal static NativeCapture? Capture(nint picker)
