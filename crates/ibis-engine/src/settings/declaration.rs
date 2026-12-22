@@ -1,7 +1,7 @@
 //! The Settings window every shell draws: panes, groups, rows, help lines and
 //! search words. Each shell has one renderer per control kind, so a setting
 //! declared here needs no shell code on any system.
-use super::{DEFAULTS, paste_default};
+use super::paste_default;
 use crate::catalogue;
 use crate::system_actions::destinations;
 use ibis_core::contract::Language;
@@ -374,429 +374,47 @@ pub(super) fn help_line_id(preference: Preference) -> &'static str {
     row(preference).help_line
 }
 
+macro_rules! preference_control {
+    (bool, $default:literal) => {
+        Control::Toggle { default: $default }
+    };
+    ($type:ident, $style:ident) => {
+        Control::Choice {
+            options: $type::OPTIONS,
+            default: $type::DEFAULT.id(),
+            style: ChoiceStyle::$style,
+        }
+    };
+}
+
 /// Every preference in the declaration has exactly one row definition.
 fn row(preference: Preference) -> Row {
-    let (id, label, help_line, help, search_words, control, enabled_when, capability) = match preference {
-        Preference::Accent => (
-            RowId::Accent,
-            "settings-accent",
-            "settings-accent-line",
-            "settings-accent-line",
-            &[] as &[_],
-            Control::Choice {
-                options: Accent::OPTIONS,
-                default: Accent::DEFAULT.id(),
-                style: ChoiceStyle::Menu,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::InterfaceLanguage => (
-            RowId::InterfaceLanguage,
-            "settings-interface-language",
-            "settings-interface-language-line",
-            "settings-interface-language-line",
-            &[] as &[_],
-            Control::Choice {
-                options: InterfaceLanguage::OPTIONS,
-                default: InterfaceLanguage::DEFAULT.id(),
-                style: ChoiceStyle::Menu,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::BibliographyFormat => (
-            RowId::BibliographyFormat,
-            "settings-bibliography-format",
-            "settings-bibliography-format-line",
-            "settings-bibliography-format-line",
-            &[] as &[_],
-            Control::Choice {
-                options: BibliographyFormat::OPTIONS,
-                default: BibliographyFormat::DEFAULT.id(),
-                style: ChoiceStyle::Menu,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::RecentCitations => (
-            RowId::RecentCitations,
-            "settings-recent-citations",
-            "settings-recent-citations-line",
-            "settings-recent-citations-line",
-            &[] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.recent_citations,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::LearnSearch => (
-            RowId::LearnSearch,
-            "settings-learn-search",
-            "settings-learn-search-line",
-            "settings-learn-search-line",
-            &[] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.learn_search,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::RowCitekey => (
-            RowId::RowCitekey,
-            "settings-row-citekey",
-            "settings-row-citekey-line",
-            "settings-row-citekey-line",
-            &[] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.row_citekey,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::RowDoi => (
-            RowId::RowDoi,
-            "settings-row-doi",
-            "settings-row-doi-line",
-            "settings-row-doi-line",
-            &[] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.row_doi,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::RowTags => (
-            RowId::RowTags,
-            "settings-row-tags",
-            "settings-row-tags-line",
-            "settings-row-tags-line",
-            &[] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.row_tags,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::SearchLibrary => (
-            RowId::SearchLibrary,
-            "settings-library-include",
-            "settings-library-include-line",
-            "settings-library-include-line",
-            &[] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.search_library,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::Appearance => (
-            RowId::Appearance,
-            "look-appearance",
-            "look-appearance-description",
-            "look-appearance-description",
-            &["settings-appearance-words"] as &[_],
-            Control::Choice {
-                options: Appearance::OPTIONS,
-                default: Appearance::DEFAULT.id(),
-                style: ChoiceStyle::Segmented,
-            },
-            None,
-            Capability::PickerAppearance,
-        ),
-        Preference::Density => (
-            RowId::Density,
-            "picker-native-density",
-            "general-rows-description",
-            "general-rows-description",
-            &["settings-density-words"] as &[_],
-            Control::Choice {
-                options: Density::OPTIONS,
-                default: Density::DEFAULT.id(),
-                style: ChoiceStyle::Menu,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::TextSize => (
-            RowId::TextSize,
-            "look-text-size",
-            "look-text-size-line",
-            "look-text-size-description",
-            &["shortcuts-action-text-size", "settings-text-size-words"] as &[_],
-            Control::Choice {
-                options: TextSize::OPTIONS,
-                default: TextSize::DEFAULT.id(),
-                style: ChoiceStyle::Segmented,
-            },
-            None,
-            Capability::PickerAppearance,
-        ),
-        Preference::RowAuthors => (
-            RowId::RowAuthors,
-            "settings-row-authors",
-            "settings-row-authors-line",
-            "settings-row-authors-line",
-            &["settings-row-details-words"] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.row_authors,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::RowYear => (
-            RowId::RowYear,
-            "settings-row-year",
-            "settings-row-year-line",
-            "settings-row-year-line",
-            &["settings-row-details-words"] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.row_year,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::PreviewPanel => (
-            RowId::PreviewPanel,
-            "settings-preview-panel",
-            "settings-preview-panel-line",
-            "settings-preview-panel-line",
-            &["settings-preview-panel-words"] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.preview_panel,
-            },
-            None,
-            Capability::PreviewPanel,
-        ),
-        Preference::RowVenue => (
-            RowId::RowVenue,
-            "settings-row-venue",
-            "settings-row-venue-line",
-            "settings-row-venue-line",
-            &["settings-row-details-words"] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.row_venue,
-            },
-            None,
-            Capability::Always,
-        ),
-
-        Preference::DoubleClickSends => (
-            RowId::DoubleClickSends,
-            "settings-double-click",
-            "settings-double-click-line",
-            "settings-double-click-line",
-            &["settings-double-click-words"] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.double_click_sends,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::CommandsInSearch => (
-            RowId::CommandsInSearch,
-            "settings-commands-in-search",
-            "settings-commands-in-search-line",
-            "settings-commands-in-search-line",
-            &["settings-commands-in-search-words"] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.commands_in_search,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::ShowItemType => (
-            RowId::ShowItemType,
-            "settings-item-type",
-            "settings-item-type-line",
-            "settings-item-type-line",
-            &["settings-item-type-words"] as &[_],
-            Control::Toggle {
-                default: super::SHOW_ITEM_TYPE_DEFAULT,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::RememberSearch => (
-            RowId::RememberSearch,
-            "settings-remember-search",
-            "settings-remember-search-line",
-            "settings-remember-search-line",
-            &["settings-remember-search-words"] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.remember_search,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::PickerSize => (
-            RowId::PickerSize,
-            "settings-picker-size",
-            "settings-picker-size-line",
-            "settings-picker-size-line",
-            &["settings-picker-size-words"] as &[_],
-            Control::Choice {
-                options: PickerSize::OPTIONS,
-                default: PickerSize::DEFAULT.id(),
-                style: ChoiceStyle::Menu,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::SearchIcon => (
-            RowId::SearchIcon,
-            "settings-search-icon",
-            "settings-search-icon-line",
-            "settings-search-icon-line",
-            &["settings-search-icon-words"] as &[_],
-            Control::Choice {
-                options: SearchIcon::OPTIONS,
-                default: SearchIcon::DEFAULT.id(),
-                style: ChoiceStyle::Menu,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::PickerPlacement => (
-            RowId::PickerPlacement,
-            "general-placement",
-            "general-placement-description",
-            "general-placement-description",
-            &["general-placement-words"] as &[_],
-            Control::Choice {
-                options: OpeningPlacement::OPTIONS,
-                default: OpeningPlacement::DEFAULT.id(),
-                style: ChoiceStyle::Menu,
-            },
-            None,
-            Capability::PickerPlacement,
-        ),
-        Preference::OnlineActions => (
-            RowId::OnlineActions,
-            "settings-online-actions",
-            "settings-permission-online-line",
-            "settings-online-actions-help",
-            &["settings-online-actions-words"] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.online_actions,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::MonochromeMenuBar => (
-            RowId::MonochromeMenuBar,
-            "settings-monochrome-menu-bar",
-            "settings-monochrome-menu-bar-line",
-            "settings-monochrome-menu-bar-line",
-            &["settings-monochrome-menu-bar-words"] as &[_],
-            Control::Toggle {
-                default: super::MACOS_MONOCHROME_MENU_BAR_DEFAULT,
-            },
-            None,
-            Capability::ColourMenuBar,
-        ),
-        Preference::SmallSurprises => (
-            RowId::SmallSurprises,
-            "general-small-surprises-label",
-            "general-small-surprises-description",
-            "general-small-surprises-description",
-            &["settings-surprises-words"] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.small_surprises,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::ShowTips => (
-            RowId::ShowTips,
-            "general-show-tips-label",
-            "general-show-tips-description",
-            "general-show-tips-description",
-            &["settings-tips-words"] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.show_tips,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::ShowCopyReceipt => (
-            RowId::ShowCopyReceipt,
-            "general-show-copy-receipt-label",
-            "general-show-copy-receipt-description",
-            "general-show-copy-receipt-description",
-            &["settings-copied-text-words"] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.show_copy_receipt,
-            },
-            None,
-            Capability::Always,
-        ),
-        Preference::ShowCopiedText => (
-            RowId::ShowCopiedText,
-            "general-show-copied-text-label",
-            "general-show-copied-text-description",
-            "general-show-copied-text-description",
-            &["settings-copied-text-words"] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.show_copied_text,
-            },
-            Some(Condition::On {
-                key: Preference::ShowCopyReceipt,
-            }),
-            Capability::Always,
-        ),
-        Preference::Paste => (
-            RowId::Paste,
-            "general-paste-label",
-            "general-paste-description",
-            "general-paste-description",
-            &["settings-paste-words"] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.paste,
-            },
-            None,
-            Capability::NativePaste,
-        ),
-        Preference::GiveBackClipboard => (
-            RowId::GiveBackClipboard,
-            "picker-native-settings-give-back",
-            "picker-native-settings-give-back-line",
-            "picker-native-settings-give-back-description",
-            &["picker-native-settings-give-back-words"] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.give_back_clipboard,
-            },
-            // Ibis puts the clipboard back only after it pastes.
-            Some(Condition::On { key: Preference::Paste }),
-            Capability::ClipboardRestore,
-        ),
-        Preference::WordFields => (
-            RowId::WordFields,
-            "settings-word-fields",
-            "settings-word-fields-line",
-            "settings-word-fields-line",
-            &["settings-word-fields-words"] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.word_fields,
-            },
-            None,
-            Capability::WordPane,
-        ),
-    };
-    Row {
-        id,
-        label,
-        help_line,
-        help,
-        search_words,
-        control,
-        binding: Binding::Preference { key: preference },
-        enabled_when,
-        capability,
-        settings_key: Some(Cow::Borrowed(preference.file_key())),
-        target: None,
+    macro_rules! rows {
+        (help $line:literal) => { $line };
+        (help $line:literal => $help:literal) => { $help };
+        (when) => { None };
+        (when $on:ident) => { Some(Condition::On { key: Preference::$on }) };
+        ($($variant:ident $field:ident: $type:ident ($control:tt) {
+            $label:literal, $line:literal $(=> $help:literal)?, $words:expr, $capability:ident $(if $on:ident)?
+        },)*) => {
+            match preference {
+                $(Preference::$variant => Row {
+                    id: RowId::$variant,
+                    label: $label,
+                    help_line: $line,
+                    help: rows!(help $line $(=> $help)?),
+                    search_words: &$words,
+                    control: preference_control!($type, $control),
+                    binding: Binding::Preference { key: preference },
+                    enabled_when: rows!(when $($on)?),
+                    capability: Capability::$capability,
+                    settings_key: Some(Cow::Borrowed(preference.file_key())),
+                    target: None,
+                },)*
+            }
+        };
     }
+    ibis_core::preference_table!(rows)
 }
 
 /// A row bound to a fact the shell owns.
@@ -1126,10 +744,6 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             ]),
         ],
         PageId::Picker => {
-            let mut item_type = row(Preference::ShowItemType);
-            item_type.control = Control::Toggle {
-                default: super::SHOW_ITEM_TYPE_DEFAULT,
-            };
             vec![
                 section(
                     "appearance",
@@ -1150,7 +764,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                         row(Preference::RowAuthors),
                         row(Preference::RowYear),
                         row(Preference::RowVenue),
-                        item_type,
+                        row(Preference::ShowItemType),
                         row(Preference::RowCitekey),
                         row(Preference::RowDoi),
                         row(Preference::RowTags),

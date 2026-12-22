@@ -277,47 +277,119 @@ impl OnlineService {
     }
 }
 
-/// Every preference a Settings row binds, in one place. Each row names the
-/// key shells send, the field it fills in [`Preferences`] and the saved
-/// settings, and its type. The engine expands the same table to read and
-/// write the saved file, so a preference added here is complete everywhere
-/// or does not compile.
+/// Rows stay in wire order, which is also their order in settings.json.
+/// Each row gives the wire variant, saved field, type and switch default
+/// or choice style, then the label, help line (optionally a longer tooltip),
+/// search words, capability and optional enabling switch.
+/// Recovery excludes Online Actions. Only the full table inserts it after Paste.
 #[macro_export]
 macro_rules! preference_table {
     ($then:ident) => {
+        $crate::preference_table! { @rows $then,
+            OnlineActions online_actions: bool(true) {
+                "settings-online-actions", "settings-permission-online-line" => "settings-online-actions-help",
+                ["settings-online-actions-words"], Always },
+        }
+    };
+    ($then:ident, interface) => {
+        $crate::preference_table! { @rows $then, }
+    };
+    (@rows $then:ident, $($online:tt)*) => {
         $then! {
-            Appearance appearance: Appearance,
-            Accent accent: Accent,
-            MonochromeMenuBar monochrome_menu_bar: bool,
-            InterfaceLanguage interface_language: InterfaceLanguage,
-            BibliographyFormat bibliography_format: BibliographyFormat,
-            RecentCitations recent_citations: bool,
-            LearnSearch learn_search: bool,
-            SearchLibrary search_library: bool,
-            Density density: Density,
-            TextSize text_size: TextSize,
-            RowAuthors row_authors: bool,
-            RowYear row_year: bool,
-            RowVenue row_venue: bool,
-            RowCitekey row_citekey: bool,
-            RowDoi row_doi: bool,
-            RowTags row_tags: bool,
-            DoubleClickSends double_click_sends: bool,
-            CommandsInSearch commands_in_search: bool,
-            ShowItemType show_item_type: bool,
-            PickerSize picker_size: PickerSize,
-            RememberSearch remember_search: bool,
-            SearchIcon search_icon: SearchIcon,
-            PickerPlacement picker_placement: OpeningPlacement,
-            PreviewPanel preview_panel: bool,
-            SmallSurprises small_surprises: bool,
-            ShowTips show_tips: bool,
-            ShowCopyReceipt show_copy_receipt: bool,
-            ShowCopiedText show_copied_text: bool,
-            Paste paste: bool,
-            OnlineActions online_actions: bool,
-            GiveBackClipboard give_back_clipboard: bool,
-            WordFields word_fields: bool,
+            Appearance appearance: Appearance(Segmented) {
+                "look-appearance", "look-appearance-description",
+                ["settings-appearance-words"], PickerAppearance },
+            Accent accent: Accent(Menu) {
+                "settings-accent", "settings-accent-line",
+                [], Always },
+            MonochromeMenuBar monochrome_menu_bar: bool(true) {
+                "settings-monochrome-menu-bar", "settings-monochrome-menu-bar-line",
+                ["settings-monochrome-menu-bar-words"], ColourMenuBar },
+            InterfaceLanguage interface_language: InterfaceLanguage(Menu) {
+                "settings-interface-language", "settings-interface-language-line",
+                [], Always },
+            BibliographyFormat bibliography_format: BibliographyFormat(Menu) {
+                "settings-bibliography-format", "settings-bibliography-format-line",
+                [], Always },
+            RecentCitations recent_citations: bool(true) {
+                "settings-recent-citations", "settings-recent-citations-line",
+                [], Always },
+            LearnSearch learn_search: bool(true) {
+                "settings-learn-search", "settings-learn-search-line",
+                [], Always },
+            SearchLibrary search_library: bool(true) {
+                "settings-library-include", "settings-library-include-line",
+                [], Always },
+            Density density: Density(Menu) {
+                "picker-native-density", "general-rows-description",
+                ["settings-density-words"], Always },
+            TextSize text_size: TextSize(Segmented) {
+                "look-text-size", "look-text-size-line" => "look-text-size-description",
+                ["shortcuts-action-text-size", "settings-text-size-words"], PickerAppearance },
+            RowAuthors row_authors: bool(true) {
+                "settings-row-authors", "settings-row-authors-line",
+                ["settings-row-details-words"], Always },
+            RowYear row_year: bool(true) {
+                "settings-row-year", "settings-row-year-line",
+                ["settings-row-details-words"], Always },
+            RowVenue row_venue: bool(true) {
+                "settings-row-venue", "settings-row-venue-line",
+                ["settings-row-details-words"], Always },
+            RowCitekey row_citekey: bool(false) {
+                "settings-row-citekey", "settings-row-citekey-line",
+                [], Always },
+            RowDoi row_doi: bool(false) {
+                "settings-row-doi", "settings-row-doi-line",
+                [], Always },
+            RowTags row_tags: bool(false) {
+                "settings-row-tags", "settings-row-tags-line",
+                [], Always },
+            DoubleClickSends double_click_sends: bool(true) {
+                "settings-double-click", "settings-double-click-line",
+                ["settings-double-click-words"], Always },
+            CommandsInSearch commands_in_search: bool(true) {
+                "settings-commands-in-search", "settings-commands-in-search-line",
+                ["settings-commands-in-search-words"], Always },
+            ShowItemType show_item_type: bool(true) {
+                "settings-item-type", "settings-item-type-line",
+                ["settings-item-type-words"], Always },
+            PickerSize picker_size: PickerSize(Menu) {
+                "settings-picker-size", "settings-picker-size-line",
+                ["settings-picker-size-words"], Always },
+            RememberSearch remember_search: bool(false) {
+                "settings-remember-search", "settings-remember-search-line",
+                ["settings-remember-search-words"], Always },
+            SearchIcon search_icon: SearchIcon(Menu) {
+                "settings-search-icon", "settings-search-icon-line",
+                ["settings-search-icon-words"], Always },
+            PickerPlacement picker_placement: OpeningPlacement(Menu) {
+                "general-placement", "general-placement-description",
+                ["general-placement-words"], PickerPlacement },
+            PreviewPanel preview_panel: bool(false) {
+                "settings-preview-panel", "settings-preview-panel-line",
+                ["settings-preview-panel-words"], PreviewPanel },
+            SmallSurprises small_surprises: bool(true) {
+                "general-small-surprises-label", "general-small-surprises-description",
+                ["settings-surprises-words"], Always },
+            ShowTips show_tips: bool(true) {
+                "general-show-tips-label", "general-show-tips-description",
+                ["settings-tips-words"], Always },
+            ShowCopyReceipt show_copy_receipt: bool(true) {
+                "general-show-copy-receipt-label", "general-show-copy-receipt-description",
+                ["settings-copied-text-words"], Always },
+            ShowCopiedText show_copied_text: bool(true) {
+                "general-show-copied-text-label", "general-show-copied-text-description",
+                ["settings-copied-text-words"], Always if ShowCopyReceipt },
+            Paste paste: bool(true) {
+                "general-paste-label", "general-paste-description",
+                ["settings-paste-words"], NativePaste },
+            $($online)*
+            GiveBackClipboard give_back_clipboard: bool(true) {
+                "picker-native-settings-give-back", "picker-native-settings-give-back-line" => "picker-native-settings-give-back-description",
+                ["picker-native-settings-give-back-words"], ClipboardRestore if Paste },
+            WordFields word_fields: bool(true) {
+                "settings-word-fields", "settings-word-fields-line",
+                ["settings-word-fields-words"], WordPane },
         }
     };
 }
@@ -351,7 +423,7 @@ impl PreferenceType for bool {
 }
 
 macro_rules! wire_preferences {
-    ($($variant:ident $field:ident: $type:ty,)*) => {
+    ($($variant:ident $field:ident: $type:ident $control:tt $row:tt,)*) => {
         /// A preference, named as Settings rows bind it and `settings/change` sets it.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
         #[serde(rename_all = "snake_case")]
