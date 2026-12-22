@@ -122,7 +122,7 @@ impl Destination for Module {
         )
     }
 
-    fn setup(&self, request: IntegrationRequest) -> Result<IntegrationResult, EngineError> {
+    fn setup(&self, request: IntegrationRequest, _: &Owner) -> Result<IntegrationResult, EngineError> {
         use IntegrationAction::*;
         if !cfg!(any(target_os = "macos", windows)) {
             return Err(ErrorCode::Usage.into());
@@ -210,6 +210,7 @@ fn word_row(language: Language, state: WordState, blocked: bool) -> IntegrationR
         button: due.map(|(label, action, before)| IntegrationButton {
             label: text(label),
             before,
+            open: None,
             progress: match action {
                 SetUpWord {} => Some(text("working")),
                 RemoveWord {} => Some(text("removing")),

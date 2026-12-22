@@ -2858,6 +2858,8 @@ public sealed partial record HomeWorkUndoRename(
 [JsonDerivedType(typeof(IntegrationActionUpdateVault), "update-vault")]
 [JsonDerivedType(typeof(IntegrationActionLibreOfficeStatus), "libre-office-status")]
 [JsonDerivedType(typeof(IntegrationActionAddToLibreOffice), "add-to-libre-office")]
+[JsonDerivedType(typeof(IntegrationActionGoogleDocsStatus), "google-docs-status")]
+[JsonDerivedType(typeof(IntegrationActionDisconnectGoogleDocs), "disconnect-google-docs")]
 public abstract partial record IntegrationAction;
 public sealed partial record IntegrationActionWordStatus : IntegrationAction;
 public sealed partial record IntegrationActionSetUpWord : IntegrationAction;
@@ -2871,11 +2873,14 @@ public sealed partial record IntegrationActionUpdateVault(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : IntegrationAction;
 public sealed partial record IntegrationActionLibreOfficeStatus : IntegrationAction;
 public sealed partial record IntegrationActionAddToLibreOffice : IntegrationAction;
+public sealed partial record IntegrationActionGoogleDocsStatus : IntegrationAction;
+public sealed partial record IntegrationActionDisconnectGoogleDocs : IntegrationAction;
 
 public sealed partial record IntegrationButton(
     [property: JsonPropertyName("action"), JsonRequired] IntegrationAction Action,
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("before")] WordEffect? Before = null,
+    [property: JsonPropertyName("open")] string? Open = null,
     [property: JsonPropertyName("progress")] string? Progress = null);
 
 public sealed partial record IntegrationRequest(

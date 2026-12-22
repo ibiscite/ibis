@@ -65,7 +65,7 @@ pub(crate) fn run(
         .ok_or_else(fail)?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, HTTP_PORT)).map_err(|_| fail())?;
     let libraries = Libraries::new(engine, matches, defaults);
-    let pairing = Pairing::default();
+    let pairing = Pairing::new(super::settings_file().ok_or_else(fail)?);
     let output = Mutex::new(output);
     std::thread::scope(|scope| {
         // Keep the engine warm only while a sidebar is using it.
@@ -90,6 +90,12 @@ pub(crate) fn run(
         // The app holds the pipe open for exactly its own lifetime.
         std::process::exit(0)
     })
+}
+
+/// The sidebar forgets a key answered with 401, so a settings file that
+/// cannot be read now is never one.
+fn unreadable<E>(_: E) -> Refusal {
+    refuse("503 Service Unavailable", "unavailable")
 }
 
 fn denied() -> Refusal {
@@ -192,24 +198,28 @@ fn handle(
                 .map_err(|error| match error {
                     google_docs::ConsentError::Pending => refuse("409 Conflict", "pending"),
                     google_docs::ConsentError::Denied => denied(),
+                    google_docs::ConsentError::Unsaved => unreadable(()),
                 })?;
             Ok(json!({ "token": token }))
         }
         (Some("POST"), Some("/rpc")) => {
             let authorization = only(&request, "authorization");
-            if !pairing.accepts(authorization) {
+            if !pairing.accepts(origin, authorization).map_err(unreadable)? {
                 return Err(refuse("401 Unauthorized", "token"));
             }
             let call = json_body(reader, &request)?;
             // Reading the body can outlive a grant. Recheck before dispatch.
-            if !pairing.accepts(authorization) {
+            if !pairing.accepts(origin, authorization).map_err(unreadable)? {
                 return Err(refuse("401 Unauthorized", "token"));
             }
             // Pairing does not grant PDF or lookup access.
             match call["method"].as_str() {
                 Some("disconnect") => {
                     // A newer grant may have replaced this one while the body arrived.
-                    if !pairing.disconnect(authorization, || libraries.shells.revoke()) {
+                    if !pairing
+                        .disconnect(origin, authorization, || libraries.shells.revoke())
+                        .map_err(unreadable)?
+                    {
                         return Err(refuse("401 Unauthorized", "token"));
                     }
                     return Ok(Value::Null);
@@ -249,7 +259,10 @@ fn connection(
     };
     if let Some((events, bearer)) = changes {
         let cors = format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n");
-        return picker::stream(socket.get_mut(), events, &cors, || pairing.accepts(Some(&bearer)));
+        return picker::stream(socket.get_mut(), events, &cors, || {
+            // An unreadable file proves nothing either way.
+            pairing.accepts(origin, Some(&bearer)).unwrap_or(true)
+        });
     }
     let bytes = serde_json::to_vec(&body)?;
     let writer = socket.get_mut();
@@ -270,6 +283,13 @@ mod tests {
     use super::*;
 
     const ORIGIN: &str = "https://invented-script.googleusercontent.com";
+
+    /// A pairing with its own empty settings file.
+    fn fresh() -> (tempfile::TempDir, Pairing) {
+        let folder = tempfile::tempdir().unwrap();
+        let pairing = Pairing::new(folder.path().join("settings.json"));
+        (folder, pairing)
+    }
 
     fn request(path: &str, extra: &str, body: &str) -> String {
         format!(
@@ -322,7 +342,7 @@ mod tests {
         let raw = format!(
             "OPTIONS /rpc HTTP/1.1\r\nHost: 127.0.0.1:37478\r\nOrigin: {ORIGIN}\r\nAccess-Control-Request-Method: POST\r\n\r\n"
         );
-        let send = |s: &str| send_request(s, &Pairing::default(), &Mutex::default());
+        let send = |s: &str| send_request(s, &fresh().1, &Mutex::default());
         assert_eq!(send(&raw), Ok(Value::Null));
         assert_eq!(send(&raw.replace("127.0.0.1", "localhost")), Err("host"));
         for other in [
@@ -367,8 +387,8 @@ mod tests {
     }
 
     #[test]
-    fn only_native_consent_issues_a_token_and_pairing_again_revokes_it() {
-        let pairing = Pairing::default();
+    fn only_native_consent_issues_a_token_and_pairing_again_replaces_it() {
+        let (_folder, pairing) = fresh();
         assert_eq!(answer(&pairing, false), Err("pairing"));
         let send = |token: &str| {
             let call = json!({"method":"fields","params":{"app":"google-docs","style":"apa","fields":[]}});
@@ -390,9 +410,10 @@ mod tests {
         assert!(offered.iter().any(|style| style["format"] == "note"));
         assert_eq!(send(&header.repeat(2)), Err("token"));
         assert_eq!(answer(&pairing, false), Err("pairing"));
-        assert_eq!(send(&header), Err("token"));
+        assert!(send(&header).is_ok());
         let rotated = answer(&pairing, true).unwrap();
         assert_ne!(rotated, token);
+        assert_eq!(send(&header), Err("token"));
         let disconnect = |bearer: &str| {
             send_request(
                 &request("/rpc", bearer, r#"{"method":"disconnect"}"#),
@@ -409,7 +430,7 @@ mod tests {
     #[test]
     fn size_and_framing_are_checked_before_allocating() {
         let raw = request("/pair", "", "{}");
-        let send = |s: &str| send_request(s, &Pairing::default(), &Mutex::default());
+        let send = |s: &str| send_request(s, &fresh().1, &Mutex::default());
         let too_big = format!("Length: {}", protocol::MAX_REQUEST_BYTES + 1);
         assert_eq!(send(&raw.replace("Length: 2", &too_big)), Err("size"));
         assert_eq!(
@@ -421,7 +442,7 @@ mod tests {
 
     #[test]
     fn only_read_methods_and_the_citation_picker_are_exposed() {
-        let pairing = Pairing::default();
+        let (_folder, pairing) = fresh();
         let token = answer(&pairing, true).unwrap();
         let header = format!("Authorization: Bearer {}\r\n", token["token"].as_str().unwrap());
         let send = |call: Value| {

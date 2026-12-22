@@ -1303,7 +1303,7 @@ impl<'a> Connection<'a> {
             ShellMethod::Integration => answer::<shell_methods::Integration>(params, |request| {
                 // Writer's extension is built in this turn, including its menu and messages.
                 let _speaking = self.speak_as(request.language)?;
-                crate::system_actions::integration(request)
+                crate::system_actions::integration(request, &(self.services.settings)(self.settings.clone()))
             }),
             ShellMethod::Maintenance => answer::<shell_methods::Maintenance>(params, crate::system_actions::maintain),
             ShellMethod::SystemReferenceChange => answer::<shell_methods::SystemReferenceChange>(params, |request| {

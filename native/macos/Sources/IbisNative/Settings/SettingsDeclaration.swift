@@ -296,6 +296,7 @@ enum WritingApp: String, Hashable, Sendable {
     case word = "word"
     case obsidian = "obsidian"
     case libreOffice = "libre-office"
+    case googleDocs = "google-docs"
 }
 struct SettingsPage: Hashable, Sendable {
     let changedMarker: String
@@ -1433,11 +1434,9 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .openLink(
-                                url: "https://github.com/ibiscite/ibis/tree/main/plugins/google-docs#install"
-                            ),
+                            binding: .control,
                             capability: .always,
-                            control: .action(button: "settings-google-docs-add"),
+                            control: .integration(app: .googleDocs),
                             enabledWhen: nil,
                             help: "settings-google-docs-line",
                             helpLine: "settings-google-docs-line",
@@ -2845,11 +2844,9 @@ enum SettingsDeclaration {
                 target: nil
             ),
             SettingsRow(
-                binding: .openLink(
-                    url: "https://github.com/ibiscite/ibis/tree/main/plugins/google-docs#install"
-                ),
+                binding: .control,
                 capability: .always,
-                control: .action(button: "settings-google-docs-add"),
+                control: .integration(app: .googleDocs),
                 enabledWhen: nil,
                 help: "settings-google-docs-line",
                 helpLine: "settings-google-docs-line",
@@ -3411,7 +3408,6 @@ enum SettingsDeclaration {
         "settings-found-title": .settingsFoundTitle,
         "settings-general": .settingsGeneral,
         "settings-google-docs": .settingsGoogleDocs,
-        "settings-google-docs-add": .settingsGoogleDocsAdd,
         "settings-google-docs-line": .settingsGoogleDocsLine,
         "settings-import": .settingsImport,
         "settings-import-button": .settingsImportButton,

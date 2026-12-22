@@ -784,6 +784,7 @@ pub(crate) mod destinations {
     use ibis_core::contract::{EngineError, ErrorCode, Language};
     use std::path::{Path, PathBuf};
 
+    use crate::settings::Owner;
     use crate::settings::declaration::{Row, RowId, WritingApp, integration_row};
 
     include!(concat!(env!("OUT_DIR"), "/destinations.rs"));
@@ -792,25 +793,26 @@ pub(crate) mod destinations {
     trait Destination: Sync {
         fn id(&self) -> &'static str;
         fn row(&self) -> Row;
-        fn setup(&self, request: IntegrationRequest) -> Result<IntegrationResult, EngineError>;
+        fn setup(&self, request: IntegrationRequest, settings: &Owner) -> Result<IntegrationResult, EngineError>;
     }
 
     pub(crate) fn rows() -> impl Iterator<Item = Row> {
         DESTINATIONS.iter().rev().map(|module| module.row())
     }
 
-    pub(crate) fn integration(request: IntegrationRequest) -> Result<IntegrationResult, EngineError> {
+    pub(crate) fn integration(request: IntegrationRequest, settings: &Owner) -> Result<IntegrationResult, EngineError> {
         use IntegrationAction::*;
         let id = match request.action {
             WordStatus {} | SetUpWord {} | RemoveWord {} => "word",
             LibreOfficeStatus {} | AddToLibreOffice {} => "libreoffice",
+            GoogleDocsStatus {} | DisconnectGoogleDocs {} => "google-docs",
             ObsidianStatus {} | SetUpVault { .. } | RemoveVault { .. } | UpdateVault { .. } => "obsidian",
         };
         DESTINATIONS
             .iter()
             .find(|module| module.id() == id)
             .ok_or(ErrorCode::BadInput)?
-            .setup(request)
+            .setup(request, settings)
     }
 
     fn button(language: Language, label: &str, action: IntegrationAction) -> IntegrationButton {
@@ -819,6 +821,7 @@ pub(crate) mod destinations {
             action,
             progress: None,
             before: None,
+            open: None,
         }
     }
 

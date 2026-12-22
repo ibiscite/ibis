@@ -25,17 +25,21 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   // Own the test daemon so its locks are released before removing the
   // temporary profile on Windows, without waiting for the idle timeout.
   const daemon = spawn(ibis, ["daemon"], { env, stdio: "ignore" });
-  const child = spawn(ibis, ["gdocs", "serve", "--origin", origin], {
-    env, stdio: ["pipe", "pipe", "inherit"],
-  });
-  const lines = createInterface({ input: child.stdout });
-  t.after(async () => {
+  let child, lines;
+  const serve = () => {
+    child = spawn(ibis, ["gdocs", "serve", "--origin", origin], { env, stdio: ["pipe", "pipe", "inherit"] });
+    lines = createInterface({ input: child.stdout });
+  };
+  const stop = async () => {
     lines.close();
-    if (child.exitCode == null) {
-      const exited = once(child, "exit");
-      child.stdin.end();
-      await exited;
-    }
+    if (child.exitCode != null) return;
+    const exited = once(child, "exit");
+    child.stdin.end();
+    await exited;
+  };
+  serve();
+  t.after(async () => {
+    await stop();
     if (daemon.exitCode == null && daemon.signalCode == null) {
       const exited = once(daemon, "exit");
       daemon.kill();
@@ -45,17 +49,20 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   });
   const base = "http://127.0.0.1:37478";
   const http = (path, options) => fetch(base + path, { signal: AbortSignal.timeout(15000), ...options });
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const reply = await http("/ping", { headers: { Origin: origin } });
-      assert.equal(reply.headers.get("Access-Control-Allow-Origin"), origin);
-      assert.equal((await reply.json()).data, "pong");
-      break;
-    } catch (error) {
-      if (child.exitCode != null || attempt > 60 || error.name !== "TypeError") throw error;
-      await pause(100);
+  const listening = async () => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const reply = await http("/ping", { headers: { Origin: origin } });
+        assert.equal(reply.headers.get("Access-Control-Allow-Origin"), origin);
+        assert.equal((await reply.json()).data, "pong");
+        return;
+      } catch (error) {
+        if (child.exitCode != null || attempt > 60 || error.name !== "TypeError") throw error;
+        await pause(100);
+      }
     }
-  }
+  };
+  await listening();
   const headers = { Origin: origin, "Content-Type": "application/json" };
   const preflight = await http("/rpc", { method: "OPTIONS", headers: { Origin: origin, "Access-Control-Request-Method": "POST" } });
   assert.equal(preflight.status, 200);
@@ -76,7 +83,8 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   const doc = new FakeDoc("", 0, readFileSync(join(output, "Code.js"), "utf8"));
   let authorization;
   const events = [], sessions = new Set(), traffic = [];
-  const { elements, main, document } = await mountSidebar(html, doc, events, (url, options) => {
+  const kept = new Map();
+  const mount = () => mountSidebar(html, doc, events, (url, options) => {
     assert.ok(url.startsWith(base + "/"));
     const { method, params } = JSON.parse(options.body);
     authorization = options.headers.Authorization;
@@ -86,7 +94,8 @@ test("a paired sidebar searches an isolated library and delivers a real field th
     // Count attached sessions. An opening refused with 401 never attaches.
     if (method === "changes") sessions.add(params.session);
     return http(url.slice(base.length), { ...options, headers: { ...options.headers, Origin: origin } });
-  });
+  }, kept);
+  const { elements, main, document } = await mount();
   const { connect, query, results, insert, status, citations, bibliography, refresh, style } = elements;
   async function answerPairing(start, allow) {
     const prompt = once(lines, "line", { signal: AbortSignal.timeout(10000) });
@@ -199,9 +208,25 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   assert.equal(style.value, "chicago-author-date");
   assert.equal(sessions.size, 2);
   const current = { ...headers, Authorization: authorization };
-  await elements.disconnect.onclick();
-  assert.equal(main.hidden, true);
-  assert.equal(connect.hidden, false);
+  // Someone else asking and being refused leaves this sidebar connected.
+  assert.equal((await answerPairing(() => post("/pair", {}), false)).status, 403);
+  assert.equal((await http("/rpc", { method: "POST", headers: current, body: '{"method":"styles"}' })).status, 200);
+  // Closing Ibis and the sidebar keeps the connection: neither asks again.
+  await stop();
+  const away = await mount();
+  for (let i = 0; i < 200 && !away.elements.status.textContent; i++) await pause(25);
+  assert.equal(away.main.hidden, true);
+  assert.equal(kept.size, 1);
+  serve();
+  await listening();
+  lines.once("line", () => assert.fail("asked again"));
+  await away.elements.connect.onclick();
+  assert.equal(away.main.hidden, false, away.elements.status.textContent);
+  assert.ok(!readFileSync(join(profile, "settings.json"), "utf8").includes(kept.values().next().value));
+  await away.elements.disconnect.onclick();
+  assert.equal(away.main.hidden, true);
+  assert.equal(away.elements.connect.hidden, false);
+  assert.equal(kept.size, 0);
   const denied = await http("/rpc", { method: "POST", headers: current, body: "{}" });
   assert.equal(denied.status, 401);
 });

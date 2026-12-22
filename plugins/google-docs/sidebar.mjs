@@ -22,6 +22,17 @@ const element = (tag, text) => {
 };
 let token, session, state, busy = false, currentStyle;
 
+// Ibis keeps this connection until someone disconnects it. The key stays in
+// this browser: Apps Script properties would send it to Google. A browser
+// that blocks storage asks again each time.
+const remembered = {
+  get key() { try { return localStorage.getItem("ibis-connection"); } catch { return null; } },
+  set key(value) {
+    try { value ? localStorage.setItem("ibis-connection", value) : localStorage.removeItem("ibis-connection"); }
+    catch { /* asks again next time */ }
+  },
+};
+
 function disconnect() {
   token = state = currentStyle = null;
   session?.close();
@@ -63,6 +74,8 @@ async function post(path, body, signal) {
     const response = await fetch("http://127.0.0.1:37478" + path, {
       method: "POST", headers, body: JSON.stringify(body), signal, credentials: "omit", redirect: "error",
     });
+    // Only this answer means that Ibis no longer knows the key.
+    if (response.status === 401 && remembered.key === grant) remembered.key = null;
     if (grant !== token || response.status === 401 || response.status === 403) throw Error("connect");
     return response;
   } catch (error) {
@@ -310,19 +323,26 @@ async function openSidebar() {
   tell("");
   query.focus();
 }
-get("connect").onclick = () => perform(async () => {
+// Use the connection Ibis remembers. Ask only when it knows none.
+async function connectToIbis() {
+  if (token = remembered.key) {
+    try { return await openSidebar(); }
+    catch (error) { disconnect(); if (remembered.key) throw error; }
+  }
   tell(words.pairing);
   try {
     const reply = await (await post("/pair", {})).json();
     if (!reply.ok) throw Error("connect");
-    token = reply.data.token;
+    remembered.key = token = reply.data.token;
     await openSidebar();
   } catch (error) {
     disconnect();
     throw error;
   }
-});
+}
+get("connect").onclick = () => perform(connectToIbis);
 get("disconnect").onclick = () => perform(async () => {
   try { await rpc("disconnect", {}); }
-  finally { disconnect(); }
+  finally { remembered.key = null; disconnect(); }
 });
+if (remembered.key) get("connect").onclick();

@@ -90,8 +90,9 @@ and deployment IDs outside the checkout.
    click **Allow**. Cancel or a 60-second timeout grants nothing.
 4. In Chrome on Mac, Windows and Ubuntu, check **Connections → Add to
    Google Docs** in Settings and confirm the pairing notice on each system.
-   Deny once, allow, then pair from a second sidebar. The first should
-   return focus to Connect without retrying. Disconnect and pair again.
+   Deny once, then allow. Quit Ibis, reload the document and start Ibis: the
+   sidebar should connect without asking. A second document should too.
+   Disconnect in Settings: both sidebars should show Connect. Pair again.
    Accept an IME candidate with Enter and check that nothing was inserted.
    Insert two references, edit a page, insert a bibliography at a paragraph
    boundary, refresh, then change from APA to Chicago author-date. After
@@ -149,9 +150,10 @@ pairing, removing an item, saving a locator, disconnect and re-pairing.
 The server binds only `http://127.0.0.1:37478`. Every request needs the
 literal Host and pinned Origin. A JSON POST to `/pair` sends a unique
 notice to the native app. Only an affirmative reply matching that notice
-on the app pipe issues a bearer token. The open sidebar alone holds it in memory.
-Disconnect, a new approval, denial, timeout or quitting Ibis revokes the grant. After closing the
-sidebar or losing the connection, choose Connect to Ibis again. POST `/rpc`
+on the app pipe issues a bearer token. The browser keeps it in the sidebar's
+own storage, and Ibis keeps only its hash and origin in this computer's
+settings. The connection outlives both, until Disconnect in the sidebar or in
+Settings, or a new approval. A denial or timeout changes nothing. POST `/rpc`
 checks that token and exposes only Disconnect, styles, field review,
 shared placement, Google Docs fields and the sidebar's picker turns. The picker opens the app's chosen library without
 a native target. It always returns editable citations, even with editable
