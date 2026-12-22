@@ -2277,7 +2277,7 @@ fn an_older_zotero_gives_one_localized_update_message_on_open_and_refresh() {
 
 #[test]
 fn a_failed_refresh_names_what_went_away() {
-    // A file gone since it was read asks to be found; its references can no longer be cited.
+    // A file gone since it was read asks to be found; its references can still be cited.
     let gone = refresh_failed(Language::English, Some(ErrorReason::MissingFile));
     assert!(gone.cause == PickerProblemKind::LibraryMissing);
     assert!(gone.fix == Some(PickerFix::LocateLibrary));
