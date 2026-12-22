@@ -608,8 +608,6 @@ export function mountPane(page, office, word, host, platform) {
       }
       empty.hidden = !nothing && !lookups.length;
       clear.hidden = !input.value;
-      // Typing and moving answer with the rows first; the citation follows.
-      if (screen.preview_pending && session.idle()) void act({ intent: "preview" }).catch(failed);
       shown?.(state, highlighted());
       return state;
     }

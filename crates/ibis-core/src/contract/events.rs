@@ -1,6 +1,6 @@
 //! Snapshots and subsequent ID-less ibis/changed notifications.
 use super::home::HomeJobState;
-use super::picker::{DeliveryAck, PickerOpenResult};
+use super::picker::{DeliveryAck, PickerOpenResult, PickerState};
 use super::settings::Preferences;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -87,6 +87,11 @@ pub enum Event {
     },
     Suggestion {
         suggestion: Option<super::picker::PickerSuggestion>,
+    },
+    /// The citation a `rows_first` reply left `preview_pending`, once the
+    /// shell has sent nothing for a moment. Draw it as a newer reply.
+    Picker {
+        state: Arc<PickerState>,
     },
     /// Call changes/subscribe again. Never replay an outstanding write.
     Resync {},

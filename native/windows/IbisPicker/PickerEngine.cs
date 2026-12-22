@@ -833,7 +833,7 @@ internal sealed class PickerEngine : IDisposable
                 home?.Writer.TryWrite(null);
                 Resync?.Invoke();
                 break;
-            case EventPeek or EventSuggestion or EventPreview when change.Session == session:
+            case EventPeek or EventSuggestion or EventPreview or EventPicker when change.Session == session:
                 PublishChange(change);
                 break;
         }

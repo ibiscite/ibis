@@ -286,15 +286,20 @@ final class PickerStore: ObservableObject {
         self.now = now
         self.file = file
         self.nativePasteDecision = nativePasteDecision
-        suggestionTask = Task { [weak self, engine] in
-            for await change in engine.suggestionChanges.stream {
+        changeTask = Task { [weak self, engine] in
+            for await change in engine.pickerChanges.stream {
                 guard let self else { return }
-                self.suggestionChange = change
+                if case .picker(let state) = change.event {
+                    self.pushed = state
+                    self.applyPushed()
+                } else {
+                    self.suggestionChange = change
+                }
             }
         }
     }
 
-    deinit { suggestionTask?.cancel() }
+    deinit { changeTask?.cancel() }
 
     // MARK: What the views read
 
@@ -312,7 +317,9 @@ final class PickerStore: ObservableObject {
         return target
     }
     @Published private var suggestionChange: Change?
-    private var suggestionTask: Task<Void, Never>?
+    private var changeTask: Task<Void, Never>?
+    /// The citation the engine sent after the rows, until the reply it follows is drawn.
+    private var pushed: PickerState?
 
     var highlightCard: PickerSuggestion? {
         guard !highlightHidden, !isOpening else { return nil }
@@ -1267,17 +1274,9 @@ final class PickerStore: ObservableObject {
     }
 
     private func drain() async {
-        // Rows come first; ask for their preview when no input is waiting.
-        var askedForPreview = false
         var paletteEffect: (effect: PickerEffect, query: String, highlight: ItemRef?)?
         var referenceListDelivery: (copyOnly: Bool, plan: DeliveryPlan)?
-        while !Task.isCancelled {
-            if outbox.isEmpty {
-                guard resolvedReturn == nil, !askedForPreview, opening != nil, !isOpening, !practicing,
-                      state?.screen.previewPending == true else { break }
-                askedForPreview = true
-                outbox.append((.preview, nil, nil))
-            }
+        while !Task.isCancelled, !outbox.isEmpty {
             let (intent, delivery, searchStarted) = outbox.removeFirst()
             // Later input supersedes Return, including while its reply is in flight.
             if !intent.isPassive {
@@ -1286,7 +1285,6 @@ final class PickerStore: ObservableObject {
             }
             if delivery != nil, outbox.contains(where: { !$0.intent.isPassive }) ||
                 opening == nil || isOpening || isSearchingScreen || composingText { continue }
-            if case .preview = intent {} else { askedForPreview = false }
             let submittedText = textRevision
             inFlight = intent
             defer { if !Task.isCancelled { inFlight = nil } }
@@ -1371,7 +1369,7 @@ final class PickerStore: ObservableObject {
                 heldReturn = nil
                 // A refused search or move can leave a different row highlighted.
                 outbox.removeAll {
-                    $0.intent == .add || $0.intent == .toggleHighlighted || ($0.delivery != nil && intent != .preview)
+                    $0.intent == .add || $0.intent == .toggleHighlighted || $0.delivery != nil
                 }
                 if let target = intent.detailsTarget { sentDetails[target] = nil }
                 // The engine started a new session: show the citation it took back
@@ -1389,6 +1387,7 @@ final class PickerStore: ObservableObject {
             }
         }
         pump = nil
+        applyPushed()
         refreshPeek()
         if let delivery = resolvedReturn.take(), !Task.isCancelled {
             deliverCitation(copyOnly: delivery.copyOnly, shown: delivery.shown, started: delivery.started)
@@ -1408,6 +1407,12 @@ final class PickerStore: ObservableObject {
     private func consumePracticeReturn() {
         guard practicing, settled, pendingReturn.take()?.query == query else { return }
         completePractice()
+    }
+
+    private func applyPushed() {
+        guard pump == nil, let next = pushed.take(), opening != nil, !isOpening, !practicing,
+              next.query == query, next.revision > (state?.revision ?? 0) else { return }
+        apply(next)
     }
 
     private func apply(_ next: PickerState, after intent: PickerIntent? = nil) {

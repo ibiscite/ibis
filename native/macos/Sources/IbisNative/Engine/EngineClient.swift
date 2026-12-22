@@ -58,7 +58,8 @@ final class EngineClient: @unchecked Sendable {
 
     private var previews: [UInt64: Pending<PreviewWireReply>] = [:]
     private var peeks: [PickerPeekRequest: [UUID: Pending<PickerPeek>]] = [:]
-    let suggestionChanges = AsyncStream<Change>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    /// What the engine adds to the open picker without being asked: a suggestion or a citation.
+    let pickerChanges = AsyncStream<Change>.makeStream()
 
     typealias HomeJobs = AsyncThrowingStream<HomeJobState, Error>
     private var home: (id: UInt64, continuation: HomeJobs.Continuation)?
@@ -335,8 +336,9 @@ final class EngineClient: @unchecked Sendable {
             if let waiters = peeks.removeValue(forKey: request) {
                 for waiter in waiters.values { waiter.complete(peek) }
             }
-        case .suggestion where change.session == changeCursor?.session:
-            suggestionChanges.continuation.yield(change)
+        case .suggestion where change.session == changeCursor?.session,
+             .picker where change.session == changeCursor?.session:
+            pickerChanges.continuation.yield(change)
         default: break
         }
     }

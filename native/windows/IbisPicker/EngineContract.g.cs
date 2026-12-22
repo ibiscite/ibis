@@ -1888,6 +1888,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 [JsonDerivedType(typeof(EventPreview), "preview")]
 [JsonDerivedType(typeof(EventPeek), "peek")]
 [JsonDerivedType(typeof(EventSuggestion), "suggestion")]
+[JsonDerivedType(typeof(EventPicker), "picker")]
 [JsonDerivedType(typeof(EventResync), "resync")]
 public abstract partial record Event;
 public sealed partial record EventLibrary(
@@ -1924,6 +1925,8 @@ public sealed partial record EventPeek(
     [property: JsonPropertyName("peek"), JsonRequired] PickerPeek Peek) : Event;
 public sealed partial record EventSuggestion(
     [property: JsonPropertyName("suggestion")] PickerSuggestion? Suggestion = null) : Event;
+public sealed partial record EventPicker(
+    [property: JsonPropertyName("state"), JsonRequired] PickerState State) : Event;
 public sealed partial record EventResync : Event;
 
 [JsonConverter(typeof(FeedbackKindConverter))]

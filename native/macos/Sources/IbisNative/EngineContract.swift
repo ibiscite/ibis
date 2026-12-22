@@ -1677,6 +1677,7 @@ enum Event: Codable, Hashable, Sendable {
     case preview(job: UInt64, reply: PreviewWireReply)
     case peek(includePdf: Bool, item: ItemRef, peek: PickerPeek)
     case suggestion(suggestion: PickerSuggestion?)
+    case picker(state: PickerState)
     case resync
 
     private enum CodingKeys: String, CodingKey {
@@ -1718,6 +1719,7 @@ enum Event: Codable, Hashable, Sendable {
         case "preview": self = .preview(job: try container.decode(UInt64.self, forKey: .job), reply: try container.decode(PreviewWireReply.self, forKey: .reply))
         case "peek": self = .peek(includePdf: try container.decode(Bool.self, forKey: .includePdf), item: try container.decode(ItemRef.self, forKey: .item), peek: try container.decode(PickerPeek.self, forKey: .peek))
         case "suggestion": self = .suggestion(suggestion: try container.decodeIfPresent(PickerSuggestion.self, forKey: .suggestion))
+        case "picker": self = .picker(state: try container.decode(PickerState.self, forKey: .state))
         case "resync": self = .resync
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown Event")
         }
@@ -1773,6 +1775,9 @@ enum Event: Codable, Hashable, Sendable {
         case let .suggestion(suggestion):
             try container.encode("suggestion", forKey: .kind)
             try container.encodeIfPresent(suggestion, forKey: .suggestion)
+        case let .picker(state):
+            try container.encode("picker", forKey: .kind)
+            try container.encode(state, forKey: .state)
         case .resync:
             try container.encode("resync", forKey: .kind)
         }
