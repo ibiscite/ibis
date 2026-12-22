@@ -294,7 +294,7 @@ public sealed partial class IbisWindow
         bar.PrimaryCommands.Add(new AppBarButton { Label = w.Export, Flyout = exports });
         AddLibraryCommand(bar, "LibraryShare", w.Share, Symbol.Share, () =>
         {
-            SharePack(new HomePackSourceSelection(ids), null, CitedStyle);
+            SharePack(new HomePackSourceSelection(ids), null, null, StyleId(CitedStyle));
             return Task.CompletedTask;
         });
         AddLibraryCommand(bar, "LibraryMoveToTrash", w.MoveToTrash, Symbol.Delete,
