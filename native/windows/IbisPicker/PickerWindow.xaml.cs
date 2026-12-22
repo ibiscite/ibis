@@ -165,7 +165,8 @@ public sealed partial class PickerWindow : Window
         if (layoutRoot is not null)
             layoutRoot.Changed += ViewportChanged;
         RefreshSizeLimits();
-        if (!opening)
+        // Focusing a hidden picker makes it the foreground window before we capture the editor.
+        if (!opening && AppWindow.IsVisible)
             FocusPicker();
     }
 
