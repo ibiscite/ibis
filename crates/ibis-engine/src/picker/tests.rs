@@ -3685,6 +3685,7 @@ fn local_suggestions_are_unique_dismissible_and_leave_the_draft_intact() {
     let suggest = |source: &str, text: &str| json!({"intent":"suggest","source":source,"text":text});
     for (source, text) in [
         ("clipboard", "@vale2024"),
+        ("clipboard", r"C:\Invented\Imaginary lanterns.PDF"),
         ("browser", "https://doi.org/10.1234/lantern?private=discard"),
         ("pdf", "Imaginary lanterns.pdf"),
     ] {

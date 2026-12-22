@@ -151,7 +151,7 @@ fn maintain(window: &adw::Window, action: MaintenanceAction) {
         let call = move |apply| {
             gio::spawn_blocking(move || {
                 let (_relay, mut stream) = crate::engine::Process::start()?;
-                stream.maintain(&MaintenanceRequest { action, apply })
+                stream.request_system_maintenance(&MaintenanceRequest { action, apply })
             })
         };
         let Ok(Ok(plan)) = call(None).await else {

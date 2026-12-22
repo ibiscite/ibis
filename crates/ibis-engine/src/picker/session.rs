@@ -1438,14 +1438,11 @@ impl PickerSession {
             return Ok(());
         }
         if pending.is_empty() {
-            if self.highlight.is_none() {
+            let Some(id) = &self.highlight else {
                 return Ok(());
-            }
-            if !self.reference_query().trim().is_empty()
-                && self
-                    .highlight
-                    .as_ref()
-                    .is_some_and(|id| self.added_index(id, None).is_some())
+            };
+            if self.typed_details(id) != PickerDetails::default()
+                && self.added_index(id, None).is_some()
                 && self.can_repeat(self.format().as_deref())
             {
                 self.set_remark(crate::catalogue::say(

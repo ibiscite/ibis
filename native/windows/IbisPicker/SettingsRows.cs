@@ -361,13 +361,13 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         {
             using var engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true,
                 interfaceLanguage: SettingsDeclaration.Language);
-            var plan = await engine.MaintainAsync(new MaintenanceRequest(action), CancellationToken.None);
+            var plan = await engine.SystemMaintenanceAsync(new MaintenanceRequest(action), CancellationToken.None);
             if (closed)
                 return;
             // A plan with nothing to confirm is only shown: nothing needs repair.
             if (await Show(plan) != ContentDialogResult.Primary || plan.Confirm is null || closed)
                 return;
-            var done = await engine.MaintainAsync(new MaintenanceRequest(action, plan.Plan), CancellationToken.None);
+            var done = await engine.SystemMaintenanceAsync(new MaintenanceRequest(action, plan.Plan), CancellationToken.None);
             if (closed)
                 return;
             await Show(done);

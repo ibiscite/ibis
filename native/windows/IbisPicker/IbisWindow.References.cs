@@ -63,7 +63,7 @@ public sealed partial class IbisWindow
                     continue;
                 if (await JobAsync(client, new HomeWorkStartReferences(path)) is not HomeResultLibrary library)
                     return;
-                await client.ChangeSettingsAsync(new SettingsChangeRequestChooseFile(library.Path), closing.Token);
+                await client.SettingsChangeAsync(new SettingsChangeRequestChooseFile(library.Path), closing.Token);
                 await ReadOverviewAsync(client);
             }
             catch (COMException)

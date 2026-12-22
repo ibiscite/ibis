@@ -37,7 +37,7 @@ final class WordPane {
         case nil: break
         }
         func request(_ action: IntegrationAction) async throws -> IntegrationResult {
-            try await engine.integration(IntegrationRequest(
+            try await engine.requestSystemIntegration(IntegrationRequest(
                 action: action, language: PickerWords.language, placementBlocked: placementBlocked,
                 serverReady: serverReady && server?.peerIsOpen == true))
         }

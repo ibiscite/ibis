@@ -63,7 +63,7 @@ public sealed partial class PickerWindow
                     }
                     catch (PickerRequestException) { return; }
                 }
-                var state = await client.ReadSettingsAsync(closing.Token);
+                var state = await client.SettingsReadAsync(new SettingsReadRequestRead(), closing.Token);
                 if (closing.IsCancellationRequested)
                     return;
 
@@ -288,7 +288,7 @@ public sealed partial class PickerWindow
                     ulong generation = 0;
                     while (!watch.IsCancellationRequested)
                     {
-                        var update = await watcher.WatchLibrariesAsync(generation, watch.Token);
+                        var update = await watcher.LibraryWatchAsync(new(generation), watch.Token);
                         generation = update.Generation;
                         if (!watch.IsCancellationRequested && update.Snapshot is { } snapshot)
                             ApplyLibraryDiscovery(snapshot);
@@ -363,7 +363,7 @@ public sealed partial class PickerWindow
     {
         try
         {
-            ConfirmSettings(await client.ReadSettingsAsync(closing.Token));
+            ConfirmSettings(await client.SettingsReadAsync(new SettingsReadRequestRead(), closing.Token));
         }
         catch (PickerRequestException refusal)
         {
@@ -381,7 +381,7 @@ public sealed partial class PickerWindow
         {
             try
             {
-                found.TrySetResult((await client.SearchSettingsAsync(query, closing.Token)).Hits);
+                found.TrySetResult((await client.SettingsSearchAsync(new(query), closing.Token)).Hits);
             }
             catch (PickerRequestException)
             {
@@ -417,6 +417,8 @@ public sealed partial class PickerWindow
             ApplyAppearance(welcome);
         if (ibisWindow is { } ibis)
             ApplyAppearance(ibis);
+        foreach (var reader in previewWindows)
+            ApplyAppearance(reader);
     }
 
     /// <summary>Settings > Accent, for the picker and its windows.</summary>
@@ -600,7 +602,7 @@ public sealed partial class PickerWindow
         {
             try
             {
-                var file = await client.SettingsFileAsync(closing.Token);
+                var file = await client.SettingsFileAsync(new(), closing.Token);
                 if (origin.IsClosed)
                     return;
                 var item = await Windows.Storage.StorageFile.GetFileFromPathAsync(file.Path);
@@ -725,7 +727,7 @@ public sealed partial class PickerWindow
     {
         try
         {
-            ConfirmSettings(await client.ChangeSettingsAsync(request, closing.Token));
+            ConfirmSettings(await client.SettingsChangeAsync(request, closing.Token));
         }
         catch (PickerRequestException refusal)
         {

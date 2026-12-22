@@ -36,7 +36,7 @@ final class IntegrationPane: ObservableObject {
         word.run = { try await WordPane.shared.perform($0, before: $1, engine: engine) }
         for pane in [obsidian, libreOffice, googleDocs] {
             pane.run = { action, _ in
-                try await engine.integration(IntegrationRequest(
+                try await engine.requestSystemIntegration(IntegrationRequest(
                     action: action, language: PickerWords.language, placementBlocked: nil, serverReady: nil))
             }
         }

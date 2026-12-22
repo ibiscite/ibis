@@ -2532,14 +2532,27 @@ impl Picker {
                 let weak = Rc::downgrade(&picker);
                 let clipboard = picker.search.clipboard();
                 glib::spawn_future_local(async move {
-                    let text = clipboard
-                        .read_text_future()
-                        .await
-                        .ok()
-                        .flatten()
-                        .filter(|value| value.len() <= 2048)
-                        .unwrap_or_default()
-                        .to_string();
+                    let text = if clipboard.formats().contains_type(gdk::FileList::static_type()) {
+                        let files = clipboard
+                            .read_value_future(gdk::FileList::static_type(), glib::Priority::DEFAULT)
+                            .await
+                            .ok()
+                            .and_then(|value| value.get::<gdk::FileList>().ok())
+                            .map_or_else(Vec::new, |list| list.files());
+                        match files.as_slice() {
+                            [file] => file.path().and_then(|path| path.into_os_string().into_string().ok()),
+                            _ => None,
+                        }
+                    } else {
+                        clipboard
+                            .read_text_future()
+                            .await
+                            .ok()
+                            .flatten()
+                            .map(|text| text.to_string())
+                    }
+                    .filter(|text| text.len() <= 2048)
+                    .unwrap_or_default();
                     if let Some(picker) = weak.upgrade()
                         && picker.presentation.get() == opening
                         && picker.input_revision.get() == input
@@ -6210,16 +6223,16 @@ impl Picker {
             preview_client::item_target(&id),
             self.library_file.borrow().clone(),
             revision,
-            move |anchor| {
+            Rc::new(move |anchor| {
                 if let Some(picker) = expand.upgrade().filter(|picker| picker.revision.get() == revision) {
-                    picker.open_preview(&id, None, anchor.map(|anchor| (revision, anchor)));
+                    picker.open_preview(&id, None, Some((revision, anchor)));
                 }
-            },
-            move || {
+            }),
+            Rc::new(move || {
                 if let Some(picker) = update.upgrade() {
                     picker.enqueue(Input::Edit(PickerIntent::Preview));
                 }
-            },
+            }),
         );
     }
 

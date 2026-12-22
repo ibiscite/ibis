@@ -135,19 +135,20 @@ public sealed partial class PickerWindow
                 token, peek: request.Revision);
             if (!CurrentPeek(request))
                 return;
-            uint physical = opened.OpenAt.Page;
-            var info = physical == 1 && opened.First is { } first ? first
-                : await preview.Page(opened.Doc, physical, token);
+            var ready = opened;
+            peekDocument = ready;
+            peekEngine = preview;
+            opened = null;
+            uint physical = ready.OpenAt.Page;
+            var info = physical == 1 && ready.First is { } first ? first
+                : await preview.Page(ready.Doc, physical, token);
             var scale = PreviewWindow.ThumbnailScale(info, 250, 310, Layout.XamlRoot?.RasterizationScale ?? 1);
-            var image = await preview.Tile(opened.Doc, info.Page, scale, null, token);
+            var image = await preview.Tile(ready.Doc, info.Page, scale, null, token);
             if (!CurrentPeek(request) || token.IsCancellationRequested)
                 return;
-            peekDocument = opened;
-            peekEngine = preview;
             peekPage = info;
             peekImage = image;
             ShowPeek(row, peekDetails);
-            opened = null;
         }
         catch (OperationCanceledException) { }
         catch (PreviewFailure error)
@@ -286,15 +287,8 @@ public sealed partial class PickerWindow
         uint? physical = peekPage?.Page;
         var shown = peekRequest;
         var anchor = peekDocument?.Anchor;
-        var show = new Button
-        {
-            Content = SettingsDeclaration.Text("preview-open-window"),
-            IsEnabled = peekError is null,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
-        show.Click += (_, _) => OpenPreviewFromPeek(row.Id, shown, anchor);
-        peekShowButton = show;
-        if (peekImage is not null && peekPage is { } info)
+        var openLabel = peekDocument?.PeekOpenLabel;
+        if (openLabel is not null && peekImage is not null && peekPage is { } info)
         {
             var image = PreviewWindow.PeekImage(peekImage, info, anchor?.Hit);
             AutomationProperties.SetAccessibilityView(image, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
@@ -303,7 +297,7 @@ public sealed partial class PickerWindow
                 Content = image, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch,
             };
             thumbnail.Click += (_, _) => OpenPreviewFromPeek(row.Id, shown, anchor);
-            AutomationProperties.SetName(thumbnail, SettingsDeclaration.Text("preview-open"));
+            AutomationProperties.SetName(thumbnail, openLabel);
             stack.Children.Add(thumbnail);
             stack.Children.Add(new TextBlock { Text = info.Indicator, FlowDirection = FlowDirection.LeftToRight });
             if (anchor?.Quote is { Length: > 0 } quote)
@@ -314,8 +308,15 @@ public sealed partial class PickerWindow
         actions.ColumnDefinitions.Add(new ColumnDefinition());
         actions.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         actions.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        actions.Children.Add(show);
-        Grid.SetColumnSpan(show, physical is null ? 2 : 1);
+        peekShowButton = null;
+        if (openLabel is not null)
+        {
+            var show = new Button { Content = openLabel, HorizontalAlignment = HorizontalAlignment.Stretch };
+            show.Click += (_, _) => OpenPreviewFromPeek(row.Id, shown, anchor);
+            actions.Children.Add(show);
+            Grid.SetColumnSpan(show, physical is null ? 2 : 1);
+            peekShowButton = show;
+        }
         if (physical is { } number)
         {
             AddAction("preview-cite-page", "cite", 1, 0);
@@ -336,7 +337,8 @@ public sealed partial class PickerWindow
                 actions.Children.Add(button);
             }
         }
-        stack.Children.Add(actions);
+        if (actions.Children.Count > 0)
+            stack.Children.Add(actions);
         if (peekError is { } problem)
             AddText(problem, "CaptionTextBlockStyle");
         if (peekRetry && shown is not null)
