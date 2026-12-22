@@ -135,12 +135,12 @@ try
     var opened = await engine.OpenAsync(file, token, app: "winword.exe", presentation: new PickerPresentation(PasteReady: true));
     if (opened.Libraries.Any(library => library.Condition == PickerLibraryCondition.Loading))
         await (engine.LibraryChange ?? throw new Exception("Expected a library change.")).WaitAsync(TimeSpan.FromSeconds(20));
-    var offer = await engine.ActAsync(new PickerIntentSuggest(PickerSuggestionKind.Clipboard, "lantern"), token);
+    var offer = await engine.PickerActAsync(new PickerIntentSuggest(PickerSuggestionKind.Clipboard, "lantern"), token);
     if (offer.Suggestion?.Kind != PickerSuggestionKind.Clipboard ||
-        (await engine.ActAsync(new PickerIntentDismissSuggestion(), token)).Suggestion is not null)
+        (await engine.PickerActAsync(new PickerIntentDismissSuggestion(), token)).Suggestion is not null)
         throw new Exception("Clipboard suggestion did not round-trip.");
-    await engine.ActAsync(new PickerIntentUseFormat("apa"), token);
-    var found = await engine.ActAsync(new PickerIntentType(resolved.Text), token);
+    await engine.PickerActAsync(new PickerIntentUseFormat("apa"), token);
+    var found = await engine.PickerActAsync(new PickerIntentType(resolved.Text), token);
     if (found.Rows.Single().Title != "Invented Lantern")
         throw new Exception("The desktop result did not open its reference.");
     var rowMenu = found.Screen.RowMenus.Single(menu => menu.Items.Contains(found.Screen.RowMenuTarget!));
@@ -150,13 +150,13 @@ try
     var toggle = found.Screen.Actions.Single(action => action.Id == PickerActionId.Toggle);
     if (toggle.Intent is not PickerIntentToggle edit || edit.Item != found.Highlight)
         throw new Exception("The toggle request lost the displayed reference.");
-    await engine.ActAsync(new PickerIntentOpenPalette(), token);
-    var palette = await engine.ActAsync(new PickerIntentType("open reference"), token);
+    await engine.PickerActAsync(new PickerIntentOpenPalette(), token);
+    var palette = await engine.PickerActAsync(new PickerIntentType("open reference"), token);
     var command = palette.Rows.Single(row => row.Command == PickerActionId.OpenReference);
-    var link = await engine.ActAsync(new PickerIntentRunPalette(command.Id), token);
+    var link = await engine.PickerActAsync(new PickerIntentRunPalette(command.Id), token);
     if (link.Effect is not PickerEffectOpen { Uri: "https://example.net/invented" } || link.Palette is not null)
         throw new Exception("Open Reference did not return the highlighted work's link.");
-    var preview = (await engine.ActAsync(new PickerIntentPreview(), token)).Screen.Preview!;
+    var preview = (await engine.PickerActAsync(new PickerIntentPreview(), token)).Screen.Preview!;
     var events = new List<string>();
     string? operation = null;
     var result = await engine.DeliverAsync(preview, new DeliveryIntentReturn(DeliveryAction.Paste), grant =>
@@ -180,7 +180,7 @@ try
     if (result?.Effect is not DeliveryEffectWordInserted) throw new Exception("Missing receipt");
     events.Add("receipt");
     using var reader = new PickerEngine(binary, useDaemon: false);
-    var recovered = await reader.CallAsync(EngineMethods.WriteLookup, new WriteLookup(operation!, snapshot.Session), token);
+    var recovered = await reader.WriteLookupAsync(new WriteLookup(operation!, snapshot.Session), token);
     if (recovered.Outcome.Status != WriteStatus.Committed || recovered.Receipt?.Effect is not DeliveryEffectWordInserted
         || !events.SequenceEqual(new[] { "grant", "insert", "receipt" }))
         throw new Exception("Delivery did not finish exactly once");

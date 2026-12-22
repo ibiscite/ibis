@@ -81,7 +81,7 @@ public sealed partial class PickerWindow
         {
             if (!ReferenceEquals(client, origin) || !CurrentPeek(request))
                 return;
-            var rendered = await client.PeekAsync(request, closing.Token);
+            var rendered = await client.PickerPeekAsync(request, closing.Token);
             if (CurrentPeek(request) && !rendered.Pending)
             {
                 peekDetails = rendered;
