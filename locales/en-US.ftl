@@ -82,10 +82,10 @@ reason-not-ibis = The program given as the Ibis app isn’t Ibis.
     .cli = Give the Ibis app’s location with --app <path>.
 reason-no-answer = The Ibis app started but didn’t answer.
     .cli = Open Ibis once by hand, then try again.
-reason-online-actions-off = Online actions are off. Turn on Online actions in Settings → Permissions.
+reason-online-actions-off = Online actions are off. Turn on { settings-online-actions } in Settings → { settings-libraries }.
     .cli = Or run: ibis settings set online_actions true
-reason-online-service-off = The online service this needs is off. Turn it on in Settings → Online actions → Online services.
-reason-unpaywall-email-missing = Unpaywall needs your email address. Add it in Settings → Online actions → Online services.
+reason-online-service-off = The online service this needs is off. Turn it on in Settings → { settings-libraries } → { settings-online-services }.
+reason-unpaywall-email-missing = Unpaywall needs your email address. Add it in Settings → { settings-libraries } → { settings-online-services }.
     .cli = Set it with: ibis settings set unpaywall_email you@example.org
 reason-online-service = The online service couldn’t answer. Try again later.
 reason-online-offline = Ibis couldn’t reach the internet. Check your connection, then try again.
@@ -407,9 +407,9 @@ refusal-adding-disabled = { reason-ai-adding-disabled }
 refusal-zotero-authorization = { reason-zotero-add-authorization }
 refusal-zotero-write = { reason-online-zotero }
 refusal-lookup-off = Online actions are off, so Ibis can’t look up this identifier.
-    .cli = Turn on Online actions in Settings → Permissions, or give a title.
-    .app = Turn on Online actions in Settings → Permissions, or give a title.
-    .agent = Ask the user to turn on Online actions in Ibis Settings → Permissions, or send `fields` with a title.
+    .cli = Turn on { settings-online-actions } in Settings → { settings-libraries }, or give a title.
+    .app = Turn on { settings-online-actions } in Settings → { settings-libraries }, or give a title.
+    .agent = Ask the user to turn on { settings-online-actions } in Ibis Settings → { settings-libraries }, or send `fields` with a title.
 refusal-lookup-not-found = No catalog record matches this identifier.
     .agent = Check the identifier, or send `fields` with a title.
 refusal-lookup-unavailable = { reason-online-service }
@@ -2752,7 +2752,7 @@ settings-obsidian-reopen = Reopen the vault in Obsidian. If Obsidian asks, turn 
 settings-obsidian-failed = Ibis couldn’t change its plugin in this vault. Check that you can save files in the vault’s folder, then try again.
 settings-obsidian-update = Update
 settings-obsidian-none = Ibis found no vaults it can open. Open or create a vault in Obsidian, then come back here and turn on Ibis for it.
-settings-welcome-obsidian-more = More vaults are in Settings › Citing.
+settings-welcome-obsidian-more = More vaults are in Settings › { settings-editor-title }.
 ## Welcome: the menu bar and the Office step.
 picker-native-cite = Cite…
 picker-native-review-additions = Review…
@@ -4414,8 +4414,8 @@ obsidian-cited-in-none = No note in this vault cites { $key } yet.
 # A picker row for a DOI, arXiv ID or ISBN that no library has.
 obsidian-look-up = Look up { $id } online
 obsidian-look-up-about = Not in your libraries. Ibis shows the entry before adding it.
-obsidian-online-off = Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Permissions, then try again.
-obsidian-service-off = Ibis: the online service this lookup needs is off. Turn it on in Ibis › Settings › Online › Online services, then try again.
+obsidian-online-off = Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Libraries, then try again.
+obsidian-service-off = Ibis: the online service this lookup needs is off. Turn it on in Ibis › Settings › Libraries › Online services, then try again.
 # A citation whose reference Ibis has but cannot write in the chosen style.
 obsidian-unwritten = Ibis can’t write this reference in the style. Its record may be incomplete, such as an author list that ends in “and others”.
 # A library file named in the plugin's settings that is not on this computer.

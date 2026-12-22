@@ -814,6 +814,7 @@ impl Shell {
                     value: Box::new(Opened {
                         doc: pending.doc,
                         identity: source.identity.clone(),
+                        handle_key: source.handle_key(&info.revision),
                         title: source.title.clone().unwrap_or_else(|| word("preview-window", &[])),
                         authors: source.authors.clone(),
                         year: source.year.clone(),
@@ -981,6 +982,24 @@ impl Reading {
                 rects,
             }],
         ))
+    }
+}
+
+impl PreviewSource {
+    fn handle_key(&self, revision: &Fingerprint) -> Fingerprint {
+        // Include the file stamp checked by check_snapshot even for byte-identical replacements.
+        let stamp = self.stamp.map(|stamp| stamp.fingerprint());
+        // Only the item key can contain a colon, so it comes last.
+        let key = format!(
+            "{}:{}:{}:{}:{}:{}",
+            self.identity.as_str(),
+            revision.as_str(),
+            self.library_revision.as_ref().map_or("", Fingerprint::as_str),
+            stamp.as_ref().map_or("", Fingerprint::as_str),
+            self.reference.as_ref().map_or("", |item| item.library.as_str()),
+            self.reference.as_ref().map_or("", |item| item.key.as_str()),
+        );
+        Fingerprint::of_bytes(key.as_bytes())
     }
 }
 
@@ -1635,6 +1654,37 @@ fn citing_a_standalone_pdf_does_not_ask_for_a_printed_page() {
 mod tests {
     use super::*;
     use ibis_core::contract::LibraryId;
+
+    #[test]
+    fn reader_handle_key_tracks_the_authorized_snapshot() {
+        let root = crate::test_support::scratch().unwrap();
+        let file = root.path().join("atlas.pdf");
+        std::fs::write(&file, b"%PDF-invented").unwrap();
+        let (mut source, revision, _) = Engine::new()
+            .unwrap()
+            .preview_snapshot(PreviewTarget::File(file), &Cancellation::default())
+            .unwrap();
+        source.reference = Some(ItemRef {
+            library: LibraryId::digest(b"invented"),
+            key: "atlas".into(),
+        });
+        source.library_revision = Some(Fingerprint::of_bytes(b"first"));
+        let key = source.handle_key(&revision);
+        source.title = Some("Atlas".into());
+        assert_eq!(key, source.handle_key(&revision));
+        assert_ne!(key, source.handle_key(&Fingerprint::of_bytes(b"new bytes")));
+        source.library_revision = Some(Fingerprint::of_bytes(b"second"));
+        assert_ne!(key, source.handle_key(&revision));
+        source.library_revision = Some(Fingerprint::of_bytes(b"first"));
+        source.reference.as_mut().unwrap().key = "map".into();
+        assert_ne!(key, source.handle_key(&revision));
+        source.reference.as_mut().unwrap().key = "atlas".into();
+        let stamp = source.stamp.take();
+        assert_ne!(key, source.handle_key(&revision));
+        source.stamp = stamp;
+        source.identity = Fingerprint::of_bytes(b"other attachment");
+        assert_ne!(key, source.handle_key(&revision));
+    }
 
     #[test]
     fn text_find_treats_page_prefix_as_document_text() {

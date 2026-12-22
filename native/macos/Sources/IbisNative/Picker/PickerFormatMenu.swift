@@ -209,7 +209,7 @@ struct PickerFormatChooser: View {
                              : AnyLayout(HStackLayout(spacing: scale.spacing))
         return layout {
             Button { store.closeFormatMenu() } label: {
-                Label(PickerWords.text(.references), systemImage: "chevron.backward")
+                Label(PickerWords.text(.formatBackToReferences), systemImage: "chevron.backward")
             }
             .anchor(.recoveryAction("Format Back"), if: ReviewState.requested != nil)
             if let menu = mode.menu { formatOptions(menu) }

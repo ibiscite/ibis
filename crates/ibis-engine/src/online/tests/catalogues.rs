@@ -6,7 +6,7 @@ const SERVICES: &str = r#"{"online_actions":true,"online_services":["clinical-tr
 
 pub(super) fn reply(path: &str, target: &str) -> Option<&'static str> {
     Some(match path {
-        "/api/v2/studies/NCT01234567" => {
+        "/api/v2/studies/NCT01234567" if target.contains("?fields=NCTId") => {
             r#"{"protocolSection":{"identificationModule":{"nctId":"NCT01234567","briefTitle":"Invented lantern study","organization":{"fullName":"Vale Institute"}},"statusModule":{"studyFirstPostDateStruct":{"date":"2025-01-06"}}}}"#
         }
         "/api/v2/studies/NCT01234568" => {
@@ -105,6 +105,8 @@ fn malformed_cancelled_and_denied_identifiers_never_reach_search_or_the_web() {
     }
     std::fs::write(settings, SERVICES).unwrap();
     for id in [
+        "347 U.S. 483",
+        "89 FR 6968",
         "NCT1234",
         "NCTO1234567",
         "jRCT1234567890",

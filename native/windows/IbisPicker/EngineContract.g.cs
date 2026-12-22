@@ -1069,6 +1069,7 @@ internal sealed class ChangePresentationConverter : JsonConverter<ChangePresenta
 public sealed partial record ChangeSet(
     [property: JsonPropertyName("apply"), JsonRequired] string Apply,
     [property: JsonPropertyName("confirm"), JsonRequired] string Confirm,
+    [property: JsonPropertyName("destructive"), JsonRequired] bool Destructive,
     [property: JsonPropertyName("diff"), JsonRequired] string Diff,
     [property: JsonPropertyName("entries"), JsonRequired] EntryChange[] Entries,
     [property: JsonPropertyName("file"), JsonRequired] string File,
@@ -5412,6 +5413,7 @@ public sealed partial record PreviewWireDocRequest(
 public sealed partial record PreviewWireDocument(
     [property: JsonPropertyName("anchor"), JsonRequired] PreviewWireAnchor Anchor,
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
+    [property: JsonPropertyName("handle_key"), JsonRequired] string HandleKey,
     [property: JsonPropertyName("identity"), JsonRequired] string Identity,
     [property: JsonPropertyName("pages"), JsonRequired] ulong Pages,
     [property: JsonPropertyName("title"), JsonRequired] string Title,

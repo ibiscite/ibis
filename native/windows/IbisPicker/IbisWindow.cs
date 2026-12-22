@@ -284,17 +284,14 @@ public sealed partial class IbisWindow : Window
         {
             var review = ReferenceDialog(words.ReviewChanges, rows);
             review.PrimaryButtonText = changes.Apply;
-            review.PrimaryButtonStyle = (Style)Application.Current.Resources["AccentButtonStyle"];
-            // Keep the accent on Apply without making Return commit an edit.
+            review.DefaultButton = changes.Destructive ? ContentDialogButton.Close : ContentDialogButton.Primary;
             review.Opened += (_, _) =>
             {
+                string name = changes.Destructive ? "CloseButton" : "PrimaryButton";
                 for (DependencyObject? node = rows; node is FrameworkElement part;
                      node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node))
-                    if (part.FindName("CloseButton") is Button cancelButton)
-                    {
-                        cancelButton.Focus(FocusState.Keyboard);
+                    if (part.FindName(name) is Button button && button.Focus(FocusState.Keyboard))
                         break;
-                    }
             };
             if (await review.ShowAsync() == ContentDialogResult.Primary && !closing.IsCancellationRequested)
                 await ApplyAsync(client, confirmed, recheck);

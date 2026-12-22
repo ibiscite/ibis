@@ -138,6 +138,8 @@ pub struct PreviewAnchor {
 pub struct PreviewDocument {
     pub doc: u64,
     pub identity: Fingerprint,
+    /// Equal when an existing Reader can keep using its document on the same connection.
+    pub handle_key: Fingerprint,
     pub title: String,
     pub authors: Option<String>,
     pub year: Option<String>,

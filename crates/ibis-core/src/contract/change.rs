@@ -15,6 +15,8 @@ pub struct ChangeSet {
     pub summary: String,
     /// The words of the button that makes the change, such as “Apply 3 Changes”.
     pub apply: String,
+    /// Applying removes at least one reference.
+    pub destructive: bool,
     /// Each entry added, removed, changed or moved, in the new file's order,
     /// then the removed ones.
     pub entries: Vec<EntryChange>,

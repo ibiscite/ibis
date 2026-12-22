@@ -271,7 +271,7 @@ const WORDS = {
     "noteUnreadable": "تعذّر على Ibis قراءة استشهادات هذه الملاحظة: \u2068{reason}\u2069",
     "notesCiteNothing": "لا تستشهد هذه الملاحظات بشيء من مكتباتك بعد.",
     "notesHeading": "ملاحظات",
-    "onlineOff": "\u200fIbis: البحث عن المراجع عبر الإنترنت معطّل. فعّل الإجراءات عبر الإنترنت في Ibis › الإعدادات › الأذونات، ثم حاول مجددًا.",
+    "onlineOff": "\u200fIbis: البحث عن المراجع عبر الإنترنت معطّل. فعّل الإجراءات عبر الإنترنت في Ibis › الإعدادات › المكتبات، ثم حاول مجددًا.",
     "openANote": "افتح ملاحظة لترى ما تستشهد به.",
     "openBase": "افتح القاعدة",
     "openNoteFor": "افتح ملاحظة \u2068{key}\u2069",
@@ -315,7 +315,7 @@ const WORDS = {
     "render": "اعرض الاستشهادات بالنمط",
     "renderAbout": "في عرض القراءة والمعاينة الحية، اعرض كل استشهاد كما يطبعه النمط في الملاحظة، مثل (Vale, 2024a, p. 4) أو رقم حاشية. يظهر المصدر حين يدخله المؤشر.",
     "searchPlaceholder": "ابحث بالمؤلف أو العنوان أو السنة أو المفتاح؛ أضف صفحة مثل p 12",
-    "serviceOff": "\u200fIbis: الخدمة عبر الإنترنت التي يحتاجها هذا البحث معطّلة. فعّلها في Ibis › الإعدادات › عبر الإنترنت › الخدمات عبر الإنترنت، ثم حاول مجددًا.",
+    "serviceOff": "\u200fIbis: الخدمة عبر الإنترنت التي يحتاجها هذا البحث معطّلة. فعّلها في Ibis › الإعدادات › المكتبات › الخدمات عبر الإنترنت، ثم حاول مجددًا.",
     "showReferences": "اعرض المراجع في هذه الملاحظة",
     "stoppedBecause": "توقف Ibis: \u2068{reason}\u2069",
     "stoppedUnexpectedly": "توقف Ibis على نحو غير متوقع. حاول مجددًا، أو حدّث Ibis.",
@@ -571,7 +571,7 @@ const WORDS = {
     "noteUnreadable": "Ibis couldn’t read this note’s citations: \u2068{reason}\u2069",
     "notesCiteNothing": "These notes cite nothing in your libraries yet.",
     "notesHeading": "Notes",
-    "onlineOff": "Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Permissions, then try again.",
+    "onlineOff": "Ibis: looking up references online is off. Turn on Online actions in Ibis › Settings › Libraries, then try again.",
     "openANote": "Open a note to see what it cites.",
     "openBase": "Open base",
     "openNoteFor": "Open note for \u2068{key}\u2069",
@@ -611,7 +611,7 @@ const WORDS = {
     "render": "Show citations in the style",
     "renderAbout": "In reading view and Live Preview, show each citation as the style prints it in the note, such as (Vale, 2024a, p. 4) or a note’s number. The source shows when the cursor enters it.",
     "searchPlaceholder": "Search by author, title, year or key; add a page such as p 12",
-    "serviceOff": "Ibis: the online service this lookup needs is off. Turn it on in Ibis › Settings › Online › Online services, then try again.",
+    "serviceOff": "Ibis: the online service this lookup needs is off. Turn it on in Ibis › Settings › Libraries › Online services, then try again.",
     "showReferences": "Show references in this note",
     "stoppedBecause": "Ibis stopped: \u2068{reason}\u2069",
     "stoppedUnexpectedly": "Ibis stopped unexpectedly. Try again, or update Ibis.",
@@ -867,7 +867,7 @@ const WORDS = {
     "noteUnreadable": "Ibis no pudo leer las citas de esta nota: \u2068{reason}\u2069",
     "notesCiteNothing": "Estas notas aún no citan ninguna referencia de tus bibliotecas.",
     "notesHeading": "Notas",
-    "onlineOff": "Ibis: las búsquedas en línea están desactivadas. Activa «Acciones en línea» en Ibis › Ajustes › Privacidad y permisos y vuelve a intentarlo.",
+    "onlineOff": "Ibis: las búsquedas en línea están desactivadas. Activa «Acciones en línea» en Ibis › Ajustes › Bibliotecas y vuelve a intentarlo.",
     "openANote": "Abre una nota para ver qué referencias cita.",
     "openBase": "Abrir base",
     "openNoteFor": "Abrir la nota de \u2068{key}\u2069",
@@ -907,7 +907,7 @@ const WORDS = {
     "render": "Mostrar las citas con el estilo elegido",
     "renderAbout": "En la vista de lectura y en la vista previa en vivo, muestra las citas con el estilo de la nota, por ejemplo, (Vale, 2024a, p. 4) o el número de una nota al pie. El código de la cita se muestra al colocar el cursor dentro de ella.",
     "searchPlaceholder": "Busca por autor, título, año o clave de cita. Para indicar una página, escribe, por ejemplo, p 12",
-    "serviceOff": "Ibis: el servicio en línea que necesita esta consulta está desactivado. Actívalo en Ibis › Ajustes › En línea › Servicios en línea y vuelve a intentarlo.",
+    "serviceOff": "Ibis: el servicio en línea que necesita esta consulta está desactivado. Actívalo en Ibis › Ajustes › Bibliotecas › Servicios en línea y vuelve a intentarlo.",
     "showReferences": "Mostrar referencias en esta nota",
     "stoppedBecause": "Ibis se detuvo: \u2068{reason}\u2069",
     "stoppedUnexpectedly": "Ibis se detuvo inesperadamente. Inténtalo de nuevo o actualiza Ibis.",
@@ -1160,7 +1160,7 @@ const WORDS = {
     "noteUnreadable": "Ibisはこのノートの引用を読み込めませんでした。\u2068{reason}\u2069",
     "notesCiteNothing": "これらのノートでは、ライブラリの参考文献をまだ引用していません。",
     "notesHeading": "メモ",
-    "onlineOff": "Ibis：オンラインでの照会はオフです。Ibisの「設定」＞「プライバシーと権限」で「オンライン操作」をオンにしてから、もう一度お試しください。",
+    "onlineOff": "Ibis：オンラインでの照会はオフです。Ibisの「設定」＞「ライブラリ」で「オンライン操作」をオンにしてから、もう一度お試しください。",
     "openANote": "ノートを開くと、引用している参考文献が表示されます。",
     "openBase": "ベースを開く",
     "openNoteFor": "\u2068{key}\u2069 のノートを開く",
@@ -1199,7 +1199,7 @@ const WORDS = {
     "render": "スタイルを適用して引用を表示",
     "renderAbout": "閲覧ビューとライブプレビューで、(Vale, 2024a, p. 4) や注番号のように、指定したスタイルで引用を表示します。カーソルを引用に置くと、元の記述が表示されます。",
     "searchPlaceholder": "著者、タイトル、年、キーで検索。p 12のようにページを追加",
-    "serviceOff": "Ibis：照会に必要なサービスがオフです。Ibisの「設定」＞「オンライン操作」＞「オンラインサービス」でオンにしてから、もう一度お試しください。",
+    "serviceOff": "Ibis：照会に必要なサービスがオフです。Ibisの「設定」＞「ライブラリ」＞「オンラインサービス」でオンにしてから、もう一度お試しください。",
     "showReferences": "このノートの参考文献を表示",
     "stoppedBecause": "Ibisは停止しました。\u2068{reason}\u2069",
     "stoppedUnexpectedly": "Ibisは予期せず終了しました。もう一度試すか、Ibisをアップデートしてください。",
@@ -1452,7 +1452,7 @@ const WORDS = {
     "noteUnreadable": "Ibis 无法读取此笔记的引用：\u2068{reason}\u2069",
     "notesCiteNothing": "这些笔记尚未引用你文献库中的任何内容。",
     "notesHeading": "笔记",
-    "onlineOff": "Ibis：在线查询参考文献已关闭。请在 Ibis ›“设置”›“权限”中打开“在线操作”，然后重试。",
+    "onlineOff": "Ibis：在线查询参考文献已关闭。请在 Ibis ›“设置”›“文献库”中打开“在线操作”，然后重试。",
     "openANote": "打开一条笔记以查看其引用的内容。",
     "openBase": "打开数据库",
     "openNoteFor": "打开 \u2068{key}\u2069 的笔记",
@@ -1491,7 +1491,7 @@ const WORDS = {
     "render": "按样式显示引用",
     "renderAbout": "在阅读视图和实时预览中，按样式在笔记中的显示方式呈现每条引用，例如 (Vale, 2024a, p. 4) 或注释编号。光标进入时会显示源码。",
     "searchPlaceholder": "按作者、标题、年份或键搜索；可添加页码，例如 p 12",
-    "serviceOff": "Ibis：此查询所需的在线服务已关闭。请在 Ibis ›“设置”›“在线”›“在线服务”中将其打开，然后重试。",
+    "serviceOff": "Ibis：此查询所需的在线服务已关闭。请在 Ibis ›“设置”›“文献库”›“在线服务”中将其打开，然后重试。",
     "showReferences": "显示此笔记中的参考文献",
     "stoppedBecause": "Ibis 已停止：\u2068{reason}\u2069",
     "stoppedUnexpectedly": "Ibis 意外停止。请重试，或更新 Ibis。",
@@ -2445,7 +2445,6 @@ class CiteModal extends SuggestModal {
       // An empty search offers the chosen references, those this note cites, then those cited lately.
       try {
         found = await offered(this.plugin, this.target.text);
-        if (asked !== this.asked) return [];
       } catch {
         found = [];
       }
@@ -2505,7 +2504,13 @@ class CiteModal extends SuggestModal {
   }
 
   selectSuggestion(item, event) {
-    if (compositionKey(event) || (event?.key && !this.typing())) return;
+    if (compositionKey(event)) return;
+    if (event?.key && !this.typing()) {
+      // Obsidian takes Enter for the list first, so a focused button never gets it.
+      const active = this.inputEl.ownerDocument.activeElement;
+      if (active.tagName === "BUTTON") active.click();
+      return;
+    }
     return super.selectSuggestion(item, event);
   }
 

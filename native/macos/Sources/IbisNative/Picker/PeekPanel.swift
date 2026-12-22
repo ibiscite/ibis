@@ -65,7 +65,7 @@ final class PeekPanel: NSPanel, NSWindowDelegate {
     func openReader() {
         guard let reader = engineReader, let document = reader.document, document.peekOpenLabel != nil else { return }
         expandPreview?(PreviewOpenRequest(target: reader.request.target, peek: reader.request.peek,
-                                          handoff: document.anchor, pendingCitation: reader.askedPage))
+                                          handoff: document.anchor, pendingCitation: reader.takePage()?.page))
     }
 
     func hide() {

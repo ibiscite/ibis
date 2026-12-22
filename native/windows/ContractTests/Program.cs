@@ -392,6 +392,17 @@ static void CheckTaggedReplies()
 
 static void CheckPreviewReplies()
 {
+    var queue = new PreviewOpenQueue<string>();
+    queue.Enqueue("first", true, null);
+    int first = queue.Revision;
+    var prompt = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+    if (queue.Take() != "first")
+        throw new Exception("The first handoff must start before the second arrives.");
+    queue.Enqueue("second", true, () => prompt.TrySetResult(null));
+    if (!prompt.Task.IsCompletedSuccessfully || prompt.Task.Result is not null || first == queue.Revision ||
+        queue.Take() != "second" || queue.Take() is not null)
+        throw new Exception("A new handoff must cancel the active prompt immediately and run once.");
+
     var zoom = new PreviewScale();
     if (zoom.FitWidth(400, 800) != 0.5f || zoom.FitWidth(1200, 800) != 1.5f ||
         zoom.FitWidth(100, 800) != 0.25f || zoom.FitWidth(4000, 800) != 4f)
