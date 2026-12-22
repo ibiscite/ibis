@@ -258,6 +258,10 @@ def journey(app, env, step):
             read = check.picker_snapshot(process, automation)
             require, press, act, file_name = controls(driver, process, read)
             welcome = show_window(driver, process, "Welcome to Ibis")
+            # Ctrl+Shift+Y is still available to the OS on the first page.
+            if not driver.user32.RegisterHotKey(None, 1, 0x0006, 0x59):
+                raise AssertionError("The opening shortcut was registered before Welcome explained it")
+            driver.user32.UnregisterHotKey(None, 1)
 
             def page(number, *, practiced=False):
                 def ready():
