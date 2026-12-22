@@ -52,13 +52,6 @@ macro_rules! languages {
                 match self { $(Self::$variant => $tag,)+ }
             }
 
-            /// Its Fluent catalogue, embedded in the build.
-            pub const fn catalogue_source(self) -> &'static str {
-                match self {
-                    $(Self::$variant => include_str!(concat!("../../../../locales/", $tag, ".ftl")),)+
-                }
-            }
-
             /// Its name in its own language, as Settings lists it.
             pub const fn name(self) -> &'static str {
                 match self { $(Self::$variant => $name,)+ }
@@ -76,7 +69,8 @@ macro_rules! languages {
 }
 
 // The first entry is the source every other catalogue follows, and the
-// default. The wire tags also name the Fluent files in locales/.
+// default. The wire tags also name the Fluent files in locales/, which the engine
+// bundles, so a change of words leaves this crate as it was.
 interface_languages!(languages);
 
 impl Language {
