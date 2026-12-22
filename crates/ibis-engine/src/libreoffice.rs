@@ -22,6 +22,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub enum State {
     #[serde(rename = "no-libreoffice")]
     NoLibreOffice,
+    /// LibreOffice came without its Python support, which the add-on's macros need.
+    NeedsPython,
     Needed,
     Outdated,
     Ready,
@@ -30,7 +32,7 @@ pub enum State {
 /// What `status` reports.
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct Status {
-    /// `no-libreoffice`, `needed`, `outdated` or `ready`, as Settings names its states.
+    /// `no-libreoffice`, `needs-python`, `needed`, `outdated` or `ready`, as Settings names its states.
     pub state: State,
     /// The add-on's version in LibreOffice, when it is there.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -44,6 +46,7 @@ pub fn status() -> Status {
     let version = version();
     let state = match (program(), &installed) {
         (None, _) => State::NoLibreOffice,
+        (Some(program), _) if lacks_python(&program) => State::NeedsPython,
         (_, None) => State::Needed,
         (_, Some(installed)) if installed != &version => State::Outdated,
         _ => State::Ready,
@@ -56,11 +59,20 @@ pub fn status() -> Status {
 }
 
 /// Hand the extension to LibreOffice. Only its own prompt installs it.
-pub fn setup() -> Result<(), (ibis_core::contract::ErrorCode, &'static str)> {
-    let program = program().ok_or((ErrorCode::NotFound, "LibreOffice is not installed here."))?;
-    let file = save_extension()?;
+pub fn setup() -> Result<(), (ErrorCode, String)> {
+    let program = program().ok_or_else(|| (ErrorCode::NotFound, "LibreOffice is not installed here.".to_owned()))?;
+    if lacks_python(&program) {
+        return Err((
+            ErrorCode::NotFound,
+            crate::catalogue::text(NEEDS_PYTHON_MESSAGE, None, &[]).unwrap_or_default(),
+        ));
+    }
+    let file = save_extension().map_err(|(code, message)| (code, message.to_owned()))?;
     if !run(&program, &[&file.to_string_lossy()]) {
-        return Err((ErrorCode::Internal, "LibreOffice did not open the Ibis add-on."));
+        return Err((
+            ErrorCode::Internal,
+            "LibreOffice did not open the Ibis add-on.".to_owned(),
+        ));
     }
     Ok(())
 }
@@ -383,6 +395,19 @@ fn program() -> Option<PathBuf> {
     places.into_iter().find(|path| path.is_file())
 }
 
+/// The message shown when LibreOffice has no Python support.
+pub const NEEDS_PYTHON_MESSAGE: &str = "settings-libreoffice-python";
+
+/// Debian and Ubuntu package LibreOffice's Python support separately, and
+/// LibreOffice refuses the add-on without it. Only a real program folder can
+/// answer; a wrapper script elsewhere says nothing.
+fn lacks_python(program: &Path) -> bool {
+    let program = std::fs::canonicalize(program).unwrap_or_else(|_| program.to_owned());
+    cfg!(target_os = "linux")
+        && program.with_file_name("soffice.bin").is_file()
+        && !program.with_file_name("pythonscript.py").is_file()
+}
+
 /// LibreOffice's user profile, which lists the extensions the person installed.
 fn profile() -> Option<PathBuf> {
     use crate::system_actions::destinations::{absolute_env, host_config};
@@ -617,6 +642,25 @@ fn run(program: &Path, arguments: &[&str]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_libreoffice_without_python_support_is_told_apart() {
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("program/soffice");
+        std::fs::create_dir(program.parent().unwrap()).unwrap();
+        std::fs::write(&program, "").unwrap();
+        // A wrapper alone says nothing about LibreOffice.
+        assert!(!lacks_python(&program));
+        std::fs::write(program.with_file_name("soffice.bin"), "").unwrap();
+        assert!(lacks_python(&program));
+        // Distributions link their command to the program folder.
+        let link = folder.path().join("soffice");
+        std::os::unix::fs::symlink(&program, &link).unwrap();
+        assert!(lacks_python(&link));
+        std::fs::write(program.with_file_name("pythonscript.py"), "").unwrap();
+        assert!(!lacks_python(&link));
+    }
 
     #[test]
     fn the_add_on_names_this_version_and_its_files() {

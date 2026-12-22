@@ -4050,6 +4050,7 @@ settings-libreoffice-ready = تمت الإضافة. افتح المنتقي في
 settings-libreoffice-needed = لم تُضف بعد
 settings-libreoffice-outdated = يتوفر تحديث للإضافة
 settings-libreoffice-missing = لم يُثبّت LibreOffice على هذا الحاسوب.
+settings-libreoffice-python = دعم Python في LibreOffice غير مثبّت. على Ubuntu وDebian، ثبّت libreoffice-script-provider-python ثم أعد تشغيل LibreOffice.
 settings-libreoffice-add = أضف إلى LibreOffice
 settings-libreoffice-update = حدّث الإضافة
 settings-backup-on-system = { $setting } على { $system ->

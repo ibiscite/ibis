@@ -36,7 +36,10 @@ between hosts, Ibis changes the field wrapper and document preferences,
 retaining the embedded references, locators and bibliography. This requires
 live field codes. Saving as plain text loses them.
 
-Flatpak and Snap LibreOffice are not covered yet.
+Ubuntu and Debian package LibreOffice's Python support separately. Without
+`libreoffice-script-provider-python`, LibreOffice refuses the add-on, so Ibis names
+the package instead of offering setup. Flatpak and Snap LibreOffice are not covered
+yet.
 
 `addon.test.mjs` installs the add-on into a real LibreOffice with a throwaway
 profile, cites through the picker request, adds and updates a bibliography and

@@ -3982,6 +3982,7 @@ settings-libreoffice-ready = Extensión añadida. Abre el selector o usa el men�
 settings-libreoffice-needed = Sin añadir
 settings-libreoffice-outdated = Hay una actualización de la extensión
 settings-libreoffice-missing = LibreOffice no está instalado en este equipo.
+settings-libreoffice-python = Falta la compatibilidad con Python de LibreOffice. En Ubuntu y Debian, instala libreoffice-script-provider-python y reinicia LibreOffice.
 settings-libreoffice-add = Añadir a LibreOffice
 settings-libreoffice-update = Actualizar extensión
 settings-backup-on-system = { $setting } en { $system ->

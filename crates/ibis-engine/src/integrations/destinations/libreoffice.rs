@@ -34,6 +34,7 @@ impl Destination for Module {
         }
         let (status, label) = match state {
             State::NoLibreOffice => ("settings-libreoffice-missing", None),
+            State::NeedsPython => (libreoffice::NEEDS_PYTHON_MESSAGE, None),
             State::Ready => ("settings-libreoffice-ready", None),
             State::Needed => ("settings-libreoffice-needed", Some("settings-libreoffice-add")),
             State::Outdated => ("settings-libreoffice-outdated", Some("settings-libreoffice-update")),
