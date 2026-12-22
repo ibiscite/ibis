@@ -417,6 +417,8 @@ public sealed partial class PickerWindow
             ApplyAppearance(welcome);
         if (ibisWindow is { } ibis)
             ApplyAppearance(ibis);
+        foreach (var reader in previewWindows)
+            ApplyAppearance(reader);
     }
 
     /// <summary>Settings > Accent, for the picker and its windows.</summary>

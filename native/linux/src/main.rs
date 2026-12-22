@@ -6223,16 +6223,16 @@ impl Picker {
             preview_client::item_target(&id),
             self.library_file.borrow().clone(),
             revision,
-            move |anchor| {
+            Rc::new(move |anchor| {
                 if let Some(picker) = expand.upgrade().filter(|picker| picker.revision.get() == revision) {
-                    picker.open_preview(&id, None, anchor.map(|anchor| (revision, anchor)));
+                    picker.open_preview(&id, None, Some((revision, anchor)));
                 }
-            },
-            move || {
+            }),
+            Rc::new(move || {
                 if let Some(picker) = update.upgrade() {
                     picker.enqueue(Input::Edit(PickerIntent::Preview));
                 }
-            },
+            }),
         );
     }
 

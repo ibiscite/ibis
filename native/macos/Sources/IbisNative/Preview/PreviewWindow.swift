@@ -552,7 +552,13 @@ final class PreviewReader: ObservableObject {
             $0.id != "open-preview" && PickerActionKey($0.key)?.matches(character, modifiers: modifiers) == true
         }) else { return false }
         switch key.id {
-        case "find": showFind = true
+        case "find" where isReady: showFind = true
+        case "find":
+            if let window {
+                let message = error.map { word($0) } ?? word("loading")
+                NSAccessibility.post(element: window, notification: .announcementRequested,
+                    userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+            }
         case "next-match": stepMatch(1)
         case "previous-match": stepMatch(-1)
         case "go-to-page": printed = ""; showGo = true

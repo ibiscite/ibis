@@ -146,6 +146,7 @@ pub struct PreviewDocument {
     pub first: Option<PreviewPageReply>,
     pub requested_missing: Option<String>,
     pub anchor: PreviewAnchor,
+    pub peek_open_label: Option<String>,
     pub zotero: bool,
 }
 
