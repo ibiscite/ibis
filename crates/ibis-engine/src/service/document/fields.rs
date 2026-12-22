@@ -16,16 +16,18 @@
 //! same request again after a partial write finishes it.
 
 use super::super::formatting::formatter_error;
-use super::super::{Cancellation, Engine, error, select};
+use super::super::{Cancellation, Engine, error};
+mod identity;
+use super::Problem as KeyProblem;
 use super::format::office_request;
-use super::{Problem as KeyProblem, key_problem};
 use crate::request::ItemSelector;
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::{
-    CitationError, CitationForm, CitationItem, DisplayRun, EngineError, ErrorCode, Fingerprint, LibraryId,
-    LibraryObject, Locator, LocatorTerm, Script, TextRun,
+    CitationError, CitationForm, CitationItem, DisplayRun, EngineError, ErrorCode, LibraryId, LibraryObject, Locator,
+    LocatorTerm, Script, TextRun,
 };
 use ibis_csl::DocumentOptions;
+pub(crate) use identity::field_record;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -245,6 +247,12 @@ struct Prefs {
 }
 
 impl Engine {
+    /// The Word server also needs a searchable snapshot for its key checks.
+    pub fn open_document_library(&self) -> Result<(), EngineError> {
+        let settings = self.online_settings.as_deref().ok_or(ErrorCode::NotFound)?;
+        crate::library::store::load(settings)?.publish(self)
+    }
+
     /// Refresh a document's Zotero fields, inserting and changing citations as asked.
     pub fn document_fields(&self, request: &FieldsRequest, cancel: &Cancellation) -> Result<FieldsResult, EngineError> {
         cancel.check()?;
@@ -332,6 +340,15 @@ fn refresh(
         })
         .sum();
     ibis_core::citation::check_item_limit(wanted).map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
+    let refresh_existing = request.fields.iter().all(|field| field.set.is_none());
+    let local = engine
+        .online_settings
+        .as_deref()
+        .filter(|_| refresh_existing || request.needs_library())
+        .map(crate::library::store::existing)
+        .transpose()?
+        .flatten();
+    let resolver = identity::Resolver::new(engine, local.as_ref())?;
     let mut fresh: BTreeMap<String, Value> = BTreeMap::new();
     for (field, read) in request.fields.iter().zip(&mut reads) {
         cancel.check()?;
@@ -344,7 +361,7 @@ fn refresh(
         let Read::Citation { json, .. } = read else {
             return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
         };
-        match revise(engine, set, json) {
+        match revise(&resolver, set, json) {
             Ok(new) => fresh.extend(new),
             Err(Err(problem)) => {
                 return Ok(Err(FieldsRefusal::Reference {
@@ -356,7 +373,20 @@ fn refresh(
         }
     }
 
-    // The works the document cites, one record each, by their first URI.
+    // Keep grants frozen at the approved revision. A refresh updates the
+    // existing fields only, coalescing merged works before CSL sees them.
+    if refresh_existing {
+        for read in &mut reads {
+            cancel.check()?;
+            if let Read::Citation { json, .. } = read
+                && let Some(Value::Array(items)) = json.get_mut("citationItems")
+            {
+                for entry in items {
+                    resolver.refresh(entry)?;
+                }
+            }
+        }
+    }
     let library = LibraryId::digest(b"references a document carries");
     let mut works: Vec<Value> = Vec::new();
     let mut by_uri: BTreeMap<String, usize> = BTreeMap::new();
@@ -627,14 +657,14 @@ pub(crate) fn bibliography_heading(
 
 /// Change an existing field while preserving the references and affixes it carries.
 fn revise(
-    engine: &Engine,
+    resolver: &identity::Resolver<'_>,
     set: &FieldSet,
     json: &mut Map<String, Value>,
 ) -> Result<Vec<(String, Value)>, Result<EngineError, KeyProblem>> {
     let new = match set {
         FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) => {
             let new = match set {
-                FieldSet::Citation(cites) => new_items(engine, cites)?,
+                FieldSet::Citation(cites) => new_items(resolver, cites)?,
                 FieldSet::ResolvedCitation(cites) => resolved_items(cites)?,
                 _ => unreachable!(),
             };
@@ -652,7 +682,7 @@ fn revise(
             let mut new = Vec::new();
             if let Some(item) = item {
                 new = new_items(
-                    engine,
+                    resolver,
                     &[FieldCite {
                         item: item.clone(),
                         record: None,
@@ -690,27 +720,28 @@ fn revise(
 
 /// Citation items for new references: their share-safe CSL-JSON, carried in
 /// the document, and a URI that is the same wherever the reference is cited.
-fn new_items(engine: &Engine, cites: &[FieldCite]) -> Result<Vec<Value>, Result<EngineError, KeyProblem>> {
+fn new_items(
+    resolver: &identity::Resolver<'_>,
+    cites: &[FieldCite],
+) -> Result<Vec<Value>, Result<EngineError, KeyProblem>> {
     if cites.is_empty() {
         return Err(Ok(error(ErrorCode::BadInput)));
     }
-    let state = engine.state().map_err(Ok)?;
-    let snapshot = state.index.snapshot();
     let mut items = Vec::with_capacity(cites.len());
     for cite in cites {
         let lookup;
-        let selected = if let Some(record) = &cite.record {
+        let record = if let Some(data) = &cite.record {
             let ItemSelector::Id(id) = &cite.item else {
                 return Err(Err(KeyProblem::Invalid));
             };
-            let record = serde_json::from_str(record).map_err(|_| Err(KeyProblem::Invalid))?;
-            lookup = crate::online::lookup_snapshot(&record).map_err(Ok)?;
-            lookup.get(id).ok_or(Err(KeyProblem::Invalid))?
+            let data = serde_json::from_str(data).map_err(|_| Err(KeyProblem::Invalid))?;
+            lookup = crate::online::lookup_snapshot(&data).map_err(Ok)?;
+            lookup
+                .get(id)
+                .and_then(|o| o.object.as_record())
+                .ok_or(Err(KeyProblem::Invalid))?
         } else {
-            select(snapshot, &state.libraries, &cite.item).map_err(|failure| Err(key_problem(&failure)))?
-        };
-        let LibraryObject::Record(record) = &selected.object else {
-            return Err(Err(KeyProblem::Invalid));
+            resolver.select(&cite.item).map_err(Err)?
         };
         let (identity, data) = field_record(record).map_err(Ok)?;
         items.push(field_item(
@@ -723,18 +754,6 @@ fn new_items(engine: &Engine, cites: &[FieldCite]) -> Result<Vec<Value>, Result<
         ));
     }
     Ok(items)
-}
-
-/// The same identity and projection for key-based and granted citations.
-pub(crate) fn field_record(record: &ibis_core::contract::Record) -> Result<(String, Map<String, Value>), EngineError> {
-    let identity = serde_json::to_vec(&record.id).map_err(|_| error(ErrorCode::Internal))?;
-    let uri = format!("urn:ibis:{}", Fingerprint::of_bytes(&identity).as_str());
-    let mut data = match serde_json::to_value(CitableFields::for_shared_file(record.csl.to_map())) {
-        Ok(Value::Object(data)) => data,
-        _ => return Err(error(ErrorCode::Internal)),
-    };
-    data.insert("id".into(), Value::String(uri.clone()));
-    Ok((uri, data))
 }
 
 fn resolved_items(

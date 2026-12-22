@@ -336,6 +336,71 @@ pub enum HomeResult {
     },
 }
 
+/// A turn in the local Library. Commands and field order belong to the
+/// last page issued on this connection.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomeLibraryRequest {
+    pub language: Language,
+    pub revision: u64,
+    pub command: Option<LibraryCommand>,
+    pub values: Vec<String>,
+    pub selected: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum LibraryCommand {
+    Search,
+    New,
+    Edit,
+    Save,
+    Trash,
+    Restore,
+    CopyCitation,
+    Cancel,
+    SaveSearch,
+    OpenSearch,
+    Batch,
+    Preview,
+    Apply,
+    Undo,
+    Import,
+    Merge,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeLibraryPage {
+    pub revision: u64,
+    pub heading: String,
+    pub message: Option<String>,
+    pub fields: Vec<LibraryInput>,
+    pub buttons: Vec<LibraryButton>,
+    pub rows: Vec<LibraryRow>,
+    pub copy: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct LibraryInput {
+    pub label: String,
+    pub value: String,
+    pub choices: Vec<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct LibraryButton {
+    pub label: String,
+    pub command: LibraryCommand,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct LibraryRow {
+    pub id: String,
+    pub title: String,
+    pub detail: String,
+    pub selected: bool,
+}
+
 /// Asks for the Library page the window starts on with no document. A quick
 /// read, not a job, so it never holds up what the person does next.
 #[derive(Serialize, Deserialize, JsonSchema)]

@@ -816,7 +816,7 @@ private struct EmptyStateView: View {
     private var link: PickerStateCard.Action? { state.secondary.map(action) }
 
     private var blocksLibrary: Bool {
-        state.kind == .choose || state.kind == .missing || state.kind == .unreadable
+        state.kind == .missing || state.kind == .unreadable
     }
 
     private func action(_ action: PickerAction) -> PickerStateCard.Action {
@@ -829,7 +829,6 @@ private struct EmptyStateView: View {
 
     private var symbol: String {
         switch state.kind {
-        case .choose: "books.vertical"
         case .loading: "hourglass"
         case .practiceOffer, .practiceSearch: "quote.bubble"
         case .missing: "questionmark.folder"

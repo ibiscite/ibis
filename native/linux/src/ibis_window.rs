@@ -10,8 +10,8 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::home::{
-    HomeCitedGroup, HomeDocument, HomeExportFormat, HomeJobState, HomeLibraryOverview, HomeModel, HomePackSource,
-    HomeReference, HomeReport, HomeResult, HomeSection, HomeWords, HomeWork,
+    HomeCitedGroup, HomeDocument, HomeExportFormat, HomeJobState, HomeLibraryOverview, HomeLibraryPage, HomeModel,
+    HomePackSource, HomeReference, HomeReport, HomeResult, HomeSection, HomeWords, HomeWork, LibraryCommand,
 };
 use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
 use ibis_core::contract::{Fingerprint, ItemRef};
@@ -113,6 +113,8 @@ struct Home {
     reports: RefCell<[Option<HomeReport>; 4]>,
     /// The Library page's account of the library, shown while no document is open.
     overview: RefCell<Option<HomeLibraryOverview>>,
+    library_page: RefCell<Option<HomeLibraryPage>>,
+    library_checks: RefCell<Vec<(String, gtk::CheckButton)>>,
     /// A job changed the library, so the Library page reads it again.
     overview_stale: Cell<bool>,
     messages: RefCell<[Option<String>; 4]>,
@@ -258,6 +260,8 @@ impl IbisWindow {
             ai_offset: Cell::new(0),
             reports: RefCell::default(),
             overview: RefCell::default(),
+            library_page: RefCell::default(),
+            library_checks: RefCell::default(),
             overview_stale: Cell::new(false),
             messages: RefCell::default(),
             job: RefCell::default(),
@@ -446,6 +450,8 @@ impl Home {
                 home.pending_document.take();
                 home.reviewing.take();
                 home.receipt.take();
+                home.library_page.take();
+                home.library_checks.take();
                 home.cited_refresh_pending.set(false);
             }
             glib::Propagation::Proceed
@@ -608,20 +614,48 @@ impl Home {
 
     /// The Library page: a quick read, not a window job.
     fn read_overview(self: &Rc<Self>) {
+        self.read_library(None, Vec::new());
+    }
+
+    fn read_library(self: &Rc<Self>, command: Option<LibraryCommand>, values: Vec<String>) {
         if self.busy.replace(true) {
             return;
         }
         let destination = HomeSection::ThisDocument;
-        self.render();
+        let revision = self.library_page.borrow().as_ref().map_or(0, |page| page.revision);
+        let selected = self
+            .library_checks
+            .borrow()
+            .iter()
+            .filter(|(_, check)| check.is_active())
+            .map(|(id, _)| id.clone())
+            .collect();
+        self.messages.borrow_mut()[slot(destination)] = None;
+        self.show_busy();
         let home = self.clone();
         let library = self.library_file.borrow().clone();
         glib::spawn_future_local(async move {
-            match home.call(move |stream| stream.home_overview(library)).await {
-                Ok(overview) => {
-                    home.overview.replace(Some(overview));
+            match home
+                .call(move |stream| stream.home_library(command, revision, values, selected))
+                .await
+            {
+                Ok(mut page) => {
+                    if let Some(text) = page.copy.take() {
+                        home.window.clipboard().set_text(&text);
+                    }
+                    home.library_page.replace(Some(page));
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
                 Err(error) => home.messages.borrow_mut()[slot(destination)] = Some(problem(&error)),
+            }
+            if command.is_none() {
+                match home.call(move |stream| stream.home_overview(library)).await {
+                    Ok(overview) => {
+                        home.overview.replace(Some(overview));
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
+                    Err(error) => home.messages.borrow_mut()[slot(destination)] = Some(problem(&error)),
+                }
             }
             home.end(destination);
         });
@@ -1315,7 +1349,10 @@ impl Home {
         }
         self.show_busy();
         let section = self.section.get();
-        self.refresh.set_visible(matches!(section, HomeSection::Cited | HomeSection::AddedByAi));
+        self.refresh.set_visible(
+            matches!(section, HomeSection::Cited | HomeSection::AddedByAi)
+                || (section == HomeSection::ThisDocument && self.document.borrow().is_none()),
+        );
         self.choose.set_visible(self.model.borrow().is_some());
         let model = self.model.borrow();
         let Some(model) = model.as_ref() else {
@@ -1432,6 +1469,9 @@ impl Home {
     /// to it, then the documents opened before, as GNOME's own apps start on their recents.
     fn library_page(self: &Rc<Self>, model: &HomeModel) {
         let words = &model.words;
+        if let Some(page) = self.library_page.borrow().as_ref() {
+            self.library_browser(page);
+        }
         let library = adw::PreferencesGroup::builder().title(&words.library).build();
         if let Some(overview) = self.overview.borrow().as_ref() {
             let row = adw::ActionRow::builder()
@@ -1511,6 +1551,78 @@ impl Home {
         self.on_click(&choose, |home| home.choose_document());
         documents.add(&choose);
         self.page.append(&documents);
+    }
+
+    fn library_browser(self: &Rc<Self>, page: &HomeLibraryPage) {
+        let browser = adw::PreferencesGroup::builder().title(&page.heading).build();
+        browser.set_description(page.message.as_deref());
+        let mut inputs: Vec<Box<dyn Fn() -> String>> = Vec::new();
+        for field in &page.fields {
+            let row = adw::ActionRow::builder()
+                .title(glib::markup_escape_text(&field.label).as_str())
+                .build();
+            if field.choices.is_empty() {
+                let entry = gtk::Entry::builder()
+                    .text(&field.value)
+                    .valign(gtk::Align::Center)
+                    .build();
+                entry.update_property(&[gtk::accessible::Property::Label(&field.label)]);
+                row.add_suffix(&entry);
+                row.set_activatable_widget(Some(&entry));
+                inputs.push(Box::new(move || entry.text().into()));
+            } else {
+                let choices: Vec<_> = field.choices.iter().map(String::as_str).collect();
+                let dropdown = gtk::DropDown::from_strings(&choices);
+                dropdown.set_valign(gtk::Align::Center);
+                dropdown.set_selected(
+                    choices
+                        .iter()
+                        .position(|value| *value == field.value.as_str())
+                        .map_or(gtk::INVALID_LIST_POSITION, |i| i as u32),
+                );
+                dropdown.update_property(&[gtk::accessible::Property::Label(&field.label)]);
+                row.add_suffix(&dropdown);
+                row.set_activatable_widget(Some(&dropdown));
+                let choices = field.choices.clone();
+                inputs.push(Box::new(move || {
+                    choices.get(dropdown.selected() as usize).cloned().unwrap_or_default()
+                }));
+            }
+            browser.add(&row);
+        }
+        let inputs = Rc::new(inputs);
+        let actions = adw::WrapBox::builder()
+            .child_spacing(design::GAP_RELATED)
+            .line_spacing(design::GAP_RELATED)
+            .build();
+        for action in &page.buttons {
+            let control = button(&action.label, false);
+            let inputs = inputs.clone();
+            let command = action.command;
+            self.on_click(&control, move |home| {
+                home.read_library(Some(command), inputs.iter().map(|read| read()).collect());
+            });
+            actions.append(&control);
+        }
+        browser.add(&actions);
+        let mut checks = self.library_checks.borrow_mut();
+        checks.clear();
+        for item in &page.rows {
+            let row = adw::ActionRow::builder()
+                .title(glib::markup_escape_text(&item.title).as_str())
+                .subtitle(glib::markup_escape_text(&item.detail).as_str())
+                .build();
+            let check = gtk::CheckButton::builder()
+                .active(item.selected)
+                .valign(gtk::Align::Center)
+                .build();
+            check.update_property(&[gtk::accessible::Property::Label(&item.title)]);
+            row.add_prefix(&check);
+            row.set_activatable_widget(Some(&check));
+            browser.add(&row);
+            checks.push((item.id.clone(), check));
+        }
+        self.page.append(&browser);
     }
 
     fn library_tools(self: &Rc<Self>, overview: &HomeLibraryOverview) -> adw::WrapBox {

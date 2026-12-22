@@ -947,7 +947,7 @@ final class PickerStore: ObservableObject {
     }
 
     func startReviewPractice() {
-        guard ReviewState.requested == .practice, screen?.empty?.kind == .choose else { return }
+        guard ReviewState.requested == .practice, screen?.empty?.kind == .newLibrary else { return }
         beginPractice()
     }
 

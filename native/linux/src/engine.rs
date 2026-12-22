@@ -466,6 +466,22 @@ impl Stream {
         })
     }
 
+    pub fn home_library(
+        &mut self,
+        command: Option<ibis_core::contract::home::LibraryCommand>,
+        revision: u64,
+        values: Vec<String>,
+        selected: Vec<String>,
+    ) -> io::Result<ibis_core::contract::home::HomeLibraryPage> {
+        self.call::<shell_methods::HomeLibrary>(&ibis_core::contract::home::HomeLibraryRequest {
+            language: catalogue::language(),
+            revision,
+            command,
+            values,
+            selected,
+        })
+    }
+
     pub fn undo_project(
         &mut self,
         append: &ibis_core::contract::picker::ProjectAppendUndo,

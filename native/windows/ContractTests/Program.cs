@@ -78,6 +78,12 @@ try
     var update = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     engine.SettingsChanged += () => update.TrySetResult();
     await CheckEarlyPreviewChange(engine, token);
+    var local = await engine.CallAsync(EngineMethods.HomeLibrary, new HomeLibraryRequest(Language.EnUS, 0, [], []), token);
+    var create = local.Buttons.Single(button => button.Command == LibraryCommand.New);
+    var form = await engine.CallAsync(EngineMethods.HomeLibrary, new HomeLibraryRequest(Language.EnUS, local.Revision,
+        [], local.Fields.Select(field => field.Value).ToArray(), create.Command), token);
+    if (form.Fields.Length == 0 || !form.Buttons.Any(button => button.Command == LibraryCommand.Save))
+        throw new Exception("The local Library command did not open an editor.");
     await engine.ChangeSettingsAsync(new SettingsChangeRequestChooseFile(file), token);
     await update.Task.WaitAsync(token);
     if ((await engine.ReadHomeOverviewAsync(token)).Path != file)

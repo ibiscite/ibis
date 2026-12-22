@@ -1310,6 +1310,9 @@ impl<'a> Connection<'a> {
             ShellMethod::HomeModel => {
                 answer::<shell_methods::HomeModel>(params, |request| Ok(crate::home::model(request)))
             }
+            ShellMethod::HomeLibrary => {
+                answer::<shell_methods::HomeLibrary>(params, |request| self.home.library.turn(&self.settings, request))
+            }
             ShellMethod::HomeOverview => answer::<shell_methods::HomeOverview>(params, |request| {
                 crate::home::overview(request, (self.services.engine)()?, self.settings.clone())
             }),
@@ -1556,7 +1559,7 @@ impl<'a> Connection<'a> {
             continuing_editor
                 .then(|| self.session.take_resume(request.resume))
                 .flatten()
-        } else if self.selection.is_some() && self.session.keeps_draft() {
+        } else if (self.selection.is_some() || self.session.has_library()) && self.session.keeps_draft() {
             self.session.take_resume(request.resume)
         } else if !self.memory_only_draft && request.resume && self.history().enabled(&self.settings) {
             self.drafts.load().map(|(draft, age)| PickerResume {
@@ -1663,6 +1666,9 @@ impl<'a> Connection<'a> {
             {
                 self.selection = Some(selection.clone());
             }
+        }
+        if selection.is_none() {
+            crate::library::store::load(&self.settings)?.publish(&self.engine)?;
         }
         if let Some(selection) = selection {
             if reload || self.selection.is_none() {

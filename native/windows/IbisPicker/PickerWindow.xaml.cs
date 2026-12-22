@@ -533,7 +533,7 @@ public sealed partial class PickerWindow : Window
     }
 
     /// <summary>Keep Search visible while a library is loading.</summary>
-    private bool LibraryScreen => libraryEmpty?.Kind is PickerEmptyKind.Choose or PickerEmptyKind.PracticeOffer
+    private bool LibraryScreen => libraryEmpty?.Kind is PickerEmptyKind.PracticeOffer
         or PickerEmptyKind.Missing or PickerEmptyKind.Unreadable;
 
     /// <summary>
@@ -554,7 +554,7 @@ public sealed partial class PickerWindow : Window
         {
             PickerEmptyKind.NoMatches => "\uE721",
             PickerEmptyKind.Missing or PickerEmptyKind.Unreadable => "\uE7BA",
-            PickerEmptyKind.NewLibrary or PickerEmptyKind.Loading or PickerEmptyKind.Choose => "\uE8F1",
+            PickerEmptyKind.NewLibrary or PickerEmptyKind.Loading => "\uE8F1",
             PickerEmptyKind.PracticeOffer or PickerEmptyKind.PracticeSearch => "\uE7BE",
         };
         ToolTipService.SetToolTip(EmptyTitle, empty.Title);

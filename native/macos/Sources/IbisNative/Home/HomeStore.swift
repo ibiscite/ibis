@@ -14,6 +14,11 @@ final class HomeStore: ObservableObject {
     /// The Library page's account of the library, shown while no document is open.
     @Published private(set) var overview: HomeLibraryOverview?
     private var overviewTask: Task<Void, Never>?
+    @Published private(set) var libraryPage: HomeLibraryPage?
+    @Published var libraryValues: [String] = []
+    @Published var librarySelection: Set<String> = []
+    @Published private(set) var libraryBusy = false
+    private var libraryTask: Task<Void, Never>?
     @Published private(set) var groups: [HomeCitedGroup] = []
     @Published private(set) var citedSinceOpening = false
     @Published private(set) var reports: [HomeSection: HomeReport] = [:]
@@ -272,6 +277,8 @@ final class HomeStore: ObservableObject {
 
     func close() {
         task?.cancel()
+        overviewTask?.cancel()
+        libraryTask?.cancel()
         Task { [engine] in await engine.closeHome() }
     }
 
@@ -407,6 +414,7 @@ final class HomeStore: ObservableObject {
     /// Reads the Library page beside any job, so it never holds up what the person does next.
     private func readOverview() {
         guard model != nil else { return }
+        runLibrary()
         overviewTask?.cancel()
         let source = libraryFile
         overviewTask = Task { [weak self, engine] in
@@ -414,6 +422,34 @@ final class HomeStore: ObservableObject {
                   !Task.isCancelled else { return }
             guard self?.libraryFile == source else { return }
             self?.overview = overview
+        }
+    }
+
+    func runLibrary(_ command: LibraryCommand? = nil) {
+        guard !libraryBusy else { return }
+        let selected = libraryPage?.rows.map(\.id).filter { librarySelection.contains($0) } ?? []
+        let request = HomeLibraryRequest(command: command, language: PickerWords.language,
+                                         revision: libraryPage?.revision ?? 0, selected: selected,
+                                         values: command == nil ? [] : libraryValues)
+        libraryBusy = true
+        libraryTask = Task { [weak self, engine] in
+            guard let self else { return }
+            defer { libraryBusy = false }
+            do {
+                let page = try await engine.homeLibrary(request)
+                try Task.checkCancellation()
+                libraryValues = page.fields.map(\.value)
+                librarySelection = Set(page.rows.filter(\.selected).map(\.id))
+                libraryPage = page
+                if let copy = page.copy {
+                    let token = ibis_native_begin()
+                    if !write(copy, html: nil, rtf: nil, token: token) {
+                        messages[.thisDocument] = PickerWords.text(.requestFailed)
+                    }
+                }
+            } catch {
+                if !Task.isCancelled { messages[.thisDocument] = problem(error) }
+            }
         }
     }
 

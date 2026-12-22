@@ -18,7 +18,7 @@ internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, in
 }
 
 [JsonConverter(typeof(ActionIdConverter))]
-public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Clues, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewSelect, PreviewAct, PreviewPlace, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeOverview, HomeStart }
+public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Clues, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewSelect, PreviewAct, PreviewPlace, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeOverview, HomeLibrary, HomeStart }
 
 internal sealed class ActionIdConverter : JsonConverter<ActionId>
 {
@@ -107,6 +107,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         "app/feedback" => ActionId.AppFeedback,
         "home/model" => ActionId.HomeModel,
         "home/overview" => ActionId.HomeOverview,
+        "home/library" => ActionId.HomeLibrary,
         "home/start" => ActionId.HomeStart,
         _ => null,
     };
@@ -196,6 +197,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         ActionId.AppFeedback => "app/feedback",
         ActionId.HomeModel => "home/model",
         ActionId.HomeOverview => "home/overview",
+        ActionId.HomeLibrary => "home/library",
         ActionId.HomeStart => "home/start",
         _ => throw new JsonException($"Unknown ActionId {value}"),
     };
@@ -380,14 +382,17 @@ internal static class EngineMethods
     /// <summary>The Library page the window starts on with no document.</summary>
     internal static EngineMethod<HomeOverviewRequest, HomeLibraryOverview> HomeOverview { get; } =
         new(ActionIdConverter.Wire(ActionId.HomeOverview), true, 10000, EngineContractJson.Default.HomeOverviewRequest, EngineReader.For<HomeLibraryOverview>());
-    /// <summary>The number of proposals waiting for approval. Start a window job on this connection.</summary>
+    /// <summary>Browse and review changes to the local library.</summary>
+    internal static EngineMethod<HomeLibraryRequest, HomeLibraryPage> HomeLibrary { get; } =
+        new(ActionIdConverter.Wire(ActionId.HomeLibrary), false, 20000, EngineContractJson.Default.HomeLibraryRequest, EngineReader.For<HomeLibraryPage>());
+    /// <summary>Start a window job on this connection.</summary>
     internal static EngineMethod<HomeStartRequest, HomeJobState> HomeStart { get; } =
         new(ActionIdConverter.Wire(ActionId.HomeStart), false, 20000, EngineContractJson.Default.HomeStartRequest, EngineReader.For<HomeJobState>());
     /// <summary>Cancel a window job on the connection that started it.</summary>
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineReader.For<HomeJobState>());
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/select", "preview/act", "preview/place", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/overview", "home/start", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/select", "preview/act", "preview/place", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/overview", "home/library", "home/start", "home/cancel"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -405,6 +410,8 @@ internal static class EngineMethods
 [JsonSerializable(typeof(HomeJobRequest))]
 [JsonSerializable(typeof(HomeJobState))]
 [JsonSerializable(typeof(HomeLibraryOverview))]
+[JsonSerializable(typeof(HomeLibraryPage))]
+[JsonSerializable(typeof(HomeLibraryRequest))]
 [JsonSerializable(typeof(HomeModel))]
 [JsonSerializable(typeof(HomeOverviewRequest))]
 [JsonSerializable(typeof(HomeReadRequest))]
@@ -2222,6 +2229,22 @@ public sealed partial record HomeLibraryOverview(
     [property: JsonPropertyName("problem")] string? Problem = null,
     [property: JsonPropertyName("references")] string? References = null);
 
+public sealed partial record HomeLibraryPage(
+    [property: JsonPropertyName("buttons"), JsonRequired] LibraryButton[] Buttons,
+    [property: JsonPropertyName("fields"), JsonRequired] LibraryInput[] Fields,
+    [property: JsonPropertyName("heading"), JsonRequired] string Heading,
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
+    [property: JsonPropertyName("rows"), JsonRequired] LibraryRow[] Rows,
+    [property: JsonPropertyName("copy")] string? Copy = null,
+    [property: JsonPropertyName("message")] string? Message = null);
+
+public sealed partial record HomeLibraryRequest(
+    [property: JsonPropertyName("language"), JsonRequired] Language Language,
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
+    [property: JsonPropertyName("selected"), JsonRequired] string[] Selected,
+    [property: JsonPropertyName("values"), JsonRequired] string[] Values,
+    [property: JsonPropertyName("command")] LibraryCommand? Command = null);
+
 public sealed partial record HomeModel(
     [property: JsonPropertyName("cloud_folders"), JsonRequired] HomeCloudFolder[] CloudFolders,
     [property: JsonPropertyName("document_extensions"), JsonRequired] string[] DocumentExtensions,
@@ -2737,6 +2760,69 @@ internal sealed class LanguageConverter : JsonConverter<Language>
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record LibraryButton(
+    [property: JsonPropertyName("command"), JsonRequired] LibraryCommand Command,
+    [property: JsonPropertyName("label"), JsonRequired] string Label);
+
+[JsonConverter(typeof(LibraryCommandConverter))]
+public enum LibraryCommand { Search, New, Edit, Save, Trash, Restore, CopyCitation, Cancel, SaveSearch, OpenSearch, Batch, Preview, Apply, Undo, Import, Merge }
+
+internal sealed class LibraryCommandConverter : JsonConverter<LibraryCommand>
+{
+    internal static LibraryCommand? Parse(string? wire) => wire switch
+    {
+        "search" => LibraryCommand.Search,
+        "new" => LibraryCommand.New,
+        "edit" => LibraryCommand.Edit,
+        "save" => LibraryCommand.Save,
+        "trash" => LibraryCommand.Trash,
+        "restore" => LibraryCommand.Restore,
+        "copy-citation" => LibraryCommand.CopyCitation,
+        "cancel" => LibraryCommand.Cancel,
+        "save-search" => LibraryCommand.SaveSearch,
+        "open-search" => LibraryCommand.OpenSearch,
+        "batch" => LibraryCommand.Batch,
+        "preview" => LibraryCommand.Preview,
+        "apply" => LibraryCommand.Apply,
+        "undo" => LibraryCommand.Undo,
+        "import" => LibraryCommand.Import,
+        "merge" => LibraryCommand.Merge,
+        _ => null,
+    };
+
+    internal static string Wire(LibraryCommand value) => value switch
+    {
+        LibraryCommand.Search => "search",
+        LibraryCommand.New => "new",
+        LibraryCommand.Edit => "edit",
+        LibraryCommand.Save => "save",
+        LibraryCommand.Trash => "trash",
+        LibraryCommand.Restore => "restore",
+        LibraryCommand.CopyCitation => "copy-citation",
+        LibraryCommand.Cancel => "cancel",
+        LibraryCommand.SaveSearch => "save-search",
+        LibraryCommand.OpenSearch => "open-search",
+        LibraryCommand.Batch => "batch",
+        LibraryCommand.Preview => "preview",
+        LibraryCommand.Apply => "apply",
+        LibraryCommand.Undo => "undo",
+        LibraryCommand.Import => "import",
+        LibraryCommand.Merge => "merge",
+        _ => throw new JsonException($"Unknown LibraryCommand {value}"),
+    };
+
+    public override LibraryCommand Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown LibraryCommand");
+
+    public override void Write(Utf8JsonWriter writer, LibraryCommand value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record LibraryInput(
+    [property: JsonPropertyName("choices"), JsonRequired] string[] Choices,
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("value"), JsonRequired] string Value);
+
 [JsonConverter(typeof(LibraryKindConverter))]
 public enum LibraryKind { Zotero, File, Endnote, Snapshot, Adapter, Folder, ZoteroWeb }
 
@@ -2772,6 +2858,12 @@ internal sealed class LibraryKindConverter : JsonConverter<LibraryKind>
     public override void Write(Utf8JsonWriter writer, LibraryKind value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record LibraryRow(
+    [property: JsonPropertyName("detail"), JsonRequired] string Detail,
+    [property: JsonPropertyName("id"), JsonRequired] string Id,
+    [property: JsonPropertyName("selected"), JsonRequired] bool Selected,
+    [property: JsonPropertyName("title"), JsonRequired] string Title);
 
 public sealed partial record LibraryWatchResult(
     [property: JsonPropertyName("generation"), JsonRequired] ulong Generation,
@@ -3515,7 +3607,7 @@ public sealed partial record PickerEmpty(
     [property: JsonPropertyName("secondary")] PickerAction? Secondary = null);
 
 [JsonConverter(typeof(PickerEmptyKindConverter))]
-public enum PickerEmptyKind { NewLibrary, NoMatches, Choose, PracticeOffer, PracticeSearch, Loading, Missing, Unreadable }
+public enum PickerEmptyKind { NewLibrary, NoMatches, PracticeOffer, PracticeSearch, Loading, Missing, Unreadable }
 
 internal sealed class PickerEmptyKindConverter : JsonConverter<PickerEmptyKind>
 {
@@ -3523,7 +3615,6 @@ internal sealed class PickerEmptyKindConverter : JsonConverter<PickerEmptyKind>
     {
         "new-library" => PickerEmptyKind.NewLibrary,
         "no-matches" => PickerEmptyKind.NoMatches,
-        "choose" => PickerEmptyKind.Choose,
         "practice-offer" => PickerEmptyKind.PracticeOffer,
         "practice-search" => PickerEmptyKind.PracticeSearch,
         "loading" => PickerEmptyKind.Loading,
@@ -3536,7 +3627,6 @@ internal sealed class PickerEmptyKindConverter : JsonConverter<PickerEmptyKind>
     {
         PickerEmptyKind.NewLibrary => "new-library",
         PickerEmptyKind.NoMatches => "no-matches",
-        PickerEmptyKind.Choose => "choose",
         PickerEmptyKind.PracticeOffer => "practice-offer",
         PickerEmptyKind.PracticeSearch => "practice-search",
         PickerEmptyKind.Loading => "loading",
@@ -6144,7 +6234,6 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("pinned_styles"), JsonRequired] SettingsCatalogueOption[] PinnedStyles,
     [property: JsonPropertyName("preferences"), JsonRequired] SettingsPreferences Preferences,
     [property: JsonPropertyName("recommended"), JsonRequired] SettingsRecommendedState Recommended,
-    [property: JsonPropertyName("sample_selected"), JsonRequired] bool SampleSelected,
     [property: JsonPropertyName("tray_library"), JsonRequired] TrayLibrary TrayLibrary,
     [property: JsonPropertyName("tray_paste"), JsonRequired] TrayPaste TrayPaste,
     [property: JsonPropertyName("version"), JsonRequired] string Version,

@@ -1355,7 +1355,6 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
             backup_folder.as_ref(),
         ),
         recommended: recommended(portable, &preferences),
-        sample_selected: portable.library.is_none(),
         unpaywall_email: portable.unpaywall_email.clone(),
         kept_bib: settings.device.kept_bib.as_ref().map(|file| file.display().to_string()),
         editor_endpoint: SettingsEditorEndpoint {
@@ -2327,7 +2326,6 @@ mod tests {
         assert_eq!(applied.recommended.login_on, RecommendedState::On);
         assert_eq!(applied.recommended.login_off, RecommendedState::Customised);
         assert_eq!(applied.recommended.login_unconfirmed, RecommendedState::Customised);
-        assert!(applied.sample_selected);
         // The person's own choice stays theirs if the default ever changes.
         assert_eq!(owner.read().settings.portable.online_actions, Some(true));
     }

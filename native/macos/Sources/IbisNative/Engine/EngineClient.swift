@@ -144,6 +144,13 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    func homeLibrary(_ request: HomeLibraryRequest) async throws -> HomeLibraryPage {
+        try await onQueue {
+            let link = try self.connect(restoring: false)
+            return try self.homeTurn(HomeLibraryMethod.self, request, on: link)
+        }
+    }
+
     @discardableResult
     func changeReference(_ request: SystemReferenceChange) async throws -> SystemReferenceChanged {
         try await onQueue {
