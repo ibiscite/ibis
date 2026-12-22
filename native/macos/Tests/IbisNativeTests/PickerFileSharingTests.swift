@@ -33,7 +33,7 @@ final class PickerFileSharingTests: XCTestCase {
         XCTAssertTrue(picker.offersReferenceFile(atlas))
         XCTAssertFalse(picker.offersReferenceFile(lanterns))
         XCTAssertEqual(Array(picker.referenceMenu(for: atlas).map(\.label).suffix(2)), fileLabels)
-        XCTAssertTrue(picker.referenceMenu(for: lanterns).allSatisfy { !fileLabels.contains($0.label) })
+        XCTAssertTrue(picker.referenceMenu(for: lanterns).allSatisfy { !fileLabels.contains($0.label ?? "") })
         XCTAssertTrue(picker.referenceFileDrag(lanterns).registeredTypeIdentifiers.isEmpty)
 
         let resolved = try await picker.referenceFile(atlas)

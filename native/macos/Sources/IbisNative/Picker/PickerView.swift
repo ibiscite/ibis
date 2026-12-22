@@ -383,7 +383,6 @@ private struct ResultsList: View {
                 }
             }
             .listStyle(.plain)
-            .listRowSpacing(0)
             .onScrollGeometryChange(for: CGRect.self) { geometry in
                 CGRect(origin: geometry.visibleRect.origin, size: geometry.contentSize)
             } action: { _, geometry in
