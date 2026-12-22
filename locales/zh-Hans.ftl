@@ -3635,6 +3635,7 @@ settings-libreoffice-ready = 已添加。在 Writer 中打开选取器或使用 
 settings-libreoffice-needed = 尚未添加
 settings-libreoffice-outdated = 扩展更新已就绪
 settings-libreoffice-missing = 此电脑未安装 LibreOffice。
+settings-libreoffice-python = 未安装 LibreOffice 的 Python 支持。在 Ubuntu 和 Debian 上，请安装 libreoffice-script-provider-python，然后重新启动 LibreOffice。
 settings-libreoffice-add = 添加到 LibreOffice
 settings-libreoffice-update = 更新扩展
 settings-backup-on-system = { $setting }（{ $system ->

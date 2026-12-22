@@ -26,7 +26,10 @@ on Writer's open document, the same steps the Word integration uses. Citations
 are stored as Zotero stores them, so Zotero's own toolbar can keep working on
 the same document.
 
-Flatpak and Snap LibreOffice are not covered yet.
+Ubuntu and Debian package LibreOffice's Python support separately. Without
+`libreoffice-script-provider-python`, LibreOffice refuses the add-on, so Ibis names
+the package instead of offering setup. Flatpak and Snap LibreOffice are not covered
+yet.
 
 `addon.test.mjs` installs the add-on into a real LibreOffice with a throwaway
 profile, cites through the picker request, adds and updates a bibliography and
