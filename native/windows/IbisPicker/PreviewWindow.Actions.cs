@@ -402,7 +402,11 @@ public sealed partial class PreviewWindow
     {
         using var lookup = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         var cancel = new Button { Content = Word("cancel") };
-        Action cancelLookup = lookup.Cancel;
+        Action cancelLookup = () =>
+        {
+            ClearPageField();
+            lookup.Cancel();
+        };
         cancel.Click += (_, _) => cancelLookup();
         SetPageField(Word(title), cancelLookup, new ProgressRing { IsActive = true, Width = 20, Height = 20 }, cancel);
         cancel.Focus(FocusState.Programmatic);

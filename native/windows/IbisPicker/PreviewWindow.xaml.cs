@@ -51,9 +51,9 @@ public sealed partial class PreviewWindow : Window
         Func<Func<PickerEngine, Task>, Task>? pickerTurn = null, Action? refreshPicker = null,
         Action<WinPreviewDoc>? settled = null,
         PickerEngine? origin = null, Func<PreviewWindow, WinPreviewDoc, bool>? registerDocument = null,
-        PreviewWireAnchor? handoff = null, ulong? peek = null, bool cite = false)
+        PreviewWireAnchor? handoff = null, ulong? peek = null, bool citeOnOpen = false)
     {
-        if (cite)
+        if (citeOnOpen)
             openRequests.Enqueue(new(null, null, true, null, null), false, null);
         this.target = target;
         this.handoff = handoff;
@@ -181,6 +181,7 @@ public sealed partial class PreviewWindow : Window
             back.Clear();
             forward.Clear();
             SetDocumentPages(opened);
+            UpdateSidebar();
             await Navigate(opened.OpenAt, jump: false);
             if (opened.Anchor.Quote is { Length: > 0 } quote)
                 SetNotice(quote);
@@ -239,6 +240,10 @@ public sealed partial class PreviewWindow : Window
             candidate.document = null;
             candidate.ownConnection = null;
         }
+        else if (!cite && candidate.handoff is null && candidate.peekRevision is null &&
+            candidate.initialPage is null && candidate.initialFind is null)
+            return origin;
+
         DiscardPendingOpen();
         openRequests.Enqueue(new(candidate.initialPage, candidate.initialFind, cite, candidate.handoff, incoming),
             incoming is not null || candidate.handoff is not null || candidate.peekRevision is not null ||

@@ -814,7 +814,7 @@ impl Shell {
                     value: Box::new(Opened {
                         doc: pending.doc,
                         identity: source.identity.clone(),
-                        handle_key: source.handle_key(&info.revision)?,
+                        handle_key: source.handle_key(&info.revision),
                         title: source.title.clone().unwrap_or_else(|| word("preview-window", &[])),
                         authors: source.authors.clone(),
                         year: source.year.clone(),
@@ -986,17 +986,20 @@ impl Reading {
 }
 
 impl PreviewSource {
-    fn handle_key(&self, revision: &Fingerprint) -> Result<Fingerprint, EngineError> {
+    fn handle_key(&self, revision: &Fingerprint) -> Fingerprint {
         // Include the file stamp checked by check_snapshot even for byte-identical replacements.
-        let key = (
-            &self.identity,
-            revision,
-            &self.library_revision,
-            &self.reference,
-            self.stamp,
+        let stamp = self.stamp.map(|stamp| stamp.fingerprint());
+        // Only the item key can contain a colon, so it comes last.
+        let key = format!(
+            "{}:{}:{}:{}:{}:{}",
+            self.identity.as_str(),
+            revision.as_str(),
+            self.library_revision.as_ref().map_or("", Fingerprint::as_str),
+            stamp.as_ref().map_or("", Fingerprint::as_str),
+            self.reference.as_ref().map_or("", |item| item.library.as_str()),
+            self.reference.as_ref().map_or("", |item| item.key.as_str()),
         );
-        let bytes = serde_json::to_vec(&key).map_err(|_| ErrorCode::Internal)?;
-        Ok(Fingerprint::of_bytes(&bytes))
+        Fingerprint::of_bytes(key.as_bytes())
     }
 }
 
@@ -1666,21 +1669,21 @@ mod tests {
             key: "atlas".into(),
         });
         source.library_revision = Some(Fingerprint::of_bytes(b"first"));
-        let key = source.handle_key(&revision).unwrap();
+        let key = source.handle_key(&revision);
         source.title = Some("Atlas".into());
-        assert!(key == source.handle_key(&revision).unwrap());
-        assert!(key != source.handle_key(&Fingerprint::of_bytes(b"new bytes")).unwrap());
+        assert_eq!(key, source.handle_key(&revision));
+        assert_ne!(key, source.handle_key(&Fingerprint::of_bytes(b"new bytes")));
         source.library_revision = Some(Fingerprint::of_bytes(b"second"));
-        assert!(key != source.handle_key(&revision).unwrap());
+        assert_ne!(key, source.handle_key(&revision));
         source.library_revision = Some(Fingerprint::of_bytes(b"first"));
         source.reference.as_mut().unwrap().key = "map".into();
-        assert!(key != source.handle_key(&revision).unwrap());
+        assert_ne!(key, source.handle_key(&revision));
         source.reference.as_mut().unwrap().key = "atlas".into();
         let stamp = source.stamp.take();
-        assert!(key != source.handle_key(&revision).unwrap());
+        assert_ne!(key, source.handle_key(&revision));
         source.stamp = stamp;
         source.identity = Fingerprint::of_bytes(b"other attachment");
-        assert!(key != source.handle_key(&revision).unwrap());
+        assert_ne!(key, source.handle_key(&revision));
     }
 
     #[test]
