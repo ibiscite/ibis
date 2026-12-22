@@ -255,6 +255,16 @@ impl ClosedReader {
         }
     }
 
+    /// For a private database created by the test. Keep every deadline and
+    /// cancellation check without consulting unrelated processes on the host.
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn for_fixture(cache: &Path) -> Self {
+        Self {
+            check_closed: Control::check,
+            ..Self::new(cache)
+        }
+    }
+
     pub fn read(&self, data: &Path) -> Result<ClosedSnapshot, ClosedError> {
         let control = Control::new(Arc::new(|| false));
         self.read_with_control(data, None, &control)

@@ -109,6 +109,8 @@ def engine_call(installed, configuration, *calls):
         results = []
         try:
             for index, (method, params) in enumerate(calls, 1):
+                if callable(params):
+                    params = params(results[-1])
                 body = json.dumps(dict(jsonrpc="2.0", id=index, method=method, params=params)).encode()
                 process.stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
                 process.stdin.flush()
@@ -136,13 +138,14 @@ def seed_draft(installed, configuration):
         ("picker/act", {"intent": "type", "query": "shorelines"}),
         ("picker/act", {"intent": "add"}),
     )
-    row = selected["citation"][0]["row"]
     locator = {"term": "page", "value": "7"}
     _, draft = engine_call(
         installed, configuration,
         ("library/open", {"language": "en-US", "resume": True}),
-        ("picker/act", {"intent": "details", "item": row["id"], "details": {"locator": locator}}),
+        ("picker/act", lambda opened: {"intent": "details", "target": opened["state"]["citation"][0]["edit_target"],
+                                       "details": {"locator": locator}}),
     )
+    assert draft["citation"][0]["row"]["id"] == selected["citation"][0]["row"]["id"]
     assert draft["citation"][0]["details"]["locator"] == locator, draft
     assert draft["screen"]["preview"]["text"] == "(Okafor & Lin, 2019, p. 7)", draft
     return draft

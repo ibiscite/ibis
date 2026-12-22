@@ -3104,7 +3104,7 @@ struct PersonName: Codable, Hashable, Sendable {
 struct PickerAction: Codable, Hashable, Sendable {
     let accessibleName: String
     let description: String
-    let editItem: ItemRef?
+    let editTarget: PickerEditTarget?
     let enabled: Bool
     let group: String?
     let id: PickerActionId
@@ -3117,7 +3117,7 @@ struct PickerAction: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case accessibleName = "accessible_name"
         case description = "description"
-        case editItem = "edit_item"
+        case editTarget = "edit_target"
         case enabled = "enabled"
         case group = "group"
         case id = "id"
@@ -3401,6 +3401,13 @@ struct PickerDragResult: Codable, Hashable, Sendable {
     let text: String
 }
 
+struct PickerEditTarget: Codable, Hashable, Sendable {
+    let index: UInt64
+    let item: ItemRef
+    let occurrence: UInt64?
+    let revision: UInt64
+}
+
 struct PickerEditorDelivery: Codable, Hashable, Sendable {
     let copy: Bool
 }
@@ -3510,9 +3517,17 @@ struct PickerEnterPage: Codable, Hashable, Sendable {
 struct PickerEntry: Codable, Hashable, Sendable {
     let added: Bool
     let details: PickerDetails
+    let editTarget: PickerEditTarget
     let note: String?
-    let occurrence: UInt64?
     let row: PickerRow
+
+    enum CodingKeys: String, CodingKey {
+        case added = "added"
+        case details = "details"
+        case editTarget = "edit_target"
+        case note = "note"
+        case row = "row"
+    }
 }
 
 enum PickerEscapeStep: String, Codable, Hashable, Sendable {
@@ -3699,7 +3714,7 @@ struct PickerHistoryDocument: Codable, Hashable, Sendable {
 
 enum PickerIntent: Codable, Hashable, Sendable {
     case type(query: String)
-    case openPalette
+    case openPalette(target: PickerEditTarget?)
     case closePalette
     case removeFilter(query: String, start: UInt64)
     case sort(sort: PickerSort)
@@ -3720,7 +3735,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case `repeat`(occurrence: UInt64)
     case remove(item: ItemRef, occurrence: UInt64?)
     case reorder(item: ItemRef, occurrence: UInt64?, step: Int64)
-    case details(details: PickerDetails, item: ItemRef, keepSearch: Bool?, occurrence: UInt64?)
+    case details(details: PickerDetails, keepSearch: Bool?, target: PickerEditTarget)
     case keepOrder(on: Bool)
     case useFormat(id: String?)
     case undo
@@ -3752,6 +3767,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case intent = "intent"
         case query = "query"
+        case target = "target"
         case start = "start"
         case sort = "sort"
         case source = "source"
@@ -3791,7 +3807,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .intent) {
         case "type": self = .type(query: try container.decode(String.self, forKey: .query))
-        case "open-palette": self = .openPalette
+        case "open-palette": self = .openPalette(target: try container.decodeIfPresent(PickerEditTarget.self, forKey: .target))
         case "close-palette": self = .closePalette
         case "remove-filter": self = .removeFilter(query: try container.decode(String.self, forKey: .query), start: try container.decode(UInt64.self, forKey: .start))
         case "sort": self = .sort(sort: try container.decode(PickerSort.self, forKey: .sort))
@@ -3812,7 +3828,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "repeat": self = .`repeat`(occurrence: try container.decode(UInt64.self, forKey: .occurrence))
         case "remove": self = .remove(item: try container.decode(ItemRef.self, forKey: .item), occurrence: try container.decodeIfPresent(UInt64.self, forKey: .occurrence))
         case "reorder": self = .reorder(item: try container.decode(ItemRef.self, forKey: .item), occurrence: try container.decodeIfPresent(UInt64.self, forKey: .occurrence), step: try container.decode(Int64.self, forKey: .step))
-        case "details": self = .details(details: try container.decode(PickerDetails.self, forKey: .details), item: try container.decode(ItemRef.self, forKey: .item), keepSearch: try container.decodeIfPresent(Bool.self, forKey: .keepSearch), occurrence: try container.decodeIfPresent(UInt64.self, forKey: .occurrence))
+        case "details": self = .details(details: try container.decode(PickerDetails.self, forKey: .details), keepSearch: try container.decodeIfPresent(Bool.self, forKey: .keepSearch), target: try container.decode(PickerEditTarget.self, forKey: .target))
         case "keep-order": self = .keepOrder(on: try container.decode(Bool.self, forKey: .on))
         case "use-format": self = .useFormat(id: try container.decodeIfPresent(String.self, forKey: .id))
         case "undo": self = .undo
@@ -3850,8 +3866,9 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case let .type(query):
             try container.encode("type", forKey: .intent)
             try container.encode(query, forKey: .query)
-        case .openPalette:
+        case let .openPalette(target):
             try container.encode("open-palette", forKey: .intent)
+            try container.encodeIfPresent(target, forKey: .target)
         case .closePalette:
             try container.encode("close-palette", forKey: .intent)
         case let .removeFilter(query, start):
@@ -3914,12 +3931,11 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encode(item, forKey: .item)
             try container.encodeIfPresent(occurrence, forKey: .occurrence)
             try container.encode(step, forKey: .step)
-        case let .details(details, item, keepSearch, occurrence):
+        case let .details(details, keepSearch, target):
             try container.encode("details", forKey: .intent)
             try container.encode(details, forKey: .details)
-            try container.encode(item, forKey: .item)
             try container.encodeIfPresent(keepSearch, forKey: .keepSearch)
-            try container.encodeIfPresent(occurrence, forKey: .occurrence)
+            try container.encode(target, forKey: .target)
         case let .keepOrder(on):
             try container.encode("keep-order", forKey: .intent)
             try container.encode(on, forKey: .on)
@@ -4574,19 +4590,18 @@ enum PickerSectionKind: String, Codable, Hashable, Sendable {
 
 enum PickerShelf: Codable, Hashable, Sendable {
     case references
-    case edit(item: ItemRef, occurrence: UInt64?)
+    case edit(target: PickerEditTarget)
 
     private enum CodingKeys: String, CodingKey {
         case kind = "kind"
-        case item = "item"
-        case occurrence = "occurrence"
+        case target = "target"
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .kind) {
         case "references": self = .references
-        case "edit": self = .edit(item: try container.decode(ItemRef.self, forKey: .item), occurrence: try container.decodeIfPresent(UInt64.self, forKey: .occurrence))
+        case "edit": self = .edit(target: try container.decode(PickerEditTarget.self, forKey: .target))
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown PickerShelf")
         }
     }
@@ -4596,10 +4611,9 @@ enum PickerShelf: Codable, Hashable, Sendable {
         switch self {
         case .references:
             try container.encode("references", forKey: .kind)
-        case let .edit(item, occurrence):
+        case let .edit(target):
             try container.encode("edit", forKey: .kind)
-            try container.encode(item, forKey: .item)
-            try container.encodeIfPresent(occurrence, forKey: .occurrence)
+            try container.encode(target, forKey: .target)
         }
     }
 }
@@ -7441,8 +7455,8 @@ extension PickerIntent {
     func replacesAdjacent(_ earlier: PickerIntent) -> Bool {
         switch (self, earlier) {
         case (.type, .type): true
-        case let (.details(_, next_item, next_keepSearch, next_occurrence), .details(_, prior_item, prior_keepSearch, prior_occurrence)):
-            next_item == prior_item && next_occurrence == prior_occurrence && next_keepSearch == prior_keepSearch
+        case let (.details(_, next_keepSearch, next_target), .details(_, prior_keepSearch, prior_target)):
+            next_target == prior_target && next_keepSearch == prior_keepSearch
         case (.noticeContext, .noticeContext): true
         case (.presentation, .presentation): true
         default: false

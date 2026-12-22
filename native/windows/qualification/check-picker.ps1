@@ -455,8 +455,14 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                         }
                     }
                     'ReadReferenceMenu' {
-                        $copy = Find-PopupItem 'Copy Citation Key' ([System.Windows.Automation.ControlType]::MenuItem)
-                        $chosen = [bool]($copy -and $copy.Current.IsEnabled)
+                        $kind = [System.Windows.Automation.ControlType]::MenuItem
+                        $page = Find-PopupItem 'Edit Page or Locator' $kind
+                        $copy = Find-PopupItem 'Copy' $kind
+                        if ($page -and $page.Current.IsEnabled -and $copy) {
+                            Expand-Control $copy
+                            $key = Find-PopupItem 'Copy Citation Key' $kind
+                            $chosen = [bool]($key -and $key.Current.IsEnabled)
+                        }
                     }
                     'ReadBibliographyPalette' {
                         $command = Find-Named 'Deliver Bibliography Entry'

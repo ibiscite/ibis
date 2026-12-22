@@ -1,4 +1,4 @@
-import { contractShapes } from "./gen-contract.mjs";
+import { contractShapes, uniqueNames } from "./gen-contract.mjs";
 
 const camel = (name) => name.replace(/[-_]([a-zA-Z])/g, (_, letter) => letter.toUpperCase());
 const identifier = /^[a-zA-Z_]\w*$/;
@@ -31,11 +31,13 @@ function type(shape) {
 function declaration(name, shape, decodable) {
   switch (shape.kind) {
     case "enum": {
+      uniqueNames(name, shape.values, (wire) => fieldName(wire.replaceAll("/", "-")));
       const cases = shape.values.map((wire) => `    case ${fieldName(wire.replaceAll("/", "-"))} = ${JSON.stringify(wire)}`);
       return `enum ${name}: String, Codable, Hashable, Sendable {\n${cases.join("\n")}\n}`;
     }
     case "union": return taggedUnion(name, shape, decodable);
     case "record": {
+      uniqueNames(name, shape.fields.map(({ wire }) => wire), fieldName);
       const fields = shape.fields.map(({ wire, type: field }) =>
         ({ wire, name: fieldName(wire), line: `    let ${fieldName(wire)}: ${type(field)}` }));
       const codingKeys = fields.some(({ wire, name }) => wire !== name) ? [
@@ -79,11 +81,13 @@ function scalarCases(name, kinds) {
 
 // Internally tagged enums share the same representation in both directions.
 function taggedUnion(name, { tag, variants }, decodable) {
+  uniqueNames(name, variants.map(({ wire }) => wire), fieldName);
   const keys = new Map([[tag, fieldName(tag)]]);
   const cases = variants.map(({ wire, fields }) => {
     for (const field of fields) keys.set(field.wire, fieldName(field.wire));
     return { wire, name: fieldName(wire), fields: fields.map((field) => ({ name: fieldName(field.wire), type: type(field.type) })) };
   });
+  uniqueNames(name + ".CodingKeys", [...keys.keys()], fieldName);
   const lines = cases.map(({ name, fields }) => fields.length
     ? `    case ${name}(${fields.map((field) => `${field.name}: ${field.type}`).join(", ")})`
     : `    case ${name}`);
@@ -139,6 +143,12 @@ export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds, pas
   ]));
   // Named for the method, so a request type can be named for what it holds.
   const methodName = (method) => `${method.split("/").map((part) => camel(part[0].toUpperCase() + part.slice(1))).join("")}Method`;
+  const symbols = new Set(types.map(({ name }) => name));
+  const rpcNames = uniqueNames("Swift methods", methods.map(({ method }) => method), methodName);
+  for (const symbol of ["ActionId", "PickerRPC", "ReconnectableRPC", ...rpcNames]) {
+    if (symbols.has(symbol)) throw new Error(`Swift type name collision: ${symbol}`);
+    symbols.add(symbol);
+  }
   const calls = methods.map(({ method, action, turn, deadlineMs, docs, params, result }) => {
     const name = methodName(method);
     return [
@@ -220,12 +230,7 @@ export function systemWords(languages) {
 
 export function swiftWords(languages, directions = {}) {
   const labels = Object.keys(languages["en-US"]);
-  const names = new Map();
-  for (const label of labels) {
-    const name = fieldName(label);
-    if (names.has(name)) throw new Error(`picker word name collision: ${names.get(name)} and ${label}`);
-    names.set(name, label);
-  }
+  uniqueNames("picker word name collision", labels, fieldName);
   const dictionaries = Object.entries(languages).map(([language, words]) => {
     if (Object.keys(words).join() !== labels.join()) throw new Error(`picker words differ for ${language}`);
     if (Object.values(words).some((value) => !value || /^picker-/.test(value))) {

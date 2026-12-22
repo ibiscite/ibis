@@ -236,7 +236,7 @@ final class PickerAppearanceTests: XCTestCase {
         }
         try check("Closing the citation shelf")
 
-        store.edit(other)
+        store.edit(try XCTUnwrap(store.entry(other)?.editTarget))
         try await eventually(details: "Opening a locator in the citation shelf",
                              observed: shelfState()) {
             store.locatorField?.window === panel && store.locatorField?.hasFocus == true

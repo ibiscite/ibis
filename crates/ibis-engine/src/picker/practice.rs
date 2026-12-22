@@ -57,7 +57,12 @@ impl PickerPractice {
                     row: row.clone(),
                     details: PickerDetails::default(),
                     added: false,
-                    occurrence: None,
+                    edit_target: PickerEditTarget {
+                        item: row.id.clone(),
+                        index: 0,
+                        revision: state.revision,
+                        occurrence: None,
+                    },
                     note: None,
                 });
                 self.preview(row)

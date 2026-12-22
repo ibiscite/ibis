@@ -30,6 +30,7 @@ pub(super) struct ScreenInput<'a> {
     pub keep_order: bool,
     pub reference: Option<&'a PickerRow>,
     pub entries: &'a [PickerEntry],
+    pub focused: Option<&'a PickerEditTarget>,
     pub can_keep_order: bool,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -102,11 +103,13 @@ impl ScreenInput<'_> {
         };
         let bar_title = self.delivery_plan.title.clone();
         let selected = self.reference.map(|row| &row.id);
-        let edit_item = match selected {
-            Some(item) => self.entries.iter().find(|entry| &entry.row.id == item),
-            None => self.entries.last(),
-        }
-        .map(|entry| &entry.row.id);
+        let edit_target = self.focused.or_else(|| {
+            match selected {
+                Some(item) => self.entries.iter().rfind(|entry| &entry.row.id == item),
+                None => self.entries.last(),
+            }
+            .map(|entry| &entry.edit_target)
+        });
         let locate = self.library.is_some_and(|library| library.file.is_some() && !ready);
         let opens_zotero = self
             .library_problem
@@ -172,7 +175,7 @@ impl ScreenInput<'_> {
         let commands = [
             (FocusFooter, "palette-citation", ready && !self.practice && !self.palette, LibraryRequired, true),
             (Toggle, "palette-citation", selected.is_some(), Select, false),
-            (Page, "palette-citation", edit_item.is_some(), Select, true),
+            (Page, "palette-citation", edit_target.is_some(), Select, true),
             (CitationDetails, "palette-citation", self.can_deliver || self.entries.iter().any(|entry| entry.added), NoCitation, true),
             (Peek, "palette-citation", self.reference.is_some(), Select, false),
             (QuickLookPdf, "palette-library", self.quick_look, Select, true),
@@ -282,7 +285,7 @@ impl ScreenInput<'_> {
                     } else {
                         crate::keys::intent(id, selected, self.keep_order).map(Box::new)
                     },
-                    edit_item: edit_item.filter(|_| id == Page).cloned(),
+                    edit_target: edit_target.filter(|_| id == Page).cloned(),
                     short_label: match id {
                         Deliver => self.delivery_plan.short_title.clone(),
                         Copy if editor => self.delivery_plan.short_title.clone(),

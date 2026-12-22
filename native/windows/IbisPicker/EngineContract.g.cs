@@ -3371,7 +3371,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("keys"), JsonRequired] PickerKeyChord[] Keys,
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("short_label"), JsonRequired] string ShortLabel,
-    [property: JsonPropertyName("edit_item")] ItemRef? EditItem = null,
+    [property: JsonPropertyName("edit_target")] PickerEditTarget? EditTarget = null,
     [property: JsonPropertyName("group")] string? Group = null,
     [property: JsonPropertyName("intent")] PickerIntent? Intent = null,
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
@@ -3633,6 +3633,12 @@ public sealed partial record PickerDragResult(
     [property: JsonPropertyName("html")] string? Html = null,
     [property: JsonPropertyName("rtf")] string? Rtf = null);
 
+public sealed partial record PickerEditTarget(
+    [property: JsonPropertyName("index"), JsonRequired] ulong Index,
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
+    [property: JsonPropertyName("occurrence")] ulong? Occurrence = null);
+
 public sealed partial record PickerEditorDelivery(
     [property: JsonPropertyName("copy"), JsonRequired] bool Copy);
 
@@ -3746,9 +3752,9 @@ public sealed partial record PickerEnterPage(
 public sealed partial record PickerEntry(
     [property: JsonPropertyName("added"), JsonRequired] bool Added,
     [property: JsonPropertyName("details"), JsonRequired] PickerDetails Details,
+    [property: JsonPropertyName("edit_target"), JsonRequired] PickerEditTarget EditTarget,
     [property: JsonPropertyName("row"), JsonRequired] PickerRow Row,
-    [property: JsonPropertyName("note")] string? Note = null,
-    [property: JsonPropertyName("occurrence")] ulong? Occurrence = null);
+    [property: JsonPropertyName("note")] string? Note = null);
 
 [JsonConverter(typeof(PickerEscapeStepConverter))]
 public enum PickerEscapeStep { Popover, Details, Peek, Palette, Query, Draft, Dismiss }
@@ -3974,7 +3980,8 @@ public sealed partial record PickerHistoryDocument(
 public abstract partial record PickerIntent;
 public sealed partial record PickerIntentType(
     [property: JsonPropertyName("query"), JsonRequired] string Query) : PickerIntent;
-public sealed partial record PickerIntentOpenPalette : PickerIntent;
+public sealed partial record PickerIntentOpenPalette(
+    [property: JsonPropertyName("target")] PickerEditTarget? Target = null) : PickerIntent;
 public sealed partial record PickerIntentClosePalette : PickerIntent;
 public sealed partial record PickerIntentRemoveFilter(
     [property: JsonPropertyName("query"), JsonRequired] string Query,
@@ -4019,9 +4026,8 @@ public sealed partial record PickerIntentReorder(
     [property: JsonPropertyName("occurrence")] ulong? Occurrence = null) : PickerIntent;
 public sealed partial record PickerIntentDetails(
     [property: JsonPropertyName("details"), JsonRequired] PickerDetails Details,
-    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
-    [property: JsonPropertyName("keep_search")] bool? KeepSearch = null,
-    [property: JsonPropertyName("occurrence")] ulong? Occurrence = null) : PickerIntent;
+    [property: JsonPropertyName("target"), JsonRequired] PickerEditTarget Target,
+    [property: JsonPropertyName("keep_search")] bool? KeepSearch = null) : PickerIntent;
 public sealed partial record PickerIntentKeepOrder(
     [property: JsonPropertyName("on"), JsonRequired] bool On) : PickerIntent;
 public sealed partial record PickerIntentUseFormat(
@@ -4729,8 +4735,7 @@ internal sealed class PickerSectionKindConverter : JsonConverter<PickerSectionKi
 public abstract partial record PickerShelf;
 public sealed partial record PickerShelfReferences : PickerShelf;
 public sealed partial record PickerShelfEdit(
-    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
-    [property: JsonPropertyName("occurrence")] ulong? Occurrence = null) : PickerShelf;
+    [property: JsonPropertyName("target"), JsonRequired] PickerEditTarget Target) : PickerShelf;
 
 public sealed partial record PickerShownPreview(
     [property: JsonPropertyName("display"), JsonRequired] DisplayTree Display,
@@ -7358,7 +7363,7 @@ public abstract partial record PickerIntent
     internal bool ReplacesAdjacent(PickerIntent earlier) => (this, earlier) switch
     {
         (PickerIntentType, PickerIntentType) => true,
-        (PickerIntentDetails next, PickerIntentDetails prior) => next.Item == prior.Item && next.Occurrence == prior.Occurrence && next.KeepSearch == prior.KeepSearch,
+        (PickerIntentDetails next, PickerIntentDetails prior) => next.Target == prior.Target && next.KeepSearch == prior.KeepSearch,
         (PickerIntentNoticeContext, PickerIntentNoticeContext) => true,
         (PickerIntentPresentation, PickerIntentPresentation) => true,
         _ => false,
