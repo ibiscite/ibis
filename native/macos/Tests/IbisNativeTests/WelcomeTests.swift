@@ -31,7 +31,7 @@ final class WelcomeTests: XCTestCase {
         XCTAssertEqual(landed, store.practiceResult?.completed, "Welcome's Try it page gets the citation")
     }
 
-    /// First run is the engine's fact that no library is saved, so a chosen library ends it.
+    /// First run is the engine's fact that the built-in library is empty and no source is chosen, so a chosen library ends it.
     @MainActor
     func testTheWelcomeLoadsTheEngineSettingsAndEndsWithALibrary() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
@@ -41,7 +41,6 @@ final class WelcomeTests: XCTestCase {
         let engine = fixture.client()
         let fresh = try await engine.readSettings()
         XCTAssertTrue(WelcomeWindow.isFirstRun(fresh))
-        XCTAssertTrue(fresh.sampleSelected)
 
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         var applied = 0
@@ -56,7 +55,6 @@ final class WelcomeTests: XCTestCase {
         let saved = try await engine.chooseLibrary(fixture.library)
         welcome.didSave(saved)
         XCTAssertFalse(WelcomeWindow.isFirstRun(saved))
-        XCTAssertFalse(saved.sampleSelected)
 
         let window = try XCTUnwrap(welcome.window)
         welcome.cancelOperation(nil)

@@ -1916,17 +1916,20 @@ pub(super) mod tests {
     #[test]
     fn a_missing_or_different_item_cannot_settle_a_lost_create_reply() {
         use crate::write::{Destination, Proposal, Proposals, Status};
+        use ibis_core::contract::write::{WriteLookup, WriteStatus};
         let temp = tempfile::tempdir().unwrap();
-        let store = Proposals::new(temp.path().join("journal"));
+        let settings = temp.path().join("settings.json");
+        let store = Proposals::beside(&settings);
+        let deliveries = crate::delivered::Deliveries::beside(&settings);
         let _lock = store.lock().unwrap();
-        let (client, worker) = zotero(2, |step, _, _| {
-            let (status, body) = if step == 0 {
-                ("404 Not Found", Value::Null)
-            } else {
-                (
+        let (client, worker) = zotero(3, |step, _, _| {
+            let (status, body) = match step {
+                0 => ("404 Not Found", Value::Null),
+                1 => (
                     "200 OK",
                     json!({"key":"ABCD2345","version":8,"data":{"title":"Someone else's book"}}),
-                )
+                ),
+                _ => ("200 OK", json!({"key":"ABCD2345","version":7,"data":{"title":"A map"}})),
             };
             ("GET /api/users/0/items/ABCD2345".into(), status, 8, body)
         });
@@ -1947,11 +1950,25 @@ pub(super) mod tests {
             attachment: None,
             attachment_version: None,
         });
-        store.create(proposal, vec![]).unwrap();
-        for _ in 0..2 {
-            let recovered = store.recover(store.list().unwrap(), temp.path(), &client.root).unwrap();
-            assert_eq!(recovered[0].status, Status::Writing);
+        let proposal = store.create(proposal, vec![]).unwrap();
+        let mut lookup = WriteLookup {
+            operation: proposal.id.clone(),
+            session: Some("invented".into()),
+        };
+        deliveries
+            .record(proposal.outcome().unwrap(), lookup.session.as_deref(), true)
+            .unwrap();
+        for status in [Status::Writing, Status::Writing, Status::Kept] {
+            let recovered = store.recover(store.list().unwrap(), &settings, &client.root).unwrap();
+            assert_eq!(recovered[0].status, status);
+            assert_eq!(deliveries.lookup(&lookup).unwrap(), recovered[0].outcome());
         }
+        assert_eq!(
+            deliveries.lookup(&lookup).unwrap().unwrap().status,
+            WriteStatus::Committed
+        );
+        lookup.session = None;
+        assert!(deliveries.lookup(&lookup).unwrap().is_none());
         worker();
     }
 

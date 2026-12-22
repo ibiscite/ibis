@@ -49,6 +49,37 @@ pub enum BibResult {
     },
 }
 
+impl BibResult {
+    pub(crate) fn outcome(&self, request: &BibRequest) -> Option<super::WriteOutcome> {
+        use super::{WriteOutcome, WriteStatus, WriteTarget};
+        let operation = match request {
+            BibRequest::Check { .. } => return None,
+            BibRequest::Undo { token, .. } => token,
+            BibRequest::Fix { apply, .. }
+            | BibRequest::Replace { apply, .. }
+            | BibRequest::Add { apply, .. }
+            | BibRequest::Merge { apply, .. }
+            | BibRequest::Extract { apply, .. } => apply.as_ref()?,
+        };
+        let (status, undo) = match self {
+            Self::Checked { .. } | Self::Preview(_) => return None,
+            Self::Applied(change) => (
+                WriteStatus::Committed,
+                change.undo.as_ref().map(|token| token.as_str().to_owned()),
+            ),
+            Self::Undone {} => (WriteStatus::Undone, None),
+            Self::Refused { .. } => (WriteStatus::Refused, None),
+        };
+        Some(WriteOutcome {
+            operation: operation.as_str().into(),
+            target: WriteTarget::Bibtex,
+            status,
+            effect: None,
+            undo,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct BibChange {
     pub changes: ChangeSet,
@@ -155,16 +186,7 @@ fn name(path: &Path) -> String {
 
 /// Names exactly this change to this file.
 pub(super) fn confirm(path: &Path, before: &str, after: &str) -> Fingerprint {
-    let before = Fingerprint::of_bytes(before.as_bytes());
-    let after = Fingerprint::of_bytes(after.as_bytes());
-    Fingerprint::of_bytes(
-        &[
-            path.as_os_str().as_encoded_bytes(),
-            before.as_str().as_bytes(),
-            after.as_str().as_bytes(),
-        ]
-        .concat(),
-    )
+    bib::token(path, before, after)
 }
 
 /// An entry's title as people read it, without BibTeX's protective braces.
@@ -853,7 +875,12 @@ impl Engine {
         create: bool,
         cancel: &Cancellation,
     ) -> Result<BibResult, EngineError> {
-        let confirm = confirm(path, before, &plan.after);
+        let confirm = if create {
+            // An absent file is a different revision from an empty file.
+            Fingerprint::of_bytes(confirm(path, before, &plan.after).as_str().as_bytes())
+        } else {
+            confirm(path, before, &plan.after)
+        };
         // A merge's renamed keys are new entries, not renames of old ones.
         let renamed: &[RenamedKey] = if plan.in_place { &plan.renamed } else { &[] };
         let changes = change_set(&name(path), before, &plan.after, renamed, confirm.clone());
@@ -978,10 +1005,11 @@ fn write(
     cancel.check().map_err(|_| WriteProblem::Cancelled)?;
     if create {
         new_target(path)?;
-        ibis_os::atomic_file::AtomicFile::new(path, after.as_bytes())
-            .and_then(ibis_os::atomic_file::AtomicFile::create)
-            .map_err(|_| WriteProblem::NotWritten)?;
-        return Ok(bib::created(path, after));
+        let staged =
+            ibis_os::atomic_file::AtomicFile::new(path, after.as_bytes()).map_err(|_| WriteProblem::NotWritten)?;
+        let undo = bib::created(path, staged.staged_path(), after)?;
+        staged.create().map_err(|_| WriteProblem::NotWritten)?;
+        return Ok(undo);
     }
     let target = bib::target(path)?;
     match alongside {
@@ -1333,6 +1361,17 @@ mod tests {
         );
         assert_eq!(preview.missing, ["absent2020"]);
         assert_eq!(preview.changes.summary, "1 entry added");
+        // Empty and absent have different ownership even though both read as zero bytes.
+        std::fs::write(&to, "").unwrap();
+        assert!(matches!(
+            engine.bib(&extract(Some(preview.changes.confirm.clone())), &cancel),
+            Ok(BibResult::Refused {
+                refusal: WriteProblem::Changed,
+                ..
+            })
+        ));
+        assert_eq!(std::fs::read(&to).unwrap(), b"");
+        std::fs::remove_file(&to).unwrap();
         let applied = change(
             engine
                 .bib(&extract(Some(preview.changes.confirm.clone())), &cancel)
@@ -1353,6 +1392,13 @@ mod tests {
             path: to.clone(),
             token: applied.undo.unwrap_or_else(|| panic!("no undo")),
         };
+        let original = to.with_extension("original");
+        std::fs::rename(&to, &original).unwrap();
+        std::fs::copy(&original, &to).unwrap();
+        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Refused { .. })));
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), written);
+        std::fs::remove_file(&to).unwrap();
+        std::fs::rename(original, &to).unwrap();
         assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone {})));
         assert!(!to.exists());
     }

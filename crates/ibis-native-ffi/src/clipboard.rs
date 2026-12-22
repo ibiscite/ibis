@@ -425,8 +425,15 @@ pub(crate) fn settle(
     receipt: u32,
     pasted: bool,
 ) -> Option<(isize, isize)> {
-    let pending = marked.as_ref().map(|marked| (marked.receipt, marked.written))?;
-    let next = next(pending, receipt, board.changeCount(), pasted);
+    use ibis_core::contract::write::ClipboardSettlement as Next;
+    let pending = marked.as_ref()?;
+    let next = Next::decide(
+        (pending.receipt, pending.written),
+        receipt,
+        board.changeCount(),
+        pasted,
+        pending.saved.is_some(),
+    );
     if next == Next::Leave {
         return None;
     }
@@ -445,32 +452,6 @@ pub(crate) fn settle(
         Next::Leave | Next::Forget => None,
     }?;
     Some((marked.written, count))
-}
-
-/// What a settled paste does with the clipboard.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Next {
-    /// The pending citation belongs to another write: leave it.
-    Leave,
-    /// Someone copied since: their copy stays, and anything saved is dropped.
-    Forget,
-    /// The paste landed: what was saved, if anything, comes back.
-    GiveBack,
-    /// Ibis only copied: the citation stays, without the transient marker.
-    KeepCitation,
-}
-
-/// `pending` is the write a marked citation waits on, as (receipt, count).
-fn next((owner, written): (u32, isize), receipt: u32, current: isize, pasted: bool) -> Next {
-    if owner != receipt {
-        Next::Leave
-    } else if written != current {
-        Next::Forget
-    } else if pasted {
-        Next::GiveBack
-    } else {
-        Next::KeepCitation
-    }
 }
 
 #[cfg(test)]
@@ -1099,18 +1080,6 @@ mod tests {
         assert_eq!(receipt, 0);
         assert!(settle(&board, &Saver::new(), &mut marked, 7, true).is_some());
         assert_eq!(flavors(&board), before);
-    }
-
-    #[test]
-    fn only_the_settled_write_decides_what_happens_to_the_clipboard() {
-        // A citation owned by a newer write waits for that one.
-        assert_eq!(next((8, 40), 7, 40, true), Next::Leave);
-        // Someone copied after the citation: their copy wins either way.
-        assert_eq!(next((7, 40), 7, 41, true), Next::Forget);
-        assert_eq!(next((7, 40), 7, 41, false), Next::Forget);
-        // The clipboard still holds the citation.
-        assert_eq!(next((7, 40), 7, 40, true), Next::GiveBack);
-        assert_eq!(next((7, 40), 7, 40, false), Next::KeepCitation);
     }
 
     /// An invented source app that supplies its copy only when it is read.

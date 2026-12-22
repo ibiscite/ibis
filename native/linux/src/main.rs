@@ -1176,12 +1176,12 @@ impl PickerApplication {
                     let stay_open = app.hold();
                     let app = app.downgrade();
                     let token = token.map(str::to_owned);
-                    window.picker.first_open.replace(Some(Box::new(move |no_library| {
+                    window.picker.first_open.replace(Some(Box::new(move |first_run| {
                         let _hold = stay_open;
                         if let (Some(owner), Some(window), Some(app)) =
                             (owner.upgrade(), weak_window.upgrade(), app.upgrade())
                         {
-                            if no_library {
+                            if first_run {
                                 let welcome = window.picker.show_welcome(
                                     &window.window,
                                     owner.live_shortcut.borrow().as_deref(),
@@ -3793,8 +3793,7 @@ impl Picker {
             }
         }
         if let Some(first_open) = picker.first_open.take() {
-            let no_library = opened.libraries.is_empty();
-            first_open(no_library);
+            first_open(opened.first_run);
         }
         if completing
             && let Some(target) = picker.returning.take()
@@ -4029,6 +4028,8 @@ impl Picker {
                         };
                     }
                     let effect_finished = timing_start();
+                    let operation = delivery.clone();
+                    let session = stream.session.clone();
                     let ack = gio::spawn_blocking(move || {
                         let request = (!to_editor).then(|| PickerDeliveryReceiptRequest {
                             delivery,
@@ -4093,9 +4094,20 @@ impl Picker {
                             picker.search.grab_focus_without_selecting();
                         }
                     }
-                    if let Ok((stream, Ok(receipt))) = ack {
+                    let (stream, receipt) = match ack {
+                        Ok((stream, Ok(receipt))) => (Some(stream), Ok(receipt)),
+                        _ => (
+                            None,
+                            engine::system_call(move |stream| stream.lookup(operation, session)).await,
+                        ),
+                    };
+                    if picker.closed.get() {
+                        return;
+                    }
+                    let same_presentation = same_presentation && picker.presentation.get() == receipt_presentation;
+                    if let Ok(Some(receipt)) = receipt {
                         let reopened = same_presentation && hid && (accepted || sent) && picker.reopen_pinned();
-                        if same_presentation && let Some(receipt) = receipt {
+                        if same_presentation {
                             let project = grant.project_notice.as_deref();
                             let show = receipt.show && !matches!(receipt.effect, DeliveryEffect::PasteSent {});
                             if hid
@@ -4117,16 +4129,25 @@ impl Picker {
                                 picker.receipt.show(&receipt.text, false);
                             }
                         }
-                        picker.stream.set(Some(stream));
-                        picker.next();
+                        if let Some(stream) = stream {
+                            picker.stream.set(Some(stream));
+                            picker.next();
+                        } else {
+                            picker.connection_lost(false);
+                        }
                     } else {
-                        if same_presentation && let DeliveryEffect::DestinationSent { send, copied } = effect {
-                            let id = match (send, copied) {
+                        let message = match effect {
+                            DeliveryEffect::Unknown { .. } => Some("picker-delivery-partial-input"),
+                            DeliveryEffect::PasteSent {} => Some("picker-delivery-app-unconfirmed-generic"),
+                            DeliveryEffect::DestinationSent { send, copied } => Some(match (send, copied) {
                                 (DestinationSend::Confirmed, true) => "picker-delivery-app-confirmed-generic",
                                 (DestinationSend::Confirmed, false) => "picker-delivery-sent-copy-failed",
                                 (DestinationSend::Unconfirmed, true) => "picker-delivery-app-unconfirmed-generic",
                                 (DestinationSend::Unconfirmed, false) => "picker-delivery-app-unconfirmed-copy-failed",
-                            };
+                            }),
+                            _ => None,
+                        };
+                        if same_presentation && let Some(id) = message {
                             let text = word(id);
                             picker.receipt.show(&text, true);
                             if hid && let Some(app) = gio::Application::default() {

@@ -56,6 +56,26 @@ impl LocalLibrary {
         })
     }
 
+    /// Welcome only needs to know whether this profile already holds a record.
+    /// Reading settings must not create a store or take the writer lock.
+    pub(crate) fn has_records(base: &Path) -> Result<bool> {
+        let root = base.join(paths::PROFILE);
+        let path = root.join("library.sqlite");
+        match private_database(&path, &root) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            result => result.map_err(unavailable)?,
+        }
+        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW)
+            .map_err(unavailable)?;
+        db.execute_batch("PRAGMA trusted_schema=OFF;").map_err(unavailable)?;
+        db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM objects WHERE json_extract(data, '$.kind')='record')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(unavailable)
+    }
+
     pub(crate) fn open_in(base: &Path) -> Result<Self> {
         let mut library = Self::connect(base)?;
         library.refresh()?;

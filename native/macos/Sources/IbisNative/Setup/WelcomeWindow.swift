@@ -134,7 +134,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
     }
 
     var libraryExtensions: [String] { model.saved?.libraryExtensions ?? [] }
-    static func isFirstRun(_ saved: SettingsResult) -> Bool { saved.libraries.isEmpty }
+    static func isFirstRun(_ saved: SettingsResult) -> Bool { saved.firstRun }
     func loadForReview() -> Bool { !model.busy && model.saved != nil }
     /// Every chosen row's check counts as one selection, so several checks are all pictures.
     var reviewAnchors: [PickerStore.Anchor: CGRect] {
@@ -548,7 +548,7 @@ private struct WelcomeView: View {
             choice(declaration.create, icon: Image(systemName: "doc.badge.plus").imageScale(.large),
                    subtitle: text("settings-welcome-create-line"), action: create)
             choice(declaration.sample, icon: Image(systemName: "sparkles").imageScale(.large),
-                   selected: setup.sample || (model.saved?.sampleSelected ?? (libraries.saved == nil)),
+                   selected: setup.sample,
                    subtitle: text("settings-welcome-sample-line"), action: chooseSample)
             if model.previousNightlyZotero == .available, libraries.saved == nil {
                 choice(PickerWords.text(.usePreviousZotero), icon: Image(systemName: "clock.arrow.circlepath").imageScale(.large)) {

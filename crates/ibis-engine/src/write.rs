@@ -21,7 +21,9 @@ pub use zotero::{CollectionReceipt, CollectionReport, Route};
 
 pub(crate) use folder::csl as pdf_fields;
 pub use folder::{KEEP_BATCH, Kept};
-pub use ibis_core::contract::write::{MAX_PENDING, MAX_PROPOSAL_BYTES, WriteProblem};
+pub use ibis_core::contract::write::{
+    MAX_PENDING, MAX_PROPOSAL_BYTES, WriteOutcome, WriteProblem, WriteStatus, WriteTarget,
+};
 pub use key::citation_key;
 pub(crate) use key::{ImportKeys, KeyStyle};
 pub(crate) use review::{authorize_zotero, state as review_state};
@@ -201,6 +203,30 @@ impl Proposal {
             receipt: None,
             notified: true,
         }
+    }
+
+    /// The proposal journal remains the authority for additions. Reading
+    /// this does not attempt a write or contact an external provider.
+    pub fn outcome(&self) -> Option<WriteOutcome> {
+        let target = match &self.target {
+            Destination::Bibtex { project: Some(_), .. } => WriteTarget::Project,
+            Destination::Bibtex { .. } => WriteTarget::Bibtex,
+            Destination::Zotero { .. } => WriteTarget::Zotero,
+        };
+        let status = match self.status {
+            Status::Pending => return None,
+            Status::Writing => WriteStatus::Unknown,
+            Status::Applied | Status::Kept => WriteStatus::Committed,
+            Status::Rejected => WriteStatus::Refused,
+            Status::Undone => WriteStatus::Undone,
+        };
+        Some(WriteOutcome {
+            operation: self.id.clone(),
+            target,
+            status,
+            effect: None,
+            undo: (status == WriteStatus::Committed).then(|| self.id.clone()),
+        })
     }
 
     pub fn title(&self) -> &str {

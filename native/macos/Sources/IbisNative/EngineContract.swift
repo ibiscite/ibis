@@ -411,6 +411,14 @@ enum PickerDeliverMethod: PickerRPC {
     typealias Reply = PickerDeliverResult
 }
 
+/// Reconcile one operation after a lost reply, without repeating it.
+enum WriteLookupMethod: ReconnectableRPC {
+    static let name = "write/lookup"
+    static let deadlineMs = 10000
+    typealias Parameters = WriteLookup
+    typealias Reply = WriteResolution
+}
+
 /// The receipt for the native effect, in the picker's words.
 enum PickerDeliveryReceiptMethod: PickerRPC {
     static let name = "picker/delivery-receipt"
@@ -701,6 +709,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     PickerChangeFormatMethod.self,
     PickerFormsMethod.self,
     PickerDeliverMethod.self,
+    WriteLookupMethod.self,
     PickerDeliveryReceiptMethod.self,
     BibRunMethod.self,
     PickerProjectUndoMethod.self,
@@ -1646,7 +1655,7 @@ enum Event: Codable, Hashable, Sendable {
     case update(result: UpdatesResult)
     case wordSuggestion(opening: UInt64)
     case job(job: HomeJobState)
-    case delivery(ack: DeliveryAck, delivery: DeliveryId, effect: DeliveryEffect?)
+    case delivery(ack: DeliveryAck?, outcome: WriteOutcome)
     case preview(job: UInt64, reply: PreviewWireReply)
     case peek(includePdf: Bool, item: ItemRef, peek: PickerPeek)
     case suggestion(suggestion: PickerSuggestion?)
@@ -1666,8 +1675,7 @@ enum Event: Codable, Hashable, Sendable {
         case result = "result"
         case job = "job"
         case ack = "ack"
-        case delivery = "delivery"
-        case effect = "effect"
+        case outcome = "outcome"
         case reply = "reply"
         case includePdf = "include_pdf"
         case item = "item"
@@ -1686,7 +1694,7 @@ enum Event: Codable, Hashable, Sendable {
         case "update": self = .update(result: try container.decode(UpdatesResult.self, forKey: .result))
         case "word-suggestion": self = .wordSuggestion(opening: try container.decode(UInt64.self, forKey: .opening))
         case "job": self = .job(job: try container.decode(HomeJobState.self, forKey: .job))
-        case "delivery": self = .delivery(ack: try container.decode(DeliveryAck.self, forKey: .ack), delivery: try container.decode(DeliveryId.self, forKey: .delivery), effect: try container.decodeIfPresent(DeliveryEffect.self, forKey: .effect))
+        case "delivery": self = .delivery(ack: try container.decodeIfPresent(DeliveryAck.self, forKey: .ack), outcome: try container.decode(WriteOutcome.self, forKey: .outcome))
         case "preview": self = .preview(job: try container.decode(UInt64.self, forKey: .job), reply: try container.decode(PreviewWireReply.self, forKey: .reply))
         case "peek": self = .peek(includePdf: try container.decode(Bool.self, forKey: .includePdf), item: try container.decode(ItemRef.self, forKey: .item), peek: try container.decode(PickerPeek.self, forKey: .peek))
         case "suggestion": self = .suggestion(suggestion: try container.decodeIfPresent(PickerSuggestion.self, forKey: .suggestion))
@@ -1726,11 +1734,10 @@ enum Event: Codable, Hashable, Sendable {
         case let .job(job):
             try container.encode("job", forKey: .kind)
             try container.encode(job, forKey: .job)
-        case let .delivery(ack, delivery, effect):
+        case let .delivery(ack, outcome):
             try container.encode("delivery", forKey: .kind)
-            try container.encode(ack, forKey: .ack)
-            try container.encode(delivery, forKey: .delivery)
-            try container.encodeIfPresent(effect, forKey: .effect)
+            try container.encodeIfPresent(ack, forKey: .ack)
+            try container.encode(outcome, forKey: .outcome)
         case let .preview(job, reply):
             try container.encode("preview", forKey: .kind)
             try container.encode(job, forKey: .job)
@@ -4299,6 +4306,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     let appearance: Appearance
     let density: Density
     let doubleClickSends: Bool
+    let firstRun: Bool
     let formatScope: PickerFormatScope
     let formats: [PickerFormat]
     let forms: [PickerForm]
@@ -4323,6 +4331,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case appearance = "appearance"
         case density = "density"
         case doubleClickSends = "double_click_sends"
+        case firstRun = "first_run"
         case formatScope = "format_scope"
         case formats = "formats"
         case forms = "forms"
@@ -6682,6 +6691,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let defaultKeyFormat: String?
     let editorEndpoint: SettingsEditorEndpoint
     let file: SettingsFile
+    let firstRun: Bool
     let foundLibraries: [FoundLibrary]?
     let keptBib: String?
     let keyRefusal: String?
@@ -6702,7 +6712,6 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let recommended: SettingsRecommendedState
     let resetUndo: SettingsUndo?
     let rowStates: [SettingsRowState]?
-    let sampleSelected: Bool
     let shortcut: String?
     let trayLibrary: TrayLibrary
     let trayPaste: TrayPaste
@@ -6729,6 +6738,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case defaultKeyFormat = "default_key_format"
         case editorEndpoint = "editor_endpoint"
         case file = "file"
+        case firstRun = "first_run"
         case foundLibraries = "found_libraries"
         case keptBib = "kept_bib"
         case keyRefusal = "key_refusal"
@@ -6749,7 +6759,6 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case recommended = "recommended"
         case resetUndo = "reset_undo"
         case rowStates = "row_states"
-        case sampleSelected = "sample_selected"
         case shortcut = "shortcut"
         case trayLibrary = "tray_library"
         case trayPaste = "tray_paste"
@@ -7543,6 +7552,19 @@ enum WordServerChange: String, Codable, Hashable, Sendable {
     case stop = "stop"
 }
 
+struct WriteLookup: Codable, Hashable, Sendable {
+    let operation: String
+    let session: String?
+}
+
+struct WriteOutcome: Codable, Hashable, Sendable {
+    let effect: DeliveryEffect?
+    let operation: String
+    let status: WriteStatus
+    let target: WriteTarget
+    let undo: String?
+}
+
 enum WriteProblem: String, Codable, Hashable, Sendable {
     case unknownProposal = "unknown-proposal"
     case proposalUnreadable = "proposal-unreadable"
@@ -7578,6 +7600,26 @@ enum WriteProblem: String, Codable, Hashable, Sendable {
     case stringConflict = "string-conflict"
     case keptByBetterBibtex = "kept-by-better-bibtex"
     case notDownloaded = "not-downloaded"
+}
+
+struct WriteResolution: Codable, Hashable, Sendable {
+    let outcome: WriteOutcome
+    let receipt: DeliveryReceipt?
+}
+
+enum WriteStatus: String, Codable, Hashable, Sendable {
+    case committed = "committed"
+    case undone = "undone"
+    case refused = "refused"
+    case unknown = "unknown"
+}
+
+enum WriteTarget: String, Codable, Hashable, Sendable {
+    case bibtex = "bibtex"
+    case zotero = "zotero"
+    case project = "project"
+    case document = "document"
+    case clipboard = "clipboard"
 }
 
 enum WritingPlace: String, Codable, Hashable, Sendable {

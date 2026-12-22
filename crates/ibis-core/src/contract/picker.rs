@@ -75,7 +75,9 @@ pub struct PickerOpenResult {
     /// Stable from library/open to its ibis/libraryChanged completion. The
     /// picker state's own revision continues advancing as the person types.
     pub revision: u64,
-    /// The libraries this opening searches: one today, or none before one is chosen.
+    /// The same Welcome decision as settings/read, suppressed for explicit files.
+    pub first_run: bool,
+    /// The selected source or the built-in library.
     pub libraries: Vec<PickerLibrary>,
     pub status: Vec<PickerStatus>,
     pub format_scope: PickerFormatScope,

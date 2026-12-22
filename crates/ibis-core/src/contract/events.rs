@@ -1,6 +1,6 @@
 //! Snapshots and subsequent ID-less ibis/changed notifications.
 use super::home::HomeJobState;
-use super::picker::{DeliveryAck, DeliveryEffect, DeliveryId, PickerOpenResult};
+use super::picker::{DeliveryAck, PickerOpenResult};
 use super::settings::Preferences;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -69,9 +69,8 @@ pub enum Event {
         job: Arc<HomeJobState>,
     },
     Delivery {
-        delivery: DeliveryId,
-        ack: DeliveryAck,
-        effect: Option<DeliveryEffect>,
+        ack: Option<DeliveryAck>,
+        outcome: super::write::WriteOutcome,
     },
     Preview {
         job: u64,

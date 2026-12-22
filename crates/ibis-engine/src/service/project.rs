@@ -89,6 +89,25 @@ impl From<Option<write::project::Appended>> for ProjectMutation {
     }
 }
 
+impl ProjectMutation {
+    pub fn outcome(&self, operation: &str) -> Option<write::WriteOutcome> {
+        use write::{WriteOutcome, WriteStatus, WriteTarget};
+        let (status, undo) = match self {
+            Self::Appended { undo, .. } => (WriteStatus::Committed, Some(undo.as_str().to_owned())),
+            Self::Unchanged => return None,
+            Self::Undone => (WriteStatus::Undone, None),
+            Self::Refused { .. } => (WriteStatus::Refused, None),
+        };
+        Some(WriteOutcome {
+            operation: operation.into(),
+            target: WriteTarget::Project,
+            status,
+            effect: None,
+            undo,
+        })
+    }
+}
+
 impl ProjectResult {
     /// Every key is in the file, as far as a check can say.
     pub fn settled(&self) -> bool {
@@ -180,7 +199,7 @@ impl Engine {
             return Ok(check);
         };
         let mut checked = if matches!(mutation, ProjectMutation::Appended { .. }) {
-            self.writing_prepared(writing, &request, &prepared, cancel)?
+            self.writing_prepared(writing, &request, &prepared, &Cancellation::default())?
         } else {
             check
         };
@@ -337,7 +356,10 @@ impl Engine {
             None
         };
         let read = ProjectRead::read(&path, None);
-        cancel.check()?;
+        // Cancellation cannot turn a committed mutation into a missing receipt.
+        if mutation.is_none() {
+            cancel.check()?;
+        }
         let mut answer = self.project_checks_checked(&read, &project_name(&path), &request.keys)?;
         answer.value.mutation = mutation.map(|mutation| {
             mutation.unwrap_or_else(|failure| ProjectMutation::Refused {

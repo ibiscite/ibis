@@ -72,6 +72,7 @@ impl Process {
             channel: process.0.clone(),
             changes: picker.then(|| process.0.changes()).transpose()?,
             subscribed: !picker,
+            session: None,
             grant_until: None,
             id: 0,
             editor: None,
@@ -105,6 +106,7 @@ impl Drop for Process {
 pub struct Stream {
     channel: Arc<relay::Channel>,
     subscribed: bool,
+    pub session: Option<String>,
     grant_until: Option<Instant>,
     pub changes: Option<relay::Changes>,
     id: u64,
@@ -549,10 +551,11 @@ impl Stream {
     }
 
     pub fn subscribe_desktop(&mut self) -> io::Result<()> {
-        let _: ChangeSnapshot = self.call::<shell_methods::ChangesSubscribe>(&Subscribe {
+        let snapshot: ChangeSnapshot = self.call::<shell_methods::ChangesSubscribe>(&Subscribe {
             desktop: true,
             ..Subscribe::default()
         })?;
+        self.session = snapshot.session;
         self.subscribed = true;
         Ok(())
     }
@@ -574,7 +577,8 @@ impl Stream {
     }
 
     pub fn subscribe(&mut self) -> io::Result<()> {
-        let _: ChangeSnapshot = self.call::<shell_methods::ChangesSubscribe>(&Subscribe::default())?;
+        let snapshot: ChangeSnapshot = self.call::<shell_methods::ChangesSubscribe>(&Subscribe::default())?;
+        self.session = snapshot.session;
         self.subscribed = true;
         Ok(())
     }
@@ -592,6 +596,14 @@ impl Stream {
             self.channel.close();
         }
         result
+    }
+
+    pub fn lookup(&mut self, delivery: DeliveryId, session: Option<String>) -> io::Result<Option<DeliveryReceipt>> {
+        self.call::<shell_methods::WriteLookup>(&ibis_core::contract::write::WriteLookup {
+            operation: delivery.into(),
+            session,
+        })
+        .map(|reply| reply.receipt)
     }
 
     pub fn acknowledge(
@@ -833,6 +845,7 @@ mod tests {
                 method if method.starts_with("preview/") => decode::<PreviewReply>(reply.clone(), *id).map(drop),
                 "diagnostics/report" => decode::<DiagnosticsReport>(reply.clone(), *id).map(drop),
                 "picker/change-format" => decode::<PickerState>(reply.clone(), *id).map(drop),
+                "write/lookup" => decode::<ibis_core::contract::write::WriteResolution>(reply.clone(), *id).map(drop),
                 "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
                 "picker/project-undo" => decode::<ProjectUndoResult>(reply.clone(), *id).map(drop),
                 "system/action" => decode::<SystemActionResult>(reply.clone(), *id).map(drop),

@@ -304,6 +304,9 @@ internal static class EngineMethods
     /// <summary>Copy or paste the previewed citation; held open until the shell's native write ends.</summary>
     internal static EngineMethod<PickerDeliverRequest, PickerDeliverResult> PickerDeliver { get; } =
         new(ActionIdConverter.Wire(ActionId.PickerDeliver), false, 2000, EngineContractJson.Default.PickerDeliverRequest, EngineReader.For<PickerDeliverResult>());
+    /// <summary>Reconcile one operation after a lost reply, without repeating it.</summary>
+    internal static EngineMethod<WriteLookup, WriteResolution> WriteLookup { get; } =
+        new("write/lookup", true, 10000, EngineContractJson.Default.WriteLookup, EngineReader.For<WriteResolution>());
     /// <summary>The receipt for the native effect, in the picker's words.</summary>
     internal static EngineMethod<PickerDeliveryReceiptRequest, DeliveryReceipt> PickerDeliveryReceipt { get; } =
         new("picker/delivery-receipt", false, 30000, EngineContractJson.Default.PickerDeliveryReceiptRequest, EngineReader.For<DeliveryReceipt>());
@@ -392,7 +395,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineReader.For<HomeJobState>());
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/select", "preview/act", "preview/place", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/browse", "home/overview", "home/start", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/select", "preview/act", "preview/place", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/browse", "home/overview", "home/start", "home/cancel"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -494,6 +497,8 @@ internal static class EngineMethods
 [JsonSerializable(typeof(WatchRequest))]
 [JsonSerializable(typeof(WelcomeLookupRequest))]
 [JsonSerializable(typeof(WelcomeLookupResult))]
+[JsonSerializable(typeof(WriteLookup))]
+[JsonSerializable(typeof(WriteResolution))]
 internal sealed partial class EngineContractJson : JsonSerializerContext;
 
 // Use the generated polymorphism tables for writing. On input only, replace
@@ -1890,9 +1895,8 @@ public sealed partial record EventWordSuggestion(
 public sealed partial record EventJob(
     [property: JsonPropertyName("job"), JsonRequired] HomeJobState Job) : Event;
 public sealed partial record EventDelivery(
-    [property: JsonPropertyName("ack"), JsonRequired] DeliveryAck Ack,
-    [property: JsonPropertyName("delivery"), JsonRequired] string Delivery,
-    [property: JsonPropertyName("effect")] DeliveryEffect? Effect = null) : Event;
+    [property: JsonPropertyName("outcome"), JsonRequired] WriteOutcome Outcome,
+    [property: JsonPropertyName("ack")] DeliveryAck? Ack = null) : Event;
 public sealed partial record EventPreview(
     [property: JsonPropertyName("job"), JsonRequired] ulong Job,
     [property: JsonPropertyName("reply"), JsonRequired] PreviewWireReply Reply) : Event;
@@ -4305,6 +4309,7 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("appearance"), JsonRequired] Appearance Appearance,
     [property: JsonPropertyName("density"), JsonRequired] Density Density,
     [property: JsonPropertyName("double_click_sends"), JsonRequired] bool DoubleClickSends,
+    [property: JsonPropertyName("first_run"), JsonRequired] bool FirstRun,
     [property: JsonPropertyName("format_scope"), JsonRequired] PickerFormatScope FormatScope,
     [property: JsonPropertyName("formats"), JsonRequired] PickerFormat[] Formats,
     [property: JsonPropertyName("forms"), JsonRequired] PickerForm[] Forms,
@@ -6374,6 +6379,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("changed_rows"), JsonRequired] SettingsRowId[] ChangedRows,
     [property: JsonPropertyName("editor_endpoint"), JsonRequired] SettingsEditorEndpoint EditorEndpoint,
     [property: JsonPropertyName("file"), JsonRequired] SettingsFile File,
+    [property: JsonPropertyName("first_run"), JsonRequired] bool FirstRun,
     [property: JsonPropertyName("keys"), JsonRequired] SettingsKey[] Keys,
     [property: JsonPropertyName("libraries"), JsonRequired] SettingsLibrary[] Libraries,
     [property: JsonPropertyName("library_extensions"), JsonRequired] string[] LibraryExtensions,
@@ -6384,7 +6390,6 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("pinned_styles"), JsonRequired] SettingsCatalogueOption[] PinnedStyles,
     [property: JsonPropertyName("preferences"), JsonRequired] SettingsPreferences Preferences,
     [property: JsonPropertyName("recommended"), JsonRequired] SettingsRecommendedState Recommended,
-    [property: JsonPropertyName("sample_selected"), JsonRequired] bool SampleSelected,
     [property: JsonPropertyName("tray_library"), JsonRequired] TrayLibrary TrayLibrary,
     [property: JsonPropertyName("tray_paste"), JsonRequired] TrayPaste TrayPaste,
     [property: JsonPropertyName("version"), JsonRequired] string Version,
@@ -7264,6 +7269,17 @@ internal sealed class WordServerChangeConverter : JsonConverter<WordServerChange
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record WriteLookup(
+    [property: JsonPropertyName("operation"), JsonRequired] string Operation,
+    [property: JsonPropertyName("session")] string? Session = null);
+
+public sealed partial record WriteOutcome(
+    [property: JsonPropertyName("operation"), JsonRequired] string Operation,
+    [property: JsonPropertyName("status"), JsonRequired] WriteStatus Status,
+    [property: JsonPropertyName("target"), JsonRequired] WriteTarget Target,
+    [property: JsonPropertyName("effect")] DeliveryEffect? Effect = null,
+    [property: JsonPropertyName("undo")] string? Undo = null);
+
 [JsonConverter(typeof(WriteProblemConverter))]
 public enum WriteProblem { UnknownProposal, ProposalUnreadable, StoreUnreadable, NotSaved, TooMany, TooLarge, Decided, Invalid, NoTarget, UnknownLibrary, UnknownReference, LibraryKind, AlreadyInLibrary, NotOpen, Changed, FolderChanged, KeyTaken, NoFreeKey, Damaged, Repeated, Unreadable, BackupFailed, NotWritten, Cancelled, AddingDisabled, ZoteroAuthorization, ZoteroWrite, LookupOff, LookupNotFound, LookupUnavailable, ZoteroReadOnly, StringConflict, KeptByBetterBibtex, NotDownloaded }
 
@@ -7351,6 +7367,72 @@ internal sealed class WriteProblemConverter : JsonConverter<WriteProblem>
         (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown WriteProblem");
 
     public override void Write(Utf8JsonWriter writer, WriteProblem value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record WriteResolution(
+    [property: JsonPropertyName("outcome"), JsonRequired] WriteOutcome Outcome,
+    [property: JsonPropertyName("receipt")] DeliveryReceipt? Receipt = null);
+
+[JsonConverter(typeof(WriteStatusConverter))]
+public enum WriteStatus { Committed, Undone, Refused, Unknown }
+
+internal sealed class WriteStatusConverter : JsonConverter<WriteStatus>
+{
+    internal static WriteStatus? Parse(string? wire) => wire switch
+    {
+        "committed" => WriteStatus.Committed,
+        "undone" => WriteStatus.Undone,
+        "refused" => WriteStatus.Refused,
+        "unknown" => WriteStatus.Unknown,
+        _ => null,
+    };
+
+    internal static string Wire(WriteStatus value) => value switch
+    {
+        WriteStatus.Committed => "committed",
+        WriteStatus.Undone => "undone",
+        WriteStatus.Refused => "refused",
+        WriteStatus.Unknown => "unknown",
+        _ => throw new JsonException($"Unknown WriteStatus {value}"),
+    };
+
+    public override WriteStatus Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown WriteStatus");
+
+    public override void Write(Utf8JsonWriter writer, WriteStatus value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonConverter(typeof(WriteTargetConverter))]
+public enum WriteTarget { Bibtex, Zotero, Project, Document, Clipboard }
+
+internal sealed class WriteTargetConverter : JsonConverter<WriteTarget>
+{
+    internal static WriteTarget? Parse(string? wire) => wire switch
+    {
+        "bibtex" => WriteTarget.Bibtex,
+        "zotero" => WriteTarget.Zotero,
+        "project" => WriteTarget.Project,
+        "document" => WriteTarget.Document,
+        "clipboard" => WriteTarget.Clipboard,
+        _ => null,
+    };
+
+    internal static string Wire(WriteTarget value) => value switch
+    {
+        WriteTarget.Bibtex => "bibtex",
+        WriteTarget.Zotero => "zotero",
+        WriteTarget.Project => "project",
+        WriteTarget.Document => "document",
+        WriteTarget.Clipboard => "clipboard",
+        _ => throw new JsonException($"Unknown WriteTarget {value}"),
+    };
+
+    public override WriteTarget Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown WriteTarget");
+
+    public override void Write(Utf8JsonWriter writer, WriteTarget value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
 

@@ -777,6 +777,14 @@ pub(crate) fn library_root(settings: &Path) -> Result<PathBuf, ibis_core::contra
         .to_owned())
 }
 
+/// An unreadable store is not evidence of an empty profile.
+pub(crate) fn first_run(file: &Path, settings: &Settings) -> bool {
+    settings.portable.library.is_none()
+        && library_root(file)
+            .and_then(|root| crate::library::store::LocalLibrary::has_records(&root))
+            .is_ok_and(|has_records| !has_records)
+}
+
 fn online_default() -> bool {
     // Unit tests check the real default; their HTTP client refuses every outside host.
     if cfg!(test) {

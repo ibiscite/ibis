@@ -69,7 +69,7 @@ public sealed partial class PickerWindow
                     return;
 
                 ConfirmSettings(state);
-                if (state.Libraries.Length == 0)
+                if (state.FirstRun)
                 {
                     ShowWelcome(forceForeground);
                     if (pickerLink is null)

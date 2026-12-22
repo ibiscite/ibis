@@ -60,6 +60,8 @@ internal sealed class PickerEngine : IDisposable
     private readonly Dictionary<ulong, TaskCompletionSource<PreviewWireReply>> previewJobs = [];
     private IOException? changeFailure;
     internal event Action<Change>? Changed;
+    private readonly string program;
+    private readonly bool useDaemon;
 
     internal Task<PreviewWireReply> PreviewCompletion(ulong job)
     {
@@ -116,6 +118,8 @@ internal sealed class PickerEngine : IDisposable
     public PickerEngine(string program, bool useDaemon, Language interfaceLanguage = Language.EnUS)
     {
         this.interfaceLanguage = interfaceLanguage;
+        this.program = program;
+        this.useDaemon = useDaemon;
         lock (Gate)
         {
             relay = useDaemon ? shared ??= new Relay(program, true) : new Relay(program, false);
@@ -484,6 +488,18 @@ internal sealed class PickerEngine : IDisposable
         await GreetAsync(cancellation);
         var request = new PickerDeliverRequest(ContentHash: preview.ContentHash, Delivery: Guid.NewGuid().ToString("N"),
             Intent: intent, Ticket: preview.Ticket);
+        var lookup = new WriteLookup(request.Delivery, session);
+        async Task<DeliveryReceipt?> RecoverAsync()
+        {
+            // The original session owns the receipt even on a new relay.
+            try
+            {
+                using var recovery = new PickerEngine(program, useDaemon, language);
+                var reply = await recovery.CallAsync(EngineMethods.WriteLookup, lookup, cancellation);
+                return reply.Receipt;
+            }
+            catch (Exception error) when (error is IOException or Win32Exception) { return null; }
+        }
         DeliveryEffect effect = new DeliveryEffectWriteFailed();
         bool held = false;
         bool sent = false;
@@ -543,7 +559,7 @@ internal sealed class PickerEngine : IDisposable
         }
         catch (IOException) when (sent && effect is DeliveryEffectDestinationSent destination)
         {
-            return SentReceipt(destination);
+            return await RecoverAsync() ?? SentReceipt(destination);
         }
         catch (IOException) when (held && !cancellation.IsCancellationRequested)
         {
@@ -573,12 +589,13 @@ internal sealed class PickerEngine : IDisposable
                 return receipt;
             }, held ? heldAt : null);
         }
-        catch (IOException) when (sent && effect is DeliveryEffectDestinationSent destination)
+        catch (IOException) when (!cancellation.IsCancellationRequested)
         {
-            return SentReceipt(destination);
-        }
-        catch (IOException) when (!cancellation.IsCancellationRequested && (held || effect is DeliveryEffectUnknown))
-        {
+            if (await RecoverAsync() is { } recovered) return recovered;
+            if (sent && effect is DeliveryEffectDestinationSent destination) return SentReceipt(destination);
+            if (effect is DeliveryEffectPasteSent)
+                return new DeliveryReceipt(false, effect, Show: true, Text: SettingsDeclaration.Text("deliveryAppUnconfirmedGeneric"));
+            if (!held && effect is not DeliveryEffectUnknown) throw;
             var word = effect switch
             {
                 DeliveryEffectUnknown { Uncertainty: PasteUncertainty.CtrlHeld } => "deliveryCtrlHeld",

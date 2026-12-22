@@ -1355,7 +1355,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
             backup_folder.as_ref(),
         ),
         recommended: recommended(portable, &preferences),
-        sample_selected: portable.library.is_none(),
+        first_run: super::first_run(file, settings),
         unpaywall_email: portable.unpaywall_email.clone(),
         kept_bib: settings.device.kept_bib.as_ref().map(|file| file.display().to_string()),
         editor_endpoint: SettingsEditorEndpoint {
@@ -2298,6 +2298,22 @@ mod tests {
     }
 
     #[test]
+    fn welcome_requires_no_choice_and_an_empty_built_in_library() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("settings.json");
+        let mut settings = Settings::default();
+        assert!(result(&settings, &file, None).first_run);
+        settings.portable.library = Some(LibrarySetting::Bibtex(directory.path().join("invented.bib")));
+        assert!(!result(&settings, &file, None).first_run);
+        settings.portable.library = None;
+        let mut library = crate::library::store::LocalLibrary::open_in(directory.path()).unwrap();
+        assert!(result(&settings, &file, None).first_run);
+        let fields = serde_json::from_value(serde_json::json!({"type":"book","title":"Invented tides"})).unwrap();
+        library.add(fields, None, None).unwrap().published.unwrap();
+        assert!(!result(&settings, &file, None).first_run);
+    }
+
+    #[test]
     fn the_recommended_settings_apply_clear_and_say_when_customised() {
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
@@ -2327,7 +2343,7 @@ mod tests {
         assert_eq!(applied.recommended.login_on, RecommendedState::On);
         assert_eq!(applied.recommended.login_off, RecommendedState::Customised);
         assert_eq!(applied.recommended.login_unconfirmed, RecommendedState::Customised);
-        assert!(applied.sample_selected);
+        assert!(applied.first_run);
         // The person's own choice stays theirs if the default ever changes.
         assert_eq!(owner.read().settings.portable.online_actions, Some(true));
     }

@@ -348,6 +348,18 @@ mod tests {
     }
 
     #[test]
+    fn revocation_after_enqueue_blocks_dispatch_only_for_the_revoked_grant() {
+        for allowed in [false, true] {
+            let (send, changes) = mpsc::channel();
+            send.send(json!({"sequence":1, "event":{"kind":"opened"}})).unwrap();
+            drop(send);
+            let mut output = Vec::new();
+            stream(&mut output, changes, "", || allowed).unwrap();
+            assert_eq!(String::from_utf8(output).unwrap().contains("opened"), allowed);
+        }
+    }
+
+    #[test]
     fn a_pane_holds_one_picker_session_by_its_own_id() {
         let program = program();
         assert!(program.exists(), "build the ibis binary first: {}", program.display());
@@ -380,6 +392,13 @@ mod tests {
             json!({"app":null,"language":"en-US","presentation":{"word_pane":true}}),
         );
         assert!(opened["result"]["state"].is_object(), "{opened}");
+        for method in ["changes/subscribe", "write/lookup"] {
+            assert!(
+                shells
+                    .call(&json!({"session":session,"frame":{"method":method,"params":{}}}))
+                    .is_none()
+            );
+        }
         let changes = shells.follow(&json!({"session":session})).ok().unwrap();
         assert!(shells.follow(&json!({"session":session})).is_err());
         assert!(shells.follow(&json!({"session":"invented-pane-0002"})).is_err());
@@ -433,5 +452,15 @@ mod tests {
             true
         );
         assert!(!profile.join("picker-draft.json").exists());
+        assert_eq!(shells.lock().len(), 2);
+        shells.release_idle();
+        assert_eq!(shells.lock().len(), 2);
+        shells.revoke();
+        assert!(shells.follow(&json!({"session":session, "sequence":1})).is_err());
+        assert!(
+            shells
+                .call(&json!({"session":session, "frame":{"method":"changes/subscribe","params":{"sequence":1}}}))
+                .is_none()
+        );
     }
 }

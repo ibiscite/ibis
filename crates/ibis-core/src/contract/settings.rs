@@ -1302,8 +1302,8 @@ pub struct SettingsResult {
     pub row_states: Vec<SettingsRowState>,
     /// Whether the recommended settings are on, customised or off, with the word to show.
     pub recommended: SettingsRecommendedState,
-    /// Welcome checks Sample for isolated practice until a library is chosen.
-    pub sample_selected: bool,
+    /// No selected source and no records in the built-in library.
+    pub first_run: bool,
     /// The email sent to Unpaywall, if one is set.
     pub unpaywall_email: Option<String>,
     /// The `.bib` Ibis keeps of the open libraries, if one is chosen.

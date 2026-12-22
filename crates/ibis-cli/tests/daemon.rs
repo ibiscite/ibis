@@ -2795,6 +2795,17 @@ fn shell_replies_are_captured_for_the_shells() {
         "delivery":"0123456789abcdef0123456789abcdef", "effect":{"outcome":"copied","reason":null},"attempted_paste":false,"language":"en-US"
     }))));
 
+    transcripts.push((
+        "write-lookup",
+        shell_turn(
+            engine,
+            "write/lookup",
+            json!({
+                "operation":"0123456789abcdef0123456789abcdef"
+            }),
+        ),
+    ));
+
     // The library changes on disk after the preview was made.
     std::fs::write(&library, format!("{}{BRIDGE}", LANTERN.replace("2026", "2027"))).unwrap();
     transcripts.push((
@@ -3819,6 +3830,67 @@ fn a_broken_reply_closes_the_relay_without_replaying_a_change() {
     }
 }
 
+#[test]
+fn welcome_and_picker_agree_on_the_default_library() {
+    let home = Home::new();
+    let mut shell = PrivateEngine::start(&home);
+    let settings = shell.call("settings/read", json!({"operation":"read"}));
+    let opened = shell.call("library/open", json!({"language":"en-US"}));
+    assert_eq!(settings["first_run"], true);
+    assert_eq!(opened["first_run"], settings["first_run"]);
+    assert_eq!(opened["libraries"][0]["name"], "Ibis Library");
+    assert_eq!(opened["libraries"][0]["condition"], "ready");
+    assert_eq!(settings["tray_library"]["summary"], opened["libraries"][0]["name"]);
+    let file = home.library();
+    let chosen = shell.call("settings/change", json!({"operation":"choose-file","file":file}));
+    assert_eq!(chosen["first_run"], false);
+    let opened = shell.call("library/open", json!({"language":"en-US"}));
+    assert_eq!(opened["first_run"], false);
+    shell.close();
+}
+
+#[test]
+fn lost_bib_reply_recovers_only_the_owners_exact_undo_after_restart() {
+    let home = Home::new();
+    let path = home.library();
+    let before = std::fs::read(&path).unwrap();
+    let mut writer = PrivateEngine::start(&home);
+    let snapshot = writer.call("changes/subscribe", json!({}));
+    let mut params = json!({"action":"replace","path":path,"find":"Lantern","replace":"Beacon","fields":["title"]});
+    let preview = writer.call("bib/run", params.clone());
+    let operation = &preview["changes"]["confirm"];
+    assert!(operation.is_string(), "{preview}");
+    params["apply"] = operation.clone();
+    write_frame(
+        &mut writer.input,
+        &json!({"jsonrpc":"2.0", "id":writer.next, "method":"bib/run", "params":params}),
+    )
+    .unwrap();
+    // The private engine exits with the reply still unread.
+    writer.close();
+    let applied = std::fs::read(&path).unwrap();
+    assert_ne!(applied, before);
+
+    let mut reader = PrivateEngine::start(&home);
+    let wrong = reader.reply("write/lookup", json!({"operation":operation, "session":"other"}));
+    assert_eq!(wrong["error"]["data"]["code"], "not-found");
+    let recovered = reader.call(
+        "write/lookup",
+        json!({"operation":operation, "session":snapshot["session"]}),
+    );
+    let outcome = &recovered["outcome"];
+    assert_eq!(outcome["target"], "bibtex");
+    assert_eq!(outcome["status"], "committed");
+    assert_eq!(std::fs::read(&path).unwrap(), applied);
+    let undo = json!({"action":"undo", "path":path, "token":outcome["undo"]});
+    assert_eq!(reader.call("bib/run", undo.clone())["outcome"], "undone");
+    assert_eq!(reader.call("bib/run", undo)["outcome"], "refused");
+    let last = reader.call("write/lookup", json!({"operation":outcome["undo"]}));
+    assert_eq!(last["outcome"]["status"], "undone");
+    assert_eq!(std::fs::read(path).unwrap(), before);
+    reader.close();
+}
+
 const WORD_ID: &str = "1234567890abcdef1234567890abcdef";
 
 fn word_turn(home: &Home, mode: &str) -> (PrivateEngine, Value) {
@@ -3870,8 +3942,9 @@ fn word_outcome(home: &Home) -> Value {
     let bytes = std::fs::read(home.config().join(PICKER_PROFILE).join("deliveries.json")).unwrap();
     let log: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(log["entries"].as_array().unwrap().len(), 1);
-    assert_eq!(log["entries"][0]["id"], WORD_ID);
-    log["entries"][0]["effect"].clone()
+    let outcome = &log["entries"][0]["outcome"];
+    assert_eq!(outcome["operation"], WORD_ID);
+    outcome.clone()
 }
 
 fn assert_no_second_grant(home: &Home, mode: &str) {
@@ -3942,7 +4015,7 @@ fn interrupt_word(mode: &str, restart: bool) {
                     )
                     .unwrap();
                     wait_for("committed Word outcome", READINESS_TIMEOUT, || {
-                        (word_outcome(&home)["outcome"] == "word-inserted")
+                        (word_outcome(&home)["status"] == "committed")
                             .then_some(())
                             .ok_or("still unknown")
                     })
@@ -3977,21 +4050,67 @@ fn interrupt_word(mode: &str, restart: bool) {
         assert_no_second_grant(&home, mode);
         let expected = usize::from(matches!(phase, DuringInsert | BeforeReceipt | AfterReceipt));
         assert_eq!(document.len(), expected, "{phase:?}");
-        assert_eq!(
-            word_outcome(&home),
-            if phase == AfterReceipt {
-                json!({"outcome":"word-inserted"})
-            } else {
-                json!({"outcome":"unknown","uncertainty":"word-field"})
-            },
-            "{phase:?}"
-        );
+        let mut fresh = PrivateEngine::start_with_mode(&home, mode);
+        let recovered = fresh.call("write/lookup", json!({"operation":WORD_ID}));
+        assert_eq!(recovered["outcome"], word_outcome(&home));
+        if phase == AfterReceipt {
+            assert_eq!(recovered["receipt"]["effect"]["outcome"], "word-inserted");
+        } else {
+            assert_eq!(recovered["outcome"]["status"], "unknown");
+            assert!(recovered["receipt"].is_null());
+        }
+        fresh.close();
     }
 }
 
 #[test]
 fn word_disconnect_at_each_phase_never_replays() {
     interrupt_word("__picker_daemon", false);
+}
+
+#[test]
+fn subscribed_word_commit_survives_a_dropped_reply_with_one_write_and_one_receipt() {
+    let home = Home::new();
+    home.library();
+    let (mut writer, request) = word_turn(&home, "__picker_stdio");
+    let session = writer.call("changes/subscribe", json!({}))["session"].clone();
+    assert!(session.is_string());
+    let grant = writer.call("picker/deliver", request);
+    write_frame(&mut writer.input, &json!("held")).unwrap();
+    let mut document = vec![grant["text"].clone()];
+    write_frame(
+        &mut writer.input,
+        &json!({"jsonrpc":"2.0","id":writer.next,"method":"picker/delivery-receipt","params":word_receipt(WORD_ID)}),
+    )
+    .unwrap();
+    wait_for("committed receipt", READINESS_TIMEOUT, || {
+        (word_outcome(&home)["status"] == "committed")
+            .then_some(())
+            .ok_or("still unknown")
+    })
+    .unwrap();
+    drop(writer.output);
+    drop(writer.input);
+    writer.child.wait().unwrap();
+
+    let (mut reader, retry) = word_turn(&home, "__picker_stdio");
+    let lookup = json!({"operation":WORD_ID, "session":session});
+    assert_eq!(
+        reader.reply("write/lookup", json!({"operation":WORD_ID}))["error"]["data"]["code"],
+        "not-found"
+    );
+    let recovered = reader.call("write/lookup", lookup.clone());
+    assert_eq!(recovered["receipt"]["effect"]["outcome"], "word-inserted");
+    assert_eq!(recovered["receipt"]["counts_for_login"], false);
+    let refused = reader.reply("picker/deliver", retry);
+    if let Some(second) = refused.get("result") {
+        document.push(second["text"].clone());
+    }
+    assert_eq!(document.len(), 1);
+    assert_eq!(refused["error"]["data"]["code"], "already-delivered");
+    assert_eq!(reader.call("write/lookup", lookup), recovered);
+    assert_eq!(word_outcome(&home), recovered["outcome"]);
+    reader.close();
 }
 
 #[test]
@@ -4027,7 +4146,7 @@ fn a_refused_word_write_keeps_the_draft_with_a_fresh_ticket() {
     assert_eq!(state["query"], "lantern");
     let ticket = &state["screen"]["preview"]["ticket"];
     assert!(ticket.is_string() && ticket != &request["ticket"]);
-    assert_eq!(word_outcome(&home)["outcome"], "write-failed");
+    assert_eq!(word_outcome(&home)["effect"]["outcome"], "write-failed");
 }
 
 #[test]
@@ -4048,7 +4167,7 @@ fn reenter_word(home: &Home, mode: &str) {
     unrelated["effect"] = json!({"outcome":"paste-sent"});
     let invalid = shell.reply("picker/delivery-receipt", unrelated);
     assert_eq!(invalid["error"]["data"]["code"], "bad-input", "{invalid}");
-    assert_eq!(word_outcome(home)["outcome"], "unknown");
+    assert_eq!(word_outcome(home)["status"], "unknown");
     let (mut rival, mut another) = word_turn(home, "__picker_stdio");
     another["delivery"] = json!("f".repeat(32));
     assert_eq!(
@@ -4060,7 +4179,7 @@ fn reenter_word(home: &Home, mode: &str) {
     shell.call("picker/format", json!({}));
     let document = [grant["text"].clone()];
     let receipt = shell.call("picker/delivery-receipt", word_receipt(WORD_ID));
-    assert_eq!(receipt["effect"], word_outcome(home));
+    assert_eq!(receipt["effect"], word_outcome(home)["effect"]);
     assert_eq!(receipt["effect"]["outcome"], "word-inserted");
     // Both acknowledgements wait behind the fenced write and its reply.
     // Saving the delivered citation can also update the settings view.
@@ -4083,9 +4202,9 @@ fn reenter_word(home: &Home, mode: &str) {
             continue;
         }
         assert_eq!(change["session"], snapshot["session"]);
-        assert_eq!(change["event"]["delivery"], WORD_ID);
+        assert_eq!(change["event"]["outcome"]["operation"], WORD_ID);
         assert_eq!(change["event"]["ack"], "held");
-        effects.push(change["event"]["effect"].clone());
+        effects.push(change["event"]["outcome"]["effect"].clone());
     }
     assert_eq!(effects, [Value::Null, receipt["effect"].clone()]);
     assert_no_second_grant(home, mode);
@@ -4123,10 +4242,7 @@ fn stalled_word(home: &Home, mode: &str) {
     })
     .unwrap();
     assert!(start.elapsed() >= budget);
-    assert_eq!(
-        word_outcome(home),
-        json!({"outcome":"unknown","uncertainty":"word-field"})
-    );
+    assert_eq!(word_outcome(home)["status"], "unknown");
     assert_no_second_grant(home, mode);
 }
 
@@ -4148,7 +4264,7 @@ fn a_partial_or_dripping_ack_cannot_extend_the_grant() {
         })
         .unwrap();
         assert!(start.elapsed() >= budget);
-        assert_eq!(word_outcome(&home)["outcome"], "unknown");
+        assert_eq!(word_outcome(&home)["status"], "unknown");
         assert_no_second_grant(&home, "__picker_stdio");
     }
 }
@@ -5583,6 +5699,9 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
 
     let decide = |choice| json!({"action":"review-ai-addition","decision":{"choice":choice,"id":id}});
     assert_eq!(shell.call("system/reference-change", decide("add"))["completed"], true);
+    let receipt = shell.call("write/lookup", json!({"operation":id}));
+    assert_eq!(receipt["outcome"]["target"], "project");
+    assert_eq!(receipt["outcome"]["undo"], id);
     let added = std::fs::read_to_string(&destination).unwrap();
     assert!(
         added.contains("@book{lantern,") && added.contains("Added by AI"),
@@ -5596,6 +5715,10 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
         true
     );
     assert_eq!(shell.call("system/action", read)["state"]["unreviewed"], json!([]));
+    assert_eq!(
+        shell.call("write/lookup", json!({"operation":id}))["outcome"]["status"],
+        "undone"
+    );
     assert!(std::fs::read_to_string(&destination).unwrap().is_empty());
     assert_eq!(std::fs::read_to_string(&library).unwrap(), LANTERN);
     shell.close();
