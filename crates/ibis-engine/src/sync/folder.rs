@@ -183,15 +183,6 @@ impl Folder {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(unavailable)?;
-        tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS sync_state (
-                 singleton INTEGER PRIMARY KEY CHECK(singleton=1), folder TEXT NOT NULL, state BLOB NOT NULL
-             );
-             CREATE TABLE IF NOT EXISTS sync_out (
-                 counter INTEGER PRIMARY KEY, line BLOB NOT NULL
-             );",
-        )
-        .map_err(unavailable)?;
         let existing: Option<String> = tx
             .query_row("SELECT folder FROM sync_state", [], |row| row.get(0))
             .optional()
@@ -892,12 +883,9 @@ pub(crate) fn health(db: &Connection) -> Result<Option<SyncHealth>> {
 }
 
 fn paired(db: &Connection) -> Result<bool> {
-    db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='sync_state' AND type='table')",
-        [],
-        |row| row.get(0),
-    )
-    .map_err(unavailable)
+    db.prepare("SELECT 1 FROM sync_state")
+        .and_then(|mut rows| rows.exists([]))
+        .map_err(unavailable)
 }
 
 fn read_state(db: &Connection) -> Result<State> {
