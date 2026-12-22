@@ -771,7 +771,7 @@ fn change(
 }
 
 /// How a preference is kept in the saved file.
-trait Saved {
+pub trait Saved {
     type As;
     fn saved(self) -> Self::As;
 }
@@ -806,7 +806,7 @@ impl Saved for InterfaceLanguage {
 }
 
 macro_rules! saved_preferences {
-    ($($variant:ident $field:ident: $type:ty,)*) => {
+    ($($variant:ident $field:ident: $type:ident $control:tt $row:tt,)*) => {
         /// Each preference as the saved settings resolve it.
         pub(crate) fn preferences(portable: &Portable) -> Preferences {
             Preferences { $($field: portable.$field(),)* }
