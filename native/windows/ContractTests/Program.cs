@@ -396,6 +396,22 @@ static void CheckTaggedReplies()
 
 static void CheckPreviewReplies()
 {
+    var zoom = new PreviewScale();
+    if (zoom.FitWidth(400, 800) != 0.5f || zoom.FitWidth(1200, 800) != 1.5f ||
+        zoom.FitWidth(100, 800) != 0.25f || zoom.FitWidth(4000, 800) != 4f)
+        throw new Exception("Fit Width must follow the available width within the zoom limits.");
+
+    zoom.ObserveZoom(4);
+    if (!zoom.FitsWidth)
+        throw new Exception("Scrolling at the fitted zoom must keep Fit Width active.");
+    zoom.ObserveZoom(2);
+    if (zoom.FitsWidth)
+        throw new Exception("A pinch must stop Fit Width.");
+    zoom.FitWidth(600, 800);
+    zoom.ManualZoom();
+    if (zoom.FitsWidth)
+        throw new Exception("A zoom button must stop Fit Width.");
+
     // A PDF inch spans 96 logical pixels at any raster resolution.
     foreach (uint scale in new uint[] { 1000, 2000 })
         if (Math.Abs(72 * scale / 1000 * PreviewScale.DipPerPixel(scale) - 96) > 0.001)

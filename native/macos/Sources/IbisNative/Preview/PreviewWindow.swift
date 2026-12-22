@@ -55,7 +55,6 @@ final class PreviewReader: ObservableObject {
     private var nextJump = 0
     private var citeAnchor: Int?
     private var compactOpening = false
-    private var queuedLocation: (printed: String?, find: String?)?
     var didOpen: ((PreviewDocumentInfo) -> Void)?
     weak var window: NSWindow?
 
@@ -116,10 +115,9 @@ final class PreviewReader: ObservableObject {
                     return
                 }
                 self.openTask = nil
-                self.document = document
-                self.current = document.openAt
-                if let first = document.first { self.pageInfo[first.page] = first }
-                if !compact { self.move(to: document.openAt, rememberFrom: false) }
+                self.setDocument(document, compact: compact)
+                self.didOpen?(document)
+                guard self.document != nil else { return }
                 if let missing = document.requestedMissing {
                     self.status = self.word("no-printed-page", [("page", missing)])
                 }
@@ -127,16 +125,7 @@ final class PreviewReader: ObservableObject {
                     self.loadOutline()
                     self.act(.passages, quiet: true)
                 }
-                if let query = self.initialQuery, !query.isEmpty {
-                    self.query = query
-                    self.showFind = true
-                    self.find(query, moveToFirst: true)
-                }
-                if let location = self.queuedLocation {
-                    self.queuedLocation = nil
-                    self.applyOpen(printed: location.printed, find: location.find)
-                }
-                self.didOpen?(document)
+                self.applyOpen(request, find: self.initialQuery, reopening: false)
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 self.openTask = nil
@@ -152,7 +141,7 @@ final class PreviewReader: ObservableObject {
         Task { [weak self, client] in self?.keys = (try? await client.shortcuts()) ?? [] }
     }
 
-    func close() {
+    func close(rememberPlace: Bool = true) {
         openTask?.cancel()
         openTask = nil
         searchTask?.cancel()
@@ -163,7 +152,7 @@ final class PreviewReader: ObservableObject {
         actTask?.cancel()
         if let document {
             let place = current
-            let remember = !compactOpening
+            let remember = rememberPlace && !compactOpening
             Task { [client] in
                 if remember { try? await client.remember(place, in: document.doc) }
                 await client.close(document.doc)
@@ -172,20 +161,39 @@ final class PreviewReader: ObservableObject {
         document = nil
     }
 
-    func applyOpen(printed: String?, find: String?) {
-        guard printed != nil || find != nil else { return }
-        guard isReady else {
-            queuedLocation = (printed, find)
-            return
+    func setDocument(_ document: PreviewDocumentInfo, compact: Bool) {
+        self.document = document
+        current = document.openAt
+        if let first = document.first { pageInfo[first.page] = first }
+        if !compact { move(to: document.openAt, rememberFrom: false) }
+    }
+
+    func needsPickerDocument(_ incoming: PreviewDocumentInfo) -> Bool {
+        !connectedPicker() || document?.doc.generation != incoming.doc.generation || document?.reference != incoming.reference
+    }
+
+    func applyOpen(_ request: PreviewOpenRequest, find: String?, reopening: Bool) {
+        if reopening, let anchor = request.handoff {
+            pageLookupTask?.cancel()
+            cancelPage()
+            document?.anchor = anchor
+            currentMatch = nil
+            move(to: PreviewPlace(anchor.place))
+            if searching, find == nil { self.find(query) }
         }
         if let find, !find.isEmpty {
             query = find
             showFind = true
-            self.find(find, moveToFirst: true)
-        } else if let printed {
+            self.find(find, moveToFirst: request.handoff == nil)
+        } else if reopening, request.handoff == nil, let printed = request.printed {
             self.printed = printed
             showGo = true
             goToPrinted()
+        }
+        if let page = request.pendingCitation {
+            retryAction = (.cite, false, nil)
+            printed = ""
+            askedPage = page
         }
     }
 
@@ -608,7 +616,7 @@ final class PreviewNativeWindow: NSWindow {
 
 @MainActor
 final class PreviewWindow: NSWindowController, NSWindowDelegate {
-    let reader: PreviewReader
+    private(set) var reader: PreviewReader
     private let closed: () -> Void
 
     init(reader: PreviewReader, closed: @escaping () -> Void) {
@@ -639,8 +647,29 @@ final class PreviewWindow: NSWindowController, NSWindowDelegate {
         reader.open()
     }
 
+    func reuse(from candidate: PreviewWindow, fromPicker: Bool) {
+        let incoming = candidate.reader
+        guard let document = incoming.document else { return }
+        if fromPicker && reader.needsPickerDocument(document) {
+            // A document handle belongs to the engine connection that opened it.
+            reader.close(rememberPlace: false)
+            reader = incoming
+            reader.window = window
+            (window as? PreviewNativeWindow)?.reader = incoming
+            let content = candidate.window?.contentViewController
+            candidate.window?.contentViewController = nil
+            window?.contentViewController = content
+        } else {
+            reader.applyOpen(incoming.request, find: incoming.initialQuery, reopening: true)
+            incoming.close(rememberPlace: false)
+            incoming.window = nil
+        }
+        candidate.close()
+        showWindow(nil)
+    }
+
     func windowWillClose(_ notification: Notification) {
-        reader.close()
+        if reader.window === window { reader.close() }
         closed()
     }
 }

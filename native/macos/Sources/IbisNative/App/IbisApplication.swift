@@ -644,13 +644,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
         reader.didOpen = { [weak self, weak preview] document in
             guard let self else { return }
-            if request.handoff == nil, !document.identity.isEmpty, let existing = self.previewWindows.first(where: {
-                $0.key != identifier && $0.value.reader.document?.identity == document.identity
-                    && $0.value.reader.document?.anchor.revision == document.anchor.revision
+            if let preview, let existing = self.previewWindows.first(where: {
+                $0.key != identifier && $0.value.reader.document?.matches(document) == true
             })?.value {
-                existing.showWindow(nil)
-                existing.reader.applyOpen(printed: request.printed, find: find)
-                preview?.close()
+                existing.reuse(from: preview, fromPicker: fromPicker)
             }
             self.recordPreview(key, document: document)
         }

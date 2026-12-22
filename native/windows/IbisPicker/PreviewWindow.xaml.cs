@@ -186,8 +186,7 @@ public sealed partial class PreviewWindow : Window
             }
             _ = LoadOutline(opened);
             _ = RunAction("passages", quiet: true);
-            if (!string.IsNullOrWhiteSpace(initialFind) && ShowFind())
-                FindField.Text = initialFind;
+            ApplyFind(initialFind, handoff);
         }
         catch (OperationCanceledException)
         {
@@ -226,7 +225,7 @@ public sealed partial class PreviewWindow : Window
             pendingOpen = pending with { Origin = picker, Turn = turn, Refresh = refresh, Alias = alias, Library = library };
         else
             pendingOpen = new(picker, turn, refresh, printed, find, cite, alias, library, anchor, peek);
-        if (anchor is not null || peek is not null || picker != origin)
+        if (picker != origin)
             loadOperation?.Cancel();
         if (xamlRoot is not null && !opening)
             _ = ApplyOpenRequests();
@@ -242,7 +241,8 @@ public sealed partial class PreviewWindow : Window
             while (pendingOpen is { } request && !lifetime.IsCancellationRequested)
             {
                 pendingOpen = null;
-                if (request.Handoff is not null || request.Peek is not null || request.Origin != origin || request.Origin is not null && request.Alias is { Kind: "item" } alias && alias != target)
+                if (request.Origin != origin || request.Origin is not null &&
+                    request.Alias is { Kind: "item" } alias && alias != target)
                 {
                     cancelPageField?.Invoke();
                     initialPage = initialFind = null;
@@ -286,21 +286,24 @@ public sealed partial class PreviewWindow : Window
                 if (document is not { Pages: > 0 } opened || lifetime.IsCancellationRequested)
                     continue;
 
-                if (request.Printed is { } printed)
+                if (request.Handoff is { } anchor)
+                {
+                    cancelPageField?.Invoke();
+                    handoff = anchor;
+                    moveToFirstMatch = false;
+                    await Navigate(PreviewEngine.Place(anchor.Place), jump: true);
+                    if (anchor.Quote is { Length: > 0 } quote)
+                        SetNotice(quote);
+                }
+                else if (request.Printed is { } printed)
                 {
                     cancelPageField?.Invoke();
                     if (await ResolvePrintedPage(opened, "preview-go-to-page", printed, allowPhysical: true) is { } destination)
                         await Navigate(destination, jump: true);
                 }
-                if (!string.IsNullOrWhiteSpace(request.Find) && ShowFind())
-                {
-                    if (FindField.Text == request.Find && hits.Count > 0)
-                        MoveMatch(-matchIndex);
-                    else
-                        FindField.Text = request.Find;
-                }
+                ApplyFind(request.Find, request.Handoff);
                 if (request.Cite)
-                    await RunAction("cite");
+                    await RunAction("cite", toPage: request.Handoff is { } source ? PreviewEngine.Place(source.Place).Page : null);
             }
         }
         catch (OperationCanceledException) { }
@@ -503,12 +506,15 @@ public sealed partial class PreviewWindow : Window
 
     private void ViewportResized(object sender, SizeChangedEventArgs args)
     {
+        if (zoom.FitsWidth)
+            FitWidth();
         if (!navigating)
             _ = DrawTiles();
     }
 
     private void ViewportChanged(object sender, ScrollViewerViewChangedEventArgs args)
     {
+        zoom.ObserveZoom(Viewport.ZoomFactor);
         if (pageTops.Length < 3 || layingOut || navigating)
             return;
         if (args.IsIntermediate)

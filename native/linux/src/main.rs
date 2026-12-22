@@ -643,7 +643,7 @@ impl PickerApplication {
                     && window.picker.search.is_mapped()
                     && let Some(item) = window.picker.selected_item()
                 {
-                    window.picker.open_preview(&item, None, None);
+                    window.picker.open_preview(&item, Default::default());
                 }
             }
         ));
@@ -5427,7 +5427,13 @@ impl Picker {
             }
             PickerEffect::QuickLook { uris } => quick_look::show(self.search.upcast_ref(), uris),
             PickerEffect::Preview { item, printed } => {
-                self.open_preview(&item, printed, None);
+                self.open_preview(
+                    &item,
+                    preview_window::Location {
+                        printed,
+                        ..Default::default()
+                    },
+                );
                 true
             }
         };
@@ -6073,7 +6079,7 @@ impl Picker {
     fn preview_client(self: &Rc<Self>) -> preview_client::Client {
         let id = self.process.borrow().as_ref().map(Process::id);
         let picker = Rc::downgrade(self);
-        preview_client::Client::new(move |method, params| {
+        preview_client::Client::new(id, move |method, params| {
             let picker = picker.clone();
             Box::pin(async move {
                 let picker = picker
@@ -6093,12 +6099,7 @@ impl Picker {
         })
     }
 
-    fn open_preview(
-        self: &Rc<Self>,
-        item: &ItemRef,
-        page: Option<String>,
-        anchor: Option<(u64, ibis_core::contract::preview::PreviewAnchor)>,
-    ) {
+    fn open_preview(self: &Rc<Self>, item: &ItemRef, location: preview_window::Location) {
         let Some(app) = self
             .search
             .root()
@@ -6114,11 +6115,7 @@ impl Picker {
             self.preview_client(),
             preview_client::item_target(item),
             self.library_file.borrow().clone(),
-            preview_window::Location {
-                printed: page,
-                anchor,
-                ..Default::default()
-            },
+            location,
             move || {
                 if let Some(picker) = picker.upgrade() {
                     picker.enqueue(Input::Edit(PickerIntent::Preview));
@@ -6223,9 +6220,9 @@ impl Picker {
             preview_client::item_target(&id),
             self.library_file.borrow().clone(),
             revision,
-            Rc::new(move |anchor| {
+            Rc::new(move |location| {
                 if let Some(picker) = expand.upgrade().filter(|picker| picker.revision.get() == revision) {
-                    picker.open_preview(&id, None, Some((revision, anchor)));
+                    picker.open_preview(&id, location);
                 }
             }),
             Rc::new(move || {
