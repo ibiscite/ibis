@@ -1439,7 +1439,7 @@ mod tests {
 
     #[test]
     fn closed_profiles_require_a_choice_and_preserve_the_personal_id_in_the_saved_copy() {
-        let home = crate::test_support::scratch();
+        let home = crate::test_support::scratch().unwrap();
         // Port zero exercises the unreachable path without contacting a running app.
         let new = invented_profiles(home.path(), 0);
         let engine = new().unwrap();
@@ -1465,7 +1465,7 @@ mod tests {
     #[test]
     fn sharing_off_serves_the_chosen_private_copy_and_recovers_in_place() {
         use ibis_sources::zotero_local::closed::ClosedReader;
-        let home = crate::test_support::scratch();
+        let home = crate::test_support::scratch().unwrap();
         let cache = home.path().join("cache");
         let data = home.path().join("library");
         let path = data.join("zotero.sqlite");
@@ -1570,7 +1570,7 @@ mod tests {
 
     #[test]
     fn a_warm_file_check_advances_its_successful_read_time_without_reparsing() {
-        let dir = crate::test_support::scratch();
+        let dir = crate::test_support::scratch().unwrap();
         let path = dir.path().join("synthetic.bib");
         std::fs::write(&path, "@article{demo,title={Synthetic widgets}}").unwrap();
         let loads = Arc::new(ibis_sources::FileLoads::default());
@@ -1596,7 +1596,7 @@ mod tests {
 
     #[test]
     fn a_library_with_pdf_links_is_read_again_only_when_a_linked_file_changes() {
-        let dir = crate::test_support::scratch();
+        let dir = crate::test_support::scratch().unwrap();
         let path = dir.path().join("synthetic.bib");
         let library = |title: &str| {
             format!(
@@ -1653,7 +1653,7 @@ mod tests {
     #[test]
     fn owner_probe_refusal_names_sharing_off_and_the_same_engine_recovers() {
         use ibis_sources::zotero_source::discovery::{DiscoveryRoots, Platform, discover};
-        let home = crate::test_support::scratch();
+        let home = crate::test_support::scratch().unwrap();
         let roots = DiscoveryRoots::new(Platform::Linux, home.path().into(), None);
         let registry = home.path().join(".zotero/zotero");
         std::fs::create_dir_all(&registry).unwrap();
@@ -1687,7 +1687,7 @@ mod tests {
 
     #[test]
     fn readable_file_still_returns_results_when_watch_creation_fails() {
-        let dir = crate::test_support::scratch();
+        let dir = crate::test_support::scratch().unwrap();
         let path = dir.path().join("synthetic.bib");
         std::fs::write(&path, "@article{demo,title={Synthetic widgets},year={2026}}\n").unwrap();
         let engine = Engine::new().unwrap();
@@ -1742,7 +1742,7 @@ mod tests {
     }
     #[test]
     fn old_callbacks_cannot_replace_new_data_and_equal_hash_updates_still_replace_owner() {
-        let dir = crate::test_support::scratch();
+        let dir = crate::test_support::scratch().unwrap();
         let path = dir.path().join("synthetic.bib");
         let write = |title: &str| std::fs::write(&path, format!("@article{{demo,title={{{title}}}}}\n")).unwrap();
         write("Original");

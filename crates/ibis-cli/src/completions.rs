@@ -287,11 +287,11 @@ function __ibis_command
             if let Some(short) = arg.get_short() {
                 script.push_str(&format!(" -s {}", fish_quote(&short.to_string())));
             }
-            if takes_value(arg) {
-                script.push_str(" -r");
-            }
+            // Without -x, Fish offers files beside the values of a spaced option.
             if file_value(arg) {
-                script.push_str(" -F");
+                script.push_str(" -rF");
+            } else if takes_value(arg) {
+                script.push_str(" -x");
             }
             let choices = values(arg);
             if !choices.is_empty() {

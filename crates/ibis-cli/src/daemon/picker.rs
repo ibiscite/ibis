@@ -456,9 +456,9 @@ pub(super) fn app() -> io::Result<()> {
                     channel: Some(id),
                     ..writer.clone()
                 };
-                let result = app_session(shell, sender, events, &private);
-                if result.is_err() && std::env::var_os("IBIS_PICKER_TIMING").as_deref() == Some("1".as_ref()) {
-                    eprintln!(r#"{{"event":"picker-session","status":"disconnected"}}"#);
+                let started = crate::mcp::operation_start();
+                if app_session(shell, sender, events, &private).is_err() {
+                    crate::mcp::operation_status(started, "picker-session", "disconnected");
                 }
                 let _ = writer.send(
                     &serde_json::json!({"channel":id}),
