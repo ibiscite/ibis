@@ -244,7 +244,6 @@ fn named_non_copy(path: &str, before: &str, text: &str) -> bool {
                 "Reading list.html",
                 "Reading list.txt",
             ],
-            Some("Library/LibraryEngine.swift") => &["Ibis Library engine"],
             Some("Picker/PickerCitationShelf.swift") => &["Details Back", "Details Copy"],
             Some("Picker/PickerFormatMenu.swift") => &["Format Back", "Format Options", "Remember Format"],
             Some("Picker/PickerPractice.swift") => &["Sample References"],

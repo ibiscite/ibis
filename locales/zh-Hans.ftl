@@ -2381,8 +2381,6 @@ library-entries-to-check = { $count ->
 library-more-not-listed = { $count ->
    *[other] 另有 { $count } 个未列出。
 }
-library-window-passage-changed = 此 PDF 或段落已更改。请重新搜索以找到它。
-library-window-reference-changed = 此参考文献已更改。请在选取器中找到它并重新打开。
 locator-act = 法案
 locator-appendix = 附录
 locator-article-locator = 条

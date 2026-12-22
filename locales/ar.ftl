@@ -2659,8 +2659,6 @@ library-more-not-listed =
        *[other] { $count } أخرى غير مدرجة.
     }
 # Native macOS Library window.
-library-window-passage-changed = تغيّر ملف PDF هذا أو المقطع. ابحث مجددًا للعثور عليه.
-library-window-reference-changed = تغيّر هذا المرجع. اعثر عليه في المنتقي وافتحه مجددًا.
 locator-act = فصل مسرحي
 locator-appendix = ملحق
 locator-article-locator = مادة

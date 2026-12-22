@@ -21,32 +21,14 @@ use std::{
 
 type Dispatch = dyn Fn(Method, &Value, &Cancellation) -> Result<DispatchResult, EngineError> + Send + Sync;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Access {
-    Public,
-    Reading,
-}
-
-impl Access {
-    fn message(self, frame: &Value) -> Message<'_, Option<Method>> {
-        rpc::parse_message_for(frame, |name| {
-            if name == ShellMethod::ChangesSubscribe.as_str() {
-                return Some(None);
-            }
-            let method = Method::parse(name).ok()?;
-            (self == Self::Public
-                || matches!(
-                    method,
-                    Method::Search
-                        | Method::Outline
-                        | Method::FindIn
-                        | Method::Read
-                        | Method::Quote
-                        | Method::ZoteroLink
-                ))
-            .then_some(Some(method))
-        })
-    }
+fn message(frame: &Value) -> Message<'_, Option<Method>> {
+    rpc::parse_message_for(frame, |name| {
+        if name == ShellMethod::ChangesSubscribe.as_str() {
+            Some(None)
+        } else {
+            Method::parse(name).ok().map(Some)
+        }
+    })
 }
 
 enum Output {
@@ -112,16 +94,6 @@ pub fn serve<R: BufRead, W: Write + Send>(engine: Engine, reader: R, writer: W) 
     serve_refreshing(engine, reader, writer, || None)
 }
 
-pub(crate) fn serve_reading(engine: Engine, reader: impl BufRead, writer: impl Write + Send) -> Result<(), FrameError> {
-    run_with_changes(
-        Target::open(engine, None)?,
-        reader,
-        writer,
-        &mut || None,
-        Access::Reading,
-    )
-}
-
 /// A new engine, and why its libraries did not open if they did not.
 pub type Refreshed = Option<(Engine, Option<EngineError>)>;
 
@@ -134,13 +106,7 @@ pub fn serve_refreshing<R: BufRead, W: Write + Send>(
     writer: W,
     mut refresh: impl FnMut() -> Refreshed,
 ) -> Result<(), FrameError> {
-    run_with_changes(
-        Target::open(engine, None)?,
-        reader,
-        writer,
-        &mut refresh,
-        Access::Public,
-    )
+    run_with_changes(Target::open(engine, None)?, reader, writer, &mut refresh)
 }
 
 #[cfg(test)]
@@ -150,7 +116,7 @@ fn run<R: BufRead, W: Write + Send>(dispatch: Arc<Dispatch>, reader: R, writer: 
         citations: None,
         problem: None,
     };
-    run_with_changes(target, reader, writer, &mut || None, Access::Public)
+    run_with_changes(target, reader, writer, &mut || None)
 }
 
 pub(crate) fn changed(change: &Change) -> Value {
@@ -177,7 +143,6 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
     mut reader: R,
     writer: W,
     refresh: &mut dyn FnMut() -> Refreshed,
-    access: Access,
 ) -> Result<(), FrameError> {
     thread::scope(|scope| {
         let (send, frames) = mpsc::sync_channel(8);
@@ -199,15 +164,6 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
             };
             let mut changes = None;
             let mut writer = writer;
-            let mut subscribed = false;
-            let mut revision = 1_u64;
-            if access == Access::Reading {
-                changes = Some(listen(&selection)?);
-                protocol::write_frame(
-                    &mut writer,
-                    &library_changed(json!({"revision":revision,"condition":"ready"})),
-                )?;
-            }
             for message in frames {
                 match message {
                     Output::Reply(reply) => protocol::write_frame(&mut writer, &reply)?,
@@ -217,11 +173,10 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                         }
                         let snapshot = changes.as_ref().ok_or(FrameError::Io)?.snapshot();
                         protocol::write_frame(&mut writer, &rpc::success(&id, json!(snapshot)))?;
-                        subscribed = true;
                     }
                     Output::Selection(next) => {
                         selection = next;
-                        if subscribed {
+                        if changes.is_some() {
                             let next = listen(&selection)?;
                             for change in next.snapshot().changes {
                                 protocol::write_frame(&mut writer, &changed(&change))?;
@@ -235,13 +190,7 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                 // each frame keeps publishers independent of a stalled pipe.
                 if let Some(changes) = &changes {
                     for change in changes.drain() {
-                        let notice = if subscribed {
-                            changed(&change)
-                        } else {
-                            revision += 1;
-                            library_changed(json!({"revision":revision}))
-                        };
-                        protocol::write_frame(&mut writer, &notice)?;
+                        protocol::write_frame(&mut writer, &changed(&change))?;
                     }
                 }
             }
@@ -357,7 +306,7 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                 for id in finished.try_iter() {
                     active.remove(&id);
                 }
-                let reply = match access.message(&frame) {
+                let reply = match message(&frame) {
                     Message::Cancel(id) => {
                         if let Some(cancel) = active.get(&id) {
                             cancel.cancel();
@@ -366,8 +315,6 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                     }
                     Message::Ignore => None,
                     Message::Reply(reply) => Some(reply),
-                    // The Library sends reads with IDs and cancels them by ID.
-                    Message::Request(request) if access == Access::Reading && request.id.is_none() => None,
                     Message::Request(request) => {
                         if let Some((engine, problem)) = refresh() {
                             target = Arc::new(Target::open(engine, problem)?);
@@ -413,13 +360,6 @@ fn run_with_changes<R: BufRead, W: Write + Send>(
                 }
             }
         })();
-        // A closed Library view has no remaining reader. Public stdio clients
-        // can instead close input while waiting for the replies they queued.
-        if access == Access::Reading {
-            for cancel in active.values() {
-                cancel.cancel();
-            }
-        }
         drop(requests);
         let worked = working.join().map_err(|_| FrameError::Io);
         drop(output);

@@ -100,7 +100,7 @@ Defer transport work until the shared Ibis window model is in place. Its
 three shells poll job progress every 220 ms. Windows also polls pending
 Peek results, and GNOME refreshes tray AI additions every 15 seconds.
 Windows Settings already watches for changes, and the engine's `serve`
-path emits `ibis/libraryChanged`.
+path emits `ibis/changed`.
 
 When replacing polls with revision-tagged notices, check that a setting
 changed through the CLI appears in an open Settings window, a slow PDF

@@ -3832,7 +3832,6 @@ public sealed partial record PickerDeliverResult(
     [property: JsonPropertyName("editor")] PickerEditorDelivery? Editor = null,
     [property: JsonPropertyName("html")] string? Html = null,
     [property: JsonPropertyName("project_append")] ProjectAppendUndo? ProjectAppend = null,
-    [property: JsonPropertyName("project_notice")] string? ProjectNotice = null,
     [property: JsonPropertyName("rtf")] string? Rtf = null,
     [property: JsonPropertyName("word")] PickerWordCitation? Word = null);
 
