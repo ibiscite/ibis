@@ -114,7 +114,8 @@ struct Home {
     output_reports: RefCell<[Option<HomeReport>; 4]>,
     recent_documents: RefCell<Vec<String>>,
     overview: RefCell<Option<HomeLibraryOverview>>,
-    library_page: RefCell<Option<HomeLibraryPage>>,
+    // Preserve unsubmitted local fields and checks when a source query redraws the page.
+    library_page: RefCell<Option<(u64, adw::PreferencesGroup)>>,
     library_checks: RefCell<Vec<(String, gtk::CheckButton)>>,
     /// A job changed the library, so the Library page reads it again.
     overview_stale: Cell<bool>,
@@ -669,7 +670,7 @@ impl Home {
             return;
         }
         let destination = HomeSection::Library;
-        let revision = self.library_page.borrow().as_ref().map_or(0, |page| page.revision);
+        let revision = self.library_page.borrow().as_ref().map_or(0, |(revision, _)| *revision);
         let selected = self
             .library_checks
             .borrow()
@@ -694,7 +695,8 @@ impl Home {
                         if let Some(text) = page.copy.take() {
                             home.window.clipboard().set_text(&text);
                         }
-                        home.library_page.replace(Some(page));
+                        home.library_page
+                            .replace(Some((page.revision, home.library_browser(&page))));
                     }
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
                     Err(error) => home.messages.borrow_mut()[slot(destination)] = Some(problem(&error)),
@@ -1526,8 +1528,8 @@ impl Home {
 
     fn library_page(self: &Rc<Self>, model: &HomeModel) {
         let words = &model.words;
-        if let Some(page) = self.library_page.borrow().as_ref() {
-            self.library_browser(page);
+        if let Some((_, editor)) = self.library_page.borrow().as_ref() {
+            self.page.append(editor);
         }
         let library = adw::PreferencesGroup::builder().title(&words.library).build();
         if let Some(overview) = self.overview.borrow().as_ref() {
@@ -1627,7 +1629,7 @@ impl Home {
         self.page.append(&documents);
     }
 
-    fn library_browser(self: &Rc<Self>, page: &HomeLibraryPage) {
+    fn library_browser(self: &Rc<Self>, page: &HomeLibraryPage) -> adw::PreferencesGroup {
         let browser = adw::PreferencesGroup::builder().title(&page.heading).build();
         browser.set_description(page.message.as_deref());
         let mut inputs: Vec<Box<dyn Fn() -> String>> = Vec::new();
@@ -1696,7 +1698,7 @@ impl Home {
             browser.add(&row);
             checks.push((item.id.clone(), check));
         }
-        self.page.append(&browser);
+        browser
     }
 
     fn browser(self: &Rc<Self>, words: &HomeWords, page: &HomeBrowsePage) {

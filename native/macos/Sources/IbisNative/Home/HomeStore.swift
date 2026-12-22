@@ -303,7 +303,6 @@ final class HomeStore: ObservableObject {
     }
 
     func close() {
-        overviewTask?.cancel()
         task?.cancel()
         overviewTask?.cancel()
         libraryTask?.cancel()
@@ -438,7 +437,7 @@ final class HomeStore: ObservableObject {
     /// Reads the Library page beside any job, so it never holds up what the person does next.
     func readOverview(_ browse: HomeLibraryQuery? = nil) {
         guard model != nil else { return }
-        runLibrary()
+        if browse == nil && section == .library { runLibrary() }
         overviewTask?.cancel()
         if overview == nil { messages[.library] = nil }
         let source = libraryFile
@@ -479,11 +478,11 @@ final class HomeStore: ObservableObject {
                 if let copy = page.copy {
                     let token = ibis_native_begin()
                     if !write(copy, html: nil, rtf: nil, token: token) {
-                        messages[.thisDocument] = PickerWords.text(.requestFailed)
+                        messages[.library] = PickerWords.text(.requestFailed)
                     }
                 }
             } catch {
-                if !Task.isCancelled { messages[.thisDocument] = problem(error) }
+                if !Task.isCancelled { messages[.library] = problem(error) }
             }
         }
     }
