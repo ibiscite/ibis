@@ -33,7 +33,19 @@ class StdioProof(unittest.TestCase):
                 input=data,
                 capture_output=True,
                 timeout=15,
-                env={**os.environ, "IBIS_CONFIG_DIR": config},
+                env={
+                    **os.environ,
+                    "HOME": config,
+                    "USERPROFILE": config,
+                    "APPDATA": config,
+                    "LOCALAPPDATA": config,
+                    "XDG_CONFIG_HOME": config,
+                    "XDG_CACHE_HOME": config,
+                    "XDG_DATA_HOME": config,
+                    "XDG_RUNTIME_DIR": config,
+                    "IBIS_CONFIG_DIR": config,
+                    "IBIS_TEST_PROFILE": "1",
+                },
             )
         self.assertEqual(process.returncode, exit_code, process.stderr)
         replies = []

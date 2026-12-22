@@ -1,9 +1,6 @@
 use super::fixtures::*;
 use ibis_sources::pdf::render::*;
-use std::{
-    path::Path,
-    process::Stdio,
-};
+use std::{path::Path, process::Stdio};
 
 fn probe(bytes: &[u8], library: Option<&Path>) -> Reply {
     let home = ibis_engine::test_support::TestHome::new().unwrap();

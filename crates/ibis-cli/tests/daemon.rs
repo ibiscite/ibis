@@ -57,10 +57,12 @@ impl Home {
         command
             .env_remove("IBIS_CONFIG_DIR")
             .env("HOME", root)
+            .env("USERPROFILE", root)
             .env("APPDATA", root.join("config"))
             .env("LOCALAPPDATA", root.join("cache"))
             .env("XDG_CONFIG_HOME", root.join("config"))
             .env("XDG_CACHE_HOME", root.join(".cache"))
+            .env("XDG_DATA_HOME", root.join("data"))
             .env("XDG_RUNTIME_DIR", root)
             // A test home never reaches a real server.
             .env("IBIS_TEST_PROFILE", "1")
@@ -167,7 +169,7 @@ impl Home {
             .unwrap();
         // The system checks a new program on its first launch, which can take
         // seconds under load; do it here, before the timed daemon start.
-        let checked = spawn_copy(Command::new(&older).arg("--version").stdout(Stdio::null()))
+        let checked = spawn_copy(self.program(&older).arg("--version").stdout(Stdio::null()))
             .wait()
             .unwrap();
         assert!(checked.success());
