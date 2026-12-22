@@ -1107,7 +1107,6 @@ impl PickerSession {
                     && entry.occurrence == id
                     && entry.row.id == target.item
                 {
-                    self.focused_occurrence = Some(id);
                     self.editing = Some((target, id));
                     if entry.details != details {
                         self.redo = None;

@@ -1050,6 +1050,20 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
     );
     let pair = add("rivera");
     let rivera = pair.citation[1].edit_target.occurrence.unwrap();
+    // Editing the first row in the shelf does not select it in search.
+    let edited = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"details","target":pair.citation[0].edit_target,
+            "details":{"locator":{"term":"page","value":"12"}}}),
+    );
+    let page = edited
+        .screen
+        .actions
+        .iter()
+        .find(|a| a.id == PickerActionId::Page)
+        .unwrap();
+    assert_eq!(page.edit_target.as_ref(), Some(&edited.citation[1].edit_target));
     act(&mut picker, &engine, json!({"intent":"keep-order","on":true}));
     let repeated = act(&mut picker, &engine, json!({"intent":"repeat","occurrence":original}));
     let later = repeated.citation[2].edit_target.occurrence.unwrap();
