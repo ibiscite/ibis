@@ -107,7 +107,7 @@ impl Content {
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || {
                 let (_relay, mut stream) = Process::start()?;
-                stream.settings_detail(&request)
+                stream.request_settings_detail(&request)
             })
             .await;
             let Some(content) = content.upgrade().filter(|content| content.revision.get() == revision) else {
@@ -340,7 +340,7 @@ impl Content {
             Effect::PickFile { purpose } => self.pick_file(purpose),
             Effect::InstallUserPath { .. } => {}
             Effect::Agent { request } => self.write(false, false, move |stream| {
-                stream.ai_settings(Some(&request)).map(|result| result.outcome)
+                stream.request_settings_ai_change(&request).map(|result| result.outcome)
             }),
             Effect::Change {
                 request: ibis_core::contract::settings::SettingsChangeRequest::ClearHistory {},
@@ -350,7 +350,7 @@ impl Content {
                 request,
                 return_to_parent,
             } => self.write(return_to_parent, true, move |stream| {
-                stream.change_settings(&request).map(|result| result.notice)
+                stream.request_settings_change(&request).map(|result| result.notice)
             }),
         }
     }
@@ -385,7 +385,7 @@ impl Content {
                     let request =
                         ibis_core::contract::settings::SettingsChangeRequest::SetBackupFolder { folder: Some(folder) };
                     content.write(false, true, move |stream| {
-                        stream.change_settings(&request).map(|result| result.notice)
+                        stream.request_settings_change(&request).map(|result| result.notice)
                     });
                 }
             });
@@ -436,7 +436,7 @@ impl Content {
                 if kept {
                     content.write(false, true, move |stream| {
                         stream
-                            .change_settings(&ibis_core::contract::settings::SettingsChangeRequest::KeepBib {
+                            .request_settings_change(&ibis_core::contract::settings::SettingsChangeRequest::KeepBib {
                                 file: Some(file),
                             })
                             .map(|_| None)
@@ -446,14 +446,18 @@ impl Content {
                 content.write(false, importing, move |stream| {
                     if style {
                         stream
-                            .change_settings(&ibis_core::contract::settings::SettingsChangeRequest::ImportStyle {
-                                file,
-                            })
+                            .request_settings_change(
+                                &ibis_core::contract::settings::SettingsChangeRequest::ImportStyle { file },
+                            )
                             .map(|_| None)
                     } else {
-                        stream
-                            .backup_settings(file, importing)
-                            .map(|result| Some(result.message))
+                        let request = ibis_core::contract::settings::SettingsBackupRequest { file };
+                        if importing {
+                            stream.request_settings_import(&request)
+                        } else {
+                            stream.request_settings_export(&request)
+                        }
+                        .map(|result| Some(result.message))
                     }
                 });
             }

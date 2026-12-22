@@ -128,8 +128,7 @@ public sealed partial class SettingsWindow : Window
                         try
                         {
                             using var client = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), true, SettingsDeclaration.Language);
-                            await client.CallAsync(EngineMethods.SystemSpotlightChange,
-                                new SpotlightChangeRequest(item.IsChecked, library.Id), CancellationToken.None);
+                            await client.SystemSpotlightChangeAsync(new SpotlightChangeRequest(item.IsChecked, library.Id), CancellationToken.None);
                         }
                         catch (Exception error) when (PickerWindow.IsEngineError(error)) { Failed(error); }
                     };

@@ -103,29 +103,12 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func systemAction(_ request: SystemActionRequest) async throws -> SystemActionResult {
-        try await onQueue { try self.read(SystemActionMethod.self, request, restoring: false) }
-    }
-
-    func changeSpotlight(_ request: SpotlightChangeRequest) async throws {
-        try await onQueue {
-            let link = try self.connect(restoring: false)
-            _ = try self.homeTurn(SystemSpotlightChangeMethod.self, request, on: link)
-        }
-    }
-
-    func integration(_ request: IntegrationRequest) async throws -> IntegrationResult {
-        try await onQueue {
-            let link = try self.connect(restoring: false)
-            return try self.homeTurn(SystemIntegrationMethod.self, request, on: link)
-        }
+        try await requestSystemAction(request)
     }
 
     /// Repair or Remove Ibis: the plan, or with `apply` that plan carried out.
     func maintain(_ request: MaintenanceRequest) async throws -> MaintenanceResult {
-        try await onQueue {
-            let link = try self.connect(restoring: false)
-            return try self.homeTurn(SystemMaintenanceMethod.self, request, on: link)
-        }
+        try await requestSystemMaintenance(request)
     }
 
     func sendRead<M: ReconnectableRPC & SendableMetatype>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply
@@ -637,12 +620,6 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    /// The public page for a problem or an idea, filled with the version and
-    /// the system; nil when no engine answers.
-    func feedback(_ kind: FeedbackKind) async -> String? {
-        try? await onQueue { try self.read(AppFeedbackMethod.self, FeedbackRequest(kind: kind, osVersion: nil)).url }
-    }
-
     /// The engine's diagnostics report with this app's facts, as plain text.
     /// When no engine answers, the app's facts alone, so there is always a report.
     func diagnostics(_ facts: ShellFacts) async -> String {
@@ -664,9 +641,7 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func settingsDetail(_ request: SettingsDetailRequest) async throws -> SettingsDetailResult {
-        try await onQueue {
-            try self.read(SettingsDetailMethod.self, request, restoring: false)
-        }
+        try await requestSettingsDetail(request)
     }
 
     func backupSettings(_ file: URL, importing: Bool) async throws -> String {
@@ -681,13 +656,11 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func searchSettings(_ query: String) async throws -> [SettingsHit] {
-        try await onQueue {
-            try self.read(SettingsSearchMethod.self, SettingsSearchRequest(query: query), restoring: false).hits
-        }
+        try await requestSettingsSearch(.init(query: query)).hits
     }
 
     func readAiSettings() async throws -> SettingsAiResult {
-        try await onQueue { try self.read(SettingsAiMethod.self, SettingsAiRequest(), restoring: false) }
+        try await requestSettingsAi(.init())
     }
 
     func changeAiSettings(_ request: SettingsAiChangeRequest) async throws -> SettingsAiResult {

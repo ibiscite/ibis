@@ -143,7 +143,7 @@ public sealed partial class SettingsWindow
                 switch (action)
                 {
                     case SettingsDetailActionChange change:
-                        var saved = await engine.ChangeSettingsAsync(change.Request, CancellationToken.None);
+                        var saved = await engine.SettingsChangeAsync(change.Request, CancellationToken.None);
                         confirmSaved(saved);
                         // Applying another computer's settings can be undone right after.
                         if (change.Request is SettingsChangeRequestApplyFolderBackup && saved.ResetUndo is { } undo)
@@ -154,7 +154,7 @@ public sealed partial class SettingsWindow
                             await Load(notice: saved.Notice);
                         break;
                     case SettingsDetailActionAgent agent:
-                        var reply = await engine.AiSettingsAsync(agent.Request, CancellationToken.None);
+                        var reply = await engine.SettingsAiChangeAsync(agent.Request, CancellationToken.None);
                         await Load(notice: reply.Outcome);
                         break;
                     case SettingsDetailActionPickFile { Purpose: SettingsFilePurpose.SyncFolder }:
@@ -168,7 +168,7 @@ public sealed partial class SettingsWindow
                     case SettingsDetailActionPickFile { Purpose: SettingsFilePurpose.BackupFolder }:
                         if (LibraryFilePicker.PickFolder(this, Text("settings-choose")) is { } folder)
                         {
-                            var chosen = await engine.ChangeSettingsAsync(new SettingsChangeRequestSetBackupFolder(folder), CancellationToken.None);
+                            var chosen = await engine.SettingsChangeAsync(new SettingsChangeRequestSetBackupFolder(folder), CancellationToken.None);
                             confirmSaved(chosen);
                             await Load(notice: chosen.Notice);
                         }
@@ -188,7 +188,7 @@ public sealed partial class SettingsWindow
                         {
                             if (kept)
                             {
-                                confirmSaved(await engine.ChangeSettingsAsync(new SettingsChangeRequestKeepBib(file), CancellationToken.None));
+                                confirmSaved(await engine.SettingsChangeAsync(new SettingsChangeRequestKeepBib(file), CancellationToken.None));
                                 await Load();
                             }
                             else if (preflight)
@@ -197,14 +197,16 @@ public sealed partial class SettingsWindow
                             }
                             else if (style)
                             {
-                                confirmSaved(await engine.ChangeSettingsAsync(new SettingsChangeRequestImportStyle(file), CancellationToken.None));
+                                confirmSaved(await engine.SettingsChangeAsync(new SettingsChangeRequestImportStyle(file), CancellationToken.None));
                                 await Load();
                             }
                             else
                             {
-                                var backup = await engine.SettingsBackupAsync(file, importing, CancellationToken.None);
+                                var backup = importing
+                            ? await engine.SettingsImportAsync(new(file), CancellationToken.None)
+                            : await engine.SettingsExportAsync(new(file), CancellationToken.None);
                                 if (importing)
-                                    confirmSaved(await engine.ReadSettingsAsync(CancellationToken.None));
+                                    confirmSaved(await engine.SettingsReadAsync(new SettingsReadRequestRead(), CancellationToken.None));
                                 await Load(notice: backup.Message);
                             }
                         }

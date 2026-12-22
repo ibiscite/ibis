@@ -319,46 +319,6 @@ internal sealed class PickerEngine : IDisposable
         }
     }
 
-    public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation, bool discover = false) =>
-        CallAsync(EngineMethods.SettingsRead, discover ? new SettingsReadRequestDiscover() : new SettingsReadRequestRead(), cancellation);
-
-    public Task<LibraryWatchResult> WatchLibrariesAsync(ulong after, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.LibraryWatch, new WatchRequest(after), cancellation);
-
-    public Task<SettingsResult> ChangeSettingsAsync(SettingsChangeRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SettingsChange, request, cancellation);
-
-    public Task<SettingsAiResult> AiSettingsAsync(SettingsAiChangeRequest? request, CancellationToken cancellation) =>
-        request is null
-            ? CallAsync(EngineMethods.SettingsAi, new SettingsAiRequest(), cancellation)
-            : CallAsync(EngineMethods.SettingsAiChange, request, cancellation);
-
-    public Task<SettingsFile> SettingsFileAsync(CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SettingsFile, new SettingsFileRequest(), cancellation);
-
-    public Task<SettingsSearchResult> SearchSettingsAsync(string query, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SettingsSearch, new SettingsSearchRequest(query), cancellation);
-
-    public Task<SettingsDetailResult> SettingsDetailAsync(SettingsDetailRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SettingsDetail, request, cancellation);
-
-    public Task<SettingsBackupResult> SettingsBackupAsync(string file, bool importing, CancellationToken cancellation) =>
-        importing
-            ? CallAsync(EngineMethods.SettingsImport, new SettingsBackupRequest(file), cancellation)
-            : CallAsync(EngineMethods.SettingsExport, new SettingsBackupRequest(file), cancellation);
-
-    public Task<IntegrationResult> IntegrationAsync(IntegrationAction action) =>
-        CallAsync(EngineMethods.SystemIntegration, new IntegrationRequest(action, interfaceLanguage), CancellationToken.None);
-
-    public Task<MaintenanceResult> MaintainAsync(MaintenanceRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SystemMaintenance, request, cancellation);
-
-    public Task<DiagnosticsReport> DiagnosticsAsync(ShellFacts facts, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.DiagnosticsReport, new DiagnosticsRequest(facts), cancellation);
-
-    public Task<FeedbackLink> FeedbackAsync(FeedbackRequest request, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.AppFeedback, request, cancellation);
-
     public Task<SystemActionResult> SystemActionAsync(SystemAction action, CancellationToken cancellation, string? file = null) =>
         CallAsync(EngineMethods.SystemAction, new SystemActionRequest(action, interfaceLanguage, file), cancellation);
 
