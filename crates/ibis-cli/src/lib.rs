@@ -858,7 +858,7 @@ pub fn command() -> Command {
                 .args(reference_args()),
             Method::IndexStatus => subcommand,
             Method::Highlights => subcommand
-                .about("Print the highlights and notes made on a reference in Zotero's reader")
+                .about("Print the highlights and notes made on a reference in Ibis and Zotero")
                 .after_help(
                     "Each marked passage comes with its page and a citation ready to paste, 100 at a time.\n\n\
                      Examples:\n  ibis highlights vale2024lanterns\n  ibis highlights vale2024lanterns --style chicago-author-date --from 100",

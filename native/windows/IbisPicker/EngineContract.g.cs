@@ -4922,11 +4922,13 @@ public sealed partial record PreviewWireActRequest(
     [property: JsonPropertyName("action"), JsonRequired] PreviewWireAction Action,
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("from_page")] ulong? FromPage = null,
+    [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("page")] ulong? Page = null,
+    [property: JsonPropertyName("review")] PreviewWireReview? Review = null,
     [property: JsonPropertyName("selection")] ulong? Selection = null);
 
 [JsonConverter(typeof(PreviewWireActionConverter))]
-public enum PreviewWireAction { Cite, Copy, CopyWithCitation, CiteSelection, Share, Open, Zotero }
+public enum PreviewWireAction { Cite, Copy, CopyWithCitation, CiteSelection, Share, Print, ReadPage, Highlight, Passages, ExportPassages, Open, Zotero }
 
 internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireAction>
 {
@@ -4937,6 +4939,11 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         "copy-with-citation" => PreviewWireAction.CopyWithCitation,
         "cite-selection" => PreviewWireAction.CiteSelection,
         "share" => PreviewWireAction.Share,
+        "print" => PreviewWireAction.Print,
+        "read-page" => PreviewWireAction.ReadPage,
+        "highlight" => PreviewWireAction.Highlight,
+        "passages" => PreviewWireAction.Passages,
+        "export-passages" => PreviewWireAction.ExportPassages,
         "open" => PreviewWireAction.Open,
         "zotero" => PreviewWireAction.Zotero,
         _ => null,
@@ -4949,6 +4956,11 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         PreviewWireAction.CopyWithCitation => "copy-with-citation",
         PreviewWireAction.CiteSelection => "cite-selection",
         PreviewWireAction.Share => "share",
+        PreviewWireAction.Print => "print",
+        PreviewWireAction.ReadPage => "read-page",
+        PreviewWireAction.Highlight => "highlight",
+        PreviewWireAction.Passages => "passages",
+        PreviewWireAction.ExportPassages => "export-passages",
         PreviewWireAction.Open => "open",
         PreviewWireAction.Zotero => "zotero",
         _ => throw new JsonException($"Unknown PreviewWireAction {value}"),
@@ -4992,6 +5004,9 @@ public sealed partial record PreviewWireDocument(
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(PreviewWireEffectCopy), "copy")]
 [JsonDerivedType(typeof(PreviewWireEffectAdded), "added")]
+[JsonDerivedType(typeof(PreviewWireEffectPrint), "print")]
+[JsonDerivedType(typeof(PreviewWireEffectReview), "review")]
+[JsonDerivedType(typeof(PreviewWireEffectPassages), "passages")]
 [JsonDerivedType(typeof(PreviewWireEffectFile), "file")]
 [JsonDerivedType(typeof(PreviewWireEffectUri), "uri")]
 [JsonDerivedType(typeof(PreviewWireEffectAsk), "ask")]
@@ -5002,6 +5017,16 @@ public sealed partial record PreviewWireEffectCopy(
     [property: JsonPropertyName("html")] string? Html = null,
     [property: JsonPropertyName("rtf")] string? Rtf = null) : PreviewWireEffect;
 public sealed partial record PreviewWireEffectAdded : PreviewWireEffect;
+public sealed partial record PreviewWireEffectPrint(
+    [property: JsonPropertyName("lease"), JsonRequired] ulong Lease,
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : PreviewWireEffect;
+public sealed partial record PreviewWireEffectReview(
+    [property: JsonPropertyName("id"), JsonRequired] ulong Id,
+    [property: JsonPropertyName("scanned"), JsonRequired] bool Scanned,
+    [property: JsonPropertyName("text"), JsonRequired] string Text) : PreviewWireEffect;
+public sealed partial record PreviewWireEffectPassages(
+    [property: JsonPropertyName("pages"), JsonRequired] PreviewWireSelectionPage[] Pages,
+    [property: JsonPropertyName("text"), JsonRequired] string Text) : PreviewWireEffect;
 public sealed partial record PreviewWireEffectFile(
     [property: JsonPropertyName("name"), JsonRequired] string Name,
     [property: JsonPropertyName("path"), JsonRequired] string Path) : PreviewWireEffect;
@@ -5113,6 +5138,11 @@ public sealed partial record PreviewWireReplyKeys(
     [property: JsonPropertyName("shortcuts"), JsonRequired] PreviewWireShortcut[] Shortcuts) : PreviewWireReply;
 public sealed partial record PreviewWireReplyWords(
     [property: JsonPropertyName("words"), JsonRequired] PreviewWireCatalogueWord[] Words) : PreviewWireReply;
+
+public sealed partial record PreviewWireReview(
+    [property: JsonPropertyName("end"), JsonRequired] ulong End,
+    [property: JsonPropertyName("start"), JsonRequired] ulong Start,
+    [property: JsonPropertyName("correction")] string? Correction = null);
 
 public sealed partial record PreviewWireSelectRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,

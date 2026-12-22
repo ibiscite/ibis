@@ -4,6 +4,7 @@
 mod cache;
 pub(crate) mod contract;
 mod jobs;
+pub(crate) mod passages;
 pub(crate) mod shell;
 
 use crate::{Cancellation, Engine, TextAvailability, request::ItemSelector};
@@ -76,6 +77,7 @@ pub enum PreviewError {
     Renderer(RenderError),
     Stale,
     Cache,
+    Scan,
 }
 
 impl From<RenderError> for PreviewError {
@@ -99,6 +101,9 @@ pub enum PreviewWork {
         profile: Option<String>,
     },
     Contents,
+    Print,
+    ReadPage(u32),
+    Labels,
     Inspect {
         start: u32,
         end: u32,
@@ -122,6 +127,9 @@ pub enum PreviewResult {
     Text(PageText),
     Objects(Vec<ObjectBounds>),
     Tile(TileLease),
+    Print(tempfile::TempPath),
+    Reading(PageInfo, Option<PageText>, String),
+    Labels(Vec<Option<String>>),
     Inspected(Vec<(PageInfo, Option<PageText>)>),
 }
 
@@ -137,6 +145,7 @@ struct Shared {
 }
 
 struct Document {
+    snapshot: Arc<Vec<u8>>,
     revision: Fingerprint,
     cache: Arc<Mutex<cache::Cache>>,
     renderer: Mutex<Option<Renderer>>,
@@ -194,6 +203,7 @@ impl Shared {
             let slot = docs.entry(revision.as_str().to_owned()).or_default();
             slot.upgrade().unwrap_or_else(|| {
                 let doc = Arc::new(Document {
+                    snapshot: Arc::new(bytes),
                     revision: revision.clone(),
                     cache: self.cache.clone(),
                     renderer: Mutex::default(),
@@ -204,18 +214,31 @@ impl Shared {
         };
         let mut guard = document.renderer.recover_lock();
         if guard.is_none() {
-            *guard = Some(Renderer::open(&self.program, Arc::new(bytes), &stopped)?);
+            *guard = Some(Renderer::open(&self.program, document.snapshot.clone(), &stopped)?);
         }
         let renderer = guard.as_mut().ok_or(PreviewError::Stale)?;
         let pages = renderer.pages();
         let first = page(renderer, 1, &stopped);
         let at = printed.and_then(|printed| {
-            (1..=pages).take_while(|_| !stopped()).find(|n| {
-                page(renderer, *n, &stopped)
-                    .ok()
-                    .and_then(|info| info.label)
-                    .is_some_and(|label| label.eq_ignore_ascii_case(printed))
-            })
+            // The bounded labels-only child checks the entire number tree,
+            // including duplicates beyond the pages the user has seen.
+            let labels = ibis_sources::pdf::PdfReader::new(self.program.clone())
+                .snapshot_labels(document.snapshot.clone(), &stopped)
+                .ok()?
+                .labels?;
+            if labels.len() != pages as usize {
+                return None;
+            }
+            let mut matches = labels
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| v.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(printed)));
+            let n = matches.next()?.0 as u32 + 1;
+            if matches.next().is_some() {
+                return None;
+            }
+            let display = page(renderer, n, &stopped).ok()?.label?;
+            display.eq_ignore_ascii_case(printed).then_some(n)
         });
         let hit = quote.zip(at).and_then(|(quote, n)| {
             let Reply::Text(text) = renderer.call(Request::Text(n), &stopped).ok()?.reply else {
@@ -247,13 +270,47 @@ fn page(renderer: &mut Renderer, n: u32, stopped: &dyn Fn() -> bool) -> Result<P
 }
 
 impl Document {
-    fn run(&self, task: PreviewWork, cancel: &Cancellation) -> Result<PreviewResult, PreviewError> {
+    fn run(
+        &self,
+        task: PreviewWork,
+        engine: &Engine,
+        cancel: &Cancellation,
+        deadline: Instant,
+    ) -> Result<PreviewResult, PreviewError> {
         let mut guard = self.renderer.recover_lock();
         let renderer = guard.as_mut().ok_or(PreviewError::Stale)?;
         cancel.check()?;
-        let stopped = || cancel.is_cancelled();
+        let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
         let request = match task {
             PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } => return Err(PreviewError::Stale),
+            PreviewWork::Print => return stage_print(&self.snapshot, cancel).map(PreviewResult::Print),
+            PreviewWork::Labels => {
+                let n = renderer.pages() as usize;
+                let labels = engine
+                    .pdf_reader()
+                    .and_then(|reader| reader.snapshot_labels(self.snapshot.clone(), &stopped).ok())
+                    .filter(|pdf| pdf.pages as usize == n)
+                    .and_then(|pdf| pdf.labels)
+                    .unwrap_or_default();
+                cancel.check()?;
+                return Ok(PreviewResult::Labels(labels));
+            }
+            PreviewWork::ReadPage(n) => {
+                let info = page(renderer, n, &stopped)?;
+                let Reply::Text(words) = renderer.call(Request::Text(n), &stopped)?.reply else {
+                    return Err(RenderError::Page.into());
+                };
+                if !words.text.trim().is_empty() {
+                    return Ok(PreviewResult::Reading(info, Some(words), String::new()));
+                }
+                let scan = engine
+                    .pdf_reader()
+                    .and_then(|reader| reader.recognize_snapshot(self.snapshot.clone(), n, &stopped).ok())
+                    .filter(|s| !s.trim().is_empty() && s.len() <= 256 * 1024)
+                    .ok_or(PreviewError::Scan)?;
+                cancel.check()?;
+                return Ok(PreviewResult::Reading(info, None, scan));
+            }
             PreviewWork::Contents => {
                 let Reply::Outline(entries) = renderer.call(Request::Outline, &stopped)?.reply else {
                     return Err(RenderError::Damaged.into());
@@ -340,6 +397,22 @@ impl Document {
             _ => return Err(RenderError::Damaged.into()),
         })
     }
+}
+
+/// Stage only the frozen revision. A cancelled job drops its private file.
+fn stage_print(snapshot: &[u8], cancel: &Cancellation) -> Result<tempfile::TempPath, PreviewError> {
+    use std::io::Write;
+    cancel.check()?;
+    let mut file = tempfile::Builder::new()
+        .prefix("ibis-print-")
+        .suffix(".pdf")
+        .tempfile()
+        .map_err(|_| PreviewError::Cache)?;
+    for chunk in snapshot.chunks(64 * 1024) {
+        cancel.check()?;
+        file.write_all(chunk).map_err(|_| PreviewError::Cache)?;
+    }
+    Ok(file.into_temp_path())
 }
 
 fn inferred_headings(page: u32, words: &PageText, entries: &mut Vec<Bookmark>) {

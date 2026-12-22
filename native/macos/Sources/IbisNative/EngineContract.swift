@@ -4747,14 +4747,18 @@ struct PreviewWireActRequest: Codable, Hashable, Sendable {
     let action: PreviewWireAction
     let doc: UInt64
     let fromPage: UInt64?
+    let note: String?
     let page: UInt64?
+    let review: PreviewWireReview?
     let selection: UInt64?
 
     enum CodingKeys: String, CodingKey {
         case action = "action"
         case doc = "doc"
         case fromPage = "from_page"
+        case note = "note"
         case page = "page"
+        case review = "review"
         case selection = "selection"
     }
 }
@@ -4765,6 +4769,11 @@ enum PreviewWireAction: String, Codable, Hashable, Sendable {
     case copyWithCitation = "copy-with-citation"
     case citeSelection = "cite-selection"
     case share = "share"
+    case print = "print"
+    case readPage = "read-page"
+    case highlight = "highlight"
+    case passages = "passages"
+    case exportPassages = "export-passages"
     case open = "open"
     case zotero = "zotero"
 }
@@ -4819,6 +4828,9 @@ struct PreviewWireDocument: Codable, Hashable, Sendable {
 enum PreviewWireEffect: Codable, Hashable, Sendable {
     case copy(html: String?, rtf: String?, text: String)
     case added
+    case print(lease: UInt64, path: String)
+    case review(id: UInt64, scanned: Bool, text: String)
+    case passages(pages: [PreviewWireSelectionPage], text: String)
     case file(name: String, path: String)
     case uri(uri: String)
     case ask(page: UInt64)
@@ -4829,8 +4841,12 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
         case html = "html"
         case rtf = "rtf"
         case text = "text"
-        case name = "name"
+        case lease = "lease"
         case path = "path"
+        case id = "id"
+        case scanned = "scanned"
+        case pages = "pages"
+        case name = "name"
         case uri = "uri"
         case page = "page"
     }
@@ -4840,6 +4856,9 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
         switch try container.decode(String.self, forKey: .kind) {
         case "copy": self = .copy(html: try container.decodeIfPresent(String.self, forKey: .html), rtf: try container.decodeIfPresent(String.self, forKey: .rtf), text: try container.decode(String.self, forKey: .text))
         case "added": self = .added
+        case "print": self = .print(lease: try container.decode(UInt64.self, forKey: .lease), path: try container.decode(String.self, forKey: .path))
+        case "review": self = .review(id: try container.decode(UInt64.self, forKey: .id), scanned: try container.decode(Bool.self, forKey: .scanned), text: try container.decode(String.self, forKey: .text))
+        case "passages": self = .passages(pages: try container.decode([PreviewWireSelectionPage].self, forKey: .pages), text: try container.decode(String.self, forKey: .text))
         case "file": self = .file(name: try container.decode(String.self, forKey: .name), path: try container.decode(String.self, forKey: .path))
         case "uri": self = .uri(uri: try container.decode(String.self, forKey: .uri))
         case "ask": self = .ask(page: try container.decode(UInt64.self, forKey: .page))
@@ -4858,6 +4877,19 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
             try container.encode(text, forKey: .text)
         case .added:
             try container.encode("added", forKey: .kind)
+        case let .print(lease, path):
+            try container.encode("print", forKey: .kind)
+            try container.encode(lease, forKey: .lease)
+            try container.encode(path, forKey: .path)
+        case let .review(id, scanned, text):
+            try container.encode("review", forKey: .kind)
+            try container.encode(id, forKey: .id)
+            try container.encode(scanned, forKey: .scanned)
+            try container.encode(text, forKey: .text)
+        case let .passages(pages, text):
+            try container.encode("passages", forKey: .kind)
+            try container.encode(pages, forKey: .pages)
+            try container.encode(text, forKey: .text)
         case let .file(name, path):
             try container.encode("file", forKey: .kind)
             try container.encode(name, forKey: .name)
@@ -5053,6 +5085,12 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
             try container.encode(words, forKey: .words)
         }
     }
+}
+
+struct PreviewWireReview: Codable, Hashable, Sendable {
+    let correction: String?
+    let end: UInt64
+    let start: UInt64
 }
 
 struct PreviewWireSelectRequest: Codable, Hashable, Sendable {

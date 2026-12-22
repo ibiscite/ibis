@@ -359,8 +359,7 @@ pub struct OutlineRequest {
     pub item: ItemSelector,
 }
 
-/// The highlights, underlines and notes the person made on a Zotero
-/// reference's attachments in Zotero's reader, read only when asked.
+/// Ibis and Zotero highlights and notes on a reference's attachments.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HighlightsRequest {

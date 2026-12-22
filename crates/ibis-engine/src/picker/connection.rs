@@ -640,6 +640,7 @@ impl<'a> Connection<'a> {
             .as_ref()
             .and_then(|saved| saved.cites().ok()?.device.zotero_profile.clone());
         let cx = crate::preview::shell::Context {
+            settings: &self.settings,
             engine: &self.engine,
             picker: self.preview_picker_open.then_some(&mut self.session),
             places,

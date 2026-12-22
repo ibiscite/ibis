@@ -296,7 +296,26 @@ impl PdfReader {
     }
 
     fn ocr_page(&self, pdf: LocalPdf, page: u32) -> Result<String, Refusal> {
-        match self.run(PdfInput::File(pdf.file), Ask::Ocr(page), Instant::now(), &|| false)? {
+        self.recognize(PdfInput::File(pdf.file), page, &|| false)
+    }
+
+    /// Reader jobs use the same immutable bytes and cancellation as the renderer.
+    pub fn recognize_snapshot(
+        &self,
+        bytes: Arc<Vec<u8>>,
+        page: u32,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<String, Refusal> {
+        self.recognize(PdfInput::Snapshot(bytes), page, stop)
+    }
+
+    pub fn snapshot_labels(&self, bytes: Arc<Vec<u8>>, stop: &dyn Fn() -> bool) -> Result<PdfDocument, Refusal> {
+        let reply = self.run(PdfInput::Snapshot(bytes), Ask::Labels, Instant::now(), stop)?;
+        Self::checked_read(reply, "", true)
+    }
+
+    fn recognize(&self, input: PdfInput, page: u32, stop: &dyn Fn() -> bool) -> Result<String, Refusal> {
+        match self.run(input, Ask::Ocr(page), Instant::now(), stop)? {
             Answer::Read(found) if found.pages == 1 && found.labels.is_none() => {
                 let [text]: [String; 1] = found
                     .text

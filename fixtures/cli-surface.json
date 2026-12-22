@@ -9428,7 +9428,7 @@
           }
         },
         "argumentsRequiredElseHelp": false,
-        "description": "Print the highlights and notes made on a reference in Zotero's reader",
+        "description": "Print the highlights and notes made on a reference in Ibis and Zotero",
         "groups": {},
         "hidden": false,
         "longFlag": null,

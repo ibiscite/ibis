@@ -529,7 +529,7 @@ fn highlights(data: &Map<String, Value>) -> Vec<String> {
     let shown = array(data, "highlights");
     let total = data.get("total").and_then(Value::as_u64).unwrap_or_default();
     let mut lines = vec![match total {
-        0 => "The user has no highlights or notes on this reference in Zotero.".to_owned(),
+        0 => "The user has no highlights or notes on this reference.".to_owned(),
         1 => "1 highlight or note.".to_owned(),
         total => format!("{total} highlights and notes."),
     }];

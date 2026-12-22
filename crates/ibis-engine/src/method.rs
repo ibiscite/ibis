@@ -791,7 +791,7 @@ rows! {
             palette: [Attachment],
             facts: [ReadsApp, Repeatable, AttachmentText, WordPane],
         }
-        /// The person's highlights, underlines and notes on a Zotero reference's attachments, each with its page and a citation ready to paste.
+        /// The person's highlights, underlines and notes on a reference's attachments in Ibis and Zotero, each with its page and a citation ready to paste.
         Highlights "highlights": HighlightsRequest => Checked<HighlightsResult> {
             action: Highlights Direct,
             agent: Attachments,

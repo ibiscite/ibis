@@ -112,6 +112,7 @@ struct Reader {
     matches: gtk::Box,
     current_hit: Cell<Option<usize>>,
     hits: RefCell<Vec<Hit>>,
+    saved: RefCell<Vec<ibis_core::contract::preview::PreviewSelectionPage>>,
     find_revision: Cell<u64>,
     shortcuts: RefCell<Vec<Shortcut>>,
     scroll_revision: Cell<u64>,
@@ -284,7 +285,14 @@ pub fn peek(
                                 button.set_sensitive(false);
                             }
                         }
-                        Ok(Effect::File { .. } | Effect::None {}) | Err(_) => {}
+                        Ok(
+                            Effect::File { .. }
+                            | Effect::None {}
+                            | Effect::Print { .. }
+                            | Effect::Review { .. }
+                            | Effect::Passages { .. },
+                        )
+                        | Err(_) => {}
                     }
                 });
             });
@@ -601,6 +609,7 @@ pub fn open(
         matches,
         current_hit: Cell::new(None),
         hits: RefCell::default(),
+        saved: RefCell::default(),
         find_revision: Cell::new(0),
         shortcuts: RefCell::default(),
         scroll_revision: Cell::new(0),
@@ -646,6 +655,38 @@ pub fn open(
     reader.connect(reader.forward.clone(), |reader| reader.history(false));
     reader.connect(reader.cite.clone(), |reader| reader.act("cite", None));
     reader.connect(reader.zotero.clone(), |reader| reader.act("zotero", None));
+    let tools = column();
+    let popover = gtk::Popover::builder().child(&tools).build();
+    let menu = gtk::MenuButton::builder()
+        .icon_name("view-more-symbolic")
+        .popover(&popover)
+        .build();
+    menu.update_property(&[gtk::accessible::Property::Label(&word("preview-window"))]);
+    header.pack_end(&menu);
+    let go = gtk::Button::with_label(&word("preview-go-to-page"));
+    tools.append(&go);
+    let menu_panel = popover.downgrade();
+    reader.connect(go, move |reader| {
+        if let Some(panel) = menu_panel.upgrade() {
+            panel.popdown();
+        }
+        reader.go_to_page();
+    });
+    for (key, action) in [
+        ("preview-page-text", "read-page"),
+        ("preview-passages", "passages"),
+        ("preview-print", "print"),
+    ] {
+        let control = gtk::Button::with_label(&word(key));
+        tools.append(&control);
+        let popover = popover.downgrade();
+        reader.connect(control, move |reader| {
+            if let Some(panel) = popover.upgrade() {
+                panel.popdown();
+            }
+            reader.act(action, None);
+        });
+    }
     reader.connect(share, |reader| reader.act("share", None));
     reader.connect(find_button, |reader| reader.show_find());
     let fallback = target
@@ -663,6 +704,13 @@ pub fn open(
     reader.connect(next, |reader| reader.step_match(1));
     reader.connect(previous_page, |reader| reader.step_page(-1));
     reader.connect(next_page, |reader| reader.step_page(1));
+    let save = gtk::Button::with_label(&word("preview-highlight"));
+    reader.change_selection.append(&save);
+    reader.connect(save, |reader| {
+        if let (Some(doc), Some(selection)) = (reader.doc.get(), reader.selection.borrow().as_ref()) {
+            reader.review(doc, selection.id, None);
+        }
+    });
     for (key, action) in [
         ("preview-copy-selection", "copy"),
         ("preview-copy-with-citation", "copy-with-citation"),
@@ -854,6 +902,8 @@ impl Reader {
             reader.scroll.set_child(Some(&reader.strip));
             reader.reset_flow(opened.anchor.place);
             reader.populate_contents();
+            reader.saved.borrow_mut().clear();
+            reader.send_action(json!({"doc":opened.doc,"action":"passages"}), true);
             if let Some(quote) = opened.anchor.quote {
                 reader.say(&quote);
             }
@@ -885,6 +935,25 @@ impl Reader {
         });
     }
 
+    fn go_to_page(self: &Rc<Self>) {
+        let Some(window) = self.window.upgrade() else { return };
+        let reader = self.clone();
+        glib::spawn_future_local(async move {
+            let title = word("preview-go-to-page");
+            let dialog = adw::AlertDialog::new(Some(&title), None);
+            let entry = gtk::Entry::builder().activates_default(true).max_length(128).build();
+            entry.update_property(&[gtk::accessible::Property::Label(&word("reader-printed-page"))]);
+            dialog.set_extra_child(Some(&entry));
+            dialog.add_response("cancel", &word("settings-cancel"));
+            dialog.add_response("go", &title);
+            dialog.set_close_response("cancel");
+            dialog.set_default_response(Some("go"));
+            if dialog.choose_future(Some(&window)).await == "go" && !entry.text().trim().is_empty() {
+                reader.focus_request(Some(entry.text().trim().to_string()), None);
+            }
+        });
+    }
+
     fn focus_request(self: &Rc<Self>, printed: Option<String>, query: Option<String>) {
         if let Some(window) = self.window.upgrade() {
             window.present();
@@ -908,6 +977,7 @@ impl Reader {
         glib::spawn_future_local(async move {
             let current = || reader.open.get() && reader.follow_generation.get() == generation;
             let printed_query = format!("p. {label}");
+            let mut places = Vec::new();
             let mut from = 0;
             loop {
                 let result = reader
@@ -924,15 +994,36 @@ impl Reader {
                 if !current() {
                     return;
                 }
-                if let Some(hit) = found.hits.first() {
-                    reader.navigate(hit.place, true);
-                    break;
-                }
+                places.extend(found.hits.into_iter().map(|hit| hit.place));
                 if found.done || found.searched_pages <= from {
-                    reader.say(&word_with("preview-no-printed-page", &[("page", &label)]));
                     break;
                 }
                 from = found.searched_pages;
+            }
+            match places.as_slice() {
+                [] => reader.say(&word_with("preview-no-printed-page", &[("page", &label)])),
+                [place] => reader.navigate(*place, true),
+                _ => {
+                    let Some(window) = reader.window.upgrade() else { return };
+                    let title = word("preview-go-to-page");
+                    let dialog = adw::AlertDialog::new(Some(&title), None);
+                    let labels: Vec<_> = places
+                        .iter()
+                        .map(|place| word_with("preview-pdf-page", &[("page", &place.page.to_string())]))
+                        .collect();
+                    let choices = gtk::DropDown::from_strings(&labels.iter().map(String::as_str).collect::<Vec<_>>());
+                    choices.update_property(&[gtk::accessible::Property::Label(&title)]);
+                    dialog.set_extra_child(Some(&choices));
+                    dialog.add_response("cancel", &word("settings-cancel"));
+                    dialog.add_response("go", &title);
+                    dialog.set_close_response("cancel");
+                    if dialog.choose_future(Some(&window)).await == "go"
+                        && current()
+                        && let Some(place) = places.get(choices.selected() as usize)
+                    {
+                        reader.navigate(*place, true);
+                    }
+                }
             }
             if let Some(query) = query {
                 reader.start_query(&query);
@@ -1003,6 +1094,13 @@ impl Reader {
             let Some(reader) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
+            if reader
+                .window
+                .upgrade()
+                .is_some_and(|window| window.visible_dialog().is_some())
+            {
+                return glib::Propagation::Proceed;
+            }
             let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
             let chord = crate::keys::binding(key, modifiers);
             let pressed = ibis_engine::keys::Binding::parse(&chord);
@@ -1018,11 +1116,7 @@ impl Reader {
                 Some("find") => reader.show_find(),
                 Some("next-match") => reader.step_match(1),
                 Some("previous-match") => reader.step_match(-1),
-                Some("go-to-page") => {
-                    reader.show_find();
-                    reader.find.set_text("p. ");
-                    reader.find.set_position(-1);
-                }
+                Some("go-to-page") => reader.go_to_page(),
                 Some("zoom-in") => reader.zoom(1.25),
                 Some("zoom-out") => reader.zoom(0.8),
                 Some("zoom-reset") => {
@@ -1598,7 +1692,10 @@ impl Reader {
         let hits = self.hits.borrow();
         let selection = self.selection.borrow();
         for (&page, slot) in &self.flow.borrow().loaded {
-            let (matches, active) = page_marks(page, &hits, self.current_hit.get(), selection.as_ref());
+            let (mut matches, active) = page_marks(page, &hits, self.current_hit.get(), selection.as_ref());
+            for saved in self.saved.borrow().iter().filter(|mark| mark.page == page) {
+                matches.extend_from_slice(&saved.rects);
+            }
             slot.page.show_marks(matches, active);
         }
     }
@@ -1758,56 +1855,150 @@ impl Reader {
 
     fn act_at(self: &Rc<Self>, action: &'static str, selection: Option<u64>, from_page: Option<u32>, page: u32) {
         let Some(doc) = self.doc.get() else { return };
+        self.send_action(
+            json!({ "doc": doc, "action": action, "page": page, "selection": selection, "from_page": from_page }),
+            false,
+        );
+    }
+
+    fn send_action(self: &Rc<Self>, params: Value, quiet: bool) {
+        let Some(doc) = self.doc.get() else { return };
         let reader = self.clone();
         glib::spawn_future_local(async move {
-            let result = reader
-                .client
-                .act(
-                    json!({ "doc": doc, "action": action, "page": page, "selection": selection, "from_page": from_page }),
-                    || reader.open.get(),
-                )
-                .await;
-            let Some(window) = reader.window.upgrade().filter(|_| reader.open.get()) else {
+            let current = || reader.open.get() && reader.doc.get() == Some(doc);
+            let result = reader.client.request("preview/act", params.clone(), current).await;
+            let Some(window) = reader.window.upgrade().filter(|_| current()) else {
                 return;
             };
-            match result {
-                Ok(Effect::Copy { text, html, rtf }) => {
+            let action = params["action"].as_str().unwrap_or_default();
+            let page = params["page"].as_u64().unwrap_or_default() as u32;
+            let effect = match result {
+                Ok(Reply::Effect { value }) => value,
+                Ok(Reply::Failure { error, .. }) => return reader.say(&word(&error)),
+                _ => return reader.say(&word("picker-native-request-failed")),
+            };
+            match effect {
+                Effect::Print { path, lease } => {
+                    let result = gtk::PrintDialog::new()
+                        .print_file_future(Some(&window), None, &gio::File::for_path(path))
+                        .await;
+                    let _ = reader
+                        .client
+                        .request("preview/release", json!({"doc":doc,"lease":lease}), || true)
+                        .await;
+                    if let Err(e) = result
+                        && !e.matches(gtk::DialogError::Dismissed)
+                        && !e.matches(gtk::DialogError::Cancelled)
+                        && !e.matches(gio::IOErrorEnum::Cancelled)
+                    {
+                        reader.say(&word("preview-error-print"));
+                    }
+                }
+                Effect::Review { id, scanned, text } => reader.review(doc, id, Some((text, scanned))),
+                Effect::Passages { pages, text } => {
+                    let any = !pages.is_empty();
+                    reader.saved.replace(pages);
+                    reader.draw_marks();
+                    if !quiet {
+                        let dialog = adw::AlertDialog::new(Some(&word("preview-passages")), None);
+                        let label = gtk::Label::builder().label(text).wrap(true).selectable(true).build();
+                        let scroll = scroller(&label);
+                        scroll.set_min_content_height(260);
+                        dialog.set_extra_child(Some(&scroll));
+                        dialog.add_response("close", &word("settings-cancel"));
+                        dialog.set_close_response("close");
+                        if any {
+                            dialog.add_response("export", &word("preview-export-passages"));
+                        }
+                        if dialog.choose_future(Some(&window)).await == "export" && current() {
+                            reader.act("export-passages", None);
+                        }
+                    }
+                }
+                Effect::Copy { text, html, rtf } => {
                     if action == "cite" {
                         reader.cited_page.set(Some(page));
                     }
                     copy(&window.clipboard(), &text, html, rtf);
                     reader.say(&word("preview-copied"));
                 }
-                Ok(Effect::Added {}) => {
+                Effect::Added {} => {
                     if action == "cite" {
                         reader.cited_page.set(Some(page));
                     }
                     (reader.picker_updated)();
                 }
-                Ok(Effect::Uri { uri }) => {
+                Effect::Uri { uri } => {
                     gtk::UriLauncher::new(&uri).launch(Some(&window), gio::Cancellable::NONE, |_| {})
                 }
-                Ok(Effect::File { path, name }) => reader.share(&window, &path, &name),
-                Ok(Effect::Ask { page: unknown }) => reader.ask(&window, unknown, action, selection, from_page, page),
-                Ok(Effect::None {}) if action == "zotero" => {
+                Effect::File { path, name } => reader.share(&window, &path, &name),
+                Effect::Ask { page: unknown } => reader.ask(&window, unknown, params),
+                Effect::None {} if action == "zotero" => {
                     reader.zotero.set_visible(false);
                     reader.say(&word("preview-error-unavailable"));
                 }
-                Ok(Effect::None {}) => (),
-                Err(_) => reader.say(&word("picker-native-request-failed")),
+                Effect::None {} => (),
             }
         });
     }
 
-    fn ask(
-        self: &Rc<Self>,
-        window: &adw::ApplicationWindow,
-        page: u32,
-        action: &'static str,
-        selection: Option<u64>,
-        from_page: Option<u32>,
-        action_page: u32,
-    ) {
+    fn review(self: &Rc<Self>, doc: u64, id: u64, reading: Option<(String, bool)>) {
+        let Some(window) = self.window.upgrade() else { return };
+        let reader = self.clone();
+        glib::spawn_future_local(async move {
+            let title = word(match &reading {
+                Some((_, true)) => "preview-review-scan",
+                Some(_) => "preview-page-text",
+                None => "preview-highlight",
+            });
+            let dialog = adw::AlertDialog::new(Some(&title), None);
+            let body = column();
+            let note = gtk::Entry::builder().placeholder_text(word("preview-note")).build();
+            note.update_property(&[gtk::accessible::Property::Label(&word("preview-note"))]);
+            let buffer = reading.map(|(text, scan)| {
+                let field = gtk::TextView::builder()
+                    .editable(scan)
+                    .wrap_mode(gtk::WrapMode::WordChar)
+                    .build();
+                field.update_property(&[gtk::accessible::Property::Label(&title)]);
+                let buffer = field.buffer();
+                buffer.set_text(&text);
+                let scroll = scroller(&field);
+                scroll.set_min_content_height(260);
+                body.append(&scroll);
+                (buffer, scan)
+            });
+            body.append(&note);
+            dialog.set_extra_child(Some(&body));
+            dialog.add_response("cancel", &word("settings-cancel"));
+            dialog.set_close_response("cancel");
+            dialog.add_response("save", &word("preview-highlight"));
+            if let Some((buffer, _)) = &buffer {
+                dialog.set_response_enabled("save", false);
+                let weak = dialog.downgrade();
+                buffer.connect_has_selection_notify(move |buf| {
+                    if let Some(dialog) = weak.upgrade() {
+                        dialog.set_response_enabled("save", buf.has_selection());
+                    }
+                });
+            }
+            if dialog.choose_future(Some(&window)).await != "save" || reader.doc.get() != Some(doc) {
+                return;
+            }
+            let mut params = json!({"doc":doc,"action":"highlight","selection":id,"note":note.text().as_str()});
+            if let Some((buffer, scan)) = buffer {
+                let Some((start, end)) = buffer.selection_bounds() else {
+                    return;
+                };
+                let units = |iter: &gtk::TextIter| buffer.text(&buffer.start_iter(), iter, true).encode_utf16().count();
+                let correction = scan.then(|| buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string());
+                params["review"] = json!({"start":units(&start),"end":units(&end),"correction":correction});
+            }
+            reader.send_action(params, true);
+        });
+    }
+
+    fn ask(self: &Rc<Self>, window: &adw::ApplicationWindow, page: u32, params: Value) {
         let prompt = word_with("preview-enter-printed-page", &[("page", &page.to_string())]);
         let row = gtk::Box::builder()
             .spacing(design::GAP_RELATED)
@@ -1837,6 +2028,7 @@ impl Reader {
             if let Some(parent) = row.parent().and_downcast::<gtk::Box>() {
                 parent.remove(&row);
             }
+            let params = params.clone();
             glib::spawn_future_local(async move {
                 let remembered: std::io::Result<Reply> = reader
                     .client
@@ -1847,7 +2039,7 @@ impl Reader {
                     )
                     .await;
                 if matches!(remembered, Ok(Reply::Empty {})) && reader.open.get() {
-                    reader.act_at(action, selection, from_page, action_page);
+                    reader.send_action(params, false);
                 }
             });
         });

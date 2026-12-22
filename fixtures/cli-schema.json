@@ -25969,7 +25969,7 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "The highlights, underlines and notes the person made on a Zotero\nreference's attachments in Zotero's reader, read only when asked.",
+        "description": "Ibis and Zotero highlights and notes on a reference's attachments.",
         "properties": {
           "from": {
             "default": null,
@@ -26406,7 +26406,7 @@
                 "$ref": "#/$defs/HighlightKind"
               },
               "page": {
-                "description": "The page as Zotero shows it, usually the printed page.",
+                "description": "The printed label, when known.",
                 "type": [
                   "string",
                   "null"
@@ -36059,7 +36059,7 @@
                 "$ref": "#/$defs/HighlightKind"
               },
               "page": {
-                "description": "The page as Zotero shows it, usually the printed page.",
+                "description": "The printed label, when known.",
                 "type": [
                   "string",
                   "null"

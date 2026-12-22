@@ -22,7 +22,7 @@ fn random_id() -> Result<String> {
     Ok(hex(&bytes))
 }
 
-fn directory(settings: &Path) -> Result<PathBuf> {
+pub(crate) fn directory(settings: &Path) -> Result<PathBuf> {
     // A caller-supplied profile (including tests) is self-contained.
     if paths::settings_file().as_deref() != Some(settings)
         || std::env::var_os("IBIS_CONFIG_DIR").is_some()
