@@ -116,3 +116,64 @@ fn manager_payload_and_private_claims_never_enter_history_or_plain_files() {
         assert!(!text.contains("PrivateTitle") && !text.contains("SecretKey") && !text.contains("invented.bib"));
     }
 }
+
+#[test]
+fn a_backup_brings_back_every_table_of_a_persons_own_work() {
+    let home = TestHome::new().unwrap();
+    let mut local = LocalLibrary::open_in(&home.config_dir()).unwrap();
+    // The library has the tables its declaration names, and no others.
+    let mut found: Vec<String> = local
+        .db
+        .prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<std::result::Result<_, _>>()
+        .unwrap();
+    found.retain(|name| !name.starts_with("sqlite_"));
+    let mut declared = TABLES.map(|(name, ..)| name);
+    declared.sort_unstable();
+    assert_eq!(found, declared);
+
+    local
+        .add(
+            serde_json::from_value(json!({"title":"Shore","type":"book"})).unwrap(),
+            Some("Shore"),
+            None,
+        )
+        .unwrap()
+        .published
+        .unwrap();
+    // Every table kept by its rows holds one, so a table added later is compared too.
+    for table in own_tables() {
+        let columns: Vec<(String, String)> = local
+            .db
+            .prepare(&format!("SELECT name,type FROM pragma_table_info('{table}')"))
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        let row: Vec<Cell> = columns
+            .iter()
+            .map(|(name, kind)| match kind.as_str() {
+                "INTEGER" => Cell::Number(3),
+                "BLOB" => Cell::Bytes(BASE64.encode([0, 159, 255])),
+                _ => Cell::Text(format!("Invented {name}")),
+            })
+            .collect();
+        write_rows(&local.db, table, &[row]).unwrap();
+    }
+    let archive = local.backup(Cursor::new(vec![])).unwrap();
+    let mut restored = LocalLibrary::open_in(&home.path().join("elsewhere")).unwrap();
+    restored.restore(archive).unwrap();
+    assert_eq!(
+        restored.engine().snapshot().unwrap(),
+        local.engine().snapshot().unwrap()
+    );
+    for table in own_tables() {
+        let rows = read_rows(&restored.db, table).unwrap();
+        assert_eq!(rows.len(), 1, "{table}");
+        assert_eq!(rows, read_rows(&local.db, table).unwrap(), "{table}");
+    }
+}

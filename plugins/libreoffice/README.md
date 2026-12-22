@@ -28,6 +28,8 @@ In Writer:
 - **Ibis › Restyle Document** changes the style and moves citations into or
   out of notes. Other text in a note stays there.
 
+Ibis can read citations made with Zotero. To let Ibis manage them, choose
+**Refresh Citations** and confirm. Declining leaves the document alone.
 Each command groups its field and preference changes into one Undo step.
 The add-on calls the hidden `ibis libreoffice edit` helper over bounded
 standard input and output. Only a request identifier travels in the picker’s

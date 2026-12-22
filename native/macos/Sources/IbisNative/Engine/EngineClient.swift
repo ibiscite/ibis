@@ -734,7 +734,6 @@ final class EngineClient: @unchecked Sendable {
                     let receipt = DispatchQueue.main.sync { socket.peerIsOpen && ContinuousClock.now < socket.deadline ? write(grant) : 0 }
                     let pasting = grant.plan.action == .paste
                     let held = receipt == WordPane.held
-                    var wordRefused = false
                     var automationDenied = false
                     var unconfirmedWord = false
                     var result: IbisDelivery? = receipt == 0 || held ? nil
@@ -776,7 +775,6 @@ final class EngineClient: @unchecked Sendable {
                         case .written: result = IbisPasted
                         case .unconfirmed: unconfirmedWord = true
                         case .refused, .denied:
-                            wordRefused = true
                             automationDenied = insertion == .denied
                         }
                     }
@@ -790,19 +788,16 @@ final class EngineClient: @unchecked Sendable {
                         case nil: effect = .writeFailed
                         case IbisPasted: effect = held ? .wordInserted : .pasteSent
                         case let result?:
-                            effect = .copied(reason: pasting ? result.copyReason ?? .pasteUnavailable : grant.plan.reason)
+                            effect = .copied(reason: pasting ? result.copyReason ?? .pasteUnavailable : nil)
                         }
                     }
-                    return PickerDeliveryReceiptRequest(attemptedPaste: pasting, delivery: request.delivery, effect: effect,
-                                                        language: self.lastOpening?.language ?? PickerWords.language,
-                                                        targetLabel: grant.plan.targetLabel, wordAutomationDenied: automationDenied,
-                                                        wordRefused: wordRefused)
+                    return PickerDeliveryReceiptRequest(delivery: request.delivery, effect: effect,
+                                                        wordAutomationDenied: automationDenied)
                 }()
                 guard let facts else {
                     guard heldUntil != nil else { return nil } // Editor completion.
                     self.deliveries.record(app: app, result: nil)
-                    return DeliveryReceipt(copiedText: nil, countsForLogin: false, effect: .writeFailed, fix: nil, needsAttention: true, show: true,
-                                           text: PickerWords.text(.wordInsertFailed))
+                    return DeliveryReceipt.disconnected(.writeFailed, held: true)
                 }
                 // Only this connection owns the fence. Never repeat a native
                 // effect when its receipt or the daemon was lost.
@@ -819,24 +814,7 @@ final class EngineClient: @unchecked Sendable {
                        let receipt = reply.receipt {
                         return receipt
                     }
-                    let word: PickerWord
-                    switch (facts.wordRefused == true, facts.effect) {
-                    case (_, .copied(.clipboardChanged)): word = .deliveryClipboardChanged
-                    case (_, .copied(.priorPaste)): word = .deliveryPriorPaste
-                    case (_, .unknown(.wordField)): word = .wordFieldUnconfirmed
-                    case (_, .wordInserted): word = .wordInserted
-                    case (_, .destinationSent(false, .confirmed)): word = .deliverySentCopyFailed
-                    case (_, .destinationSent(_, .confirmed)): word = .deliveryAppConfirmedGeneric
-                    case (_, .destinationSent(false, .unconfirmed)): word = .deliveryAppUnconfirmedCopyFailed
-                    case (_, .destinationSent(_, .unconfirmed)): word = .deliveryAppUnconfirmedGeneric
-                    case (_, .pasteSent): word = .deliveryPasteSent
-                    case (_, .copied): word = .copied
-                    case (true, .writeFailed): word = .wordInsertFailed
-                    case (_, .unknown): word = .deliveryPartialInput
-                    case (false, .writeFailed): throw error
-                    }
-                    return DeliveryReceipt(copiedText: nil, countsForLogin: false, effect: facts.effect, fix: nil, needsAttention: true, show: true,
-                                           text: PickerWords.text(word))
+                    return DeliveryReceipt.disconnected(facts.effect, held: heldUntil != nil)
                 }
             } catch let error as Rejected {
                 self.deliveries.record(app: app, result: nil)

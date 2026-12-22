@@ -174,13 +174,9 @@ final class PickerStore: ObservableObject {
     /// A citation reached the app: the menu bar item nods.
     var didDeliver: (() -> Void)?
     var birdLooksUp: (() -> Void)?
-    /// The citation was copied rather than pasted; the text says what to do next.
-    /// The receipt's words, its effect and the citation that was copied.
-    var didReceiveDelivery: ((String, DeliveryEffect, String?) -> Void)?
-    /// A receipt confirms each copy.
-    var showCopyReceipt = true
-    /// The copy receipt shows what it copied.
-    var showCopiedText = true
+    /// Only the engine's announcement leaves the picker. Clipboard content stays private.
+    var didReceiveDelivery: ((String, DeliveryEffect) -> Void)?
+    private(set) var copyConfirmation: String?
     var didAppendProject: ((ProjectAppendUndo) -> Void)?
     /// Settings the picker saved itself, such as a text size from ⌘+.
     var didSaveSettings: ((SettingsResult) -> Void)?
@@ -400,11 +396,9 @@ final class PickerStore: ObservableObject {
     func reportFailedAction() { failure = .action }
 
     @discardableResult
-    func copyText(_ text: String, receipt: String = PickerWords.text(.copiedPaste)) -> Bool {
+    func copyText(_ text: String) -> Bool {
         guard withUtf8(text, { ibis_native_copy_text($0) }) else { return false }
-        if showCopyReceipt {
-            NoticeHUD.announce(showCopiedText ? receipt + " " + text : receipt)
-        }
+        if let copyConfirmation { NoticeHUD.announce(copyConfirmation) }
         return true
     }
     func dismissClientProblem() { failure = nil }
@@ -895,8 +889,7 @@ final class PickerStore: ObservableObject {
 
     func applySettings(_ settings: SettingsResult) {
         smallSurprises = settings.preferences.smallSurprises
-        showCopyReceipt = settings.preferences.showCopyReceipt
-        showCopiedText = settings.preferences.showCopiedText
+        copyConfirmation = settings.copyConfirmation
         appearance = settings.preferences.appearance
         density = settings.preferences.density
         doubleClickSends = settings.preferences.doubleClickSends
@@ -1817,7 +1810,7 @@ final class PickerStore: ObservableObject {
                         Self.showedAutomation = true
                         Self.openPrivacy("Privacy_Automation")
                     }
-                    if panel?.pickerIsOpen == false { didReceiveDelivery?(result.text, result.effect, nil) }
+                    if panel?.pickerIsOpen == false { didReceiveDelivery?(result.text, result.effect) }
                     // The engine drops a preview whose write failed: fetch a new ticket for the next Return.
                     await refreshState(attempt)
                 } else {
@@ -1828,7 +1821,7 @@ final class PickerStore: ObservableObject {
                     let willReopen = reopen && wasPinned && panel?.pickerIsOpen == false
                     if !willReopen && result.show {
                         if result.needsAttention {
-                            didReceiveDelivery?(result.text, result.effect, nil)
+                            didReceiveDelivery?(result.text, result.effect)
                         } else {
                             NoticeHUD.announce(result.text)
                         }

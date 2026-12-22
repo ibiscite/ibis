@@ -182,9 +182,7 @@ extension PickerStore {
         let board = NSPasteboard.general
         board.clearContents()
         guard board.writeObjects([item]) else { return false }
-        if showCopyReceipt {
-            didReceiveDelivery?(PickerWords.text(.copiedPaste), .copied(reason: nil), showCopiedText ? content.text : nil)
-        }
+        if let copyConfirmation { NoticeHUD.announce(copyConfirmation) }
         return true
     }
 
@@ -265,7 +263,7 @@ extension PickerStore {
                 if let changeCount {
                     guard NSPasteboard.general.changeCount == changeCount else { return }
                     if FileSharingPicker.copy(file) {
-                        NoticeHUD.shared.show(PickerWords.text(.copiedPaste), kind: .copy, animate: smallSurprises)
+                        if let copyConfirmation { NoticeHUD.shared.show(copyConfirmation, kind: .copy, animate: smallSurprises) }
                         return
                     }
                 } else if let panel {

@@ -527,6 +527,30 @@ internal abstract class PreviewRequests
         Call(EngineMethods.PreviewWords, request, token);
 }
 
+public sealed partial record DeliveryReceipt
+{
+    internal static DeliveryReceipt Disconnected(DeliveryEffect effect, bool held) =>
+        new(false, effect, true, true, SettingsDeclaration.Text(effect switch
+        {
+            DeliveryEffectCopied { Reason: CopyReason.ClipboardChanged } => "deliveryClipboardChanged",
+            DeliveryEffectCopied { Reason: CopyReason.PriorPaste } => "deliveryPriorPaste",
+            DeliveryEffectCopied => "copied",
+            DeliveryEffectPasteSent => "deliveryAppUnconfirmedGeneric",
+            DeliveryEffectWordInserted => "wordInserted",
+            DeliveryEffectDestinationSent { Send: DestinationSend.Confirmed, Copied: true } => "deliveryAppConfirmedGeneric",
+            DeliveryEffectDestinationSent { Send: DestinationSend.Confirmed, Copied: false } => "deliverySentCopyFailed",
+            DeliveryEffectDestinationSent { Send: DestinationSend.Unconfirmed, Copied: true } => "deliveryAppUnconfirmedGeneric",
+            DeliveryEffectDestinationSent { Send: DestinationSend.Unconfirmed, Copied: false } => "deliveryAppUnconfirmedCopyFailed",
+            DeliveryEffectUnknown { Uncertainty: PasteUncertainty.CtrlHeld } => "deliveryCtrlHeld",
+            DeliveryEffectUnknown { Uncertainty: PasteUncertainty.VHeld } => "deliveryVHeld",
+            DeliveryEffectUnknown { Uncertainty: PasteUncertainty.CtrlAndVHeld } => "deliveryCtrlAndVHeld",
+            DeliveryEffectUnknown { Uncertainty: PasteUncertainty.WordField } => "wordFieldUnconfirmed",
+            DeliveryEffectUnknown { Uncertainty: PasteUncertainty.PartialInput } => "deliveryPartialInput",
+            DeliveryEffectWriteFailed => held ? "wordInsertFailed" : "deliveryWriteFailed",
+            _ => throw new InvalidDataException(nameof(DeliveryEffect)),
+        }));
+}
+
 // Computed members that shells add in partial records never reach the wire.
 [JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, IgnoreReadOnlyProperties = true)]
 [JsonSerializable(typeof(BibRequest))]
@@ -3935,13 +3959,9 @@ public sealed partial record PickerDeliverResult(
     [property: JsonPropertyName("word")] PickerWordCitation? Word = null);
 
 public sealed partial record PickerDeliveryReceiptRequest(
-    [property: JsonPropertyName("attempted_paste"), JsonRequired] bool AttemptedPaste,
     [property: JsonPropertyName("delivery"), JsonRequired] string Delivery,
     [property: JsonPropertyName("effect"), JsonRequired] DeliveryEffect Effect,
-    [property: JsonPropertyName("language"), JsonRequired] Language Language,
-    [property: JsonPropertyName("target_label")] string? TargetLabel = null,
-    [property: JsonPropertyName("word_automation_denied")] bool? WordAutomationDenied = null,
-    [property: JsonPropertyName("word_refused")] bool? WordRefused = null);
+    [property: JsonPropertyName("word_automation_denied")] bool? WordAutomationDenied = null);
 
 public sealed partial record PickerDetails(
     [property: JsonPropertyName("form")] CitationForm? Form = null,
@@ -6723,6 +6743,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("build_commit")] string? BuildCommit = null,
     [property: JsonPropertyName("build_number")] string? BuildNumber = null,
     [property: JsonPropertyName("citation_locale")] string? CitationLocale = null,
+    [property: JsonPropertyName("copy_confirmation")] string? CopyConfirmation = null,
     [property: JsonPropertyName("default_format")] string? DefaultFormat = null,
     [property: JsonPropertyName("default_key_format")] string? DefaultKeyFormat = null,
     [property: JsonPropertyName("found_libraries")] FoundLibrary[]? FoundLibraries = null,

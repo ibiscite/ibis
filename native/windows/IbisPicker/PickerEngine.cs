@@ -403,7 +403,6 @@ internal sealed class PickerEngine : IDisposable
         }
         DeliveryEffect effect = new DeliveryEffectWriteFailed();
         bool held = false;
-        bool sent = false;
         long heldAt = 0;
         long? effectAt = null;
         async Task<PickerDeliverResult> GrantAsync(CancellationToken token)
@@ -422,10 +421,9 @@ internal sealed class PickerEngine : IDisposable
             if (held && (result.Word is null || result.Editor is not null || wordHeld is null))
                 throw InvalidResponse("word-grant");
             if (receipt != 0 && !held)
-                effect = pasting ? await pasteWritten(receipt) : new DeliveryEffectCopied(result.Plan.Reason);
+                effect = pasting ? await pasteWritten(receipt) : new DeliveryEffectCopied();
             if (result.DestinationSend is { } destinationSend)
             {
-                sent = true;
                 effect = new DeliveryEffectDestinationSent(Copied: receipt != 0, Send: destinationSend);
             }
             if (!held) effectAt = TimingStart();
@@ -458,15 +456,14 @@ internal sealed class PickerEngine : IDisposable
         {
             grant = await WithinAsync(EngineMethods.PickerDeliver.DeadlineMs, cancellation, GrantAsync);
         }
-        catch (IOException) when (sent && effect is DeliveryEffectDestinationSent destination)
-        {
-            return await RecoverAsync() ?? SentReceipt(destination);
-        }
         catch (IOException) when (held && !cancellation.IsCancellationRequested)
         {
-            // The picker closed, but the failed acknowledgement prevented insertion.
-            return new DeliveryReceipt(false, new DeliveryEffectWriteFailed(), NeedsAttention: true, Show: true,
-                Text: SettingsDeclaration.Text("wordInsertFailed"));
+            // Without an acknowledgement the held Word insertion never started.
+            return DeliveryReceipt.Disconnected(effect, held);
+        }
+        catch (IOException) when (effect is not DeliveryEffectWriteFailed && !cancellation.IsCancellationRequested)
+        {
+            return await RecoverAsync() ?? DeliveryReceipt.Disconnected(effect, held);
         }
         if (grant.Editor is not null)
             return null;
@@ -482,46 +479,15 @@ internal sealed class PickerEngine : IDisposable
                     effectAt = TimingStart();
                     token.ThrowIfCancellationRequested();
                 }
-                var receipt = await ExchangeAsync(EngineMethods.PickerDeliveryReceipt, new PickerDeliveryReceiptRequest(
-                    AttemptedPaste: grant.Plan.Action == DeliveryAction.Paste, Delivery: request.Delivery, Effect: effect,
-                    Language: language, TargetLabel: grant.Plan.TargetLabel,
-                    WordRefused: held && effect is DeliveryEffectWriteFailed), token);
+                var receipt = await ExchangeAsync(EngineMethods.PickerDeliveryReceipt, new PickerDeliveryReceiptRequest(request.Delivery, effect), token);
                 Timing("effect-to-receipt", effectAt, held);
                 return receipt;
             }, held ? heldAt : null);
         }
         catch (IOException) when (!cancellation.IsCancellationRequested)
         {
-            if (await RecoverAsync() is { } recovered) return recovered;
-            if (sent && effect is DeliveryEffectDestinationSent destination) return SentReceipt(destination);
-            if (effect is DeliveryEffectPasteSent)
-                return new DeliveryReceipt(false, effect, NeedsAttention: true, Show: true, Text: SettingsDeclaration.Text("deliveryAppUnconfirmedGeneric"));
-            if (!held && effect is not DeliveryEffectUnknown) throw;
-            var word = effect switch
-            {
-                DeliveryEffectUnknown { Uncertainty: PasteUncertainty.CtrlHeld } => "deliveryCtrlHeld",
-                DeliveryEffectUnknown { Uncertainty: PasteUncertainty.VHeld } => "deliveryVHeld",
-                DeliveryEffectUnknown { Uncertainty: PasteUncertainty.CtrlAndVHeld } => "deliveryCtrlAndVHeld",
-                DeliveryEffectUnknown { Uncertainty: PasteUncertainty.WordField } => "wordFieldUnconfirmed",
-                DeliveryEffectUnknown => "deliveryPartialInput",
-                DeliveryEffectWordInserted => "wordInserted",
-                _ => "wordInsertFailed",
-            };
-            return new DeliveryReceipt(false, effect, NeedsAttention: true, Show: true, Text: SettingsDeclaration.Text(word));
+            return await RecoverAsync() ?? DeliveryReceipt.Disconnected(effect, held);
         }
-    }
-
-    private static DeliveryReceipt SentReceipt(DeliveryEffectDestinationSent destination)
-    {
-        string word = (destination.Send, destination.Copied) switch
-        {
-            (DestinationSend.Confirmed, true) => "deliveryAppConfirmedGeneric",
-            (DestinationSend.Confirmed, false) => "deliverySentCopyFailed",
-            (DestinationSend.Unconfirmed, true) => "deliveryAppUnconfirmedGeneric",
-            (DestinationSend.Unconfirmed, false) => "deliveryAppUnconfirmedCopyFailed",
-            _ => throw InvalidResponse("destination-send"),
-        };
-        return new DeliveryReceipt(false, destination, NeedsAttention: true, Show: true, Text: SettingsDeclaration.Text(word));
     }
 
     private static readonly bool TimingEnabled = Environment.GetEnvironmentVariable("IBIS_PICKER_TIMING") == "1";

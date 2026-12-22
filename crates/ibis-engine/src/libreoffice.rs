@@ -286,6 +286,7 @@ fn extension() -> Vec<u8> {
     let word = |id: &str| crate::catalogue::say(language, id, &[]);
     for (key, id) in [
         ("step-restyle", "picker-word-restyle"),
+        ("adopt-zotero", "word-pane-adopt-zotero"),
         ("style", "word-pane-style"),
         ("step-refresh-library", "word-pane-refresh-library"),
         ("embedded-kept", "word-pane-embedded-kept"),
@@ -310,6 +311,7 @@ fn extension() -> Vec<u8> {
         "unknown-style",
         "unreadable-prefs",
         "unreadable-field",
+        "zotero-confirmation",
         "same-id",
         "reference",
         "citation",
@@ -360,7 +362,7 @@ fn extension() -> Vec<u8> {
 fn version() -> String {
     let version = ibis_core::VERSION;
     let release = version.find(['-', '+']).map_or(version, |end| &version[..end]);
-    format!("{release}.4")
+    format!("{release}.5")
 }
 
 /// LibreOffice's `soffice` here, if it is installed where its installers put it.

@@ -40,6 +40,88 @@ pub(crate) fn unavailable(_: impl std::fmt::Debug) -> EngineError {
     error(ErrorCode::SourceUnavailable)
 }
 
+/// What a backup does with a table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kept {
+    /// Rebuilt from the histories, which the backup holds whole.
+    History,
+    /// A person's own work: every row goes in the backup and comes back.
+    Rows,
+    /// Belongs to this computer, to a connection or to one undo.
+    Here,
+}
+
+/// Every table in the library. Nothing else creates one, so a new table has to
+/// say here whether a backup keeps it.
+pub(super) const TABLES: [(&str, Kept, &str); 12] = [
+    (
+        "library",
+        Kept::History,
+        "singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL, device TEXT NOT NULL",
+    ),
+    (
+        "objects",
+        Kept::History,
+        "id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL, history BLOB NOT NULL, unusual INTEGER NOT NULL",
+    ),
+    (
+        "saved_searches",
+        Kept::Rows,
+        "id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL, query TEXT NOT NULL",
+    ),
+    // One attachment's highlights and notes, for one revision of its PDF.
+    (
+        "passages",
+        Kept::Rows,
+        "attachment TEXT NOT NULL, revision TEXT NOT NULL, id TEXT NOT NULL, data BLOB NOT NULL,
+         PRIMARY KEY(attachment,revision,id)",
+    ),
+    (
+        "library_undo",
+        Kept::Here,
+        "singleton INTEGER PRIMARY KEY CHECK(singleton=1), data TEXT NOT NULL",
+    ),
+    (
+        "source_links",
+        Kept::Here,
+        "source TEXT NOT NULL, external TEXT NOT NULL, item TEXT NOT NULL REFERENCES objects(id),
+         base TEXT NOT NULL, projection TEXT, PRIMARY KEY(source, external), UNIQUE(source, item)",
+    ),
+    (
+        "zotero_writers",
+        Kept::Here,
+        "target TEXT PRIMARY KEY, data TEXT NOT NULL",
+    ),
+    (
+        "zotero_scopes",
+        Kept::Here,
+        "source TEXT PRIMARY KEY, target TEXT NOT NULL",
+    ),
+    (
+        "zotero_jobs",
+        Kept::Here,
+        "operation TEXT PRIMARY KEY, target TEXT NOT NULL, item TEXT NOT NULL,
+         intent TEXT NOT NULL, state TEXT NOT NULL, external TEXT, version INTEGER,
+         UNIQUE(target,item), UNIQUE(target,external)",
+    ),
+    (
+        "zotero_collections",
+        Kept::Here,
+        "target TEXT NOT NULL, name_hash TEXT NOT NULL, receipt TEXT NOT NULL, pending INTEGER NOT NULL,
+         PRIMARY KEY(target,name_hash)",
+    ),
+    (
+        "sync_state",
+        Kept::Here,
+        "singleton INTEGER PRIMARY KEY CHECK(singleton=1), folder TEXT NOT NULL, state BLOB NOT NULL",
+    ),
+    (
+        "sync_out",
+        Kept::Here,
+        "counter INTEGER PRIMARY KEY, line BLOB NOT NULL",
+    ),
+];
+
 impl LocalLibrary {
     /// Device-local app data, independent of cache, sync and source choices.
     pub fn open() -> Result<Self> {
@@ -131,30 +213,10 @@ impl LocalLibrary {
         let tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(unavailable)?;
-        tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS library (singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL, device TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS objects (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL, history BLOB NOT NULL, unusual INTEGER NOT NULL);
-             CREATE TABLE IF NOT EXISTS zotero_writers (target TEXT PRIMARY KEY, data TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS zotero_scopes (source TEXT PRIMARY KEY, target TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS zotero_jobs (
-                 operation TEXT PRIMARY KEY, target TEXT NOT NULL, item TEXT NOT NULL,
-                 intent TEXT NOT NULL, state TEXT NOT NULL, external TEXT, version INTEGER,
-                 UNIQUE(target,item), UNIQUE(target,external)
-             );
-             CREATE TABLE IF NOT EXISTS zotero_collections (
-                 target TEXT NOT NULL, name_hash TEXT NOT NULL, receipt TEXT NOT NULL, pending INTEGER NOT NULL,
-                 PRIMARY KEY(target,name_hash)
-             );
-             CREATE TABLE IF NOT EXISTS source_links (
-                 source TEXT NOT NULL, external TEXT NOT NULL, item TEXT NOT NULL REFERENCES objects(id),
-                 base TEXT NOT NULL, projection TEXT, PRIMARY KEY(source, external), UNIQUE(source, item)
-             );
-             CREATE TABLE IF NOT EXISTS library_undo (singleton INTEGER PRIMARY KEY CHECK(singleton=1), data TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS saved_searches (
-                 id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL, query TEXT NOT NULL
-             );",
-        )
-        .map_err(unavailable)?;
+        for (name, _, columns) in TABLES {
+            tx.execute_batch(&format!("CREATE TABLE IF NOT EXISTS {name} ({columns})"))
+                .map_err(unavailable)?;
+        }
         let id = match tx
             .query_row("SELECT id FROM library", [], |r| r.get::<_, String>(0))
             .optional()
