@@ -9,3 +9,5 @@
 /native/macos/Sources/IbisNative/Picker/LayoutTokens.swift
 /native/windows/IbisPicker/*.g.cs
 /native/linux/src/layout_tokens.rs
+# Third-party bundles.
+/plugins/*/vendor/
