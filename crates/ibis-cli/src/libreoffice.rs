@@ -3,18 +3,18 @@
 //!
 //! `edit` decides as `ibis word insert` does, with the same engine `fields`
 //! method and the libraries chosen in the app; the add-on is its hands in the
-//! open document, answering one JSON line per request on this command's
+//! open document, answering bounded engine frames on this command's
 //! standard input. The `setup` command hands the
 //! file to LibreOffice, which asks the person.
 use crate::word::{
     Libraries,
-    document::{self, Command as Edit, DocField, Document, Problem, Snapshot},
+    document::{self, Command as Edit, Document, Problem, Snapshot},
 };
 use crate::{Defaults, Failure};
-use clap::{ArgMatches, Command};
+use clap::{Arg, ArgMatches, Command};
 use ibis_core::contract::{EngineError, ErrorCode, ExitCode};
 use ibis_engine::libreoffice::{State, Status, status};
-use ibis_engine::{Engine, FieldsApp, libreoffice};
+use ibis_engine::{Engine, FieldsApp, libreoffice, protocol};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 
@@ -29,9 +29,16 @@ pub(super) fn command() -> Command {
                 .about("Change the front Writer document; the Ibis add-on runs this")
                 .hide(true)
                 .subcommand_required(true)
-                .subcommand(Command::new("insert").about("The citation the picker sent, at the cursor"))
+                .subcommand(
+                    Command::new("insert")
+                        .arg(Arg::new("token").required(true).hide(true))
+                        .about("The citation the picker sent, at the cursor"),
+                )
                 .subcommand(Command::new("bibliography").about("A bibliography at the cursor"))
-                .subcommand(Command::new("refresh").about("Every citation and bibliography brought up to date")),
+                .subcommand(Command::new("restyle"))
+                .subcommand(Command::new("locator"))
+                .subcommand(Command::new("refresh").about("Every citation and bibliography brought up to date"))
+                .subcommand(Command::new("refresh-library").about("The same, with details from the current library")),
         )
 }
 
@@ -44,7 +51,6 @@ pub(super) fn run(
     output: &mut impl Write,
 ) -> Result<ExitCode, Failure> {
     let json = matches.get_flag("json");
-    let failed = |_| Failure::from(EngineError::new(ErrorCode::Internal));
     match args.subcommand() {
         Some(("status", _)) => {
             report(&status(), json, output)?;
@@ -56,14 +62,24 @@ pub(super) fn run(
             Ok(ExitCode::Ok)
         }
         Some(("edit", edit)) => {
-            let (name, _) = edit.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
-            let answer = change(engine, matches, defaults, name, input, output);
+            let (name, params) = edit.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
+            let answer = change(
+                engine,
+                matches,
+                defaults,
+                name,
+                params,
+                &mut Writer {
+                    input,
+                    output,
+                    placed: None,
+                },
+            );
             let line = match &answer {
                 Ok(outcome) => json!({ "done": outcome }),
                 Err(problem) => json!({ "failed": sentence(problem) }),
             };
-            writeln!(output, "{line}").map_err(failed)?;
-            output.flush().map_err(failed)?;
+            protocol::write_frame(output, &line).map_err(|_| EngineError::new(ErrorCode::Internal))?;
             Ok(if answer.is_ok() {
                 ExitCode::Ok
             } else {
@@ -97,14 +113,17 @@ fn change(
     matches: &ArgMatches,
     defaults: Defaults,
     name: &str,
-    input: &mut impl BufRead,
-    output: &mut impl Write,
+    params: &ArgMatches,
+    writer: &mut Writer<impl BufRead, impl Write>,
 ) -> Result<document::Outcome, Problem> {
     let mut style = None;
     let command = match name {
         "insert" => {
             // The picker left what it chose; without it there is nothing to insert.
-            let citation = libreoffice::take().ok_or(Problem::Refused("no-citation".into()))?;
+            let citation = params
+                .get_one::<String>("token")
+                .and_then(|token| libreoffice::take(token))
+                .ok_or(Problem::Refused("no-citation".into()))?;
             // An Ibis format id, as the picker sends it, names its CSL style.
             style = Some(
                 match ibis_engine::outputs::find(&citation.style).map(|format| format.into_owned().output) {
@@ -119,21 +138,41 @@ fn change(
             style = Some("apa".to_owned());
             Edit::Bibliography
         }
+        "restyle" => {
+            let choices: Vec<_> = ibis_engine::outputs::offered()
+                .filter_map(|entry| match &entry.output {
+                    ibis_core::contract::OutputSpec::Csl { style } if !entry.entries => {
+                        Some((entry.name.clone(), style.clone()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            // The list starts on the document's own style, so Apply alone changes nothing.
+            let current = writer.read()?.prefs.map(|prefs| {
+                let current = ibis_engine::Field::document_style(&prefs, FieldsApp::Libreoffice);
+                choices.iter().position(|(_, style)| Some(style) == current.as_ref())
+            });
+            let index = writer.choose(
+                "step-restyle",
+                "style",
+                choices.iter().map(|(name, _)| name.as_str()).collect(),
+                current.unwrap_or(Some(0)),
+            )?;
+            style = Some(choices[index].1.clone());
+            Edit::Refresh
+        }
+        "locator" => writer.revise()?,
+        "refresh-library" => Edit::RefreshFromLibrary,
         _ => Edit::Refresh,
     };
     let libraries = Libraries::new(engine, matches, defaults);
     let mut fields = |request: &ibis_engine::FieldsRequest| libraries.fields(request);
-    let mut writer = Writer {
-        input,
-        output,
-        placed: None,
-    };
     document::run_in(
-        &mut writer,
+        writer,
         FieldsApp::Libreoffice,
         command,
         style.as_deref(),
-        false,
+        name == "restyle",
         &mut fields,
     )
 }
@@ -147,45 +186,81 @@ struct Writer<'a, R, W> {
 }
 
 impl<R: BufRead, W: Write> Writer<'_, R, W> {
+    /// `title` and `caption` name the add-on's words; `selected` is what the list starts on.
+    fn choose(
+        &mut self,
+        title: &str,
+        caption: &str,
+        entries: Vec<&str>,
+        selected: Option<usize>,
+    ) -> Result<usize, Problem> {
+        let index = self.ask(json!({
+            "action":"dialog", "title":title, "caption":caption, "entries":entries, "selected":selected,
+        }))?;
+        index
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|n| *n < entries.len())
+            .ok_or(Problem::Word(None))
+    }
+
+    fn revise(&mut self) -> Result<Edit, Problem> {
+        let field: document::DocField =
+            serde_json::from_value(self.ask(json!({"action":"selected"}))?).map_err(|_| Problem::Changed)?;
+        let items = ibis_engine::Field::citation_locators(&field.code)
+            .filter(|items| !items.is_empty())
+            .ok_or_else(|| Problem::Refused("unreadable-field".into()))?;
+        let index = if items.len() == 1 {
+            0
+        } else {
+            self.choose(
+                "step-locator",
+                "step-locator",
+                items.iter().map(|(title, _)| title.as_str()).collect(),
+                Some(0),
+            )?
+        };
+        let (title, old) = &items[index];
+        let term = old.as_ref().map_or(ibis_core::contract::LocatorTerm::Page, |l| l.term);
+        let text = self.ask(json!({"action":"dialog","title":"step-locator","label":title,
+            "term":term,"text":old.as_ref().map_or("",|l|l.value.as_str())}))?;
+        let text = text.as_str().ok_or(Problem::Word(None))?;
+        let locator = if text.trim().is_empty() {
+            None
+        } else {
+            Some(ibis_core::locator::read_field(term, text).map_err(|_| Problem::Refused("invalid-locator".into()))?)
+        };
+        Ok(Edit::Revise(
+            field,
+            ibis_engine::FieldSet::Revise {
+                index,
+                item: None,
+                locator,
+            },
+        ))
+    }
+
     fn ask(&mut self, request: Value) -> Result<Value, Problem> {
-        writeln!(self.output, "{request}").map_err(|_| Problem::Word(None))?;
-        self.output.flush().map_err(|_| Problem::Word(None))?;
-        let mut line = String::new();
-        self.input.read_line(&mut line).map_err(|_| Problem::Word(None))?;
-        let mut reply: Value = serde_json::from_str(&line).map_err(|_| Problem::Word(None))?;
+        protocol::write_frame(self.output, &request).map_err(|_| Problem::Word(None))?;
+        let mut reply = protocol::read_response_frame(self.input)
+            .ok()
+            .flatten()
+            .ok_or(Problem::Word(None))?;
         match reply.get("error").and_then(Value::as_str) {
-            Some(key @ ("selection" | "paragraph" | "field-changed")) => Err(Problem::Refused(key.into())),
+            Some(key @ ("selection" | "paragraph" | "field-changed" | "cancelled" | "read-only")) => {
+                Err(Problem::Refused(key.into()))
+            }
             Some(_) => Err(Problem::Word(None)),
-            None => Ok(reply["result"].take()),
+            None => reply.get_mut("result").map(Value::take).ok_or(Problem::Word(None)),
         }
     }
 }
 
 impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
     fn read(&mut self) -> Result<Snapshot, Problem> {
-        let read = self.ask(json!({ "action": "read" }))?;
-        let pieces = read["properties"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|pair| Some((pair[0].as_str()?.to_owned(), pair[1].as_str()?.to_owned())))
-            .collect();
-        let fields = read["fields"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .enumerate()
-            .map(|(at, field)| DocField {
-                id: field["id"].as_str().unwrap_or_default().to_owned(),
-                at: i64::try_from(at).unwrap_or(i64::MAX),
-                note: field["note"]
-                    .as_u64()
-                    .and_then(|note| u32::try_from(note).ok())
-                    .unwrap_or(0),
-                code: field["code"].as_str().unwrap_or_default().to_owned(),
-                text: field["text"].as_str().unwrap_or_default().to_owned(),
-            })
-            .collect();
+        let mut read = self.ask(json!({ "action": "read" }))?;
+        let pieces = serde_json::from_value(read["properties"].take()).map_err(|_| Problem::Word(None))?;
+        let fields = serde_json::from_value(read["fields"].take()).map_err(|_| Problem::Word(None))?;
         // The add-on works on the one document it was started in.
         Ok(Snapshot::new("writer".to_owned(), pieces, fields))
     }
@@ -222,8 +297,8 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
         Ok(changed)
     }
 
-    fn convert(&mut self, _notes: bool) -> Result<(), Problem> {
-        Err(Problem::Refused("notes-change".into()))
+    fn convert(&mut self, notes: bool) -> Result<(), Problem> {
+        self.ask(json!({"action":"convert", "notes":notes})).map(drop)
     }
 }
 
@@ -234,13 +309,15 @@ fn sentence(problem: &Problem) -> String {
         Problem::Refused(reason)
             if matches!(
                 reason.as_str(),
-                "selection" | "paragraph" | "field-changed" | "no-citation"
+                "selection" | "paragraph" | "field-changed" | "cancelled" | "read-only" | "no-citation"
             ) =>
         {
             reason.clone()
         }
         Problem::Word(_) | Problem::ChangeUnconfirmed => "unfinished".to_owned(),
         Problem::NoDocument => "open-first".to_owned(),
-        problem => problem.sentence(),
+        Problem::Changed | Problem::Switched => "field-changed".into(),
+        Problem::Refused(reason) => format!("refusal-{reason}"),
+        _ => "unfinished".into(),
     }
 }

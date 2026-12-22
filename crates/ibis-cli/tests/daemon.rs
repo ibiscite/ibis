@@ -953,6 +953,120 @@ fn an_older_mcp_and_cli_keep_working_after_a_newer_client_replaces_the_daemon() 
 }
 
 #[test]
+fn local_mcp_stdio_replay() {
+    mcp_stdio_replay(true);
+}
+
+#[test]
+fn daemon_mcp_stdio_replay() {
+    mcp_stdio_replay(false);
+}
+
+fn mcp_stdio_replay(local: bool) {
+    let home = Home::new();
+    let library = home.library();
+    let settings = home.config().join(PICKER_PROFILE).join("settings.json");
+    let store = ibis_engine::write::Proposals::beside(&settings);
+    std::fs::create_dir_all(store.dir()).unwrap();
+    // Linux without a runtime directory serves in process. Elsewhere an
+    // older client cannot replace the current daemon and falls back locally.
+    let standalone = local && cfg!(target_os = "linux");
+    let daemon = (!standalone).then(|| Process(spawn_copy(home.command().arg("daemon"))));
+    let status = || home.connect(Path::new(IBIS)).status().mcp_sessions;
+    if daemon.is_some() {
+        assert_eq!(status(), 0);
+    }
+    let older = (local && !standalone).then(|| home.older_build());
+    let mut command = home.program(older.as_deref().unwrap_or(Path::new(IBIS)));
+    if standalone {
+        command.env_remove("XDG_RUNTIME_DIR");
+    }
+    let mut client = Process(spawn_copy(
+        command
+            .args(["mcp", "--settings-client", "codex", "--file"])
+            .arg(&library)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped()),
+    ));
+    let mut input = client.0.stdin.take().unwrap();
+    let (reader, replies) = mcp_replies(client.0.stdout.take().unwrap());
+    let next = || replies.recv_timeout(READINESS_TIMEOUT).unwrap();
+    writeln!(input, "{{").unwrap();
+    writeln!(input, r#"{{"jsonrpc":"2.0","id":0,"id":1,"method":"ping"}}"#).unwrap();
+    writeln!(input, "{}", "x".repeat(ibis_engine::protocol::MAX_REQUEST_BYTES + 10)).unwrap();
+    writeln!(
+        input,
+        "{}",
+        json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{
+            "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"invented","version":"1"}
+        }})
+    )
+    .unwrap();
+    for code in [-32700, -32700, -32600] {
+        let reply = next();
+        assert_eq!(reply["id"], Value::Null);
+        assert_eq!(reply["error"]["code"], code, "{reply}");
+    }
+    assert_eq!(next()["result"]["protocolVersion"], "2025-11-25");
+    if daemon.is_some() {
+        assert_eq!(status(), u64::from(!local));
+    }
+
+    // Hold the journal writer until the inline ping proves stdin has
+    // processed the entire queue. No dependency on formatter speed.
+    let lock = std::fs::File::create(store.dir().join(".lock")).unwrap();
+    lock.lock().unwrap();
+    let call = |id, name, arguments| json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{ "name":name, "arguments":arguments }});
+    let add = |id| {
+        call(
+            id,
+            "add_reference",
+            json!({"fields":{"type":"book","title":"Invented skies"}}),
+        )
+    };
+    let search = call("reuse", "search", json!({"query":"lantern"}));
+    for message in [
+        add("first"),
+        add("first"),
+        json!({"jsonrpc":"2.0","id":"first","method":"ping"}),
+        add("reuse"),
+        json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"reuse"}}),
+        search,
+        add("last"),
+        json!({"jsonrpc":"2.0","id":"ready","method":"ping"}),
+    ] {
+        writeln!(input, "{message}").unwrap();
+    }
+    for _ in 0..2 {
+        let duplicate = next();
+        assert_eq!(duplicate["id"], "first");
+        assert_eq!(duplicate["error"]["code"], -32600, "{duplicate}");
+    }
+    assert_eq!(next()["id"], "ready");
+    std::fs::write(
+        &settings,
+        r#"{"schema_version":2,"ai_grants":{"codex":{"adding_denied":true}}}"#,
+    )
+    .unwrap();
+    drop(lock);
+    drop(input);
+    for id in ["first", "reuse", "last"] {
+        let reply = next();
+        assert_eq!(reply["id"], id, "{reply}");
+        let data = &reply["result"]["structuredContent"];
+        if id == "reuse" {
+            assert_eq!(data["hits"][0]["title"], "Invented Lantern", "{reply}");
+        } else {
+            assert_eq!(data["error"]["code"], "adding-disabled", "{reply}");
+        }
+    }
+    assert!(client.0.wait().unwrap().success());
+    reader.join().unwrap();
+    assert!(replies.try_recv().is_err());
+    assert!(store.list().unwrap().is_empty());
+}
+
+#[test]
 fn a_warm_mcp_session_follows_the_app_library() {
     check_mcp_app_library(false);
 }
@@ -1529,7 +1643,13 @@ impl PrivateEngine {
             &json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
         )
         .unwrap();
-        let mut response = read_response_frame(&mut self.output).unwrap().unwrap();
+        // A change can be sent before the reply.
+        let mut response = loop {
+            let frame = read_response_frame(&mut self.output).unwrap().unwrap();
+            if frame["method"] != "ibis/changed" {
+                break frame;
+            }
+        };
         assert_eq!(response["id"], id, "{response}");
         if method == "library/open" && response["result"]["libraries"][0]["condition"] == "loading" {
             let changed = read_response_frame(&mut self.output).unwrap().unwrap();
@@ -2699,6 +2819,17 @@ fn shell_replies_are_captured_for_the_shells() {
         "delivery":"0123456789abcdef0123456789abcdef", "effect":{"outcome":"copied","reason":null},"attempted_paste":false,"language":"en-US"
     }))));
 
+    transcripts.push((
+        "write-lookup",
+        shell_turn(
+            engine,
+            "write/lookup",
+            json!({
+                "operation":"0123456789abcdef0123456789abcdef"
+            }),
+        ),
+    ));
+
     // The library changes on disk after the preview was made.
     std::fs::write(&library, format!("{}{BRIDGE}", LANTERN.replace("2026", "2027"))).unwrap();
     transcripts.push((
@@ -2713,6 +2844,11 @@ fn shell_replies_are_captured_for_the_shells() {
     let manuscript = home.0.path().join("invented.md");
     std::fs::write(&manuscript, "Read [@lantern] and [@missing].\n").unwrap();
     let mut window = shell_turn(engine, "home/model", json!({"language":"en-US"}));
+    window.extend(shell_turn(
+        engine,
+        "home/browse",
+        json!({"language":"en-US", "query":{"query":"","trash":false}}),
+    ));
     let overview = shell_turn(
         engine,
         "home/overview",
@@ -2801,7 +2937,7 @@ fn shell_replies_are_captured_for_the_shells() {
     let keep = shell_turn(
         engine,
         "system/reference-change",
-        json!({"action":"review-ai-addition", "decision":{"choice":"keep-all"}}),
+        json!({"action":"review-ai-addition", "decision":{"choice":"keep-all","ids":[]}}),
     );
     assert_eq!(reply(&keep)["result"]["completed"], true);
     transcripts.push(("system-reference-change", keep));
@@ -2866,7 +3002,11 @@ fn shell_replies_are_captured_for_the_shells() {
         ("preview-tile", "preview/tile", json!({"doc":doc,"page":1,"scale":1000})),
         ("preview-release", "preview/release", json!({"doc":doc,"lease":1})),
         ("preview-text", "preview/text", json!({"doc":doc,"page":1})),
-        ("preview-find", "preview/find", json!({"doc":doc,"query":"herons"})),
+        (
+            "preview-find",
+            "preview/find",
+            json!({"doc":doc,"query":"herons","mode":"text"}),
+        ),
         (
             "preview-select",
             "preview/select",
@@ -3351,8 +3491,12 @@ fn the_diagnostics_report_keeps_refusals_and_never_library_text() {
 
     let result = &report["result"];
     assert_eq!(result["engine"], "private", "{report}");
-    assert_eq!(result["sources"].as_array().map(Vec::len), Some(1), "{report}");
-    assert_eq!(result["sources"][0]["references"], 1, "{report}");
+    // The chosen file, and Ibis's own library that it is linked into.
+    let kinds = result["sources"].as_array().unwrap().iter().map(|source| {
+        assert_eq!(source["references"], 1, "{report}");
+        source["kind"].as_str().unwrap()
+    });
+    assert_eq!(kinds.collect::<Vec<_>>(), ["snapshot", "file"], "{report}");
     assert_eq!(result["problems"][0]["method"], "picker/forms", "{report}");
     assert_ne!(result["problems"][0]["code"], "cancelled", "{report}");
     let raw = report.to_string();
@@ -3720,6 +3864,67 @@ fn a_broken_reply_closes_the_relay_without_replaying_a_change() {
     }
 }
 
+#[test]
+fn welcome_and_picker_agree_on_the_default_library() {
+    let home = Home::new();
+    let mut shell = PrivateEngine::start(&home);
+    let settings = shell.call("settings/read", json!({"operation":"read"}));
+    let opened = shell.call("library/open", json!({"language":"en-US"}));
+    assert_eq!(settings["first_run"], true);
+    assert_eq!(opened["first_run"], settings["first_run"]);
+    assert_eq!(opened["libraries"][0]["name"], "Ibis Library");
+    assert_eq!(opened["libraries"][0]["condition"], "ready");
+    assert_eq!(settings["tray_library"]["summary"], opened["libraries"][0]["name"]);
+    let file = home.library();
+    let chosen = shell.call("settings/change", json!({"operation":"choose-file","file":file}));
+    assert_eq!(chosen["first_run"], false);
+    let opened = shell.call("library/open", json!({"language":"en-US"}));
+    assert_eq!(opened["first_run"], false);
+    shell.close();
+}
+
+#[test]
+fn lost_bib_reply_recovers_only_the_owners_exact_undo_after_restart() {
+    let home = Home::new();
+    let path = home.library();
+    let before = std::fs::read(&path).unwrap();
+    let mut writer = PrivateEngine::start(&home);
+    let snapshot = writer.call("changes/subscribe", json!({}));
+    let mut params = json!({"action":"replace","path":path,"find":"Lantern","replace":"Beacon","fields":["title"]});
+    let preview = writer.call("bib/run", params.clone());
+    let operation = &preview["changes"]["confirm"];
+    assert!(operation.is_string(), "{preview}");
+    params["apply"] = operation.clone();
+    write_frame(
+        &mut writer.input,
+        &json!({"jsonrpc":"2.0", "id":writer.next, "method":"bib/run", "params":params}),
+    )
+    .unwrap();
+    // The private engine exits with the reply still unread.
+    writer.close();
+    let applied = std::fs::read(&path).unwrap();
+    assert_ne!(applied, before);
+
+    let mut reader = PrivateEngine::start(&home);
+    let wrong = reader.reply("write/lookup", json!({"operation":operation, "session":"other"}));
+    assert_eq!(wrong["error"]["data"]["code"], "not-found");
+    let recovered = reader.call(
+        "write/lookup",
+        json!({"operation":operation, "session":snapshot["session"]}),
+    );
+    let outcome = &recovered["outcome"];
+    assert_eq!(outcome["target"], "bibtex");
+    assert_eq!(outcome["status"], "committed");
+    assert_eq!(std::fs::read(&path).unwrap(), applied);
+    let undo = json!({"action":"undo", "path":path, "token":outcome["undo"]});
+    assert_eq!(reader.call("bib/run", undo.clone())["outcome"], "undone");
+    assert_eq!(reader.call("bib/run", undo)["outcome"], "refused");
+    let last = reader.call("write/lookup", json!({"operation":outcome["undo"]}));
+    assert_eq!(last["outcome"]["status"], "undone");
+    assert_eq!(std::fs::read(path).unwrap(), before);
+    reader.close();
+}
+
 const WORD_ID: &str = "1234567890abcdef1234567890abcdef";
 
 fn word_turn(home: &Home, mode: &str) -> (PrivateEngine, Value) {
@@ -3771,8 +3976,9 @@ fn word_outcome(home: &Home) -> Value {
     let bytes = std::fs::read(home.config().join(PICKER_PROFILE).join("deliveries.json")).unwrap();
     let log: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(log["entries"].as_array().unwrap().len(), 1);
-    assert_eq!(log["entries"][0]["id"], WORD_ID);
-    log["entries"][0]["effect"].clone()
+    let outcome = &log["entries"][0]["outcome"];
+    assert_eq!(outcome["operation"], WORD_ID);
+    outcome.clone()
 }
 
 fn assert_no_second_grant(home: &Home, mode: &str) {
@@ -3846,7 +4052,7 @@ fn interrupt_word(mode: &str, restart: bool) {
                     )
                     .unwrap();
                     wait_for("committed Word outcome", READINESS_TIMEOUT, || {
-                        (word_outcome(&home)["outcome"] == "word-inserted")
+                        (word_outcome(&home)["status"] == "committed")
                             .then_some(())
                             .ok_or("still unknown")
                     })
@@ -3890,21 +4096,67 @@ fn interrupt_word(mode: &str, restart: bool) {
         assert_no_second_grant(&home, mode);
         let expected = usize::from(matches!(phase, DuringInsert | BeforeReceipt | AfterReceipt));
         assert_eq!(document.len(), expected, "{phase:?}");
-        assert_eq!(
-            word_outcome(&home),
-            if phase == AfterReceipt {
-                json!({"outcome":"word-inserted"})
-            } else {
-                json!({"outcome":"unknown","uncertainty":"word-field"})
-            },
-            "{phase:?}"
-        );
+        let mut fresh = PrivateEngine::start_with_mode(&home, mode);
+        let recovered = fresh.call("write/lookup", json!({"operation":WORD_ID}));
+        assert_eq!(recovered["outcome"], word_outcome(&home));
+        if phase == AfterReceipt {
+            assert_eq!(recovered["receipt"]["effect"]["outcome"], "word-inserted");
+        } else {
+            assert_eq!(recovered["outcome"]["status"], "unknown");
+            assert!(recovered["receipt"].is_null());
+        }
+        fresh.close();
     }
 }
 
 #[test]
 fn word_disconnect_at_each_phase_never_replays() {
     interrupt_word("__picker_daemon", false);
+}
+
+#[test]
+fn subscribed_word_commit_survives_a_dropped_reply_with_one_write_and_one_receipt() {
+    let home = Home::new();
+    home.library();
+    let (mut writer, request) = word_turn(&home, "__picker_stdio");
+    let session = writer.call("changes/subscribe", json!({}))["session"].clone();
+    assert!(session.is_string());
+    let grant = writer.call("picker/deliver", request);
+    write_frame(&mut writer.input, &json!("held")).unwrap();
+    let mut document = vec![grant["text"].clone()];
+    write_frame(
+        &mut writer.input,
+        &json!({"jsonrpc":"2.0","id":writer.next,"method":"picker/delivery-receipt","params":word_receipt(WORD_ID)}),
+    )
+    .unwrap();
+    wait_for("committed receipt", READINESS_TIMEOUT, || {
+        (word_outcome(&home)["status"] == "committed")
+            .then_some(())
+            .ok_or("still unknown")
+    })
+    .unwrap();
+    drop(writer.output);
+    drop(writer.input);
+    writer.child.wait().unwrap();
+
+    let (mut reader, retry) = word_turn(&home, "__picker_stdio");
+    let lookup = json!({"operation":WORD_ID, "session":session});
+    assert_eq!(
+        reader.reply("write/lookup", json!({"operation":WORD_ID}))["error"]["data"]["code"],
+        "not-found"
+    );
+    let recovered = reader.call("write/lookup", lookup.clone());
+    assert_eq!(recovered["receipt"]["effect"]["outcome"], "word-inserted");
+    assert_eq!(recovered["receipt"]["counts_for_login"], false);
+    let refused = reader.reply("picker/deliver", retry);
+    if let Some(second) = refused.get("result") {
+        document.push(second["text"].clone());
+    }
+    assert_eq!(document.len(), 1);
+    assert_eq!(refused["error"]["data"]["code"], "already-delivered");
+    assert_eq!(reader.call("write/lookup", lookup), recovered);
+    assert_eq!(word_outcome(&home), recovered["outcome"]);
+    reader.close();
 }
 
 #[test]
@@ -3940,7 +4192,7 @@ fn a_refused_word_write_keeps_the_draft_with_a_fresh_ticket() {
     assert_eq!(state["query"], "lantern");
     let ticket = &state["screen"]["preview"]["ticket"];
     assert!(ticket.is_string() && ticket != &request["ticket"]);
-    assert_eq!(word_outcome(&home)["outcome"], "write-failed");
+    assert_eq!(word_outcome(&home)["effect"]["outcome"], "write-failed");
 }
 
 #[test]
@@ -3961,7 +4213,7 @@ fn reenter_word(home: &Home, mode: &str) {
     unrelated["effect"] = json!({"outcome":"paste-sent"});
     let invalid = shell.reply("picker/delivery-receipt", unrelated);
     assert_eq!(invalid["error"]["data"]["code"], "bad-input", "{invalid}");
-    assert_eq!(word_outcome(home)["outcome"], "unknown");
+    assert_eq!(word_outcome(home)["status"], "unknown");
     let (mut rival, mut another) = word_turn(home, "__picker_stdio");
     another["delivery"] = json!("f".repeat(32));
     assert_eq!(
@@ -3973,7 +4225,7 @@ fn reenter_word(home: &Home, mode: &str) {
     shell.call("picker/format", json!({}));
     let document = [grant["text"].clone()];
     let receipt = shell.call("picker/delivery-receipt", word_receipt(WORD_ID));
-    assert_eq!(receipt["effect"], word_outcome(home));
+    assert_eq!(receipt["effect"], word_outcome(home)["effect"]);
     assert_eq!(receipt["effect"]["outcome"], "word-inserted");
     // Both acknowledgements wait behind the fenced write and its reply.
     // Saving the delivered citation can also update the settings view.
@@ -3996,9 +4248,9 @@ fn reenter_word(home: &Home, mode: &str) {
             continue;
         }
         assert_eq!(change["session"], snapshot["session"]);
-        assert_eq!(change["event"]["delivery"], WORD_ID);
+        assert_eq!(change["event"]["outcome"]["operation"], WORD_ID);
         assert_eq!(change["event"]["ack"], "held");
-        effects.push(change["event"]["effect"].clone());
+        effects.push(change["event"]["outcome"]["effect"].clone());
     }
     assert_eq!(effects, [Value::Null, receipt["effect"].clone()]);
     assert_no_second_grant(home, mode);
@@ -4036,10 +4288,7 @@ fn stalled_word(home: &Home, mode: &str) {
     })
     .unwrap();
     assert!(start.elapsed() >= budget);
-    assert_eq!(
-        word_outcome(home),
-        json!({"outcome":"unknown","uncertainty":"word-field"})
-    );
+    assert_eq!(word_outcome(home)["status"], "unknown");
     assert_no_second_grant(home, mode);
 }
 
@@ -4061,7 +4310,7 @@ fn a_partial_or_dripping_ack_cannot_extend_the_grant() {
         })
         .unwrap();
         assert!(start.elapsed() >= budget);
-        assert_eq!(word_outcome(&home)["outcome"], "unknown");
+        assert_eq!(word_outcome(&home)["status"], "unknown");
         assert_no_second_grant(&home, "__picker_stdio");
     }
 }
@@ -5496,6 +5745,9 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
 
     let decide = |choice| json!({"action":"review-ai-addition","decision":{"choice":choice,"id":id}});
     assert_eq!(shell.call("system/reference-change", decide("add"))["completed"], true);
+    let receipt = shell.call("write/lookup", json!({"operation":id}));
+    assert_eq!(receipt["outcome"]["target"], "project");
+    assert_eq!(receipt["outcome"]["undo"], id);
     let added = std::fs::read_to_string(&destination).unwrap();
     assert!(
         added.contains("@book{lantern,") && added.contains("Added by AI"),
@@ -5509,6 +5761,10 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
         true
     );
     assert_eq!(shell.call("system/action", read)["state"]["unreviewed"], json!([]));
+    assert_eq!(
+        shell.call("write/lookup", json!({"operation":id}))["outcome"]["status"],
+        "undone"
+    );
     assert!(std::fs::read_to_string(&destination).unwrap().is_empty());
     assert_eq!(std::fs::read_to_string(&library).unwrap(), LANTERN);
     shell.close();
@@ -5599,6 +5855,125 @@ fn integration_vault_switches_are_localized_validated_and_refreshed() {
     engine.close();
 }
 
+/// The version of the Writer add-on this Ibis carries.
+fn writer_addon_version(home: &Home) -> String {
+    let status = home
+        .command()
+        .args(["--json", "libreoffice", "status"])
+        .output()
+        .unwrap();
+    let status: Value = serde_json::from_slice(&status.stdout).unwrap();
+    status["version"].as_str().unwrap().to_owned()
+}
+
+fn unpack_writer_addon(profile: &Path, version: &str) {
+    let unpacked = profile.join("uno_packages/cache/uno_packages/example/ibis.oxt");
+    let description =
+        format!(r#"<description><identifier value="org.ibiscite.ibis"/><version value="{version}"/></description>"#);
+    for (name, text) in [
+        ("description.xml", description.as_str()),
+        ("python/ibis.py", "invented"),
+        ("python/pythonpath/ibis_writer.py", "invented"),
+        ("python/pythonpath/ibis_build.py", "invented"),
+    ] {
+        let path = unpacked.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+}
+
+fn register_writer_addon(profile: &Path, revoked: bool) {
+    let registry =
+        profile.join("uno_packages/cache/registry/com.sun.star.comp.deployment.bundle.PackageRegistryBackend");
+    std::fs::create_dir_all(&registry).unwrap();
+    std::fs::write(
+        registry.join("backenddb.xml"),
+        format!(r#"<extension-backend-db><extension url="vnd.sun.star.expand:$UNO_USER_PACKAGES_CACHE/uno_packages/example/ibis.oxt" revoked="{revoked}"/></extension-backend-db>"#),
+    )
+    .unwrap();
+}
+
+/// Writer's add-on inserts the citation itself, so a desktop that has not let
+/// Ibis send keys still gets a live citation, not a copy.
+#[cfg(target_os = "linux")]
+#[test]
+fn writer_takes_a_citation_without_permission_to_paste() {
+    use std::os::unix::fs::PermissionsExt;
+    for (settings, claims, shown, sent) in [
+        ("{}", true, "paste", true),
+        // Writer never answered: the citation is copied, with the reason.
+        ("{}", false, "paste", false),
+        // Someone who turned paste off keeps a copy.
+        (r#"{"paste":false}"#, true, "copy", false),
+        // Plain-text citations are pasted, never inserted as fields.
+        (r#"{"word_fields":false}"#, true, "copy", false),
+    ] {
+        let home = Home::new();
+        let own = home.config().join(PICKER_PROFILE);
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join("settings.json"), settings).unwrap();
+        let profile = home.0.path().join("writer");
+        unpack_writer_addon(&profile, &writer_addon_version(&home));
+        register_writer_addon(&profile, false);
+        // Claiming a citation takes its request away, as the add-on does.
+        let program = home.0.path().join("invented-soffice");
+        let warmed = home.0.path().join("warmed");
+        let claim = if claims { "rm" } else { "true" };
+        let request = own.join("libreoffice/request.json");
+        std::fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\ncase \"$1\" in *'insert()'*) touch '{}';; *) {claim} '{}';; esac\n",
+                warmed.display(),
+                request.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut picker = PrivateEngine::spawn(
+            home.command()
+                .env("IBIS_LIBREOFFICE_PROFILE", &profile)
+                .env("IBIS_LIBREOFFICE_PROGRAM", &program)
+                .arg("__picker_stdio"),
+        );
+        picker.call(
+            "library/open",
+            json!({
+                "app":"soffice.bin", "file":home.library(), "language":"en-US",
+                "presentation":{"copy":"paste-unavailable","paste_ready":false}
+            }),
+        );
+        let state = picker.call("picker/act", json!({"intent":"type","query":"lantern"}));
+        let screen = &state["screen"];
+        assert_eq!(screen["delivery_plan"]["action"], shown, "{settings}");
+        assert_eq!(
+            screen["delivery_plan"]["title"] == "Insert Editable Citation",
+            shown == "paste",
+            "{settings}"
+        );
+        let grant = picker.call(
+            "picker/deliver",
+            json!({
+                "ticket":screen["preview"]["ticket"], "content_hash":screen["preview"]["content_hash"],
+                "intent":{"action":"return","shown":shown,"refusal":"paste-unavailable"},
+                "delivery":"0123456789abcdef0123456789abcdef"
+            }),
+        );
+        assert_eq!(
+            grant["destination_send"].is_string(),
+            sent,
+            "{settings} {claims}: {grant}"
+        );
+        // Ibis never asks this desktop to send keys.
+        assert_eq!(grant["plan"]["action"], "copy", "{grant}");
+        write_frame(&mut picker.input, &json!("written")).unwrap();
+        assert!(!request.exists());
+        // Opening over Writer loads the add-on ahead of Return, unless paste is off.
+        assert_eq!(warmed.exists(), settings != r#"{"paste":false}"#, "{settings}");
+        picker.close();
+    }
+}
+
 #[test]
 fn integration_writer_recovers_from_a_refused_launch_and_checks_again_after_consent() {
     let home = Home::new();
@@ -5633,48 +6008,19 @@ fn integration_writer_recovers_from_a_refused_launch_and_checks_again_after_cons
         .read_to_string(&mut menu)
         .unwrap();
     assert!(menu.contains("Añadir cita"));
-    let installed = profile.join("uno_packages/cache/uno_packages/example/ibis.oxt");
-    std::fs::create_dir_all(&installed).unwrap();
-    let install = |version: &str| {
-        std::fs::write(
-            installed.join("description.xml"),
-            format!(
-                r#"<description><identifier value="org.ibiscite.ibis"/><version value="{version}"/></description>"#
-            ),
-        )
-        .unwrap()
-    };
-    for name in [
-        "python/ibis.py",
-        "python/pythonpath/ibis_writer.py",
-        "python/pythonpath/ibis_build.py",
-    ] {
-        let path = installed.join(name);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, "invented").unwrap();
-    }
+    let install = |version: &str| unpack_writer_addon(&profile, version);
     install("0.0.1");
     assert_eq!(
         engine.call(method, status.clone()),
         offered,
         "an unpacked cache is not consent"
     );
-    let registry =
-        profile.join("uno_packages/cache/registry/com.sun.star.comp.deployment.bundle.PackageRegistryBackend");
-    std::fs::create_dir_all(&registry).unwrap();
-    let register = |revoked| {
-        std::fs::write(
-        registry.join("backenddb.xml"),
-        format!(r#"<extension-backend-db><extension url="vnd.sun.star.expand:$UNO_USER_PACKAGES_CACHE/uno_packages/example/ibis.oxt" revoked="{revoked}"/></extension-backend-db>"#)
-    ).unwrap()
-    };
-    register(true);
+    register_writer_addon(&profile, true);
     assert_eq!(engine.call(method, status.clone()), offered);
-    register(false);
+    register_writer_addon(&profile, false);
     let update = engine.call(method, status.clone());
     assert_ne!(update["button"]["label"], offered["button"]["label"]);
-    let version = ibis_core::VERSION.split(['-', '+']).next().unwrap();
-    install(&format!("{version}.1"));
+    install(&writer_addon_version(&home));
     let ready = engine.call(method, status.clone());
     assert!(ready["button"].is_null());
     assert_eq!(

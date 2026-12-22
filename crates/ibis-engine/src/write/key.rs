@@ -1,10 +1,12 @@
-//! Citation keys for new `.bib` entries: the first author's family name, the
+//! Citation keys for Ibis records and new `.bib` entries: the first author's family name, the
 //! year and the first word of the title that is not a short function word,
 //! as `taylor2026signals`. Letters are folded to ASCII and lowercased; parts
 //! a reference lacks are left out. A key a file already uses, in any letter
 //! case, gets the first free suffix `a` to `z`, then `aa` to `zz`.
 use ibis_core::citable::CitableFields;
-use ibis_core::contract::LibraryObject;
+use ibis_core::contract::{
+    CitationKey, CitationKeySource, EngineError, ErrorCode, ErrorReason, LibraryObject, Record, usable_citation_key,
+};
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
@@ -205,4 +207,47 @@ fn folded(text: &str) -> String {
         }
     }
     out
+}
+
+/// Reserve all old names before assigning any new ones in an import.
+#[derive(Default)]
+pub(crate) struct ImportKeys(std::collections::HashSet<String>);
+
+impl ImportKeys {
+    pub(crate) fn reserve(&mut self, record: &Record) {
+        self.0.extend(record.lookup_keys().map(str::to_ascii_lowercase));
+    }
+
+    /// In a file the key is the entry's name, so a second owner is refused.
+    /// In Zotero (`shared`) copies of a work often carry one key, as in a
+    /// group: the first keeps it and the next gets its own.
+    pub(crate) fn assign(&mut self, record: &mut Record, observed: &Record, shared: bool) -> Result<(), EngineError> {
+        let taken = |key: &str| self.0.contains(&key.to_ascii_lowercase());
+        if record.citation_keys.is_empty() {
+            let value = match observed.citation_key() {
+                Ok(Some(key)) if !shared || !taken(key) => key.to_owned(),
+                _ => citation_key(&CitableFields::new(record.csl.to_map()), taken).ok_or(ErrorCode::ResourceLimit)?,
+            };
+            if taken(&value) {
+                return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::DuplicateKey));
+            }
+            record.citation_keys.push(CitationKey {
+                value,
+                source: CitationKeySource::Ibis,
+            });
+        }
+        for claim in observed.lookup_keys().filter(|key| usable_citation_key(key)) {
+            if !record.answers_to(claim) {
+                if taken(claim) {
+                    if shared {
+                        continue;
+                    }
+                    return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::AmbiguousKey));
+                }
+                record.aliases.push(claim.to_owned());
+            }
+        }
+        self.reserve(record);
+        Ok(())
+    }
 }

@@ -102,8 +102,10 @@ pub(super) fn token(backup: &Path, before: &str, after: &str) -> Fingerprint {
 }
 
 /// Names the creation of `path` holding `after`: it may be removed while unchanged.
-pub(super) fn created(path: &Path, after: &str) -> Fingerprint {
-    token(path, "\0created", after)
+pub(super) fn created(path: &Path, object: &Path, after: &str) -> Result<Fingerprint, WriteError> {
+    use super::folder::FileIdentity;
+    let FileIdentity(volume, index, birth) = FileIdentity::of(object, false).ok_or(WriteProblem::Changed)?;
+    Ok(token(path, &format!("\0created:{volume}:{index}:{birth}"), after))
 }
 
 /// Replace `before` with `after` in `target`, keeping a backup, while the
@@ -133,8 +135,13 @@ pub(crate) fn undo(
 ) -> Result<(), WriteError> {
     let _lock = store.lock()?;
     let current = read(path)?;
-    if created(path, &current) == *expected {
+    if created(path, path, &current).as_ref() == Ok(expected) {
+        check_write(&target(path)?, &current, cancel)?;
+        if created(path, path, &current)? != *expected {
+            return Err(WriteProblem::Changed.into());
+        }
         std::fs::remove_file(path).map_err(|_| WriteProblem::NotWritten)?;
+        ibis_os::atomic_file::sync_directory(path);
         return Ok(());
     }
     let target = target(path)?;
@@ -188,30 +195,21 @@ pub(crate) fn remove_appended(
     if Fingerprint::of_bytes(current.text().as_bytes()) != *entry {
         return Err(WriteProblem::Changed.into());
     }
-    let exact = offset.checked_add(*length).and_then(|end| {
-        let bounds = *offset..end;
-        before
-            .get(bounds.clone())
-            .filter(|text| Fingerprint::of_bytes(text.as_bytes()) == *appended)?;
-        Some(bounds)
-    });
-    let after = match exact {
-        Some(bounds) => {
-            // Keep the text written after the entry off the line before it.
-            let removed = &before[bounds.clone()];
-            let separator = if bounds.start > 0
-                && !before[..bounds.start].ends_with('\n')
-                && before[bounds.end..].starts_with(|ch| ch != '\n' && ch != '\r')
-            {
-                if removed.starts_with("\r\n") { "\r\n" } else { "\n" }
-            } else {
-                ""
-            };
-            let mut after = before.clone();
-            after.replace_range(bounds, separator);
-            after
-        }
-        None => current.removed(),
+    let bounds = *offset..offset.checked_add(*length).ok_or(WriteProblem::Changed)?;
+    let removed = before
+        .get(bounds.clone())
+        .filter(|text| Fingerprint::of_bytes(text.as_bytes()) == *appended)
+        .ok_or(WriteProblem::Changed)?;
+    // Keep the text written after the entry off the line before it.
+    let separator = if bounds.start > 0
+        && !before[..bounds.start].ends_with('\n')
+        && before[bounds.end..].starts_with(|ch| ch != '\n' && ch != '\r')
+    {
+        if removed.starts_with("\r\n") { "\r\n" } else { "\n" }
+    } else {
+        ""
     };
+    let mut after = before.clone();
+    after.replace_range(bounds, separator);
     replace(store, file, &before, &after, cancel).map(|_| ())
 }

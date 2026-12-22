@@ -73,10 +73,10 @@ fn unverified_ai_addition_confirms_once_and_undo_preserves_crlf_and_later_entrie
     let confirmation = state.confirmation.unwrap();
     assert_eq!(confirmation.id, proposal.id);
     assert!(confirmation.title.contains("Codex"));
-    for text in ["Quiet signals", "catalogue identifier", "lanterns.bib"] {
+    for text in ["Quiet signals", "Çelik 2024", "catalogue identifier", "lanterns.bib"] {
         assert!(confirmation.explanation.contains(text), "{}", confirmation.explanation);
     }
-    assert_eq!(state.count, 0);
+    assert_eq!(state.count, 1);
     fixture
         .decide(Add {
             id: proposal.id.clone(),
@@ -151,13 +151,13 @@ fn a_duplicate_written_while_confirmation_waits_is_refused() {
 }
 
 #[test]
-fn a_changed_addition_cannot_be_removed_and_keep_all_keeps_each_reference() {
+fn a_changed_addition_cannot_be_removed_and_keep_all_skips_unverified_entries() {
     use AiAdditionDecision::*;
     let fixture = Fixture::new();
     let first = fixture.add("codex", "Quiet signals").unwrap();
     fixture.decide(Add { id: first.id.clone() }).unwrap();
     let second = fixture.add("codex", "Loud signals").unwrap();
-    fixture.decide(Add { id: second.id }).unwrap();
+    fixture.decide(Add { id: second.id.clone() }).unwrap();
     assert_eq!(fixture.state().count, 2);
     let external = fs::read_to_string(&fixture.bib)
         .unwrap()
@@ -167,21 +167,55 @@ fn a_changed_addition_cannot_be_removed_and_keep_all_keeps_each_reference() {
         fixture.decide(Remove { id: first.id }).unwrap_err().kind,
         WriteProblem::Changed
     );
-    fixture.decide(KeepAll {}).unwrap();
-    assert_eq!(fixture.state().count, 0);
+    assert!(fixture.state().keep_all.is_none());
+    assert_eq!(
+        fixture.decide(KeepAll { ids: vec![second.id] }).unwrap_err().kind,
+        WriteProblem::Decided
+    );
+    assert_eq!(fixture.state().count, 2);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), external);
 }
 
 #[test]
-fn a_retried_request_from_two_connections_has_only_one_confirmation() {
+fn verified_agent_retries_share_one_review_and_commit_only_once() {
     let fixture = Fixture::new();
+    // Start with an already resolved catalogue record, without a network lookup.
+    let mut proposal = Proposal::by_person(
+        fixture.engine.add_destination(&fixture.settings, None).unwrap(),
+        json!({"type":"book","title":"Verified signals","DOI":"10.5555/signals"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    );
+    proposal.source = Some(Source {
+        app: "codex".into(),
+        name: "Codex".into(),
+    });
+    let submit = || {
+        fixture
+            .engine
+            .submit_add(&fixture.settings, proposal.clone(), &Cancellation::default())
+            .unwrap()
+    };
     let (a, b) = std::thread::scope(|scope| {
-        let a = scope.spawn(|| fixture.add("codex", "Quiet signals").unwrap());
-        let b = fixture.add("codex", "Quiet signals").unwrap();
+        let a = scope.spawn(submit);
+        let b = submit();
         (a.join().unwrap(), b)
     });
     assert_eq!(a.id, b.id);
-    assert_eq!(Proposals::beside(&fixture.settings).list().unwrap().len(), 1);
+    assert_eq!(a.status, Status::Pending);
+    assert_eq!(fixture.state().confirmation.unwrap().id, a.id);
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
+    let confirm = || fixture.decide(AiAdditionDecision::Add { id: a.id.clone() });
+    confirm().unwrap();
+    assert_eq!(confirm().unwrap_err().kind, WriteProblem::Decided);
+    assert_eq!(
+        fs::read_to_string(&fixture.bib)
+            .unwrap()
+            .matches("Verified signals")
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -339,4 +373,40 @@ fn every_write_refusal_reaches_front_ends_as_itself() {
             assert!(!words.is_empty() && !words.starts_with("refusal-"), "{name}: {words}");
         }
     }
+}
+
+#[test]
+fn a_relocated_copy_is_not_the_append_named_by_undo() {
+    use AiAdditionDecision::*;
+    let fixture = Fixture::new();
+    let id = fixture.add("codex", "Quiet signals").unwrap().id;
+    fixture.decide(Add { id: id.clone() }).unwrap();
+    let written = fs::read_to_string(&fixture.bib).unwrap();
+    let replacement = format!("% replacement\n{written}");
+    fs::write(&fixture.bib, &replacement).unwrap();
+    assert_eq!(fixture.decide(Remove { id }).unwrap_err().kind, WriteProblem::Changed);
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), replacement);
+}
+
+#[test]
+fn an_unconfirmed_zotero_addition_has_no_undo_or_replay() {
+    let fixture = Fixture::new();
+    let mut proposal = fixture.add("codex", "Invented study").unwrap();
+    proposal.target = Destination::Zotero {
+        library: LibraryId::digest(b"invented"),
+        zotero: ZoteroLibrary::User,
+        route: Route::Local {
+            server: "invented".into(),
+            profile: LibraryId::digest(b"test profile"),
+        },
+        name: "Invented".into(),
+    };
+    assert!(proposal.outcome().is_none());
+    proposal.status = Status::Writing;
+    let uncertain = proposal.outcome().unwrap();
+    assert_eq!(uncertain.target, WriteTarget::Zotero);
+    assert_eq!(uncertain.status, WriteStatus::Unknown);
+    assert_eq!(uncertain.undo, None);
+    proposal.status = Status::Kept;
+    assert_eq!(proposal.outcome().unwrap().undo, Some(proposal.id));
 }

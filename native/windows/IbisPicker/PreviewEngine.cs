@@ -147,8 +147,9 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn)
         await Call(EngineMethods.PreviewText, new(doc, page), token) is PreviewWireReplyText { Value: not null } result
             ? result.Value : throw InvalidReply();
 
-    internal async Task<WinPreviewFind> Find(ulong doc, string query, uint from, CancellationToken token) =>
-        await Call(EngineMethods.PreviewFind, new(doc, query, from), token) is PreviewWireReplyHits { Value: not null } result
+    internal async Task<WinPreviewFind> Find(ulong doc, string query, uint from, CancellationToken token,
+        PreviewWireFindMode mode = PreviewWireFindMode.Text) =>
+        await Call(EngineMethods.PreviewFind, new(doc, mode, query, from), token) is PreviewWireReplyHits { Value: not null } result
             ? new(result.Value.Hits.Select(Hit).ToArray(), checked((uint)result.Value.SearchedPages), result.Value.Done)
             : throw InvalidReply();
 

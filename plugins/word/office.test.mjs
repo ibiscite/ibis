@@ -445,39 +445,53 @@ test("Cite All leaves the document alone when a clue changes after Find Placehol
   assert.deepEqual(word.texts(), ["[cite: Fen invented hills]"]);
 });
 
-test("the pane rewrites a selected field's page and fixes manual text using its embedded reference", async () => {
+test("the pane edits the field at the caret and leaves its rich result to Word until Restore", async () => {
   const word = new Word();
   const doc = document(word.context);
   await run("insert", { style: "apa", key: "vale2024", page: "7" }, doc, ibis);
   const [original] = await citations(doc);
-  assert.equal(original.edited, false);
-  assert.equal(original.missing, false);
+  const field = word.main[0];
+  for (const value of ["AdjacentAfter", "OverlapsBefore", "Contains", "Equal"]) {
+    field.result.compareLocationWith = () => ({ value });
+    const { caret } = await survey(doc);
+    assert.equal(caret, ["Contains", "Equal"].includes(value) ? original.id : null);
+  }
+  delete field.result.compareLocationWith;
   const embeddedOnly = (params) => fields(executable, [], params);
   await run("revise", { field: original.id, original, index: 0, page: "41" }, doc, embeddedOnly);
   assert.match(word.texts()[0], /41/);
   word.main[0].result.insertText("Edited by hand", "Replace");
   const [edited] = await citations(doc);
-  assert.equal(edited.edited, true);
-  await run("fix", { field: edited.id, original: edited }, doc, embeddedOnly);
+  const runs = field.result.runs;
+  await run("keep", { field: edited.id, original: edited }, doc, embeddedOnly);
+  assert.equal(field.result.runs, runs);
+  await assert.rejects(run("restore", { field: edited.id, original: edited }, doc, embeddedOnly), { word: "actionCitationChanged" });
+  const [kept] = await citations(doc);
+  await run("restore", { field: kept.id, original: kept }, doc, embeddedOnly);
   assert.match(word.texts()[0], /41/);
-  assert.equal((await citations(doc))[0].edited, false);
 
-  const field = word.main[0];
+  // Word undoes the batch. The pane rereads that state and never replays it.
+  const restored = (await citations(doc))[0];
+  field.code = kept.code;
+  field.result.runs = runs;
+  const [undone] = (await survey(doc)).citations;
+  assert.equal(undone.text, edited.text);
+  assert.equal(undone.code, kept.code);
+  field.code = restored.code;
+  field.result.insertText(restored.text, "Replace");
   const marker = field.code.indexOf("{");
   const data = JSON.parse(field.code.slice(marker));
   delete data.citationItems[0].itemData;
   field.code = field.code.slice(0, marker) + JSON.stringify(data);
   const [missing] = await citations(doc);
-  assert.equal(missing.missing, true);
   assert.equal(missing.items[0].missing, true);
   const { clues } = await lookup({ clues: ["Fen invented hills"] });
   const replacement = clues[0].references[0].candidates[0].item;
   await run("revise", { field: missing.id, original: missing, index: 0, item: replacement, page: "2" }, doc, ibis);
   assert.match(word.texts()[0], /Fen.*2/);
-  assert.equal((await citations(doc))[0].missing, false);
 });
 
-test("Save applies every edited page together and leaves them alone when a swap is refused", async () => {
+test("Update Citation applies every edited page together and leaves them alone when a swap is refused", async () => {
   const word = new Word();
   const doc = document(word.context);
   word.type("[cite: Fen invented hills, p. 2; Vale lanterns, p. 7]");
@@ -744,12 +758,15 @@ test("the citation language is kept in the document's preferences and back to th
 test("the Document tab's reference options persist in Word and refresh the bibliography", async () => {
   const html = await readFile(new URL("./taskpane.html", import.meta.url), "utf8");
   const options = [...html.matchAll(/<fluent-checkbox data-document-option="([^"]+)"/g)].map(([, name]) => name);
-  assert.deepEqual(options, ["includeUrl", "journalAbbreviations"]);
-  const [url, journal] = options;
+  assert.deepEqual(options, ["includeUrl", "journalAbbreviations", "delayUpdates"]);
+  const [url, journal, delay] = options;
   const word = new Word();
   const doc = document(word.context);
   const set = (option, checked) => run("document-options", { style: "apa", [option]: checked }, doc, ibis);
-  assert.deepEqual(await documentOptions(doc), { [url]: false, [journal]: false });
+  assert.deepEqual(await documentOptions(doc), { [delay]: false, [url]: false, [journal]: false });
+  await set(delay, true);
+  assert.equal((await documentOptions(doc)).delayUpdates, true);
+  await set(delay, false);
   await set(url, true); // A new document can choose this before inserting a citation.
   await apa(word, "insert", { key: "fen2023" });
   await apa(word, "bibliography", {});
@@ -757,19 +774,19 @@ test("the Document tab's reference options persist in Word and refresh the bibli
   const bib = () => word.texts().at(-1);
   assert.match(bib(), /https:\/\/example\.org\/clouds/);
   assert.match(bib(), /Journal of Made-up Weather/);
-  assert.deepEqual(await documentOptions(doc), { [url]: true, [journal]: false });
+  assert.deepEqual(await documentOptions(doc), { [delay]: false, [url]: true, [journal]: false });
 
   await set(journal, true);
   assert.match(bib(), /J Made-up Weather/);
   assert.match(bib(), /https:\/\/example\.org\/clouds/);
-  assert.deepEqual(await documentOptions(doc), { [url]: true, [journal]: true });
+  assert.deepEqual(await documentOptions(doc), { [delay]: false, [url]: true, [journal]: true });
   await set(url, false);
   assert.doesNotMatch(bib(), /https:\/\/example\.org\/clouds/);
   assert.match(bib(), /J Made-up Weather/);
-  assert.deepEqual(await documentOptions(doc), { [url]: false, [journal]: true });
+  assert.deepEqual(await documentOptions(doc), { [delay]: false, [url]: false, [journal]: true });
   await set(journal, false);
   assert.match(bib(), /Journal of Made-up Weather/);
-  assert.deepEqual(await documentOptions(doc), { [url]: false, [journal]: false });
+  assert.deepEqual(await documentOptions(doc), { [delay]: false, [url]: false, [journal]: false });
   assert.equal(await documentLanguage(doc), "de-DE");
   assert.match((await doc.read()).prefs, /<style\b[^>]*id="http:\/\/www\.zotero\.org\/styles\/apa"/);
 });
@@ -1040,4 +1057,16 @@ test("the engine deadline includes a stalled response body", async () => {
     json: () => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
   });
   await assert.rejects(engineCall("fields", {}, send, "Unavailable", 25), TimedOut);
+});
+
+test("bibliography edits use the reviewed field and reject a changed document", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  await apa(word, "insert", { key: "vale2024" });
+  await apa(word, "bibliography", {});
+  const review = await run("review-bibliography", {}, doc, ibis);
+  const values = { ...review, uri: review.entries[0][0], text: "A corrected entry" };
+  await run("edit-bibliography", values, doc, ibis);
+  assert.equal(word.texts().at(-1), values.text);
+  await assert.rejects(run("edit-bibliography", values, doc, ibis), /document changed/i);
 });

@@ -2425,7 +2425,7 @@
       "properties": {
         "online": {
           "default": false,
-          "description": "Resolve cited DOIs that are missing locally, and check every matched\nDOI for retractions, if Online actions are enabled.",
+          "description": "Resolve missing DOIs and case citations online, and check every matched\nDOI for retractions, if Online actions are enabled.",
           "type": "boolean"
         },
         "related": {
@@ -2460,6 +2460,7 @@
       "$defs": {
         "CitationKeySource": {
           "enum": [
+            "ibis",
             "bibtex",
             "csl-json-citation-key",
             "zotero",
@@ -3424,6 +3425,12 @@
         "VerificationSource": {
           "oneOf": [
             {
+              "enum": [
+                "court-listener"
+              ],
+              "type": "string"
+            },
+            {
               "const": "library",
               "type": "string"
             },
@@ -4209,6 +4216,12 @@
                 "null"
               ]
             },
+            "citekey": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "library_notes": {
               "items": {
                 "type": "string"
@@ -4239,6 +4252,7 @@
             }
           },
           "required": [
+            "citekey",
             "quote",
             "pdf_page",
             "cite_page",
@@ -4615,9 +4629,92 @@
           "pattern": "^[A-Za-z0-9_-]{1,64}$",
           "type": "string"
         },
+        "LookupRelatedWorks": {
+          "properties": {
+            "direction": {
+              "$ref": "#/$defs/RelatedDirection"
+            },
+            "records": {
+              "items": true,
+              "type": "array"
+            },
+            "source": {
+              "$ref": "#/$defs/OnlineService"
+            },
+            "work": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source",
+            "work",
+            "direction",
+            "records"
+          ],
+          "type": "object"
+        },
+        "OnlineService": {
+          "oneOf": [
+            {
+              "enum": [
+                "clinical-trials",
+                "federal-register",
+                "court-listener"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "crossref",
+              "type": "string"
+            },
+            {
+              "const": "pubmed",
+              "type": "string"
+            },
+            {
+              "const": "arxiv",
+              "type": "string"
+            },
+            {
+              "const": "open-library",
+              "type": "string"
+            },
+            {
+              "const": "openalex",
+              "type": "string"
+            },
+            {
+              "const": "wikidata",
+              "type": "string"
+            },
+            {
+              "const": "wayback",
+              "type": "string"
+            },
+            {
+              "const": "websites",
+              "type": "string"
+            },
+            {
+              "const": "unpaywall",
+              "type": "string"
+            },
+            {
+              "const": "orcid",
+              "type": "string"
+            }
+          ]
+        },
         "RecordId": {
           "type": "string",
           "x-ibis-opaque": "RecordId"
+        },
+        "RelatedDirection": {
+          "enum": [
+            "references",
+            "cited-by"
+          ],
+          "type": "string"
         }
       },
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4636,7 +4733,17 @@
                 "null"
               ]
             },
-            "record": true
+            "record": true,
+            "related": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LookupRelatedWorks"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
           },
           "required": [
             "id",
@@ -4759,7 +4866,7 @@
           ]
         },
         "LibraryId": {
-          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
           "pattern": "^[A-Za-z0-9_-]{1,64}$",
           "type": "string"
         }
@@ -4981,7 +5088,7 @@
           ]
         },
         "LibraryId": {
-          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
           "pattern": "^[A-Za-z0-9_-]{1,64}$",
           "type": "string"
         }
@@ -5275,7 +5382,7 @@
           ]
         },
         "LibraryId": {
-          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
           "pattern": "^[A-Za-z0-9_-]{1,64}$",
           "type": "string"
         }
@@ -5507,7 +5614,7 @@
           ]
         },
         "LibraryId": {
-          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
           "pattern": "^[A-Za-z0-9_-]{1,64}$",
           "type": "string"
         }
@@ -5844,7 +5951,7 @@
           ]
         },
         "LibraryId": {
-          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+          "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Ibis saves a random 128-bit ID. Source observations use\n[`LibraryId::digest`] over a private key and the source identity, so a\nseen id confirms no guessed location.",
           "pattern": "^[A-Za-z0-9_-]{1,64}$",
           "type": "string"
         }
@@ -6098,7 +6205,7 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Add a new reference by DOI, arXiv ID, ISBN, or PubMed ID. A verified match is added immediately. Supplied metadata the catalogue cannot verify needs confirmation in Ibis. Existing references never change.",
+    "description": "Propose a new reference by DOI, arXiv ID, ISBN, PubMed ID or CSL-JSON fields. Even a catalogue match waits for confirmation in Ibis. Existing references never change.",
     "inputSchema": {
       "additionalProperties": false,
       "anyOf": [
@@ -6192,7 +6299,7 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Append a library reference to a saved project's append-enabled .bib file. Use the exact project name, and a ref from search. Ibis asks for confirmation if the record cannot be verified.",
+    "description": "Propose a reference for a saved project's append-enabled .bib file. Use the exact project name and a ref from search. The user confirms in Ibis.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

@@ -168,6 +168,9 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
     ] {
         walk(&root.join(dir), &mut files);
     }
+    for file in ["sidebar.html", "sidebar.mjs", "gdocs.mjs", "Code.js"] {
+        files.push(root.join("plugins/google-docs").join(file));
+    }
     files.retain(|path| {
         let name = path.file_name().unwrap().to_string_lossy();
         let generated_or_test = name.contains(".test.")
@@ -385,6 +388,19 @@ fn shell_literals() -> BTreeSet<String> {
         }
     }
     found
+}
+
+#[test]
+fn the_docs_sidebar_reads_catalogue_labels_and_actions() {
+    let html = include_str!("../../../plugins/google-docs/sidebar.html");
+    let script = include_str!("../../../plugins/google-docs/sidebar.mjs");
+    let lookup = regex::Regex::new(r#"(?:data-word="|words\.)([a-zA-Z0-9]+)"#).unwrap();
+    let pane = ibis_engine::picker::google_docs_words(Language::English);
+    for source in [html, script] {
+        for key in lookup.captures_iter(source) {
+            assert!(pane.words.contains_key(&key[1]), "missing Docs word {}", &key[1]);
+        }
+    }
 }
 
 #[test]

@@ -21,6 +21,7 @@ public sealed partial class IbisWindow : Window
     private Func<PickerEngine, HomeWords, Task>? pendingCommand;
     internal Action<ItemRef, string?>? OpenCitedPreview { get; set; }
     private bool pendingCited;
+    private readonly Queue<Func<PickerEngine, Task>> pendingDrops = new();
     private HomeDocument? document;
     private HomeDocumentTools? tools;
     private ItemRef[] citedItems = [];
@@ -74,7 +75,7 @@ public sealed partial class IbisWindow : Window
         closing.Token.ThrowIfCancellationRequested();
         model = loaded;
         var words = loaded.Words;
-        DocumentsHeader.Content = DocumentsTitle.Text = words.Documents;
+        DocumentsItem.Content = DocumentsTitle.Text = words.Documents;
         ChooseItem.Content = HomeChooseDocument.Content = words.ChooseDocument;
         DropHint.Text = words.DropDocument;
         CancelButton.Content = words.Cancel;
@@ -89,6 +90,7 @@ public sealed partial class IbisWindow : Window
         LibraryNext.Content = words.Next;
         PeekHeading.Text = words.Peek;
         LibraryRefresh.Content = words.Refresh;
+        DocumentItem.Content = loaded.Sections.First(row => row.Section == HomeSection.ThisDocument).Title;
         CitedItem.Content = CitedTitle.Text = loaded.Sections.First(row => row.Section == HomeSection.Cited).Title;
         foreach (var combo in new[] { DocumentStyle, CitedStyle })
         {
@@ -151,6 +153,8 @@ public sealed partial class IbisWindow : Window
             await ReadCitedAsync();
         else if (ReferenceEquals(args.SelectedItem, LibraryItem))
             await RunAsync(ReadLibraryAsync);
+        else if (ReferenceEquals(args.SelectedItem, DocumentsItem))
+            await RunAsync(_ => ReadRecentDocumentsAsync());
     }
 
     private async void CitedHistoryChanged(object sender, SelectionChangedEventArgs args)
@@ -559,21 +563,23 @@ public sealed partial class IbisWindow : Window
 
     private void DocumentDragOver(object sender, DragEventArgs args)
     {
-        if (model is not null && !busy && args.DataView.Contains(StandardDataFormats.StorageItems))
+        if (model is not null && args.DataView.Contains(StandardDataFormats.StorageItems))
             args.AcceptedOperation = DataPackageOperation.Copy;
     }
 
     private async void DocumentDropped(object sender, DragEventArgs args)
     {
-        if (model is null || busy || !args.DataView.Contains(StandardDataFormats.StorageItems))
+        if (model is null || !args.DataView.Contains(StandardDataFormats.StorageItems))
             return;
+        var target = Navigation.SelectedItem;
         var deferral = args.GetDeferral();
-        string? path = null;
+        string[] paths = [];
         try
         {
-            if ((await args.DataView.GetStorageItemsAsync()).OfType<StorageFile>().FirstOrDefault() is { } file)
-                path = file.Path;
+            paths = (await args.DataView.GetStorageItemsAsync()).OfType<StorageFile>()
+                .Select(file => file.Path).Where(path => path.Length > 0).ToArray();
         }
+        catch (OperationCanceledException) { }
         catch (COMException)
         {
             ShowProblem(SettingsDeclaration.Text("requestFailed"));
@@ -582,12 +588,27 @@ public sealed partial class IbisWindow : Window
         {
             deferral.Complete();
         }
-        if (path is not null)
-            await OpenPathAsync(path);
+        if (paths.Length == 0 || closing.IsCancellationRequested)
+            return;
+        // Resolve against the destination at drop time even when the provider responds later.
+        bool intoLibrary = ReferenceEquals(target, LibraryItem);
+        var references = intoLibrary ? paths.Where(IsLibraryDrop).ToArray() : Array.Empty<string>();
+        var documents = intoLibrary ? paths.Where(path => !IsLibraryDrop(path)).ToArray() : paths;
+        pendingDrops.Enqueue(async client =>
+        {
+            if (references.Length > 0)
+                await ApplyLibraryChangeAsync(client, new HomeLibraryChangeImportFiles(references));
+            foreach (var path in documents)
+                await OpenPathAsync(client, path);
+        });
+        if (!busy && pendingDrops.TryDequeue(out var drop))
+            await RunAsync(drop);
     }
 
-    private Task OpenPathAsync(string path) =>
-        RunAsync(async client => DrawReport(await JobAsync(client, new HomeWorkOpenDocument(path))));
+    private Task OpenPathAsync(string path) => RunAsync(client => OpenPathAsync(client, path));
+
+    private async Task OpenPathAsync(PickerEngine client, string path) =>
+        DrawReport(await JobAsync(client, new HomeWorkOpenDocument(path)));
 
     private void ClearFindings()
     {
@@ -625,7 +646,6 @@ public sealed partial class IbisWindow : Window
             DocumentActions.PrimaryCommands.Add(button);
         }
         HomeDocumentName.Text = opened.Name;
-        DocumentItem.Content = opened.Name;
         DocumentItem.Visibility = Visibility.Visible;
         ToolTipService.SetToolTip(DocumentItem, opened.Name);
         Navigation.SelectedItem = DocumentItem;
@@ -653,6 +673,8 @@ public sealed partial class IbisWindow : Window
         busy = true;
         JobStatus.Text = "";
         LibraryStatus.Text = CitedStatus.Text = "";
+        if (libraryStatus is not null)
+            libraryStatus.Visibility = Visibility.Collapsed;
         Problem.IsOpen = false;
         RefreshControls();
         try
@@ -685,6 +707,8 @@ public sealed partial class IbisWindow : Window
                     pendingCommand = null;
                     RunWhenReady(command);
                 }
+                else if (pendingDrops.TryDequeue(out var drop))
+                    _ = RunAsync(drop);
             }
         }
     }
@@ -760,6 +784,12 @@ public sealed partial class IbisWindow : Window
         ReportNote.Visibility = report.Note is null ? Visibility.Collapsed : Visibility.Visible;
         Findings.ItemsSource = report.Findings.Select(finding => new FindingRow(finding)).ToArray();
         Citations.Children.Clear();
+        foreach (var action in report.Actions ?? [])
+        {
+            var button = new Button { Content = action.Label };
+            BindAction(button, action);
+            Citations.Children.Add(button);
+        }
         if (report.Citations is { Length: > 0 } citations)
         {
             var title = ReviewText(words.Citations);
@@ -820,13 +850,17 @@ public sealed partial class IbisWindow : Window
     {
         bool cited = ReferenceEquals(Navigation.SelectedItem, CitedItem);
         bool library = ReferenceEquals(Navigation.SelectedItem, LibraryItem);
+        bool documents = ReferenceEquals(Navigation.SelectedItem, DocumentsItem);
         bool reading = ReferenceEquals(Navigation.SelectedItem, DocumentItem) && document is not null;
         DocumentItem.IsEnabled = document is not null && (!busy || reading);
         LibraryItem.IsEnabled = model is not null && (!busy || library);
         CitedItem.IsEnabled = model is not null && (!busy || cited);
         ChooseItem.IsEnabled = HomeChooseDocument.IsEnabled = RecentDocuments.IsEnabled = model is not null && !busy;
-        LibraryHeader.Visibility = LibraryDocuments.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
-        LibraryScroll.Visibility = library || cited ? Visibility.Visible : Visibility.Collapsed;
+        DocumentsItem.IsEnabled = model is not null && (!busy || documents);
+        LibraryHeader.Visibility = LibraryBrowser.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
+        LibraryDocuments.Visibility = documents ? Visibility.Visible : Visibility.Collapsed;
+        LibraryScroll.Visibility = library || cited || documents ? Visibility.Visible : Visibility.Collapsed;
+        RefreshLibraryControls(library);
         DocumentHeader.Visibility = reading ? Visibility.Visible : Visibility.Collapsed;
         Findings.Visibility = reading && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;
         Findings.IsEnabled = !busy;
@@ -835,7 +869,7 @@ public sealed partial class IbisWindow : Window
         LocalLibrary.IsHitTestVisible = !busy;
         LibraryScroll.IsEnabled = !cited || !busy;
         DocumentActions.IsEnabled = CitedStyle.IsEnabled = CitedHistory.IsEnabled = CitedRefresh.IsEnabled = !busy;
-        LibraryBrowser.Visibility = library && overview?.Page is not null ? Visibility.Visible : Visibility.Collapsed;
+        SourceBrowser.Visibility = library && overview?.Page is not null ? Visibility.Visible : Visibility.Collapsed;
         LibraryRefresh.IsEnabled = LibrarySearch.IsEnabled = LibraryYear.IsEnabled = LibraryRows.IsEnabled = !busy;
         LibraryPrevious.IsEnabled = !busy && overview?.Page?.Previous is not null;
         LibraryNext.IsEnabled = !busy && overview?.Page?.Next is not null;

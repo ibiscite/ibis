@@ -130,11 +130,14 @@ case "$system:$command" in
       trap 'rm -rf "$profile"' EXIT
       GDK_BACKEND=x11 IBIS_CONFIG_DIR="$profile" \
         xvfb-run -a dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml \
-          --bin ibis-gtk -- --include-ignored --test-threads=1
+          --bin ibis-gtk -- --include-ignored --test-threads=1 \
+          --skip system_search::tests::providers_forward_exact_selections
       rm -rf "$profile"
       trap - EXIT
     fi
     gtk=$(build_gtk)
+    # This provider test runs twice beside its own CLI, profile and mock launcher.
+    if [[ $command == check ]]; then bash native/linux/search/check.sh; fi
     exec xvfb-run -a dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py "$gtk" --first-citation ;;
 
   windows:build)
@@ -142,6 +145,7 @@ case "$system:$command" in
     ibis=$(cygpath -u "$ibis")
     rust_bin=$(dirname "$ibis")
     dotnet build native/windows/IbisPicker -p:Platform=x64 --output "$bundle"
+    "$PYTHON" scripts/pdfium.py win-x64 --output "$bundle"
     exec cp "$rust_bin"/{ibis.exe,ibis_native_ffi.dll,IbisOCR.exe} "$bundle" ;;
   windows:run) IBIS_CONFIG_DIR="$bundle/profile" exec "$windows_app" ;;
   windows:shots) out=${1:-.local/shots/windows}; shift || true

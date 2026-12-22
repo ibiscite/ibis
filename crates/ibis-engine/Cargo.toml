@@ -13,7 +13,8 @@ autotests = false
 test-support = []
 
 [dependencies]
-rusqlite = { version = "0.43.0", default-features = false }
+directories = "6.0.0"
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
 base64 = "0.23.1"
 schemars = "=1.2.3"
 ibis-core = { path = "../ibis-core" }
@@ -48,6 +49,7 @@ tempfile = "3.27.0"
 getrandom = "0.4"
 # Zotero's document preferences are checked as XML before Ibis writes them back.
 quick-xml = { version = "=0.42.0", features = ["serialize"] }
+strsim = "=0.11.1"
 # The system's certificates and, on Windows, its proxy, so online actions work behind
 # a company proxy or TLS inspection.
 ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier", "win-system-proxy"] }
@@ -78,7 +80,7 @@ serde_json = "1.0.154"
 # Property tests over invented library entries.
 proptest = "1.12.0"
 # Document tests read in process; the engine itself only starts the child.
-ibis-sources = { path = "../ibis-sources", features = ["documents", "test-fixtures"] }
+ibis-sources = { path = "../ibis-sources", features = ["documents", "pdf-reader", "test-fixtures"] }
 
 [[test]]
 name = "engine"

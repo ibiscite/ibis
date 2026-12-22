@@ -61,7 +61,8 @@ async function main() {
         const { properties, fields } = await ask("read");
         return { prefs: joinPrefs(properties), fields };
       },
-      placeholder: (code, footnote) => ask("placeholder", { name: code.trim().slice("ADDIN ".length), bibliography: code === BIBLIOGRAPHY, footnote }),
+      convert: (notes) => ask("convert", { notes }),
+      placeholder: (code, footnote, heading) => ask("placeholder", { name: code.trim().slice("ADDIN ".length), bibliography: code === BIBLIOGRAPHY, footnote, heading }),
       async apply(snapshot, answer) {
         const prefs = answer.prefs === snapshot.prefs ? null : prefPieces(answer.prefs);
         if (prefs || answer.edits.length) await ask("save", { prefs, edits: answer.edits });

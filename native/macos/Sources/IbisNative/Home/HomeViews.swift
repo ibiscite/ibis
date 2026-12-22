@@ -30,8 +30,13 @@ struct HomeSidebar: View {
     var body: some View {
         List(selection: selection) {
             if let words = store.model?.words {
+                if let library = store.model?.sections.first(where: { $0.section == .library }) {
+                    row(library.title, symbol: icon(.library), selected: store.section == .library,
+                        anchor: HomeSection.library.rawValue)
+                        .tag(Item.section(.library))
+                }
                 Section {
-                    ForEach(store.model?.sections.filter { $0.section == .library || $0.section == .cited || $0.section == .addedByAi } ?? [],
+                    ForEach(store.model?.sections.filter { $0.section == .cited || $0.section == .addedByAi } ?? [],
                             id: \.section) { item in
                         row(item.title, symbol: icon(item.section), selected: store.section == item.section,
                             anchor: item.section.rawValue)
@@ -107,10 +112,18 @@ struct HomeContent: View {
         Group {
             if let model = store.model {
                 switch store.section {
-                case .library: HomeLibraryView(store: store, words: model.words)
+                case .library:
+                    TabView {
+                        HomeLibraryBrowser(store: store, homeWords: model.words).tabItem { Text(model.words.library) }
+                        HomeLibraryTools(store: store, words: model.words).tabItem { Text(model.words.allReferences) }
+                    }
                 case .thisDocument: HomeDocumentView(store: store, words: model.words)
                 case .cited: HomeCitedView(store: store, words: model.words)
-                case .addedByAi: HomeAddedByAiView(store: store, additions: store.aiAdditions, words: model.words)
+                case .addedByAi:
+                    if let additions = store.aiAdditions {
+                        Form { AiAdditionsSettings(additions: additions) }
+                            .formStyle(.grouped)
+                    }
                 }
             } else if let message = store.messages[store.section] {
                 ContentUnavailableView {
@@ -146,7 +159,7 @@ struct HomeContent: View {
 }
 
 /// The Library stays reachable alongside the open document.
-private struct HomeLibraryView: View {
+private struct HomeLibraryTools: View {
     @ObservedObject var store: HomeStore
     let words: HomeWords
 
@@ -176,10 +189,10 @@ private struct HomeLibraryView: View {
                     }
                     ForEach(page.rows, id: \.id) { row in
                         Toggle(isOn: Binding(
-                            get: { store.librarySelection.contains(row.id) },
+                            get: { store.editorSelection.contains(row.id) },
                             set: { checked in
-                                if checked { store.librarySelection.insert(row.id) }
-                                else { store.librarySelection.remove(row.id) }
+                                if checked { store.editorSelection.insert(row.id) }
+                                else { store.editorSelection.remove(row.id) }
                             }
                         )) {
                             VStack(alignment: .leading) {
@@ -265,7 +278,7 @@ private struct LibraryBrowser: View {
     @State private var search = ""
 
     private func browse(_ offset: UInt64, _ item: ItemRef? = nil) {
-        store.readOverview(HomeLibraryQuery(offset: offset, selected: item, text: page.query.text, year: page.query.year))
+        store.readOverview(HomeSourceQuery(offset: offset, selected: item, text: page.query.text, year: page.query.year))
     }
 
     var body: some View {
@@ -274,10 +287,10 @@ private struct LibraryBrowser: View {
                 .textFieldStyle(.roundedBorder)
                 .onChange(of: page.query.text, initial: true) { _, text in search = text }
                 .onSubmit {
-                    store.readOverview(HomeLibraryQuery(offset: 0, selected: nil, text: search, year: page.query.year))
+                    store.readOverview(HomeSourceQuery(offset: 0, selected: nil, text: search, year: page.query.year))
                 }
             Picker(words.year, selection: Binding(get: { page.query.year }, set: { year in
-                store.readOverview(HomeLibraryQuery(offset: 0, selected: nil, text: search, year: year))
+                store.readOverview(HomeSourceQuery(offset: 0, selected: nil, text: search, year: year))
             })) {
                 Text(words.allReferences).tag(String?.none)
                 ForEach(page.years, id: \.self) { year in Text(year).tag(Optional(year)) }
@@ -317,7 +330,7 @@ private struct LibraryBrowser: View {
 
 /// The section every form starts with while there is something to say: a
 /// running job, a message, the Undo receipt of the last change.
-private struct HomeStatusRows: View {
+struct HomeStatusRows: View {
     @ObservedObject var store: HomeStore
     let words: HomeWords
     /// Off where an empty state says the message instead.
@@ -386,7 +399,7 @@ private struct HomeDocumentView: View {
     private var report: HomeReport? { store.reports[.thisDocument] }
 
     var body: some View {
-        if let report, report.tools != nil, report.findings.isEmpty, (report.citations ?? []).isEmpty, !store.busy, store.receipt == nil {
+        if let report, (report.actions ?? []).isEmpty, report.findings.isEmpty, (report.citations ?? []).isEmpty, !store.busy, store.receipt == nil {
             ContentUnavailableView {
                 Label(words.noCitations, systemImage: "text.quote")
             } description: {
@@ -396,6 +409,14 @@ private struct HomeDocumentView: View {
             Form {
                 HomeStatusRows(store: store, words: words)
                 if let report {
+                    if let actions = report.actions, !actions.isEmpty {
+                        Section {
+                            Text(report.message).textSelection(.enabled)
+                            ForEach(actions.indices, id: \.self) { index in
+                                HomeActionButton(store: store, action: actions[index])
+                            }
+                        }
+                    }
                     if !report.findings.isEmpty {
                         Section(words.needsAttention) {
                             if let action = report.batch, case let .add(entries, file, _) = action.target {
@@ -491,84 +512,6 @@ private struct HomeBibliographySection: View {
                     ProgressView().controlSize(.small)
                 }
             }
-        }
-    }
-}
-
-/// Added by AI: what assistants added, to keep or remove, with the same row
-/// and badge as Review Changes.
-private struct HomeAddedByAiView: View {
-    @ObservedObject var store: HomeStore
-    let additions: AiAdditions?
-    let words: HomeWords
-
-    var body: some View {
-        if let additions { HomeAddedByAiList(additions: additions, words: words) }
-    }
-}
-
-private struct HomeAddedByAiList: View {
-    @ObservedObject var additions: AiAdditions
-    let words: HomeWords
-
-    var body: some View {
-        if let state = additions.state, state.unreviewed.isEmpty, additions.problem == nil,
-           state.previous == nil, state.next == nil, !state.authorizeZotero {
-            ContentUnavailableView(state.label, systemImage: "sparkles")
-        } else {
-            Form {
-                if let state = additions.state {
-                    Section {
-                        LabeledContent(state.label) {
-                            if !state.unreviewed.isEmpty {
-                                Button(PickerWords.text(.aiKeepAll)) { additions.review(.keepAll) }
-                            }
-                        }
-                        if let problem = additions.problem { Text(problem) }
-                    }
-                    if !state.unreviewed.isEmpty {
-                        Section(words.reviewChanges) {
-                            ForEach(state.unreviewed, id: \.id) { entry in
-                                LabeledContent {
-                                    HStack {
-                                        Button(PickerWords.text(.aiKeep)) { additions.review(.keep(id: entry.id)) }
-                                        Button(PickerWords.text(.aiRemove), role: .destructive) {
-                                            additions.review(.remove(id: entry.id))
-                                        }
-                                    }
-                                } label: {
-                                    HStack(alignment: .firstTextBaseline) {
-                                        ChangeBadge(kind: .added, label: words.changeAdded)
-                                        VStack(alignment: .leading) {
-                                            Text(entry.title).lineLimit(1)
-                                            Text([entry.app, entry.library].joined(separator: " · "))
-                                                .foregroundStyle(supportingInk)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if state.previous != nil || state.next != nil || state.authorizeZotero {
-                        Section {
-                            HStack {
-                                if let previous = state.previous {
-                                    Button(PickerWords.text(.aiReviewPrevious)) { additions.page(previous) }
-                                }
-                                if let next = state.next {
-                                    Button(PickerWords.text(.aiReviewNext)) { additions.page(next) }
-                                }
-                                Spacer()
-                                if state.authorizeZotero {
-                                    Button(PickerWords.text(.aiAuthorizeZotero)) { additions.authorizeZotero() }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .formStyle(.grouped)
-            .disabled(additions.busy)
         }
     }
 }

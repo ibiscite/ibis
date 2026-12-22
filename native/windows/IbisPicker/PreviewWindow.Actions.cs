@@ -184,7 +184,7 @@ public sealed partial class PreviewWindow
             case "go-to-page": _ = GoToPage(); break;
             case "zoom-in": ZoomTo(Viewport.ZoomFactor * 1.25); break;
             case "zoom-out": ZoomTo(Viewport.ZoomFactor * 0.8); break;
-            case "zoom-reset": ZoomTo(1); break;
+            case "zoom-reset": FitWidth(); break;
             case "cite-page" when CanCite: _ = RunAction("cite"); break;
             case "cite-through-page" when CanCite: _ = CiteThrough(); break;
             case "sidebar": ToggleSidebar(); break;
@@ -200,7 +200,15 @@ public sealed partial class PreviewWindow
         Viewport.ChangeView(null, null, (float)Math.Clamp(factor, 0.25, 4), disableAnimation: true);
     }
 
-    private void FitWidth() => ZoomTo((Viewport.ViewportWidth - 2 * PageGap) / PageWidth(place.Page));
+    private void FitWidth()
+    {
+        if (document is null || Viewport.ViewportWidth <= 2 * PageGap)
+            return;
+        var factor = Math.Clamp((Viewport.ViewportWidth - 2 * PageGap) / PageWidth(place.Page), 0.25, 4);
+        var y = (PageTop(place.Page) - PageGap + place.Y * DipPerMillipoint) * factor;
+        var x = Math.Max(0, (Strip.Width * factor - Viewport.ViewportWidth) / 2);
+        Viewport.ChangeView(x, Math.Max(0, y), (float)factor, disableAnimation: true);
+    }
 
     private void StepPage(int delta)
     {
@@ -395,7 +403,7 @@ public sealed partial class PreviewWindow
         uint searched = 0;
         do
         {
-            var answer = await engine.Find(doc, $"p. {printed}", searched, token);
+            var answer = await engine.Find(doc, printed, searched, token, PreviewWireFindMode.PrintedPage);
             choices.AddRange(answer.Hits.Select(hit => hit.Place));
             if (answer.Done || answer.SearchedPages <= searched)
                 break;

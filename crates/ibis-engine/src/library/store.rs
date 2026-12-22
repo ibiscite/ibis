@@ -1,200 +1,432 @@
-//! Committed Ibis records. A writer compares the revisions shown to the
-//! person inside the same SQLite transaction that installs the whole edit.
+//! The SQLite commit is the local save. N1 is a transient view of it. Each
+//! owner publishes in order to its own engine and reloads on open or refresh.
+//! No writer uses a previously published snapshot as the basis for a write.
+use super::identity::{random_id, saved_record};
+use super::merge;
+use crate::{Engine, error};
 use ibis_core::contract::{
-    EngineError, ErrorCode, ItemRef, LibraryId, LibraryKind, LibraryObject, Record, Snapshot, hex,
+    Attachment, Availability, Csl, EngineError, ErrorCode, Fingerprint, ItemRef, LibraryId, LibraryObject, Snapshot,
 };
-use ibis_os::paths;
-use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
-use serde::{Deserialize, Serialize};
+use ibis_os::{
+    atomic_file::{AtomicFile, create_private},
+    paths,
+};
+use ibis_sources::pdf;
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use std::{
-    collections::BTreeMap,
+    fs,
+    io::{self, Read},
     path::{Path, PathBuf},
 };
 
 type Result<T> = std::result::Result<T, EngineError>;
+
+pub struct LocalLibrary {
+    pub(crate) db: Connection,
+    pub(crate) id: LibraryId,
+    pub(crate) root: PathBuf,
+    engine: Engine,
+}
+
+/// Even if publication fails the item is durable. Refresh the view, never
+/// replay the addition in response to a missed notification.
+#[must_use]
+pub struct Saved {
+    pub item: ItemRef,
+    pub published: Result<()>,
+}
+
 pub(crate) fn unavailable(_: impl std::fmt::Debug) -> EngineError {
-    ErrorCode::SourceUnavailable.into()
+    error(ErrorCode::SourceUnavailable)
 }
 
-fn random_id() -> Result<String> {
-    let mut bytes = [0; 16];
-    getrandom::fill(&mut bytes).map_err(unavailable)?;
-    Ok(hex(&bytes))
-}
-
-pub(crate) fn directory(settings: &Path) -> Result<PathBuf> {
-    // A caller-supplied profile (including tests) is self-contained.
-    if paths::settings_file().as_deref() != Some(settings)
-        || std::env::var_os("IBIS_CONFIG_DIR").is_some()
-        || cfg!(target_os = "macos")
-    {
-        return Ok(settings.with_file_name("library"));
+impl LocalLibrary {
+    /// Device-local app data, independent of cache, sync and source choices.
+    pub fn open() -> Result<Self> {
+        Self::open_in(&Self::data_root()?)
     }
-    let root = if cfg!(windows) {
-        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
-    } else {
-        std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-    };
-    Ok(root
-        .filter(|p| p.is_absolute())
-        .ok_or(ErrorCode::SourceUnavailable)?
-        .join(paths::PROFILE))
-}
 
-#[derive(Clone, Serialize, Deserialize)]
-pub(crate) struct Item {
-    pub record: Record,
-    pub collection: String,
-    pub origin: Option<ItemRef>,
-    pub trash: bool,
-    pub redirect: Option<String>,
-    pub revision: u64,
-}
-
-pub(crate) struct Library {
-    pub id: LibraryId,
-    pub items: BTreeMap<String, Item>,
-}
-
-impl Library {
-    pub fn new_id(&self) -> Result<ItemRef> {
-        Ok(ItemRef {
-            library: self.id.clone(),
-            key: random_id()?,
+    pub(crate) fn data_root() -> Result<PathBuf> {
+        Ok(match std::env::var_os("IBIS_CONFIG_DIR") {
+            Some(path) => PathBuf::from(path),
+            None => directories::BaseDirs::new()
+                .ok_or(ErrorCode::SourceUnavailable)?
+                .data_local_dir()
+                .to_owned(),
         })
     }
 
-    pub fn resolve(&self, id: &ItemRef) -> Option<&Record> {
-        if self.id != id.library {
-            return None;
-        }
-        let mut key = &id.key;
-        for _ in 0..self.items.len() {
-            let item = self.items.get(key)?;
-            match &item.redirect {
-                Some(next) => key = next,
-                None => return (!item.trash).then_some(&item.record),
-            }
-        }
-        None
-    }
-
-    pub fn snapshot(&self) -> Result<Snapshot> {
-        Snapshot::new(
-            self.items
-                .values()
-                .filter(|i| !i.trash && i.redirect.is_none())
-                .map(|i| LibraryObject::Record(i.record.clone()))
-                .collect(),
+    /// Welcome only needs to know whether this profile already holds a record.
+    /// Reading settings must not create a store or take the writer lock.
+    pub(crate) fn has_records(base: &Path) -> Result<bool> {
+        let Some(db) = Self::existing(base)? else {
+            return Ok(false);
+        };
+        db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM objects WHERE json_extract(data, '$.kind')='record')",
+            [],
+            |row| row.get(0),
         )
         .map_err(unavailable)
     }
 
-    pub fn publish(&self, engine: &crate::Engine) -> Result<()> {
-        engine.publish_library(&ibis_sources::LoadedLibrary::new(
-            self.id.clone(),
-            LibraryKind::Snapshot,
-            ibis_sources::SourceCapability::SNAPSHOT,
-            self.snapshot()?,
-        ))
+    pub(crate) fn existing(base: &Path) -> Result<Option<Connection>> {
+        // SQLite refuses a path through a link, and a home folder can be one.
+        let root = match base.join(paths::PROFILE).canonicalize() {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            root => root.map_err(unavailable)?,
+        };
+        let path = root.join("library.sqlite");
+        match private_database(&path, &root) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            result => result.map_err(unavailable)?,
+        }
+        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW)
+            .map_err(unavailable)?;
+        db.execute_batch("PRAGMA trusted_schema=OFF;").map_err(unavailable)?;
+        Ok(Some(db))
     }
-}
 
-pub(crate) fn open(settings: &Path) -> Result<Connection> {
-    let dir = directory(settings)?;
-    paths::private_folder(&dir).map_err(unavailable)?;
-    let db = Connection::open_with_flags(
-        dir.join("library.sqlite"),
-        OpenFlags::default() | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    )
-    .map_err(unavailable)?;
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS library(singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS items(id TEXT PRIMARY KEY, data TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS searches(name TEXT PRIMARY KEY, data TEXT NOT NULL);",
-    )
-    .map_err(unavailable)?;
-    db.execute("INSERT OR IGNORE INTO library VALUES(1,?1)", [random_id()?])
-        .map_err(unavailable)?;
-    Ok(db)
-}
+    pub(crate) fn open_in(base: &Path) -> Result<Self> {
+        let mut library = Self::connect(base)?;
+        library.refresh()?;
+        Ok(library)
+    }
 
-pub(crate) fn read(db: &Connection) -> Result<Library> {
-    let id: String = db
-        .query_row("SELECT id FROM library", [], |r| r.get(0))
-        .map_err(unavailable)?;
-    let id = LibraryId::new(&id).map_err(unavailable)?;
-    let mut items = BTreeMap::new();
-    let mut stmt = db.prepare("SELECT id,data FROM items").map_err(unavailable)?;
-    let mut rows = stmt.query([]).map_err(unavailable)?;
-    while let Some(row) = rows.next().map_err(unavailable)? {
-        let key: String = row.get(0).map_err(unavailable)?;
-        let data: String = row.get(1).map_err(unavailable)?;
-        let item: Item = serde_json::from_str(&data).map_err(unavailable)?;
-        if item.record.id.key != key || item.record.id.library != id {
+    pub(crate) fn connect(base: &Path) -> Result<Self> {
+        if !base.is_absolute() {
             return Err(ErrorCode::BadInput.into());
         }
-        items.insert(key, item);
-    }
-    Ok(Library { id, items })
-}
-
-/// A document that travels alone still has its embedded CSL. Never create
-/// a database just to refresh such a document.
-pub(crate) fn existing(settings: &Path) -> Result<Option<Library>> {
-    let path = directory(settings)?.join("library.sqlite");
-    if !path.try_exists().map_err(unavailable)? {
-        return Ok(None);
-    }
-    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW)
-        .map_err(unavailable)?;
-    read(&db).map(Some)
-}
-
-pub(crate) fn load(settings: &Path) -> Result<Library> {
-    match existing(settings)? {
-        Some(library) => Ok(library),
-        None => read(&open(settings)?),
-    }
-}
-
-/// Compare every touched row, including aliases held in trash. A stale
-/// preview or Undo never partially applies, even across private engines.
-pub(crate) fn commit(db: &mut Connection, changes: &mut [Item]) -> Result<()> {
-    let tx = db
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(unavailable)?;
-    let mut current = read(&tx)?;
-    for item in changes {
-        let key = &item.record.id.key;
-        if item.record.id.library != current.id || current.items.get(key).map_or(0, |i| i.revision) != item.revision {
-            return Err(ErrorCode::BadInput.into());
+        let root = base.join(paths::PROFILE);
+        paths::private_folder(&root).map_err(unavailable)?;
+        let root = root.canonicalize().map_err(unavailable)?;
+        let path = root.join("library.sqlite");
+        // SQLite inherits the database's mode for its journal. Don't open
+        // and close an existing database outside SQLite: that would release
+        // another connection's POSIX locks in this process.
+        if let Err(e) = create_private(&path)
+            && e.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(unavailable(e));
         }
-        item.revision += 1;
-        current.items.insert(key.clone(), item.clone());
-        tx.execute(
-            "INSERT OR REPLACE INTO items VALUES(?1,?2)",
-            params![key, serde_json::to_string(item).map_err(unavailable)?],
+        private_database(&path, &root).map_err(unavailable)?;
+        let mut db = Connection::open_with_flags(
+            &path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )
         .map_err(unavailable)?;
+        db.execute_batch("PRAGMA synchronous=EXTRA; PRAGMA trusted_schema=OFF;")
+            .map_err(unavailable)?;
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(unavailable)?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS library (singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL, device TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS objects (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL, history BLOB NOT NULL, unusual INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS zotero_writers (target TEXT PRIMARY KEY, data TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS zotero_scopes (source TEXT PRIMARY KEY, target TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS zotero_jobs (
+                 operation TEXT PRIMARY KEY, target TEXT NOT NULL, item TEXT NOT NULL,
+                 intent TEXT NOT NULL, state TEXT NOT NULL, external TEXT, version INTEGER,
+                 UNIQUE(target,item), UNIQUE(target,external)
+             );
+             CREATE TABLE IF NOT EXISTS zotero_collections (
+                 target TEXT NOT NULL, name_hash TEXT NOT NULL, receipt TEXT NOT NULL, pending INTEGER NOT NULL,
+                 PRIMARY KEY(target,name_hash)
+             );
+             CREATE TABLE IF NOT EXISTS source_links (
+                 source TEXT NOT NULL, external TEXT NOT NULL, item TEXT NOT NULL REFERENCES objects(id),
+                 base TEXT NOT NULL, projection TEXT, PRIMARY KEY(source, external), UNIQUE(source, item)
+             );
+             CREATE TABLE IF NOT EXISTS saved_searches (
+                 id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL, query TEXT NOT NULL
+             );",
+        )
+        .map_err(unavailable)?;
+        let id = match tx
+            .query_row("SELECT id FROM library", [], |r| r.get::<_, String>(0))
+            .optional()
+            .map_err(unavailable)?
+        {
+            Some(id) => id,
+            None => {
+                let id = random_id()?;
+                tx.execute("INSERT INTO library VALUES (1, ?, ?)", [&id, &random_id()?])
+                    .map_err(unavailable)?;
+                id
+            }
+        };
+        let id = LibraryId::new(&id).map_err(unavailable)?;
+        tx.commit().map_err(unavailable)?;
+        Ok(Self {
+            db,
+            id,
+            root,
+            engine: Engine::new()?,
+        })
     }
-    let mut claims = std::collections::HashMap::new();
-    for i in current.items.values().filter(|i| i.redirect.is_none()) {
-        for key in i.record.citation_keys.iter().map(|k| &k.value).chain(&i.record.aliases) {
-            if claims
-                .insert(key.to_lowercase(), &i.record.id)
-                .is_some_and(|id| id != &i.record.id)
-            {
+
+    pub fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
+    pub fn refresh(&mut self) -> Result<()> {
+        self.publish(merge::committed(&self.db, &self.id)?)
+    }
+
+    pub(crate) fn publish(&self, snapshot: Snapshot) -> Result<()> {
+        self.publish_replacing(snapshot, None, crate::sync::folder::health(&self.db)?)
+    }
+
+    pub(crate) fn publish_replacing(
+        &self,
+        snapshot: Snapshot,
+        prior: Option<LibraryId>,
+        sync: Option<ibis_core::contract::events::SyncHealth>,
+    ) -> Result<()> {
+        self.engine.publish_committed(&self.id, &snapshot, prior, sync)
+    }
+
+    /// Manual entry or a reviewed copy. A provider's identity is never an
+    /// input. A key is a suggestion only when the caller explicitly supplies it.
+    pub fn add(&mut self, fields: Csl, key: Option<&str>, pdf: Option<&[u8]>) -> Result<Saved> {
+        let hash = pdf.map(|bytes| install_pdf(&self.root, bytes)).transpose()?;
+        self.save(None, fields, key, hash, None, None)
+    }
+
+    /// Save offline and enqueue the chosen one-time copy in the same commit.
+    pub fn add_for_zotero(
+        &mut self,
+        fields: Csl,
+        key: Option<&str>,
+        pdf: Option<&[u8]>,
+        target: ibis_core::zotero::WebLibrary,
+    ) -> Result<Saved> {
+        let hash = pdf.map(|bytes| install_pdf(&self.root, bytes)).transpose()?;
+        self.save(None, fields, key, hash, None, Some(target))
+    }
+
+    /// The full fingerprint protects against stale edits by a second writer.
+    /// Omitting the key retains the previously assigned one.
+    pub fn edit(&mut self, item: &ItemRef, expected: &Fingerprint, fields: Csl, key: Option<&str>) -> Result<Saved> {
+        self.save(Some((item, expected)), fields, key, None, None, None)
+    }
+
+    pub(crate) fn edit_reviewed(
+        &mut self,
+        item: &ItemRef,
+        expected: &Fingerprint,
+        history: &Fingerprint,
+        fields: Csl,
+    ) -> Result<Saved> {
+        self.save(Some((item, expected)), fields, None, None, Some(history), None)
+    }
+
+    fn save(
+        &mut self,
+        edit: Option<(&ItemRef, &Fingerprint)>,
+        fields: Csl,
+        key: Option<&str>,
+        pdf: Option<Fingerprint>,
+        history: Option<&Fingerprint>,
+        target: Option<ibis_core::zotero::WebLibrary>,
+    ) -> Result<Saved> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(unavailable)?;
+        let mut objects = read_objects(&tx, &self.id)?;
+        if let Some(((item, _), history)) = edit.zip(history) {
+            let review = merge::review(&tx, &self.id)?;
+            if review.resolve(item) != Some(item) || review.revision(item) != Some(history) {
                 return Err(EngineError::because(
                     ErrorCode::BadInput,
-                    ibis_core::contract::ErrorReason::AmbiguousKey,
+                    ibis_core::contract::ErrorReason::AdditionChanged,
                 ));
             }
         }
+        let item = save_in(&tx, &self.id, &mut objects, edit, fields, key, pdf)?;
+        let snapshot = merge::snapshot(&tx, objects)?;
+        if let Some(target) = target {
+            let row = snapshot.get(&item).ok_or(ErrorCode::BadInput)?;
+            crate::write::handoff::enqueue(&tx, &item, &row.fingerprints.full, target).map_err(EngineError::from)?;
+        }
+        tx.commit().map_err(unavailable)?;
+        Ok(Saved {
+            item,
+            published: self.publish(snapshot),
+        })
     }
-    current.snapshot()?;
-    tx.commit().map_err(unavailable)
+
+    /// Resolve only a committed attachment in this library. A hash alone
+    /// does not grant access to bytes.
+    pub fn pdf(&self, attachment: &ItemRef) -> Result<Vec<u8>> {
+        // A second writer can detach the file before our next resnapshot.
+        if attachment.library != self.id {
+            return Err(ErrorCode::NotFound.into());
+        }
+        let data: String = self
+            .db
+            .query_row("SELECT data FROM objects WHERE id=?", [&attachment.key], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(unavailable)?
+            .ok_or(ErrorCode::NotFound)?;
+        let LibraryObject::Attachment(file) = serde_json::from_str(&data).map_err(unavailable)? else {
+            return Err(ErrorCode::NotFound.into());
+        };
+        if file.id != *attachment {
+            return Err(ErrorCode::NotFound.into());
+        }
+        read_pdf(&self.root, file.content_hash.as_ref().ok_or(ErrorCode::NotFound)?)
+    }
 }
+
+/// The only Ibis-owned fields for a linked manager item.
+pub(crate) fn link_data(object: &LibraryObject) -> Result<LibraryObject> {
+    let record = object.as_record().ok_or(ErrorCode::Internal)?;
+    Ok(LibraryObject::Record(ibis_core::contract::Record {
+        id: record.id.clone(),
+        citation_keys: record.citation_keys.clone(),
+        aliases: Vec::new(),
+        warnings: Vec::new(),
+        identifiers: Vec::new(),
+        added_at: None,
+        csl: Csl::new(),
+    }))
+}
+
+pub(crate) fn read_objects(db: &Connection, library: &LibraryId) -> Result<Vec<LibraryObject>> {
+    let mut stmt = db
+        .prepare(
+            "SELECT id, CASE WHEN projection IS NULL THEN data ELSE
+            json_set(projection, '$.data.citation_keys', json_extract(data, '$.data.citation_keys')) END FROM objects
+        LEFT JOIN source_links ON item=id AND projection IS NOT NULL",
+        )
+        .map_err(unavailable)?;
+    let mut rows = stmt.query([]).map_err(unavailable)?;
+    let mut objects = Vec::new();
+    while let Some(row) = rows.next().map_err(unavailable)? {
+        let object: LibraryObject =
+            serde_json::from_str(row.get_ref(1).map_err(unavailable)?.as_str().map_err(unavailable)?)
+                .map_err(unavailable)?;
+        if &object.id().library != library || object.id().key != row.get::<_, String>(0).map_err(unavailable)? {
+            return Err(ErrorCode::SourceUnavailable.into());
+        }
+        objects.push(object);
+    }
+    Ok(objects)
+}
+
+fn private_database(path: &Path, _root: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_file() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.mode() & 0o077 != 0 || meta.nlink() != 1 || meta.uid() != fs::metadata(_root)?.uid() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn pdf_path(root: &Path, hash: &Fingerprint) -> Result<PathBuf> {
+    let dir = root.join("pdf");
+    paths::private_folder(&dir).map_err(unavailable)?;
+    Ok(dir.join(format!("{}.pdf", hash.as_str())))
+}
+
+pub(crate) fn install_pdf(root: &Path, bytes: &[u8]) -> Result<Fingerprint> {
+    if bytes.len() as u64 > pdf::MAX_FILE_BYTES || !pdf::has_mark(bytes) {
+        return Err(ErrorCode::BadInput.into());
+    }
+    let hash = Fingerprint::of_bytes(bytes);
+    let path = pdf_path(root, &hash)?;
+    match AtomicFile::new(&path, bytes).and_then(AtomicFile::create) {
+        Ok(()) => (),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            read_pdf(root, &hash)?;
+        }
+        Err(e) => return Err(unavailable(e)),
+    }
+    Ok(hash)
+}
+
+pub(crate) fn read_pdf(root: &Path, hash: &Fingerprint) -> Result<Vec<u8>> {
+    let file = paths::open_private_file(&pdf_path(root, hash)?).map_err(unavailable)?;
+    let mut bytes = Vec::new();
+    file.take(pdf::MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(unavailable)?;
+    if bytes.len() as u64 > pdf::MAX_FILE_BYTES || &Fingerprint::of_bytes(&bytes) != hash {
+        return Err(ErrorCode::SourceUnavailable.into());
+    }
+    Ok(bytes)
+}
+
+pub(crate) fn save_in(
+    tx: &Connection,
+    library: &LibraryId,
+    objects: &mut Vec<LibraryObject>,
+    edit: Option<(&ItemRef, &Fingerprint)>,
+    fields: Csl,
+    key: Option<&str>,
+    pdf: Option<Fingerprint>,
+) -> Result<ItemRef> {
+    // Edits may rename the Ibis key, never copy provider metadata into
+    // the saved record. Keep aliases with the device-local projection.
+    let projected = if let Some((item, _)) = edit {
+        tx.query_row(
+            "SELECT projection FROM source_links WHERE item=? AND projection IS NOT NULL",
+            [&item.key],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(unavailable)?
+    } else {
+        None
+    };
+    if let Some(data) = &projected {
+        let prior: LibraryObject = serde_json::from_str(data).map_err(unavailable)?;
+        if prior.as_record().is_none_or(|record| record.csl != fields) {
+            return Err(ErrorCode::BadInput.into());
+        }
+    }
+    let record = saved_record(library, objects, edit, fields, key)?;
+    let item = record.id.clone();
+    let start = objects.len();
+    objects.push(LibraryObject::Record(record));
+    if let Some(hash) = pdf {
+        objects.push(LibraryObject::Attachment(Attachment {
+            id: ItemRef {
+                library: library.clone(),
+                key: random_id()?,
+            },
+            parent: Some(item.clone()),
+            title: String::new(),
+            media_type: "application/pdf".into(),
+            availability: Availability::OnDisk,
+            content_hash: Some(hash),
+        }));
+    }
+    for object in &objects[start..] {
+        if projected.is_some() {
+            tx.execute(
+                "UPDATE source_links SET projection=?2 WHERE item=?1 AND projection IS NOT NULL",
+                params![object.id().key, serde_json::to_string(object).map_err(unavailable)?],
+            )
+            .map_err(unavailable)?;
+            merge::save(tx, &link_data(object)?)?;
+        } else {
+            merge::save(tx, object)?;
+        }
+    }
+    Ok(item)
+}
+#[cfg(test)]
+#[path = "store_tests.rs"]
+mod tests;

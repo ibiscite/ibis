@@ -5,7 +5,8 @@ use ibis_core::contract::{
     EngineError, ErrorCode,
     events::{Change, ChangeSnapshot, Event},
     home::HomeJobState,
-    picker::{DeliveryAck, DeliveryEffect, DeliveryId, PickerOpenResult},
+    picker::{DeliveryAck, PickerOpenResult},
+    write::WriteOutcome,
 };
 use ibis_os::sync::MutexExt;
 use std::collections::{BTreeMap, VecDeque};
@@ -21,7 +22,7 @@ pub(crate) struct Feed(Arc<Mutex<State>>);
 struct State {
     epoch: u64,
     sequence: u64,
-    current: Option<Change>,
+    current: Vec<Change>,
     listeners: BTreeMap<String, Listener>,
     // No windows, drafts or handles survive disconnect.
     disconnected: VecDeque<(String, VecDeque<Change>)>,
@@ -92,7 +93,10 @@ impl Feed {
         for listener in state.listeners.values_mut() {
             listener.push(change.clone());
         }
-        state.current = Some(change);
+        state
+            .current
+            .retain(|old| std::mem::discriminant(&old.event) != std::mem::discriminant(&change.event));
+        state.current.push(change);
     }
 
     /// Wake only signals readiness (try_send), never waits for the reader.
@@ -105,7 +109,10 @@ impl Feed {
         if state.listeners.len() >= SUBSCRIBERS {
             return Err(ErrorCode::ResourceLimit.into());
         }
-        let native = matches!(state.current.as_ref().map(|c| &c.event), Some(Event::Settings { .. }));
+        let native = state
+            .current
+            .iter()
+            .any(|change| matches!(change.event, Event::Settings { .. }));
         let previous = if let Some(id) = resume {
             if !native || state.listeners.contains_key(&id) {
                 return Err(ErrorCode::BadInput.into());
@@ -154,7 +161,7 @@ pub struct Subscription {
 impl Subscription {
     pub fn snapshot(&self) -> ChangeSnapshot {
         let mut state = self.state.recover_lock();
-        let mut changes: Vec<_> = state.current.iter().cloned().collect();
+        let mut changes = state.current.clone();
         if let Some(listener) = state.listeners.get_mut(&self.id) {
             listener.pending.clear();
             listener.resync = false;
@@ -234,20 +241,20 @@ impl Subscription {
         }
     }
 
-    pub(crate) fn delivery(&self, delivery: DeliveryId, ack: DeliveryAck, effect: Option<DeliveryEffect>) {
+    pub(crate) fn session(&self) -> &str {
+        &self.id
+    }
+
+    pub(crate) fn delivery(&self, ack: Option<DeliveryAck>, outcome: WriteOutcome) {
         let mut state = self.state.recover_lock();
-        let change = state.change(
-            Some(self.id.clone()),
-            Event::Delivery {
-                delivery: delivery.clone(),
-                ack,
-                effect,
-            },
-        );
+        let operation = &outcome.operation;
         if let Some(listener) = state.listeners.get_mut(&self.id) {
             listener
                 .receipts
-                .retain(|c| !matches!(&c.event, Event::Delivery { delivery: prior, .. } if *prior == delivery));
+                .retain(|c| !matches!(&c.event, Event::Delivery { outcome, .. } if &outcome.operation == operation));
+        }
+        let change = state.change(Some(self.id.clone()), Event::Delivery { ack, outcome });
+        if let Some(listener) = state.listeners.get_mut(&self.id) {
             if listener.receipts.len() == MAX_KEPT {
                 listener.receipts.pop_front();
             }
@@ -275,6 +282,10 @@ impl Drop for Subscription {
 mod tests {
     use super::*;
     use crate::settings::{Portable, native::preferences};
+    use ibis_core::contract::{
+        picker::DeliveryEffect,
+        write::{WriteStatus, WriteTarget},
+    };
     use proptest::prelude::*;
     use serde_json::json;
 
@@ -289,8 +300,14 @@ mod tests {
         }
     }
 
-    fn delivery(id: usize) -> DeliveryId {
-        format!("{id:032x}").try_into().unwrap()
+    fn delivery(id: usize) -> WriteOutcome {
+        WriteOutcome {
+            operation: format!("{id:032x}"),
+            target: WriteTarget::Document,
+            status: WriteStatus::Unknown,
+            effect: None,
+            undo: None,
+        }
     }
 
     proptest! {
@@ -317,6 +334,21 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn library_publication_keeps_settings_and_the_native_session_in_the_snapshot() {
+        let feed = Feed::default();
+        feed.publish(settings(true));
+        feed.publish(Event::Library {
+            libraries: 1,
+            objects: 2,
+            sync: None,
+        });
+        let snapshot = feed.subscribe(None, || {}).unwrap().snapshot();
+        assert!(snapshot.session.is_some());
+        assert!(matches!(snapshot.changes[0].event, Event::Settings { .. }));
+        assert!(matches!(snapshot.changes[1].event, Event::Library { objects: 2, .. }));
     }
 
     #[test]
@@ -347,7 +379,7 @@ mod tests {
         let initial = first.snapshot();
         assert!(feed.subscribe(initial.session.clone(), || {}).is_err());
         for id in 0..=QUEUE {
-            first.delivery(delivery(id), DeliveryAck::Written, None);
+            first.delivery(Some(DeliveryAck::Written), delivery(id));
         }
         feed.publish(settings(false));
         let pending = first.drain_workers(vec![(
@@ -366,7 +398,7 @@ mod tests {
         assert_eq!(second.snapshot().changes.len(), 1);
         // Another busy session cannot evict this one's unobserved outcomes.
         for id in 100..100 + MAX_KEPT {
-            second.delivery(delivery(id), DeliveryAck::Written, None);
+            second.delivery(Some(DeliveryAck::Written), delivery(id));
         }
         feed.publish(settings(true));
         let latest = first.snapshot();
@@ -383,7 +415,7 @@ mod tests {
             assert_eq!(
                 json!(change.event),
                 json!({
-                    "kind":"delivery","delivery":delivery(id),"ack":"written","effect":null
+                    "kind":"delivery","ack":"written","outcome":delivery(id)
                 })
             );
         }
@@ -423,7 +455,7 @@ mod tests {
         let pending = home.drain();
         assert_eq!(pending.iter().map(|c| c.revision).collect::<Vec<_>>(), [1, 2]);
         for id in 0..=QUEUE {
-            home.delivery(delivery(id), DeliveryAck::Written, None);
+            home.delivery(Some(DeliveryAck::Written), delivery(id));
         }
         publish(2, false);
         assert!(matches!(home.drain()[0].event, Event::Resync {}));
@@ -449,13 +481,23 @@ mod tests {
         feed.publish(settings(true));
         let sub = feed.subscribe(None, || {}).unwrap();
         feed.publish(settings(false));
-        sub.delivery(delivery(1), DeliveryAck::Held, None);
+        sub.delivery(Some(DeliveryAck::Held), delivery(1));
         feed.publish(settings(true));
-        sub.delivery(delivery(1), DeliveryAck::Held, Some(DeliveryEffect::WordInserted {}));
+        sub.delivery(
+            Some(DeliveryAck::Held),
+            WriteOutcome {
+                effect: Some(DeliveryEffect::WordInserted {}),
+                status: WriteStatus::Committed,
+                ..delivery(1)
+            },
+        );
         let pending = sub.drain();
         assert_eq!(pending.iter().map(|c| c.sequence).collect::<Vec<_>>(), [3, 4, 5]);
         let latest = sub.snapshot();
         assert_eq!(latest.changes.len(), 2);
-        assert_eq!(json!(latest.changes[1].event)["effect"]["outcome"], "word-inserted");
+        assert_eq!(
+            json!(latest.changes[1].event)["outcome"]["effect"]["outcome"],
+            "word-inserted"
+        );
     }
 }

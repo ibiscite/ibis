@@ -83,21 +83,26 @@ pub(super) fn offered(engine: &Engine, session: &Session) -> bool {
 }
 
 /// Refused unless the person lets AI apps read `library`'s attachment text.
-fn permit(
+fn permitted(
     engine: &Engine,
     session: &Session,
     library: &ibis_core::contract::LibraryId,
     reads_text: bool,
-) -> Result<Engine, Refusal> {
+    read: impl FnOnce(&Engine) -> Result<Value, Refusal>,
+) -> Result<Value, Refusal> {
     let app = session.settings_client.as_deref();
     if let Some(path) = session.access_path()
         && let Ok(settings) = ibis_engine::settings::load(path).cites()
         && engine.attachment_text_allowed(settings, app, library)?
-        && (!reads_text || ibis_engine::settings::agent_access::take_attachment_grant(path, app, library)?)
     {
-        return Ok(engine
-            .clone()
-            .with_attachment_text_outside_library(settings.device.attachment_text_outside_library));
+        let reply = read(
+            &engine
+                .clone()
+                .with_attachment_text_outside_library(settings.device.attachment_text_outside_library),
+        );
+        if ibis_engine::settings::agent_access::finish_attachment(path, settings, app, library, reads_text)? {
+            return reply;
+        }
     }
     Err(Refusal::bad(ToolProblem::AttachmentText, &[]))
 }
@@ -253,6 +258,7 @@ fn quote_output() -> Value {
     json!({
         "type": "object",
         "properties": {
+            "citekey": {"type": ["string", "null"]},
             "quote": {"type": "string"},
             "pdf_page": {"type": "integer", "minimum": 1},
             "cite_page": {"type": ["string", "null"]},
@@ -262,7 +268,7 @@ fn quote_output() -> Value {
             "library_notes": {"type": "array", "items": {"type": "string"}},
             "source_health": health_output(false)
         },
-        "required": ["quote", "pdf_page", "cite_page", "text", "notice", "provenance", "source_health"]
+        "required": ["citekey", "quote", "pdf_page", "cite_page", "text", "notice", "provenance", "source_health"]
     })
 }
 
@@ -317,15 +323,16 @@ fn outline(
         return Err(EngineError::new(ErrorCode::NotFound).into());
     }
     let id = found.object.id().clone();
-    let engine = permit(engine, session, &id.library, false)?;
-    let outlined = engine.call::<methods::Outline>(
-        OutlineRequest {
-            item: ItemSelector::Id(id),
-        },
-        cancel,
-    )?;
-    let reference = arguments.get("ref").and_then(Value::as_str);
-    answered(&engine, outlined.data, PROVENANCE, reference)
+    permitted(engine, session, &id.library, false, |engine| {
+        let outlined = engine.call::<methods::Outline>(
+            OutlineRequest {
+                item: ItemSelector::Id(id.clone()),
+            },
+            cancel,
+        )?;
+        let reference = arguments.get("ref").and_then(Value::as_str);
+        answered(engine, outlined.data, PROVENANCE, reference)
+    })
 }
 
 fn read(
@@ -341,9 +348,16 @@ fn read(
         last_page: page_argument(arguments, "last_page")?,
         offset: number_argument(arguments, "offset")?.map(|offset| usize::try_from(offset).unwrap_or(usize::MAX)),
     };
-    let engine = permit(engine, session, &engine.attachment_library(attachment)?, true)?;
-    let read = engine.call::<methods::Read>(request, cancel)?.data;
-    answered(&engine, read, ATTACHMENT_PROVENANCE, None)
+    permitted(
+        engine,
+        session,
+        &engine.attachment_library(attachment)?,
+        true,
+        |engine| {
+            let read = engine.call::<methods::Read>(request, cancel)?.data;
+            answered(engine, read, ATTACHMENT_PROVENANCE, None)
+        },
+    )
 }
 
 fn index_pdfs(
@@ -354,16 +368,17 @@ fn index_pdfs(
 ) -> Result<Value, Refusal> {
     let found = selected(engine, arguments, cancel)?.value;
     let id = found.object.id().clone();
-    let engine = permit(engine, session, &id.library, false)?;
-    let answer = engine.call::<methods::IndexPdfs>(
-        OutlineRequest {
-            item: ItemSelector::Id(id),
-        },
-        cancel,
-    )?;
-    let mut data = json!(answer.data);
-    data["message"] = json!(answer.text);
-    Ok(data)
+    permitted(engine, session, &id.library, false, |engine| {
+        let answer = engine.call::<methods::IndexPdfs>(
+            OutlineRequest {
+                item: ItemSelector::Id(id.clone()),
+            },
+            cancel,
+        )?;
+        let mut data = json!(answer.data);
+        data["message"] = json!(answer.text);
+        Ok(data)
+    })
 }
 
 fn find_in(
@@ -377,9 +392,16 @@ fn find_in(
         attachment: attachment.to_owned(),
         query: text_argument(arguments, "query")?.to_owned(),
     };
-    let engine = permit(engine, session, &engine.attachment_library(attachment)?, true)?;
-    let found = engine.call::<methods::FindIn>(request, cancel)?.data;
-    answered(&engine, found, ATTACHMENT_PROVENANCE, None)
+    permitted(
+        engine,
+        session,
+        &engine.attachment_library(attachment)?,
+        true,
+        |engine| {
+            let found = engine.call::<methods::FindIn>(request, cancel)?.data;
+            answered(engine, found, ATTACHMENT_PROVENANCE, None)
+        },
+    )
 }
 
 fn quote(
@@ -405,9 +427,16 @@ fn quote(
         style: optional_text("style")?,
         expected_cite: None,
     };
-    let engine = permit(engine, session, &engine.attachment_library(attachment)?, true)?;
-    let quoted = engine.call::<methods::Quote>(request, cancel)?.data;
-    answered(&engine, quoted, ATTACHMENT_PROVENANCE, None)
+    permitted(
+        engine,
+        session,
+        &engine.attachment_library(attachment)?,
+        true,
+        |engine| {
+            let quoted = engine.call::<methods::Quote>(request, cancel)?.data;
+            answered(engine, quoted, ATTACHMENT_PROVENANCE, None)
+        },
+    )
 }
 
 fn page_image(
@@ -422,9 +451,16 @@ fn page_image(
         pdf_page: page_argument(arguments, "pdf_page")?.ok_or_else(|| EngineError::new(ErrorCode::BadInput))?,
         width: page_argument(arguments, "width")?,
     };
-    let engine = permit(engine, session, &engine.attachment_library(attachment)?, true)?;
-    let image = engine.call::<methods::PageImage>(request, cancel)?.data;
-    answered(&engine, image, ATTACHMENT_PROVENANCE, None)
+    permitted(
+        engine,
+        session,
+        &engine.attachment_library(attachment)?,
+        true,
+        |engine| {
+            let image = engine.call::<methods::PageImage>(request, cancel)?.data;
+            answered(engine, image, ATTACHMENT_PROVENANCE, None)
+        },
+    )
 }
 
 pub(super) fn attachment_file(
@@ -434,9 +470,16 @@ pub(super) fn attachment_file(
     cancel: &Cancellation,
 ) -> Result<Value, Refusal> {
     let attachment = text_argument(arguments, "attachment")?;
-    let engine = permit(engine, session, &engine.attachment_library(attachment)?, true)?;
-    let file = engine.attachment_file(attachment, MAX_FILE_BYTES, cancel)?;
-    answered(&engine, file, ATTACHMENT_PROVENANCE, None)
+    permitted(
+        engine,
+        session,
+        &engine.attachment_library(attachment)?,
+        true,
+        |engine| {
+            let file = engine.attachment_file(attachment, MAX_FILE_BYTES, cancel)?;
+            answered(engine, file, ATTACHMENT_PROVENANCE, None)
+        },
+    )
 }
 
 fn highlights(
@@ -459,8 +502,9 @@ fn highlights(
         style,
         from: page_argument(arguments, "from")?,
     };
-    let engine = permit(engine, session, &id.library, true)?;
-    let listed = engine.call::<methods::Highlights>(request, cancel)?.data;
-    let reference = arguments.get("ref").and_then(Value::as_str);
-    answered(&engine, listed, ATTACHMENT_PROVENANCE, reference)
+    permitted(engine, session, &id.library, true, |engine| {
+        let listed = engine.call::<methods::Highlights>(request, cancel)?.data;
+        let reference = arguments.get("ref").and_then(Value::as_str);
+        answered(engine, listed, ATTACHMENT_PROVENANCE, reference)
+    })
 }

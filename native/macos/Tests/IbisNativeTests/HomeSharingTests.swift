@@ -55,6 +55,25 @@ final class HomeSharingTests: XCTestCase {
     }
 
     @MainActor
+    func testUploadRequiresTheReviewedOfferAndSendsOnlyItsConfirmation() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let home = try await store(in: fixture)
+        home.preparePack()
+        try await eventually { !home.busy }
+        let pack = try XCTUnwrap(home.reviewedPack)
+        let offer = HomeUploadOffer(confirmation: "invented-confirmation", destination: "Zenodo",
+                                    label: "Upload", review: "Invented draft")
+        XCTAssertFalse(pack.uploads.contains(offer))
+        XCTAssertNil(home.uploadConfirmation(for: offer))
+        home.upload(offer)
+        XCTAssertFalse(home.busy)
+        let data = try JSONEncoder().encode(HomeWork.upload(confirmation: "invented-confirmation"))
+        let request = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
+        XCTAssertEqual(request, ["action": "upload", "confirmation": "invented-confirmation"])
+    }
+
+    @MainActor
     private func store(in fixture: Fixture) async throws -> HomeStore {
         let picker = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { _ in 0 })
         picker.present(app: nil)

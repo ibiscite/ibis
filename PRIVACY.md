@@ -63,12 +63,12 @@ device. Ibis uses Screen Recording only to capture the box you draw.
 - **AI additions:** connected apps can add references or append to an
   append-enabled project's bibliography. The Add references switch is on by
   default per app. With Online actions on, Ibis sends only the identifier to
-  the catalogue. A verified new reference is added automatically. Other
-  requests wait for your confirmation in Ibis. Ibis labels additions and keeps
+  the catalogue. Every addition waits for your confirmation in Ibis,
+  including a catalogue match. Ibis labels additions and keeps
   a private journal beside its settings, with bibliographic metadata, the app,
   the destination and an Undo receipt. BibTeX writes retain local backups.
-  Zotero 10 uses its authorized desktop API. The remembered local Zotero API
-  key stays in a private file beside Ibis's settings, outside settings exports.
+  Zotero 10 uses its authorized desktop API. The system password store keeps
+  the remembered local Zotero API key outside settings exports.
   An AI app with terminal access can edit files its account can edit.
 - **Search text:** local search can use note text and attachment text after
   ranking metadata. It prepares a bounded in-memory index in the background
@@ -224,7 +224,8 @@ socket checks the peer's user ID. On Windows a local named pipe checks the
 peer's user token. The engine holds loaded libraries and sessions in memory
 and has no network listener. Temporary runtime files contain no reference
 data. **Online actions** in Settings → Permissions is on by default, with
-the lookup services (Crossref, PubMed, arXiv, Open Library and OpenAlex), and
+the lookup services (Crossref, PubMed and PubMed Central, arXiv, Open Library,
+OpenAlex, Wikidata, ClinicalTrials.gov and the Federal Register), and
 the Welcome window says so beside its switch. It stays on this computer and is
 left out of exported settings backups. It permits the requests below only
 when you run an action, such as adding a reference or checking a library, and
@@ -284,18 +285,19 @@ from Microsoft separately from these local requests.
 | Other app updates | Until 1.0, automatic checks are on by default, shown as a switch on the welcome screen before any check runs and in Settings › About. Check for Updates… checks on request. GitHub receives the IP address and app version. Downloads require agreement and a valid channel signature. |
 | Windows installation | Downloads Microsoft's WebView2 bootstrapper/runtime if missing. Microsoft's runtime updates are separate. |
 | Feedback | Opens GitHub in your browser with app version and OS; you decide whether to submit. |
-| Look up an identifier | DOI to `doi.org` and its supported Crossref or DataCite resolver. PMID to NCBI’s citation exporter or E-utilities. arXiv ID to arXiv or DataCite. ISBN to Open Library or Crossref. Ibis extracts identifiers from publisher URLs and dropped PDFs on this computer. |
+| Look up an identifier | DOI to `doi.org` and its supported Crossref or DataCite resolver. PMID or PMCID to NCBI’s citation exporter or E-utilities. NCT number to ClinicalTrials.gov, ISRCTN as its registry DOI to Crossref, and Federal Register document number to federalregister.gov. Scanning a manuscript for trial numbers stays offline. arXiv ID to arXiv or DataCite. ISBN to Open Library or Crossref. Ibis extracts identifiers from publisher URLs and dropped PDFs on this computer. |
 | Look up software | `pypi:`, `cran:`, `npm:`, `github:` and Zenodo lookups send only the package, repository or record name to pypi.org, crandb.r-pkg.org (CRAN), registry.npmjs.org, api.github.com and raw.githubusercontent.com, or zenodo.org. A local `CITATION.cff` file is read on this computer. |
 | Look up a web page or media URL | Ibis fetches the pasted URL. YouTube, Vimeo, Spotify and Apple Podcasts media also send that URL to the provider’s oEmbed endpoint. Ibis skips redirects and resources linked by the page. |
 | Read a pasted legal citation | Ibis parses the printed citation on this computer. |
 | Look up a title or search phrase | OpenAlex receives the submitted search text and returns metadata and any freely available PDF link. |
-| Verify citations | With online verification requested and Online Actions enabled, Ibis sends only explicit DOIs it could not match locally to the DOI lookup services above. |
+| Verify citations | With online verification requested and Online Actions enabled, Ibis sends unmatched DOIs to the DOI lookup services above. If you also enable CourtListener and supply `COURTLISTENER_API_TOKEN` in the engine environment, it sends only the volume, reporter and page of unmatched federal cases to CourtListener with that token. Party names stay local. Optional title search uses Crossref and OpenAlex. |
 | Retraction and correction checks | Each DOI goes to Crossref, when you ask and, while Crossref is switched on, once after adding a reference with a DOI. |
 | Identifier checks | `ibis check-identifiers` checks DOIs and ISBNs on this computer first. With Crossref on, each DOI goes to `doi.org` to see that it resolves, and the title and year of a work without a DOI go to Crossref to find one. Suggestions are returned, never written. |
 | Open access | With Unpaywall on and an email address entered, each DOI and that address go to `api.unpaywall.org`. |
 | Author names | With ORCID on, each DOI goes to ORCID's public search (`pub.orcid.org`) to find the people who list it. Suggestions are returned, never written. |
 | Link checks | Each public HTTP or HTTPS URL goes to its host. Ibis follows public redirects and reports the final URL, if reached. URL query parameters are part of the request. |
 | Wayback snapshots | The link goes to `archive.org` to check for a snapshot, also for each dead link a link check finds while Wayback is on. Only an explicit save request sends it to `web.archive.org` to create a public snapshot. |
+| Create a Zotero collection from citations | On request, Ibis checks item keys in the chosen local or online Zotero library. Confirmation sends the manuscript filename without its extension as the collection name and updates membership for the reviewed items. The manuscript text stays on this computer. |
 | Add a looked-up reference | After confirmation, Ibis appends the entry to the chosen BibTeX file or sends the reviewed fields and any dropped PDF to the authorized Zotero desktop API at `127.0.0.1:23119`. Imported reference text is read on this computer. Undo moves an unchanged Zotero item and its PDF to Trash. |
 | AI clients | `ibis mcp` passes bibliographic fields and citations over stdio to its caller, and attachment text from libraries where you allow it. It also accepts add requests and returns their status to the client. That client may send what it receives to its own service. [MCP privacy boundary](docs/cli.md#ai-agents-mcp). |
 

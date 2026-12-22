@@ -128,6 +128,56 @@ fn agents_propose_and_the_command_line_shows_and_rejects_but_never_applies() {
 }
 
 #[test]
+fn proposal_status_is_scoped_to_the_configured_app_and_grants_stay_local() {
+    let home = Home::new();
+    let settings = home
+        .home
+        .config_dir()
+        .join(ibis_engine::settings::PROFILE)
+        .join("settings.json");
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let grants = json!({"ai_grants":{"cursor":{"adding_denied":true}},"attachment_text":["lib_invented"]});
+    std::fs::write(&settings, grants.to_string()).unwrap();
+    let backup = ibis_engine::settings_backup::export_file(settings, "1").unwrap();
+    assert!(!backup.contains("ai_grants") && !backup.contains("lib_invented"));
+    let codex = ["mcp", "--file", "refs.bib", "--settings-client", "codex"];
+    let response = home.mcp(&codex, &[propose(1)]);
+    let id = response[1]["result"]["structuredContent"]["addition"].as_str().unwrap();
+    let history = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"additions","arguments":{}}});
+    let mine = home.mcp(&codex, std::slice::from_ref(&history));
+    assert_eq!(mine[1]["result"]["structuredContent"]["additions"][0]["addition"], id);
+    let other = home.mcp(
+        &["mcp", "--file", "refs.bib", "--settings-client", "cursor"],
+        &[history],
+    );
+    assert_eq!(other[1]["result"]["structuredContent"]["additions"], json!([]));
+}
+
+#[test]
+fn project_append_cannot_probe_keys_after_search_is_revoked() {
+    let home = Home::new();
+    let settings = home.home.config_dir().join(ibis_engine::settings::PROFILE);
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(settings.join("settings.json"), r#"{"ai_search_denied":["codex"]}"#).unwrap();
+    let append = |id, key| {
+        json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{
+            "name":"project_append","arguments":{"project":"Invented","ref":key}
+        }})
+    };
+    let replies = home.mcp(
+        &["mcp", "--file", "refs.bib", "--settings-client", "codex"],
+        &[list(1), append(2, "lee2024"), append(3, "absent")],
+    );
+    assert!(!names(&replies[1]).iter().any(|name| name == "project_append"));
+    for reply in &replies[2..] {
+        assert_eq!(
+            reply["result"]["structuredContent"]["error"]["code"],
+            "invalid-search-disabled"
+        );
+    }
+}
+
+#[test]
 fn mcp_keeps_the_choose_library_recovery_until_a_library_is_named() {
     let home = Home::new();
     std::fs::write(home.home.path().join("other.bib"), BIB.replace("lee2024", "other2024")).unwrap();

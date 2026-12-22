@@ -126,7 +126,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }()
     private var settingsWindow: NativeSettingsWindow?
     private var previewWindows: [UUID: PreviewWindow] = [:]
-    private var previewKeys: [UUID: PreviewOpenRequest] = [:]
     private var recentPreviews: [(id: UUID, identity: String, request: PreviewOpenRequest, title: String)] = []
     private lazy var editorRequests = EditorRequests(engine: engine.separateConnection(), open: { [weak self] request in
         guard let self, !updates.restarting else { return false }
@@ -633,18 +632,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         } else if key.libraryFile == nil {
             key.libraryFile = store.file?.path
         }
-        if requested.handoff == nil, let identifier = previewKeys.first(where: {
-            $0.value.target == key.target && $0.value.libraryFile == key.libraryFile
-        })?.key, let existing = previewWindows[identifier] {
-            activateTitledWindow()
-            existing.showWindow(nil)
-            existing.reader.applyOpen(printed: requested.printed, find: find)
-            if let document = existing.reader.document {
-                recordPreview(key, document: document)
-            }
-            return
-        }
-
         let request = fromPicker ? requested : key
         let identifier = UUID()
         let client = fromPicker ? store.previewClient : PreviewClient(engine: previewEngine)
@@ -653,13 +640,13 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             citeAdded: { [weak store] in store?.refreshAfterPreviewCitation() })
         let preview = PreviewWindow(reader: reader) { [weak self] in
             self?.previewWindows.removeValue(forKey: identifier)
-            self?.previewKeys.removeValue(forKey: identifier)
             self?.restoreAccessoryWhenPossible()
         }
         reader.didOpen = { [weak self, weak preview] document in
             guard let self else { return }
             if request.handoff == nil, !document.identity.isEmpty, let existing = self.previewWindows.first(where: {
                 $0.key != identifier && $0.value.reader.document?.identity == document.identity
+                    && $0.value.reader.document?.anchor.revision == document.anchor.revision
             })?.value {
                 existing.showWindow(nil)
                 existing.reader.applyOpen(printed: request.printed, find: find)
@@ -668,7 +655,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             self.recordPreview(key, document: document)
         }
         previewWindows[identifier] = preview
-        previewKeys[identifier] = key
         activateTitledWindow()
         preview.showWindow(nil)
     }
@@ -722,7 +708,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private func addReference() {
         guard !updates.restarting else { return }
         if panel.pickerIsOpen { panel.dismiss() }
-        showHome()
+        showHome(section: .library)
         homeWindow?.store.openAddReference()
     }
 

@@ -266,21 +266,33 @@ fn bad_calls_are_tool_errors_without_library_text() {
 }
 
 #[test]
-fn an_oversized_line_is_refused_once_and_the_session_continues() {
-    let (_dir, engine) = engine();
-    let mut input = "x".repeat(ibis_engine::protocol::MAX_REQUEST_BYTES + 10);
-    input.push('\n');
-    input.push_str(&format!("{}\n", request(7, "ping", json!({}))));
-    let mut output = Vec::new();
-    mcp::serve(&engine, mcp::Session::default(), input.as_bytes(), &mut output).unwrap();
-    let replies: Vec<Value> = String::from_utf8(output)
-        .unwrap()
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
-    assert_eq!(replies.len(), 2);
-    assert_eq!(replies[0]["error"]["code"], -32600);
-    assert_eq!(replies[1]["id"], 7);
+fn search_handles_disambiguate_shared_keys_and_refuse_changed_content() {
+    let (_dir, engine) = library(
+        "pair.json",
+        &json!([
+            {"id":"atlas","type":"book","citation-key":"same","title":"Invented Atlas"},
+            {"id":"almanac","type":"book","citation-key":"same","title":"Invented Almanac"}
+        ])
+        .to_string(),
+    );
+    let found = tool(&engine, "search", json!({"query":"invented"}));
+    let hits = found["structuredContent"]["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 2);
+    for hit in hits {
+        let shown = tool(&engine, "show", json!({"ref":hit["ref"]}));
+        assert_eq!(shown["structuredContent"]["title"], hit["title"], "{shown}");
+    }
+    let (base, _) = hits[0]["ref"].as_str().unwrap().rsplit_once('#').unwrap();
+    let (_, check) = hits[1]["ref"].as_str().unwrap().rsplit_once('#').unwrap();
+    let refused = tool(
+        &engine,
+        "cite",
+        json!({"items":[{"ref":format!("{base}#{check}")}],"style":"apa"}),
+    );
+    assert_eq!(
+        refused["structuredContent"]["error"]["code"], "invalid-stale-reference",
+        "{refused}"
+    );
 }
 
 #[test]

@@ -1,17 +1,22 @@
 //! Window jobs publish progress and results on their owning connection.
 //! Workers have no authority to publish after replacement or disconnect.
 
+mod checked_documents;
 mod cloud;
 mod document;
 mod library;
 mod references;
+
+pub(crate) use checked_documents::CheckedDocuments;
+
+pub(crate) use library::browse;
 
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
 use crate::request::{BibRequest, ItemSelector};
 use crate::{Cancellation, Engine, settings};
 use ibis_core::contract::home::*;
-use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, Language, Problem};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, Language, Problem};
 use ibis_os::sync::MutexExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
@@ -21,7 +26,7 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
     use HomeSection::*;
     HomeModel {
         sections: [
-            (Library, "picker-library-region"),
+            (Library, "home-my-library"),
             (ThisDocument, "home-document"),
             (Cited, "home-cited"),
             (AddedByAi, "home-added-by-ai"),
@@ -39,6 +44,10 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
         .map(|catalogue| catalogue.options)
         .unwrap_or_default(),
         document_extensions: document::EXTENSIONS.iter().map(|ext| (*ext).into()).collect(),
+        library_import_extensions: ibis_sources::library_file_extensions()
+            .chain(["pdf"])
+            .map(str::to_owned)
+            .collect(),
         cloud_folders: cloud::folders(),
         words: HomeWords {
             choose_document: words.get("home-choose-document"),
@@ -98,7 +107,7 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             references_filename: words.get("home-references-filename"),
             cancel: words.get("home-cancel"),
             documents: words.get("home-documents"),
-            library: words.get("picker-library-region"),
+            library: words.get("home-my-library"),
             needs_attention: words.get("home-needs-attention"),
             citations: words.get("home-citations"),
             bibliography: words.get("settings-project-bibliography"),
@@ -145,6 +154,7 @@ pub fn overview(
 
 #[derive(Default)]
 pub(crate) struct Session {
+    pub(crate) checked_documents: CheckedDocuments,
     pub(crate) library: library::Browser,
     next: u64,
     state: Arc<Mutex<State>>,
@@ -232,13 +242,18 @@ impl Progress {
         });
     }
 
-    fn finish(&self, result: Result<(HomeResult, Option<DocumentActions>), String>) {
+    fn finish(
+        &self,
+        result: Result<(HomeResult, Option<DocumentActions>), String>,
+        before_publish: impl FnOnce(&HomeResult),
+    ) {
         self.update(|job, document| {
             let state = Arc::make_mut(&mut job.state);
             state.running = false;
             match result {
                 _ if job.cancel.is_cancelled() => state.status = job.words.get("home-cancelled"),
                 Ok((result, actions)) => {
+                    before_publish(&result);
                     if actions.is_some() {
                         *document = actions;
                     }
@@ -323,6 +338,16 @@ impl Session {
                 };
                 path == document && line == row && from == old && to == new
             }),
+            HomeWork::ZoteroCollection {
+                revision,
+                path,
+                library,
+                confirm,
+            } => targets(*revision).any(|target| {
+                matches!(target, HomeTarget::ZoteroCollection {
+                    path: document, library: offered, confirm: token, ..
+                } if path == document && library == offered && confirm == token)
+            }),
             HomeWork::ArchiveLink { revision, url } => targets(*revision)
                 .any(|target| matches!(target, HomeTarget::Archive { url: offered } if url == offered)),
             _ => true,
@@ -344,7 +369,11 @@ impl Session {
             CheckDocument { .. } | CheckDocumentLocal { .. } | OpenDocument { .. }
         );
         let replaceable = read || matches!(request.work, ChooseDocument { .. });
-        let checks_document = read || matches!(request.work, RenameKey { .. } | UndoRename { .. });
+        let checks_document = read
+            || matches!(
+                request.work,
+                RenameKey { .. } | UndoRename { .. } | ZoteroCollection { .. }
+            );
         let mut state = self.state.recover_lock();
         if state
             .last
@@ -372,9 +401,13 @@ impl Session {
         } else {
             None
         };
+        if matches!(request.work, ZoteroCollection { confirm: Some(_), .. }) {
+            Arc::make_mut(&mut job.state).cancellable = false;
+        }
         let engine = engine()?.with_online_settings(settings.clone());
         let work = Work {
             revision: id,
+            checked_path: Default::default(),
             manuscript: Default::default(),
             // A finding, its preview and its apply use the same library snapshot.
             engine: if checks_document {
@@ -393,9 +426,11 @@ impl Session {
         };
         let clears_document = offered && (checks_document || replaceable);
         let progress = work.progress.clone();
+        let checked_documents = self.checked_documents.clone();
         std::thread::Builder::new()
             .name("ibis-home-job".into())
             .spawn(move || {
+                let mut checked_path = None;
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if !offered {
                         return Err(words.get("home-report-changed"));
@@ -404,6 +439,13 @@ impl Session {
                         return work.upload(upload, confirmation).map(|result| (result, None));
                     }
                     work.run(request, original.as_ref()).map(|result| {
+                        if let Some(path) = work.checked_path.take()
+                            && settings::load(&work.settings)
+                                .cites()
+                                .is_ok_and(|saved| saved.portable.recent_citations())
+                        {
+                            checked_path = Some(path);
+                        }
                         let actions = match &result {
                             HomeResult::Report { report } if checks_document => Some(work.bind(report)),
                             _ => None,
@@ -412,7 +454,13 @@ impl Session {
                     })
                 }))
                 .unwrap_or_else(|_| Err(words.error(ErrorCode::Internal.into())));
-                progress.finish(result);
+                progress.finish(result, |result| {
+                    if let HomeResult::Report { report } = result
+                        && let Some(path) = checked_path
+                    {
+                        checked_documents.observe(path, &report.citations);
+                    }
+                });
             })
             .map_err(|_| EngineError::new(ErrorCode::ResourceLimit))?;
         self.next = id;
@@ -451,6 +499,7 @@ impl Session {
 }
 
 struct Work {
+    checked_path: std::cell::Cell<Option<String>>,
     // All rename previews use the same bytes. Only their fingerprint survives the job.
     manuscript: std::cell::OnceCell<Option<String>>,
     revision: u64,
@@ -466,6 +515,7 @@ impl Work {
     fn local(settings: &Path, words: Words, engine: Engine) -> Self {
         Self {
             revision: 0,
+            checked_path: Default::default(),
             manuscript: Default::default(),
             engine: engine.with_online_settings(settings.to_owned()),
             settings: settings.to_owned(),
@@ -488,10 +538,14 @@ impl Work {
             .iter()
             .filter_map(|finding| finding.action.as_ref())
             .chain(report.batch.as_deref())
+            .chain(&report.actions)
             .filter(|action| {
                 matches!(
                     action.target,
-                    HomeTarget::Add { .. } | HomeTarget::Archive { .. } | HomeTarget::Rename { .. }
+                    HomeTarget::ZoteroCollection { .. }
+                        | HomeTarget::Add { .. }
+                        | HomeTarget::Archive { .. }
+                        | HomeTarget::Rename { .. }
                 )
             })
             .map(|action| action.target.clone())
@@ -538,37 +592,107 @@ impl Work {
         }
         let defaults = settings::Settings::default();
         let saved = loaded.cites().unwrap_or(&defaults);
-        let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
         let work = request.work;
+        if let LibraryChange { change } = work {
+            let item = self.change_library(change).map_err(|error| self.words.error(error))?;
+            return Ok(HomeResult::LibraryChanged { item });
+        }
+        let explicit = request.library_file.is_some();
+        let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
+        let local = matches!(
+            work,
+            OpenDocument { .. }
+                | CheckDocument { .. }
+                | CheckDocumentLocal { .. }
+                | CopyCitation { .. }
+                | ReviewBibliography { .. }
+                | OpenReference { .. }
+                | ExportReferences { .. }
+                | FinishDocument { .. }
+                | ExportDocument { .. }
+                | RenameKey { .. }
+                | UndoRename { .. }
+                | Share { .. }
+                | Upload { .. }
+                | Cited {}
+                | CitedSinceOpening {}
+                | CheckLibrary {}
+        );
+        let picked = match &work {
+            CopyCitation { items, .. }
+            | ReviewBibliography { items, .. }
+            | ExportReferences { items, .. }
+            | Share {
+                source: HomePackSource::Selection { items },
+                ..
+            } => items.as_slice(),
+            OpenReference { item } => std::slice::from_ref(item),
+            _ => &[],
+        };
+        // Actions on My Library rows work offline. Document jobs and actions on
+        // references from configured sources still need the selected source.
+        // A file named for one job is read alone: beside the Library's copy,
+        // each of its citation keys would name two references.
+        let committed_only = local
+            && !picked.is_empty()
+            && crate::library::store::LocalLibrary::connect(
+                &settings::library_root(&self.settings).map_err(|error| self.words.error(error))?,
+            )
+            .map(|library| picked.iter().all(|item| item.library == library.id))
+            .map_err(|error| self.words.error(error))?;
+        let open_committed = || self.engine.open_committed(&self.settings);
+        let source = source.filter(|_| !committed_only);
+        if local && source.is_none() {
+            open_committed().map_err(|error| self.words.error(error))?;
+        }
         if !matches!(
             work,
             ChooseDocument { .. } | StartReferences { .. } | ArchiveLink { .. }
         ) && let Some(source) = &source
         {
             self.phase("home-loading-library")?;
-            crate::picker::open_library(
+            let read = crate::picker::open_library(
                 &self.engine,
                 source,
                 false,
                 saved.device.zotero_profile.as_deref(),
                 &self.cancel,
-            )
-            .map_err(|error| self.words.error(error))?;
-        }
-        if source.is_none()
-            && !matches!(
-                work,
-                ChooseDocument { .. } | StartReferences { .. } | ArchiveLink { .. }
-            )
-        {
-            crate::library::store::load(&self.settings)
-                .and_then(|library| library.publish(&self.engine))
-                .map_err(|error| self.words.error(error))?;
+            );
+            match read {
+                // The saved source joins the Library, as it does in the picker.
+                // One the Library cannot take, such as a file with duplicate
+                // keys, is still read alone, so its problems can be checked.
+                Ok(()) if local && !explicit => {
+                    let _ = match source {
+                        settings::LibrarySetting::Bibtex(_) => self.engine.accept_import(&self.settings),
+                        _ => self.engine.accept_manager(&self.settings),
+                    };
+                }
+                Ok(()) => {}
+                // A missing default file must not block opening a manuscript
+                // against the committed references still available offline.
+                Err(error) => {
+                    let can_read_locally = !explicit
+                        && matches!(work, OpenDocument { .. } | CheckDocumentLocal { .. })
+                        && error.reason == Some(ErrorReason::MissingFile)
+                        && open_committed().is_ok()
+                        && self.engine.snapshot().is_ok_and(|snapshot| {
+                            snapshot.objects().iter().any(|row| row.object.as_record().is_some())
+                        });
+                    if !can_read_locally {
+                        return Err(self.words.error(error));
+                    }
+                }
+            }
         }
         match work {
+            LibraryChange { .. } => unreachable!("handled before loading sources"),
             ChooseDocument { path } => Ok(HomeResult::Document {
                 document: self.document(path)?,
             }),
+            ZoteroCollection {
+                path, library, confirm, ..
+            } => self.collection(path, library, confirm),
             CheckDocument { path } => self.check(path, true),
             CheckDocumentLocal { path } | OpenDocument { path } => self.check(path, false),
             RenameKey {
@@ -595,7 +719,10 @@ impl Work {
             Cited {} | CitedSinceOpening {} => self.cited(),
             CopyCitation { items, app } => self.copy(items, app, saved),
             ReviewBibliography { items, style } => self.bibliography(items, style, saved),
-            OpenReference { item } => self.open_reference(&item),
+            OpenReference { item } => match self.library_pdf(&item).map_err(|error| self.words.error(error))? {
+                Some(uri) => Ok(HomeResult::Open { uri }),
+                None => self.open_reference(&item),
+            },
             ExportReferences {
                 items,
                 format,

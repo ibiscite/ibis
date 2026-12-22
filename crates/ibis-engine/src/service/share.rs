@@ -140,7 +140,6 @@ pub(crate) enum Reach {
 
 pub(super) struct PackPdf {
     pub(super) path: PathBuf,
-    pub(super) key: String,
     stamp: PdfStamp,
     /// The file's own extension, cleaned.
     extension: String,
@@ -234,7 +233,7 @@ impl Engine {
                     &ItemSelector::Id(item.clone()),
                 )?;
                 let mut paths: Vec<PathBuf> = Vec::new();
-                for (_, path, pdf) in self
+                for (path, pdf) in self
                     .attachment_paths(&state, &[(0, pick.clone())], false, true, cancel)?
                     .into_iter()
                     .flat_map(|(_, found)| found)
@@ -631,7 +630,7 @@ impl Engine {
         let mut sized = Vec::with_capacity(found.len());
         for (mut expected, paths) in found {
             let mut pdfs: Vec<PackPdf> = Vec::new();
-            for (key, path, pdf) in paths {
+            for (path, pdf) in paths {
                 cancel.check()?;
                 // Two attachments naming one file pack it once.
                 if pdfs.iter().any(|pdf| pdf.path == path) {
@@ -647,7 +646,6 @@ impl Engine {
                     let extension = extension(&path);
                     pdfs.push(PackPdf {
                         path,
-                        key,
                         stamp: file.stamp(),
                         extension,
                         pdf,
@@ -661,7 +659,7 @@ impl Engine {
     }
 
     /// Where each pick's attachments are, as its library names them: the
-    /// key, the path, and whether the library calls it a PDF; and how many
+    /// path and whether the library calls it a PDF; and how many
     /// files it names. `outside` allows paths beyond the library's folders.
     #[allow(clippy::type_complexity, reason = "One list of attachments per pick.")]
     fn attachment_paths(
@@ -671,8 +669,8 @@ impl Engine {
         any: bool,
         outside: bool,
         cancel: &Cancellation,
-    ) -> Result<Vec<(usize, Vec<(String, PathBuf, bool)>)>, EngineError> {
-        let mut found: Vec<(usize, Vec<(String, PathBuf, bool)>)> = vec![(0, Vec::new()); picks.len()];
+    ) -> Result<Vec<(usize, Vec<(PathBuf, bool)>)>, EngineError> {
+        let mut found = vec![(0, Vec::new()); picks.len()];
         let mut by_file: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
         for (at, (_, pick)) in picks.iter().enumerate() {
             cancel.check()?;
@@ -680,7 +678,7 @@ impl Engine {
             let Ok(owner) = self.owner(state, pick) else { continue };
             match &owner {
                 Owner::File(path) => by_file.entry(path.clone()).or_default().push(at),
-                Owner::Zotero(reading, port) => {
+                Owner::Zotero(reading, port, source) => {
                     let mut zotero = ibis_sources::zotero_source::LocalZotero::on_port(*port);
                     for attachment in self.listed(state, &owner, pick).unwrap_or_default() {
                         cancel.check()?;
@@ -688,9 +686,9 @@ impl Engine {
                             continue;
                         }
                         found[at].0 += 1;
-                        if let Ok(Some(path)) = reading.file(&mut zotero, pick.object.id(), &attachment, outside) {
+                        if let Ok(Some(path)) = reading.file(&mut zotero, source, &attachment, outside) {
                             let pdf = attachment.is_pdf();
-                            found[at].1.push((attachment.key, path, pdf));
+                            found[at].1.push((path, pdf));
                         }
                     }
                 }
@@ -699,9 +697,10 @@ impl Engine {
         }
         for (library, members) in by_file {
             cancel.check()?;
-            let parents: Vec<_> = members
+            let originals: Vec<_> = members.iter().map(|&at| self.file_parent(&picks[at].1)).collect();
+            let parents: Vec<_> = originals
                 .iter()
-                .map(|&at| (picks[at].1.object.id(), &picks[at].1.fingerprints.full))
+                .map(|row| (row.object.id(), &row.fingerprints.full))
                 .collect();
             let located = ibis_sources::attachment_files(&library, &parents, outside, &|| cancel.is_cancelled())
                 .map_err(|failure| match failure {
@@ -724,7 +723,7 @@ impl Engine {
                     if let Some(&(_, pdf)) = kept.iter().find(|(kept, _)| *kept == key)
                         && let Ok(Some(path)) = file
                     {
-                        found[at].1.push((key, path, pdf));
+                        found[at].1.push((path, pdf));
                     }
                 }
             }

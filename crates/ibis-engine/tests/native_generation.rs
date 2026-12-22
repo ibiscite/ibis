@@ -103,20 +103,7 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
     fs::write(directory.join("word-errors.json"), serde_json::to_vec(&word_errors)?)?;
     let obsidian_words: BTreeMap<_, _> = Language::ALL
         .into_iter()
-        .map(|language| {
-            let mut words = picker::obsidian_words(language);
-            for key in ["moveEarlier", "moveLater"] {
-                words.insert(
-                    key.into(),
-                    picker::PluginWord::Text(picker_words[language.tag()][key].clone()),
-                );
-            }
-            (language.tag(), words)
-        })
-        .collect();
-    let terms: BTreeMap<_, _> = Language::ALL
-        .into_iter()
-        .map(|language| (language.tag(), picker::word_pane_words(language).terms))
+        .map(|language| (language.tag(), picker::obsidian_words(language)))
         .collect();
     // Obsidian's own language codes, matched here by the engine's negotiation,
     // so the plugin never negotiates on its own. A code that matches nothing
@@ -129,9 +116,7 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     fs::write(
         directory.join("obsidian-words.json"),
-        serde_json::to_vec(
-            &serde_json::json!({ "languages": obsidian_languages, "words": obsidian_words, "terms": terms }),
-        )?,
+        serde_json::to_vec(&serde_json::json!({ "languages": obsidian_languages, "words": obsidian_words }))?,
     )?;
     fs::write(
         directory.join("obsidian-apps.json"),

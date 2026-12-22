@@ -14,37 +14,40 @@ public sealed partial class IbisWindow
 
     private async Task ReadLibraryAsync(PickerEngine client)
     {
-        if (model is null)
-            return;
-        var recent = LibraryFilePicker.RecentDocumentsAsync(model.DocumentExtensions);
-        try
-        {
-            await BrowseAsync(client);
-            await ReadOverviewAsync(client);
-        }
-        finally
-        {
-            var documents = await recent;
-            if (!closing.IsCancellationRequested)
-                RecentDocuments.ItemsSource = documents;
-        }
+        await ReadLibraryBrowseAsync(client);
+        if (!editingLibrary) await BrowseAsync(client);
+        await ReadOverviewAsync(client);
     }
 
+    private async Task ReadRecentDocumentsAsync()
+    {
+        if (model is not { } loaded)
+            return;
+        var documents = await LibraryFilePicker.RecentDocumentsAsync(loaded.DocumentExtensions);
+        if (!closing.IsCancellationRequested)
+            RecentDocuments.ItemsSource = documents;
+    }
+
+    private bool editingLibrary;
     private ulong libraryRevision;
     private readonly List<Func<string>> libraryInputs = [];
-    private readonly List<CheckBox> libraryRows = [];
+    private readonly List<CheckBox> editorRows = [];
 
     private async Task BrowseAsync(PickerEngine client, LibraryCommand? command = null)
     {
         var request = new HomeLibraryRequest(SettingsDeclaration.Language, libraryRevision,
-            libraryRows.Where(row => row.IsChecked == true).Select(row => (string)row.Tag).ToArray(),
+            editorRows.Where(row => row.IsChecked == true).Select(row => (string)row.Tag).ToArray(),
             command is null ? [] : libraryInputs.Select(read => read()).ToArray(), command);
         var page = await client.CallAsync(EngineMethods.HomeLibrary, request, closing.Token);
         closing.Token.ThrowIfCancellationRequested();
+        if (command is LibraryCommand.Apply or LibraryCommand.Save or LibraryCommand.Trash or
+            LibraryCommand.Restore or LibraryCommand.Undo or LibraryCommand.Import)
+            await ReadLibraryBrowseAsync(client);
+        editingLibrary = !page.Buttons.Any(b => b.Command == LibraryCommand.Search);
         libraryRevision = page.Revision;
         LocalLibrary.Children.Clear();
         libraryInputs.Clear();
-        libraryRows.Clear();
+        editorRows.Clear();
         LocalLibrary.Children.Add(new TextBlock { Text = page.Heading, Style = LibraryName.Style });
         if (page.Message is { } message)
         {
@@ -82,7 +85,7 @@ public sealed partial class IbisWindow
             var label = row.Detail.Length == 0 ? row.Title : row.Title + Environment.NewLine + row.Detail;
             var check = new CheckBox { Content = ReviewText(label), Tag = row.Id, IsChecked = row.Selected };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(check, label);
-            libraryRows.Add(check);
+            editorRows.Add(check);
             LocalLibrary.Children.Add(check);
         }
         LibraryScroll.ChangeView(null, 0, null, true);
@@ -102,12 +105,12 @@ public sealed partial class IbisWindow
     }
 
     private async void LibrarySearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) =>
-        await BrowseAsync(new HomeLibraryQuery(Offset: 0, Text: args.QueryText, Year: overview?.Page?.Query.Year));
+        await BrowseAsync(new HomeSourceQuery(Offset: 0, Text: args.QueryText, Year: overview?.Page?.Query.Year));
 
     private async void LibraryYearChanged(object sender, SelectionChangedEventArgs args)
     {
         if (!busy && LibraryYear.SelectedIndex >= 0)
-            await BrowseAsync(new HomeLibraryQuery(Offset: 0, Text: LibrarySearch.Text,
+            await BrowseAsync(new HomeSourceQuery(Offset: 0, Text: LibrarySearch.Text,
                 Year: LibraryYear.SelectedIndex == 0 ? null : LibraryYear.SelectedItem as string));
     }
 
@@ -119,11 +122,11 @@ public sealed partial class IbisWindow
 
     private async void LibraryRowSelected(object sender, SelectionChangedEventArgs args)
     {
-        if (!busy && overview?.Page is { } page && LibraryRows.SelectedItem is HomeLibraryRow row)
+        if (!busy && overview?.Page is { } page && LibraryRows.SelectedItem is HomeSourceRow row)
             await BrowseAsync(page.Query with { Selected = row.Item });
     }
 
-    private Task BrowseAsync(HomeLibraryQuery query) => RunAsync(client => ReadOverviewAsync(client, query));
+    private Task BrowseAsync(HomeSourceQuery query) => RunAsync(client => ReadOverviewAsync(client, query));
 
     private void DrawLibraryPage(HomeBrowsePage page, HomeWords words)
     {
@@ -151,7 +154,7 @@ public sealed partial class IbisWindow
         }
     }
 
-    private async Task ReadOverviewAsync(PickerEngine client, HomeLibraryQuery? browse = null)
+    private async Task ReadOverviewAsync(PickerEngine client, HomeSourceQuery? browse = null)
     {
         var previous = overview;
         try
@@ -162,7 +165,7 @@ public sealed partial class IbisWindow
         catch
         {
             overview = null;
-            LibrarySource.Visibility = Visibility.Collapsed;
+            librarySourceAvailable = false;
             ClearLibraryReport();
             throw;
         }
@@ -183,6 +186,7 @@ public sealed partial class IbisWindow
         if (overview.Page is { } page && model is not null)
             DrawLibraryPage(page, model.Words);
         LibrarySource.Visibility = Visibility.Visible;
+        librarySourceAvailable = overview.Kind.Length > 0 || overview.Actions.Length > 0 || overview.Problem is not null;
     }
 
     private async Task CheckLibraryAsync(PickerEngine client)

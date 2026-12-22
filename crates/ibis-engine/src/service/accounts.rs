@@ -12,7 +12,7 @@ pub(crate) const ZOTERO: Account = Account {
 #[derive(Clone, Copy)]
 pub(crate) struct UploadAccount {
     pub purpose: Purpose,
-    pub store: Account,
+    pub store: Account<'static>,
     pub label: &'static str,
     pub help: &'static str,
     pub manage: &'static str,

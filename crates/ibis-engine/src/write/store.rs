@@ -162,7 +162,7 @@ impl Proposals {
 
     /// Insert within the journal's bounds while holding its writer lock.
     pub(super) fn create(&self, mut proposal: Proposal, kept: Vec<Proposal>) -> Result<Proposal, WriteError> {
-        if proposal.unverified.is_some()
+        if proposal.source.is_some()
             && kept
                 .iter()
                 .filter(|proposal| proposal.status == Status::Pending)

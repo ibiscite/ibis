@@ -248,7 +248,7 @@ public sealed partial class PickerWindow : Window
                 return;
             state = reference is not null
                 ? await client.ActAsync(new PickerIntentType(reference), closing.Token)
-                : editor is null && AppWindow.IsVisible && opened.Libraries.Length == 0
+                : editor is null && AppWindow.IsVisible && opened.FirstRun
                 ? await PresentWithoutLibrary(client, presentation)
                 : opened.State;
         }

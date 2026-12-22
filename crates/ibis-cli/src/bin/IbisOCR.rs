@@ -29,8 +29,7 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(target_os = "linux")]
 mod linux_helper {
-    use std::io::{Read, Write};
-    use std::path::PathBuf;
+    use std::io::{self, Read, Seek, Write};
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
@@ -39,7 +38,7 @@ mod linux_helper {
     /// The longest side of a page read for text, within what recognition takes.
     const READ_SIDE: u32 = 2400;
     /// The most PDF bytes taken from stdin.
-    const MAX_PDF_BYTES: u64 = 512 * 1024 * 1024;
+    const MAX_PDF_BYTES: u64 = ibis_sources::pdf::MAX_FILE_BYTES;
     /// The most a drawn page or recognized text may be.
     const MAX_OUTPUT_BYTES: u64 = 64 * 1024 * 1024;
     /// Within the engine's own deadlines for a drawing and for reading.
@@ -59,15 +58,22 @@ mod linux_helper {
             ),
             _ => return None,
         };
-        let started = Instant::now();
-        let mut bytes = Vec::new();
-        std::io::stdin().take(MAX_PDF_BYTES).read_to_end(&mut bytes).ok()?;
-        let folder = Scratch::new()?;
-        let pdf = folder.0.join("page.pdf");
-        std::fs::write(&pdf, &bytes).ok()?;
-        drop(bytes);
-        let drawn = folder.0.join("page");
-        let mut draw = Command::new(tool("pdftoppm")?);
+        let mut draw = Command::new(ibis_os::tools::find("pdftoppm")?);
+        let mut stdout = io::stdout().lock();
+        let ocr = if width.is_none() {
+            let Some((program, languages)) = recognizer() else {
+                return super::ocr_unavailable(&mut stdout);
+            };
+            Some((program, languages))
+        } else {
+            None
+        };
+        let mut pdf = tempfile::tempfile().ok()?;
+        if io::copy(&mut io::stdin().take(MAX_PDF_BYTES + 1), &mut pdf).ok()? > MAX_PDF_BYTES {
+            return None;
+        }
+        pdf.rewind().ok()?;
+        draw.stdin(Stdio::from(pdf));
         draw.arg("-f").arg(number.to_string()).arg("-l").arg(number.to_string());
         draw.args(["-png", "-singlefile"]);
         match width {
@@ -77,51 +83,44 @@ mod linux_helper {
                 .args(["-scale-to-y", "-1"]),
             None => draw.arg("-scale-to").arg(READ_SIDE.to_string()),
         };
-        draw.arg(&pdf).arg(&drawn);
-        finished(&mut draw, started + DRAW_TIME)?;
-        let png = drawn.with_extension("png");
-        let mut stdout = std::io::stdout().lock();
-        match width {
-            Some(_) => {
-                let mut image = Vec::new();
-                std::fs::File::open(&png)
-                    .ok()?
-                    .take(MAX_OUTPUT_BYTES)
-                    .read_to_end(&mut image)
-                    .ok()?;
-                stdout.write_all(&image).ok()?;
-            }
-            None => {
-                let mut read = Command::new(tool("tesseract")?);
-                read.arg(&png).arg("stdout").args(["-l", "eng"]);
-                let text = finished(&mut read, Instant::now() + READ_TIME)?;
-                let text = String::from_utf8_lossy(&text).trim().to_owned();
-                let answer = serde_json::json!({"read": {"pages": 1, "text": [text]}});
-                serde_json::to_writer(&mut stdout, &answer).ok()?;
-            }
+        let png = finished(draw.arg("-"), Instant::now() + DRAW_TIME)?;
+        if let Some((program, languages)) = ocr {
+            let mut image = tempfile::tempfile().ok()?;
+            image.write_all(&png).ok()?;
+            image.rewind().ok()?;
+            drop(png);
+            let mut read = Command::new(program);
+            read.stdin(Stdio::from(image))
+                .args(["stdin", "stdout", "-l", &languages]);
+            let text = finished(&mut read, Instant::now() + READ_TIME)?;
+            let text = String::from_utf8(text).ok()?;
+            let answer = serde_json::json!({"read": {"pages": 1, "text": [text.trim()]}});
+            serde_json::to_writer(&mut stdout, &answer).ok()?;
+        } else {
+            stdout.write_all(&png).ok()?;
         }
         stdout.flush().ok()
     }
 
-    /// The engine starts this helper with no environment, so tools are
-    /// found only in fixed folders.
-    fn tool(name: &str) -> Option<PathBuf> {
-        ibis_os::tools::find(name)
+    fn recognizer() -> Option<(std::path::PathBuf, String)> {
+        let program = ibis_os::tools::find("tesseract")?;
+        let installed = finished(
+            Command::new(&program).stdin(Stdio::null()).arg("--list-langs"),
+            Instant::now() + DRAW_TIME,
+        )?;
+        let language = std::env::var("IBIS_OCR_LANGUAGE").unwrap_or_default();
+        let languages = ibis_os::tools::tesseract_languages(std::str::from_utf8(&installed).ok()?, &language)?;
+        Some((program, languages))
     }
 
     /// The tool's standard output once it succeeds before `deadline`.
     fn finished(command: &mut Command, deadline: Instant) -> Option<Vec<u8>> {
-        let mut child = command
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
+        let mut child = command.stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
         let mut stdout = child.stdout.take()?;
         let reader = std::thread::spawn(move || {
             let mut bytes = Vec::new();
             (&mut stdout)
-                .take(MAX_OUTPUT_BYTES)
+                .take(MAX_OUTPUT_BYTES + 1)
                 .read_to_end(&mut bytes)
                 .ok()
                 .map(|_| bytes)
@@ -129,38 +128,23 @@ mod linux_helper {
         loop {
             if let Some(status) = child.try_wait().ok()? {
                 let bytes = reader.join().ok()??;
-                return status.success().then_some(bytes);
+                return (status.success() && bytes.len() as u64 <= MAX_OUTPUT_BYTES).then_some(bytes);
             }
             if Instant::now() >= deadline {
                 let _ = child.kill();
                 let _ = child.wait();
+                let _ = reader.join();
                 return None;
             }
             std::thread::sleep(Duration::from_millis(20));
         }
     }
+}
 
-    /// A private folder for the page, removed when the helper ends.
-    struct Scratch(PathBuf);
-
-    impl Scratch {
-        fn new() -> Option<Self> {
-            use std::os::unix::fs::DirBuilderExt;
-            let nanos = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .ok()?
-                .subsec_nanos();
-            let path = std::env::temp_dir().join(format!("ibis-page-{}-{nanos}", std::process::id()));
-            std::fs::DirBuilder::new().mode(0o700).create(&path).ok()?;
-            Some(Self(path))
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+#[cfg(any(windows, target_os = "linux"))]
+fn ocr_unavailable(out: &mut impl std::io::Write) -> Option<()> {
+    serde_json::to_writer(&mut *out, &serde_json::json!({"refused": "unavailable"})).ok()?;
+    out.flush().ok()
 }
 
 #[cfg(windows)]
@@ -184,7 +168,7 @@ mod windows_helper {
     /// Letters that make a page read upright enough to stop turning it.
     const ENOUGH_LETTERS: usize = 40;
     /// The most PDF bytes taken from stdin.
-    const MAX_PDF_BYTES: u64 = 512 * 1024 * 1024;
+    const MAX_PDF_BYTES: u64 = ibis_sources::pdf::MAX_FILE_BYTES;
 
     pub fn run() -> Option<()> {
         let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -209,7 +193,10 @@ mod windows_helper {
         match width {
             Some(width) => stdout.write_all(&drawn(&page, width)?).ok()?,
             None => {
-                let answer = serde_json::json!({"read": {"pages": 1, "text": [recognized(&page)?]}});
+                let Some(engine) = OcrEngine::TryCreateFromUserProfileLanguages().ok() else {
+                    return super::ocr_unavailable(&mut stdout);
+                };
+                let answer = serde_json::json!({"read": {"pages": 1, "text": [recognized(&engine, &page)?]}});
                 serde_json::to_writer(&mut stdout, &answer).ok()?;
             }
         }
@@ -218,7 +205,10 @@ mod windows_helper {
 
     fn page(number: u32) -> Option<PdfPage> {
         let mut bytes = Vec::new();
-        std::io::stdin().take(MAX_PDF_BYTES).read_to_end(&mut bytes).ok()?;
+        std::io::stdin().take(MAX_PDF_BYTES + 1).read_to_end(&mut bytes).ok()?;
+        if bytes.len() as u64 > MAX_PDF_BYTES {
+            return None;
+        }
         let stream = InMemoryRandomAccessStream::new().ok()?;
         let writer = DataWriter::CreateDataWriter(&stream).ok()?;
         writer.WriteBytes(&bytes).ok()?;
@@ -287,6 +277,9 @@ mod windows_helper {
             stream = resized.into();
         }
         let size = u32::try_from(stream.Size().ok()?).ok()?;
+        if size as usize > ibis_sources::pdf::MAX_PAGE_IMAGE_BYTES {
+            return None;
+        }
         let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0).ok()?).ok()?;
         reader.LoadAsync(size).ok()?.join().ok()?;
         let mut png = vec![0; size as usize];
@@ -294,13 +287,12 @@ mod windows_helper {
         Some(png)
     }
 
-    fn recognized(page: &PdfPage) -> Option<String> {
+    fn recognized(engine: &OcrEngine, page: &PdfPage) -> Option<String> {
         let size = page.Size().ok()?;
         let longest = size.Width.max(size.Height);
         if longest.is_nan() || longest <= 0.0 {
             return None;
         }
-        let engine = OcrEngine::TryCreateFromUserProfileLanguages().ok()?;
         let side = READ_SIDE.min(OcrEngine::MaxImageDimension().ok()? as f32);
         let width = (size.Width * side / longest).ceil().max(1.0) as u32;
         let (stream, _) = render(page, width, None, false)?;

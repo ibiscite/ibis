@@ -153,10 +153,11 @@ fn main() -> ExitCode {
     // D-Bus starts Ibis as a service for GNOME's search (system_search.rs):
     // GApplication runs it without a window until something asks for one.
     let service = arguments.len() == 1 && arguments[0] == "--gapplication-service";
+    let walker = arguments.len() == 1 && arguments[0] == "--walker";
     let preview = arguments.first().is_some_and(|argument| argument == "--preview");
     let file = match arguments.as_slice() {
         [] => None,
-        _ if service || preview => None,
+        _ if service || preview || walker => None,
         [url] if url.to_str().is_some_and(is_picker_scheme) => url.to_str().map(str::to_owned),
         [url] if url.as_encoded_bytes().starts_with(b"file:") => {
             let Some(path) = gio::File::for_uri(&url.to_string_lossy()).path() else {
@@ -229,7 +230,9 @@ fn main() -> ExitCode {
             } else {
                 args
             };
-            if args.first().is_some_and(|argument| argument == "--preview") {
+            if args.len() == 1 && args[0] == "--walker" {
+                system_search::walker(app.upcast_ref());
+            } else if args.first().is_some_and(|argument| argument == "--preview") {
                 let Some(target) = args.get(1).and_then(|target| target.to_str()) else {
                     return glib::ExitCode::FAILURE;
                 };
@@ -284,7 +287,7 @@ fn main() -> ExitCode {
         app.set_inactivity_timeout(30_000);
     }
     let mut arguments = vec!["ibis-gtk".to_string()];
-    if preview {
+    if preview || walker {
         // Stop GApplication's local option parser so the primary instance gets
         // the preview arguments, including options used only by the reader.
         arguments.push("--".into());
@@ -446,15 +449,14 @@ impl PickerApplication {
                 }
             }
         });
-        // GNOME Shell finds references while Ibis runs; a chosen one opens
-        // the picker on it.
+        // Desktop results always refer to the saved library.
         let opener = Rc::downgrade(self);
         let application = app.downgrade();
-        system_search::on_open(move |query| {
+        system_search::on_open(move |query, token| {
             let (Some(state), Some(app)) = (opener.upgrade(), application.upgrade()) else {
                 return;
             };
-            state.open_query(&app, &query);
+            state.show_for(&app, None, token.as_deref(), false, None, Some(query));
         });
         let quit = gio::SimpleAction::new("quit", None);
         quit.connect_activate(glib::clone!(
@@ -777,6 +779,8 @@ impl PickerApplication {
         let surface = window.upcast_ref::<gtk::Window>().surface();
         let state = Rc::downgrade(self);
         let app = app.downgrade();
+        // The desktop's question takes the focus; that is no click away.
+        let mut asking = self.window.borrow().as_ref().map(|window| Outside::new(&window.picker));
         glib::spawn_future_local(async move {
             let parent = match surface {
                 Some(surface) => shortcut::Parent::export(surface).await,
@@ -802,6 +806,7 @@ impl PickerApplication {
                     break;
                 };
                 if !matches!(update, Ok(Event::WaitingForApproval)) {
+                    asking.take();
                     parent.take();
                 }
                 match update {
@@ -974,7 +979,7 @@ impl PickerApplication {
                         && !window.picker.welcome.get().is_some_and(|view| view.is_visible())
                 })
             {
-                owner.show_for(app, None, None, false, Some(request.clone()));
+                owner.show_for(app, None, None, false, Some(request.clone()), None);
                 *shown = Some(request);
             }
         }
@@ -1114,7 +1119,7 @@ impl PickerApplication {
     }
 
     fn show(self: &Rc<Self>, app: &adw::Application, file: Option<String>, token: Option<&str>, from_shortcut: bool) {
-        self.show_for(app, file, token, from_shortcut, None);
+        self.show_for(app, file, token, from_shortcut, None, None);
     }
 
     fn show_for(
@@ -1124,6 +1129,7 @@ impl PickerApplication {
         token: Option<&str>,
         from_shortcut: bool,
         editor: Option<String>,
+        desktop_query: Option<String>,
     ) {
         let pdf = preview_window::active_title();
         let current = self.window.borrow().clone();
@@ -1147,6 +1153,9 @@ impl PickerApplication {
                         return;
                     }
                 }
+                if desktop_query.is_some() {
+                    window.picker.file.take();
+                }
                 window.picker.editor.replace(editor.clone());
                 if editor.is_none() {
                     let focus = &window.picker.delivery.focus;
@@ -1159,7 +1168,7 @@ impl PickerApplication {
                 }
                 window.present(token);
                 window.picker.summoned();
-                if editor.is_none() {
+                if editor.is_none() && desktop_query.is_none() {
                     if let Some(text) = pdf {
                         window.picker.enqueue(Input::Edit(PickerIntent::Suggest {
                             source: PickerSuggestionKind::Pdf,
@@ -1259,18 +1268,29 @@ impl PickerApplication {
                 if editor.is_none() {
                     window.picker.delivery.focus.capture(&window.window);
                 }
+                // Welcome asks for the shortcut where it is first tried; without
+                // Welcome, or if that closed early, the picker asks as it appears.
+                window.window.connect_map({
+                    let owner = Rc::downgrade(self);
+                    let app = app.downgrade();
+                    move |window| {
+                        if let (Some(owner), Some(app)) = (owner.upgrade(), app.upgrade()) {
+                            owner.start_shortcut(&app, window);
+                        }
+                    }
+                });
                 if may_show_welcome {
                     let owner = Rc::downgrade(self);
                     let weak_window = Rc::downgrade(&window);
                     let stay_open = app.hold();
                     let app = app.downgrade();
                     let token = token.map(str::to_owned);
-                    window.picker.first_open.replace(Some(Box::new(move |no_library| {
+                    window.picker.first_open.replace(Some(Box::new(move |first_run| {
                         let _hold = stay_open;
                         if let (Some(owner), Some(window), Some(app)) =
                             (owner.upgrade(), weak_window.upgrade(), app.upgrade())
                         {
-                            if no_library {
+                            if first_run {
                                 owner.show_ibis_window(&app, Vec::new(), Some(HomeSection::Library));
                                 window.picker.show_welcome(
                                     &window.window,
@@ -1279,13 +1299,11 @@ impl PickerApplication {
                                 );
                             } else {
                                 window.present(token.as_deref());
-                                owner.start_shortcut(&app, &window.window);
                             }
                         }
                     })));
                 } else {
                     window.present(token);
-                    self.start_shortcut(app, &window.window);
                 }
                 window.picker.start(true);
                 if editor.is_none()
@@ -1297,6 +1315,17 @@ impl PickerApplication {
                     }));
                 }
             }
+        }
+        if let Some(query) = desktop_query
+            && let Some(window) = self.window.borrow().as_ref()
+        {
+            let picker = &window.picker;
+            picker.format.dismiss();
+            picker.applying_query.set(true);
+            picker.search.set_text(&query);
+            picker.search.set_position(-1);
+            picker.applying_query.set(false);
+            picker.search_changed();
         }
     }
 
@@ -1371,6 +1400,24 @@ struct ReturnTarget {
     shown: Option<(DeliveryAction, Option<CopyReason>)>,
     started: Option<Instant>,
     press: Option<u64>,
+}
+
+/// A system window is open for the picker, which stays until this is dropped.
+struct Outside(std::rc::Weak<Picker>);
+
+impl Outside {
+    fn new(picker: &Rc<Picker>) -> Self {
+        picker.outside.set(picker.outside.get() + 1);
+        Self(Rc::downgrade(picker))
+    }
+}
+
+impl Drop for Outside {
+    fn drop(&mut self) {
+        if let Some(picker) = self.0.upgrade() {
+            picker.outside.set(picker.outside.get().saturating_sub(1));
+        }
+    }
 }
 
 enum Input {
@@ -3992,12 +4039,7 @@ impl Picker {
             }
         }
         if let Some(first_open) = picker.first_open.take() {
-            // Ibis's own library is always there; nobody has chosen one yet.
-            let no_library = opened
-                .libraries
-                .iter()
-                .all(|library| library.kind == ibis_core::contract::LibraryKind::Snapshot);
-            first_open(no_library);
+            first_open(opened.first_run);
         }
         if completing
             && let Some(target) = picker.returning.take()
@@ -4237,6 +4279,8 @@ impl Picker {
                         };
                     }
                     let effect_finished = timing_start();
+                    let operation = delivery.clone();
+                    let session = stream.session.clone();
                     let ack = gio::spawn_blocking(move || {
                         let request = (!to_editor).then(|| PickerDeliveryReceiptRequest {
                             delivery,
@@ -4301,30 +4345,47 @@ impl Picker {
                             picker.search.grab_focus_without_selecting();
                         }
                     }
-                    if let Ok((stream, Ok(receipt))) = ack {
+                    let (stream, receipt) = match ack {
+                        Ok((stream, Ok(receipt))) => (Some(stream), Ok(receipt)),
+                        _ => (
+                            None,
+                            engine::system_call(move |stream| stream.lookup(operation, session)).await,
+                        ),
+                    };
+                    if picker.closed.get() {
+                        return;
+                    }
+                    let same_presentation = same_presentation && picker.presentation.get() == receipt_presentation;
+                    if let Ok(Some(receipt)) = receipt {
                         if same_presentation && hid && (accepted || sent) {
                             picker.reopen_pinned();
                         }
-                        if same_presentation
-                            && let Some(receipt) = receipt
-                            && receipt.show
-                        {
+                        if same_presentation && receipt.show {
                             if receipt.needs_attention {
                                 picker.receipt.show(&receipt.text, false);
                             } else if hid && !picker.keep_open.get() {
                                 picker.search.announce(&receipt.text, gtk::AccessibleAnnouncementPriority::Medium);
                             }
                         }
-                        picker.stream.set(Some(stream));
-                        picker.next();
+                        if let Some(stream) = stream {
+                            picker.stream.set(Some(stream));
+                            picker.next();
+                        } else {
+                            picker.connection_lost(false);
+                        }
                     } else {
-                        if same_presentation && let DeliveryEffect::DestinationSent { send, copied } = effect {
-                            let id = match (send, copied) {
+                        let message = match effect {
+                            DeliveryEffect::Unknown { .. } => Some("picker-delivery-partial-input"),
+                            DeliveryEffect::PasteSent {} => Some("picker-delivery-app-unconfirmed-generic"),
+                            DeliveryEffect::DestinationSent { send, copied } => Some(match (send, copied) {
                                 (DestinationSend::Confirmed, true) => "picker-delivery-app-confirmed-generic",
                                 (DestinationSend::Confirmed, false) => "picker-delivery-sent-copy-failed",
                                 (DestinationSend::Unconfirmed, true) => "picker-delivery-app-unconfirmed-generic",
                                 (DestinationSend::Unconfirmed, false) => "picker-delivery-app-unconfirmed-copy-failed",
-                            };
+                            }),
+                            _ => None,
+                        };
+                        if same_presentation && let Some(id) = message {
                             let text = word(id);
                             picker.receipt.show(&text, true);
                         }
@@ -5328,11 +5389,9 @@ impl Picker {
                 let dialog = gtk::FileDialog::builder().initial_name(name).build();
                 let window = self.search.root().and_downcast::<gtk::Window>();
                 let picker = Rc::downgrade(self);
-                self.outside.set(self.outside.get() + 1);
+                let outside = Outside::new(self);
                 dialog.save(window.as_ref(), gio::Cancellable::NONE, move |chosen| {
-                    if let Some(picker) = picker.upgrade() {
-                        picker.outside.set(picker.outside.get().saturating_sub(1));
-                    }
+                    drop(outside);
                     let destination = chosen
                         .ok()
                         .and_then(|file| file.path())
@@ -5622,11 +5681,9 @@ impl Picker {
             .initial_name("references.zip")
             .build();
         let picker = Rc::downgrade(self);
-        self.outside.set(self.outside.get() + 1);
+        let outside = Outside::new(self);
         save.save(Some(&window), gio::Cancellable::NONE, move |response| {
-            if let Some(picker) = picker.upgrade() {
-                picker.outside.set(picker.outside.get().saturating_sub(1));
-            }
+            drop(outside);
             if let Some(picker) = picker.upgrade()
                 && let Some(file) = response
                     .ok()
@@ -5881,7 +5938,7 @@ impl Picker {
         let folder = file
             .and_then(|file| std::path::Path::new(file).parent().map(gio::File::for_path))
             .filter(|folder| folder.query_exists(gio::Cancellable::NONE));
-        self.outside.set(self.outside.get() + 1);
+        let outside = Outside::new(self);
         settings::choose_file(
             &window,
             &self.library_extensions.borrow(),
@@ -5890,7 +5947,7 @@ impl Picker {
                 #[weak(rename_to = picker)]
                 self,
                 move |choice| {
-                    picker.outside.set(picker.outside.get().saturating_sub(1));
+                    drop(outside);
                     match choice {
                         settings::FileChoice::Selected(path) => picker.choose_source(path),
                         settings::FileChoice::Unavailable => {

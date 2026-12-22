@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 const SEARCH_LIMIT: usize = 40;
 const SELECTION_LIMIT: usize = 1000;
+const DESKTOP_LIMIT: usize = 10;
 const SPOTLIGHT_PAGE: usize = 250;
 const SPOTLIGHT_GRANTS: usize = 64;
 
@@ -127,24 +128,28 @@ pub(crate) fn perform(
         SystemAction::DesktopSearch { ref query }
             if query.trim().chars().nth(1).is_none() || !desktop_enabled(saved) =>
         {
-            return Ok(SystemActionResult::References { references: Vec::new() });
+            return Ok(SystemActionResult::DesktopResults { rows: Vec::new() });
         }
         SystemAction::SpotlightPage { offset, revision } => {
             return spotlight.page(saved, engine, offset, revision, &cancel);
+        }
+        SystemAction::DesktopReferences { .. } if !desktop_enabled(saved) => {
+            return Ok(SystemActionResult::DesktopResults { rows: Vec::new() });
         }
         SystemAction::SpotlightOpen { .. } if !desktop_enabled(saved) => {
             return Err(ErrorCode::NotFound.into());
         }
         _ => {}
     }
-    let desktop_search = matches!(action, SystemAction::DesktopSearch { .. });
-    let indexing = desktop_search
-        || matches!(
-            action,
-            SystemAction::SpotlightLibraries {} | SystemAction::SpotlightOpen { .. }
-        );
+    let desktop = matches!(
+        action,
+        SystemAction::SpotlightLibraries {}
+            | SystemAction::SpotlightOpen { .. }
+            | SystemAction::DesktopSearch { .. }
+            | SystemAction::DesktopReferences { .. }
+    );
     let engine = engine()?;
-    open(&engine, saved, if indexing { None } else { request.file }, &cancel)?;
+    open(&engine, saved, if desktop { None } else { request.file }, &cancel)?;
     let snapshot = engine.snapshot()?;
     let citation = match action {
         SystemAction::VerifyCitations { text } => {
@@ -175,17 +180,34 @@ pub(crate) fn perform(
                     .picker_review(request.language, engine.default_add_library(), input.text),
             });
         }
-        SystemAction::Search { query } | SystemAction::DesktopSearch { query } => {
-            let mut search = search_request(query, SEARCH_LIMIT);
-            if desktop_search {
-                let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
-                if libraries.is_empty() {
-                    return Ok(SystemActionResult::References { references: Vec::new() });
-                }
+        SystemAction::DesktopSearch { query } => {
+            let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
+            let mut rows = Vec::new();
+            if !libraries.is_empty() {
+                let mut search = search_request(query, DESKTOP_LIMIT);
                 search.libraries = Some(libraries.into_iter().collect());
-                search.limit = 10;
+                rows = engine
+                    .search(&search, &cancel)?
+                    .hits
+                    .iter()
+                    .filter_map(|hit| desktop_row(&hit.item, request.language))
+                    .collect();
             }
-            let hits = engine.search(&search, &cancel)?.hits;
+            return Ok(SystemActionResult::DesktopResults { rows });
+        }
+        SystemAction::DesktopReferences { ids } => {
+            let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
+            let rows = ids
+                .iter()
+                .take(DESKTOP_LIMIT)
+                .filter_map(|id| snapshot.resolve_opaque(id))
+                .filter(|item| libraries.contains(&item.library))
+                .filter_map(|item| desktop_row(snapshot.get(item)?, request.language))
+                .collect();
+            return Ok(SystemActionResult::DesktopResults { rows });
+        }
+        SystemAction::Search { query } => {
+            let hits = engine.search(&search_request(query, SEARCH_LIMIT), &cancel)?.hits;
             return Ok(SystemActionResult::References {
                 references: hits
                     .iter()
@@ -250,6 +272,7 @@ pub(crate) fn perform(
                     crate::online::lookup(
                         &engine.with_online_settings(settings.to_path_buf()),
                         crate::online::LookupRequest {
+                            related: None,
                             identifier,
                             pdf: None,
                             style: None,
@@ -581,6 +604,19 @@ fn copy_content(result: CitationResult, count: usize) -> Result<SystemCitation, 
         text: result.text,
         html: result.html,
         rtf: result.rtf,
+    })
+}
+
+fn desktop_row(item: &ibis_core::contract::SnapshotObject, language: Language) -> Option<DesktopRow> {
+    let row = crate::picker::row(item, language, Default::default())?;
+    Some(DesktopRow {
+        id: row.id.opaque_reference(),
+        title: row.title,
+        authors: row.authors,
+        year: row.year,
+        full_byline: row.full_byline,
+        kind: row.kind,
+        item_type: row.item_type,
     })
 }
 
@@ -1268,12 +1304,12 @@ mod tests {
     fn desktop_search_and_activation_follow_the_current_grant_and_library() {
         let fixture = Library::new("@book{reef,title={Amber Reef},author={Vale, Ada},year={2026}}");
         let search = |query: &str| {
-            let Ok(SystemActionResult::References { references }) =
+            let Ok(SystemActionResult::DesktopResults { rows }) =
                 fixture.call(SystemAction::DesktopSearch { query: query.into() })
             else {
                 panic!("expected desktop results")
             };
-            references
+            rows
         };
         assert!(search("Amber").is_empty());
         let Ok(SystemActionResult::SpotlightLibraries { libraries }) =
@@ -1301,6 +1337,17 @@ mod tests {
         assert_eq!(hit.title, "Amber Reef");
         let open = || fixture.call(SystemAction::SpotlightOpen { id: hit.id.clone() });
         assert!(matches!(open(), Ok(SystemActionResult::Text { text }) if text == hit.id));
+        // The default picker imports this file under private IDs. The desktop
+        // selector must still open its exact row, even with a different ID.
+        let picker = test_engine().unwrap();
+        let cancel = Cancellation::default();
+        picker.open_file_id(&fixture.library, &cancel).unwrap();
+        picker.accept_import(fixture.settings.path()).unwrap();
+        let result =
+            crate::picker::search(&picker, &hit.id, &[], Language::English, Default::default(), &cancel).unwrap();
+        let row = &result.sections[0].rows[0];
+        assert_ne!(row.id.opaque_reference(), hit.id);
+        assert_eq!(row.title, hit.title);
         grant(false);
         assert!(search("Amber").is_empty());
         assert_eq!(open().err().unwrap().code, ErrorCode::NotFound);

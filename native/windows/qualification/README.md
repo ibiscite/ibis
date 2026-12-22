@@ -299,7 +299,9 @@ while reading an invented scanned PDF). Keep a citation with a locator staged.
 | Channel | Check | Expected |
 | --- | --- | --- |
 | ZIP without identity | Search from Screen, then Use Copied Screenshot with the invented image | Capture unavailable, then a separate message that recognition needs the packaged app. Typing still works. No overlay or inferred image. |
-| MSIX | Snip the DOI from the tray, then the wrapped title from the picker | Only the requested text seeds the local search. Check the matching reference and original Notepad destination. |
+| MSIX | Choose **Search from screen** from the tray and snip the title and DOI | The picker searches the DOI alone and highlights *Lanterns at the Edge of Maps*. |
+| MSIX | From Notepad, open the picker and use **Search from screen** in Actions | Check the command name and shortcut. Snip the title across two lines. The picker hides during capture and reopens with the joined title and matching reference. |
+| MSIX | With an empty draft, check the clipboard after capture and press Return | The sentinel remains before Return. The picker offers **Paste into Notepad** and inserts `(Vale & Øster, 2024)` in the original Notepad window. |
 | MSIX | Escape, then try a new request. Also summon again during capture | Cancellation and late results leave the draft intact. No earlier result appears in the new opening. |
 | MSIX | Disable or remove Snipping Tool on the disposable device | Capture unavailable offers explicit Use Copied Screenshot. Read the known image with that button. |
 | MSIX | Repeat with no supported OCR language, then with a blank image and a working language | Missing recognition and no text give different messages. |
@@ -307,3 +309,27 @@ while reading an invented scanned PDF). Keep a citation with a locator staged.
 | Both | Open an invented PDF, render a page and request recognition | Rendering works independently. Only an identified helper with a recognizer returns the known text. |
 
 Verify the staged citation, locator and query after each cancellation or failure.
+Check that the blank-image notice is announced. Ibis reads the clipboard
+for **Use Copied Screenshot** only on request. Windows controls its snipping
+and clipboard history settings.
+
+## My Library and documents
+
+Run the Home journey against a staged build on an unlocked Windows desktop.
+
+```powershell
+python -B native/windows/qualification/check-home.py "$bundle/IbisPicker.exe"
+```
+
+It uses an isolated profile and invented references and documents. It checks
+offline creation, a note edit, citation copy, search, refresh, a named search,
+Trash and Restore, and selection after narrow Back and after visiting a
+document. It checks a recent manuscript and its citation report after a prose
+edit, then restarts Ibis and reopens the restored reference and its notes.
+
+For the delayed file-provider check, use invented files and a provider that
+delays returning StorageItems. Drop a bibliography into My Library, then switch
+to Documents or Cited while the provider is pending. When the drop finishes,
+return to My Library and verify that the imported references are searchable and
+the unrelated document did not open. Repeat with a cancelled provider and
+verify that no reference or recent document was added.

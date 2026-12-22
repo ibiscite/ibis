@@ -5,8 +5,8 @@ mod relay;
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
 use ibis_core::contract::home::{
-    HomeJobRequest, HomeJobState, HomeLibraryOverview, HomeLibraryQuery, HomeModel, HomeOverviewRequest,
-    HomeReadRequest, HomeStartRequest, HomeWork,
+    HomeBrowseRequest, HomeJobRequest, HomeJobState, HomeLibraryOverview, HomeLibraryQuery, HomeLibraryView, HomeModel,
+    HomeOverviewRequest, HomeReadRequest, HomeSourceQuery, HomeStartRequest, HomeWork,
 };
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction,
@@ -72,6 +72,7 @@ impl Process {
             channel: process.0.clone(),
             changes: picker.then(|| process.0.changes()).transpose()?,
             subscribed: !picker,
+            session: None,
             grant_until: None,
             id: 0,
             editor: None,
@@ -105,6 +106,7 @@ impl Drop for Process {
 pub struct Stream {
     channel: Arc<relay::Channel>,
     subscribed: bool,
+    pub session: Option<String>,
     grant_until: Option<Instant>,
     pub changes: Option<relay::Changes>,
     id: u64,
@@ -451,10 +453,18 @@ impl Stream {
         })
     }
 
+    pub fn home_browse(&mut self, query: HomeLibraryQuery) -> io::Result<HomeLibraryView> {
+        self.call::<shell_methods::HomeBrowse>(&HomeBrowseRequest {
+            language: catalogue::language(),
+            query,
+        })
+    }
+
+    /// The Library page the window starts on with no document.
     pub fn home_overview(
         &mut self,
         library_file: Option<String>,
-        browse: Option<HomeLibraryQuery>,
+        browse: Option<HomeSourceQuery>,
     ) -> io::Result<HomeLibraryOverview> {
         self.call::<shell_methods::HomeOverview>(&HomeOverviewRequest {
             browse,
@@ -543,7 +553,7 @@ impl Stream {
         self.call::<shell_methods::HomeCancel>(&HomeJobRequest { id })
     }
 
-    fn call<M: ShellRow>(&mut self, params: &impl Serialize) -> io::Result<M::Result> {
+    pub(crate) fn call<M: ShellRow>(&mut self, params: &impl Serialize) -> io::Result<M::Result> {
         let until = Instant::now() + M::METHOD.deadline().duration();
         self.id += 1;
         let request = json!({ "jsonrpc": "2.0", "id": self.id, "method": M::METHOD.as_str(), "params": params });
@@ -555,10 +565,11 @@ impl Stream {
     }
 
     pub fn subscribe_desktop(&mut self) -> io::Result<()> {
-        let _: ChangeSnapshot = self.call::<shell_methods::ChangesSubscribe>(&Subscribe {
+        let snapshot: ChangeSnapshot = self.call::<shell_methods::ChangesSubscribe>(&Subscribe {
             desktop: true,
             ..Subscribe::default()
         })?;
+        self.session = snapshot.session;
         self.subscribed = true;
         Ok(())
     }
@@ -580,7 +591,8 @@ impl Stream {
     }
 
     pub fn subscribe(&mut self) -> io::Result<()> {
-        let _: ChangeSnapshot = self.call::<shell_methods::ChangesSubscribe>(&Subscribe::default())?;
+        let snapshot: ChangeSnapshot = self.call::<shell_methods::ChangesSubscribe>(&Subscribe::default())?;
+        self.session = snapshot.session;
         self.subscribed = true;
         Ok(())
     }
@@ -598,6 +610,14 @@ impl Stream {
             self.channel.close();
         }
         result
+    }
+
+    pub fn lookup(&mut self, delivery: DeliveryId, session: Option<String>) -> io::Result<Option<DeliveryReceipt>> {
+        self.call::<shell_methods::WriteLookup>(&ibis_core::contract::write::WriteLookup {
+            operation: delivery.into(),
+            session,
+        })
+        .map(|reply| reply.receipt)
     }
 
     pub fn acknowledge(
@@ -839,12 +859,17 @@ mod tests {
                 method if method.starts_with("preview/") => decode::<PreviewReply>(reply.clone(), *id).map(drop),
                 "diagnostics/report" => decode::<DiagnosticsReport>(reply.clone(), *id).map(drop),
                 "picker/change-format" => decode::<PickerState>(reply.clone(), *id).map(drop),
+                "write/lookup" => decode::<ibis_core::contract::write::WriteResolution>(reply.clone(), *id).map(drop),
                 "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
                 "picker/project-undo" => decode::<ProjectUndoResult>(reply.clone(), *id).map(drop),
                 "system/action" => decode::<SystemActionResult>(reply.clone(), *id).map(drop),
                 "system/reference-change" => decode::<SystemReferenceChanged>(reply.clone(), *id).map(drop),
                 "system/integration" => decode::<IntegrationResult>(reply.clone(), *id).map(drop),
                 "system/maintenance" => decode::<MaintenanceResult>(reply.clone(), *id).map(drop),
+                "home/model" => decode::<HomeModel>(reply.clone(), *id).map(drop),
+                "home/browse" => decode::<HomeLibraryView>(reply.clone(), *id).map(drop),
+                "home/overview" => decode::<HomeLibraryOverview>(reply.clone(), *id).map(drop),
+                "home/start" | "home/cancel" => decode::<HomeJobState>(reply.clone(), *id).map(drop),
                 _ => continue,
             };
             match decoded {

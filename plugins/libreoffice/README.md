@@ -6,25 +6,35 @@
 setup`) hands LibreOffice the Ibis add-on in `extension/`. LibreOffice asks before
 installing it; restart LibreOffice afterwards. Ibis never changes LibreOffice's
 settings. `ibis libreoffice status` says whether it is installed and current.
-Use Add to LibreOffice to update an earlier copy of the add-on.
+Reinstall the add-on after updating Ibis so the helper and the menu use the same protocol.
 
 In Writer:
 
-- Pick a citation in the Ibis picker and press Enter. The add-on asks Ibis to claim
-  the citation from a private folder inside Ibis's settings folder and insert it at
-  the cursor as a live citation. Ibis waits up to 0.9 seconds for the claim, then
-  takes back an unclaimed citation and pastes it as text. If Writer reports an
-  error after the claim, you can paste the citation from the clipboard.
-- **Ibis › Add Citation…** opens the picker.
-- **Ibis › Add Bibliography** adds the bibliography after the cursor, under a heading the style names (such as References), with hanging indents as in Word.
-- **Ibis › Refresh Citations** updates every citation and the bibliography.
+- **Ibis › Add Citation…** opens the picker. Press Enter to insert an editable
+  citation at the cursor. Each command can claim only its own citation. After
+  0.9 seconds Ibis can paste plain text if it takes the request back. Once
+  Writer claims it, Ibis never pastes a second copy. Check the document before
+  retrying an interrupted command.
+- **Ibis › Edit citation** changes a locator. Put the cursor in the citation,
+  choose a reference if there are several, and enter a page or a labelled
+  locator such as `ch. 3`. Clear the value to remove it.
+- **Ibis › Add Bibliography** adds a heading and a bibliography after the
+  cursor, with the style’s hanging indent.
+- **Ibis › Refresh Citations** updates citations and the bibliography from the
+  details the document carries.
+- **Ibis › Refresh from Current Library** first reads the library Ibis uses,
+  such as Zotero, and brings its corrections into the document. A reference it
+  no longer holds keeps the details in the document.
+- **Ibis › Restyle Document** changes the style and moves citations into or
+  out of notes. Other text in a note stays there.
 
-Each command is one Undo step, named as the menu names it. The macros use the
-`ibis` that built the add-on or a copy in a standard install location. They run
-the hidden `ibis libreoffice edit` command and answer its read and write requests
-on Writer's open document, the same steps the Word integration uses. Citations
-are stored as Zotero stores them, so Zotero's own toolbar can keep working on
-the same document.
+Each command groups its field and preference changes into one Undo step.
+The add-on calls the hidden `ibis libreoffice edit` helper over bounded
+standard input and output. Only a request identifier travels in the picker’s
+script URL. The helper uses the same field engine as Word. When moving fields
+between hosts, Ibis changes the field wrapper and document preferences,
+retaining the embedded references, locators and bibliography. This requires
+live field codes. Saving as plain text loses them.
 
 Ubuntu and Debian package LibreOffice's Python support separately. Without
 `libreoffice-script-provider-python`, LibreOffice refuses the add-on, so Ibis names
@@ -57,7 +67,7 @@ for a different installation.
 
 `--at N` inserts after the text of body paragraph N, counting from 1 and skipping
 empty paragraphs and the bibliography. The default is the last such paragraph. A bibliography starts
-on its own paragraph. Use `read` to find the field ID for `edit`. Main text fields
+under its own heading. Use `read` to find the field ID for `edit`. Main text fields
 are numbered `b1`, `b2` and so on. Footnote fields use `n<note>.<field>`.
 The first citation needs `--style`. Use `refresh --style STYLE` to change it.
 

@@ -44,12 +44,17 @@ impl Fixture {
     }
 
     fn run(&mut self, work: HomeWork) -> HomeJobState {
+        self.run_from(Some(self.library.to_str().unwrap().into()), work)
+    }
+
+    /// Without a file named, the window reads the saved library.
+    fn run_from(&mut self, library_file: Option<String>, work: HomeWork) -> HomeJobState {
         let job = self
             .jobs
             .start(
                 HomeStartRequest {
                     language: Language::default(),
-                    library_file: Some(self.library.to_str().unwrap().into()),
+                    library_file,
                     work,
                 },
                 Self::engine,
@@ -107,12 +112,15 @@ fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
     let late = |worker: &Progress| {
         worker.phase(|job| job.opened_document = Some(document("stale.md")));
         assert!(changes.drain().is_empty(), "an invalidated worker published progress");
-        worker.finish(Ok((
-            HomeResult::Document {
-                document: document("stale.md"),
-            },
-            None,
-        )));
+        worker.finish(
+            Ok((
+                HomeResult::Document {
+                    document: document("stale.md"),
+                },
+                None,
+            )),
+            |_| {},
+        );
     };
     session.next = 1;
     session.state.recover_lock().last = Some(pending(1));
@@ -399,7 +407,88 @@ fn exporting_a_cited_reference_without_a_key_explains_the_refusal_before_writing
 }
 
 #[test]
-fn check_and_export_the_references_a_document_cites() {
+fn peek_shows_documents_from_successful_checks_and_replaces_rechecked_citations() {
+    use ibis_core::contract::picker::PickerPeek;
+
+    let mut fixture = Fixture::new();
+    let path = fixture.path("invented.qmd");
+    let check = HomeWork::CheckDocumentLocal { path: path.clone() };
+    fs::write(&path, "Read [@lantern2026] twice [@lantern2026].\n").unwrap();
+    let report = fixture.report(check.clone());
+    let engine = Fixture::engine().unwrap();
+    settings::Owner::open(fixture.settings.clone())
+        .change(|saved| {
+            saved.portable.library = Some(settings::LibrarySetting::Bibtex(fixture.library.clone()));
+            Ok::<_, settings::SettingsError>(())
+        })
+        .unwrap();
+    engine.open_file_id(&fixture.library, &Cancellation::default()).unwrap();
+    engine.accept_import(&fixture.settings).unwrap();
+    let snapshot = engine.snapshot().unwrap();
+    let item = snapshot.unique_key_owner("lantern2026").unwrap();
+    assert_ne!(item, &report.citations[0].items[0]);
+    let checked = fixture.jobs.checked_documents.clone();
+    let note = |documents: &CheckedDocuments| {
+        let mut peek = PickerPeek {
+            pending: false,
+            heading: String::new(),
+            citation: None,
+            entry: None,
+            note: Some("Existing detail".into()),
+            file_uri: None,
+            history: None,
+        };
+        documents.show(&engine, Language::default(), item, &mut peek);
+        peek.note.unwrap()
+    };
+    assert_eq!(
+        note(&checked),
+        "Existing detail\nCited in checked documents\ninvented.qmd"
+    );
+    assert_eq!(note(&CheckedDocuments::default()), "Existing detail");
+
+    fs::write(&path, "The invented archive has no citations.\n").unwrap();
+    fixture.report(check);
+    assert_eq!(note(&checked), "Existing detail");
+}
+
+#[test]
+fn a_file_saved_in_the_library_still_shares_every_reference_file() {
+    let mut fixture = Fixture::new();
+    let library = fixture.library.to_str().unwrap().to_owned();
+    fs::write(
+        &fixture.settings,
+        serde_json::json!({"online_actions": false, "library": {"bibtex": library}}).to_string(),
+    )
+    .unwrap();
+    // The picker saves the file's references in the Library.
+    let engine = Fixture::engine().unwrap();
+    let source = settings::LibrarySetting::Bibtex(fixture.library.clone());
+    crate::picker::open_library(&engine, &source, false, None, &Cancellation::default()).unwrap();
+    engine.accept_import(&fixture.settings).unwrap();
+    let path = fixture.path("invented.md");
+    fs::write(&path, "Read [@lantern2026] in the invented archive.\n").unwrap();
+    for file in [None, Some(library)] {
+        let job = fixture.run_from(
+            file.clone(),
+            HomeWork::Share {
+                source: HomePackSource::Document { path: path.clone() },
+                options: HomePackOptions {
+                    reference_files: true,
+                    ..HomePackOptions::default()
+                },
+            },
+        );
+        let Some(HomeResult::Pack { pack }) = job.result else {
+            panic!("{}", job.status)
+        };
+        assert!(pack.exclusions.is_empty(), "{file:?}: {:?}", pack.exclusions);
+        assert!(pack.files.iter().any(|name| name == "References.bib"), "{file:?}");
+    }
+}
+
+#[test]
+fn check_exports_and_packs_the_references_a_document_cites() {
     let mut fixture = Fixture::new();
     let path = fixture.path("invented.qmd");
     fs::write(
@@ -531,7 +620,7 @@ fn switching_to_the_local_library_drops_the_external_page_and_its_actions() {
     let page = read(Some(fixture.library.to_str().unwrap().into()), None).page.unwrap();
     let local = read(
         None,
-        Some(HomeLibraryQuery {
+        Some(HomeSourceQuery {
             selected: Some(page.rows[0].item.clone()),
             ..page.query
         }),
@@ -569,13 +658,13 @@ fn library_refresh_follows_the_selected_item_across_pages_and_forgets_removed_it
         .map(|n| format!("@book{{k{n},title={{A Beacon {n:02}}},year={{2025}}}}\n"))
         .collect::<String>();
     fs::write(&fixture.library, format!("{others}{LIBRARY}")).unwrap();
-    let moved = read(Some(HomeLibraryQuery {
+    let moved = read(Some(HomeSourceQuery {
         selected: Some(selected.clone()),
         ..first.query
     }));
     assert_eq!(moved.query.selected.as_ref(), Some(&selected));
     assert!(moved.rows.iter().any(|row| row.item == selected));
-    let previous = read(Some(HomeLibraryQuery {
+    let previous = read(Some(HomeSourceQuery {
         offset: moved.previous.unwrap(),
         ..Default::default()
     }));

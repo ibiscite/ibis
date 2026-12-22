@@ -362,6 +362,9 @@ fn permissions<'a>(
                     ibis_engine::write::WriteError::from(ibis_engine::write::WriteProblem::AddingDisabled).into(),
                 );
             }
+            // Appending resolves a library ref before the engine can
+            // recheck the chosen project. Even a missing key is private.
+            Answer::Adds(_) if tool.name == "project_append" => AgentAccess::Search,
             Answer::Adds(_) | Answer::Lists(_) => return Ok(true),
         };
         match access {
@@ -420,6 +423,18 @@ fn media(data: &mut Value) -> Option<Value> {
         "mimeType": fields.get("media_type").cloned().unwrap_or(Value::Null),
         "blob": blob
     }}))
+}
+
+#[test]
+fn a_page_image_preserves_png_bytes_in_its_typed_content() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let png = include_bytes!("../../../../brand/exports/png/favicon-48.png");
+    let mut answer = json!({"pdf_page": 1, "png_base64": STANDARD.encode(png)});
+    let block = media(&mut answer).unwrap();
+    assert_eq!(answer, json!({"pdf_page": 1}));
+    assert_eq!(block["type"], "image");
+    assert_eq!(block["mimeType"], "image/png");
+    assert_eq!(STANDARD.decode(block["data"].as_str().unwrap()).unwrap(), png);
 }
 
 pub(super) fn call(

@@ -15,9 +15,17 @@ class Modal {
   constructor(app) {
     this.app = app;
     this.inputEl = { value: "", dispatchEvent() {}, addEventListener() {} };
+    this.keys = new Map();
+    this.scope = { register: (modifiers, key, action) => this.keys.set([...modifiers, key].join("+"), action) };
   }
   setPlaceholder() {}
   open() { this.opened = true; }
+  close() { this.opened = false; this.onClose?.(); }
+  onClose() { this.inputEl.value = ""; }
+  selectSuggestion(item, event) {
+    this.close();
+    return this.onChooseSuggestion(item, event);
+  }
 }
 // Obsidian runs the plugin in a window; Node has its timers on globalThis.
 globalThis.window ??= globalThis;
@@ -60,19 +68,37 @@ const obsidian = {
   normalizePath: (path) => path.replace(/\/+/g, "/").replace(/^\/|\/$/g, "") || "/",
   MarkdownView: class {},
   PluginSettingTab: class {},
-  Setting: class {},
+  Setting: class {
+    constructor(el) { this.el = el; }
+    setName(name) { this.name = name; return this; }
+    addDropdown(setup) {
+      setup({
+        addOptions: options => {
+          for (const [value, text] of Object.entries(options)) this.el.createEl("option", { value, text });
+          return this;
+        },
+      });
+      return this;
+    }
+    addText(setup) { setup(this); return this; }
+    addToggle(setup) { setup(this); return this; }
+    setValue() { return this; }
+    setPlaceholder() { return this; }
+    onChange() { return this; }
+  },
   SuggestModal: Modal,
   Modal,
   Notice: class { constructor(text) { notices.push(text); } hide() {} },
 };
-// Obsidian's createFragment, keeping each text and link written into it.
+// Obsidian's createFragment, keeping each text and action written into it.
 globalThis.createFragment ??= (fill) => {
-  const fragment = { text: "", links: [], appendText(text) { this.text += text; } };
-  fragment.createEl = (_, { text }) => {
-    const link = { text, addEventListener(_, act) { this.click = () => act({ preventDefault() {} }); } };
+  const fragment = { text: "", buttons: [], appendText(text) { this.text += text; } };
+  fragment.createEl = (tag, { text }) => {
+    assert.equal(tag, "button");
+    const button = { text, addEventListener(_, act) { this.click = () => !this.disabled && act(); } };
     fragment.text += text;
-    fragment.links.push(link);
-    return link;
+    fragment.buttons.push(button);
+    return button;
   };
   fill(fragment);
   return fragment;
@@ -106,7 +132,7 @@ const IbisPlugin = createRequire(import.meta.url)("./main.js");
 const plugins = [];
 after(() => plugins.forEach((plugin) => plugin.onunload()));
 
-async function modal(data, Plugin = IbisPlugin) {
+async function modal(data, Plugin = IbisPlugin, view) {
   const plugin = new Plugin();
   plugins.push(plugin);
   const { command = process.env.IBIS, ...synced } = data;
@@ -114,16 +140,11 @@ async function modal(data, Plugin = IbisPlugin) {
   plugin.data = synced;
   await plugin.onload();
   // A note holding "See ." with the cursor before the full stop.
-  const editor = {
-    value: "See .",
-    getCursor() { return { line: 0, ch: 4 }; },
-    getValue() { return this.value; },
-    replaceRange(text, from, to) { this.value = this.value.slice(0, from.ch) + text + this.value.slice(to.ch); },
-  };
+  const editor = editorWith("See .", { line: 0, ch: 4 });
   let opened;
   const open = Modal.prototype.open;
   Modal.prototype.open = function () { opened = this; };
-  plugin.commands.find((c) => c.id === "insert-citation").editorCallback(editor);
+  plugin.commands.find((c) => c.id === "insert-citation").editorCallback(editor, view);
   Modal.prototype.open = open;
   return { opened, editor, plugin };
 }
@@ -143,13 +164,13 @@ test("the picker leaves a changed selection alone and reopens the draft", async 
 test("a denied editor write keeps the picker open and concurrent submits write once", async () => {
   const { opened, editor } = await modal({ file: references });
   const pick = { key: "vale", id: "vale", fingerprint: "invented" };
-  const replaceRange = editor.replaceRange.bind(editor);
+  const transaction = editor.transaction.bind(editor);
   const noticeCount = notices.length;
-  editor.replaceRange = () => { throw new Error("Read only"); };
+  editor.transaction = () => { throw new Error("Read only"); };
   await opened.link(pick);
   assert.equal(editor.getValue(), "See .");
   assert.equal(opened.opened, true);
-  editor.replaceRange = replaceRange;
+  editor.transaction = transaction;
   await Promise.all([opened.link(pick), opened.link(pick)]);
   assert.equal(editor.getValue(), "See [[vale]].");
   notices.length = noticeCount;
@@ -158,12 +179,12 @@ test("a denied editor write keeps the picker open and concurrent submits write o
 test("an editor error after a write leaves its bytes alone on retry", async () => {
   const { opened, editor } = await modal({ file: references });
   const pick = { key: "vale", id: "vale", fingerprint: "invented" };
-  const replaceRange = editor.replaceRange.bind(editor);
+  const transaction = editor.transaction.bind(editor);
   const noticeCount = notices.length;
   let attempts = 0;
-  editor.replaceRange = (...args) => {
+  editor.transaction = (...args) => {
     attempts++;
-    replaceRange(...args);
+    transaction(...args);
     throw new Error("Write result unavailable");
   };
   await opened.link(pick);
@@ -179,8 +200,8 @@ test("picker buttons move and remove chosen references", async () => {
     children: [],
     empty() { this.children = []; },
     setAttr(name, value) { this[name] = value; },
-    createEl() {
-      const child = element();
+    createEl(_tag, { attr } = {}) {
+      const child = Object.assign(element(), attr);
       this.children.push(child);
       return child;
     },
@@ -202,7 +223,7 @@ test("picker buttons move and remove chosen references", async () => {
   assert.deepEqual(opened.picks.map(({ key }) => key), ["dale", "vale"]);
   assert.equal(head.children[0].children[1].children[0].focused, true);
   assert.equal(button(1, "chevron-up")["aria-label"], "Move Earlier");
-  assert.equal(button(1, "x")["aria-label"], "Remove");
+  assert.equal(button(1, "x")["aria-label"], "Remove \u2068Invented lanterns\u2069");
   button(1, "x").click();
   assert.deepEqual(opened.picks.map(({ key }) => key), ["dale"]);
 });
@@ -401,6 +422,17 @@ test("a note edited while citing is left alone", { skip: !process.env.IBIS && "I
   assert.match(notices.pop(), /note changed/);
 });
 
+test("a different note with identical text is left alone", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const view = { file: { path: "Draft.md" } };
+  const { opened, editor, plugin } = await modal({ file: references }, IbisPlugin, view);
+  const [found] = await opened.getSuggestions("synthetic signals");
+  view.file = { path: "Other draft.md" };
+  await opened.onChooseSuggestion(found);
+  assert.equal(editor.value, "See .");
+  assert.deepEqual(plugin.picks, {});
+  assert.match(notices.pop(), /note changed/);
+});
+
 test("an older search never replaces a newer one", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
   const { opened } = await modal({ file: references });
   // Obsidian shows whichever answer arrives last.
@@ -495,6 +527,26 @@ test("references added one by one are cited together, in order", { skip: !proces
   assert.equal(editor.value, "See [@dale2025; @taylor2026, pp. 3-4].");
 });
 
+test("Obsidian citation choices leave composition keys and the draft alone", async () => {
+  const { opened, plugin } = await modal({ file: references });
+  const [suggest] = plugin.suggests;
+  const item = { id: "invented", fingerprint: "invented", key: "dale2025" };
+  opened.opened = true;
+  opened.picks.push(item);
+  opened.chooser = { values: [{ ...item, key: "taylor2026" }], selectedItem: 0 };
+  const event = { key: "Enter", isComposing: true, preventDefault() { this.prevented = true; } };
+  opened.keys.get("Shift+Enter")(event);
+  assert.equal(event.prevented, undefined);
+  assert.deepEqual(opened.picks, [item]);
+  opened.keys.get("Backspace")({ ...event, key: "Backspace" });
+  assert.deepEqual(opened.picks, [item]);
+  await opened.selectSuggestion(null, event);
+  assert.equal(opened.opened, true);
+
+  const editor = { cm: { composing: true }, getLine: () => "See @synt" };
+  assert.equal(suggest.onTrigger({ line: 0, ch: 9 }, editor), null);
+});
+
 test("searches are answered by one running ibis, stopped on unload", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
   const { opened, plugin } = await modal({ file: references });
   await opened.getSuggestions("synthetic");
@@ -536,51 +588,75 @@ test("searches fired together while the command is still being found start one i
   await closed;
 });
 
-test("a citation is edited in place, after wide characters, keeping its pages", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+test("a citation is edited in one Obsidian transaction, keeping its pages and surrounding text", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
   const { plugin } = await modal({ file: references });
   const line = "灯 🏮 See [see @taylor2026, p. 12; @dale2025] now.";
-  const editor = {
-    value: `# Notes\n\nFirst paragraph [@dale2025].\n\n${line}`,
-    getCursor() { return { line: 4, ch: line.indexOf("@dale") + 2 }; },
-    getValue() { return this.value; },
-    replaceRange(text, from, to) {
-      const lines = this.value.split("\n");
-      lines[from.line] = lines[from.line].slice(0, from.ch) + text + lines[to.line].slice(to.ch);
-      this.value = lines.join("\n");
-    },
-  };
+  const editor = editorWith(`# Notes\n\nFirst paragraph [@dale2025].\n\n${line}`, { line: 4, ch: line.indexOf("@dale") + 2 });
   let opened;
   const open = Modal.prototype.open;
   Modal.prototype.open = function () { opened = this; };
   await IbisPlugin.editCitation(plugin, editor);
   Modal.prototype.open = open;
   assert.ok(opened, notices.at(-1));
-  assert.deepEqual(opened.picks.map(IbisPlugin.picked), ["see @taylor2026, p. 12", "@dale2025"]);
-  opened.picks.reverse();
+  assert.deepEqual(opened.picks.map(IbisPlugin.picked), ["see @taylor2026, Page 12", "@dale2025"]);
+  const ui = [];
+  let focused;
+  function element(tag, options = {}) {
+    const node = {
+      ...options, tag,
+      createEl: element,
+      createDiv: (options) => element("div", options),
+      createSpan: (options) => element("span", options),
+      appendText() {},
+      setText() {},
+      empty() { ui.length = 0; },
+      addEventListener(event, action) { this[event] = action; },
+      focus() { focused = this; },
+    };
+    ui.push(node);
+    return node;
+  }
+  opened.headEl = element("div");
+  opened.show();
+  const chip = ui.find((el) => el.tag === "button" && el.text === "@dale2025");
+  const removeLabel = `Remove \u2068${opened.picks[1].title}\u2069`;
+  assert.ok(ui.some((el) => el.tag === "button" && el.attr["aria-label"] === removeLabel));
+  chip.click();
+  assert.equal(focused.attr["aria-expanded"], "true");
+  assert.ok(ui.some((el) => el.tag === "option" && el.value === "page" && el.text === "Page"));
+  assert.equal(ui.find((el) => el.tag === "button" && el.text === "Move Later").disabled, true);
+  ui.find((el) => el.tag === "button" && el.text === "Move Earlier").click();
+  assert.equal(focused.text, "@dale2025");
   const [update] = await opened.getSuggestions("");
+  opened.inputEl.value = "discarded search";
   await opened.onChooseSuggestion(update);
+  assert.equal(opened.inputEl.value, "");
   assert.equal(editor.value.split("\n")[4], "灯 🏮 See [@dale2025; see @taylor2026, p. 12] now.");
+  assert.equal(editor.transactions.length, 1);
+  assert.deepEqual(editor.getCursor(), { line: 4, ch: editor.value.split("\n")[4].indexOf(" now.") });
+  editor.undo();
+  assert.equal(editor.value, `# Notes\n\nFirst paragraph [@dale2025].\n\n${line}`);
 
   // Outside a citation nothing opens; every part of one is kept as it was.
   const edit = async (text, ch) => {
-    const note = { ...editor, value: text, getCursor: () => ({ line: 0, ch }) };
+    const note = editorWith(text, { line: 0, ch });
     opened = null;
     Modal.prototype.open = function () { opened = this; };
     await IbisPlugin.editCitation(plugin, note);
     Modal.prototype.open = open;
     if (opened) await opened.onChooseSuggestion((await opened.getSuggestions(""))[0]);
+    assert.equal(note.transactions.length, 0);
     return note.value;
   };
   assert.equal(await edit("No citation here.", 3), "No citation here.");
   assert.equal(opened, null);
-  // Ibis writes a page followed by words in braces, as Pandoc reads it surely.
-  for (const [text, written] of [
-    ["As [@dale2025, p. 4, emphasis added].", "As [@dale2025, {p. 4}, emphasis added]."],
-    ["As @dale2025 says.", "As @dale2025 says."],
-    ["As [see -@dale2025, ch. 2].", "As [see -@dale2025, chap. 2]."],
-    ["As @dale2025 [ch. 2] says.", "As @dale2025 [chap. 2] says."],
+  for (const text of [
+    "As [@dale2025, p. 4, emphasis added].",
+    "As @dale2025 says.",
+    "As [see -@dale2025, ch. 2].",
+    "As @dale2025 [ch. 2] says.",
   ]) {
-    assert.equal(await edit(text, 6), written);
+    assert.equal(await edit(text, 6), text);
   }
 });
 
@@ -917,11 +993,20 @@ test("a reference note's Cited in lists the notes citing its key, kept current a
 });
 
 /** An editor holding `value`, whose transactions apply their changes as one, as CodeMirror does. */
-function editorWith(value) {
+function editorWith(value, selection = { line: 0, ch: 0 }) {
   return {
     value,
+    selection,
+    transactions: [],
     getValue() { return this.value; },
-    transaction({ changes }) {
+    getCursor() { return this.selection; },
+    transaction({ changes, selection }) {
+      this.transactions.push({ value: this.value, selection: this.selection });
+      this.apply(changes);
+      if (selection) this.selection = selection.from;
+    },
+    undo() { Object.assign(this, this.transactions.pop()); },
+    apply(changes) {
       const lines = this.value.split("\n");
       const offset = ({ line, ch }) => lines.slice(0, line).reduce((sum, one) => sum + one.length + 1, 0) + ch;
       for (const change of [...changes].sort((a, b) => offset(b.from) - offset(a.from))) {
@@ -944,12 +1029,12 @@ test("a key a letter away from a library key is offered, written everywhere the 
   assert.equal(editor.getValue(), "As [@taylor2026, p. 3; @dale2025] and @taylor2026.\nAlso @taylr20266.");
   const [said] = notices;
   assert.match(said.text, /Changed \u2068@taylr2026\u2069 to \u2068@taylor2026\u2069 in this note\. Undo$/);
-  said.links[0].click();
+  said.buttons[0].click();
   assert.equal(editor.getValue(), text);
   // Undo leaves a note changed since alone.
   IbisPlugin.changeKey(editor, "taylr2026", "taylor2026");
   editor.value += " More.";
-  notices.at(-1).links[0].click();
+  notices.at(-1).buttons[0].click();
   assert.match(editor.getValue(), /@taylor2026\.\nAlso @taylr20266\. More\.$/);
 });
 
@@ -1034,7 +1119,7 @@ test("with no library named, a looked-up reference goes into the Ibis app's libr
   assert.equal(opened.inputEl.value, "lin2025");
   const [added] = notices;
   assert.equal(added.text, "Added \u2068@lin2025\u2069 to \u2068My References.bib\u2069. Undo");
-  await added.links[0].click();
+  await added.buttons[0].click();
   assert.deepEqual(await readFile(library), before);
   assert.equal(notices.at(-1), "Removed \u2068@lin2025\u2069 again.");
 });

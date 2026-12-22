@@ -4,8 +4,9 @@ mod download;
 pub(crate) mod gist;
 pub(crate) mod http;
 mod integrate;
-mod legal;
+pub(crate) mod legal;
 mod lookup_input;
+mod medical;
 mod providers;
 mod review;
 mod software;
@@ -15,6 +16,7 @@ pub(crate) mod zenodo;
 include!(concat!(env!("OUT_DIR"), "/catalogues.rs"));
 
 use crate::request::RecordsRequest;
+use crate::service::verification::RelatedDirection;
 use crate::{Cancellation, DispatchResult, Engine};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::settings::OnlineService;
@@ -98,6 +100,9 @@ const JSON: &str = "application/json";
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LookupRequest {
+    /// Ask OpenAlex for the first five related works. Requires an exact OpenAlex work ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub related: Option<RelatedDirection>,
     /// Identifier, software package (`pypi:NAME`, `cran:NAME`, `npm:NAME`, `github:OWNER/REPO`, a Zenodo record
     /// or a `CITATION.cff` path), Wikidata QID, public URL, legal citation, pasted reference, title or search text.
     /// Use either this or a PDF.
@@ -111,12 +116,23 @@ pub struct LookupRequest {
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct LookupResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub related: Option<LookupRelatedWorks>,
     /// The id a citation of this lookup names, with `record` beside it.
     pub id: ItemRef,
     pub record: Value,
     pub citation: String,
     /// A freely available PDF link reported by OpenAlex.
     pub open_pdf: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct LookupRelatedWorks {
+    pub source: OnlineService,
+    pub work: String,
+    pub direction: RelatedDirection,
+    /// Review candidates only. No automatic addition or replacement.
+    pub records: Vec<Value>,
 }
 
 pub(crate) fn lookup_library() -> LibraryId {
@@ -326,12 +342,24 @@ fn answer<T: Serialize>(data: T, text: String, findings: bool) -> Answer<T> {
 }
 
 pub(crate) fn lookup(engine: &Engine, request: LookupRequest, cancel: &Cancellation) -> Answer<LookupResult> {
-    // A pasted reference or a CITATION.cff file is read here, with no request.
-    if !lookup_input::local(&request) {
-        engine.check_online_actions(cancel)?;
-    }
+    cancel.check()?;
+    let related = request
+        .related
+        .map(|direction| {
+            let digits = lookup_openalex::id(request.identifier.trim()).ok_or_else(input)?;
+            Ok::<_, EngineError>((direction, digits))
+        })
+        .transpose()?;
     let (record, open_pdf) = lookup_input::record(engine, &request, cancel)?;
-    let result = preview_lookup(engine, record, open_pdf, request.style, cancel)?;
+    let mut result = preview_lookup(engine, record, open_pdf, request.style, cancel)?;
+    if let Some((direction, digits)) = related {
+        result.related = Some(lookup_openalex::related(
+            &engine.online_http(cancel)?,
+            digits,
+            direction,
+        )?);
+        cancel.check()?;
+    }
     let text = result.citation.clone();
     answer(result, text, false)
 }
@@ -365,6 +393,7 @@ pub(crate) fn preview_lookup(
         return Err(input());
     };
     Ok(LookupResult {
+        related: None,
         id: found.id.clone(),
         record,
         citation: text,

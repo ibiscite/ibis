@@ -63,9 +63,12 @@ pub enum SystemAction {
     McpSetup {
         client: String,
     },
-    /// Live desktop search uses the same device grants as Spotlight.
+    /// Live OS search. Only granted libraries on this device are eligible.
     DesktopSearch {
         query: String,
+    },
+    DesktopReferences {
+        ids: Vec<String>,
     },
     SpotlightLibraries {},
     SpotlightPage {
@@ -107,9 +110,24 @@ pub struct SystemReferenceChanged {
     pub review: Option<CitationReview>,
 }
 
+/// Desktop providers receive only display fields and an opaque selector.
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct DesktopRow {
+    pub id: String,
+    pub title: String,
+    pub authors: Vec<String>,
+    pub year: Option<String>,
+    pub full_byline: String,
+    pub kind: super::picker::PickerRowKind,
+    pub item_type: Option<String>,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum SystemActionResult {
+    DesktopResults {
+        rows: Vec<DesktopRow>,
+    },
     References {
         references: Vec<SystemReference>,
     },
@@ -142,13 +160,13 @@ pub enum SystemActionResult {
     },
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "choice", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum AiAdditionDecision {
     Add { id: String },
     DontAdd { id: String },
     Keep { id: String },
-    KeepAll {},
+    KeepAll { ids: Vec<String> },
     Remove { id: String },
     Acknowledge { id: String },
 }
@@ -160,6 +178,7 @@ pub struct AiAdditionState {
     pub previous: Option<usize>,
     pub next: Option<usize>,
     pub unreviewed: Vec<AiAddition>,
+    pub keep_all: Option<AiAdditionDecision>,
     pub confirmation: Option<AiAdditionConfirmation>,
     pub receipt: Option<AiAdditionReceipt>,
     pub authorize_zotero: bool,
@@ -169,8 +188,7 @@ pub struct AiAdditionState {
 pub struct AiAddition {
     pub id: String,
     pub title: String,
-    pub app: String,
-    pub library: String,
+    pub detail: String,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

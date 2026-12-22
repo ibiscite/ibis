@@ -8,6 +8,7 @@ use ibis_core::contract::picker::{
     PasteUncertainty, PickerDeliverRequest, PickerDeliverResult, PickerDeliveryReceiptRequest, PickerEditorDelivery,
     PickerFix,
 };
+use ibis_core::contract::write::{WriteLookup, WriteResolution, WriteTarget};
 use ibis_core::contract::{ClipboardContent, ErrorCode, ItemRef, Language};
 use ibis_core::destination::{
     AppId, AppPaste, CitationHost, CopyReason, Decision, PastePermission, System, Target, citation_host, decide,
@@ -22,6 +23,7 @@ type Destination<'a> = Option<(&'a AppId, Option<&'a str>)>;
 /// The target and native proofs for this opening. Policy is checked again
 /// under both writer leases before an effect can paste.
 pub(super) struct Context<'a> {
+    pub session: Option<&'a str>,
     pub until: Instant,
     pub system: System,
     pub destination: Destination<'a>,
@@ -39,6 +41,7 @@ pub(super) struct Context<'a> {
 impl Default for Context<'_> {
     fn default() -> Self {
         Self {
+            session: None,
             until: Instant::now() + crate::Deadline::Delivery.duration(),
             system: crate::SYSTEM,
             destination: None,
@@ -126,6 +129,25 @@ pub(super) fn opening_refusal(
         Grants::beside(settings).paste_for(app, identity)
     })
     .err()
+}
+
+/// Whether the app in front is a Writer whose Ibis add-on is ready. The add-on
+/// inserts the citation itself, so it needs no permission to send keys; only
+/// someone who turned paste off keeps a copy.
+pub(super) fn writer_ready(app: Option<&AppId>, paste: Option<bool>) -> bool {
+    app.is_some_and(|app| inserts_in_writer(app, paste)) && crate::libreoffice::ready()
+}
+
+fn inserts_in_writer(app: &AppId, paste: Option<bool>) -> bool {
+    paste != Some(false) && app.system == crate::SYSTEM && citation_host(app) == Some(CitationHost::Writer)
+}
+
+/// Whether nothing but sending the paste keys is refused.
+pub(super) fn only_keys_refused(reason: Option<CopyReason>) -> bool {
+    matches!(
+        reason,
+        None | Some(CopyReason::PasteOff | CopyReason::PasteUnavailable | CopyReason::AccessibilityRequired)
+    )
 }
 
 pub(super) fn plan(
@@ -437,6 +459,39 @@ impl<'a> Context<'a> {
     }
 }
 
+/// Reconstruct only the display of an observed effect. No native request,
+/// draft, history update or login action runs on the lookup path.
+pub(super) fn resolve_write(
+    settings: &Path,
+    request: WriteLookup,
+    language: Language,
+    preferences: &settings::Portable,
+) -> Result<WriteResolution, ibis_core::contract::EngineError> {
+    let outcome = crate::delivered::Deliveries::beside(settings)
+        .lookup(&request)
+        .map_err(|_| ErrorCode::SourceUnavailable)?
+        .ok_or(ErrorCode::NotFound)?;
+    let receipt = outcome.effect.and_then(|effect| {
+        let mut restored = receipt(
+            crate::SYSTEM,
+            PickerDeliveryReceiptRequest {
+                delivery: request.operation.try_into().ok()?,
+                effect,
+                target_label: None,
+                attempted_paste: !matches!(effect, DeliveryEffect::Copied { reason: None }),
+                language,
+                word_refused: false,
+                word_automation_denied: false,
+            },
+            preferences,
+            None,
+        );
+        restored.counts_for_login = false;
+        Some(restored)
+    });
+    Ok(WriteResolution { outcome, receipt })
+}
+
 /// The transport holds this turn through the acknowledgement. The leases
 /// order format, library publication, and app policy with the native effect.
 pub(super) fn deliver(
@@ -547,15 +602,32 @@ pub(super) fn deliver(
         };
         // Claim before even an engine-side effect (LyX, Writer, project append).
         let word_fields = saved.is_none_or(|settings| settings.portable.word_fields());
-        let route = context.write_plan(plan.action, request.intent, word_fields);
+        // The button offered the insert, and the add-on can do it without a paste.
+        let inserts = matches!(
+            request.intent,
+            DeliveryIntent::Return {
+                shown: DeliveryAction::Paste,
+                ..
+            }
+        ) && only_keys_refused(reason)
+            && context
+                .destination
+                .is_some_and(|(app, _)| inserts_in_writer(app, saved.and_then(|settings| settings.portable.paste)));
+        let action = if inserts { DeliveryAction::Paste } else { plan.action };
+        let route = context.write_plan(action, request.intent, word_fields);
         let word = (bibliography.is_none() && matches!(route, Write::Word | Write::Pane { fields: true }))
             .then(|| checked.citation().word_citation())
             .flatten();
         let held_for_word = word.is_some() || matches!(route, Write::Pane { .. });
         let claims = crate::delivered::Deliveries::beside(settings_path);
+        let target = if held_for_word || action != DeliveryAction::Copy {
+            WriteTarget::Document
+        } else {
+            WriteTarget::Clipboard
+        };
         check_time()?;
         if !claims
-            .claim(&request.delivery, held_for_word)
+            .claim(&request.delivery, target, context.session)
             .map_err(|_| ErrorCode::SourceUnavailable)?
         {
             return Err(ErrorCode::AlreadyDelivered.into());
@@ -571,6 +643,9 @@ pub(super) fn deliver(
         {
             match engine.append_writing_prepared(writing, checked.citation(), &cancel) {
                 Some(crate::ProjectMutation::Appended { undo, .. }) => {
+                    claims
+                        .project(&request.delivery, Some(undo.as_str().into()))
+                        .map_err(|_| ErrorCode::SourceUnavailable)?;
                     project_append = Some(crate::write::project::undo_notice(
                         writing.name.clone(),
                         undo,
@@ -620,6 +695,7 @@ pub(super) fn deliver(
                 saved.portable.bibliography_format() == ibis_core::contract::settings::BibliographyFormat::PlainText
             });
         let undo = project_append.as_ref().map(|notice| notice.token.clone());
+        let editor_copy = context.editor.as_ref().map(|editor| editor.copy);
         let grant = PickerDeliverResult {
             text: content.text.to_owned(),
             html: content.html.filter(|_| !plain_bibliography).map(str::to_owned),
@@ -645,13 +721,36 @@ pub(super) fn deliver(
             && let Some(token) = undo
             && let Some(path) = writing.and_then(|project| project.bibliography.as_deref())
             && let Ok(store) = engine.project_store()
+            && crate::write::bib::undo(&store, path, &token, &cancel).is_ok()
         {
-            let _ = crate::write::bib::undo(&store, path, &token, &cancel);
+            claims
+                .project(&request.delivery, None)
+                .map_err(|_| ErrorCode::SourceUnavailable)?;
         }
         engine.citations().invalidate(SessionId::PICKER);
-        if held_for_word && matches!(result, Ok(DeliveryAck::Declined)) {
+        // An editor accepts the text but does not acknowledge insertion.
+        // For a direct send, the native write is only the optional copy.
+        let immediate = match (&result, destination_send) {
+            (Ok(ack), Some(send)) => Some(DeliveryEffect::DestinationSent {
+                send,
+                copied: *ack == DeliveryAck::Written,
+            }),
+            (Ok(DeliveryAck::Declined), _) => Some(DeliveryEffect::WriteFailed {}),
+            (Ok(DeliveryAck::Written), _) if editor_copy.is_some() => {
+                Some(if matches!(request.intent, DeliveryIntent::Copy {}) {
+                    DeliveryEffect::Copied { reason: None }
+                } else {
+                    DeliveryEffect::DestinationSent {
+                        send: DestinationSend::Unconfirmed,
+                        copied: editor_copy == Some(true),
+                    }
+                })
+            }
+            _ => None,
+        };
+        if let Some(effect) = immediate {
             claims
-                .finish(&request.delivery, DeliveryEffect::WriteFailed {})
+                .finish(&request.delivery, effect)
                 .map_err(|_| ErrorCode::SourceUnavailable)?;
         }
         // The optional clipboard write cannot undo a send already handed off.
@@ -834,6 +933,7 @@ mod tests {
         ] {
             let grant = desktop_grant(system, id, "apa", None, None, return_to(DeliveryAction::Paste));
             assert_eq!(grant.text, "(Vale, 2024)");
+            assert_eq!(grant.give_back, system == System::Macos && expected_paste);
             assert_eq!(grant.word.is_some(), id == "WINWORD.EXE", "{id}");
             assert_eq!(
                 grant.plan.action == DeliveryAction::Paste,

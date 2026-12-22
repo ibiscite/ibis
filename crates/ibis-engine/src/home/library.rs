@@ -4,8 +4,6 @@
 //! ORCID and free copies from Unpaywall, as far as each is switched on. For a
 //! `.bib`, the fixes come back ready for Review Changes; for other libraries
 //! they are only reported.
-#[cfg(test)]
-mod tests;
 
 use super::{HomeResult, Work, document::report};
 use crate::method::methods::{CheckIdentifiers, OpenAccess, SuggestNames};
@@ -15,7 +13,7 @@ use crate::picker::{
     session::{palette::Links, peek},
 };
 use crate::settings::{LibrarySetting, Settings};
-use ibis_core::contract::home::{HomeBrowsePage, HomeLibraryQuery, HomeLibraryRow};
+use ibis_core::contract::home::{HomeBrowsePage, HomeSourceQuery, HomeSourceRow};
 use ibis_core::contract::home::{HomeFinding, HomeFindingKind, HomeLibraryOverview, HomeTarget};
 use ibis_core::contract::picker::{PickerPeek, PickerRow};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryObject};
@@ -69,7 +67,7 @@ impl Work {
         &self,
         source: Option<&LibrarySetting>,
         saved: &Settings,
-        query: HomeLibraryQuery,
+        query: HomeSourceQuery,
     ) -> HomeLibraryOverview {
         let (name, kind, path, bib) = match source {
             None => (self.words.get("local-library"), String::new(), None, false),
@@ -103,9 +101,13 @@ impl Work {
             .and_then(|()| self.engine.search_index())
             .and_then(|index| self.browse(&index, query, saved))
             .map(|(count, page)| (count, Some(page))),
-            None => store::load(&self.settings)
-                .and_then(|library| library.snapshot())
-                .map(|snapshot| (crate::health::counts(&snapshot).values().sum(), None)),
+            None => self.engine.open_committed(&self.settings).and_then(|id| {
+                let snapshot = self.engine.snapshot()?;
+                Ok((
+                    crate::health::counts(&snapshot).get(&id).copied().unwrap_or_default(),
+                    None,
+                ))
+            }),
         };
         let (references, page, problem) = match read {
             Ok((count, page)) => (
@@ -151,7 +153,7 @@ impl Work {
     fn browse(
         &self,
         index: &SnapshotIndex,
-        mut query: HomeLibraryQuery,
+        mut query: HomeSourceQuery,
         saved: &Settings,
     ) -> Result<(usize, HomeBrowsePage), EngineError> {
         const PAGE: usize = 20;
@@ -217,7 +219,7 @@ impl Work {
                         );
                     }
                 }
-                Some(HomeLibraryRow {
+                Some(HomeSourceRow {
                     item: row.id,
                     title: row.title,
                     byline: row.full_byline,
@@ -422,694 +424,572 @@ impl Work {
 }
 
 use super::Words;
-use crate::library::store::{self, Item, Library, unavailable};
-use ibis_core::contract::home::{
-    HomeLibraryPage, HomeLibraryRequest, LibraryButton, LibraryCommand, LibraryInput, LibraryRow,
+use crate::library::{
+    identity::random_id,
+    merge::{self, Decision},
+    store::{LocalLibrary, pdf_path, read_objects, read_pdf, unavailable},
 };
-use ibis_core::contract::{CitationKey, CitationKeySource, Csl, LibraryId, Record};
-use serde::{Deserialize, Serialize};
+use ibis_core::{
+    contract::{Collection, Csl, ItemRef, Record, Snapshot, SnapshotObject, home::*},
+    search::SearchOptions,
+    summary::{RecordSummary, capped},
+};
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
+use std::sync::Arc;
 
-#[derive(Serialize, Deserialize)]
-#[serde(tag = "version")]
-enum Saved {
-    #[serde(rename = "1")]
-    V1 { query: Filter },
-}
+const SAVED_SEARCH_VERSION: i64 = 1;
+const PAGE_ROWS: usize = 300;
 
-#[derive(Clone, Default, Serialize, Deserialize)]
-struct Filter {
-    query: String,
-    collection: String,
-    trash: bool,
-    sort: Sort,
-    source: Option<LibraryId>,
-}
-
-#[derive(Clone, Copy, Default, Serialize, Deserialize)]
-enum Sort {
-    #[default]
-    Relevance,
-    Title,
-    Year,
-}
-
-#[derive(Default)]
-pub(crate) struct Browser {
-    page: Option<HomeLibraryPage>,
-    filter: Filter,
-    // Hold only the revisions actually shown, never trust rows from the client.
-    shown: BTreeMap<String, u64>,
-    selected: Vec<String>,
-    source: Option<LibraryId>,
-    preview: Vec<Item>,
-    undo: Vec<Item>,
-}
-
-fn text(record: &Record, key: &str) -> String {
-    record
-        .csl
-        .get(key)
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned()
-}
-
-fn year(record: &Record) -> String {
-    record
-        .csl
-        .get("issued")
-        .and_then(|v| v.pointer("/date-parts/0/0"))
-        .map(|y| y.as_str().map(str::to_owned).unwrap_or_else(|| y.to_string()))
-        .unwrap_or_default()
-}
-
-fn byline(record: &Record) -> String {
-    record
-        .csl
-        .get("author")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|a| a.get("literal").or_else(|| a.get("family")).and_then(Value::as_str))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn key(record: &Record) -> String {
-    record.citation_key().ok().flatten().unwrap_or_default().to_owned()
-}
-
-fn row(item: &Item, selected: bool) -> LibraryRow {
-    let r = &item.record;
-    LibraryRow {
-        id: r.id.key.clone(),
-        title: ibis_core::model::strip_markup(&text(r, "title")),
-        detail: [byline(r), year(r), key(r), item.collection.clone()]
+pub(crate) fn browse(request: HomeBrowseRequest, settings: &Path) -> Result<HomeLibraryView, EngineError> {
+    let library = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
+    let read = library.db.unchecked_transaction().map_err(unavailable)?;
+    let objects = read_objects(&read, &library.id)?;
+    let review = merge::review(&read, &library.id)?;
+    let words = Words(request.language);
+    let settings = request.query;
+    let mut query = settings.clone();
+    text(&query.query, 4096)?;
+    if let Some(name) = &settings.saved_search {
+        let text: String = read
+            .query_row(
+                "SELECT query FROM saved_searches WHERE id=? AND version=?",
+                params![name, SAVED_SEARCH_VERSION],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(unavailable)?
+            .ok_or(ErrorCode::NotFound)?;
+        query = serde_json::from_str(&text).map_err(unavailable)?;
+        query.selected = settings.selected;
+        query.saved_search = settings.saved_search.clone();
+    }
+    let mut collections = Vec::new();
+    let mut membership: BTreeMap<ItemRef, Vec<String>> = BTreeMap::new();
+    let mut pdfs = BTreeSet::new();
+    for object in &objects {
+        match object {
+            LibraryObject::Collection(collection) if review.resolve(&collection.id) == Some(&collection.id) => {
+                collections.push(HomeLibraryChoice {
+                    id: collection.id.key.clone(),
+                    title: collection.name.clone(),
+                });
+                for item in &collection.items {
+                    membership
+                        .entry(item.clone())
+                        .or_default()
+                        .push(collection.id.key.clone());
+                }
+            }
+            LibraryObject::Attachment(attachment)
+                if attachment.media_type == "application/pdf"
+                    && review.resolve(&attachment.id) == Some(&attachment.id) =>
+            {
+                pdfs.extend(attachment.parent.iter().cloned());
+            }
+            _ => {}
+        }
+    }
+    collections.sort_by(|a, b| {
+        a.title
+            .to_lowercase()
+            .cmp(&b.title.to_lowercase())
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    let missing = query
+        .collection
+        .as_ref()
+        .is_some_and(|id| !collections.iter().any(|choice| &choice.id == id));
+    let matches = |record: &Record| {
+        let live = if query.trash {
+            review.trashed.contains(&record.id)
+        } else {
+            review.resolve(&record.id) == Some(&record.id)
+        };
+        live && query.collection.as_ref().is_none_or(|collection| {
+            membership
+                .get(&record.id)
+                .is_some_and(|items| items.contains(collection))
+        }) && query
+            .pdf
+            .is_none_or(|filter| pdfs.contains(&record.id) == (filter == HomeLibraryPdf::With))
+    };
+    let mut records: Vec<_> = objects
+        .iter()
+        .filter_map(LibraryObject::as_record)
+        .filter(|record| matches(record))
+        .collect();
+    if !query.query.trim().is_empty() {
+        let snapshot = Snapshot::new(objects.clone()).map_err(unavailable)?;
+        let index = SnapshotIndex::new(Arc::new(snapshot));
+        let ids = records.iter().map(|record| &record.id).collect();
+        let parsed = ParsedQuery::parse(&query.query, &|| false).ok_or(ErrorCode::BadInput)?;
+        let (hits, _) = index
+            .search_parsed(
+                &parsed,
+                records.len(),
+                SearchScope {
+                    items: Some(&ids),
+                    libraries: None,
+                },
+                SearchOptions::default(),
+                &|| false,
+            )
+            .ok_or(ErrorCode::BadInput)?;
+        let by_id: BTreeMap<_, _> = records.into_iter().map(|record| (&record.id, record)).collect();
+        records = hits
             .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · "),
-        selected,
+            .filter_map(|hit| by_id.get(hit.item.object.id()).copied())
+            .collect();
     }
-}
-
-fn input(words: Words, id: &str, value: String, choices: Vec<String>) -> LibraryInput {
-    LibraryInput {
-        label: words.get(id),
-        value,
-        choices,
-    }
-}
-
-fn choices(words: Words, id: &str, options: &[&str], index: usize) -> LibraryInput {
-    let choices: Vec<_> = options.iter().map(|id| words.get(id)).collect();
-    input(words, id, choices[index].clone(), choices)
-}
-
-fn button(words: Words, command: LibraryCommand, id: &str) -> LibraryButton {
-    LibraryButton {
-        label: words.get(id),
-        command,
-    }
-}
-
-fn assign_key(record: &mut Record, proposed: String, taken: &mut BTreeSet<String>) -> Result<(), EngineError> {
-    let value = if proposed.is_empty() {
-        crate::write::citation_key(&ibis_core::citable::CitableFields::new(record.csl.to_map()), |s| {
-            taken.contains(&s.to_lowercase())
+    let mut rows: Vec<_> = records
+        .iter()
+        .map(|record| {
+            let (title, author, year, _) = fields(record);
+            let row = HomeLibraryRow {
+                item: record.id.clone(),
+                revision: review
+                    .revision(&record.id)
+                    .cloned()
+                    .ok_or(ErrorCode::SourceUnavailable)?,
+                title: if title.is_empty() {
+                    words.get("picker-native-untitled")
+                } else {
+                    capped(&title, 300)
+                },
+                author: capped(&author, 240),
+                year,
+                notes: String::new(),
+                has_pdf: pdfs.contains(&record.id),
+                collections: membership.get(&record.id).cloned().unwrap_or_default(),
+            };
+            Ok((row, record))
         })
-        .ok_or(ErrorCode::BadInput)?
+        .collect::<Result<_, EngineError>>()?;
+    match query.sort.unwrap_or(if query.query.trim().is_empty() {
+        HomeLibrarySort::DateAdded
     } else {
-        proposed
+        HomeLibrarySort::Relevance
+    }) {
+        HomeLibrarySort::DateAdded => {
+            rows.sort_by(|(_, a), (_, b)| b.added_at.cmp(&a.added_at).then_with(|| a.id.cmp(&b.id)))
+        }
+        HomeLibrarySort::Title => rows.sort_by_cached_key(|(row, _)| row.title.to_lowercase()),
+        HomeLibrarySort::Author => rows.sort_by_cached_key(|(row, _)| row.author.to_lowercase()),
+        HomeLibrarySort::Year => rows.sort_by(|(a, _), (b, _)| b.year.cmp(&a.year)),
+        HomeLibrarySort::Relevance => {}
+    }
+    let count = rows.len();
+    let selected = rows
+        .iter()
+        .find(|(row, _)| query.selected.as_ref() == Some(&row.item))
+        .map(|(row, record)| {
+            let (title, author, year, notes) = fields(record);
+            HomeLibraryRow {
+                title,
+                author,
+                year,
+                notes,
+                ..row.clone()
+            }
+        });
+    let summary = if missing {
+        words.get("home-local-unavailable-filter")
+    } else if count == 0 {
+        words.get(
+            if !query.query.is_empty() || query.collection.is_some() || query.pdf.is_some() {
+                "home-local-no-matches"
+            } else if query.trash {
+                "home-local-trash-empty"
+            } else {
+                "home-local-ready"
+            },
+        )
+    } else if count > PAGE_ROWS {
+        words.counted("home-local-limited", &[("shown", PAGE_ROWS), ("count", count)])
+    } else {
+        words.counted("home-library-references", &[("count", count)])
     };
-    if !ibis_core::contract::usable_citation_key(&value) {
-        return Err(ErrorCode::BadInput.into());
-    }
-    let old = key(record);
-    if old != value && !old.is_empty() {
-        record.aliases.push(old);
-    }
-    record.aliases.retain(|s| s != &value);
-    taken.insert(value.to_lowercase());
-    record.citation_keys = vec![CitationKey {
-        value,
-        source: CitationKeySource::CslJsonCitationKey,
-    }];
-    Ok(())
+    let mut statement = read
+        .prepare("SELECT id,name FROM saved_searches WHERE version=? ORDER BY name COLLATE NOCASE,id")
+        .map_err(unavailable)?;
+    let saved_searches = statement
+        .query_map([SAVED_SEARCH_VERSION], |row| {
+            Ok(HomeLibraryChoice {
+                id: row.get(0)?,
+                title: row.get(1)?,
+            })
+        })
+        .map_err(unavailable)?
+        .collect::<Result<_, _>>()
+        .map_err(unavailable)?;
+    Ok(HomeLibraryView {
+        query,
+        rows: rows.into_iter().take(PAGE_ROWS).map(|(row, _)| row).collect(),
+        selected,
+        collections,
+        saved_searches,
+        summary,
+        words: library_words(words),
+    })
 }
 
-fn edit(
-    library: &Library,
-    old: Option<&Item>,
-    values: &[String],
-    taken: &mut BTreeSet<String>,
-) -> Result<Item, EngineError> {
-    let [title, author, date, cite, collection, venue] = values else {
+fn fields(record: &Record) -> (String, String, String, String) {
+    let summary = RecordSummary::of(|key| record.csl.get(key));
+    (
+        summary.title.unwrap_or_default(),
+        summary
+            .authors
+            .into_iter()
+            .map(|author| author.name)
+            .collect::<Vec<_>>()
+            .join("; "),
+        summary.year.unwrap_or_default(),
+        record
+            .csl
+            .get("note")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+    )
+}
+
+fn library_words(words: Words) -> HomeLibraryWords {
+    let get = |id: &str| words.get(id);
+    HomeLibraryWords {
+        search: get("picker-search-label"),
+        add: get("home-add-reference"),
+        save: get("home-local-save"),
+        edit: get("home-local-edit"),
+        title: get("home-local-title"),
+        author: get("home-local-author"),
+        year: get("home-local-year"),
+        notes: get("home-local-notes"),
+        cite: get("home-local-cite"),
+        trash: get("home-local-trash"),
+        move_to_trash: get("home-local-move-to-trash"),
+        restore: get("home-local-restore"),
+        collections: get("home-local-collections"),
+        new_collection: get("home-local-new-collection"),
+        add_to_collection: get("home-local-add-to-collection"),
+        saved_searches: get("home-local-saved-searches"),
+        save_search: get("home-local-save-search"),
+        name: get("home-local-name"),
+        all: get("home-local-all"),
+        sort: get("home-local-sort"),
+        date_added: get("home-local-date-added"),
+        relevance: get("home-local-relevance"),
+        with_pdf: get("home-local-with-pdf"),
+        without_pdf: get("home-local-without-pdf"),
+        import_files: get("home-local-import"),
+        back: get("home-local-back"),
+        cancel: get("home-cancel"),
+        documents: get("home-documents"),
+        empty: get("home-local-ready"),
+        pdf: get("home-local-pdf"),
+        refresh: get("home-refresh"),
+    }
+}
+
+fn text(value: &str, limit: usize) -> Result<&str, EngineError> {
+    let value = value.trim();
+    if value.len() > limit || value.contains('\0') {
         return Err(ErrorCode::BadInput.into());
-    };
+    }
+    Ok(value)
+}
+
+fn edited_fields(
+    prior: Option<&Record>,
+    title: &str,
+    author: &str,
+    year: &str,
+    notes: &str,
+) -> Result<Csl, EngineError> {
+    let (title, author, year) = (text(title, 4096)?, text(author, 4096)?, text(year, 128)?);
+    text(notes, 64 * 1024)?;
     if title.is_empty() {
         return Err(ErrorCode::BadInput.into());
     }
-    let mut item = match old {
-        Some(item) => item.clone(),
-        None => {
-            let mut csl = Csl::new();
-            csl.insert("type".into(), json!("article-journal"));
-            Item {
-                record: Record {
-                    id: library.new_id()?,
-                    added_at: None,
-                    csl,
-                    citation_keys: vec![],
-                    aliases: vec![],
-                    warnings: vec![],
-                    identifiers: vec![],
-                },
-                collection: String::new(),
-                origin: None,
-                trash: false,
-                redirect: None,
-                revision: 0,
-            }
-        }
-    };
-    let r = &mut item.record;
-    item.collection.clone_from(collection);
-    r.csl.insert("title".into(), json!(title));
-    if *venue != text(r, "container-title") {
-        set_text(r, "container-title", venue);
-    }
-    // Leave structured imported dates and names intact unless edited.
-    if *author != byline(r) {
-        r.csl.remove("author");
-        if !author.is_empty() {
-            r.csl.insert("author".into(), json!([{"literal":author}]));
-        }
-    }
-    if *date != year(r) {
-        r.csl.remove("issued");
-        if !date.is_empty() {
-            let number = date
-                .parse::<u16>()
-                .ok()
-                .filter(|n| (1..=9999).contains(n))
-                .ok_or(ErrorCode::BadInput)?;
-            r.csl.insert("issued".into(), json!({"date-parts":[[number]]}));
-        }
-    }
-    assign_key(r, cite.clone(), taken)?;
-    Ok(item)
-}
-
-fn set_text(record: &mut Record, name: &str, value: &str) {
-    if value.is_empty() {
-        record.csl.remove(name);
-    } else {
-        record.csl.insert(name.into(), json!(value));
-    }
-}
-
-impl Browser {
-    pub(crate) fn turn(
-        &mut self,
-        settings: &Path,
-        request: HomeLibraryRequest,
-    ) -> Result<HomeLibraryPage, EngineError> {
-        use LibraryCommand::*;
-        let words = Words(request.language);
-        let mut values = request.values;
-        let mut indices = Vec::new();
-        let last = self.page.as_ref();
-        let revision = last.map_or(0, |p| p.revision);
-        if let Some(cmd) = request.command {
-            let previous = last
-                .filter(|p| {
-                    request.revision == revision
-                        && p.buttons.iter().any(|b| b.command == cmd)
-                        && values.len() == p.fields.len()
-                })
-                .ok_or(ErrorCode::BadInput)?;
-            for (value, field) in values.iter_mut().zip(&previous.fields) {
-                if value.len() > 4096 {
-                    return Err(ErrorCode::ResourceLimit.into());
+    let mut csl = prior.map(|record| record.csl.clone()).unwrap_or_else(|| {
+        let mut csl = Csl::new();
+        csl.insert("type".into(), json!("article-journal"));
+        csl
+    });
+    let previous = prior.map(fields).unwrap_or_default();
+    for (key, unchanged, value) in [
+        ("title", title == previous.0, Some(json!(title))),
+        (
+            "author",
+            author == previous.1,
+            (!author.is_empty()).then(|| {
+                json!(
+                    author
+                        .split(';')
+                        .map(str::trim)
+                        .filter(|name| !name.is_empty())
+                        .map(|name| {
+                            match name.split_once(',') {
+                                Some((family, given)) => json!({"family":family.trim(), "given":given.trim()}),
+                                None => json!({"literal":name}),
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                )
+            }),
+        ),
+        (
+            "issued",
+            year == previous.2,
+            (!year.is_empty()).then(|| {
+                year.parse::<i32>()
+                    .map_or_else(|_| json!({"literal":year}), |year| json!({"date-parts":[[year]]}))
+            }),
+        ),
+        (
+            "note",
+            notes == previous.3,
+            (!notes.trim().is_empty()).then(|| json!(notes)),
+        ),
+    ] {
+        if !unchanged {
+            match value {
+                Some(value) => {
+                    csl.insert(key.into(), value);
                 }
-                indices.push(if field.choices.is_empty() {
-                    *value = value.trim().to_owned();
-                    0
-                } else {
-                    field
-                        .choices
-                        .iter()
-                        .position(|s| s == value)
-                        .ok_or(ErrorCode::BadInput)?
-                });
+                None => {
+                    csl.remove(key);
+                }
             }
-            if previous.buttons.iter().any(|b| b.command == Search) {
-                let ids: BTreeSet<_> = request.selected.iter().collect();
-                self.selected = previous
-                    .rows
-                    .iter()
-                    .filter(|r| ids.contains(&r.id))
-                    .map(|r| r.id.clone())
-                    .collect();
-                if ids.len() != self.selected.len() {
+        }
+    }
+    Ok(csl)
+}
+
+fn stale_edit() -> EngineError {
+    EngineError::because(ErrorCode::BadInput, ErrorReason::AdditionChanged)
+}
+
+impl Work {
+    /// Only a live committed reference can open the copy owned by this profile.
+    pub(super) fn library_pdf(&self, item: &ItemRef) -> Result<Option<String>, EngineError> {
+        let local = LocalLibrary::connect(&crate::settings::library_root(&self.settings)?)?;
+        if item.library != local.id {
+            return Ok(None);
+        }
+        let snapshot = merge::committed(&local.db, &local.id)?;
+        if snapshot.get(item).and_then(|row| row.object.as_record()).is_none() {
+            return Ok(None);
+        }
+        for object in snapshot.objects() {
+            self.cancel.check()?;
+            if let LibraryObject::Attachment(file) = &object.object
+                && file.parent.as_ref() == Some(item)
+                && file.media_type == "application/pdf"
+                && let Some(hash) = &file.content_hash
+                && read_pdf(&local.root, hash).is_ok()
+            {
+                let path = pdf_path(&local.root, hash)?;
+                return url::Url::from_file_path(path)
+                    .map(|uri| Some(uri.into()))
+                    .map_err(|()| ErrorCode::BadInput.into());
+            }
+        }
+        Ok(None)
+    }
+
+    pub(super) fn change_library(&self, change: HomeLibraryChange) -> Result<Option<ItemRef>, EngineError> {
+        use HomeLibraryChange::*;
+        let mut local = LocalLibrary::connect(&crate::settings::library_root(&self.settings)?)?;
+        let trashing = matches!(change, Trash { .. });
+        let selected = match change {
+            Add {
+                title,
+                author,
+                year,
+                notes,
+            } => Some(
+                local
+                    .add(edited_fields(None, &title, &author, &year, &notes)?, None, None)?
+                    .item,
+            ),
+            Edit {
+                item,
+                revision,
+                title,
+                author,
+                year,
+                notes,
+            } => {
+                let object = read_objects(&local.db, &local.id)?
+                    .into_iter()
+                    .find(|object| object.id() == &item)
+                    .ok_or(ErrorCode::NotFound)?;
+                let original = SnapshotObject::new(object).map_err(unavailable)?;
+                let fields = edited_fields(original.object.as_record(), &title, &author, &year, &notes)?;
+                Some(
+                    local
+                        .edit_reviewed(&item, &original.fingerprints.full, &revision, fields)?
+                        .item,
+                )
+            }
+            Trash { item, revision } | Restore { item, revision } => {
+                let trash = trashing;
+                let review = local.review()?;
+                if review.revision(&item) != Some(&revision)
+                    || if trash {
+                        review.resolve(&item) != Some(&item)
+                    } else {
+                        !review.trashed.contains(&item)
+                    }
+                    || !read_objects(&local.db, &local.id)?
+                        .iter()
+                        .any(|object| object.id() == &item && object.as_record().is_some())
+                {
+                    return Err(stale_edit());
+                }
+                local.decide(&review, &item, Decision::Trash(trash))?;
+                (!trash).then_some(item)
+            }
+            CreateCollection { name } => {
+                let name = text(&name, 256)?;
+                if name.is_empty() {
                     return Err(ErrorCode::BadInput.into());
                 }
-            }
-        } else {
-            self.selected = request.selected;
-            self.preview.clear();
-        }
-        let mut db = store::open(settings)?;
-        let mut library = store::read(&db)?;
-        let loaded = crate::settings::load(settings);
-        let defaults = crate::settings::Settings::default();
-        let saved = loaded.cites().unwrap_or(&defaults);
-        let file = match &saved.portable.library {
-            Some(LibrarySetting::Bibtex(file)) => Some(file.as_path()),
-            _ => None,
-        };
-        let source = file.filter(|p| p.is_file()).map(ibis_sources::library_id);
-        let mut page = HomeLibraryPage {
-            revision: revision + 1,
-            heading: words.get("local-library"),
-            fields: vec![],
-            buttons: vec![],
-            rows: vec![],
-            message: None,
-            copy: None,
-        };
-        let retry = |id: &str, selected: &[String]| {
-            let mut page = last.ok_or(ErrorCode::BadInput)?.clone();
-            page.copy = None;
-            page.message = Some(words.get(id));
-            for (f, v) in page.fields.iter_mut().zip(&values) {
-                f.value.clone_from(v);
-            }
-            page.revision += 1;
-            for r in &mut page.rows {
-                r.selected = selected.contains(&r.id);
-            }
-            Ok::<_, EngineError>(page)
-        };
-        let selected: Vec<_> = self
-            .selected
-            .iter()
-            .filter_map(|id| {
-                library
-                    .items
-                    .get(id)
-                    .filter(|item| self.shown.get(id) == Some(&item.revision))
-            })
-            .collect();
-        let mut changes = Vec::new();
-        let taken = || {
-            library
-                .items
-                .values()
-                .flat_map(|i| i.record.citation_keys.iter().map(|k| &k.value).chain(&i.record.aliases))
-                .map(|s| s.to_lowercase())
-                .collect::<BTreeSet<_>>()
-        };
-        let mut browse = true;
-        let mut reject = None;
-        match request.command {
-            None | Some(Cancel) => {}
-            Some(Search | SaveSearch) => {
-                self.filter = Filter {
-                    query: values[0].clone(),
-                    collection: values[1].clone(),
-                    trash: indices[2] == 1,
-                    sort: match indices[3] {
-                        1 => Sort::Title,
-                        2 => Sort::Year,
-                        _ => Sort::Relevance,
+                let collection = LibraryObject::Collection(Collection {
+                    id: ItemRef {
+                        key: random_id()?,
+                        library: local.id.clone(),
                     },
-                    source: if indices.get(4) == Some(&1) {
-                        self.source.clone()
-                    } else {
-                        None
-                    },
-                };
-                if request.command == Some(SaveSearch) {
-                    browse = false;
-                    page.fields.push(input(words, "local-name", String::new(), vec![]));
-                    page.buttons.push(button(words, Save, "local-save-search"));
+                    name: name.into(),
+                    parent: None,
+                    items: Vec::new(),
+                });
+                local
+                    .db
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .map_err(unavailable)
+                    .and_then(|tx| {
+                        merge::save(&tx, &collection)?;
+                        tx.commit().map_err(unavailable)
+                    })?;
+                None
+            }
+            AddToCollection {
+                item,
+                revision,
+                collection,
+            } => {
+                let tx = local
+                    .db
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .map_err(unavailable)?;
+                let review = merge::review(&tx, &local.id)?;
+                if review.revision(&item) != Some(&revision) || review.resolve(&item) != Some(&item) {
+                    return Err(stale_edit());
                 }
+                let mut objects = read_objects(&tx, &local.id)?;
+                if !objects
+                    .iter()
+                    .any(|object| object.id() == &item && object.as_record().is_some())
+                {
+                    return Err(ErrorCode::NotFound.into());
+                }
+                let object = objects
+                    .iter_mut()
+                    .find(|object| object.id().key == collection)
+                    .ok_or(ErrorCode::NotFound)?;
+                let LibraryObject::Collection(group) = object else {
+                    return Err(ErrorCode::BadInput.into());
+                };
+                if review.resolve(&group.id) != Some(&group.id) {
+                    return Err(stale_edit());
+                }
+                if !group.items.contains(&item) {
+                    group.items.push(item.clone());
+                    merge::save(&tx, object)?;
+                }
+                tx.commit().map_err(unavailable)?;
+                Some(item)
             }
-            Some(OpenSearch) => {
-                let data: String = db
-                    .query_row(
-                        "SELECT data FROM searches WHERE name=?1",
-                        [values.last().ok_or(ErrorCode::BadInput)?],
-                        |r| r.get(0),
+            SaveSearch { name, mut query } => {
+                let name = text(&name, 256)?;
+                if name.is_empty() || query.saved_search.is_some() {
+                    return Err(ErrorCode::BadInput.into());
+                }
+                text(&query.query, 4096)?;
+                query.selected = None;
+                local
+                    .db
+                    .execute(
+                        "INSERT INTO saved_searches(id,name,version,query) VALUES(?,?,?,?)",
+                        params![
+                            random_id()?,
+                            name,
+                            SAVED_SEARCH_VERSION,
+                            serde_json::to_string(&query).map_err(unavailable)?
+                        ],
                     )
                     .map_err(unavailable)?;
-                let Saved::V1 { query } =
-                    serde_json::from_str(&data).map_err(|_| EngineError::from(ErrorCode::NewerFormat))?;
-                self.filter = query;
+                None
             }
-            Some(Save) if values.len() == 1 => {
-                if values[0].is_empty() {
-                    reject = Some("local-required");
-                } else {
-                    let data = serde_json::to_string(&Saved::V1 {
-                        query: self.filter.clone(),
-                    })
-                    .map_err(unavailable)?;
-                    if db
-                        .execute("INSERT OR IGNORE INTO searches VALUES(?1,?2)", [&values[0], &data])
-                        .map_err(unavailable)?
-                        == 0
-                    {
-                        reject = Some("local-duplicate-search");
-                    }
-                }
-            }
-            Some(Undo) => changes = self.undo.clone(),
-            Some(Apply) => changes = self.preview.clone(),
-            Some(Import) => {
-                if source.is_none() || source != self.source {
-                    reject = Some("local-disconnected");
-                } else {
-                    let loaded = ibis_sources::load_file(file.ok_or(ErrorCode::BadInput)?).map_err(unavailable)?;
-                    let mut taken = taken();
-                    let known: BTreeSet<_> = library.items.values().filter_map(|i| i.origin.as_ref()).collect();
-                    for object in loaded.snapshot.objects() {
-                        let Some(original) = object.object.as_record() else {
-                            continue;
-                        };
-                        if known.contains(&original.id) {
-                            continue;
-                        }
-                        let mut record = original.clone();
-                        record.id = library.new_id()?;
-                        record.aliases.clear();
-                        let mut proposed = key(&record);
-                        if taken.contains(&proposed.to_lowercase()) {
-                            proposed.clear();
-                        }
-                        assign_key(&mut record, proposed, &mut taken)?;
-                        changes.push(Item {
-                            record,
-                            origin: Some(original.id.clone()),
-                            collection: String::new(),
-                            trash: false,
-                            redirect: None,
-                            revision: 0,
-                        });
-                    }
-                    if changes.is_empty() {
-                        reject = Some("local-no-change");
-                    }
-                }
-            }
-            Some(cmd) if cmd != New && selected.len() != self.selected.len() => reject = Some("local-stale"),
-            Some(Edit) if selected.len() != 1 => reject = Some("local-one"),
-            Some(New | Edit) => {
-                browse = false;
-                let old = if request.command == Some(New) {
-                    self.selected.clear();
-                    None
-                } else {
-                    selected.first().copied()
-                };
-                let mut fields = old
-                    .map(|i| {
-                        let r = &i.record;
-                        [
-                            text(r, "title"),
-                            byline(r),
-                            year(r),
-                            key(r),
-                            i.collection.clone(),
-                            text(r, "container-title"),
-                        ]
-                    })
-                    .unwrap_or_default();
-                if old.is_none() {
-                    fields[4].clone_from(&self.filter.collection);
-                }
-                page.fields = [
-                    "local-title",
-                    "local-author",
-                    "local-year",
-                    "local-key",
-                    "local-collection",
-                    "local-venue",
-                ]
-                .into_iter()
-                .zip(fields)
-                .map(|(id, value)| input(words, id, value, vec![]))
-                .collect();
-                page.buttons.push(button(words, Save, "local-save"));
-            }
-            Some(Save) => match edit(&library, selected.first().copied(), &values, &mut taken()) {
-                Ok(item) => changes.push(item),
-                Err(_) => reject = Some("local-invalid"),
-            },
-            Some(_) if selected.is_empty() => reject = Some("local-select"),
-            Some(Trash | Restore) => {
-                for item in &selected {
-                    let mut item = (*item).clone();
-                    item.trash = request.command == Some(Trash);
-                    changes.push(item);
-                }
-            }
-            Some(CopyCitation) => {
-                let work = super::Work::local(
-                    settings,
-                    words,
-                    crate::Engine::from_snapshot(library.snapshot()?.into()),
-                );
-                match work.copy(selected.iter().map(|i| i.record.id.clone()).collect(), None, saved) {
-                    Ok(HomeResult::Copied { text, message, .. }) => {
-                        page.copy = Some(text);
-                        page.message = Some(message);
-                    }
-                    Err(message) => page.message = Some(message),
-                    _ => return Err(ErrorCode::Internal.into()),
-                }
-            }
-            Some(Merge) if selected.len() != 2 => reject = Some("local-pair"),
-            Some(Merge) => {
-                browse = false;
-                let labels: Vec<_> = selected
-                    .iter()
-                    .map(|i| format!("{} · {}", key(&i.record), text(&i.record, "title")))
-                    .collect();
-                page.fields.push(input(words, "local-keep", labels[0].clone(), labels));
-                page.message = Some(words.get("local-review-merge"));
-                page.buttons.push(button(words, Preview, "local-preview"));
-            }
-            Some(Batch) => {
-                browse = false;
-                page.fields
-                    .push(choices(words, "local-field", &["local-collection", "local-venue"], 0));
-                page.fields.push(input(words, "local-value", String::new(), vec![]));
-                page.buttons.push(button(words, Preview, "local-preview"));
-            }
-            Some(Preview) => {
-                self.preview.clear();
-                if values.len() == 1 {
-                    let mut keep = selected[indices[0]].clone();
-                    let mut retire = selected[1 - indices[0]].clone();
-                    retire.redirect = Some(keep.record.id.key.clone());
-                    keep.record.aliases.push(key(&retire.record));
-                    keep.record.aliases.extend(retire.record.aliases.clone());
-                    page.message = Some(words.with(
-                        "local-before-after",
-                        &[("before", &key(&retire.record)), ("after", &key(&keep.record))],
-                    ));
-                    self.preview = vec![keep, retire];
-                } else {
-                    for item in selected.iter().copied() {
-                        let mut next = item.clone();
-                        let before = if indices[0] == 0 {
-                            std::mem::replace(&mut next.collection, values[1].clone())
-                        } else {
-                            let old = text(&next.record, "container-title");
-                            set_text(&mut next.record, "container-title", &values[1]);
-                            old
-                        };
-                        if before == values[1] {
-                            continue;
-                        }
-                        let blank = words.get("local-blank");
-                        let display = |s: &String| if s.is_empty() { blank.clone() } else { s.clone() };
-                        let change = words.with(
-                            "local-before-after",
-                            &[("before", &display(&before)), ("after", &display(&values[1]))],
-                        );
-                        page.message.get_or_insert_default().push_str(&format!(
-                            "{} · {}\n",
-                            text(&item.record, "title"),
-                            change
-                        ));
-                        self.preview.push(next);
-                    }
-                }
-                if self.preview.is_empty() {
-                    reject = Some("local-no-change");
-                } else {
-                    browse = false;
-                    page.buttons.push(button(words, Apply, "picker-apply"));
-                }
-            }
-        }
-        if !changes.is_empty() {
-            match store::commit(&mut db, &mut changes) {
-                Ok(()) => {
-                    if request.command == Some(Apply) && changes.iter().all(|i| i.redirect.is_none()) {
-                        self.undo = changes
-                            .iter()
-                            .map(|i| {
-                                let mut old = library.items[&i.record.id.key].clone();
-                                old.revision = i.revision;
-                                old
-                            })
-                            .collect();
-                    } else if request.command == Some(Undo) {
-                        self.undo.clear();
-                    }
-                    if request.command == Some(Save) {
-                        self.selected = vec![changes[0].record.id.key.clone()];
-                    }
-                    library = store::read(&db)?;
-                }
-                Err(error) if error.reason == Some(ErrorReason::AmbiguousKey) => reject = Some("local-key-conflict"),
-                Err(error) if error.code == ErrorCode::BadInput => reject = Some("local-stale"),
-                Err(error) => return Err(error),
-            }
-        }
-        if let Some(id) = reject {
-            page = retry(id, &self.selected)?;
-        } else if browse {
-            self.preview.clear();
-            self.browse(&mut page, &library, &db, source, words)?;
-        } else {
-            page.buttons.push(button(words, Cancel, "home-cancel"));
-        }
-        self.page = Some(page.clone());
-        Ok(page)
-    }
-
-    fn browse(
-        &mut self,
-        page: &mut HomeLibraryPage,
-        library: &Library,
-        db: &rusqlite::Connection,
-        source: Option<LibraryId>,
-        words: Words,
-    ) -> Result<(), EngineError> {
-        use LibraryCommand::*;
-        let f = &self.filter;
-        let unavailable_source = f.source.is_some() && f.source != source;
-        self.source = f.source.clone().or(source.clone());
-        page.fields = vec![
-            input(words, "local-query", f.query.clone(), vec![]),
-            input(words, "local-collection", f.collection.clone(), vec![]),
-            choices(
-                words,
-                "local-view",
-                &["local-active", "local-trash"],
-                usize::from(f.trash),
-            ),
-            choices(
-                words,
-                "local-sort",
-                &["local-relevance", "local-title", "local-year"],
-                f.sort as usize,
-            ),
-        ];
-        if self.source.is_some() {
-            page.fields.push(choices(
-                words,
-                "local-origin",
-                &["local-any", "local-source-file"],
-                usize::from(f.source.is_some()),
-            ));
-        }
-        let mut buttons = vec![
-            (Search, "local-search"),
-            (New, "local-new"),
-            (SaveSearch, "local-save-as"),
-        ];
-        let names = db
-            .prepare("SELECT name FROM searches ORDER BY name")
-            .map_err(unavailable)?
-            .query_map([], |r| r.get::<_, String>(0))
-            .map_err(unavailable)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(unavailable)?;
-        if let Some(first) = names.first() {
-            page.fields.push(input(words, "local-saved", first.clone(), names));
-            buttons.push((OpenSearch, "local-open-search"));
-        }
-        if source.is_some() && !unavailable_source {
-            buttons.push((Import, "local-import"));
-        }
-        if !self.undo.is_empty() {
-            buttons.push((Undo, "picker-undo"));
-        }
-        self.shown.clear();
-        if unavailable_source {
-            page.message = Some(words.get("local-disconnected"));
-        } else {
-            let mut hits: Vec<_> = library
-                .items
-                .values()
-                .filter(|i| {
-                    i.redirect.is_none()
-                        && i.trash == f.trash
-                        && (f.collection.is_empty() || i.collection == f.collection)
-                        && f.source
-                            .as_ref()
-                            .is_none_or(|s| i.origin.as_ref().is_some_and(|o| &o.library == s))
-                })
-                .collect();
-            if !f.query.is_empty() {
-                let objects = hits.iter().map(|i| LibraryObject::Record(i.record.clone())).collect();
-                let snapshot = ibis_core::contract::Snapshot::new(objects).map_err(unavailable)?;
-                let index = ibis_core::search::SnapshotIndex::new(snapshot.into());
-                hits = index
-                    .search(&f.query, hits.len(), None, &|| false)
-                    .ok_or(ErrorCode::BadInput)?
-                    .into_iter()
-                    .filter(|h| !h.partial)
-                    .map(|h| &library.items[&h.item.object.id().key])
-                    .collect();
-            }
-            match f.sort {
-                Sort::Title => hits.sort_by_cached_key(|i| text(&i.record, "title").to_lowercase()),
-                Sort::Year => hits.sort_by_cached_key(|i| std::cmp::Reverse(year(&i.record))),
-                Sort::Relevance => {}
-            }
-            if hits.len() > 200 {
-                page.message.get_or_insert_with(|| words.get("local-more"));
-                hits.truncate(200);
-            }
-            for item in hits {
-                let id = &item.record.id.key;
-                self.shown.insert(id.clone(), item.revision);
-                page.rows.push(row(item, self.selected.contains(id)));
-            }
-            if !page.rows.is_empty() {
-                if f.trash {
-                    buttons.push((Restore, "local-restore"));
-                } else {
-                    buttons.extend([
-                        (Edit, "local-edit"),
-                        (CopyCitation, "local-copy"),
-                        (Batch, "local-batch"),
-                        (Merge, "local-merge"),
-                        (Trash, "local-move-trash"),
-                    ]);
-                }
-            }
-        }
-        page.buttons = buttons.into_iter().map(|(cmd, id)| button(words, cmd, id)).collect();
-        Ok(())
+            ImportFiles { paths } => import_files(&mut local, paths, &self.cancel)?,
+        };
+        Ok(selected)
     }
 }
+
+fn import_files(
+    local: &mut LocalLibrary,
+    paths: Vec<String>,
+    cancel: &crate::Cancellation,
+) -> Result<Option<ItemRef>, EngineError> {
+    use ibis_sources::{inspect_import, library_id, names_a_library, pdf::PdfReader};
+    if paths.is_empty() || paths.len() > 32 {
+        return Err(ErrorCode::BadInput.into());
+    }
+    let mut selected = None;
+    for path in &paths {
+        cancel.check()?;
+        let path = Path::new(path);
+        if !path.is_absolute() {
+            return Err(ErrorCode::BadInput.into());
+        }
+        if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf")) {
+            let title = path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .ok_or(ErrorCode::BadInput)?;
+            let stop = cancel.clone();
+            let pdf = PdfReader::attachment_bytes(path, Arc::new(move || stop.is_cancelled())).map_err(unavailable)?;
+            let fields = edited_fields(None, title, "", "", "")?;
+            selected = Some(local.add(fields, None, Some(&pdf))?.item);
+        } else if names_a_library(path) {
+            let mut source = inspect_import(path, &|| cancel.is_cancelled()).map_err(unavailable)?;
+            source.library = library_id(&path.canonicalize().map_err(unavailable)?);
+            source.snapshot = Snapshot::new(
+                source
+                    .snapshot
+                    .objects()
+                    .iter()
+                    .filter_map(|row| {
+                        let mut record = row.object.as_record()?.clone();
+                        record.id.library = source.library.clone();
+                        Some(LibraryObject::Record(record))
+                    })
+                    .collect(),
+            )
+            .map_err(unavailable)?;
+            if source.snapshot.objects().is_empty() {
+                return Err(ErrorCode::BadInput.into());
+            }
+            local.import(&source, cancel)?;
+        } else {
+            return Err(ErrorCode::BadInput.into());
+        }
+    }
+    Ok(selected)
+}
+
+mod browser;
+pub(crate) use browser::Browser;

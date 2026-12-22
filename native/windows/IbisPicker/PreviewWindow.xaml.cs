@@ -78,12 +78,12 @@ public sealed partial class PreviewWindow : Window
         indicator = Button("preview-go-to-page", Symbol.Page, () => _ = GoToPage());
         Button("reader-find", Symbol.Find, ShowFind);
         cite = Button("preview-cite", Symbol.Add, () => _ = RunAction("cite"));
+        print = Button("preview-print", Symbol.Print, () => _ = Print(), secondary: true);
         share = Button("preview-share", Symbol.Share, () => _ = Share());
         original = Button("preview-open-original", Symbol.OpenFile, () => _ = RunAction("open"), secondary: true);
         zotero = Button("reader-open-in-zotero", Symbol.Link, () => _ = RunAction("zotero"), secondary: true);
         Button("preview-page-text", Symbol.Page, () => _ = RunAction("read-page"), secondary: true);
         Button("preview-passages", Symbol.Library, () => _ = RunAction("passages"), secondary: true);
-        Button("preview-print", Symbol.Page, () => _ = RunAction("print"), secondary: true).Icon = new FontIcon { Glyph = "\uE749" };
         Button("preview-shortcuts", Symbol.Keyboard, () => _ = ShowShortcuts(), secondary: true);
         citeThrough = Button("preview-cite-through-page", Symbol.Add, () => _ = CiteThrough(), secondary: true);
         Button("preview-previous-page", Symbol.Previous, () => StepPage(-1), secondary: true);
@@ -91,7 +91,7 @@ public sealed partial class PreviewWindow : Window
         Button("preview-zoom-in", Symbol.ZoomIn, () => ZoomTo(Viewport.ZoomFactor * 1.25), secondary: true);
         Button("preview-zoom-out", Symbol.ZoomOut, () => ZoomTo(Viewport.ZoomFactor * 0.8), secondary: true);
         Button("preview-fit-width", Symbol.FullScreen, FitWidth, secondary: true);
-        Button("preview-zoom-reset", Symbol.Zoom, () => ZoomTo(1), secondary: true);
+        Button("preview-zoom-reset", Symbol.Zoom, FitWidth, secondary: true);
         FindField.PlaceholderText = Word("reader-find");
         AutomationProperties.SetName(FindField, FindField.PlaceholderText);
         AutomationProperties.SetName(PreviousMatch, Word("reader-previous-match"));
@@ -357,7 +357,7 @@ public sealed partial class PreviewWindow : Window
             var button = new Button
             {
                 Content = recovery.StartsWith("zotero:", StringComparison.OrdinalIgnoreCase)
-                    ? Word("reader-open-in-zotero") : Word("openLibrary"),
+                    ? Word("reader-open-in-zotero") : Word("preview-open-in"),
             };
             button.Click += async (_, _) => await PickerWindow.LaunchAsync(recovery);
             RecoveryActions.Children.Add(button);
@@ -373,6 +373,7 @@ public sealed partial class PreviewWindow : Window
         forwardButton.IsEnabled = forward.Count > 0;
         cite.IsEnabled = citeThrough.IsEnabled = CanCite;
         share.IsEnabled = page is not null;
+        print.IsEnabled = document is { Pages: > 0 } && !printing;
         original.IsEnabled = page is not null;
         zotero.Visibility = document?.Zotero == true ? Visibility.Visible : Visibility.Collapsed;
         PreviousMatch.IsEnabled = NextMatch.IsEnabled = hits.Count > 0;
@@ -558,7 +559,14 @@ public sealed partial class PreviewWindow : Window
         try
         {
             if (document is { Doc: > 0 } opened)
-                await engine.Close(opened.Doc, CancellationToken.None);
+            {
+                try
+                {
+                    if (page is not null)
+                        await engine.Place(opened.Doc, place, null, CancellationToken.None);
+                }
+                finally { await engine.Close(opened.Doc, CancellationToken.None); }
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
