@@ -358,3 +358,15 @@ kbd {
   font-size: var(--fontSizeBase200);
   white-space: pre-wrap;
 }
+
+#entry-editor:not(:empty) {
+  padding: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#entry-editor :is(select, textarea) {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+}

@@ -77,8 +77,9 @@ and deployment IDs outside the checkout.
    **Google Docs Editor add-on** test deployment. Copy those three built
    files into the project (Code.gs, sidebar.html and the manifest), or use
    `clasp push` from a separate test project containing just the built files.
-   Choose the invented Doc for the test deployment, authorize the two
-   scopes, open the Doc and choose **Extensions → Ibis → Ibis**. Inspect
+   Enable the Advanced Docs v1 service and the Docs API in the test project.
+   The manifest requests the documents scope for batch updates and the
+   container UI scope. Choose the invented Doc, authorize the two scopes, open the Doc and choose **Extensions → Ibis → Ibis**. Inspect
    the sidebar frame's `self.origin` in DevTools. It may differ from the
    bound spike script.
 3. Launch the test Ibis build with `IBIS_GOOGLE_DOCS_ORIGIN` set to that
@@ -102,35 +103,57 @@ and deployment IDs outside the checkout.
    another Doc. Refresh both and capture the sidebar on each OS. These
    checks are **not run**.
 
+## Word handoff
+
+Use an invented manuscript and keep the original Word file open and unchanged.
+This exchanges citation fields and preferences. It does not merge prose edits.
+
+1. With the original active, run `node plugins/word/mac.mjs read > word.json`
+   in a shell that writes UTF-8. On Windows use `windows.mjs` in place of
+   `mac.mjs` in both commands, with redirection in cmd.exe. The file contains
+   embedded reference data. Keep it with the manuscript outside the checkout.
+2. Open a copy of the manuscript in Google Docs. In the sidebar choose
+   **Load citation data from Word** and select the JSON file. Each result
+   must have one exact match in order in the active tab, with the bibliography
+   on its own lines and each cited note in its own footnote. Ambiguous or
+   incomplete transfers stop before writing.
+3. Change a page, refresh, make a copy, reopen it and choose **Save citation
+   data for Word**. With the original active run
+   `node plugins/word/mac.mjs return-docs < ibis-word.json`. Check the page,
+   citation order, bibliography, native Undo and another refresh. A changed
+   original, reordered or added fields, or a move between text and notes
+   prevents return. Try changing the original before import to check refusal.
+
 ## Document and connection
 
-The active tab's body paragraphs carry `ibis_<uuid>` named ranges and one
-`ibis_bibl` range. Ibis orders them by position. It stores the engine's
-`ZOTERO_ITEM CSL_CITATION {json}` and bibliography codes without a Word
-wrapper or Writer suffix. Preferences use `fieldType="NamedRange"`.
-Document properties start with `ibis.<tab-id>.` and hold `code.<id>.<part>`
-in 2,000-code-point chunks and `ZOTERO_PREF_<number>` in shared client
-pieces. Refresh drops deleted ranges' codes in this tab. Missing data
-stops a write. The adapter never guesses a citation from its displayed text.
-If properties fail the copy checks, investigate chunks in range names.
-Zotero's Google Docs format is outside this integration.
+Each field carries its own code, preferences and optional Word source digest
+in numbered, bounded pieces of its named range. A file copy can change the
+document, tab, footnote and range IDs. Missing or split pieces stop a write.
+Test **File → Make a copy** separately from pasting text, which can drop
+named ranges. A copy with no ranges needs an explicit handoff.
 
-Insertions stage a placeholder in memory. One Apps Script execution checks
-the original snapshot under a document lock, then writes all changes.
-This tests grouping at the API boundary only. Google Docs may treat text,
-named ranges and property changes differently on Undo. Tables, notes and
-paragraphs containing inline objects are outside the supported editing
-surface. The engine refuses note styles with `style-cannot-write`.
-Advanced Docs footnote creation would need a separate integration.
+The sidebar uses Apps Script to locate the caret and the Advanced Docs service
+to read the active tab and apply revision-checked batches. Text, formatting and
+range metadata change in one batch. Only the creation of new footnotes needs
+a preceding batch to obtain IDs. A failed fill can remove blank marks only
+at the untouched staging revision. Check Undo after insertion and conversion
+in both directions, including whether a second Undo is needed for those marks.
+Check an unrelated note, a stale caret, concurrent typing and manual edits.
+Tables and mixed-content notes are outside the editable surface.
+
+In the iframe check the native controls in light and dark modes and at 200%.
+Compose Japanese text, choose candidates with arrows and commit with Return.
+Escape during composition must leave the picker alone. Check focus after
+pairing, removing an item, saving a locator, disconnect and re-pairing.
 
 The server binds only `http://127.0.0.1:37478`. Every request needs the
 literal Host and pinned Origin. A JSON POST to `/pair` sends a unique
 notice to the native app. Only an affirmative reply matching that notice
 on the app pipe issues a bearer token. The open sidebar alone holds it in memory.
-Disconnect, re-pairing or quitting Ibis revokes the grant. After closing the
+Disconnect, a new approval, denial, timeout or quitting Ibis revokes the grant. After closing the
 sidebar or losing the connection, choose Connect to Ibis again. POST `/rpc`
 checks that token and exposes only Disconnect, styles, field review,
-Google Docs fields and the sidebar's picker turns. The picker opens the app's chosen library without
+shared placement, Google Docs fields and the sidebar's picker turns. The picker opens the app's chosen library without
 a native target. It always returns editable citations, even with editable
 Word citations off, and cannot append to a project file. The shared session
 acknowledges a grant, writes once and reports the outcome before reloading

@@ -226,6 +226,12 @@ pub enum HomeWork {
         title: Option<String>,
         to: HomeUploadService,
     },
+    ZoteroCollection {
+        revision: u64,
+        path: String,
+        library: super::LibraryId,
+        confirm: Option<super::Fingerprint>,
+    },
     ArchiveLink {
         revision: u64,
         url: String,
@@ -526,6 +532,8 @@ pub struct HomeDocument {
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomeReport {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<HomeAction>,
     pub message: String,
     pub findings: Vec<HomeFinding>,
     pub files: Vec<String>,
@@ -618,6 +626,12 @@ pub enum HomeTarget {
     },
     OpenLink {
         url: String,
+    },
+    ZoteroCollection {
+        path: String,
+        library: super::LibraryId,
+        name: String,
+        confirm: Option<super::Fingerprint>,
     },
     Archive {
         url: String,

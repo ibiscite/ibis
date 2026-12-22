@@ -8,262 +8,300 @@ function showSidebar() {
   DocumentApp.getUi().showSidebar(HtmlService.createHtmlOutputFromFile("sidebar").setTitle(ibisWords_.app));
 }
 
-// The properties service is shared across tabs, named ranges are local to
-// one tab. Never garbage-collect another tab's codes.
+// Apps Script supplies the caret. Docs v1 supplies the revision, absolute
+// UTF-16 offsets and the footnote segments used by batchUpdate.
+function cursor_(doc, lines, refs) {
+  const caret = doc.getCursor();
+  if (!caret) return null;
+  const type = DocumentApp.ElementType;
+  const child = caret.getElement();
+  const text = child.getType() === type.TEXT;
+  const p = text ? child.getParent() : child;
+  if (p.getType() !== type.PARAGRAPH || p.getParent().getType() !== type.BODY_SECTION) return null;
+  const block = p.getParent().getChildIndex(p);
+  const line = lines[block];
+  if (!line?.paragraph) return null;
+  let index = line.startIndex + (text ? caret.getOffset() : 0);
+  const stop = text ? p.getChildIndex(child) : caret.getOffset();
+  for (let i = 0; i < stop; i++) {
+    const el = p.getChild(i);
+    if (el.getType() === type.TEXT) index += el.asText().getText().length;
+    else if (el.getType() === type.FOOTNOTE) index++;
+    else return null;
+  }
+  if (index < line.startIndex || index >= line.endIndex) return null;
+  const paragraph = l => {
+    const outline_level = Number(l.paragraph.paragraphStyle?.namedStyleType?.match(/^HEADING_([1-6])$/)?.[1]) || null;
+    // Only heading names and the character before the caret inform placement.
+    return { text: outline_level ? l.text.trim() : l.text.trim() ? "x" : "", outline_level };
+  };
+  return { index, before: refs.filter(r => r.startIndex < index).length,
+    boundary: index === line.startIndex || index === line.endIndex - 1,
+    facts: { selection: "caret", paragraph: paragraph(line),
+      previous: lines[block - 1]?.paragraph ? paragraph(lines[block - 1]) : null,
+      outline: lines.filter(l => l.paragraph).map(paragraph).filter(p => p.outline_level),
+      preceding: Array.from(line.text.slice(0, index - line.startIndex)).at(-1) || "" } };
+}
+
 function context_() {
   const doc = DocumentApp.getActiveDocument();
-  const active = doc.getActiveTab();
-  const tab = active.asDocumentTab();
-  const store = PropertiesService.getDocumentProperties();
-  return { doc, tab, body: tab.getBody(), tabId: active.getId(), prefix: "ibis." + active.getId() + ".", store, props: store.getProperties() };
-}
-
-// Positions in a paragraph count children. In a Text they count UTF-16
-// units within that child. The sidebar and editAsText use paragraph offsets.
-function position_(body, element, offset) {
-  const text = element.getType() === DocumentApp.ElementType.TEXT;
-  const p = text ? element.getParent() : element;
-  if (p.getType() !== DocumentApp.ElementType.PARAGRAPH ||
-      p.getParent().getType() !== DocumentApp.ElementType.BODY_SECTION) return null;
-  const index = text ? p.getChildIndex(element) : offset;
-  let start = text ? offset : 0;
-  for (let i = 0; i < p.getNumChildren(); i++) {
-    const child = p.getChild(i);
-    if (child.getType() !== DocumentApp.ElementType.TEXT) return null;
-    if (i < index) start += child.asText().getText().length;
+  const id = doc.getId(), tab = doc.getActiveTab().getId();
+  const data = Docs.Documents.get(id, { includeTabsContent: true });
+  const tabs = [...data.tabs];
+  for (const t of tabs) tabs.push(...(t.childTabs || []));
+  const body = tabs.find(t => t.tabId === tab)?.documentTab;
+  if (!body || !data.revisionId || data.documentId !== id) throw Error("actionDocumentChanged");
+  const lines = body.body.content.filter(l => !l.sectionBreak);
+  const refs = [];
+  let plain = "";
+  for (const l of lines) {
+    if (!l.paragraph) continue;
+    l.text = l.paragraph.elements.map(e => {
+      if (e.footnoteReference) refs.push(e);
+      return e.textRun?.content ?? "\ufffc".repeat(e.endIndex - e.startIndex);
+    }).join("");
+    plain = plain.padEnd(l.startIndex, "\ufffc") + l.text;
   }
-  return { block: body.getChildIndex(p), offset: start, text: p.getText() };
+  const cursor = cursor_(doc, lines, refs);
+  return { id, tab, revision: data.revisionId, body, plain, refs, cursor, names: [] };
 }
 
-function spans_(body, range) {
-  const lines = [];
-  for (const part of range.getRangeElements()) {
-    const element = part.getElement();
-    const start = part.isPartial() ? part.getStartOffset() : 0;
-    const pos = position_(body, element, start);
-    if (!pos) throw Error("missing");
-    const to = pos.offset + (part.isPartial() ? part.getEndOffsetInclusive() + 1 - start : element.getText().length);
-    const prev = lines[lines.length - 1];
-    if (prev && prev.block === pos.block && prev.to === pos.offset) prev.to = to;
-    else lines.push({ block: pos.block, from: pos.offset, to, line: pos.text });
-  }
-  return lines;
-}
-
+// Each range carries its own code and preferences. A copy may have a new
+// document, tab, range and footnote ID. Never use any of those as storage keys.
 function snapshot_(ctx) {
-  const { doc, tab, body, props, prefix } = ctx;
-  const caret = doc.getCursor();
-  const cursor = caret && position_(body, caret.getElement(), caret.getOffset());
-  const pieces = [], chunks = new Map();
-  for (const key of Object.keys(props).sort()) {
-    if (!key.startsWith(prefix)) continue;
-    const name = key.slice(prefix.length);
-    if (/^ZOTERO_PREF_\d+$/.test(name)) pieces.push([name, props[key]]);
-    const match = /^code\.([\w-]+)\.(\d+)$/.exec(name);
-    if (match) {
-      if (!chunks.has(match[1])) chunks.set(match[1], []);
-      chunks.get(match[1]).push([Number(match[2]), props[key]]);
+  const { id, tab, revision, cursor, refs, plain, body } = ctx;
+  const grouped = new Map();
+  for (const group of Object.values(body.namedRanges || {})) {
+    for (const named of group.namedRanges) {
+      if (!named.name.startsWith("ibis_")) continue;
+      const m = /^ibis_([\w-]+)\.(\d+)\.(\d+)\.(.+)$/.exec(named.name);
+      const [range] = named.ranges;
+      if (!m || named.ranges.length !== 1 || range.segmentId || range.startIndex >= range.endIndex) throw Error("missing");
+      const [, key, n, count, chunk] = m;
+      const entry = grouped.get(key) || { from: range.startIndex, to: range.endIndex, count: +count, parts: new Map() };
+      if (entry.from !== range.startIndex || entry.to !== range.endIndex || +count !== entry.count ||
+          +n >= entry.count || entry.parts.has(+n)) throw Error("missing");
+      entry.parts.set(+n, chunk);
+      grouped.set(key, entry);
+      ctx.names.push(named.namedRangeId);
     }
   }
   const fields = [];
-  ctx.ranges = new Map();
-  ctx.empty = [];
-  for (const named of tab.getNamedRanges()) {
-    const match = /^ibis_([\w-]+)$/.exec(named.getName());
-    if (!match) continue;
-    const id = match[1];
-    const parts = spans_(body, named.getRange());
-    if (parts.every(p => p.from === p.to)) {
-      ctx.empty.push(named);
-      continue;
+  let prefs = null, source = null;
+  for (const [key, { from, to, count, parts }] of grouped) {
+    if (parts.size !== count) throw Error("missing");
+    let data;
+    try {
+      const encoded = Array.from({ length: count }, (_, i) => parts.get(i)).join("");
+      data = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(encoded)).getDataAsString());
+    } catch { throw Error("missing"); }
+    if (!data?.prefs || (prefs && (prefs !== data.prefs || source !== data.source))) throw Error("missing");
+    ({ prefs, source } = data);
+    if (key === "prefs") continue;
+    const before = refs.filter(r => r.startIndex < from).length;
+    const ref = refs[before];
+    let text = plain.slice(from, to), segment = null;
+    if (data.note) {
+      if (ref?.startIndex !== from || ref.endIndex !== to || key === "bibl") throw Error("missing");
+      segment = ref.footnoteReference.footnoteId;
+      const content = body.footnotes[segment].content;
+      if (content.length !== 1 || !content[0].paragraph?.elements.every(e => e.textRun)) throw Error("missing");
+      text = content[0].paragraph.elements.map(e => e.textRun.content).join("");
+      if (!text.startsWith(" ") || !text.endsWith("\n")) throw Error("missing");
+      text = text.slice(1, -1);
+    } else if (text.includes("\ufffc") || text.length !== to - from ||
+               (key === "bibl" ? (from > 1 && plain[from - 1] !== "\n") || plain[to] !== "\n" : text.includes("\n"))) {
+      throw Error("missing");
     }
-    const data = chunks.get(id);
-    if (!data || ctx.ranges.has(id) || data.sort(([a], [b]) => a - b).some(([n], i) => n !== i)) throw Error("missing");
-    const first = parts[0], last = parts[parts.length - 1];
-    if (id === "bibl" ? parts.some((p, i) => p.block !== first.block + i || p.from || p.to !== p.line.length)
-                     : parts.length !== 1) throw Error("missing");
-    fields.push({ id, block: first.block, end: last.block, from: first.from, to: last.to,
-      text: parts.map(p => p.line.slice(p.from, p.to)).join("\r"), code: data.map(([, value]) => value).join("") });
-    ctx.ranges.set(id, named);
+    fields.push({ id: key, from, to, before, note: segment ? before + 1 : 0, segment,
+      code: data.code, text: text.replaceAll("\n", "\r") });
   }
-  // Losing the first preference piece must never silently reset the style.
-  if ((fields.length && !pieces.length) || pieces.some(([, piece], i) =>
-    !piece || !props[prefix + "ZOTERO_PREF_" + (i + 1)])) throw Error("missing");
-  fields.sort((a, b) => a.block - b.block || a.from - b.from);
-  for (let i = 1; i < fields.length; i++) {
-    const a = fields[i - 1], b = fields[i];
-    if (a.end > b.block || (a.end === b.block && a.to > b.from)) throw Error("missing");
-  }
-  return { tab: ctx.tabId, fields, pieces, cursor, orphans: [...chunks.keys()].filter(id => !ctx.ranges.has(id)) };
+  fields.sort((a, b) => a.from - b.from);
+  if (fields.some((f, i) => !f.code || f.from < 1 || f.from < fields[i - 1]?.to)) throw Error("missing");
+  return { id, tab, revision, fields, cursor, prefs, source };
 }
 
 function readDocument() { return snapshot_(context_()); }
 
-// Keep each chunk under 9 KiB even with four-byte Unicode characters.
-function changes_(ctx, before, prefs, edits) {
-  const changes = {}, obsolete = [];
-  const replace = new Set([...before.orphans, ...edits.map(edit => edit.id)]);
-  const { prefix, props } = ctx;
-  for (const key of Object.keys(props)) {
-    if (!key.startsWith(prefix)) continue;
-    const name = key.slice(prefix.length);
-    if ((prefs && /^ZOTERO_PREF_\d+$/.test(name)) || replace.has(/^code\.([\w-]+)\.\d+$/.exec(name)?.[1])) {
-      obsolete.push(key);
-    }
-  }
-  for (const [name, value] of prefs || []) changes[prefix + name] = value;
-  for (const edit of edits) {
-    if (edit.id === "bibl" && !edit.paragraphs.length && !edit.code_only) continue;
-    const chars = Array.from(edit.code);
-    for (let i = 0; i < chars.length; i += 2000) {
-      changes[prefix + "code." + edit.id + "." + i / 2000] = chars.slice(i, i + 2000).join("");
-    }
-  }
-  const final = Object.assign({}, props);
-  for (const key of obsolete) delete final[key];
-  Object.assign(final, changes);
-  const bytes = Utilities.newBlob(Object.entries(final).flat().join("")).getBytes().length;
-  if (bytes > 500 * 1024) throw Error("storage");
-  return { changes, remove: obsolete.filter(key => !(key in changes)) };
+function anchor_(requests, tabId, field, prefs, source) {
+  const encoded = Utilities.base64EncodeWebSafe(JSON.stringify({ code: field.code, note: !!field.note, prefs, source }), Utilities.Charset.UTF_8);
+  const parts = encoded.match(/.{1,180}/g);
+  parts.forEach((part, i) => {
+    const name = 'ibis_' + field.id + '.' + i + '.' + parts.length + '.' + part;
+    if (name.length > 256) throw Error("storage");
+    requests.push({ createNamedRange: { name, range: { tabId, startIndex: field.from, endIndex: field.to } } });
+  });
 }
 
-function styled_(text, start, runs) {
+function styleRuns_(out, target, start, paragraphs) {
   let at = start;
-  for (const run of runs) {
-    if (!run.text) continue;
-    const end = at + run.text.length - 1;
-    const alignment = DocumentApp.TextAlignment;
-    text.setLinkUrl(at, end, null)
-      .setItalic(at, end, !!run.italic).setBold(at, end, !!run.bold).setUnderline(at, end, !!run.underline)
-      .setTextAlignment(at, end, run.script === "superscript" ? alignment.SUPERSCRIPT :
-        run.script === "subscript" ? alignment.SUBSCRIPT : alignment.NORMAL);
-    at = end + 1;
-  }
-  return at;
-}
-
-// Anchor ranges and positions on the actual Text children after editing.
-function anchor_(range, p, from, to) {
-  for (let i = 0; i < p.getNumChildren(); i++) {
-    const text = p.getChild(i).asText();
-    const length = text.getText().length;
-    if (length && from < length) range.addElement(text, Math.max(0, from), Math.min(length, to) - 1);
-    if (to <= length) return [text, to];
-    from -= length;
-    to -= length;
-  }
-  throw Error("missing");
-}
-
-function bibliography_(ctx, field, edit, pending, cursor) {
-  const { body, tab } = ctx;
-  let block = field.block;
-  let existing = pending ? 0 : field.end - field.block + 1;
-  if (pending) {
-    if (!edit.paragraphs.length) throw Error("nothingCited");
-    block = cursor.block + (cursor.offset > 0 ? 1 : 0);
-    const prev = block && body.getChild(block - 1);
-    if (!prev || prev.getType() !== DocumentApp.ElementType.PARAGRAPH || prev.asParagraph().getText() !== pending.heading) {
-      body.insertParagraph(block++, pending.heading).setHeading(DocumentApp.ParagraphHeading.HEADING1);
+  for (const runs of paragraphs) {
+    for (const run of runs) {
+      if (!run.text) continue;
+      const range = { ...target, startIndex: at, endIndex: at + run.text.length };
+      const textStyle = { bold: !!run.bold, italic: !!run.italic, underline: !!run.underline, smallCaps: !!run.small_caps,
+        baselineOffset: run.script === "superscript" ? "SUPERSCRIPT" : run.script === "subscript" ? "SUBSCRIPT" : "NONE" };
+      out.push({ updateTextStyle: { range, textStyle, fields: "link," + Object.keys(textStyle).join(",") } });
+      at = range.endIndex;
     }
+    at++;
   }
-  // Shrink from the front so a replacement can reuse the last paragraph.
-  // Docs keeps a final paragraph in every section, even for an empty list.
-  while (existing > edit.paragraphs.length) {
-    const p = body.getChild(block).asParagraph();
-    if (block + 1 === body.getNumChildren()) p.setText("").setIndentStart(0);
-    else p.removeFromParent();
-    existing--;
-  }
-  const range = tab.newRange();
-  for (const [index, runs] of edit.paragraphs.entries()) {
-    const line = runs.map(run => run.text).join("");
-    const p = index < existing ? body.getChild(block).asParagraph().setText(line) : body.insertParagraph(block, line);
-    block++;
-    // Docs measures both indents from the margin. The engine offsets the first line from the other lines.
-    const start = edit.indent?.left_points ?? 0;
-    p.setIndentStart(start).setIndentFirstLine(start + (edit.indent?.first_line_points ?? 0));
-    const text = p.editAsText();
-    styled_(text, 0, runs);
-    anchor_(range, p, 0, line.length);
-  }
-  if (edit.paragraphs.length) tab.addNamedRange("ibis_bibl", range.build());
 }
 
-// Work from the bottom up. Re-anchor every citation on an affected line
-// after all its replacements, so inserting at either boundary cannot extend
-// a neighbour's range. Leave links and formatting outside the edits intact.
-function write_(ctx, fields, pending, cursor, byId) {
-  const { tab, body, doc, ranges } = ctx;
-  let caret;
-  for (let i = fields.length - 1; i >= 0;) {
-    const field = fields[i];
-    if (field.id === "bibl") {
-      const edit = byId.get(field.id);
-      if (edit && !edit.code_only) {
-        ranges.get(field.id)?.remove();
-        bibliography_(ctx, field, edit, pending?.id === field.id ? pending : null, cursor);
+function paragraph_(out, tabId, startIndex, endIndex, level, indent) {
+  const left = indent?.left_points || 0;
+  const paragraphStyle = { namedStyleType: level ? "HEADING_" + level : "NORMAL_TEXT",
+    indentStart: { magnitude: left, unit: "PT" },
+    indentFirstLine: { magnitude: left + (indent?.first_line_points || 0), unit: "PT" } };
+  out.push({ updateParagraphStyle: { range: { tabId, startIndex, endIndex }, paragraphStyle,
+    fields: Object.keys(paragraphStyle).join(",") } });
+}
+
+// All ranges use the same coordinate space. Re-anchor them only after the
+// text edits, so inserting exactly on a boundary never grows its neighbour.
+function plan_(ctx, fields, pending, prefs, edits, convert, source) {
+  const tabId = ctx.tab;
+  const requests = ctx.names.map(namedRangeId => ({ deleteNamedRange: { namedRangeId, tabsCriteria: { tabIds: [tabId] } } }));
+  const create = [], anchors = [];
+  const byId = new Map(edits.map(e => [e.id, e]));
+  if (byId.size !== edits.length || edits.some(e => !fields.some(f => f.id === e.id && f.code === e.expect))) throw Error("actionDocumentChanged");
+  let shift = 0;
+  for (const f of fields) {
+    const fresh = f.id === pending?.id, bibl = f.id === "bibl";
+    const edit = byId.get(f.id);
+    const note = !bibl && (convert ?? !!f.note);
+    const moving = note !== !!f.segment;
+    const start = f.from + shift;
+    const anchor = { id: f.id, code: edit?.code ?? f.code, note, from: start, to: f.to + shift };
+    if (fresh && (!edit || edit.code_only)) throw Error("actionDocumentChanged");
+    if (moving && !fresh && (!edit || edit.code_only)) throw Error("actionStylePlacement");
+    if (edit && !edit.code_only) {
+      const paragraphs = edit.paragraphs;
+      const value = paragraphs.map(runs => runs.map(r => r.text).join("")).join("\n");
+      if (!value && (fresh || !bibl)) throw Error("nothingCited");
+      const removing = !value;
+      const width = f.to - f.from;
+      let prefix = "", suffix = "";
+      const heads = [];
+      for (const step of fresh ? pending.steps : []) {
+        if (step.step === "paragraph-after" && ctx.plain[f.from] === "\n") prefix += "\n";
+        if (step.step === "insert-text") prefix += step.text;
+        if (step.step === "paragraph-before") {
+          heads.push([start + prefix.length, step]);
+          prefix += step.text + "\n";
+        }
       }
-      i--;
-      continue;
+      if (fresh && bibl && ctx.plain[f.from] !== "\n") suffix = "\n";
+      if (note && !f.segment) {
+        create.push({ createFootnote: { location: { tabId, index: f.from } } });
+      }
+      if (width && (!note || moving)) {
+        const startIndex = start + Number(note);
+        requests.push({ deleteContentRange: { range: { tabId, startIndex, endIndex: startIndex + width } } });
+      }
+      if (note) {
+        // The new segment starts with a space and its mandatory final newline.
+        const target = { tabId, segmentId: f.segment || { slot: create.length - 1 } };
+        if (f.text && f.segment) requests.push({ deleteContentRange: {
+          range: { ...target, startIndex: 1, endIndex: 1 + f.text.length } } });
+        requests.push({ insertText: { location: { ...target, index: 1 }, text: value } });
+        styleRuns_(requests, target, 1, paragraphs);
+        anchor.to = start + 1;
+        shift += 1 - width;
+      } else {
+        const text = prefix + value + suffix;
+        if (text) requests.push({ insertText: { location: { tabId, index: start }, text } });
+        anchor.from += prefix.length;
+        anchor.to = anchor.from + value.length;
+        for (const [index, step] of heads) paragraph_(requests, tabId, index, index + step.text.length + 1, -1 - step.style);
+        if (bibl && value) paragraph_(requests, tabId, anchor.from, anchor.to, 0, edit.indent);
+        if (prefix && !bibl) styleRuns_(requests, { tabId }, start, [[{ text: prefix }]]);
+        styleRuns_(requests, { tabId }, anchor.from, paragraphs);
+        shift += text.length - width;
+      }
+      if (removing) continue;
     }
-    const line = [];
-    while (i >= 0 && fields[i].block === field.block && fields[i].id !== "bibl") line.push(fields[i--]);
-    if (!line.some(f => byId.has(f.id) && !byId.get(f.id).code_only)) continue;
-    const p = body.getChild(field.block).asParagraph();
-    const text = p.editAsText();
-    for (const f of line) ranges.get(f.id)?.remove();
-    for (const f of line) {
-      const edit = byId.get(f.id);
-      if (!edit || edit.code_only) continue;
-      const runs = edit.paragraphs[0];
-      const value = runs.map(r => r.text).join("");
-      const space = f.id === pending?.id && /[^\s([{]$/.test(cursor.text.slice(0, f.from)) ? " " : "";
-      // Insert first so replacing the paragraph's entire text keeps a Text element.
-      text.insertText(f.from, space + value);
-      const end = f.from + space.length + value.length;
-      if (f.to > f.from) text.deleteText(end, end + f.to - f.from - 1);
-      f.delta = end - f.to;
-      if (space) f.from = styled_(text, f.from, [{ text: space }]);
-      f.to = styled_(text, f.from, runs);
-    }
-    let shift = 0;
-    for (const f of line.reverse()) {
-      const start = f.from + shift, end = f.to + shift;
-      const range = tab.newRange();
-      const position = anchor_(range, p, start, end);
-      tab.addNamedRange("ibis_" + f.id, range.build());
-      if (f.id === pending?.id) caret = position;
-      shift += f.delta || 0;
-    }
+    anchors.push(anchor);
   }
-  if (caret) doc.setCursor(tab.newPosition(caret[0], caret[1]));
+  if (!anchors.length && prefs) anchors.push({ id: "prefs", from: 1, to: 2 });
+  for (const a of anchors) anchor_(requests, tabId, a, prefs, source);
+  return { requests, create };
 }
 
-function applyEdits(before, pending, prefs, edits) {
-  const lock = LockService.getDocumentLock();
-  lock.waitLock(10000);
-  try {
-    const ctx = context_();
-    const now = snapshot_(ctx);
-    // Apps Script can reorder object keys in arguments.
-    const signature = s => JSON.stringify([s.tab, s.pieces, s.fields.map(f =>
-      [f.id, f.block, f.end, f.from, f.to, f.code, f.text]), pending && [s.cursor?.block, s.cursor?.offset, s.cursor?.text]]);
-    if (signature(now) !== signature(before)) return false;
-    const { fields, cursor } = now;
-    if (pending) {
-      if (!cursor || !edits.some(edit => edit.id === pending.id)) return false;
-      fields.splice(pending.at, 0, { id: pending.id, code: pending.code, block: cursor.block, from: cursor.offset, to: cursor.offset });
-    }
-    const byId = new Map(edits.map(edit => [edit.id, edit]));
-    if (edits.some(edit => !fields.some(f => f.id === edit.id && f.code === edit.expect))) return false;
-    const plan = changes_(ctx, now, prefs, edits);
-    for (const empty of ctx.empty) empty.remove();
-    write_(ctx, fields, pending, cursor, byId);
-    for (const key of plan.remove) ctx.store.deleteProperty(key);
-    if (Object.keys(plan.changes).length) ctx.store.setProperties(plan.changes);
-    return true;
-  } finally {
-    lock.releaseLock();
+function commit_(ctx, { create, requests }) {
+  function batch(changes, revision) {
+    if (!revision) throw Error("actionDocumentChanged");
+    return Docs.Documents.batchUpdate({ writeControl: { requiredRevisionId: revision }, requests: changes }, ctx.id);
   }
+  let revision = ctx.revision;
+  // Docs allocates segment IDs. Stage only blank references in descending
+  // order. No field data is touched until the single guarded content batch.
+  if (create.length) {
+    const result = batch(create.reverse(), revision);
+    revision = result.writeControl.requiredRevisionId;
+    const ids = result.replies.reverse().map(r => r.createFootnote.footnoteId);
+    for (const request of requests) {
+      const op = request.insertText || request.updateTextStyle;
+      const target = op?.location || op?.range;
+      if (target?.segmentId?.slot != null) target.segmentId = ids[target.segmentId.slot];
+    }
+  }
+  try {
+    batch(requests, revision);
+  } catch (failure) {
+    if (create.length) {
+      // Roll back only the blank references in the exact staged revision.
+      // A lost success reply or a collaborator's edit invalidates this guard.
+      batch(create.map(({ createFootnote: { location } }, i) => {
+        const startIndex = location.index + create.length - 1 - i;
+        return { deleteContentRange: { range: { tabId: ctx.tab, startIndex, endIndex: startIndex + 1 } } };
+      }), revision);
+    }
+    throw failure;
+  }
+  return true;
+}
+
+function applyEdits(before, pending, prefs, edits, convert) {
+  const ctx = context_();
+  if (ctx.id !== before.id || ctx.tab !== before.tab || ctx.revision !== before.revision) return false;
+  const { fields, cursor, source } = snapshot_(ctx);
+  if (pending) {
+    if (!cursor || cursor.index !== before.cursor?.index || fields.some(f => f.id === pending.id) ||
+        fields.some(f => f.from < cursor.index && cursor.index < f.to) ||
+        pending.at !== fields.filter(f => f.to <= cursor.index).length) return false;
+    fields.splice(pending.at, 0, { ...pending, from: cursor.index, to: cursor.index });
+  }
+  return commit_(ctx, plan_(ctx, fields, pending, prefs, edits, convert, source));
+}
+
+// Explicit Word import is the only time we bind fields to unmarked text.
+// Require one exact match per result, in order, in the same story.
+function attachWord(before, fields, prefs, edits, source) {
+  const ctx = context_();
+  if (ctx.id !== before.id || ctx.tab !== before.tab || ctx.revision !== before.revision ||
+      snapshot_(ctx).prefs || !fields.length || fields.length !== edits.length) return false;
+  let end = 1;
+  for (const f of fields) {
+    if (!f.text) return false;
+    if (f.note) {
+      const ref = ctx.refs[f.note - 1];
+      if (!ref || f.id === "bibl") return false;
+      const segment = ref.footnoteReference.footnoteId;
+      const lines = ctx.body.footnotes[segment].content;
+      if (lines.length !== 1 || !lines[0].paragraph?.elements.every(e => e.textRun) ||
+          lines[0].paragraph.elements.map(e => e.textRun.content).join("") !== " " + f.text + "\n") return false;
+      Object.assign(f, { segment, from: ref.startIndex, to: ref.endIndex });
+    } else {
+      const text = f.text.replaceAll("\r", "\n");
+      const from = ctx.plain.indexOf(text, 1);
+      if (from < 1 || from !== ctx.plain.lastIndexOf(text) || text.includes("\ufffc")) return false;
+      const to = from + text.length;
+      if (f.id === "bibl" ? (from > 1 && ctx.plain[from - 1] !== "\n") || ctx.plain[to] !== "\n" : text.includes("\n")) return false;
+      Object.assign(f, { from, to });
+    }
+    if (f.from < end) return false;
+    end = f.to;
+  }
+  return commit_(ctx, plan_(ctx, fields, null, prefs, edits, null, source));
 }

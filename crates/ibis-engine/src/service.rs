@@ -1495,7 +1495,9 @@ impl State {
         let mut libraries = old.libraries.clone();
         libraries.retain(|id, _| !replaced.contains(id));
         libraries.extend(entries.into_iter().map(|(info, _)| (info.id.clone(), info)));
-        let index = if combined.fingerprints().full == old.index.snapshot().fingerprints().full {
+        let index = if combined.fingerprints().full == old.index.snapshot().fingerprints().full
+            && combined.same_redirects(old.index.snapshot())
+        {
             old.index.clone()
         } else {
             Arc::new(SnapshotIndex::updated(combined, &old.index))

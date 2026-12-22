@@ -146,11 +146,14 @@
                   <span data-word="exportCited"></span>
                   <fluent-menu-list slot="submenu" id="export-menu"></fluent-menu-list>
                 </fluent-menu-item>
+                <fluent-menu-item id="edit-bibliography" data-word="editBibliography" hidden></fluent-menu-item>
+                <fluent-menu-item id="refresh-library" data-word="refreshLibrary"></fluent-menu-item>
                 <fluent-menu-item id="refresh" data-word="refresh"></fluent-menu-item>
               </fluent-menu-list>
             </fluent-menu>
           </div>
           <div class="scroller">
+            <div id="entry-editor"></div>
             <div id="other-citations" class="caution" hidden></div>
             <ul id="citations" class="rows" aria-labelledby="citations-title"></ul>
             <p id="document-empty" class="empty" data-word="noCitations" hidden></p>
@@ -194,6 +197,10 @@
                     <fluent-checkbox data-document-option="journalAbbreviations" id="journal-abbreviations"></fluent-checkbox>
                     <label for="journal-abbreviations" data-word="useMedlineAbbreviations"></label>
                   </div>
+                </div>
+                <div class="checkbox-row">
+                  <fluent-checkbox data-document-option="delayUpdates" id="delay-updates"></fluent-checkbox>
+                  <label for="delay-updates" data-word="delayUpdates"></label>
                 </div>
               </div>
             </details>

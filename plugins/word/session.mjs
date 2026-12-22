@@ -26,17 +26,21 @@ export function resultKey(event) {
 
 // WebViews disagree on whether the last input precedes or follows compositionend.
 export function watchQuery(input, search) {
-  let committed;
+  let committed, composing = false;
+  input.oncompositionstart = () => { composing = true; committed = undefined; };
+  input.oncompositioncancel = () => { composing = false; committed = undefined; };
   input.oncompositionend = () => {
+    composing = false;
     committed = input.value;
     return search();
   };
   input.oninput = event => {
-    if (event?.isComposing) return;
+    if (composing || event?.isComposing) return;
     const duplicate = committed === input.value;
     committed = undefined;
     if (!duplicate) return search();
   };
+  return () => composing;
 }
 
 // Buttons reflect the same actions as Return and the picker editing keys.

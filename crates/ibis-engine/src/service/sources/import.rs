@@ -119,6 +119,26 @@ impl LocalLibrary {
             }
         }
         dois.retain(|_, owner| !owner.is_some_and(|i| projections.contains(&i)));
+        // An outbound copy remains Ibis-owned. Reimport supplies a
+        // provider handle only, never a replacement for the original.
+        let mut copies = HashMap::new();
+        if private {
+            let mut stmt = tx.prepare("SELECT source,external,item FROM zotero_jobs JOIN zotero_scopes USING(target) WHERE external IS NOT NULL").map_err(unavailable)?;
+            let mut rows = stmt.query([]).map_err(unavailable)?;
+            while let Some(row) = rows.next().map_err(unavailable)? {
+                let item: String = row.get(2).map_err(unavailable)?;
+                if let Some(index) = ids.get(&item) {
+                    let source: String = row.get(0).map_err(unavailable)?;
+                    copies.insert(
+                        ItemRef {
+                            library: LibraryId::new(&source).map_err(unavailable)?,
+                            key: row.get(1).map_err(unavailable)?,
+                        },
+                        *index,
+                    );
+                }
+            }
+        }
         let mut linked = HashMap::new();
         for row in snapshot.objects() {
             cancel.check()?;
@@ -127,6 +147,13 @@ impl LocalLibrary {
             };
             if file.is_some_and(|scope| scope != &observed.id.library) {
                 return Err(ErrorCode::BadInput.into());
+            }
+            if let Some(&index) = copies.get(&observed.id) {
+                if links.get(&observed.id).is_some_and(|prior| *prior != index) {
+                    return Err(review(ErrorReason::AdditionDuplicate));
+                }
+                linked.insert(index, observed.id.clone());
+                continue;
             }
             let scope = observed.id.library.as_str();
             let external = &observed.id.key;
@@ -346,6 +373,18 @@ impl Engine {
         self.state().ok()?.desktop_refs.get(query).cloned()
     }
 
+    // A document check sees provider IDs. Match only the active binding,
+    // without reading the file or guessing from a citation key.
+    pub(crate) fn checked_source(&self, item: &ItemRef) -> Option<ItemRef> {
+        self.shared
+            .sources
+            .recover_lock()
+            .binding
+            .as_ref()
+            .and_then(|binding| binding.refs.get(item).cloned())
+            .or_else(|| self.state().ok()?.manager.get(item).cloned())
+    }
+
     pub(crate) fn manager_counterpart(&self, id: &ItemRef) -> ItemRef {
         self.state()
             .ok()
@@ -380,8 +419,7 @@ impl Engine {
             })
             .map_err(unavailable)?;
         let imported = local.apply(&provider, None, &Cancellation::default())?;
-        let mut rows = children(&provider, &imported.refs);
-        rows.extend(imported.snapshot.objects().iter().map(|row| row.object.clone()));
+        let children = Snapshot::new(children(&provider, &imported.refs)).map_err(unavailable)?;
         let mut next = (*state).clone();
         next.bind_desktop_refs(&imported.refs);
         let mut manager = imported.refs;
@@ -400,7 +438,7 @@ impl Engine {
         );
         info.objects = imported.snapshot.objects().len();
         next.libraries.insert(local.id, info);
-        let snapshot = Arc::new(Snapshot::new(rows).map_err(unavailable)?);
+        let snapshot = Arc::new(imported.snapshot.merged(&children, |_| true).map_err(unavailable)?);
         next.index = Arc::new(SnapshotIndex::updated(snapshot, &state.index));
         *self.shared.state.write().map_err(unavailable)? = Arc::new(next);
         self.shared.notify()

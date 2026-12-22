@@ -272,6 +272,7 @@ pub(crate) fn perform(
                     crate::online::lookup(
                         &engine.with_online_settings(settings.to_path_buf()),
                         crate::online::LookupRequest {
+                            related: None,
                             identifier,
                             pdf: None,
                             style: None,

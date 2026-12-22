@@ -943,8 +943,24 @@ fn json_body(reader: &mut impl io::BufRead, request: &httparse::Request<'_, '_>)
 fn pane_call(libraries: &Libraries<'_>, call: &Value) -> Result<Value, Refusal> {
     let data = match call.get("method").and_then(Value::as_str) {
         Some("fields") => {
-            let request = serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
-            if ibis_engine::FieldsRequest::needs_library(&request) {
+            let request: ibis_engine::FieldsRequest =
+                serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
+            // Picker grants carry the app's stable IDs, not the provider
+            // handles exposed by the command line. Read a fresh committed
+            // view only on explicit refresh, never for a named source.
+            if request.current_library
+                && libraries.defaults == Defaults::App
+                && libraries.matches.is_some_and(|args| {
+                    crate::library_arguments(args).is_empty()
+                        && crate::source_values::<ibis_engine::settings::WebLibrary>(args, "zotero-web").is_empty()
+                        || args.get_flag("app-libraries")
+                })
+            {
+                let answer = ibis_engine::library::store::LocalLibrary::open()
+                    .and_then(|local| local.engine().document_fields(&request, &Cancellation::default()))
+                    .map_err(|_| refuse(BAD, "engine-request"))?;
+                serde_json::to_value(answer).map_err(|_| refuse(BAD, "reply"))?
+            } else if request.needs_library() {
                 libraries.call(call)?
             } else {
                 let answer = libraries.fields(&request).map_err(|_| refuse(BAD, "engine-request"))?;

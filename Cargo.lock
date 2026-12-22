@@ -1198,6 +1198,7 @@ dependencies = [
  "icu_casemap",
  "icu_collator",
  "icu_locale_core",
+ "quick-xml",
  "rquickjs",
  "ruzstd",
  "schemars",

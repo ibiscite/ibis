@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { BIBLIOGRAPHY, PLACEHOLDER, joinPrefs, prefPieces, WordActionError } from "../word/client.mjs";
+import { BIBLIOGRAPHY, WordActionError, wordSource } from "../word/client.mjs";
 
 export function script(name, ...args) {
   return new Promise((resolve, reject) => {
@@ -7,54 +7,62 @@ export function script(name, ...args) {
   });
 }
 
-// One adapter per command. The empty field exists only in this snapshot.
-// The server compares the original again under a document lock before writing.
-export function googleDocument(call = script) {
-  let base, pending;
+// Renumber the proposed document in memory, including intervening notes
+// outside Ibis. The shared client formats this order before the first write.
+export function googleDocument(call = script, rpc) {
+  let base, pending, convert;
   return {
     app: "google-docs",
     async read() {
       base ??= await call("readDocument");
-      const fields = base.fields.map(({ id, code, text }) => ({ id, code, text, note: 0 }));
-      if (pending) fields.splice(pending.at, 0, { id: pending.id, code: pending.code, text: "", note: 0 });
-      return { prefs: joinPrefs(base.pieces), fields };
+      const ordered = [...base.fields];
+      if (pending) ordered.splice(pending.at, 0, pending);
+      let delta = 0;
+      const fields = ordered.map(({ id, code, text, note, before }) => {
+        const inNote = id !== "bibl" && (convert ?? Boolean(note));
+        const number = inNote ? before + delta + 1 : 0;
+        delta += Number(inNote) - Number(Boolean(note)) * Number(id !== pending?.id);
+        return { id, code, text, note: number };
+      });
+      return { prefs: base.prefs, fields, source: base.source };
     },
-    async insertCitation(_target, _snapshot, notes, format, beginWrite) {
-      const id = this.placeholder(PLACEHOLDER, notes);
-      const ordered = await this.read();
-      const answer = await format(ordered, id);
-      return this.apply(ordered, answer, beginWrite);
+    async importWord(snapshot) {
+      await this.read();
+      if (base.prefs || !snapshot.prefs || !snapshot.fields?.length) throw Error("missing");
+      const fields = snapshot.fields.map(({ code, text, note }) => {
+        if (!code.trimStart().startsWith("ADDIN ")) throw Error("missing");
+        const id = code.trimStart().startsWith("ADDIN ZOTERO_BIBL ") ? "bibl" : crypto.randomUUID();
+        return { id, code, text, note };
+      });
+      const answer = await rpc("fields", { app: this.app, prefs: snapshot.prefs, fields });
+      if (answer.outcome !== "refreshed" || !await call("attachWord", base, fields, answer.prefs, answer.edits, await wordSource(snapshot))) {
+        throw Error("missing");
+      }
     },
-    placeholder(code, notes, heading) {
-      if (notes) throw new WordActionError("actionStylePlacement");
+    async placeholder(code, notes, heading) {
       const bibl = code === BIBLIOGRAPHY;
       if (bibl && base.fields.some(field => field.id === "bibl")) throw Error("bibl");
       const cursor = base.cursor;
-      if (!cursor || (bibl && cursor.offset && cursor.offset !== cursor.text.length)) throw Error("caret");
-      let at = 0;
-      for (const field of base.fields) {
-        if (field.id === "bibl" && cursor.block >= field.block && cursor.block <= field.end) throw Error("caret");
-        if (field.end < cursor.block || (field.end === cursor.block && field.to <= cursor.offset)) at++;
-        else if (field.block < cursor.block || (field.block === cursor.block && field.from < cursor.offset)) throw Error("caret");
-      }
+      if (!cursor || (bibl && !cursor.boundary)) throw Error("caret");
+      const at = base.fields.filter(f => f.to <= cursor.index).length;
+      if (base.fields.some(f => f.from < cursor.index && cursor.index < f.to)) throw Error("caret");
+      const insert = bibl ? { kind: "bibliography", code, heading } : { kind: "citation", code, footnote: notes };
+      const steps = await rpc("placement", { at: cursor.facts, insert });
+      if (!steps) throw Error("caret");
       const id = bibl ? "bibl" : crypto.randomUUID();
-      pending = { id, at, code: code.trim().replace(/^ADDIN /, ""), heading };
+      pending = { id, at, code, text: "", before: cursor.before, note: Number(notes), steps };
       return id;
     },
-    remove(id) {
-      if (pending?.id === id) pending = null;
-    },
+    convert(notes, restyle) { if (restyle) convert = notes; },
+    remove(id) { if (pending?.id === id) pending = null; },
     async apply(snapshot, answer, beginWrite = () => {}) {
-      const prefs = answer.prefs === snapshot.prefs ? null : prefPieces(answer.prefs);
-      if (prefs || answer.edits.length || base.orphans.length) {
-        // Only applyEdits crosses the write boundary. A false reply means
-        // its locked preflight refused before mutating the document.
+      if (answer.prefs !== base.prefs || answer.edits.length || pending || convert !== undefined) {
         const refused = beginWrite();
-        const result = await call("applyEdits", base, pending ?? null, prefs, answer.edits);
-        if (result === false) refused?.();
-        if (result !== true) throw new WordActionError("actionDocumentChanged");
+        const ok = await call("applyEdits", base, pending ?? null, answer.prefs, answer.edits, convert ?? null);
+        if (ok === false) refused?.();
+        if (ok !== true) throw new WordActionError("actionDocumentChanged");
       }
-      base = pending = null;
+      base = pending = convert = null;
       return { written: answer.edits.length, changed: [], kept: answer.kept };
     },
   };

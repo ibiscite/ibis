@@ -168,6 +168,9 @@ fn shell_sources() -> Vec<std::path::PathBuf> {
     ] {
         walk(&root.join(dir), &mut files);
     }
+    for file in ["sidebar.html", "sidebar.mjs", "gdocs.mjs", "Code.js"] {
+        files.push(root.join("plugins/google-docs").join(file));
+    }
     files.retain(|path| {
         let name = path.file_name().unwrap().to_string_lossy();
         let generated_or_test = name.contains(".test.")

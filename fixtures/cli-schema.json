@@ -8735,6 +8735,15 @@
         "query"
       ],
       "params": {
+        "$defs": {
+          "RelatedDirection": {
+            "enum": [
+              "references",
+              "cited-by"
+            ],
+            "type": "string"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
@@ -8749,6 +8758,17 @@
               "string",
               "null"
             ]
+          },
+          "related": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RelatedDirection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ask OpenAlex for the first five related works. Requires an exact OpenAlex work ID."
           },
           "style": {
             "description": "CSL style ID. Defaults to APA.",
@@ -8785,9 +8805,104 @@
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
+          "LookupRelatedWorks": {
+            "properties": {
+              "direction": {
+                "$ref": "#/$defs/RelatedDirection"
+              },
+              "records": {
+                "description": "Review candidates only. No automatic addition or replacement.",
+                "items": true,
+                "type": "array"
+              },
+              "source": {
+                "$ref": "#/$defs/OnlineService"
+              },
+              "work": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "source",
+              "work",
+              "direction",
+              "records"
+            ],
+            "type": "object"
+          },
+          "OnlineService": {
+            "description": "An online service Ibis can reach while Online actions is on. Each has its\nown switch, off until the person turns it on (decision 0008).",
+            "oneOf": [
+              {
+                "enum": [
+                  "clinical-trials",
+                  "federal-register",
+                  "court-listener"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "crossref",
+                "description": "doi.org, Crossref and DataCite: DOI lookups, DOI checks and retraction checks.",
+                "type": "string"
+              },
+              {
+                "const": "pubmed",
+                "description": "NCBI PubMed and PubMed Central: PMID and PMCID lookups.",
+                "type": "string"
+              },
+              {
+                "const": "arxiv",
+                "description": "arXiv: arXiv ID lookups.",
+                "type": "string"
+              },
+              {
+                "const": "open-library",
+                "description": "Open Library: ISBN lookups.",
+                "type": "string"
+              },
+              {
+                "const": "openalex",
+                "description": "OpenAlex: title and text lookups.",
+                "type": "string"
+              },
+              {
+                "const": "wikidata",
+                "description": "Wikidata: item lookups by QID.",
+                "type": "string"
+              },
+              {
+                "const": "wayback",
+                "description": "The Internet Archive's Wayback Machine: snapshots of links.",
+                "type": "string"
+              },
+              {
+                "const": "websites",
+                "description": "The websites references link to: link checks.",
+                "type": "string"
+              },
+              {
+                "const": "unpaywall",
+                "description": "Unpaywall: open-access status by DOI, with the email you give.",
+                "type": "string"
+              },
+              {
+                "const": "orcid",
+                "description": "ORCID's public registry: names of a work's claimed authors.",
+                "type": "string"
+              }
+            ]
+          },
           "RecordId": {
             "type": "string",
             "x-ibis-opaque": "RecordId"
+          },
+          "RelatedDirection": {
+            "enum": [
+              "references",
+              "cited-by"
+            ],
+            "type": "string"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -8806,7 +8921,17 @@
               "null"
             ]
           },
-          "record": true
+          "record": true,
+          "related": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LookupRelatedWorks"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
         },
         "required": [
           "id",
@@ -19892,10 +20017,14 @@
       "contract": 1,
       "method": "reference-set",
       "needs": "nothing",
-      "network": "offline",
+      "network": "opt-in",
       "palette": [],
       "params": {
         "$defs": {
+          "Fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
           "ItemRef": {
             "additionalProperties": false,
             "description": "Identity inside one library; citation keys are intentionally separate.\nNon-item kinds use source-namespaced keys (for example `tag:...`) so\nsource tags and collections cannot collide with native item keys.",
@@ -19964,6 +20093,34 @@
             "oneOf": [
               {
                 "additionalProperties": false,
+                "description": "Here path is the manuscript. Leave confirm out to review first.",
+                "properties": {
+                  "action": {
+                    "const": "zotero-collection",
+                    "type": "string"
+                  },
+                  "confirm": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/Fingerprint"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "library": {
+                    "$ref": "#/$defs/LibraryId"
+                  }
+                },
+                "required": [
+                  "action",
+                  "library"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
                 "properties": {
                   "action": {
                     "const": "mint",
@@ -20027,8 +20184,131 @@
         "type": "object"
       },
       "result": {
+        "$defs": {
+          "CollectionReceipt": {
+            "description": "Persist the proposed key before POST. A collection and its membership\nupdates are separate writes. Never infer success from a 200 alone.",
+            "properties": {
+              "added": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "expected": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "key": {
+                "type": "string"
+              },
+              "operation": {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              "version": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "operation",
+              "expected",
+              "added"
+            ],
+            "type": "object"
+          },
+          "CollectionReport": {
+            "properties": {
+              "confirm": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Fingerprint"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "duplicates": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "existing": {
+                "description": "A top-level collection with this name already exists. Never merge into it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "library": {
+                "type": "string"
+              },
+              "members": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              },
+              "receipt": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CollectionReceipt"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unresolved": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "library",
+              "name",
+              "members",
+              "duplicates",
+              "unresolved"
+            ],
+            "type": "object"
+          },
+          "Fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "oneOf": [
+          {
+            "properties": {
+              "outcome": {
+                "const": "zotero-collection",
+                "type": "string"
+              },
+              "report": {
+                "$ref": "#/$defs/CollectionReport"
+              }
+            },
+            "required": [
+              "outcome",
+              "report"
+            ],
+            "type": "object"
+          },
           {
             "properties": {
               "keys": {
@@ -30487,6 +30767,25 @@
               },
               {
                 "additionalProperties": false,
+                "description": "Entry URI to replacement text. Empty text omits, null restores.\nAn empty map requests the editable list without writing anything.",
+                "properties": {
+                  "edit-bibliography": {
+                    "additionalProperties": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "edit-bibliography"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
                 "description": "Rewrite one reference in an existing citation. A null locator removes it.",
                 "properties": {
                   "revise": {
@@ -30556,7 +30855,7 @@
               },
               {
                 "const": "google-docs",
-                "description": "Named ranges with codes in document properties (Google Docs).",
+                "description": "Named ranges carrying their own codes (Google Docs).",
                 "type": "string"
               }
             ]
@@ -30726,6 +31025,10 @@
         "properties": {
           "app": {
             "$ref": "#/$defs/FieldsApp"
+          },
+          "current_library": {
+            "description": "Explicitly resolve the manuscript against the open library. Ordinary\nrefreshes and delivery grants use only the records they carry.",
+            "type": "boolean"
           },
           "fields": {
             "description": "Every Zotero field, a note's where its reference mark is.",
@@ -30912,6 +31215,29 @@
                 },
                 "type": "array"
               },
+              "entries": {
+                "description": "Entries in style order: identity, generated text, optional override.",
+                "items": {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  ],
+                  "type": "array"
+                },
+                "type": "array"
+              },
               "kept": {
                 "description": "Fields left as they are, and why.",
                 "items": {
@@ -30926,6 +31252,18 @@
               "prefs": {
                 "description": "The preferences to store; in Word, in 255-character pieces\n`ZOTERO_PREF_1`, `ZOTERO_PREF_2`, …, with any later pieces removed.",
                 "type": "string"
+              },
+              "unresolved": {
+                "additionalProperties": {
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "description": "Field IDs and zero-based citation positions kept on embedded data.",
+                "type": "object"
               }
             },
             "required": [
@@ -34407,6 +34745,107 @@
             ],
             "type": "object"
           },
+          "CollectionReceipt": {
+            "description": "Persist the proposed key before POST. A collection and its membership\nupdates are separate writes. Never infer success from a 200 alone.",
+            "properties": {
+              "added": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "expected": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "key": {
+                "type": "string"
+              },
+              "operation": {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              "version": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "operation",
+              "expected",
+              "added"
+            ],
+            "type": "object"
+          },
+          "CollectionReport": {
+            "properties": {
+              "confirm": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Fingerprint"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "duplicates": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "existing": {
+                "description": "A top-level collection with this name already exists. Never merge into it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "library": {
+                "type": "string"
+              },
+              "members": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "type": "string"
+              },
+              "receipt": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CollectionReceipt"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unresolved": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "library",
+              "name",
+              "members",
+              "duplicates",
+              "unresolved"
+            ],
+            "type": "object"
+          },
           "CopyReason": {
             "description": "Why a citation was copied instead of pasted.",
             "oneOf": [
@@ -35232,6 +35671,29 @@
                 },
                 "type": "array"
               },
+              "entries": {
+                "description": "Entries in style order: identity, generated text, optional override.",
+                "items": {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  ],
+                  "type": "array"
+                },
+                "type": "array"
+              },
               "kept": {
                 "description": "Fields left as they are, and why.",
                 "items": {
@@ -35246,6 +35708,18 @@
               "prefs": {
                 "description": "The preferences to store; in Word, in 255-character pieces\n`ZOTERO_PREF_1`, `ZOTERO_PREF_2`, …, with any later pieces removed.",
                 "type": "string"
+              },
+              "unresolved": {
+                "additionalProperties": {
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "description": "Field IDs and zero-based citation positions kept on embedded data.",
+                "type": "object"
               }
             },
             "required": [
@@ -36941,6 +37415,31 @@
             ],
             "type": "string"
           },
+          "LookupRelatedWorks": {
+            "properties": {
+              "direction": {
+                "$ref": "#/$defs/RelatedDirection"
+              },
+              "records": {
+                "description": "Review candidates only. No automatic addition or replacement.",
+                "items": true,
+                "type": "array"
+              },
+              "source": {
+                "$ref": "#/$defs/OnlineService"
+              },
+              "work": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "source",
+              "work",
+              "direction",
+              "records"
+            ],
+            "type": "object"
+          },
           "LookupResult": {
             "properties": {
               "citation": {
@@ -36957,7 +37456,17 @@
                   "null"
                 ]
               },
-              "record": true
+              "record": true,
+              "related": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LookupRelatedWorks"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
             },
             "required": [
               "id",
@@ -37441,6 +37950,69 @@
               "text"
             ],
             "type": "object"
+          },
+          "OnlineService": {
+            "description": "An online service Ibis can reach while Online actions is on. Each has its\nown switch, off until the person turns it on (decision 0008).",
+            "oneOf": [
+              {
+                "enum": [
+                  "clinical-trials",
+                  "federal-register",
+                  "court-listener"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "crossref",
+                "description": "doi.org, Crossref and DataCite: DOI lookups, DOI checks and retraction checks.",
+                "type": "string"
+              },
+              {
+                "const": "pubmed",
+                "description": "NCBI PubMed and PubMed Central: PMID and PMCID lookups.",
+                "type": "string"
+              },
+              {
+                "const": "arxiv",
+                "description": "arXiv: arXiv ID lookups.",
+                "type": "string"
+              },
+              {
+                "const": "open-library",
+                "description": "Open Library: ISBN lookups.",
+                "type": "string"
+              },
+              {
+                "const": "openalex",
+                "description": "OpenAlex: title and text lookups.",
+                "type": "string"
+              },
+              {
+                "const": "wikidata",
+                "description": "Wikidata: item lookups by QID.",
+                "type": "string"
+              },
+              {
+                "const": "wayback",
+                "description": "The Internet Archive's Wayback Machine: snapshots of links.",
+                "type": "string"
+              },
+              {
+                "const": "websites",
+                "description": "The websites references link to: link checks.",
+                "type": "string"
+              },
+              {
+                "const": "unpaywall",
+                "description": "Unpaywall: open-access status by DOI, with the email you give.",
+                "type": "string"
+              },
+              {
+                "const": "orcid",
+                "description": "ORCID's public registry: names of a work's claimed authors.",
+                "type": "string"
+              }
+            ]
           },
           "OpenAccess": {
             "description": "What Unpaywall says about a DOI's free copies.",
@@ -38685,6 +39257,22 @@
           },
           "ReferenceSetResult": {
             "oneOf": [
+              {
+                "properties": {
+                  "outcome": {
+                    "const": "zotero-collection",
+                    "type": "string"
+                  },
+                  "report": {
+                    "$ref": "#/$defs/CollectionReport"
+                  }
+                },
+                "required": [
+                  "outcome",
+                  "report"
+                ],
+                "type": "object"
+              },
               {
                 "properties": {
                   "keys": {

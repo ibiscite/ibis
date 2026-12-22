@@ -330,11 +330,11 @@ fn spans_count_word_positions_across_paragraphs() {
 
 #[test]
 fn preferences_split_and_join_in_zotero_pieces() {
-    let prefs = "é".repeat(300);
+    let prefs = format!("{}🐦ن", "界".repeat(254));
     let pieces = pref_pieces(&prefs);
     assert_eq!(pieces.len(), 2);
     assert_eq!(pieces[0].0, "ZOTERO_PREF_1");
-    assert_eq!(pieces[0].1.chars().count(), 255);
+    assert!(pieces.iter().all(|(_, value)| value.encode_utf16().count() <= 255));
     let mut shuffled = pieces.clone();
     shuffled.reverse();
     shuffled.push(("Other".to_owned(), "x".to_owned()));

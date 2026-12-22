@@ -234,6 +234,7 @@ struct History {
     citations: Mutex<CitationHistory>,
     formats: Mutex<Vec<String>>,
     app_runs: Arc<super::reference_list::AppRuns>,
+    checked_documents: crate::home::CheckedDocuments,
 }
 
 struct CitationHistory {
@@ -266,6 +267,7 @@ impl History {
             }),
             formats: Mutex::default(),
             app_runs: Arc::default(),
+            checked_documents: Default::default(),
         };
         if let Ok(saved) = loaded.cites() {
             for entry in &saved.device.app_outputs {
@@ -304,6 +306,7 @@ impl History {
             if !enabled {
                 history.recent.clear();
                 self.app_runs.forget();
+                self.checked_documents.clear();
             }
         }
         history
@@ -317,6 +320,7 @@ impl History {
         let mut history = self.citations.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         history.recent.clear();
         self.app_runs.forget();
+        self.checked_documents.clear();
         self.refs.forget()
     }
 
@@ -573,7 +577,7 @@ impl<'a> Connection<'a> {
         }
         for include_pdf in [false, true] {
             if let Some((revision, item, mut peek)) = self.session.take_peek(include_pdf) {
-                peek.history = self.reference_history(&item);
+                self.show_peek_history(&item, &mut peek, true);
                 events.push((
                     revision,
                     Event::Peek {
@@ -1059,8 +1063,8 @@ impl<'a> Connection<'a> {
                 let item = request.item.clone();
                 let include_history = request.include_pdf == Some(true);
                 let mut reply = self.session.peek(&self.engine, request)?;
-                if include_history && !reply.pending {
-                    reply.history = self.reference_history(&item);
+                if !reply.pending {
+                    self.show_peek_history(&item, &mut reply, include_history);
                 }
                 Ok(reply)
             }),
@@ -1311,6 +1315,7 @@ impl<'a> Connection<'a> {
                 let answer = crate::online::lookup(
                     &self.engine,
                     crate::online::LookupRequest {
+                        related: None,
                         identifier,
                         pdf: None,
                         style: None,
@@ -1343,6 +1348,7 @@ impl<'a> Connection<'a> {
                 let opening = matches!(request.work, ibis_core::contract::home::HomeWork::CitedSinceOpening {})
                     .then(|| self.history().opening_groups(&self.settings));
                 let changes = self.changes.as_ref().ok_or(ErrorCode::BadInput)?;
+                self.home.checked_documents = self.history().checked_documents.clone();
                 self.home.start(
                     request,
                     self.services.engine,
@@ -1464,10 +1470,14 @@ impl<'a> Connection<'a> {
         self.services.histories.of(&self.settings)
     }
 
-    fn reference_history(&self, item: &ItemRef) -> Option<Vec<String>> {
+    fn show_peek_history(&self, item: &ItemRef, peek: &mut PickerPeek, include_deliveries: bool) {
         let history = self.history();
-        if !history.citation_history(&self.settings).enabled {
-            return None;
+        if !history.enabled(&self.settings) {
+            return;
+        }
+        history.checked_documents.show(&self.engine, self.language, item, peek);
+        if !include_deliveries {
+            return;
         }
         let groups = history.refs.lock();
         let titles = groups
@@ -1493,7 +1503,7 @@ impl<'a> Connection<'a> {
                 )
             })
             .collect::<Vec<_>>();
-        (!titles.is_empty()).then_some(titles)
+        peek.history = (!titles.is_empty()).then_some(titles);
     }
 
     /// What Settings may say about the library this connection read last.

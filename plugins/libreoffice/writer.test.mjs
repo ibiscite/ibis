@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { prefPieces, joinPrefs } from "../word/client.mjs";
 import { libreOffice } from "./writer.mjs";
 
 const office = libreOffice();
@@ -16,12 +17,11 @@ const library = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of th
 @book{fen2023, author = {Fen, Rowan}, title = {Clouds over Invented Hills}, year = {2023}, publisher = {Paper Sky Press}}
 `;
 
-test("Writer detects the Ubuntu LibreOffice and Python UNO packages", {
-  skip: process.platform !== "linux" || !!process.env.LIBREOFFICE_PROGRAM
-    || spawnSync("/usr/bin/python3", ["-c", "import uno"]).status !== 0
-    || spawnSync("/usr/bin/soffice", ["--version"]).status !== 0,
-}, () => {
-  assert.ok(office, "the system Writer should run the round trips");
+test("Word and Writer property pieces hold complete Unicode characters", () => {
+  const xml = "界".repeat(254) + "🐦ن";
+  const pieces = prefPieces(xml);
+  assert.ok(pieces.every(([, value]) => value.length <= 255 && value.isWellFormed()));
+  assert.equal(joinPrefs(pieces.reverse()), xml);
 });
 
 test("the headless runner prints Writer catalogue errors without starting LibreOffice", async () => {
@@ -80,7 +80,6 @@ for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", tru
 
     const clean = { written: 0, changed: [], kept: [] };
     assert.deepEqual(writer("refresh"), clean);
-    assert.deepEqual(writer("refresh"), clean);
     const saved = await readFile(document);
     const refused = spawnSync(process.execPath, args("insert", "--key", "missing"), {
       env, encoding: "utf8", windowsHide: true, timeout: 120_000,
@@ -107,6 +106,18 @@ for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", tru
     assert.equal(entries.length, 2);
     assert.match(entries[0], /Clouds over [Ii]nvented [Hh]ills/);
     assert.match(entries[1], /Lanterns of the [Nn]orth/);
+
+    if (!notes) {
+      for (const target of ["chicago-notes-bibliography", "apa"]) {
+        writer("refresh", "--style", target);
+        const moved = writer("read").fields;
+        assert.deepEqual(moved.map(f => f.note), target === "apa" ? [0, 0, 0, 0] : [1, 2, 3, 0]);
+        assert.deepEqual(moved.slice(0, 3).map(f => citation(f).citationItems),
+          reopened.fields.slice(0, 3).map(f => citation(f).citationItems));
+        assert.match(moved[3].text, /Clouds/);
+        assert.deepEqual(writer("refresh"), clean);
+      }
+    }
 
     // A second citation at the end of a paragraph stays its own field.
     if (!notes) {

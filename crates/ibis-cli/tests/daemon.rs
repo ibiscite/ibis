@@ -933,6 +933,120 @@ fn an_older_mcp_and_cli_keep_working_after_a_newer_client_replaces_the_daemon() 
 }
 
 #[test]
+fn local_mcp_stdio_replay() {
+    mcp_stdio_replay(true);
+}
+
+#[test]
+fn daemon_mcp_stdio_replay() {
+    mcp_stdio_replay(false);
+}
+
+fn mcp_stdio_replay(local: bool) {
+    let home = Home::new();
+    let library = home.library();
+    let settings = home.config().join(PICKER_PROFILE).join("settings.json");
+    let store = ibis_engine::write::Proposals::beside(&settings);
+    std::fs::create_dir_all(store.dir()).unwrap();
+    // Linux without a runtime directory serves in process. Elsewhere an
+    // older client cannot replace the current daemon and falls back locally.
+    let standalone = local && cfg!(target_os = "linux");
+    let daemon = (!standalone).then(|| Process(spawn_copy(home.command().arg("daemon"))));
+    let status = || home.connect(Path::new(IBIS)).status().mcp_sessions;
+    if daemon.is_some() {
+        assert_eq!(status(), 0);
+    }
+    let older = (local && !standalone).then(|| home.older_build());
+    let mut command = home.program(older.as_deref().unwrap_or(Path::new(IBIS)));
+    if standalone {
+        command.env_remove("XDG_RUNTIME_DIR");
+    }
+    let mut client = Process(spawn_copy(
+        command
+            .args(["mcp", "--settings-client", "codex", "--file"])
+            .arg(&library)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped()),
+    ));
+    let mut input = client.0.stdin.take().unwrap();
+    let (reader, replies) = mcp_replies(client.0.stdout.take().unwrap());
+    let next = || replies.recv_timeout(READINESS_TIMEOUT).unwrap();
+    writeln!(input, "{{").unwrap();
+    writeln!(input, r#"{{"jsonrpc":"2.0","id":0,"id":1,"method":"ping"}}"#).unwrap();
+    writeln!(input, "{}", "x".repeat(ibis_engine::protocol::MAX_REQUEST_BYTES + 10)).unwrap();
+    writeln!(
+        input,
+        "{}",
+        json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{
+            "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"invented","version":"1"}
+        }})
+    )
+    .unwrap();
+    for code in [-32700, -32700, -32600] {
+        let reply = next();
+        assert_eq!(reply["id"], Value::Null);
+        assert_eq!(reply["error"]["code"], code, "{reply}");
+    }
+    assert_eq!(next()["result"]["protocolVersion"], "2025-11-25");
+    if daemon.is_some() {
+        assert_eq!(status(), u64::from(!local));
+    }
+
+    // Hold the journal writer until the inline ping proves stdin has
+    // processed the entire queue. No dependency on formatter speed.
+    let lock = std::fs::File::create(store.dir().join(".lock")).unwrap();
+    lock.lock().unwrap();
+    let call = |id, name, arguments| json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{ "name":name, "arguments":arguments }});
+    let add = |id| {
+        call(
+            id,
+            "add_reference",
+            json!({"fields":{"type":"book","title":"Invented skies"}}),
+        )
+    };
+    let search = call("reuse", "search", json!({"query":"lantern"}));
+    for message in [
+        add("first"),
+        add("first"),
+        json!({"jsonrpc":"2.0","id":"first","method":"ping"}),
+        add("reuse"),
+        json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"reuse"}}),
+        search,
+        add("last"),
+        json!({"jsonrpc":"2.0","id":"ready","method":"ping"}),
+    ] {
+        writeln!(input, "{message}").unwrap();
+    }
+    for _ in 0..2 {
+        let duplicate = next();
+        assert_eq!(duplicate["id"], "first");
+        assert_eq!(duplicate["error"]["code"], -32600, "{duplicate}");
+    }
+    assert_eq!(next()["id"], "ready");
+    std::fs::write(
+        &settings,
+        r#"{"schema_version":2,"ai_grants":{"codex":{"adding_denied":true}}}"#,
+    )
+    .unwrap();
+    drop(lock);
+    drop(input);
+    for id in ["first", "reuse", "last"] {
+        let reply = next();
+        assert_eq!(reply["id"], id, "{reply}");
+        let data = &reply["result"]["structuredContent"];
+        if id == "reuse" {
+            assert_eq!(data["hits"][0]["title"], "Invented Lantern", "{reply}");
+        } else {
+            assert_eq!(data["error"]["code"], "adding-disabled", "{reply}");
+        }
+    }
+    assert!(client.0.wait().unwrap().success());
+    reader.join().unwrap();
+    assert!(replies.try_recv().is_err());
+    assert!(store.list().unwrap().is_empty());
+}
+
+#[test]
 fn a_warm_mcp_session_follows_the_app_library() {
     check_mcp_app_library(false);
 }

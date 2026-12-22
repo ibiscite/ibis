@@ -47,6 +47,9 @@ impl Home {
                     revision,
                 });
             }
+            HomeTarget::ZoteroCollection { path, library, confirm, .. } => {
+                self.run(HomeWork::ZoteroCollection { path, library, confirm, revision })
+            }
             HomeTarget::Archive { url } => self.run(HomeWork::ArchiveLink { url, revision }),
             HomeTarget::OpenDocument { path } => {
                 gtk::FileLauncher::new(Some(&gio::File::for_path(path))).launch(
@@ -83,6 +86,9 @@ impl Home {
         self.page.append(&line);
         if let Some(note) = &report.note {
             self.page.append(&label(note));
+        }
+        for action in &report.actions {
+            self.page.append(&self.home_action(action, None));
         }
         if let Some(action) = &report.batch {
             let control = self.home_action(action, None);

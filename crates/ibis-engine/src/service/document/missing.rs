@@ -210,5 +210,7 @@ mod tests {
         let candidates = ["Été2026a", "été2062", "été2062", "Été2027", "été2062b"].map(String::from);
         assert_eq!(near_keys(&candidates, "été2026"), ["Été2026a", "Été2027", "été2062"]);
         assert_eq!(near_keys(&["été2062b".into()], "ÉTÉ2026a"), ["été2062b"]);
+        let tied = ["é月山", "é月山", "É山川", "é川月", "é海月"].map(String::from);
+        assert_eq!(near_keys(&tied, "É山月"), ["É山川", "é川月", "é月山"]);
     }
 }

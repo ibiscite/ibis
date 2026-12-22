@@ -197,6 +197,23 @@ pub(crate) fn reference_set(
 ) -> Answer<ReferenceSetResult> {
     let data = engine.edit_reference_set(&request, cancel)?;
     let (id, key, exit_code) = match &data {
+        ReferenceSetResult::ZoteroCollection { report } => {
+            let language = crate::catalogue::language();
+            let mut text = report.summary(language);
+            if let Some(token) = &report.confirm {
+                text.push_str(&format!("\n--confirm {}", token.as_str()));
+            }
+            return Ok(DispatchResult {
+                text: Some(text),
+                exit_code: if report.has_findings() {
+                    ExitCode::Findings
+                } else {
+                    ExitCode::Ok
+                },
+                source_findings: false,
+                data,
+            });
+        }
         ReferenceSetResult::Saved { keys } => ("cli-set-saved", keys.join(", "), ExitCode::Ok),
         ReferenceSetResult::Forgotten { key } => ("cli-set-forgotten", key.clone(), ExitCode::Ok),
         ReferenceSetResult::KeyChanged { key } => ("cli-set-key-changed", key.clone(), ExitCode::Findings),

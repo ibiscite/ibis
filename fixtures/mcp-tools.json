@@ -4627,9 +4627,92 @@
           "pattern": "^[A-Za-z0-9_-]{1,64}$",
           "type": "string"
         },
+        "LookupRelatedWorks": {
+          "properties": {
+            "direction": {
+              "$ref": "#/$defs/RelatedDirection"
+            },
+            "records": {
+              "items": true,
+              "type": "array"
+            },
+            "source": {
+              "$ref": "#/$defs/OnlineService"
+            },
+            "work": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source",
+            "work",
+            "direction",
+            "records"
+          ],
+          "type": "object"
+        },
+        "OnlineService": {
+          "oneOf": [
+            {
+              "enum": [
+                "clinical-trials",
+                "federal-register",
+                "court-listener"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "crossref",
+              "type": "string"
+            },
+            {
+              "const": "pubmed",
+              "type": "string"
+            },
+            {
+              "const": "arxiv",
+              "type": "string"
+            },
+            {
+              "const": "open-library",
+              "type": "string"
+            },
+            {
+              "const": "openalex",
+              "type": "string"
+            },
+            {
+              "const": "wikidata",
+              "type": "string"
+            },
+            {
+              "const": "wayback",
+              "type": "string"
+            },
+            {
+              "const": "websites",
+              "type": "string"
+            },
+            {
+              "const": "unpaywall",
+              "type": "string"
+            },
+            {
+              "const": "orcid",
+              "type": "string"
+            }
+          ]
+        },
         "RecordId": {
           "type": "string",
           "x-ibis-opaque": "RecordId"
+        },
+        "RelatedDirection": {
+          "enum": [
+            "references",
+            "cited-by"
+          ],
+          "type": "string"
         }
       },
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4648,7 +4731,17 @@
                 "null"
               ]
             },
-            "record": true
+            "record": true,
+            "related": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LookupRelatedWorks"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
           },
           "required": [
             "id",
@@ -6110,7 +6203,7 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Add a new reference by DOI, arXiv ID, ISBN, or PubMed ID. A verified match is added immediately. Supplied metadata the catalogue cannot verify needs confirmation in Ibis. Existing references never change.",
+    "description": "Propose a new reference by DOI, arXiv ID, ISBN, PubMed ID or CSL-JSON fields. Even a catalogue match waits for confirmation in Ibis. Existing references never change.",
     "inputSchema": {
       "additionalProperties": false,
       "anyOf": [
@@ -6204,7 +6297,7 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Append a library reference to a saved project's append-enabled .bib file. Use the exact project name, and a ref from search. Ibis asks for confirmation if the record cannot be verified.",
+    "description": "Propose a reference for a saved project's append-enabled .bib file. Use the exact project name and a ref from search. The user confirms in Ibis.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

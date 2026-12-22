@@ -19,7 +19,7 @@ const PREF_PIECE: usize = 255;
 /// One Zotero field as the document holds it. `id` is `b<n>` in the text,
 /// `n<note>.<n>` in a footnote and `e<note>.<n>` in an endnote; `at` orders a
 /// note's fields at its reference.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub(crate) struct DocField {
     pub id: String,
     #[serde(skip)]
@@ -137,14 +137,22 @@ fn flags(run: &DisplayRun) -> String {
     .collect()
 }
 
-/// Preferences stored in 255-character pieces, as Zotero stores them.
+/// Preferences stored in pieces of at most 255 UTF-16 units, as Zotero stores them.
 pub(crate) fn pref_pieces(prefs: &str) -> Vec<(String, String)> {
-    let characters: Vec<char> = prefs.chars().collect();
-    characters
-        .chunks(PREF_PIECE)
-        .enumerate()
-        .map(|(index, piece)| (format!("{PREF}{}", index + 1), piece.iter().collect()))
-        .collect()
+    let mut pieces = Vec::new();
+    let (mut start, mut units) = (0, 0);
+    for (at, ch) in prefs.char_indices() {
+        if units + ch.len_utf16() > PREF_PIECE {
+            pieces.push((format!("{PREF}{}", pieces.len() + 1), prefs[start..at].to_owned()));
+            start = at;
+            units = 0;
+        }
+        units += ch.len_utf16();
+    }
+    if start < prefs.len() {
+        pieces.push((format!("{PREF}{}", pieces.len() + 1), prefs[start..].to_owned()));
+    }
+    pieces
 }
 
 /// Why a Word command stopped. The words never quote the document.
@@ -244,6 +252,7 @@ pub(crate) enum Command {
     /// A citation at the selection.
     Insert(Vec<FieldCite>),
     InsertResolved(Vec<ibis_core::contract::picker::PickerWordReference>),
+    Revise(DocField, FieldSet),
     Bibliography,
     Refresh,
 }
@@ -297,12 +306,13 @@ fn run_steps(
     fields: &mut dyn FnMut(&FieldsRequest) -> Result<FieldsResult, Problem>,
 ) -> Result<Outcome, Problem> {
     let snapshot = document.read()?;
-    if !matches!(command, Command::Refresh) {
+    if !matches!(command, Command::Refresh | Command::Revise(..)) {
         document.capture_placement(matches!(command, Command::Bibliography))?;
     }
     let style = style.filter(|_| restyle || snapshot.prefs.is_none());
     let mut ask = |snapshot: &Snapshot, set: Option<(&str, FieldSet)>| -> Result<FieldsAnswer, Problem> {
         let request = FieldsRequest {
+            current_library: false,
             app,
             prefs: snapshot.prefs.clone(),
             style: style.map(str::to_owned),
@@ -332,6 +342,13 @@ fn run_steps(
         }
     };
     let (code, set) = match command {
+        Command::Revise(original, set) => {
+            if !snapshot.fields.contains(&original) {
+                return Err(Problem::Changed);
+            }
+            let answer = ask(&snapshot, Some((&original.id, set)))?;
+            return store(document, &snapshot, &answer, None);
+        }
         Command::Refresh => {
             let answer = ask(&snapshot, None)?;
             if !misplaced(&snapshot, answer.notes) {

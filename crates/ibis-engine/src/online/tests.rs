@@ -880,6 +880,32 @@ fn an_openalex_work_id_or_link_looks_up_that_work_not_a_search() {
 }
 
 #[test]
+fn related_works_require_an_explicit_direction_and_an_allowed_service() {
+    let home = tempfile::tempdir().unwrap();
+    let settings = home.path().join("settings.json");
+    std::fs::write(&settings, r#"{"online_actions":false}"#).unwrap();
+    let engine = Engine::new().unwrap().with_online_settings(settings.clone());
+    let params = json!({"identifier":"W42","related":"references"});
+    assert!(
+        engine
+            .dispatch(Method::Lookup, &params, &Cancellation::default())
+            .is_err()
+    );
+    std::fs::write(&settings, r#"{"online_actions":true,"online_services":["crossref"]}"#).unwrap();
+    let failure = engine
+        .dispatch(Method::Lookup, &params, &Cancellation::default())
+        .err()
+        .unwrap();
+    assert_eq!(failure.reason, Some(ErrorReason::OnlineServiceOff));
+    let private = json!({"identifier":"private title","related":"references"});
+    let failure = engine
+        .dispatch(Method::Lookup, &private, &Cancellation::default())
+        .err()
+        .unwrap();
+    assert_eq!(failure.code, ErrorCode::BadInput);
+}
+
+#[test]
 fn a_changed_bibtex_preview_requires_confirmation_again_and_undo_checks_its_bytes() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
@@ -1228,7 +1254,7 @@ fn a_pubmed_exporter_failure_can_use_the_same_pmid_with_ncbi_summary() {
 }
 
 #[test]
-fn authoritative_ai_additions_are_immediately_citable_without_confirmation() {
+fn verified_ai_additions_wait_for_explicit_review_before_becoming_citable() {
     use crate::write::{AddReference, Proposals, Status, WriteProblem, review_state};
     use ibis_core::contract::Language;
     use ibis_core::contract::system_actions::AiAdditionDecision;
@@ -1254,7 +1280,21 @@ fn authoritative_ai_additions_are_immediately_citable_without_confirmation() {
         )
     };
     for id in ["10.5555/lanterns", "arxiv:2601.00001", "9780000000422", "pmid:1234567"] {
-        let receipt = add(id, serde_json::Map::new()).unwrap_or_else(|error| panic!("{id}: {error:?}"));
+        let before = std::fs::read(&path).unwrap();
+        let pending = add(id, serde_json::Map::new()).unwrap_or_else(|error| panic!("{id}: {error:?}"));
+        assert_eq!(pending.status, Status::Pending);
+        assert!(pending.unverified.is_none() && pending.receipt.is_none());
+        let confirmation = review_state(&settings, Language::English, 0)
+            .unwrap()
+            .confirmation
+            .unwrap();
+        assert_eq!(confirmation.id, pending.id);
+        assert!(confirmation.explanation.contains(pending.title()));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        engine
+            .review_ai_addition(&settings, AiAdditionDecision::Add { id: confirmation.id }, &cancel)
+            .unwrap();
+        let receipt = Proposals::beside(&settings).get(&pending.id).unwrap();
         assert_eq!(receipt.status, Status::Applied);
         assert!(
             engine

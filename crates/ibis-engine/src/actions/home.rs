@@ -12,6 +12,8 @@ impl Words {
             OpenDocument { .. } => ("home-open-document", "setup-open-file-help", Direct),
             Reveal { .. } => ("home-reveal-file", "home-reveal-file-help", Direct),
             OpenLink { .. } => ("app-open-link-title", "home-open-link-help", Direct),
+            ZoteroCollection { confirm: None, .. } => ("collection-preview", "collection-preview-help", Direct),
+            ZoteroCollection { .. } => ("collection-create", "collection-create-help", Review),
             Archive { .. } => ("home-archive-snapshot", "picker-online-archive", Direct),
             Add { entries, .. } if entries.len() == 1 => ("home-fix-add", "home-review-help", Review),
             Add { .. } => ("home-review-changes", "home-fix-add", Review),
@@ -22,6 +24,7 @@ impl Words {
             FreePdfs { .. } => ("home-free-pdfs", "home-review-help", Review),
         };
         let text = |key| match &target {
+            ZoteroCollection { name, .. } => self.with(key, &[("library", name)]),
             Add { file, .. } if key == "home-fix-add" => {
                 let name = Path::new(file).file_name().unwrap_or_default().to_string_lossy();
                 self.with(key, &[("file", &name)])

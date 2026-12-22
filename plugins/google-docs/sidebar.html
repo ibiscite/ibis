@@ -5,14 +5,14 @@
   :root { color-scheme: light dark; font: 100%/1.45 Roboto, system-ui, sans-serif; color: CanvasText; background: Canvas }
   body { margin: 1rem; overflow-wrap: anywhere }
   * { box-sizing: border-box }
-  button, input, select { font: inherit; padding: .4rem; max-width: 100%; min-width: 0 }
+  button, input, select, textarea { font: inherit; padding: .4rem; max-width: 100%; min-width: 0 }
   button { cursor: pointer; font-weight: 500 }
   button:hover, button[aria-selected=true], button.primary { background: Highlight; color: HighlightText }
   :focus-visible { outline: 2px solid Highlight; outline-offset: 1px }
   button.primary { font-weight: bold }
   label, h2, h3, small { display: block; font-size: .9rem; margin: .5rem 0 .25rem }
   h2 { font-size: 1rem; margin-top: 1.2rem; border-top: 1px solid ButtonBorder; padding-top: .8rem }
-  input, select, .row { width: 100% }
+  input:not([type=checkbox]), select, textarea, .row { width: 100% }
   #results { max-height: 38vh; overflow-y: auto; margin-block: .5rem }
   .row { text-align: start; background: Canvas; color: CanvasText; border: 0; overflow-wrap: anywhere }
   .row[aria-selected=true] { background: Highlight; color: HighlightText }
@@ -22,10 +22,10 @@
   #status, #preview { white-space: pre-wrap; margin-block: .5rem }
   #status:not(:empty) { border-inline-start: 3px solid Highlight; padding: .6rem }
   #basket button { font-size: .9rem }
-  [aria-busy=true] { pointer-events: none }
+  [aria-busy=true] { opacity: .7; pointer-events: none }
 </style>
 <div id="status" role="status"></div>
-<button id="connect" class="primary" data-word="connect"></button>
+<button id="connect" data-word="connect"></button>
 <main hidden>
   <input type="search" id="query" role="combobox" aria-controls="results" aria-autocomplete="list" aria-expanded="false">
   <div id="results" role="listbox"></div>
@@ -40,11 +40,18 @@
   <label for="style" data-word="style"></label>
   <select id="style"></select>
   <div class="actions">
+    <button id="refresh-library" data-word="refreshLibrary"></button>
     <button id="refresh" data-word="refresh"></button>
+    <button id="edit-bibliography" data-word="editBibliography" hidden></button>
     <button id="bibliography" data-word="bibliography"></button>
   </div>
+  <div id="entry-editor"></div>
+  <label><input type="checkbox" id="delay-updates"> <span data-word="delayUpdates"></span></label>
   <h2 data-word="citations"></h2>
   <div id="citations"></div>
+  <label for="import-word" data-word="importWord"></label>
+  <input id="import-word" type="file" accept=".json">
+  <button id="return-word" data-word="returnWord" hidden></button>
   <button id="disconnect" data-word="disconnect"></button>
 </main>
 <script type="module">

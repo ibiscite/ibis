@@ -292,6 +292,7 @@ impl Work {
         }
         Ok(HomeResult::Report {
             report: HomeReport {
+                actions: Vec::new(),
                 message,
                 findings: Vec::new(),
                 files: pack.files.into_iter().map(|file| file.path).collect(),
@@ -382,6 +383,7 @@ impl Work {
         }
         Ok(HomeResult::Report {
             report: HomeReport {
+                actions: Vec::new(),
                 message,
                 findings: Vec::new(),
                 files: upload.files,

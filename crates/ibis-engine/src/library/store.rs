@@ -92,6 +92,17 @@ impl LocalLibrary {
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS library (singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL, device TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS objects (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL, history BLOB NOT NULL, unusual INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS zotero_writers (target TEXT PRIMARY KEY, data TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS zotero_scopes (source TEXT PRIMARY KEY, target TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS zotero_jobs (
+                 operation TEXT PRIMARY KEY, target TEXT NOT NULL, item TEXT NOT NULL,
+                 intent TEXT NOT NULL, state TEXT NOT NULL, external TEXT, version INTEGER,
+                 UNIQUE(target,item), UNIQUE(target,external)
+             );
+             CREATE TABLE IF NOT EXISTS zotero_collections (
+                 target TEXT NOT NULL, name_hash TEXT NOT NULL, receipt TEXT NOT NULL, pending INTEGER NOT NULL,
+                 PRIMARY KEY(target,name_hash)
+             );
              CREATE TABLE IF NOT EXISTS source_links (
                  source TEXT NOT NULL, external TEXT NOT NULL, item TEXT NOT NULL REFERENCES objects(id),
                  base TEXT NOT NULL, projection TEXT, PRIMARY KEY(source, external), UNIQUE(source, item)
@@ -149,13 +160,25 @@ impl LocalLibrary {
     /// input. A key is a suggestion only when the caller explicitly supplies it.
     pub fn add(&mut self, fields: Csl, key: Option<&str>, pdf: Option<&[u8]>) -> Result<Saved> {
         let hash = pdf.map(|bytes| install_pdf(&self.root, bytes)).transpose()?;
-        self.save(None, fields, key, hash, None)
+        self.save(None, fields, key, hash, None, None)
+    }
+
+    /// Save offline and enqueue the chosen one-time copy in the same commit.
+    pub fn add_for_zotero(
+        &mut self,
+        fields: Csl,
+        key: Option<&str>,
+        pdf: Option<&[u8]>,
+        target: ibis_core::zotero::WebLibrary,
+    ) -> Result<Saved> {
+        let hash = pdf.map(|bytes| install_pdf(&self.root, bytes)).transpose()?;
+        self.save(None, fields, key, hash, None, Some(target))
     }
 
     /// The full fingerprint protects against stale edits by a second writer.
     /// Omitting the key retains the previously assigned one.
     pub fn edit(&mut self, item: &ItemRef, expected: &Fingerprint, fields: Csl, key: Option<&str>) -> Result<Saved> {
-        self.save(Some((item, expected)), fields, key, None, None)
+        self.save(Some((item, expected)), fields, key, None, None, None)
     }
 
     pub(crate) fn edit_reviewed(
@@ -165,7 +188,7 @@ impl LocalLibrary {
         history: &Fingerprint,
         fields: Csl,
     ) -> Result<Saved> {
-        self.save(Some((item, expected)), fields, None, None, Some(history))
+        self.save(Some((item, expected)), fields, None, None, Some(history), None)
     }
 
     fn save(
@@ -175,6 +198,7 @@ impl LocalLibrary {
         key: Option<&str>,
         pdf: Option<Fingerprint>,
         history: Option<&Fingerprint>,
+        target: Option<ibis_core::zotero::WebLibrary>,
     ) -> Result<Saved> {
         let tx = self
             .db
@@ -239,6 +263,10 @@ impl LocalLibrary {
             }
         }
         let snapshot = merge::snapshot(&tx, objects)?;
+        if let Some(target) = target {
+            let row = snapshot.get(&item).ok_or(ErrorCode::BadInput)?;
+            crate::write::handoff::enqueue(&tx, &item, &row.fingerprints.full, target).map_err(EngineError::from)?;
+        }
         tx.commit().map_err(unavailable)?;
         Ok(Saved {
             item,

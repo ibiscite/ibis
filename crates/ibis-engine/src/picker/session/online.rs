@@ -492,6 +492,7 @@ impl PickerSession {
             LookupOnline => {
                 let identifier = inputs.lookup.ok_or_else(required)?;
                 let request = LookupRequest {
+                    related: None,
                     identifier: self
                         .online
                         .pdf_lookup

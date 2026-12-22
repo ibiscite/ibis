@@ -44,9 +44,9 @@ write is a record the user actually has.
   Use `additions` to find a target library ID if there are several.
 - Supply CSL-JSON `fields` when you have bibliographic metadata. Send no
   notes, file paths or record IDs.
-- A verified reference can be added immediately. If the result is
-  `pending`, say it is waiting for the user's confirmation in Ibis.
-  Use `search` to get the new reference's `ref` before citing it.
+- Every addition needs the user's confirmation in Ibis, including catalogue
+  matches and project appends. Report `pending` as awaiting review. After
+  approval, use `search` to get the new reference's `ref` before citing it.
 - Use `project_append` with a `ref` and the name of a saved project that
   allows additions to its bibliography. Ask the user to make any changes
   to existing items in their reference manager.

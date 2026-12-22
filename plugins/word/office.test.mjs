@@ -758,12 +758,15 @@ test("the citation language is kept in the document's preferences and back to th
 test("the Document tab's reference options persist in Word and refresh the bibliography", async () => {
   const html = await readFile(new URL("./taskpane.html", import.meta.url), "utf8");
   const options = [...html.matchAll(/<fluent-checkbox data-document-option="([^"]+)"/g)].map(([, name]) => name);
-  assert.deepEqual(options, ["includeUrl", "journalAbbreviations"]);
-  const [url, journal] = options;
+  assert.deepEqual(options, ["includeUrl", "journalAbbreviations", "delayUpdates"]);
+  const [url, journal, delay] = options;
   const word = new Word();
   const doc = document(word.context);
   const set = (option, checked) => run("document-options", { style: "apa", [option]: checked }, doc, ibis);
-  assert.deepEqual(await documentOptions(doc), { [url]: false, [journal]: false });
+  assert.deepEqual(await documentOptions(doc), { [delay]: false, [url]: false, [journal]: false });
+  await set(delay, true);
+  assert.equal((await documentOptions(doc)).delayUpdates, true);
+  await set(delay, false);
   await set(url, true); // A new document can choose this before inserting a citation.
   await apa(word, "insert", { key: "fen2023" });
   await apa(word, "bibliography", {});
@@ -771,19 +774,19 @@ test("the Document tab's reference options persist in Word and refresh the bibli
   const bib = () => word.texts().at(-1);
   assert.match(bib(), /https:\/\/example\.org\/clouds/);
   assert.match(bib(), /Journal of Made-up Weather/);
-  assert.deepEqual(await documentOptions(doc), { [url]: true, [journal]: false });
+  assert.deepEqual(await documentOptions(doc), { [delay]: false, [url]: true, [journal]: false });
 
   await set(journal, true);
   assert.match(bib(), /J Made-up Weather/);
   assert.match(bib(), /https:\/\/example\.org\/clouds/);
-  assert.deepEqual(await documentOptions(doc), { [url]: true, [journal]: true });
+  assert.deepEqual(await documentOptions(doc), { [delay]: false, [url]: true, [journal]: true });
   await set(url, false);
   assert.doesNotMatch(bib(), /https:\/\/example\.org\/clouds/);
   assert.match(bib(), /J Made-up Weather/);
-  assert.deepEqual(await documentOptions(doc), { [url]: false, [journal]: true });
+  assert.deepEqual(await documentOptions(doc), { [delay]: false, [url]: false, [journal]: true });
   await set(journal, false);
   assert.match(bib(), /Journal of Made-up Weather/);
-  assert.deepEqual(await documentOptions(doc), { [url]: false, [journal]: false });
+  assert.deepEqual(await documentOptions(doc), { [delay]: false, [url]: false, [journal]: false });
   assert.equal(await documentLanguage(doc), "de-DE");
   assert.match((await doc.read()).prefs, /<style\b[^>]*id="http:\/\/www\.zotero\.org\/styles\/apa"/);
 });
@@ -1054,4 +1057,16 @@ test("the engine deadline includes a stalled response body", async () => {
     json: () => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
   });
   await assert.rejects(engineCall("fields", {}, send, "Unavailable", 25), TimedOut);
+});
+
+test("bibliography edits use the reviewed field and reject a changed document", async () => {
+  const word = new Word();
+  const doc = document(word.context);
+  await apa(word, "insert", { key: "vale2024" });
+  await apa(word, "bibliography", {});
+  const review = await run("review-bibliography", {}, doc, ibis);
+  const values = { ...review, uri: review.entries[0][0], text: "A corrected entry" };
+  await run("edit-bibliography", values, doc, ibis);
+  assert.equal(word.texts().at(-1), values.text);
+  await assert.rejects(run("edit-bibliography", values, doc, ibis), /document changed/i);
 });

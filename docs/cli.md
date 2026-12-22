@@ -545,11 +545,13 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--style STYLE` | The CSL style to apply |
 | `--locale LOCALE` | Override the style's output locale |
 
-**`ibis reference-set`**: Save references and mint missing keys in a project's CSL-JSON reference set, or forget a former key
+**`ibis reference-set`**: Edit a project's CSL-JSON reference set or review and create a Zotero collection from a manuscript
 
 | Option | Does |
 | --- | --- |
-| `SET_FILE` | The project's CSL-JSON reference set |
+| `FILE` | The project’s CSL-JSON set, or a manuscript with --collection |
+| `--collection LIBRARY_ID` | Preview a collection named after the manuscript in the library from ibis libraries |
+| `--confirm TOKEN` | Create the collection using the token from the preview |
 | `--mint KEY` | Save a reference by its current library key |
 | `--id ID_JSON` | Save a reference by the item id from search --json and mint a key if needed |
 | `--forget KEY` | Remove an old key from the set |
@@ -1886,13 +1888,26 @@ marking it as data, and source-health notes report incomplete/stale results.
 Supported protocol revisions are `2026-07-28`, `2025-11-25` and `2025-06-18`.
 The newest uses per-request metadata and `server/discover`; older clients use
 `initialize`. Unsupported explicit revisions are refused; initialize negotiates
-an available legacy revision. Claude Code 2.1 speaks the newest and Codex 0.172
-opens with `2025-06-18`; both were checked searching and citing.
+an available legacy revision. Each input line can hold up to 1 MiB of JSON.
+A malformed or oversized line gets one error and the next line can proceed.
+Give each outstanding request a distinct ID, including pings. Tool calls run
+in order. A `notifications/cancelled` notification with `params.requestId`
+withdraws that request. Check `additions` before retrying a proposal, since
+cancellation can arrive after Ibis has recorded it.
 
-Run [`scripts/mcp-smoke.py`](../scripts/mcp-smoke.py) against a local build on
-macOS or Linux for a pass/fail table using an invented library and PDF.
-The optional `--clients` runs use temporary profiles and API keys from the
-environment for installed Claude Code and Codex CLIs.
+On macOS or Linux, run the [client check](../scripts/mcp-smoke.py) against a
+local build. It uses a temporary home, an invented library and one PDF.
+
+```sh
+python3 scripts/mcp-smoke.py --ibis target/debug/ibis --clients
+```
+
+The check searches, cites, quotes a passage with a supplied printed page,
+revokes access and retries the PDF with the same handle. It also checks
+that a proposal stays pending and leaves the bibliography unchanged.
+`--clients` repeats these steps through the installed Codex app server
+without a model turn or API key. Omit it to test Ibis alone. On Linux,
+`--standalone` exercises the in-process server and skips daemon restart checks.
 
 A `cite` item marked `quotation` with no locator is refused, telling the agent
 to ask the person for the page, and so is a quotation whose format or style
@@ -1942,7 +1957,7 @@ With **Online actions** enabled, MCP offers `lookup`, `retraction_check`,
 `dead_link_check`, `archive_link`, `open_access`, `check_identifiers` and
 `suggest_names`; the last two suggest changes and write none. Use them when the person requests
 the action. `archive_link` looks for an existing snapshot. To create one,
-run `ibis archive-link URL --save` in the terminal. Use `add_reference` with a catalogue identifier to add a verified reference. See
+run `ibis archive-link URL --save` in the terminal. Use `add_reference` with a catalogue identifier to propose a reference for review. See
 [Privacy](../PRIVACY.md#network-and-diagnostics) for what leaves the computer.
 
 ### MCP Bundle and Registry listing
@@ -1969,11 +1984,12 @@ Settings backup/restore instructions live in
 
 ### Adding references
 
-Adding is on by default. **Settings › AI Apps** can turn it off by app.
-With Online actions enabled, Ibis resolves identifiers through the existing
-catalogues and adds only verified, new references automatically. Ibis asks
-for confirmation before adding unverified metadata. MCP can only add
-references. It cannot approve a request, edit an item or remove one.
+Apps can propose references by default. Turn this off per app in
+**Settings › AI Apps**. Every new reference and project append waits for
+you to choose **Add** in Ibis, even when Online actions finds a catalogue
+match. Choose **Don’t Add** to decline. MCP cannot approve a request,
+edit an item or remove one. Ibis checks permission and duplicates again
+when you confirm.
 
 | Tool | Input and result |
 | --- | --- |
@@ -1984,10 +2000,12 @@ references. It cannot approve a request, edit an item or remove one.
 MCP and the desktop app use one journal. `ibis proposals list` lists requests,
 `ibis proposals show ID` displays a request or receipt, and `ibis proposals
 reject ID` declines a pending request. JSON errors include the reason and
-recovery action. The menu bar and **Settings › AI Apps › Added by AI** show
-additions awaiting optional review.
+recovery action. After approval, **Settings › AI Apps › Added by AI** lets
+you keep an addition or remove it if it’s still unchanged.
 
 BibTeX additions are appended atomically, tagged in `keywords` and backed up.
 Zotero 10 uses the local API after you authorize it from **Settings › AI Apps**.
 Zotero adds both a tag and collection named Added by AI. Authorize that
-connection separately from confirming individual unverified requests.
+connection separately from confirming each addition. The system password
+store keeps reusable credentials on the device. MCP needs only the target
+library ID. Keep keys out of tool arguments and client configuration.

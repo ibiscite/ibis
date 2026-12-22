@@ -16,9 +16,12 @@ const inline = value => JSON.stringify(value).replaceAll("<", "\\u003c");
 const modules = ["../word/deadlines.generated.mjs", "../word/client.mjs", "../word/picker-inputs.generated.mjs", "../word/session.mjs", "gdocs.mjs", "sidebar.mjs"];
 const scripts = await Promise.all(modules.map(async file =>
   (await source(file)).replace(/^import .*;\r?$/gm, "").replace(/^export /gm, "")
-    .replace(/\/\*\* Ask `ibis call fields`[\s\S]*?(?=function cite\(values\))/, "")));
+    .replace(/\/\*\* Ask `ibis call fields`[\s\S]*?(?=async function wordSource\()/, "")));
 const bundle = "const catalogue = " + inline(catalogue) + ";\nconst english = catalogue.words;\n" + scripts.join("\n");
 const html = (await source("sidebar.html")).replace("/* ibis */", () => bundle);
+for (const [, key] of html.matchAll(/data-word="(\w+)"/g)) {
+  if (typeof catalogue.words[key] !== "string" || !catalogue.words[key]) throw Error(key);
+}
 const server = "const ibisWords_ = " + inline({ app: catalogue.words.app }) + ";\n" + await source("Code.js");
 await mkdir(dir, { recursive: true });
 await copyFile(join(root, "appsscript.json"), join(dir, "appsscript.json"));

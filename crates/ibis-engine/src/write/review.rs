@@ -19,9 +19,14 @@ impl Proposals {
 
     /// A process may stop between publishing to the library and settling the
     /// journal. Resolve only entries in that interval, under the write lock.
-    pub(super) fn recover(&self, mut entries: Vec<Proposal>, zotero_root: &str) -> Result<Vec<Proposal>, WriteError> {
+    pub(super) fn recover(
+        &self,
+        mut entries: Vec<Proposal>,
+        settings: &Path,
+        zotero_root: &str,
+    ) -> Result<Vec<Proposal>, WriteError> {
         for proposal in &mut entries {
-            if proposal.status == Status::Pending && proposal.unverified.is_none() {
+            if proposal.status == Status::Pending && proposal.source.is_none() {
                 proposal.status = Status::Rejected;
                 self.save(proposal)?;
                 continue;
@@ -37,8 +42,14 @@ impl Proposals {
                             .entry(key)
                             .is_ok_and(|current| Fingerprint::of_bytes(current.text().as_bytes()) == *entry))
                     }),
-                (Destination::Zotero { server, zotero, .. }, Some(Receipt::Zotero { key, .. })) => {
-                    zotero::existing(zotero_root, server, *zotero, key).map(|version| version.is_some())
+                (Destination::Zotero { route, zotero, .. }, Some(Receipt::Zotero { key, version, .. })) => {
+                    // Absence cannot disprove a delayed commit. A later edit
+                    // must never become our version for Undo.
+                    if !matches!(zotero::existing(settings,zotero_root, route, *zotero, key), Ok(Some(seen)) if seen == *version)
+                    {
+                        continue;
+                    }
+                    Ok(true)
                 }
                 _ => continue,
             };
@@ -88,10 +99,14 @@ pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> 
     let store = Proposals::beside(settings_path);
     let entries = store.list()?;
     let entries = if entries.iter().any(|proposal| {
-        proposal.status == Status::Writing || proposal.status == Status::Pending && proposal.unverified.is_none()
+        proposal.status == Status::Writing || proposal.status == Status::Pending && proposal.source.is_none()
     }) {
         let _lock = store.lock()?;
-        store.recover(store.list()?, &zotero::root(ibis_sources::zotero_source::DEFAULT_PORT))?
+        store.recover(
+            store.list()?,
+            settings_path,
+            &zotero::root(ibis_sources::zotero_source::DEFAULT_PORT),
+        )?
     } else {
         entries
     };
@@ -146,7 +161,9 @@ pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> 
     let count = applied_count + pending.clone().count();
     let confirmation = pending.next().and_then(|proposal| {
         let source = proposal.source.as_ref()?;
-        let reason = proposal.unverified?.message(language);
+        let reason = proposal
+            .unverified
+            .map_or_else(|| word("ai-add-verified", &[]), |reason| reason.message(language));
         let title = [clean_label(proposal.title()), evidence(proposal)]
             .into_iter()
             .filter(|text| !text.is_empty())
@@ -200,8 +217,8 @@ pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> 
     })
 }
 
-pub(crate) fn authorize_zotero(settings: &Path) -> Result<(), WriteError> {
-    zotero::authorize(settings)
+pub(crate) fn authorize_zotero(_settings: &Path) -> Result<(), WriteError> {
+    zotero::authorize()
 }
 
 impl Engine {
@@ -222,7 +239,7 @@ impl Engine {
         match decision {
             Add { id } => {
                 let mut proposal = store.get(&id)?;
-                if proposal.status != Status::Pending || proposal.unverified.is_none() {
+                if proposal.status != Status::Pending || proposal.source.is_none() {
                     return Err(WriteProblem::Decided.into());
                 }
                 let result = (|| {
@@ -313,18 +330,19 @@ impl Engine {
                 bib::remove_appended(store, file, receipt, cancel)?;
             }
             (
-                Destination::Zotero { zotero, server, .. },
+                Destination::Zotero { zotero, route, .. },
                 Some(Receipt::Zotero {
                     key,
                     version,
                     attachment,
+                    attachment_version,
                 }),
             ) => {
-                zotero::authorized(settings, &self.zotero_root(), server)?.remove(
+                zotero::connect(settings, &self.zotero_root(), route, *zotero)?.remove(
                     *zotero,
                     key,
                     *version,
-                    attachment.as_deref(),
+                    attachment.as_deref().zip(*attachment_version),
                 )?;
             }
             _ => return Err(WriteProblem::Invalid.into()),

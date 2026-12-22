@@ -1,10 +1,13 @@
 //! Window jobs publish progress and results on their owning connection.
 //! Workers have no authority to publish after replacement or disconnect.
 
+mod checked_documents;
 mod cloud;
 mod document;
 mod library;
 mod references;
+
+pub(crate) use checked_documents::CheckedDocuments;
 
 pub(crate) use library::browse;
 
@@ -137,6 +140,7 @@ pub fn overview(
     let source = library_source(request.library_file, saved)?;
     let work = Work {
         revision: 0,
+        checked_path: Default::default(),
         manuscript: Default::default(),
         engine: engine.with_online_settings(settings.clone()),
         settings,
@@ -150,6 +154,7 @@ pub fn overview(
 
 #[derive(Default)]
 pub(crate) struct Session {
+    pub(crate) checked_documents: CheckedDocuments,
     next: u64,
     state: Arc<Mutex<State>>,
 }
@@ -233,13 +238,18 @@ impl Progress {
         });
     }
 
-    fn finish(&self, result: Result<(HomeResult, Option<DocumentActions>), String>) {
+    fn finish(
+        &self,
+        result: Result<(HomeResult, Option<DocumentActions>), String>,
+        before_publish: impl FnOnce(&HomeResult),
+    ) {
         self.update(|job, document| {
             let state = Arc::make_mut(&mut job.state);
             state.running = false;
             match result {
-                _ if !state.cancellable => state.status = job.words.get("home-cancelled"),
+                _ if job.cancel.is_cancelled() => state.status = job.words.get("home-cancelled"),
                 Ok((result, actions)) => {
+                    before_publish(&result);
                     if actions.is_some() {
                         *document = actions;
                     }
@@ -319,6 +329,16 @@ impl Session {
                 };
                 path == document && line == row && from == old && to == new
             }),
+            HomeWork::ZoteroCollection {
+                revision,
+                path,
+                library,
+                confirm,
+            } => targets(*revision).any(|target| {
+                matches!(target, HomeTarget::ZoteroCollection {
+                    path: document, library: offered, confirm: token, ..
+                } if path == document && library == offered && confirm == token)
+            }),
             HomeWork::ArchiveLink { revision, url } => targets(*revision)
                 .any(|target| matches!(target, HomeTarget::Archive { url: offered } if url == offered)),
             _ => true,
@@ -340,7 +360,11 @@ impl Session {
             CheckDocument { .. } | CheckDocumentLocal { .. } | OpenDocument { .. }
         );
         let replaceable = read || matches!(request.work, ChooseDocument { .. });
-        let checks_document = read || matches!(request.work, RenameKey { .. } | UndoRename { .. });
+        let checks_document = read
+            || matches!(
+                request.work,
+                RenameKey { .. } | UndoRename { .. } | ZoteroCollection { .. }
+            );
         let mut state = self.state.recover_lock();
         if state
             .last
@@ -353,10 +377,14 @@ impl Session {
         let words = Words(request.language);
         let offered = Self::offered(state.document.as_ref(), &request.work);
         let original = state.document.as_ref().and_then(|doc| doc.original.clone());
-        let job = Job::new(id, words, changes, replaceable);
+        let mut job = Job::new(id, words, changes, replaceable);
+        if matches!(request.work, ZoteroCollection { confirm: Some(_), .. }) {
+            Arc::make_mut(&mut job.state).cancellable = false;
+        }
         let engine = engine()?.with_online_settings(settings.clone());
         let work = Work {
             revision: id,
+            checked_path: Default::default(),
             manuscript: Default::default(),
             // A finding, its preview and its apply use the same library snapshot.
             engine: if checks_document {
@@ -375,14 +403,23 @@ impl Session {
         };
         let clears_document = offered && (checks_document || replaceable);
         let progress = work.progress.clone();
+        let checked_documents = self.checked_documents.clone();
         std::thread::Builder::new()
             .name("ibis-home-job".into())
             .spawn(move || {
+                let mut checked_path = None;
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if !offered {
                         return Err(words.get("home-report-changed"));
                     }
                     work.run(request, original.as_ref()).map(|result| {
+                        if let Some(path) = work.checked_path.take()
+                            && settings::load(&work.settings)
+                                .cites()
+                                .is_ok_and(|saved| saved.portable.recent_citations())
+                        {
+                            checked_path = Some(path);
+                        }
                         let actions = match &result {
                             HomeResult::Report { report } if checks_document => Some(work.bind(report)),
                             _ => None,
@@ -391,7 +428,13 @@ impl Session {
                     })
                 }))
                 .unwrap_or_else(|_| Err(words.error(ErrorCode::Internal.into())));
-                progress.finish(result);
+                progress.finish(result, |result| {
+                    if let HomeResult::Report { report } = result
+                        && let Some(path) = checked_path
+                    {
+                        checked_documents.observe(path, &report.citations);
+                    }
+                });
             })
             .map_err(|_| EngineError::new(ErrorCode::ResourceLimit))?;
         self.next = id;
@@ -430,6 +473,7 @@ impl Session {
 }
 
 struct Work {
+    checked_path: std::cell::Cell<Option<String>>,
     // All rename previews use the same bytes. Only their fingerprint survives the job.
     manuscript: std::cell::OnceCell<Option<String>>,
     revision: u64,
@@ -454,10 +498,14 @@ impl Work {
             .iter()
             .filter_map(|finding| finding.action.as_ref())
             .chain(report.batch.as_deref())
+            .chain(&report.actions)
             .filter(|action| {
                 matches!(
                     action.target,
-                    HomeTarget::Add { .. } | HomeTarget::Archive { .. } | HomeTarget::Rename { .. }
+                    HomeTarget::ZoteroCollection { .. }
+                        | HomeTarget::Add { .. }
+                        | HomeTarget::Archive { .. }
+                        | HomeTarget::Rename { .. }
                 )
             })
             .map(|action| action.target.clone())
@@ -570,6 +618,9 @@ impl Work {
             ChooseDocument { path } => Ok(HomeResult::Document {
                 document: self.document(path)?,
             }),
+            ZoteroCollection {
+                path, library, confirm, ..
+            } => self.collection(path, library, confirm),
             CheckDocument { path } => self.check(path, true),
             CheckDocumentLocal { path } | OpenDocument { path } => self.check(path, false),
             RenameKey {

@@ -362,6 +362,9 @@ fn permissions<'a>(
                     ibis_engine::write::WriteError::from(ibis_engine::write::WriteProblem::AddingDisabled).into(),
                 );
             }
+            // Appending resolves a library ref before the engine can
+            // recheck the chosen project. Even a missing key is private.
+            Answer::Adds(_) if tool.name == "project_append" => AgentAccess::Search,
             Answer::Adds(_) | Answer::Lists(_) => return Ok(true),
         };
         match access {
