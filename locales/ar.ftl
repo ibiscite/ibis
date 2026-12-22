@@ -4738,6 +4738,7 @@ home-local-saved-searches = عمليات البحث المحفوظة
 home-local-save-search = احفظ البحث
 home-local-name = الاسم
 home-local-all = الكل
+home-local-filter = تصفية
 home-local-sort = الفرز
 home-local-date-added = تاريخ الإضافة
 home-local-relevance = الصلة بالبحث

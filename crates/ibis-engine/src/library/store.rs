@@ -312,6 +312,41 @@ impl LocalLibrary {
         })
     }
 
+    /// Home opens the first readable PDF. Reader and Peek must also match
+    /// the specific attachment they listed, even if the source changed since.
+    pub(crate) fn saved_pdf(
+        settings: &Path,
+        item: &ItemRef,
+        listed: Option<&ibis_sources::reading::SourceAttachment>,
+        cancel: &crate::Cancellation,
+    ) -> Result<Option<(PathBuf, Fingerprint)>> {
+        let root = crate::settings::library_root(settings)?;
+        if Self::saved_at(&root).is_none() {
+            return Ok(None);
+        }
+        let local = Self::connect(&root)?;
+        if item.library != local.id {
+            return Ok(None);
+        }
+        let snapshot = merge::committed(&local.db, &local.id)?;
+        if snapshot.get(item).and_then(|row| row.object.as_record()).is_none() {
+            return Ok(None);
+        }
+        for object in snapshot.objects() {
+            cancel.check()?;
+            if let LibraryObject::Attachment(file) = &object.object
+                && file.parent.as_ref() == Some(item)
+                && file.media_type == "application/pdf"
+                && listed.is_none_or(|a| a.key == file.id.key && a.revision == object.fingerprints.full)
+                && let Some(hash) = &file.content_hash
+                && read_pdf(&local.root, hash).is_ok()
+            {
+                return Ok(Some((pdf_path(&local.root, hash)?, hash.clone())));
+            }
+        }
+        Ok(None)
+    }
+
     /// Resolve only a committed attachment in this library. A hash alone
     /// does not grant access to bytes.
     pub fn pdf(&self, attachment: &ItemRef) -> Result<Vec<u8>> {

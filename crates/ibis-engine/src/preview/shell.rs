@@ -546,6 +546,9 @@ impl Shell {
         } else {
             None
         };
+        // A new Reader connection can have a saved Library but no linked
+        // source. Peek already has the picker snapshot and must keep it.
+        let load_saved = open.peek.is_none() && cx.picker.is_none() && matches!(item, Some(ItemSelector::Id(_)));
         let library_file = match &library {
             Some(crate::settings::LibrarySetting::Bibtex(path)) => Some(path.clone()),
             _ => None,
@@ -560,7 +563,7 @@ impl Shell {
             target,
             printed: printed.clone(),
             quote,
-            library: library.map(|source| (cx.settings.to_owned(), source, view_kind)),
+            library: (library.is_some() || load_saved).then(|| (cx.settings.to_owned(), library, view_kind)),
             profile: cx.profile.take(),
         };
         let result = self.start(

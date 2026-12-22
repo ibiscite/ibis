@@ -150,11 +150,15 @@ impl Session {
         let work = Work::local(&settings, Words(request.language), engine);
         let overview = work.library_overview(source.as_ref(), saved, explicit);
         self.browse.connected.clear();
+        self.browse.zotero = None;
         self.browse.problem = overview.problem.clone();
         if !explicit && source.is_some() && overview.problem.is_none() {
             for info in work.engine.libraries()?.libraries {
                 if info.kind == ibis_core::contract::LibraryKind::Snapshot {
                     continue;
+                }
+                if info.kind == ibis_core::contract::LibraryKind::Zotero {
+                    self.browse.zotero = Some(work.engine.clone());
                 }
                 let name = work
                     .engine
