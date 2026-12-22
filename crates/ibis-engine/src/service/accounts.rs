@@ -84,14 +84,14 @@ pub(crate) fn status(saved: Result<bool, EngineError>) -> &'static str {
 }
 
 pub(crate) fn read(account: Account) -> Result<Option<String>, EngineError> {
-    if cfg!(test) || crate::settings::test_profile() {
+    if cfg!(test) {
         return Ok(None);
     }
     secrets::read(account).map_err(store_error)
 }
 
 pub(crate) fn change(account: Account, value: Option<&str>) -> Result<(), EngineError> {
-    if cfg!(test) || crate::settings::test_profile() {
+    if cfg!(test) {
         return Err(store_error(SecretError::Unavailable));
     }
     match value {

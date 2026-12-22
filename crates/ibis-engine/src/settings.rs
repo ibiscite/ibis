@@ -760,9 +760,7 @@ impl Settings {
 /// test home, shell test fixture, dev script and the CI set, or `shots`, for
 /// screenshots. No outside host is reached even after a test turns online
 /// actions on, and update checks wait to be asked.
-pub fn test_profile() -> bool {
-    std::env::var_os("IBIS_TEST_PROFILE").is_some_and(|value| value == "1" || value == "shots")
-}
+pub use ibis_os::paths::test_profile;
 
 /// An isolated settings profile (including a demo) owns a separate store.
 /// The installed profile always uses private local app data, even when
