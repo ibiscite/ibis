@@ -500,7 +500,7 @@ final class HomeStore: ObservableObject {
                 var rows = more ? (self?.libraryRows ?? []) + result.rows : result.rows
                 while !more && rows.count < loaded && rows.count < result.total {
                     let next = filters.request(savedSearch: saved, selected: selected, offset: UInt64(rows.count))
-                    let page = try await engine.requestHomeBrowse(.init(language: PickerWords.language, query: next))
+                    let page = try await engine.requestHomeBrowse(.init(language: PickerWords.language, query: next, selectAll: nil))
                     try Task.checkCancellation()
                     guard !page.rows.isEmpty else { break }
                     rows += page.rows
