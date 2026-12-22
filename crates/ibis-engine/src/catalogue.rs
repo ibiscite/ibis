@@ -22,7 +22,13 @@ pub const SOURCE: &str = source(Language::English);
 
 /// A language's catalogue, bundled into every build.
 pub const fn source(language: Language) -> &'static str {
-    language.catalogue_source()
+    match language {
+        Language::English => include_str!("../../../locales/en-US.ftl"),
+        Language::Arabic => include_str!("../../../locales/ar.ftl"),
+        Language::ChineseSimplified => include_str!("../../../locales/zh-Hans.ftl"),
+        Language::Spanish => include_str!("../../../locales/es.ftl"),
+        Language::Japanese => include_str!("../../../locales/ja.ftl"),
+    }
 }
 
 static CURRENT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -1049,6 +1055,14 @@ mod tests {
         for language in Language::ALL {
             assert_eq!(Language::from_tag(language.tag()), Some(language));
             assert!(!language.name().is_empty());
+            let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../locales");
+            let file = std::fs::read_to_string(format!("{file}/{}.ftl", language.tag()));
+            assert_eq!(
+                source(language),
+                file.unwrap_or_default(),
+                "{} is bundled",
+                language.tag()
+            );
         }
         let offered: Vec<_> = ibis_core::contract::settings::InterfaceLanguage::OPTIONS
             .iter()

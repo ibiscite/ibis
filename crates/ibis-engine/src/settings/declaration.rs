@@ -3525,7 +3525,12 @@ mod tests {
                 }
             })
             .collect();
-        assert!(welcome.integrations.iter().any(|row| row.id == RowId::ConnectionGoogleDocs));
+        assert!(
+            welcome
+                .integrations
+                .iter()
+                .any(|row| row.id == RowId::ConnectionGoogleDocs)
+        );
         let expected = if matches!(platform, Platform::Linux) {
             vec![WritingApp::Obsidian, WritingApp::LibreOffice]
         } else {
