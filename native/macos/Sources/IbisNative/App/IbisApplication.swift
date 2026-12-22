@@ -74,6 +74,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         panel.openCited = { [weak self] in self?.showHome(section: .cited) }
         panel.addReference = { [weak self] in self?.addReference() }
         panel.openHome = { [weak self] references in self?.showHome(references: references) }
+        panel.openHomeDraft = { [weak self] references in self?.showHome(references: references, shareDraft: true) }
         panel.openPreview = { [weak self] request in
             guard let self else { return }
             let title: String
@@ -101,19 +102,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             }
         }
         store.birdLooksUp = { [weak self] in self?.statusMenu.lookUp() }
-        store.didReceiveDelivery = { [weak store] text, effect, copied in
-            let kind: NoticeHUD.Kind = switch effect {
-            case .copied: copied == nil ? .info : .copy
-            case .pasteSent: copied == nil ? .info : .confirmation
-            case .wordInserted, .destinationSent(_, .confirmed): .confirmation
-            case .destinationSent: .info
-            case .unknown, .writeFailed: .info
-            }
-            if kind == .copy {
-                NoticeHUD.shared.showCopy(text, copied: copied, animate: store?.smallSurprises == true)
-            } else {
-                NoticeHUD.shared.show(text, kind: kind, animate: store?.smallSurprises == true)
-            }
+        store.didReceiveDelivery = { text, _, _ in
+            // A closed picker has no notice line. Announce the outcome without
+            // opening another panel or putting the copied citation on screen.
+            NoticeHUD.announce(text)
         }
         store.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
         store.didSaveSettings = { [weak self] saved in
@@ -292,7 +284,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let loginItem = PickerOpening.launchedAsLoginItem(NSAppleEventManager.shared().currentAppleEvent)
         let afterUpdate = UpdateRelaunch.consume()
         // Packs copied in an earlier session are no longer on the clipboard as files.
-        DispatchQueue.global(qos: .utility).async { HomeStore.clearShareStaging() }
         statusMenu.attach(to: status)
         NSApp.servicesProvider = systemIngress
         if let button = status.button {
@@ -804,7 +795,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return response == .alertSecondButtonReturn
     }
 
-    private func showHome(document: URL? = nil, references: [HomeReference] = [], section: HomeSection? = nil) {
+    private func showHome(document: URL? = nil, references: [HomeReference] = [], section: HomeSection? = nil,
+                          shareDraft: Bool = false) {
         guard !updates.restarting else { return }
         let draft = store.citation.filter(\.added).map { $0.row.id }
         activateAppWindow()
@@ -815,9 +807,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 self?.useLibrary(.file(file), fromSettings: true)
             }, dropPDF: { [weak self] in _ = self?.openDroppedDocument($0) }, lookup: { [weak self] text in
                 _ = self?.lookUpReference(text)
-            }, openZenodoSettings: { [weak self] in
-                self?.activateAppWindow()
-                self?.settings.show(.libraries)
             })
             home.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
             home.openPreview = { [weak self] item in
@@ -829,7 +818,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         window.store.setDraft(draft)
         if section == .cited { window.store.showCited(sinceOpening: true) }
         else if let section { window.store.select(section) }
-        if !references.isEmpty { window.store.share(references) }
+        if shareDraft || !references.isEmpty { window.store.share(references, asDraft: shareDraft) }
         if let document { window.store.open(document) }
         window.showWindow(nil)
     }

@@ -31,6 +31,7 @@ public sealed partial class PreviewWindow : Window
     private readonly List<WinPreviewHit> hits = [];
     private readonly AppBarButton backButton, forwardButton, indicator, cite, citeThrough, share, original, zotero;
     private WinPreviewDoc? document;
+    internal string? ActiveTitle => opening ? null : document?.Title;
     private WinPreviewPage? page;
     private WinPreviewOutline? outline;
     private WinPreviewPlace place = new(1);
@@ -81,8 +82,9 @@ public sealed partial class PreviewWindow : Window
         share = Button("preview-share", Symbol.Share, () => _ = Share());
         original = Button("preview-open-original", Symbol.OpenFile, () => _ = RunAction("open"), secondary: true);
         zotero = Button("reader-open-in-zotero", Symbol.Link, () => _ = RunAction("zotero"), secondary: true);
+        Button("preview-page-text", Symbol.Page, () => _ = RunAction("read-page"), secondary: true);
+        Button("preview-passages", Symbol.Library, () => _ = RunAction("passages"), secondary: true);
         Button("preview-shortcuts", Symbol.Keyboard, () => _ = ShowShortcuts(), secondary: true);
-        Button("preview-page-text", Symbol.Document, () => _ = ShowPageText(), secondary: true);
         citeThrough = Button("preview-cite-through-page", Symbol.Add, () => _ = CiteThrough(), secondary: true);
         Button("preview-previous-page", Symbol.Previous, () => StepPage(-1), secondary: true);
         Button("preview-next-page", Symbol.Next, () => StepPage(1), secondary: true);
@@ -158,6 +160,7 @@ public sealed partial class PreviewWindow : Window
                 return;
             }
             document = opened;
+            savedMarks = [];
             ReferenceTitle.Text = opened.Title;
             ReferenceByline.Text = string.Join(" · ", new[] { opened.Authors, opened.Year }.Where(s => !string.IsNullOrWhiteSpace(s)));
             ReferenceByline.Visibility = ReferenceByline.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -181,6 +184,7 @@ public sealed partial class PreviewWindow : Window
                 }
             }
             _ = LoadOutline(opened);
+            _ = RunAction("passages", quiet: true);
             if (!string.IsNullOrWhiteSpace(initialFind))
             {
                 ShowFind();
@@ -546,7 +550,7 @@ public sealed partial class PreviewWindow : Window
     {
         lifetime.Cancel();
         cancelPageField?.Invoke();
-        DetachShare();
+        sharePresenter.Dispose();
         CancelDrag();
         ClearSidebarImages();
         stopWatchingContrast?.Invoke();

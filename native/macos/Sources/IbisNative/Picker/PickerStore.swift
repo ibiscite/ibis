@@ -245,13 +245,22 @@ final class PickerStore: ObservableObject {
     /// A locator kind chosen while the value is still blank: nothing is sent yet, but the field shows it.
     @Published private var chosenKind: [CitationTarget: LocatorTerm] = [:]
     private var delivery: UUID?
-    private var projectDeliveryNotice: String?
-    private var copyReceiptAlreadySpoken = false
     private var targetName: String?
     private var targetPID: Int32?
     private var wordDestination: AccessibilityWindow.WordDestination?
     private var pasteTargetChanged = false
     private var selectionSearch: String?
+    private var openingClue: PickerIntent?
+
+    func suggestClipboard() {
+        guard libraryReady, query.isEmpty, !practicing, editorRequest == nil else { return }
+        let clipboard = NSPasteboard.general
+        let change = clipboard.changeCount
+        let text = clipboard.string(forType: .string) ?? ""
+        guard clipboard.changeCount == change else { return }
+        highlightHidden = false
+        send(.suggest(source: .clipboard, text: text.utf8.count <= 2048 ? text : ""))
+    }
     @Published private(set) var selectionSeed = false
     private var editedDuringOpen = false
     private var copyPreservingSelection = false
@@ -602,9 +611,10 @@ final class PickerStore: ObservableObject {
     func present(app: String?, name: String? = nil, pid: Int32? = nil, identity: String? = nil,
                  historyDocument: PickerHistoryDocument? = nil,
                  wordDestination: AccessibilityWindow.WordDestination? = nil,
-                 capture: () -> (site: String?, selection: String?) = { (nil, nil) }) {
+                 capture: () -> (site: String?, selection: String?, clue: PickerIntent?) = { (nil, nil, nil) }) {
         dismiss()
-        let (site, selection) = capture()
+        let (site, selection, clue) = capture()
+        openingClue = clue
         if let loginOffer {
             availableNoticeOffers = loginOffer.canRegister() ? [.openAtLogin] : []
             completedNoticeDeliveries = nil
@@ -690,12 +700,11 @@ final class PickerStore: ObservableObject {
         }
     }
 
-    private func open(_ request: PickerOpenRequest, copyReceiptSpoken: Bool = false) {
+    private func open(_ request: PickerOpenRequest) {
         suggestionChange = nil
         closeWhyFormat(refocus: false)
         setPeek(nil)
         announcer.cancel()
-        if copyReceiptSpoken { copyReceiptAlreadySpoken = true }
         pendingReturn = nil
         heldReturn = nil
         resolvedReturn = nil
@@ -723,12 +732,13 @@ final class PickerStore: ObservableObject {
                 let opened = try await openPicker(request)
                 try Task.checkCancellation()
                 libraryLoading = opened.libraries.first?.condition == .loading
-                let sources = opened.libraries.isEmpty && ReviewState.requested == nil
+                let sources = opened.firstRun && ReviewState.requested == nil
                     ? try? await engine.discoverZotero() : nil
                 try Task.checkCancellation()
                 discoveredZotero = sources?.zoteroPresence
                 hasPreviousZotero = sources?.previousNightlyZotero != nil
                 let selection = selectionSearch.take()
+                let clue = openingClue.take()
                 let resumed = opened.state.resumed != nil
                 // A draft or early keystroke can hide the original selection.
                 if resumed || editedDuringOpen, selection != nil { copyPreservingSelection = true }
@@ -768,6 +778,7 @@ final class PickerStore: ObservableObject {
                 } else {
                     if let typed { searchInput(typed) }
                     else if let selection, !resumed, libraryReady || libraryLoading { type(selection, selectionSeed: true) }
+                    else if let clue, libraryReady || libraryLoading, query.isEmpty { send(clue) }
                     if let pending, pending.query == query {
                         queueEnter(pending.delivery, runAction: pending.runAction)
                     }
@@ -801,7 +812,6 @@ final class PickerStore: ObservableObject {
     func dismiss(forDelivery: Bool = false) {
         openDocument = nil
         announcer.cancel()
-        copyReceiptAlreadySpoken = false
         cancelScreenSearch(dismissing: panel)
         copiedScreenshot = false
         openingGeneration &+= 1
@@ -812,6 +822,7 @@ final class PickerStore: ObservableObject {
         let discardSeed = selectionSeed
         selectionSeed = false
         selectionSearch = nil
+        openingClue = nil
         pendingLookup = nil
         opening = nil
         openedOnlyForPractice = false
@@ -965,7 +976,7 @@ final class PickerStore: ObservableObject {
     }
 
     func startReviewPractice() {
-        guard ReviewState.requested == .practice, screen?.empty?.kind == .choose else { return }
+        guard ReviewState.requested == .practice, screen?.empty?.kind == .newLibrary else { return }
         beginPractice()
     }
 
@@ -1438,13 +1449,7 @@ final class PickerStore: ObservableObject {
     }
 
     private func announce(_ next: PickerState) {
-        var skipNotice = false
-        if copyReceiptAlreadySpoken, let notice = next.screen.notice,
-           notice.kind == .copy, notice.remainingMs != nil {
-            skipNotice = true
-            copyReceiptAlreadySpoken = false
-        }
-        announcer.update(next.announcement, query: next.query, skipNotice: skipNotice) { [weak self] in $0.post(in: self) }
+        announcer.update(next.announcement, query: next.query) { [weak self] in $0.post(in: self) }
     }
 
     func move(_ step: Int) {
@@ -1755,7 +1760,6 @@ final class PickerStore: ObservableObject {
         let submittedText = textRevision
         let wordDestination = self.wordDestination
         delivery = attempt
-        projectDeliveryNotice = nil
         isDelivering = true
         // The engine pastes only on the first claim of this id, in any process.
         let request = PickerDeliverRequest(contentHash: preview.contentHash,
@@ -1763,7 +1767,6 @@ final class PickerStore: ObservableObject {
                                            intent: intent, ticket: preview.ticket)
         Task { [self] in
             var reopen = false
-            var copyReceiptSpoken = false
             do {
                 let result = try await engine.deliver(request, started: started, wordDestination: { [weak self] in
                     guard self?.delivery == attempt else { return nil }
@@ -1787,7 +1790,6 @@ final class PickerStore: ObservableObject {
                     }
                     if receipt != 0 || grant.destinationSend != nil {
                         if let append = grant.projectAppend { self.didAppendProject?(append) }
-                        self.projectDeliveryNotice = grant.projectNotice
                     }
                     return receipt
                 })
@@ -1817,20 +1819,8 @@ final class PickerStore: ObservableObject {
                     default: break
                     }
                     let willReopen = reopen && wasPinned && panel?.pickerIsOpen == false
-                    if result.show {
-                        let text = [result.text, projectDeliveryNotice].compactMap { $0 }.joined(separator: " ")
-                        if case .copied = result.effect, willReopen {
-                            copyReceiptSpoken = true
-                            if projectDeliveryNotice != nil || result.fix != nil {
-                                didReceiveDelivery?(text, result.effect, nil)
-                            } else {
-                                NoticeHUD.announce([text, result.copiedText].compactMap { $0 }.joined(separator: " "))
-                            }
-                        } else {
-                            didReceiveDelivery?(text, result.effect, projectDeliveryNotice == nil ? result.copiedText : nil)
-                        }
-                    } else if let projectDeliveryNotice {
-                        didReceiveDelivery?(projectDeliveryNotice, result.effect, nil)
+                    if !willReopen && result.show {
+                        didReceiveDelivery?(result.text, result.effect, nil)
                     }
                     didDeliver?()
                     if result.fix == .allowPaste {
@@ -1863,8 +1853,7 @@ final class PickerStore: ObservableObject {
                                            file: opening.file, historyDocument: opening.historyDocument,
                                            identity: opening.identity, language: opening.language,
                                            presentation: initialPresentation(), reload: nil, resume: true,
-                                           rowsFirst: opening.rowsFirst, site: opening.site, summoned: false),
-                         copyReceiptSpoken: copyReceiptSpoken)
+                                           rowsFirst: opening.rowsFirst, site: opening.site, summoned: false))
                     panel?.show(takeFocus: false)
                 }
             }
@@ -2044,7 +2033,9 @@ final class PickerStore: ObservableObject {
     }
 
     func offersReferenceFile(_ item: ItemRef) -> Bool {
-        opening != nil && !practicing && !inPalette && rowCommands(for: item).contains { $0.id == .revealPdf }
+        opening != nil && !practicing && !inPalette && screen?.rowMenus
+            .first(where: { $0.items.contains(item) })?.groups
+            .contains(where: { $0.commands.contains(where: { $0.id == .revealPdf }) }) == true
     }
 
     /// Use the same engine-resolved local PDF that the reader and Finder action use.

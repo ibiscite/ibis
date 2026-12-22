@@ -567,6 +567,84 @@ pub enum Decision {
     ReleaseKey { key: String, replacement: Option<String> },
 }
 
+pub(crate) fn decide_in(tx: &Connection, before: &Review, item: &ItemRef, decision: Decision) -> Result<()> {
+    let mut history = load(tx, item)?.ok_or(ErrorCode::NotFound)?;
+    let values = history.values()?;
+    let object = history.object(&values)?;
+    let mut patch = Fields::new();
+    match decision {
+        Decision::Choose { field, value } => {
+            if !values
+                .get(&field)
+                .is_some_and(|v| conflict(v) && v.values().any(|c| *c == value))
+            {
+                return Err(ErrorCode::BadInput.into());
+            }
+            patch.insert(field, value);
+        }
+        Decision::Trash(trash) => {
+            patch.insert("live".into(), json!(!trash));
+        }
+        Decision::Redirect(None) => {
+            patch.insert("redirect".into(), Value::Null);
+        }
+        Decision::Redirect(Some(ref other)) | Decision::Relate { ref other, .. } => {
+            if object.as_record().is_none()
+                || item == other
+                || before.resolve(other) != Some(other)
+                || load(tx, other)?.is_none_or(|h| h.kind != "record")
+            {
+                return Err(ErrorCode::BadInput.into());
+            }
+            if let Decision::Relate { related, .. } = decision {
+                if before.resolve(item) != Some(item) {
+                    return Err(stale());
+                }
+                patch.insert(
+                    format!("version/{}", other.key),
+                    if related { json!(true) } else { Value::Null },
+                );
+            } else {
+                patch.insert("redirect".into(), json!(other));
+            }
+        }
+        Decision::ReleaseKey { key, replacement } => {
+            let record = object.as_record().ok_or(ErrorCode::BadInput)?;
+            if !before
+                .conflicts
+                .iter()
+                .any(|issue| matches!(issue,Conflict::Key{key:k,..} if k.eq_ignore_ascii_case(&key)))
+                || !record.lookup_keys().any(|k| k.eq_ignore_ascii_case(&key))
+            {
+                return Err(ErrorCode::BadInput.into());
+            }
+            for alias in &record.aliases {
+                if alias.eq_ignore_ascii_case(&key) {
+                    patch.insert(format!("aliases/{alias}"), Value::Null);
+                }
+            }
+            if record.citation_keys[0].value.eq_ignore_ascii_case(&key) {
+                let value = replacement
+                    .filter(|k| usable_citation_key(k) && !k.eq_ignore_ascii_case(&key))
+                    .ok_or(ErrorCode::BadInput)?;
+                patch.insert(
+                    "citation_keys".into(),
+                    json!([CitationKey {
+                        value,
+                        source: CitationKeySource::Ibis
+                    }]),
+                );
+            }
+        }
+    }
+    if (conflict(&values["live"]) || selected(&values["live"]) == false) && !patch.contains_key("live") {
+        return Err(stale());
+    }
+    history.change(&values, patch)?;
+    persist(tx, &history)?;
+    Ok(())
+}
+
 impl LocalLibrary {
     pub fn review(&self) -> Result<Review> {
         let db = self.db.unchecked_transaction().map_err(unavailable)?;
@@ -600,80 +678,7 @@ impl LocalLibrary {
         if &inspect(&tx, &self.id)? != before || !before.revisions.contains_key(item) {
             return Err(stale());
         }
-        let mut history = load(&tx, item)?.ok_or(ErrorCode::NotFound)?;
-        let values = history.values()?;
-        let object = history.object(&values)?;
-        let mut patch = Fields::new();
-        match decision {
-            Decision::Choose { field, value } => {
-                if !values
-                    .get(&field)
-                    .is_some_and(|v| conflict(v) && v.values().any(|c| *c == value))
-                {
-                    return Err(ErrorCode::BadInput.into());
-                }
-                patch.insert(field, value);
-            }
-            Decision::Trash(trash) => {
-                patch.insert("live".into(), json!(!trash));
-            }
-            Decision::Redirect(None) => {
-                patch.insert("redirect".into(), Value::Null);
-            }
-            Decision::Redirect(Some(ref other)) | Decision::Relate { ref other, .. } => {
-                if object.as_record().is_none()
-                    || item == other
-                    || before.resolve(other) != Some(other)
-                    || load(&tx, other)?.is_none_or(|h| h.kind != "record")
-                {
-                    return Err(ErrorCode::BadInput.into());
-                }
-                if let Decision::Relate { related, .. } = decision {
-                    if before.resolve(item) != Some(item) {
-                        return Err(stale());
-                    }
-                    patch.insert(
-                        format!("version/{}", other.key),
-                        if related { json!(true) } else { Value::Null },
-                    );
-                } else {
-                    patch.insert("redirect".into(), json!(other));
-                }
-            }
-            Decision::ReleaseKey { key, replacement } => {
-                let record = object.as_record().ok_or(ErrorCode::BadInput)?;
-                if !before
-                    .conflicts
-                    .iter()
-                    .any(|issue| matches!(issue,Conflict::Key{key:k,..} if k.eq_ignore_ascii_case(&key)))
-                    || !record.lookup_keys().any(|k| k.eq_ignore_ascii_case(&key))
-                {
-                    return Err(ErrorCode::BadInput.into());
-                }
-                for alias in &record.aliases {
-                    if alias.eq_ignore_ascii_case(&key) {
-                        patch.insert(format!("aliases/{alias}"), Value::Null);
-                    }
-                }
-                if record.citation_keys[0].value.eq_ignore_ascii_case(&key) {
-                    let value = replacement
-                        .filter(|k| usable_citation_key(k) && !k.eq_ignore_ascii_case(&key))
-                        .ok_or(ErrorCode::BadInput)?;
-                    patch.insert(
-                        "citation_keys".into(),
-                        json!([CitationKey {
-                            value,
-                            source: CitationKeySource::Ibis
-                        }]),
-                    );
-                }
-            }
-        }
-        if (conflict(&values["live"]) || selected(&values["live"]) == false) && !patch.contains_key("live") {
-            return Err(stale());
-        }
-        history.change(&values, patch)?;
-        persist(&tx, &history)?;
+        decide_in(&tx, before, item, decision)?;
         let view = snapshot(&tx, read_objects(&tx, &self.id)?)?;
         tx.commit().map_err(unavailable)?;
         self.publish(view)

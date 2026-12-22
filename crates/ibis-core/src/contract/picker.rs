@@ -929,6 +929,15 @@ pub struct PickerCitationToken {
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerRowMenu {
     pub items: Vec<ItemRef>,
+    /// Ordered references to the screen's live actions and key bindings.
+    pub actions: Vec<PickerActionId>,
+    pub groups: Vec<PickerRowGroup>,
+}
+
+#[derive(PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerRowGroup {
+    /// A named group opens one native submenu. Unnamed commands stay on the root.
+    pub label: Option<String>,
     pub commands: Vec<PickerRowCommand>,
 }
 
@@ -1233,7 +1242,6 @@ pub struct PickerKeyChord {
 pub enum PickerEmptyKind {
     NewLibrary,
     NoMatches,
-    Choose,
     PracticeOffer,
     PracticeSearch,
     Loading,
@@ -1290,6 +1298,12 @@ pub enum PickerIntent {
     Sort {
         sort: PickerSort,
     },
+    /// A single local clue, never an online lookup or a replacement search.
+    Suggest {
+        source: PickerSuggestionKind,
+        text: String,
+    },
+    DismissSuggestion,
     /// Lines recognized on the device, in top-to-bottom reading order.
     ScreenText {
         lines: Vec<String>,
@@ -1530,6 +1544,9 @@ pub enum PickerSuggestionKind {
     ZoteroHighlight,
     /// The references selected in Zotero's window.
     ZoteroSelection,
+    Clipboard,
+    Pdf,
+    Browser,
 }
 
 /// The one suggestion row the picker offers above the results when the app

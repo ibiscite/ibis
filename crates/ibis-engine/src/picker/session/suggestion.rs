@@ -1,8 +1,5 @@
-//! The picker's one suggestion: a clue from the app in front, offered as the
-//! top row when the picker opens over Zotero. A passage highlighted in
-//! Zotero's reader in the last ten minutes comes first, then the references
-//! selected in Zotero's window. The Word pane offers the passage only: a
-//! selection outlasts the moment it was made. Typing hides it; the engine decides.
+//! One local library suggestion per opening. Only an explicit request reads the
+//! clipboard. Browser and PDF clues come from the captured foreground window.
 use super::*;
 use crate::picker::RowDetails;
 use ibis_sources::zotero_local::{Highlight, LocalZotero};
@@ -20,12 +17,14 @@ impl SuggestionRead {
     pub(super) fn start(
         engine: &Engine,
         format: Option<String>,
-        language: Language,
-        details: RowDetails,
-        selection_titles: Option<Vec<String>>,
-        wake: Option<Arc<dyn Fn() + Send + Sync>>,
+        session: &PickerSession,
+        titles: Vec<String>,
         change: Option<Completion>,
     ) -> Option<Self> {
+        let language = session.language;
+        let details = session.choices.details;
+        let selection_titles = (!session.word_pane()).then_some(titles);
+        let wake = session.wake.clone();
         let (send, received) = mpsc::sync_channel(1);
         let engine = engine.clone();
         let cancel = Cancellation::default();
@@ -142,6 +141,7 @@ fn titled(
 
 pub(super) struct SuggestionCard {
     pub(super) shown: PickerSuggestion,
+    pub(super) expires: Option<Instant>,
     /// What citing the suggestion puts in the citation, in order.
     pub(super) entries: Vec<(PickerRow, PickerDetails)>,
     pub(super) format: Option<String>,
@@ -180,6 +180,120 @@ fn citation(
     let result = engine.cite(&cite, cancel).ok()?;
     result.copy_content(entries.len())?;
     Some(result.text)
+}
+
+impl PickerSession {
+    pub(super) fn expire_suggestion(&mut self) {
+        if self
+            .suggestion_card
+            .as_ref()
+            .and_then(|card| card.expires)
+            .is_some_and(|end| Instant::now() >= end)
+        {
+            self.clear_suggestion();
+        }
+    }
+
+    pub(super) fn suggest(&mut self, engine: &Engine, source: PickerSuggestionKind, text: &str) {
+        let expires = Instant::now() + Duration::from_secs(60);
+        self.offer_clue(engine, source, text, expires);
+    }
+
+    pub(super) fn offer_clue(&mut self, engine: &Engine, source: PickerSuggestionKind, text: &str, expires: Instant) {
+        use PickerSuggestionKind::*;
+        if !self.opening.searchable()
+            || self.practice
+            || self.is_editor()
+            || self.word_pane()
+            || !self.query.is_empty()
+            || self.palette_input().is_some()
+            || matches!(source, ZoteroSelection | ZoteroHighlight)
+        {
+            return;
+        }
+        self.clear_suggestion();
+        if self.opening.loading() {
+            if text.len() <= 2048 {
+                self.pending_clue = Some((source, text.to_owned(), expires));
+            }
+            return;
+        }
+        let Some(row) = self.local_match(engine, source, text) else {
+            if source == Clipboard {
+                self.set_remark(catalogue::say(self.language, "picker-no-matches", &[]));
+            }
+            return;
+        };
+        let entries = vec![(row, PickerDetails::default())];
+        let row = &entries[0].0;
+        self.suggestion_card = Some(SuggestionCard {
+            expires: Some(expires),
+            shown: PickerSuggestion {
+                kind: source,
+                item: row.id.clone(),
+                title: row.title.clone(),
+                excerpt: row.title.clone(),
+                citation: citation(engine, &entries, self.format().as_ref(), &Cancellation::default()),
+                page: None,
+                action_label: catalogue::say(self.language, "picker-details-add", &[]),
+            },
+            entries,
+            format: None,
+        });
+    }
+
+    fn local_match(&self, engine: &Engine, source: PickerSuggestionKind, text: &str) -> Option<PickerRow> {
+        use ibis_core::identifier;
+        if text.len() > 2048 {
+            return None;
+        }
+        let mut query = text.trim().trim_start_matches('@');
+        if source == PickerSuggestionKind::Pdf {
+            query = query.rsplit(['/', '\\']).next()?;
+            if query.to_ascii_lowercase().ends_with(".pdf") {
+                query = &query[..query.len() - 4];
+            }
+        }
+        if query.is_empty() || query.chars().any(char::is_control) {
+            return None;
+        }
+        let id = identifier::parse_lookup(query).or_else(|| identifier::parse_query(query));
+        // Use the local index. Reject partial lists and ambiguous exact matches.
+        let (found, _) = engine
+            .search_with_total(
+                &crate::request::SearchRequest {
+                    query: id.as_ref().map_or_else(|| query.to_owned(), |id| id.value.clone()),
+                    display: None,
+                    context: None,
+                    limit: 50,
+                    libraries: None,
+                    tag: None,
+                    collection: None,
+                    interpret_locator: false,
+                },
+                &[],
+                &Cancellation::default(),
+            )
+            .ok()?;
+        if !found.complete {
+            return None;
+        }
+        let mut rows = found.hits.iter().filter_map(|hit| {
+            let record = hit.item.object.as_record()?;
+            let exact = record.answers_to(query)
+                || record
+                    .csl
+                    .get("title")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|title| title.trim().eq_ignore_ascii_case(query))
+                || id.as_ref().is_some_and(|id| identifier::of_record(record).contains(id));
+            exact
+                .then(|| super::super::row(&hit.item, self.language, self.choices.details))
+                .flatten()
+        });
+        let only = rows.next()?;
+        rows.next().is_none().then_some(only)
+    }
 }
 
 impl SuggestionCard {
@@ -222,6 +336,7 @@ impl SuggestionCard {
             },
         )];
         Some(Self {
+            expires: None,
             shown: PickerSuggestion {
                 kind: PickerSuggestionKind::ZoteroHighlight,
                 item,
@@ -273,6 +388,7 @@ impl SuggestionCard {
             )
         };
         Some(Self {
+            expires: None,
             shown: PickerSuggestion {
                 kind: PickerSuggestionKind::ZoteroSelection,
                 item: first.id.clone(),
@@ -285,6 +401,45 @@ impl SuggestionCard {
             entries,
             format,
         })
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn loading_keeps_the_clue_only_until_input_or_dismissal() {
+    let (_dir, engine) = crate::picker::tests::two_books();
+    for intent in [
+        None,
+        Some(PickerIntent::DismissSuggestion),
+        Some(PickerIntent::Type { query: "fen".into() }),
+    ] {
+        let mut session = crate::picker::tests::session(&engine, "pandoc");
+        session.opening.library.as_mut().unwrap().condition = PickerLibraryCondition::Loading;
+        session.suggest(&engine, PickerSuggestionKind::Pdf, "Imaginary lanterns.pdf");
+        let expected = intent.is_none();
+        if let Some(intent) = intent {
+            session.act(&engine, intent).unwrap();
+        }
+        let state = session.complete_library(&engine, crate::picker::tests::ready_library(), None);
+        assert_eq!(state.suggestion.is_some(), expected);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn stale_context_cannot_be_added() {
+    let (_dir, engine) = crate::picker::tests::two_books();
+    let mut session = crate::picker::tests::session(&engine, "pandoc");
+    for expire in [true, false] {
+        session.suggest(&engine, PickerSuggestionKind::Pdf, "Imaginary lanterns.pdf");
+        if expire {
+            session.suggestion_card.as_mut().unwrap().expires = Some(Instant::now());
+        } else {
+            session.refresh(&engine);
+        }
+        let state = session.act(&engine, PickerIntent::CiteSuggestion).unwrap();
+        assert!(state.citation.is_empty());
+        assert!(state.suggestion.is_none());
     }
 }
 

@@ -302,9 +302,11 @@ pub enum ErrorReason {
     /// zotero.org refused the API key: it is wrong, was deleted, or may no
     /// longer read the library.
     ZoteroWebKeyRefused,
-    /// The system's password store did not give Ibis the zotero.org key:
-    /// it is locked, or this computer has none.
-    ZoteroWebKeyStore,
+    StoreLocked,
+    StoreUnavailable,
+    StoreDenied,
+    StoreAmbiguous,
+    StoreFailed,
     /// zotero.org was still sending the library when Ibis stopped for now;
     /// the next sync carries on from there.
     ZoteroWebUnfinished,

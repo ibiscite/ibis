@@ -56,7 +56,7 @@ pub(super) const TOOLS: &[Tool] = &[
         answer: Answer::AttachmentFile,
     },
     Tool {
-        description: "List the highlights, underlines and notes the user made on a Zotero reference's PDFs in Zotero's reader, in reading order, 100 at a time. Each marked passage comes with its page and a citation ready to paste. Use next as from to go on.",
+        description: "List the highlights, underlines and notes the user made on a reference's PDFs in Ibis and Zotero, in reading order, 100 at a time. Each marked passage comes with its page and a citation ready to paste. Use next as from to go on.",
         input: highlights_input,
         output: highlights_output,
         ..action::<methods::Highlights>("List the user's highlights", Some(highlights))

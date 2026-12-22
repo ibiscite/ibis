@@ -1061,3 +1061,91 @@ fn a_manual_result_with_missing_data_has_no_destructive_action() {
         json!({"issues":["manual","missing"],"actions":[]})
     );
 }
+
+#[test]
+fn local_fields_follow_restores_and_merges_preserving_manual_text() {
+    use crate::library::{merge::Decision, store::LocalLibrary};
+    let (source, dir) = open(Some(LIBRARY));
+    let settings = dir.path().join("settings.json");
+    let mut library = LocalLibrary::open_in(dir.path()).unwrap();
+    let mut items: Vec<_> = source
+        .snapshot()
+        .unwrap()
+        .objects()
+        .iter()
+        .filter_map(|o| o.object.as_record())
+        .cloned()
+        .collect();
+    items.sort_by_key(|i| !i.answers_to("vale2024"));
+    for item in &mut items {
+        item.id = library
+            .add(item.csl.clone(), item.citation_key().unwrap(), None)
+            .unwrap()
+            .item;
+    }
+    let reopen = || {
+        let engine = Engine::new().unwrap().with_online_settings(settings.clone());
+        engine.open_document_library().unwrap();
+        engine
+    };
+    let mut request = FieldsRequest {
+        current_library: false,
+        app: FieldsApp::Word,
+        prefs: None,
+        style: Some("apa".into()),
+        fields: vec![field(
+            "one",
+            0,
+            Some(FieldSet::Citation(vec![cite("vale2024", Some("42"))])),
+        )],
+    };
+    let first = answer(&reopen(), &request);
+    apply(&mut request, &first);
+    request.fields[0].text = "My wording".into();
+    let original = code_json(&request.fields[0].code)["citationItems"][0]["uris"].clone();
+    let id = &items[0].id;
+    let snapshot = library.engine().snapshot().unwrap();
+    let mut fields = items[0].csl.clone();
+    fields.insert("title".into(), json!("New lanterns"));
+    library
+        .edit(
+            id,
+            &snapshot.get(id).unwrap().fingerprints.full,
+            fields,
+            Some("renamed"),
+        )
+        .unwrap()
+        .published
+        .unwrap();
+    library
+        .decide(&library.review().unwrap(), id, Decision::Trash(true))
+        .unwrap();
+    assert!(answer(&reopen(), &request).edits.is_empty());
+    library
+        .decide(&library.review().unwrap(), id, Decision::Trash(false))
+        .unwrap();
+    // An ordinary refresh still uses only the record carried in the field.
+    assert!(answer(&reopen(), &request).edits.is_empty());
+    request.current_library = true;
+    let restored = answer(&reopen(), &request);
+    assert!(restored.edits[0].code_only);
+    apply(&mut request, &restored);
+    let item = &code_json(&request.fields[0].code)["citationItems"][0];
+    assert_eq!(item["uris"], original);
+    assert_eq!(item["itemData"]["title"], "New lanterns");
+    library
+        .decide(
+            &library.review().unwrap(),
+            id,
+            Decision::Redirect(Some(items[1].id.clone())),
+        )
+        .unwrap();
+    let merged = answer(&reopen(), &request);
+    apply(&mut request, &merged);
+    let item = &code_json(&request.fields[0].code)["citationItems"][0];
+    assert_ne!(item["uris"], original);
+    assert_eq!(item["itemData"]["title"], "Clouds over invented hills");
+    assert_eq!(item["locator"], "42");
+    assert_eq!(request.fields[0].text, "My wording");
+    assert!(answer(&reopen(), &request).edits.is_empty());
+}

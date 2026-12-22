@@ -29,7 +29,7 @@ struct PreviewDocumentInfo {
     let reference: ItemRef?
     let pages: Int
     let first: PreviewPageInfo?
-    let openAt: PreviewPlace
+    var openAt: PreviewPlace { PreviewPlace(anchor.place) }
     let requestedMissing: String?
     let anchor: PreviewWireAnchor
     var zotero: Bool
@@ -38,7 +38,6 @@ struct PreviewDocumentInfo {
         doc = PreviewDocumentHandle(id: value.doc, generation: generation)
         identity = value.identity
         pages = Int(value.pages)
-        openAt = PreviewPlace(value.anchor.place)
         title = value.title
         authors = value.authors
         year = value.year
@@ -216,10 +215,14 @@ struct PreviewClient: Sendable {
                 return try Self.image(at: path, width: tile.width, height: tile.height)
             }
         }.value
-        await engine.previewCleanup(PreviewReleaseMethod.self, PreviewWireReleaseRequest(doc: doc.id, lease: lease),
-                                    document: doc)
+        await release(lease, in: doc)
         try Task.checkCancellation()
         return try image.get()
+    }
+
+    func release(_ lease: UInt64, in doc: PreviewDocumentHandle) async {
+        await engine.previewCleanup(PreviewReleaseMethod.self, PreviewWireReleaseRequest(doc: doc.id, lease: lease),
+                                    document: doc)
     }
 
     private static func image(at path: String, width: Int, height: Int) throws -> CGImage {
@@ -271,9 +274,10 @@ struct PreviewClient: Sendable {
         return PreviewSelection(id: value.id, text: value.text, rectsByPage: value.rectsByPage)
     }
 
-    func act(_ action: PreviewAction, page: Int, fromPage: Int? = nil, selection: UInt64?, in doc: PreviewDocumentHandle) async throws -> PreviewEffect {
+    func act(_ action: PreviewAction, page: Int, fromPage: Int? = nil, selection: UInt64?, note: String? = nil,
+             review: PreviewWireReview? = nil, in doc: PreviewDocumentHandle) async throws -> PreviewEffect {
         let params = PreviewWireActRequest(action: action, doc: doc.id, fromPage: fromPage.map(UInt64.init),
-                                           page: UInt64(page), printPages: nil, selection: selection)
+                                           note: note, page: UInt64(page), printPages: nil, review: review, selection: selection)
         guard case .effect(let value) = try await request(PreviewActMethod.self, params, document: doc)
         else { throw PreviewClientError.invalidReply }
         return value

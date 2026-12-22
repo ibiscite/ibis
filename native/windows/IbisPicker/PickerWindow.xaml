@@ -6,11 +6,6 @@
     <Grid x:Name="Layout" PreviewKeyDown="PickerKeyDown" PreviewKeyUp="PickerKeyUp" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
           AllowDrop="True" Background="Transparent">
         <Grid.Resources>
-            <Style x:Key="FormatPaper" TargetType="Border">
-                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
-                <Setter Property="Padding" Value="{StaticResource GapRelatedInset}" />
-                <Setter Property="CornerRadius" Value="{StaticResource RadiusCard}" />
-            </Style>
             <Style x:Key="PeekSurface" TargetType="Border">
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}" />
@@ -57,6 +52,10 @@
             <StackPanel x:Name="SearchTools" Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource GapTight}" Margin="{StaticResource GapTightRightInset}"
                         HorizontalAlignment="Right" VerticalAlignment="Center">
                 <!-- Drawn at the field's text size, 36 epx so a finger finds them too. -->
+                <Button x:Name="ClipboardTool" MinWidth="36" MinHeight="36" Padding="0"
+                        Style="{StaticResource SubtleButtonStyle}" Click="SuggestClipboard">
+                    <FontIcon Glyph="&#xE77F;" FontSize="{StaticResource SearchText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Button>
                 <Button x:Name="ScreenSearchTool" MinWidth="36" MinHeight="36" Padding="0"
                         Style="{StaticResource SubtleButtonStyle}" Click="SearchToolClicked">
                     <FontIcon Glyph="&#xEE6F;" FontSize="{StaticResource SearchText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -83,7 +82,7 @@
                                TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                Style="{StaticResource CaptionTextBlockStyle}" />
-                    <!-- The latest Zotero PDF highlight, as on the Mac: its words, page and citation, and one button to cite it. -->
+                    <!-- One dismissible local suggestion. -->
                     <Border x:Name="HighlightCard" Visibility="Collapsed"
                             Margin="{StaticResource PickerHighlightMargin}" Padding="{StaticResource PickerCardInset}" CornerRadius="{StaticResource RadiusCard}"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}"
@@ -103,7 +102,10 @@
                                        Style="{StaticResource CaptionTextBlockStyle}" />
                             <TextBlock x:Name="HighlightSource" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Grid.Row="1" MaxLines="1" VerticalAlignment="Center"
                                        TextTrimming="CharacterEllipsis" Style="{StaticResource CaptionTextBlockStyle}" />
-                            <Button x:Name="HighlightCite" Grid.Row="1" Grid.Column="1" Click="HighlightCiteClicked" />
+                            <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource GapTight}">
+                                <Button x:Name="HighlightCite" Click="HighlightCiteClicked" />
+                                <Button x:Name="DismissSuggestion" Click="DismissSuggestionClicked" Style="{StaticResource SubtleButtonStyle}" />
+                            </StackPanel>
                         </Grid>
                     </Border>
                 </StackPanel>
@@ -179,9 +181,8 @@
                                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                               Visibility="{x:Bind AddedVisibility, Mode=OneWay}"
                                               AutomationProperties.Name="{x:Bind AddedLabel}" />
-                                    <!-- Add or Remove, shown while the pointer is over the row or it has focus. -->
                                     <Button x:Name="RowToggle" Grid.Column="1" MinWidth="36" MinHeight="36" Padding="0"
-                                            VerticalAlignment="Center" Opacity="{x:Bind ToggleOpacity, Mode=OneWay}" IsTabStop="False"
+                                            VerticalAlignment="Center" IsTabStop="False"
                                             Style="{StaticResource SubtleButtonStyle}"
                                             AutomationProperties.Name="{x:Bind ToggleLabel, Mode=OneWay}"
                                             ToolTipService.ToolTip="{x:Bind ToggleLabel, Mode=OneWay}"
@@ -190,7 +191,7 @@
                                     </Button>
                                     <!-- Peek, beside Add, as the Mac's eye: details and the PDF beside the picker. -->
                                     <Button Grid.Column="2" MinWidth="36" MinHeight="36" Padding="0"
-                                            VerticalAlignment="Center" Opacity="{x:Bind ToggleOpacity, Mode=OneWay}" IsTabStop="False"
+                                            VerticalAlignment="Center" IsTabStop="False"
                                             Style="{StaticResource SubtleButtonStyle}"
                                             AutomationProperties.Name="{x:Bind PeekLabel}"
                                             ToolTipService.ToolTip="{x:Bind PeekLabel}"

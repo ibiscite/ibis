@@ -228,8 +228,12 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
             assert_eq!(error.code, ErrorCode::NotFound);
         }
         ActionId::Highlights => {
-            let error = word(json!({"item": item})).unwrap_err();
-            assert_eq!(error.reason, Some(ErrorReason::ZoteroReferenceNeeded));
+            let empty = answer(word(json!({"item":item}))).data;
+            assert_eq!(empty["highlights"], json!([]));
+            assert_eq!(
+                word(json!({"item":item,"from":1})).unwrap_err().code,
+                ErrorCode::BadInput
+            );
         }
         ActionId::PageImage => {
             let error = word(json!({"attachment": missing_attachment, "pdf_page": 1})).unwrap_err();

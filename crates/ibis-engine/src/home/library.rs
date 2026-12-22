@@ -1,25 +1,37 @@
+//! Browse the active library and check its references.
+//!
 //! Check Library: the open library's DOIs and ISBNs, fuller names from
 //! ORCID and free copies from Unpaywall, as far as each is switched on. For a
 //! `.bib`, the fixes come back ready for Review Changes; for other libraries
 //! they are only reported.
+
 use super::{HomeResult, Work, document::report};
 use crate::method::methods::{CheckIdentifiers, OpenAccess, SuggestNames};
 use crate::online::{CheckOnlineRequest, CheckScope, OpenAccessStatus, SuggestedChange, Suggestions};
-use crate::settings::LibrarySetting;
+use crate::picker::{
+    self, RowDetails,
+    session::{palette::Links, peek},
+};
+use crate::settings::{LibrarySetting, Settings};
+use ibis_core::contract::home::{HomeBrowsePage, HomeSourceQuery, HomeSourceRow};
 use ibis_core::contract::home::{HomeFinding, HomeFindingKind, HomeLibraryOverview, HomeTarget};
+use ibis_core::contract::picker::{PickerPeek, PickerRow};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryObject};
+use ibis_core::search::{SearchScope, SnapshotIndex, query::ParsedQuery};
 use std::collections::BTreeMap;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
 /// When Check Library last finished, per library, beside the settings.
 const CHECKS: &str = "library-checks.json";
 const DAY: u64 = 24 * 60 * 60;
 
-fn check_key(source: Option<&LibrarySetting>) -> Option<String> {
-    match source? {
-        LibrarySetting::Bibtex(path) => Some(path.to_string_lossy().into_owned()),
-        LibrarySetting::Zotero(_) => Some("zotero".to_owned()),
-        LibrarySetting::ZoteroWeb(_) => Some("zotero.org".to_owned()),
+fn check_key(source: Option<&LibrarySetting>) -> String {
+    match source {
+        None => "ibis".into(),
+        Some(LibrarySetting::Bibtex(path)) => path.to_string_lossy().into_owned(),
+        Some(LibrarySetting::Zotero(_)) => "zotero".into(),
+        Some(LibrarySetting::ZoteroWeb(_)) => "zotero.org".into(),
     }
 }
 
@@ -39,9 +51,7 @@ impl Work {
 
     /// Remember that Check Library just finished for this library.
     pub(super) fn checked_now(&self, source: Option<&LibrarySetting>) {
-        let Some(key) = check_key(source) else {
-            return;
-        };
+        let key = check_key(source);
         let mut checks = self.checks();
         checks.insert(key, now());
         if let Ok(bytes) = serde_json::to_vec_pretty(&checks) {
@@ -56,52 +66,58 @@ impl Work {
     pub(super) fn library_overview(
         &self,
         source: Option<&LibrarySetting>,
-        profile: Option<&str>,
+        saved: &Settings,
+        query: HomeSourceQuery,
     ) -> HomeLibraryOverview {
-        let Some(source) = source else {
-            return HomeLibraryOverview {
-                name: self.words.get("home-my-library"),
-                kind: String::new(),
-                path: None,
-                references: None,
-                checked: self.words.get("home-library-checked-never"),
-                problem: None,
-                actions: vec![self.words.action(self.revision, HomeTarget::CheckLibrary {})],
-            };
-        };
         let (name, kind, path, bib) = match source {
-            LibrarySetting::Bibtex(path) => (
+            None => (self.words.get("local-library"), String::new(), None, false),
+            Some(LibrarySetting::Bibtex(path)) => (
                 crate::picker::library_display_name(ibis_core::contract::LibraryKind::File, &path.to_string_lossy()),
                 self.words.get("home-library-kind-file"),
                 Some(path.to_string_lossy().into_owned()),
                 path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")),
             ),
-            LibrarySetting::Zotero(_) => (
-                "Zotero".to_owned(),
+            Some(LibrarySetting::Zotero(_)) => (
+                self.words.get("picker-native-zotero"),
                 self.words.get("home-library-kind-zotero"),
                 None,
                 false,
             ),
-            LibrarySetting::ZoteroWeb(_) => (
-                "zotero.org".to_owned(),
+            Some(LibrarySetting::ZoteroWeb(_)) => (
+                self.words.get("picker-native-zotero-web"),
                 self.words.get("home-library-kind-zotero"),
                 None,
                 false,
             ),
         };
-        let read = crate::picker::open_library(&self.engine, source, false, profile, &self.cancel)
-            .and_then(|()| self.engine.snapshot());
-        let (references, problem) = match read {
-            Ok(snapshot) => {
-                let count = crate::health::counts(&snapshot).values().sum();
-                (
-                    Some(self.words.counted("home-library-references", &[("count", count)])),
+        let read = match source {
+            Some(source) => crate::picker::open_library(
+                &self.engine,
+                source,
+                false,
+                saved.device.zotero_profile.as_deref(),
+                &self.cancel,
+            )
+            .and_then(|()| self.engine.search_index())
+            .and_then(|index| self.browse(&index, query, saved))
+            .map(|(count, page)| (count, Some(page))),
+            None => self.engine.open_committed(&self.settings).and_then(|id| {
+                let snapshot = self.engine.snapshot()?;
+                Ok((
+                    crate::health::counts(&snapshot).get(&id).copied().unwrap_or_default(),
                     None,
-                )
-            }
-            Err(error) => (None, Some(self.words.error(error))),
+                ))
+            }),
         };
-        let checked = match check_key(Some(source)).and_then(|key| self.checks().get(&key).copied()) {
+        let (references, page, problem) = match read {
+            Ok((count, page)) => (
+                Some(self.words.counted("home-library-references", &[("count", count)])),
+                page,
+                None,
+            ),
+            Err(error) => (None, None, Some(self.words.error(error))),
+        };
+        let checked = match self.checks().get(&check_key(source)).copied() {
             None => self.words.get("home-library-checked-never"),
             Some(when) => match now().saturating_sub(when) / DAY {
                 0 => self.words.get("home-library-checked-today"),
@@ -123,6 +139,7 @@ impl Work {
             }
         }
         HomeLibraryOverview {
+            page,
             name,
             kind,
             path,
@@ -131,6 +148,133 @@ impl Work {
             problem,
             actions,
         }
+    }
+
+    fn browse(
+        &self,
+        index: &SnapshotIndex,
+        mut query: HomeSourceQuery,
+        saved: &Settings,
+    ) -> Result<(usize, HomeBrowsePage), EngineError> {
+        const PAGE: usize = 20;
+        let mut years = BTreeSet::new();
+        let mut scope = HashSet::new();
+        let mut count = 0;
+        let year = query.year.as_deref().and_then(|s| s.parse::<i32>().ok());
+        for object in index.snapshot().objects() {
+            let Some(record) = object.object.as_record() else {
+                continue;
+            };
+            count += 1;
+            let issued = ibis_core::summary::issued_year(record.csl.get("issued"));
+            years.extend(issued);
+            if query.year.is_some() && issued.is_some() && issued == year {
+                scope.insert(&record.id);
+            }
+        }
+        // Keep a filter visible even if its last matching item disappeared.
+        years.extend(year);
+        let scope = SearchScope {
+            libraries: None,
+            items: query.year.as_ref().map(|_| &scope),
+        };
+        let text = query.text.trim();
+        let parsed = ParsedQuery::parse(if text.is_empty() { "sort:title" } else { text }, &|| false)
+            .ok_or(ErrorCode::BadInput)?;
+        let (mut hits, _) = index
+            .search_parsed(&parsed, count, scope, Default::default(), &|| false)
+            .ok_or(ErrorCode::BadInput)?;
+        hits.retain(|hit| !hit.partial);
+        let total = hits.len();
+        let selected = query.selected.as_ref().and_then(|id| {
+            hits.iter()
+                .position(|hit| hit.item.object.as_record().is_some_and(|record| &record.id == id))
+        });
+        if selected.is_none() {
+            query.selected = None;
+        }
+        let offset = selected.unwrap_or(query.offset).min(total.saturating_sub(1)) / PAGE * PAGE;
+        query.offset = offset;
+        let mut actions = Vec::new();
+        let mut peek = None;
+        let rows = hits
+            .into_iter()
+            .skip(offset)
+            .take(PAGE)
+            .filter_map(|hit| {
+                let row = picker::row(hit.item, self.words.0, RowDetails::default())?;
+                if query.selected.as_ref() == Some(&row.id) {
+                    peek = Some(self.library_peek(&row, saved));
+                    actions.push(
+                        self.words
+                            .action(self.revision, HomeTarget::CopyCitation { item: row.id.clone() }),
+                    );
+                    if Links::for_reference(&self.engine, Some(&row.id), None, &self.cancel)
+                        .open
+                        .is_some()
+                    {
+                        actions.push(
+                            self.words
+                                .action(self.revision, HomeTarget::OpenReference { item: row.id.clone() }),
+                        );
+                    }
+                }
+                Some(HomeSourceRow {
+                    item: row.id,
+                    title: row.title,
+                    byline: row.full_byline,
+                })
+            })
+            .collect();
+        Ok((
+            count,
+            HomeBrowsePage {
+                query,
+                rows,
+                peek,
+                actions,
+                years: years.into_iter().rev().map(|year| year.to_string()).collect(),
+                matches: if total == 0 {
+                    self.words.get("picker-filter-obstacle")
+                } else {
+                    self.words.counted("home-library-references", &[("count", total)])
+                },
+                previous: offset.checked_sub(PAGE),
+                next: (offset + PAGE < total).then_some(offset + PAGE),
+            },
+        ))
+    }
+
+    /// Reuse the picker's citation and entry rendering without requesting a PDF.
+    fn library_peek(&self, row: &PickerRow, saved: &Settings) -> String {
+        let output = crate::outputs::or_default(Some(&super::document::style(saved)));
+        let peek = peek::render(
+            &self.engine,
+            self.words.0,
+            PickerPeek {
+                pending: false,
+                heading: row.kind_label.clone(),
+                citation: None,
+                entry: None,
+                note: row.citation_key.clone(),
+                file_uri: None,
+                history: None,
+            },
+            row,
+            Some(&output),
+            saved.portable.citation_locale.as_deref(),
+            &self.cancel,
+        );
+        [
+            Some(peek.heading),
+            peek.citation.map(|v| v.text),
+            peek.entry.map(|v| v.text),
+            peek.note,
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n")
     }
 
     pub(super) fn check_library(&self, bib: Option<&Path>) -> Result<HomeResult, String> {
@@ -287,13 +431,12 @@ use crate::library::{
 };
 use ibis_core::{
     contract::{Collection, Csl, ItemRef, Record, Snapshot, SnapshotObject, home::*},
-    search::query::ParsedQuery,
-    search::{SearchOptions, SearchScope, SnapshotIndex},
+    search::SearchOptions,
     summary::{RecordSummary, capped},
 };
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, sync::Arc};
+use std::sync::Arc;
 
 const SAVED_SEARCH_VERSION: i64 = 1;
 const PAGE_ROWS: usize = 300;
@@ -847,3 +990,6 @@ fn import_files(
     }
     Ok(selected)
 }
+
+mod browser;
+pub(crate) use browser::Browser;

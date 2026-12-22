@@ -125,10 +125,13 @@ public sealed partial class PickerWindow
             if (args.ItemContainer is ListViewItem container)
             {
                 ShowDensity(container, args.Item);
-                TrackRowHover(container);
+                if (trackedRows.Add(container))
+                    TrackRowMenu(container);
             }
         };
     }
+
+    private readonly HashSet<ListViewItem> trackedRows = [];
 
     /// <summary>The saved size and density, from an opening or from Settings.</summary>
     private void ApplyLook(TextSize size, Density rows)

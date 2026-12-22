@@ -56,7 +56,16 @@ impl LoadError {
             Self::ZoteroWeb(error) => match (error.reason, error.code) {
                 (Some(ErrorReason::ZoteroWebKeyNeeded), _) => "app-library-zotero-web-key-needed",
                 (Some(ErrorReason::ZoteroWebKeyRefused), _) => "app-library-zotero-web-key-refused",
-                (Some(ErrorReason::ZoteroWebKeyStore), _) => "app-library-zotero-web-key-store",
+                (
+                    Some(
+                        ErrorReason::StoreLocked
+                        | ErrorReason::StoreUnavailable
+                        | ErrorReason::StoreDenied
+                        | ErrorReason::StoreAmbiguous
+                        | ErrorReason::StoreFailed,
+                    ),
+                    _,
+                ) => crate::service::accounts::status(Err(error)),
                 (Some(ErrorReason::ZoteroWebUnfinished), _) => "app-library-zotero-web-unfinished",
                 (Some(ErrorReason::OnlineOffline), _) => "app-library-zotero-web-offline",
                 (Some(ErrorReason::OnlineLimited), _) => "app-library-zotero-web-busy",

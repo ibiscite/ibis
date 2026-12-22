@@ -22,9 +22,6 @@
 /* Inline picker notices use the same card surface as the citation. */
 .ibis-state-card { padding: var(--ibis-gap-group); }
 .ibis-format-mark { margin-left: var(--ibis-gap-related); font-weight: 600; }
-button.ibis-format-selected {
-  background-color: color-mix(in srgb, var(--accent-bg-color) 24%, transparent);
-}
 
 /* Alt+number uses a keycap on the window's own surface. */
 .ibis-keycap {
@@ -59,7 +56,6 @@ window.ibis-text-larger { font-size: 150%; }
 .ibis-found { padding: var(--ibis-gap-related) var(--ibis-gap-group); border-radius: 999px; background-color: alpha(@success_bg_color, .15); }
 
 /* The format chooser's preview page: the sentence that cites, then the entry, on paper. */
-.ibis-sample-page { padding: var(--ibis-gap-group) var(--ibis-gap-section); }
 .ibis-sample { font-family: serif; }
 .ibis-sample-heading { font-weight: bold; }
 

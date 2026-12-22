@@ -134,7 +134,12 @@ impl PreviewSession {
         };
         let cancel = Cancellation::default();
         let deadline = Instant::now()
-            + if opening {
+            + if opening
+                || matches!(
+                    work,
+                    PreviewWork::Print(_) | PreviewWork::Labels | PreviewWork::ReadPage(_)
+                )
+            {
                 OPEN_TIME
             } else {
                 std::time::Duration::from_secs(5)
@@ -208,7 +213,7 @@ impl PreviewSession {
                     _ => document
                         .and_then(|doc| doc.upgrade())
                         .ok_or(PreviewError::Stale)
-                        .and_then(|doc| doc.run(work, &cancel))
+                        .and_then(|doc| doc.run(work, &engine, &cancel, deadline))
                         .map(Completion::PageWork),
                 };
                 send(if Instant::now() >= deadline {

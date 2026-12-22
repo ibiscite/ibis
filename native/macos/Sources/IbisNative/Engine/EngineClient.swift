@@ -143,10 +143,17 @@ final class EngineClient: @unchecked Sendable {
     }
 
     /// The Library page's account of the library: a quick read, never a window job.
-    func homeOverview(_ language: Language, libraryFile: URL?) async throws -> HomeLibraryOverview {
+    func homeOverview(_ language: Language, libraryFile: URL?, browse: HomeSourceQuery?) async throws -> HomeLibraryOverview {
         try await onQueue {
             try self.read(HomeOverviewMethod.self,
-                          HomeOverviewRequest(language: language, libraryFile: libraryFile?.path), restoring: false)
+                          HomeOverviewRequest(browse: browse, language: language, libraryFile: libraryFile?.path), restoring: false)
+        }
+    }
+
+    func homeLibrary(_ request: HomeLibraryRequest) async throws -> HomeLibraryPage {
+        try await onQueue {
+            let link = try self.connect(restoring: false)
+            return try self.homeTurn(HomeLibraryMethod.self, request, on: link)
         }
     }
 
@@ -304,7 +311,7 @@ final class EngineClient: @unchecked Sendable {
     }
 
     private func subscribe(on link: EngineChannel, resume: String? = nil) throws {
-        let snapshot = try exchange(ChangesSubscribeMethod.self, Subscribe(resume: resume), on: link)
+        let snapshot = try exchange(ChangesSubscribeMethod.self, Subscribe(desktop: nil, resume: resume), on: link)
         let cursor = EngineChangeCursor(snapshot)
         changeCursor = cursor
         for change in snapshot.changes where cursor.contains(change) {

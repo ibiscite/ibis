@@ -183,6 +183,11 @@ mod windows_helper {
             ),
             _ => return None,
         };
+        // A helper launched outside the package cannot use Windows.Media.Ocr.
+        // PDF rendering itself works in the ZIP too.
+        if width.is_none() {
+            windows::ApplicationModel::Package::Current().ok()?;
+        }
         let page = page(number)?;
         let mut stdout = std::io::stdout().lock();
         match width {

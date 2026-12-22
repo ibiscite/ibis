@@ -456,10 +456,10 @@ enum ReviewState: String, CaseIterable {
                     guard let draft = try? await store.searchReferences("shore"), !draft.isEmpty else { exit(1) }
                     store.setDraft(draft.map(\.item))
                 }
-                store.sharing = true
+                if let words = store.model?.words { store.shareDraft(label: words.currentDraft) }
                 await waitFor("the Share sheet and draft summary") {
                     window.attachedSheet?.isVisible == true && !store.busy
-                        && (self == .homeShareDraft ? store.packSummary != nil : store.messages[.share] != nil)
+                        && (self == .homeShareDraft ? store.reviewedPack != nil : store.packSource == nil)
                 }
                 if let sheet = window.attachedSheet {
                     _ = await readyWindows { [sheet] }
@@ -758,7 +758,7 @@ enum ReviewState: String, CaseIterable {
             }
             if self == .citationVerificationFixed {
                 guard let index = verification.review?.rows.firstIndex(where: { !$0.fix.isEmpty }) else { exit(1) }
-                verification.fix(index)
+                await verification.fix(index)
             }
         case .search, .copyReason, .refusedPaste: store.type("shore")
         case .noticeOffer:
@@ -1591,7 +1591,7 @@ enum ReviewState: String, CaseIterable {
             session.document.scale = .presentation
             session.document.selected = self == .demoCheck ? .check : .share
             guard let tab = session.document.selectedTab,
-                  let job = try? await session.runScene(tab), case .report = job.result else {
+                  let job = try? await session.runScene(tab), job.result != nil else {
                 trace("the demo scene report did not render")
                 exit(1)
             }

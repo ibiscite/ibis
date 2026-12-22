@@ -147,7 +147,7 @@ fn native_read(name: &str) -> std::result::Result<Option<String>, secrets::Secre
     if cfg!(test) || crate::settings::test_profile() {
         return Err(secrets::SecretError::Unavailable);
     }
-    secrets::read(name)
+    secrets::read(secrets::ibis(name))
 }
 
 fn account(device: &str, target: WebLibrary) -> String {
@@ -251,7 +251,7 @@ impl LocalLibrary {
             if cfg!(test) || crate::settings::test_profile() {
                 return Err(secrets::SecretError::Unavailable);
             }
-            secrets::write(name, token)
+            secrets::write(secrets::ibis(name), token)
         })
     }
 

@@ -200,6 +200,19 @@ pub enum PreviewEffect {
         rtf: Option<String>,
     },
     Added {},
+    Print {
+        path: String,
+        lease: u64,
+    },
+    Review {
+        id: u64,
+        text: String,
+        scanned: bool,
+    },
+    Passages {
+        pages: Vec<PreviewSelectionPage>,
+        text: String,
+    },
     File {
         path: String,
         name: String,

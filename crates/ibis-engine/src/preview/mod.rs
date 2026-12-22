@@ -4,6 +4,7 @@
 mod cache;
 pub(crate) mod contract;
 mod jobs;
+pub(crate) mod passages;
 pub(crate) mod shell;
 
 use crate::{Cancellation, Engine, TextAvailability, request::ItemSelector};
@@ -88,6 +89,7 @@ pub enum PreviewError {
     Renderer(RenderError),
     Stale,
     Cache,
+    Scan,
 }
 
 impl From<RenderError> for PreviewError {
@@ -111,6 +113,8 @@ pub enum PreviewWork {
         profile: Option<String>,
     },
     Contents,
+    ReadPage(u32),
+    Labels,
     Inspect {
         start: u32,
         end: u32,
@@ -136,6 +140,8 @@ pub enum PreviewResult {
     Objects(Vec<ObjectBounds>),
     Print(tempfile::NamedTempFile),
     Tile(TileLease),
+    Reading(PageInfo, Option<PageText>, String),
+    Labels(Vec<Option<String>>),
     Inspected(Vec<(PageInfo, Option<PageText>)>),
 }
 
@@ -226,12 +232,25 @@ impl Shared {
         let pages = renderer.pages();
         let first = page(renderer, 1, &stopped);
         let at = printed.and_then(|printed| {
-            (1..=pages).take_while(|_| !stopped()).find(|n| {
-                page(renderer, *n, &stopped)
-                    .ok()
-                    .and_then(|info| info.label)
-                    .is_some_and(|label| label.eq_ignore_ascii_case(printed))
-            })
+            // The bounded labels-only child checks the entire number tree,
+            // including duplicates beyond the pages the user has seen.
+            let labels = ibis_sources::pdf::PdfReader::new(self.program.clone())
+                .snapshot_labels(document.snapshot.clone(), &stopped)
+                .ok()?
+                .labels?;
+            if labels.len() != pages as usize {
+                return None;
+            }
+            let mut matches = labels
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| v.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(printed)));
+            let n = matches.next()?.0 as u32 + 1;
+            if matches.next().is_some() {
+                return None;
+            }
+            let display = page(renderer, n, &stopped).ok()?.label?;
+            display.eq_ignore_ascii_case(printed).then_some(n)
         });
         let hit = quote.zip(at).and_then(|(quote, n)| {
             let Reply::Text(text) = renderer.call(Request::Text(n), &stopped).ok()?.reply else {
@@ -263,7 +282,13 @@ fn page(renderer: &mut Renderer, n: u32, stopped: &dyn Fn() -> bool) -> Result<P
 }
 
 impl Document {
-    fn run(&self, task: PreviewWork, cancel: &Cancellation) -> Result<PreviewResult, PreviewError> {
+    fn run(
+        &self,
+        task: PreviewWork,
+        engine: &Engine,
+        cancel: &Cancellation,
+        deadline: Instant,
+    ) -> Result<PreviewResult, PreviewError> {
         cancel.check()?;
         if matches!(task, PreviewWork::Print(None)) {
             return stage_print(&self.snapshot, cancel);
@@ -271,7 +296,7 @@ impl Document {
         let mut guard = self.renderer.recover_lock();
         let renderer = guard.as_mut().ok_or(PreviewError::Stale)?;
         cancel.check()?;
-        let stopped = || cancel.is_cancelled();
+        let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
         let request = match task {
             PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } | PreviewWork::Print(None) => {
                 return Err(PreviewError::Stale);
@@ -279,6 +304,33 @@ impl Document {
             PreviewWork::Print(Some(pages)) => {
                 let output = renderer.call(Request::Export(pages), &stopped)?;
                 return stage_print(&output.bytes, cancel);
+            }
+            PreviewWork::Labels => {
+                let n = renderer.pages() as usize;
+                let labels = engine
+                    .pdf_reader()
+                    .and_then(|reader| reader.snapshot_labels(self.snapshot.clone(), &stopped).ok())
+                    .filter(|pdf| pdf.pages as usize == n)
+                    .and_then(|pdf| pdf.labels)
+                    .unwrap_or_default();
+                cancel.check()?;
+                return Ok(PreviewResult::Labels(labels));
+            }
+            PreviewWork::ReadPage(n) => {
+                let info = page(renderer, n, &stopped)?;
+                let Reply::Text(words) = renderer.call(Request::Text(n), &stopped)?.reply else {
+                    return Err(RenderError::Page.into());
+                };
+                if !words.text.trim().is_empty() {
+                    return Ok(PreviewResult::Reading(info, Some(words), String::new()));
+                }
+                let scan = engine
+                    .pdf_reader()
+                    .and_then(|reader| reader.recognize_snapshot(self.snapshot.clone(), n, &stopped).ok())
+                    .filter(|s| !s.trim().is_empty() && s.len() <= 256 * 1024)
+                    .ok_or(PreviewError::Scan)?;
+                cancel.check()?;
+                return Ok(PreviewResult::Reading(info, None, scan));
             }
             PreviewWork::Contents => {
                 let Reply::Outline(entries) = renderer.call(Request::Outline, &stopped)?.reply else {
@@ -375,7 +427,7 @@ fn stage_print(bytes: &[u8], cancel: &Cancellation) -> Result<PreviewResult, Pre
         .suffix(".pdf")
         .tempfile()
         .map_err(|_| PreviewError::Cache)?;
-    for chunk in bytes.chunks(1024 * 1024) {
+    for chunk in bytes.chunks(64 * 1024) {
         cancel.check()?;
         file.write_all(chunk).map_err(|_| PreviewError::Cache)?;
     }

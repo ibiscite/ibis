@@ -59,6 +59,9 @@ impl Notices {
     }
 
     pub fn opening(&mut self) {
+        if let Some(id) = self.current {
+            self.interact(id, false, Instant::now());
+        }
         self.standing.clear();
         self.clear_draft();
         self.remark = None;
@@ -84,13 +87,30 @@ impl Notices {
     }
 
     pub fn set_receipt(&mut self, receipt: &DeliveryReceipt, now: Instant) {
-        self.receipt = receipt.show.then(|| {
-            let text = receipt
-                .copied_text
-                .as_ref()
-                .map_or_else(|| receipt.text.clone(), |copied| format!("{}\n{copied}", receipt.text));
-            self.timed(copy_notice(text, receipt.fix), now, RECEIPT_LIFETIME)
-        });
+        use ibis_core::contract::picker::{DeliveryEffect, DestinationSend};
+        // A refused write stays with the draft and its recovery controls.
+        self.receipt = match receipt.effect {
+            DeliveryEffect::WriteFailed {} => None,
+            _ if !receipt.show => None,
+            DeliveryEffect::Copied { .. } => {
+                let text = receipt
+                    .copied_text
+                    .as_ref()
+                    .map_or_else(|| receipt.text.clone(), |copied| format!("{}\n{copied}", receipt.text));
+                Some(self.timed(copy_notice(text, receipt.fix), now, RECEIPT_LIFETIME))
+            }
+            DeliveryEffect::Unknown { .. }
+            | DeliveryEffect::DestinationSent {
+                send: DestinationSend::Unconfirmed,
+                ..
+            }
+            | DeliveryEffect::DestinationSent { copied: false, .. } => {
+                Some(self.timed(remark(receipt.text.clone()), now, REMARK_LIFETIME))
+            }
+            DeliveryEffect::PasteSent {} | DeliveryEffect::WordInserted {} | DeliveryEffect::DestinationSent { .. } => {
+                Some(self.timed(remark(receipt.text.clone()), now, RECEIPT_LIFETIME))
+            }
+        };
     }
 
     pub fn set_remark(&mut self, text: String, now: Instant) {
@@ -118,14 +138,23 @@ impl Notices {
     }
 
     pub fn interact(&mut self, id: u64, paused: bool, now: Instant) {
-        if let Some(removal) = &mut self.removal
-            && removal.notice.id == id
-            && self.current == Some(id)
-        {
-            if paused && removal.paused.is_none() {
-                removal.paused = removal.until.checked_duration_since(now).filter(|time| !time.is_zero());
-            } else if !paused && let Some(left) = removal.paused.take() {
-                removal.until = now + left;
+        if self.current != Some(id) {
+            return;
+        }
+        let timed = [
+            &mut self.removal,
+            &mut self.receipt,
+            &mut self.remark,
+            &mut self.resumed,
+        ]
+        .into_iter()
+        .filter_map(Option::as_mut)
+        .find(|timed| timed.notice.id == id);
+        if let Some(timed) = timed {
+            if paused && timed.paused.is_none() {
+                timed.paused = timed.until.checked_duration_since(now).filter(|time| !time.is_zero());
+            } else if !paused && let Some(left) = timed.paused.take() {
+                timed.until = now + left;
             }
         }
     }
@@ -691,6 +720,21 @@ impl NoticeMemory {
 mod tests {
     use super::*;
     use NoticePrompt::*;
+
+    #[test]
+    fn interacting_with_a_copy_receipt_holds_its_recovery_action() {
+        let mut notices = Notices::default();
+        let now = Instant::now();
+        let copy = copy_notice("Invented permission refusal".into(), Some(PickerFix::AllowPaste));
+        notices.receipt = Some(notices.timed(copy, now, RECEIPT_LIFETIME));
+        let mut shown = notices.receipt(now).unwrap();
+        notices.shown(Some(&mut shown), now);
+        notices.interact(shown.id, true, now);
+        let later = now + RECEIPT_LIFETIME;
+        assert!(notices.receipt(later).is_some());
+        notices.interact(shown.id, false, later);
+        assert!(notices.receipt(later + RECEIPT_LIFETIME).is_none());
+    }
 
     #[test]
     fn removal_has_six_seconds_of_unpaused_time_and_one_identity() {

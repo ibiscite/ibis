@@ -862,8 +862,10 @@ pub enum SettingsChangeRequest {
         library: String,
         include: bool,
     },
-    /// Remove the zotero.org key from this computer's password store.
-    ForgetZoteroWebKey {},
+    /// Delete only this account from the native store.
+    ForgetAccount {
+        purpose: SettingsEntryPurpose,
+    },
     /// Ask zotero.org for changes to the chosen libraries now, and answer
     /// once it has replied.
     SyncZoteroWeb {},
@@ -980,13 +982,10 @@ pub enum SettingsDetailControl {
         selected: String,
         options: Vec<SettingsDetailChoice>,
     },
-    /// A text field with a button: the shell sends what was typed back as
-    /// `SettingsChangeRequest::Enter` with `purpose`, and clears the field.
-    /// A `secret` field hides what is typed and is never prefilled.
-    Entry {
+    /// Always start blank and clear before sending SettingsChangeRequest::Enter.
+    SecretEntry {
         placeholder: String,
         label: String,
-        secret: bool,
         purpose: SettingsEntryPurpose,
     },
 }
@@ -998,6 +997,9 @@ pub enum SettingsEntryPurpose {
     /// A zotero.org API key: checked with zotero.org, then kept in this
     /// computer's password store, never in the settings file.
     ZoteroWebKey,
+    ZenodoToken,
+    ZenodoSandboxToken,
+    GistToken,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

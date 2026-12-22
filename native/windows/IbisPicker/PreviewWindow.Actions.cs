@@ -10,7 +10,6 @@ using Microsoft.UI.Xaml.Shapes;
 using System.Runtime.InteropServices;
 using System.ComponentModel;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.Foundation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Windows.Storage;
 using Windows.Storage.Streams;
@@ -613,6 +612,8 @@ public sealed partial class PreviewWindow
         catch (Exception error) when (PickerWindow.IsEngineError(error)) { ShowProblem(Word("requestFailed")); }
     }
 
+    private PreviewWireSelectionPage[] savedMarks = [];
+
     private void DrawMarks()
     {
         foreach (var (number, view) in visiblePages)
@@ -634,6 +635,9 @@ public sealed partial class PreviewWindow
             foreach (var rect in hit.Rects)
                 Draw(rect, index == matchIndex ? 0.48 : 0.22);
         }
+        foreach (var mark in savedMarks.Where(mark => mark.Page == number))
+            foreach (var rect in mark.Rects)
+                Draw(PreviewEngine.Rect(rect), 0.24);
         if (document?.Anchor.Hit is { } anchor && anchor.Place.Page == number)
             foreach (var rect in PreviewEngine.Hit(anchor).Rects)
                 Draw(rect, 0.48);
@@ -690,6 +694,7 @@ public sealed partial class PreviewWindow
             Add("preview-copy-with-citation", "copy-with-citation");
             Add("preview-cite-selection", "cite-selection");
         }
+        Add("preview-highlight", "highlight");
         Add("preview-share", "share");
         if (args.TryGetPosition(Strip, out var point))
             menu.ShowAt(Strip, point);
@@ -707,40 +712,17 @@ public sealed partial class PreviewWindow
 
     private Task Share() => RunAction("share");
 
-    private async Task ShowPageText()
-    {
-        if (dialogOpen || document is not { } opened)
-            return;
-        dialogOpen = true;
-        try
-        {
-            var reading = await engine.Text(opened.Doc, place.Page, lifetime.Token);
-            if (document != opened || lifetime.IsCancellationRequested)
-                return;
-            var title = Word("preview-page-text");
-            var field = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
-                MaxHeight = 400, Text = reading.Text.Length == 0 ? Word("preview-no-text") : reading.Text };
-            AutomationProperties.SetName(field, title);
-            var dialog = new ContentDialog { Title = title, Content = field,
-                XamlRoot = Layout.XamlRoot, CloseButtonText = Word("closeWindow") };
-            dialog.Opened += (_, _) => field.Focus(FocusState.Programmatic);
-            await dialog.ShowAsync();
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception error) when (PickerWindow.IsEngineError(error))
-        {
-            if (!lifetime.IsCancellationRequested)
-                SetNotice(Word("requestFailed"));
-        }
-        finally { dialogOpen = false; }
-    }
-
-    private async Task RunAction(string action, uint? fromPage = null, uint? toPage = null)
+    private async Task RunAction(string action, uint? fromPage = null, uint? toPage = null, bool quiet = false)
     {
         if (document is not { Doc: > 0 } opened || cancelPageField is not null)
             return;
         try
         {
+            if (action == "highlight" && selection is { } selected)
+            {
+                await ReviewPassage(opened, selected.Id, null);
+                return;
+            }
             uint physical = toPage ?? place.Page;
             ulong? selectionId = action is "copy" or "copy-with-citation" or "cite-selection" or "share" ? selection?.Id : null;
             var answer = await engine.Act(opened.Doc, action, physical, fromPage, selectionId, lifetime.Token);
@@ -794,8 +776,36 @@ public sealed partial class PreviewWindow
                     if (!await PickerWindow.LaunchAsync(link.Uri, action == "open" ? physical : null))
                         ShowProblem(Word("requestFailed"));
                     break;
-                case PreviewWireEffectFile printable when action == "print":
-                    await PrintFile(printable.Path, printable.Name, opened.Pages);
+                case PreviewWireEffectPrint print:
+                    try { await PrintAsync(print.Path); }
+                    catch (OperationCanceledException) { }
+                    catch (Win32Exception error) when (error.NativeErrorCode == 1223) { }
+                    catch (Exception error) when (error is ExternalException or System.Drawing.Printing.InvalidPrinterException
+                        or IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException)
+                    {
+                        SetNotice(Word("preview-error-print"));
+                    }
+                    finally { await engine.Release(opened.Doc, print.Lease); }
+                    break;
+                case PreviewWireEffectReview review:
+                    await ReviewPassage(opened, review.Id, review);
+                    break;
+                case PreviewWireEffectPassages passages:
+                    savedMarks = passages.Pages;
+                    DrawMarks();
+                    if (!quiet)
+                    {
+                        var dialog = new ContentDialog
+                        {
+                            Title = Word("preview-passages"), CloseButtonText = Word("cancel"),
+                            Content = new ScrollViewer { MaxHeight = 360, Content = new TextBlock {
+                                Text = passages.Text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true } },
+                        };
+                        if (passages.Pages.Length > 0)
+                            dialog.PrimaryButtonText = Word("preview-export-passages");
+                        if (await ShowDialog(dialog) == ContentDialogResult.Primary && ReferenceEquals(document, opened))
+                            await RunAction("export-passages");
+                    }
                     break;
                 case PreviewWireEffectFile file:
                     await ShareFile(file.Path, file.Name);
@@ -819,6 +829,37 @@ public sealed partial class PreviewWindow
         catch (Exception error) when (PickerWindow.IsEngineError(error) || error is COMException or UnauthorizedAccessException)
         {
             ShowProblem(Word("requestFailed"));
+        }
+    }
+
+    private async Task ReviewPassage(WinPreviewDoc opened, ulong id, PreviewWireEffectReview? review)
+    {
+        var note = new TextBox { Header = Word("preview-note"), AcceptsReturn = true, MaxHeight = 100,
+            TextWrapping = TextWrapping.Wrap };
+        var body = new StackPanel { Spacing = DesignTokens.GapRelated };
+        var dialog = new ContentDialog { Title = Word("preview-highlight"), Content = body,
+            PrimaryButtonText = Word("preview-highlight"), CloseButtonText = Word("cancel") };
+        TextBox? field = null;
+        if (review is not null)
+        {
+            dialog.Title = Word(review.Scanned ? "preview-review-scan" : "preview-page-text");
+            field = new TextBox { Text = review.Text, IsReadOnly = !review.Scanned, AcceptsReturn = true,
+                TextWrapping = TextWrapping.Wrap, MaxHeight = 320, MinWidth = 320 };
+            AutomationProperties.SetName(field, (string)dialog.Title);
+            dialog.IsPrimaryButtonEnabled = false;
+            field.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = field.SelectionLength > 0;
+            body.Children.Add(field);
+        }
+        body.Children.Add(note);
+        if (await ShowDialog(dialog) != ContentDialogResult.Primary || !ReferenceEquals(document, opened))
+            return;
+        PreviewWireReview? range = field is null ? null : new(Start: (ulong)field.SelectionStart,
+            End: (ulong)(field.SelectionStart + field.SelectionLength), Correction: review!.Scanned ? field.Text : null);
+        if (await engine.Act(opened.Doc, "highlight", null, null, id, lifetime.Token, note.Text, range)
+            is PreviewWireEffectPassages result && ReferenceEquals(document, opened))
+        {
+            savedMarks = result.Pages;
+            DrawMarks();
         }
     }
 
@@ -894,7 +935,7 @@ public sealed partial class PreviewWindow
                 dialog.Title = Word("requestFailed");
             choice = await ShowDialog(dialog);
             return choice == ContentDialogResult.Primary;
-        }, () => ShowShareSheet(title, populate));
+        }, () => sharePresenter.Show(this, title, populate));
         return choice;
     }
 
@@ -906,51 +947,7 @@ public sealed partial class PreviewWindow
         Clipboard.Flush();
     }
 
-    private DataTransferManager? transferManager;
-    private TypedEventHandler<DataTransferManager, DataRequestedEventArgs>? shareData;
-
-    private bool ShowShareSheet(string title, Action<DataPackage> populate)
-    {
-        try
-        {
-            DetachShare();
-            nint window = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            var interop = DataTransferManager.As<IDataTransferManagerInterop>();
-            var iid = new Guid("A5CAEE9B-8708-49D1-8D36-67D25A8DA00C");
-            nint pointer = interop.GetForWindow(window, ref iid);
-            try { transferManager = WinRT.MarshalInterface<DataTransferManager>.FromAbi(pointer); }
-            finally { Marshal.Release(pointer); }
-            shareData = (_, args) =>
-            {
-                args.Request.Data.Properties.Title = title;
-                populate(args.Request.Data);
-                args.Request.Data.RequestedOperation = DataPackageOperation.Copy;
-            };
-            transferManager.DataRequested += shareData;
-            interop.ShowShareUIForWindow(window);
-            return true;
-        }
-        catch (Exception error) when (error is COMException or InvalidCastException or PlatformNotSupportedException)
-        {
-            DetachShare();
-            return false;
-        }
-    }
-
-    private void DetachShare()
-    {
-        if (transferManager is not null && shareData is not null)
-            transferManager.DataRequested -= shareData;
-        transferManager = null;
-        shareData = null;
-    }
-
-    [ComImport, Guid("3A3DCD6C-3EAB-43DC-BCDE-45671CE800C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDataTransferManagerInterop
-    {
-        nint GetForWindow(nint hwnd, ref Guid iid);
-        void ShowShareUIForWindow(nint hwnd);
-    }
+    private readonly SharePresenter sharePresenter = new();
 }
 
 public sealed class PreviewNavigationRow : INotifyPropertyChanged

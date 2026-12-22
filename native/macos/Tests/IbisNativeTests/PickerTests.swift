@@ -240,8 +240,8 @@ final class PickerTests: XCTestCase {
         store.type("invented")
         store.move(1)
         // Losing focus can race the engine's replies. Reopen before they finish.
-        panel.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification, object: panel))
-        XCTAssertFalse(panel.pickerIsOpen)
+        panel.orderOut(nil)
+        try await eventually { !panel.pickerIsOpen }
         panel.summon()
         try await eventually { store.settled && store.resumed != nil }
         XCTAssertEqual(store.query, "invented")
@@ -395,7 +395,7 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testOpeningWithoutLibraryAndSwitchingSourcesPreservesSearch() async throws {
+    func testOpeningTheLocalLibraryAndSwitchingSourcesPreservesSearch() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let fixture = try Fixture()
@@ -407,23 +407,12 @@ final class PickerTests: XCTestCase {
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
         defer { panel.dismiss() }
-        try await eventually { store.catalog != nil && store.settled && panel.searchField?.window == nil }
-        XCTAssertFalse(store.libraryReady)
-        XCTAssertEqual(store.catalog?.libraries.isEmpty ?? true, true)
-        XCTAssertFalse(store.searchVisible)
-        XCTAssertFalse(store.showsFooter)
-        XCTAssertEqual(store.screen?.enterAction, .recovery)
-        // The recovery card owns the window until a library is chosen.
-        try send("\u{19}", key: UInt16(kVK_Tab), flags: [.shift], to: panel)
-        XCTAssertTrue(panel.pickerIsOpen)
-        XCTAssertNil(panel.searchField?.window)
-        XCTAssertNil(panel.keyboardFocus?.wrappedValue)
-        if store.screen?.empty?.primary?.id == .practice {
-            try send("\r", key: UInt16(kVK_Return), to: panel)
-            try await panel.waitForFocus("Return starts sample practice from the recovery card") {
-                store.practicing && store.settled && panel.searchField?.hasFocus == true
-            }
+        try await panel.waitForFocus("an empty Library still takes a search") {
+            store.libraryReady && store.settled && panel.searchField?.hasFocus == true
         }
+        XCTAssertEqual(store.catalog?.libraries.map(\.kind), [.snapshot])
+        XCTAssertEqual(store.screen?.empty?.kind, .newLibrary)
+        XCTAssertEqual(store.screen?.empty?.primary?.id, .openIbisWindow)
         // The library command works with or without a detected Zotero source.
         try send("O", key: UInt16(kVK_ANSI_O), flags: [.command, .shift], to: panel)
         try await eventually { choseLibrary }
@@ -634,7 +623,7 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(store.state?.formatHeld, true)
         XCTAssertEqual(store.added.first?.note, "p. 417")
         store.dismiss()
-        store.present(app: "com.apple.TextEdit", name: "TextEdit") { (nil, "unrelated invented text") }
+        store.present(app: "com.apple.TextEdit", name: "TextEdit") { (nil, "unrelated invented text", nil) }
         try await eventually { store.settled && store.resumed != nil }
         XCTAssertEqual(store.query, "north 417", "the app selection cannot replace the resumed search")
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
@@ -661,7 +650,7 @@ final class PickerTests: XCTestCase {
         panel.summon()
         defer { panel.dismiss() }
         let seed = "North Quay"
-        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed) }
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed, nil) }
         let search = try XCTUnwrap(panel.searchField)
         try await eventually {
             store.settled && store.query == seed && search.currentEditor()?.selectedRange.length == seed.utf16.count
@@ -675,14 +664,14 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.query.isEmpty }
 
         store.dismiss()
-        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed) }
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed, nil) }
         try await eventually { store.settled && store.query == seed }
         store.dismiss()
         store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42)
         try await eventually { store.settled && store.query.isEmpty }
 
         store.dismiss()
-        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed) }
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed, nil) }
         store.type("bridges")
         try await eventually { store.settled && store.query == "bridges" && store.canRun(.deliver) }
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
@@ -1090,13 +1079,13 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testReloadKeepsTheFooterAndItsFocusedControl() async throws {
+    func testReloadKeepsTheFooterAndHandsTheKeyboardToSearch() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { _ in
-            XCTFail("A disabled delivery button must not deliver after reload.")
+            XCTFail("A reload must not deliver.")
             return 0
         })
         store.pinnedDestination = ("TextEdit", IbisPasted)
@@ -1134,17 +1123,14 @@ final class PickerTests: XCTestCase {
             XCTAssertFalse(store.canRun(.reload))
             XCTAssertFalse(store.canRun(.format))
             XCTAssertFalse(store.canRun(.deliver))
-            if control == .delivery {
-                try send("\r", key: UInt16(kVK_Return), to: panel)
-                XCTAssertFalse(store.returnPending)
-            }
             try await eventually {
                 store.settled && store.canRun(.deliver) && abs(panel.frame.height - ceil(store.contentHeight)) < 1
             }
             XCTAssertEqual(panel.frame.maxY, prior.maxY, accuracy: 1)
             XCTAssertEqual(try XCTUnwrap(store.anchors[.query]).minY, query.minY, accuracy: 0.5)
-            XCTAssertEqual(panel.keyboardFocus?.wrappedValue, control)
-            XCTAssertEqual(panel.searchField?.hasFocus, false)
+            // Search takes the keyboard during a reload, so a held Return keeps the row it was pressed on.
+            XCTAssertNil(panel.keyboardFocus?.wrappedValue)
+            XCTAssertEqual(panel.searchField?.hasFocus, true)
             let button = try XCTUnwrap(store.anchors[.delivery])
             XCTAssertLessThanOrEqual(button.maxY, panel.frame.height)
         }

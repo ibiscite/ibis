@@ -198,6 +198,8 @@ struct PickerView: View {
                 Text([highlight.page, highlight.citation].compactMap { $0 }.joined(separator: " · "))
                     .macTextStyle(.caption).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
+                Button(PickerWords.text(.dismissSuggestion)) { store.send(.dismissSuggestion) }
+                    .controlSize(scale.cardControlSize)
                 Button(highlight.actionLabel) { store.send(.citeSuggestion) }
                     .buttonStyle(.bordered)
                     .controlSize(scale.cardControlSize)
@@ -266,6 +268,15 @@ private struct SearchTools: View {
 
     var body: some View {
         HStack(spacing: scale.tightSpacing) {
+            if store.libraryReady, !store.practicing, store.editorRequest == nil {
+                Button(action: store.suggestClipboard) {
+                    Image(systemName: "doc.on.clipboard").macTextStyle(.title3)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .help(PickerWords.text(.suggestClipboard))
+                .accessibilityLabel(PickerWords.text(.suggestClipboard))
+            }
             ForEach(Self.tools, id: \.0) { id, symbol in
                 if let action = store.action(id) {
                     let key = store.key(for: id).map { " (\($0.glyph))" } ?? ""
@@ -668,8 +679,8 @@ struct ResultRow: View {
     }
 
     @ViewBuilder private var accessibilityButtons: some View {
-        if let toggle = actions.toggle { Button(PickerWords.text(added ? .remove : .add), action: toggle) }
-        if let peek = actions.peek { Button(PickerWords.text(.peek), action: peek) }
+        if let toggle = actions.toggle { Button(PickerWords.text(added ? .removeNamed : .addNamed, row.title), action: toggle) }
+        if let peek = actions.peek { Button(PickerWords.text(.peekNamed, row.title), action: peek) }
         if let page = actions.page { Button(PickerWords.text(.editPage), action: page) }
     }
 
@@ -830,7 +841,7 @@ private struct EmptyStateView: View {
     private var link: PickerStateCard.Action? { state.secondary.map(action) }
 
     private var blocksLibrary: Bool {
-        state.kind == .choose || state.kind == .missing || state.kind == .unreadable
+        state.kind == .missing || state.kind == .unreadable
     }
 
     private func action(_ action: PickerAction) -> PickerStateCard.Action {
@@ -843,7 +854,6 @@ private struct EmptyStateView: View {
 
     private var symbol: String {
         switch state.kind {
-        case .choose: "books.vertical"
         case .loading: "hourglass"
         case .practiceOffer, .practiceSearch: "quote.bubble"
         case .missing: "questionmark.folder"

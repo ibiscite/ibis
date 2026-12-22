@@ -102,7 +102,6 @@ fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
     let document = |name: &str| HomeDocument {
         path: name.into(),
         name: name.into(),
-        finish_extension: None,
         actions: Vec::new(),
     };
     let late = |worker: &Progress| {
@@ -158,6 +157,24 @@ fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
     assert!(matches!(&job.result, Some(HomeResult::Document { document }) if document.path == path));
     fixture.jobs.clear();
     assert!(changes.snapshot().changes.is_empty());
+}
+
+#[test]
+fn unreadable_office_file_never_offers_finish() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("unreadable.docx");
+    fs::write(&path, "broken").unwrap();
+    let job = fixture.run(HomeWork::OpenDocument { path: path.clone() });
+    assert!(job.result.is_none());
+    assert_eq!(job.opened_document.unwrap().path, path);
+    let destination = fixture.path("copy.docx");
+    let denied = fixture.run(HomeWork::FinishDocument {
+        path,
+        destination: destination.clone(),
+        style: None,
+    });
+    assert_eq!(denied.status, Words(Language::default()).get("home-report-changed"));
+    assert!(!Path::new(&destination).exists());
 }
 
 #[test]
@@ -226,15 +243,134 @@ fn opening_checks_offline_even_when_online_actions_are_enabled() {
 }
 
 #[test]
+fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() {
+    let model = model(HomeReadRequest {
+        language: Language::default(),
+    });
+    assert!(model.sections.iter().map(|row| row.section).eq([
+        HomeSection::Library,
+        HomeSection::ThisDocument,
+        HomeSection::Cited,
+        HomeSection::AddedByAi,
+    ]));
+    let defaults = model.pack_defaults;
+    assert!(!defaults.pdfs && !defaults.reference_files && !defaults.numbered && !defaults.folder);
+    let mut fixture = Fixture::new();
+    let path = fixture.path("Field notes.qmd");
+    fs::write(&path, "Read [@lantern2026].\n").unwrap();
+    fs::write(
+        &fixture.library,
+        LIBRARY.replace("doi={not-a-doi}", "file={:local.pdf:PDF;:offline.pdf:PDF}"),
+    )
+    .unwrap();
+    fs::write(fixture.path("local.pdf"), b"%PDF-1.7\ninvented").unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    let item = report.citations[0].items[0].clone();
+    crate::picker::Drafts::beside(&fixture.settings)
+        .save(&crate::picker::PickerDraft {
+            items: vec![(item.clone(), Default::default())],
+            ..Default::default()
+        })
+        .unwrap();
+    let selection = HomePackSource::Selection {
+        items: vec![item.clone(), item],
+    };
+    let prepare = |fixture: &mut Fixture, source, options| {
+        let job = fixture.run(HomeWork::Share { source, options });
+        let Some(HomeResult::Pack { pack }) = job.result else {
+            panic!("{}", job.status)
+        };
+        assert_eq!(pack.titles, ["An Invented Lantern"]);
+        assert_eq!(
+            Path::new(&pack.path).file_name().unwrap().to_str().unwrap(),
+            pack.filename
+        );
+        pack
+    };
+    let light = prepare(&mut fixture, selection.clone(), defaults.clone());
+    assert_eq!(
+        light.files,
+        ["Reading list.html", "Reading list.md", "Reading list.txt"]
+    );
+    assert!(light.exclusions.is_empty());
+    let [blocked] = light.uploads.as_slice() else {
+        panic!("expected one recovery for all destinations")
+    };
+    assert!(blocked.confirmation.is_none());
+    assert_eq!(blocked.destination, Words(Language::default()).get("account-uploads"));
+    let denied = fixture.run(HomeWork::Upload {
+        confirmation: "invented".into(),
+    });
+    assert!(denied.result.is_none());
+    assert_eq!(denied.status, Words(Language::default()).get("home-upload-changed"));
+    assert!(light.text.as_ref().unwrap().contains("Lantern"));
+    let options = HomePackOptions {
+        pdfs: true,
+        reference_files: true,
+        numbered: true,
+        style: Some("apa".into()),
+        folder: false,
+    };
+    let first = prepare(&mut fixture, HomePackSource::Draft {}, options.clone());
+    assert_eq!(first.filename, "References.zip");
+    assert!(first.text.is_none() && first.html.is_none());
+    assert_eq!(first.exclusions.len(), 1);
+    assert!(first.exclusions[0].contains("An Invented Lantern"));
+    assert!(
+        first
+            .files
+            .iter()
+            .any(|name| name.starts_with("Attachments/01 ") && name.ends_with(".pdf"))
+    );
+    for ext in ["bib", "ris", "csv", "json"] {
+        assert!(first.files.contains(&format!("References.{ext}")));
+    }
+    let failed = fixture.run(HomeWork::Share {
+        source: HomePackSource::Selection { items: vec![] },
+        options: defaults,
+    });
+    assert!(failed.result.is_none());
+    let newer = prepare(&mut fixture, selection, options.clone());
+    assert_ne!(first.path, newer.path);
+    fs::write(&path, "Read [@lantern2026] and [@unresolved].").unwrap();
+    let folder = prepare(
+        &mut fixture,
+        HomePackSource::Document { path },
+        HomePackOptions {
+            folder: true,
+            ..options
+        },
+    );
+    assert_eq!(folder.filename, "Field notes");
+    assert_eq!(first.files, folder.files);
+    assert!(folder.exclusions[0].contains("unresolved"));
+    assert_eq!(newer.exclusions, folder.exclusions[1..]);
+    drop(fixture);
+    // The recipient opens the original ZIP only after the source and job session are gone.
+    let mut zip = zip::ZipArchive::new(fs::File::open(&first.path).unwrap()).unwrap();
+    assert_eq!(zip.len(), first.files.len());
+    for name in &first.files {
+        let content = fs::read(Path::new(&folder.path).join(name)).unwrap();
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_name(name).unwrap(), &mut bytes).unwrap();
+        assert_eq!(bytes, content, "{name}");
+        if name == "Reading list.txt" {
+            assert!(bytes.starts_with(b"01 "));
+        }
+    }
+    drop(zip);
+    for pack in [first, newer, folder, light] {
+        let root = Path::new(&pack.path).parent().unwrap();
+        assert!(root.file_name().unwrap().to_string_lossy().starts_with("ibis-pack-"));
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
 fn previewing_an_empty_draft_explains_why_there_is_nothing_to_share() {
     let job = Fixture::new().run(HomeWork::Share {
         source: HomePackSource::Draft {},
-        pdfs: true,
-        reference_files: false,
-        destination: None,
-        style: None,
-        folder: false,
-        numbered: false,
+        options: HomePackOptions::default(),
     });
     assert!(job.result.is_none());
     assert!(job.status.contains("0 references · 0 attachments"), "{}", job.status);
@@ -255,6 +391,7 @@ fn exporting_a_cited_reference_without_a_key_explains_the_refusal_before_writing
     let job = fixture.run(HomeWork::ExportReferences {
         items: vec![item],
         format: HomeExportFormat::Bibtex,
+        style: None,
         destination: destination.clone(),
     });
     assert_eq!(
@@ -364,6 +501,7 @@ fn check_exports_and_packs_the_references_a_document_cites() {
     let report = fixture.report(HomeWork::ExportDocument {
         path: path.clone(),
         format: HomeExportFormat::Bibtex,
+        style: None,
         destination: exported.clone(),
     });
     assert_eq!(report.saved.as_deref(), Some(exported.as_str()));
@@ -371,45 +509,6 @@ fn check_exports_and_packs_the_references_a_document_cites() {
     assert!(bibtex.contains("@book{lantern2026"));
     assert!(!bibtex.contains("missingWork"));
     assert_eq!(report.findings.len(), 1);
-
-    fs::write(&path, "Read [@lantern2026].\n").unwrap();
-    let destination = fixture.path("handout.zip");
-    let pack = fixture.report(HomeWork::Share {
-        source: HomePackSource::Document { path: path.clone() },
-        pdfs: true,
-        reference_files: true,
-        destination: Some(destination.clone()),
-        style: None,
-        folder: false,
-        numbered: false,
-    });
-    assert_eq!(pack.saved.as_deref(), Some(destination.as_str()));
-    assert!(
-        pack.note
-            .as_deref()
-            .is_some_and(|note| note.contains("1 reference · 0 attachments"))
-    );
-    assert!(pack.files.iter().any(|name| name == crate::READING_LIST));
-    assert!(pack.files.iter().any(|name| name == crate::BIBTEX_FILE));
-    assert!(fs::read(&destination).unwrap().starts_with(b"PK"));
-
-    // Without reference files the pack is the reading list alone, and its note names no file it lacks.
-    let folder = fixture.path("light");
-    let light = fixture.report(HomeWork::Share {
-        source: HomePackSource::Document { path },
-        pdfs: false,
-        reference_files: false,
-        destination: Some(folder.clone()),
-        style: None,
-        folder: true,
-        numbered: false,
-    });
-    assert!(light.files.iter().any(|name| name == crate::READING_LIST));
-    assert!(!light.files.iter().any(|name| name.starts_with("References.")));
-    for list in [crate::READING_LIST, "Reading list.md", "Reading list.txt"] {
-        let text = fs::read_to_string(PathBuf::from(&folder).join(list)).unwrap();
-        assert!(!text.contains("References."), "{list} names a file the pack lacks");
-    }
 }
 
 #[cfg(unix)]
@@ -460,6 +559,79 @@ fn starts_an_empty_bibliography() {
         started.status
     );
     assert!(fs::read_to_string(destination).unwrap().is_empty());
+}
+
+#[test]
+fn switching_to_the_local_library_drops_the_external_page_and_its_actions() {
+    let fixture = Fixture::new();
+    let engine = Fixture::engine().unwrap();
+    let read = |library_file, browse| {
+        overview(
+            HomeOverviewRequest {
+                language: Language::English,
+                library_file,
+                browse,
+            },
+            engine.clone(),
+            fixture.settings.clone(),
+        )
+        .unwrap()
+    };
+    let page = read(Some(fixture.library.to_str().unwrap().into()), None).page.unwrap();
+    let local = read(
+        None,
+        Some(HomeSourceQuery {
+            selected: Some(page.rows[0].item.clone()),
+            ..page.query
+        }),
+    );
+    assert!(local.problem.is_none());
+    assert!(local.page.is_none() && local.path.is_none());
+    assert_eq!(
+        local.references,
+        Some(Words(Language::English).counted("home-library-references", &[("count", 0)]))
+    );
+    assert_eq!(local.actions.len(), 1);
+    assert!(matches!(local.actions[0].target, HomeTarget::CheckLibrary {}));
+}
+
+#[test]
+fn library_refresh_follows_the_selected_item_across_pages_and_forgets_removed_items() {
+    let fixture = Fixture::new();
+    let read = |browse| {
+        overview(
+            HomeOverviewRequest {
+                language: Language::English,
+                library_file: Some(fixture.library.to_str().unwrap().into()),
+                browse,
+            },
+            Fixture::engine().unwrap(),
+            fixture.settings.clone(),
+        )
+        .unwrap()
+        .page
+        .unwrap()
+    };
+    let first = read(None);
+    let selected = first.rows[0].item.clone();
+    let others = (0..38)
+        .map(|n| format!("@book{{k{n},title={{A Beacon {n:02}}},year={{2025}}}}\n"))
+        .collect::<String>();
+    fs::write(&fixture.library, format!("{others}{LIBRARY}")).unwrap();
+    let moved = read(Some(HomeSourceQuery {
+        selected: Some(selected.clone()),
+        ..first.query
+    }));
+    assert_eq!(moved.query.selected.as_ref(), Some(&selected));
+    assert!(moved.rows.iter().any(|row| row.item == selected));
+    let previous = read(Some(HomeSourceQuery {
+        offset: moved.previous.unwrap(),
+        ..Default::default()
+    }));
+    assert_eq!(previous.next, Some(moved.query.offset));
+    fs::write(&fixture.library, others).unwrap();
+    let removed = read(Some(moved.query));
+    assert!(removed.query.selected.is_none() && removed.peek.is_none() && removed.actions.is_empty());
 }
 
 #[test]
@@ -711,7 +883,15 @@ fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
     assert_eq!(preview.changes.presentation, ChangePresentation::Batch);
     assert_eq!(preview.changes.entries.len(), 2);
     assert_eq!(fs::read_to_string(&refs).unwrap(), "");
+    for entry in &entries {
+        assert!(preview.changes.diff.contains(&entry.key));
+    }
     let confirmed = add(Some(preview.changes.confirm));
+    let external = "@book{external, title={New work}}\n";
+    fs::write(&refs, external).unwrap();
+    assert!(matches!(run(confirmed.clone()), BibResult::Refused { .. }));
+    assert_eq!(fs::read_to_string(&refs).unwrap(), external);
+    fs::write(&refs, "").unwrap();
     let BibResult::Applied(applied) = run(confirmed.clone()) else {
         panic!("expected the reviewed batch")
     };
@@ -928,3 +1108,130 @@ fn stale_rename_cannot_change_a_switched_or_edited_manuscript() {
         assert_eq!(fs::read_to_string(path).unwrap(), changed);
     }
 }
+
+#[test]
+fn report_controls_follow_the_scan_and_export_in_citation_order() {
+    use std::io::Write;
+    let mut fixture = Fixture::new();
+    fs::write(
+        &fixture.library,
+        concat!(
+            "@book{first, author={Vale, Ada}, title={The Lantern}, year={2026}, url={https://example.org/lantern}}\n",
+            "@book{second, author={Fen, Tavi}, title={The Bridge}, year={2025}}\n",
+        ),
+    )
+    .unwrap();
+    let model = model(HomeReadRequest {
+        language: Language::default(),
+    });
+    let choices = |exports: &[HomeExport]| {
+        exports
+            .iter()
+            .map(|e| {
+                let format = serde_json::to_value(e.format).unwrap();
+                format!("{}.{} {}", e.file.basename, e.file.extension, format.as_str().unwrap())
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        choices(&model.exports),
+        [
+            "References.bib bibtex",
+            "References.ris ris",
+            "References.json csl-json",
+            "References.csv csv",
+            "CITATION.cff citation-cff",
+            "References.html reading-list-html",
+            "References.md reading-list-markdown",
+            "References.txt reading-list-text",
+        ]
+    );
+    assert!(model.styles.iter().any(|style| style.id == "apa"));
+    let path = fixture.path("Field notes.docx");
+    for (index, (text, count, finish)) in [
+        ("No citations", 0, false),
+        ("[@missing]", 0, false),
+        ("[@first] and [@missing]", 1, false),
+        ("[@first] and [@second] and [@first]", 2, true),
+        ("[@second] and [@first]", 2, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        archive.start_file("[Content_Types].xml", options).unwrap();
+        archive
+            .write_all(
+                b"<Types>application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml</Types>",
+            )
+            .unwrap();
+        archive.start_file("word/document.xml", options).unwrap();
+        write!(archive,r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>"#).unwrap();
+        let bytes = archive.finish().unwrap().into_inner();
+        fs::write(&path, &bytes).unwrap();
+        let report = fixture.report(HomeWork::OpenDocument { path: path.clone() });
+        let tools = report.tools.unwrap();
+        assert_eq!(tools.items.len(), count, "{text}");
+        assert_eq!(tools.finish.is_some(), finish, "{text}");
+        assert_eq!(report.findings.is_empty(), !text.contains("missing"));
+        if count == 0 {
+            assert!(tools.exports.is_empty());
+            continue;
+        }
+        assert_eq!(
+            choices(&tools.exports),
+            choices(&model.exports)
+                .iter()
+                .map(|name| name.replace("References.", "Field notes."))
+                .collect::<Vec<_>>()
+        );
+        if count == 1 {
+            assert!(tools.summary.contains("1 entry skipped"));
+            let result = fixture.run(HomeWork::OpenReference {
+                item: tools.items[0].clone(),
+            });
+            assert!(matches!(result.result, Some(HomeResult::Open { uri }) if uri == "https://example.org/lantern"));
+            continue;
+        }
+        let finish = tools.finish.unwrap();
+        assert_eq!(finish.basename, "Field notes-finished");
+        let saved = fixture.path(&format!("copy{index}.{}", finish.extension));
+        let result = fixture.report(HomeWork::FinishDocument {
+            path: path.clone(),
+            destination: saved.clone(),
+            style: Some("apa".into()),
+        });
+        assert_eq!(result.saved, Some(saved));
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        for (document, cited) in tools.exports.iter().zip(&model.exports) {
+            let destination = |origin| fixture.path(&format!("{origin}-{index}.{}", document.file.extension));
+            let file = destination("manuscript");
+            let selection = destination("cited");
+            let style = Some("ieee".to_owned());
+            fixture.report(HomeWork::ExportDocument {
+                path: path.clone(),
+                format: document.format,
+                destination: file.clone(),
+                style: style.clone(),
+            });
+            fixture.report(HomeWork::ExportReferences {
+                items: tools.items.clone(),
+                format: cited.format,
+                destination: selection.clone(),
+                style,
+            });
+            let contents = fs::read_to_string(&file).unwrap();
+            assert!(!contents.is_empty());
+            assert_eq!(contents, fs::read_to_string(selection).unwrap(), "{file}");
+            if matches!(document.format, HomeExportFormat::Bibtex) {
+                assert_eq!(
+                    contents.find("{first,").unwrap() < contents.find("{second,").unwrap(),
+                    text.starts_with("[@first]")
+                );
+            }
+        }
+    }
+}
+
+mod data;

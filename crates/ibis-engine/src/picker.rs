@@ -151,48 +151,49 @@ fn open_result(
     let loaded = settings::load(path);
     let defaults = settings::Settings::default();
     let settings = loaded.cites().unwrap_or(&defaults);
-    let library = source.map(|source| {
-        let (name, kind, file) = match source {
-            LibrarySetting::Bibtex(file) => (
-                file.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-                ibis_sources::file_kind(file),
-                Some(file.to_string_lossy().into_owned()),
-            ),
-            LibrarySetting::Zotero(_) => (
-                crate::catalogue::say(language, "picker-native-zotero", &[]),
-                LibraryKind::Zotero,
-                None,
-            ),
-            LibrarySetting::ZoteroWeb(_) => (
-                crate::catalogue::say(language, "picker-native-zotero-web", &[]),
-                LibraryKind::ZoteroWeb,
-                None,
-            ),
-        };
-        let condition = match (source, &error) {
-            _ if loading => PickerLibraryCondition::Loading,
-            (_, None) => PickerLibraryCondition::Ready,
-            // The reader already knows the file is gone; never probe a mount that may stall.
-            (LibrarySetting::Bibtex(_), Some(error)) if error.reason == Some(ErrorReason::MissingFile) => {
-                PickerLibraryCondition::Missing
+    let library = source
+        .map(|source| {
+            let (name, kind, file) = match source {
+                LibrarySetting::Bibtex(file) => (
+                    file.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                    ibis_sources::file_kind(file),
+                    Some(file.to_string_lossy().into_owned()),
+                ),
+                LibrarySetting::Zotero(_) => (
+                    crate::catalogue::say(language, "picker-native-zotero", &[]),
+                    LibraryKind::Zotero,
+                    None,
+                ),
+                LibrarySetting::ZoteroWeb(_) => (
+                    crate::catalogue::say(language, "picker-native-zotero-web", &[]),
+                    LibraryKind::ZoteroWeb,
+                    None,
+                ),
+            };
+            let condition = match (source, &error) {
+                _ if loading => PickerLibraryCondition::Loading,
+                (_, None) => PickerLibraryCondition::Ready,
+                // The reader already knows the file is gone; never probe a mount that may stall.
+                (LibrarySetting::Bibtex(_), Some(error)) if error.reason == Some(ErrorReason::MissingFile) => {
+                    PickerLibraryCondition::Missing
+                }
+                (_, Some(_)) => PickerLibraryCondition::Unreadable,
+            };
+            PickerLibrary {
+                name,
+                kind,
+                condition,
+                file,
             }
-            (_, Some(_)) => PickerLibraryCondition::Unreadable,
-        };
-        PickerLibrary {
-            name,
-            kind,
-            condition,
-            file,
-        }
-    });
-    let library = library.or_else(|| {
-        loaded.cites().is_ok().then(|| PickerLibrary {
-            name: catalogue::say(language, "library-none-chosen", &[]),
-            kind: LibraryKind::Snapshot,
-            condition: PickerLibraryCondition::Ready,
-            file: None,
         })
-    });
+        .or_else(|| {
+            loaded.cites().is_ok().then(|| PickerLibrary {
+                name: crate::catalogue::say(language, "local-library", &[]),
+                kind: LibraryKind::Snapshot,
+                condition: PickerLibraryCondition::Ready,
+                file: None,
+            })
+        });
     // A settings file that does not read leaves every saved choice unknown:
     // that comes before anything about the library.
     let settings_problem = loaded.cites().is_err().then(|| {

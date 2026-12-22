@@ -2,6 +2,40 @@ using System.Text.Json;
 using IbisPicker;
 
 // Run from the checkout root against the real private picker and an invented library.
+#if WINDOWS
+// Exercise the actual unpackaged entry points before either can touch desktop content.
+if (!WindowsLoginItem.HasPackageIdentity())
+{
+    foreach (bool copied in new[] { false, true })
+    {
+        try
+        {
+            if (copied) await ScreenSnip.ReadCopiedAsync(default);
+            else await ScreenSnip.ReadAsync(0, default);
+        }
+        catch (ScreenSnip.UnavailableException error) when (error.Word == (copied ? "ocrIdentity" : "snipUnavailable"))
+        {
+            continue;
+        }
+        throw new Exception("Unpackaged capture must explain the unavailable capability.");
+    }
+}
+#endif
+// Only the matching system result can authorize token redemption.
+var snip = new Dictionary<string, object> {
+    ["code"] = 200, ["x-request-correlation-id"] = "current", ["file-access-token"] = "image"
+};
+if (SnipResult.Token(snip, "current") != "image")
+    throw new Exception("Matching snip rejected.");
+foreach (var (id, code, tokenValue) in new[] { ("late", 200, "image"), ("current", 200, ""), ("current", 408, "image") })
+{
+    try { SnipResult.Token(new Dictionary<string, object>(snip) { ["code"] = code, ["file-access-token"] = tokenValue }, id); }
+    catch (InvalidDataException) { continue; }
+    throw new Exception("Invalid snip accepted.");
+}
+snip["code"] = 499;
+if (SnipResult.Token(snip, "current") is not null)
+    throw new Exception("Cancelled snip accepted.");
 CheckTaggedReplies();
 CheckHighContrastEvents();
 await CheckReaderShare();
@@ -30,7 +64,7 @@ string target = Environment.GetEnvironmentVariable("CARGO_TARGET_DIR") ?? "targe
 string binary = Path.GetFullPath(args.FirstOrDefault() ?? Path.Combine(target, "debug", "ibis.exe"));
 var home = Directory.CreateTempSubdirectory("ibis-delivery-");
 Environment.SetEnvironmentVariable("IBIS_TEST_PROFILE", "1");
-foreach (string variable in new[] { "IBIS_CONFIG_DIR", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA" })
+foreach (string variable in new[] { "IBIS_CONFIG_DIR", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP" })
     Environment.SetEnvironmentVariable(variable, home.FullName);
 try
 {
@@ -78,9 +112,16 @@ try
     var update = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     engine.SettingsChanged += () => update.TrySetResult();
     await CheckEarlyPreviewChange(engine, token);
+    var local = await engine.CallAsync(EngineMethods.HomeLibrary, new HomeLibraryRequest(Language.EnUS, 0, [], []), token);
+    var create = local.Buttons.Single(button => button.Command == LibraryCommand.New);
+    var form = await engine.CallAsync(EngineMethods.HomeLibrary, new HomeLibraryRequest(Language.EnUS, local.Revision,
+        [], local.Fields.Select(field => field.Value).ToArray(), create.Command), token);
+    if (form.Fields.Length == 0 || !form.Buttons.Any(button => button.Command == LibraryCommand.Save))
+        throw new Exception("The local Library command did not open an editor.");
     await engine.ChangeSettingsAsync(new SettingsChangeRequestChooseFile(file), token);
     await update.Task.WaitAsync(token);
-    if ((await engine.ReadHomeOverviewAsync(token)).Path != file)
+    var overview = await engine.ReadHomeOverviewAsync(token);
+    if (overview.Path != file || overview.Page is not { Rows: [var row] } page)
         throw new Exception("Home did not return the selected library.");
     var choices = (SystemActionResultSpotlightLibraries)await engine.SystemActionAsync(new SystemActionSpotlightLibraries(), token);
     string desktopLibrary = choices.Libraries.Single().Id;
@@ -88,13 +129,24 @@ try
     using var provider = new PickerEngine(binary, useDaemon: false);
     var hits = (SystemActionResultDesktopResults)await provider.SystemActionAsync(new SystemActionDesktopSearch("lantern"), token);
     var resolved = (SystemActionResultText)await engine.SystemActionAsync(new SystemActionSpotlightOpen(hits.Rows.Single().Id), token);
+    var selected = await engine.ReadHomeOverviewAsync(token, page.Query with { Text = "lantern", Selected = row.Item });
+    if (selected.Page?.Actions.FirstOrDefault()?.Target is not HomeTargetCopyCitation copy || copy.Item != row.Item)
+        throw new Exception("Library lost the selected item in the action round trip.");
     var opened = await engine.OpenAsync(file, token, app: "winword.exe", presentation: new PickerPresentation(PasteReady: true));
     if (opened.Libraries.Any(library => library.Condition == PickerLibraryCondition.Loading))
         await (engine.LibraryChange ?? throw new Exception("Expected a library change.")).WaitAsync(TimeSpan.FromSeconds(20));
+    var offer = await engine.ActAsync(new PickerIntentSuggest(PickerSuggestionKind.Clipboard, "lantern"), token);
+    if (offer.Suggestion?.Kind != PickerSuggestionKind.Clipboard ||
+        (await engine.ActAsync(new PickerIntentDismissSuggestion(), token)).Suggestion is not null)
+        throw new Exception("Clipboard suggestion did not round-trip.");
     await engine.ActAsync(new PickerIntentUseFormat("apa"), token);
     var found = await engine.ActAsync(new PickerIntentType(resolved.Text), token);
     if (found.Rows.Single().Title != "Invented Lantern")
         throw new Exception("The desktop result did not open its reference.");
+    var rowMenu = found.Screen.RowMenus.Single(menu => menu.Items.Contains(found.Screen.RowMenuTarget!));
+    if (!rowMenu.Actions.Contains(PickerActionId.Toggle) || !rowMenu.Groups.Any(group =>
+            group.Label is not null && group.Commands.Any(command => command.Id == PickerRowAction.CopyKey)))
+        throw new Exception("The reference menu lost its citation action or Copy submenu.");
     var toggle = found.Screen.Actions.Single(action => action.Id == PickerActionId.Toggle);
     if (toggle.Intent is not PickerIntentToggle edit || edit.Item != found.Highlight)
         throw new Exception("The toggle request lost the displayed reference.");
@@ -133,6 +185,38 @@ try
         || !events.SequenceEqual(new[] { "grant", "insert", "receipt" }))
         throw new Exception("Delivery did not finish exactly once");
 
+    foreach (var credentialTarget in new SettingsDetailTarget[] {
+        new SettingsDetailTargetZoteroWeb(), new SettingsDetailTargetOnlineServices() })
+    {
+        var detail = await engine.SettingsDetailAsync(new SettingsDetailRequest(credentialTarget), token);
+        if (!detail.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Controls)
+                .OfType<SettingsDetailControlSecretEntry>().Any())
+            throw new Exception("Missing secure account control.");
+    }
+
+    var model = await engine.ReadHomeAsync(token);
+    string manuscript = Path.Combine(home.FullName, "draft.md");
+    File.WriteAllText(manuscript, "[@lantern]");
+    var packWork = new HomeWorkShare(model.PackDefaults, new HomePackSourceDocument(manuscript));
+    var reviewPack = await engine.RunHomeAsync(packWork, token, file);
+    if (reviewPack.Result is not HomeResultPack { Pack: var pack } || !File.Exists(pack.Path))
+        throw new Exception($"Missing staged pack: {reviewPack.Status}");
+    if (pack.Uploads is not [{ Confirmation: null, Destination.Length: > 0, Review.Length: > 0 }])
+        throw new Exception("Expected the offline upload explanation.");
+    var checkedJob = await engine.RunHomeAsync(new HomeWorkOpenDocument(manuscript), token, file);
+    if (checkedJob.Result is not HomeResultReport { Report.Tools: { Items: [var cited], Finish: null } tools }
+        || !tools.Exports.Select(option => option.Format).SequenceEqual(model.Exports.Select(option => option.Format))
+        || checkedJob.OpenedDocument?.Actions is not [{ Target: HomeTargetCheckDocument }, { Target: HomeTargetOpenDocument }, { Target: HomeTargetReveal }])
+        throw new Exception("Missing document controls.");
+    if ((await engine.RunHomeAsync(new HomeWorkOpenReference(cited), token, file)).Result
+        is not HomeResultOpen { Uri: "https://example.net/invented" })
+        throw new Exception("Wrong document reference.");
+    var choice = tools.Exports.Single(option => option.Format == HomeExportFormat.ReadingListMarkdown);
+    string output = Path.Combine(home.FullName, $"{choice.File.Basename}.{choice.File.Extension}");
+    if ((await engine.RunHomeAsync(new HomeWorkExportDocument(output, choice.Format, manuscript, "apa"), token, file)).Result
+        is not HomeResultReport { Report.Saved: var saved } || saved != output || !File.Exists(output))
+        throw new Exception("Missing reading list.");
+
     // Pass the engine's nested fix straight back through the generated Bib request.
     string library = Path.Combine(home.FullName, "library.bib");
     string refs = Path.Combine(home.FullName, "refs.bib");
@@ -151,10 +235,19 @@ try
         || await engine.BibAsync(request with { Apply = review.Changes.Confirm }, token) is not BibResultApplied { Undo: { } undo }
         || await engine.BibAsync(new BibRequestUndo(add.File, undo), token) is not BibResultUndone)
         throw new Exception("Expected Preview, Applied and Undone replies.");
+    engine.Dispose();
+    if (File.ReadAllBytes(pack.Path).Length == 0)
+        throw new Exception("The delayed recipient lost its staged pack.");
 }
 finally
 {
-    home.Delete(recursive: true);
+    // PickerEngine.Dispose requests process termination. Windows can still hold
+    // the test profile's files until the private engine has actually exited.
+    for (int attempt = 0; ; attempt++)
+    {
+        try { home.Delete(recursive: true); break; }
+        catch (IOException) when (attempt < 20) { await Task.Delay(50); }
+    }
 }
 
 static void CheckHighContrastEvents()
@@ -188,12 +281,18 @@ static void CheckHighContrastEvents()
 
 static async Task CheckReaderShare()
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern uint GetClipboardSequenceNumber();
+
     foreach (string choice in new[] { "copy", "save", "cancel", "retry" })
     {
         var events = new List<string>();
         int launches = 0;
+        uint sequence = OperatingSystem.IsWindows() ? GetClipboardSequenceNumber() : 0;
         await ReaderShare.Review(failed =>
         {
+            if (failed && OperatingSystem.IsWindows() && sequence != GetClipboardSequenceNumber())
+                throw new Exception("A failed Share changed the clipboard before the fallback choice.");
             events.Add(failed ? choice : "share");
             return Task.FromResult(!failed || choice == "retry");
         }, () =>

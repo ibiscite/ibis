@@ -24,12 +24,12 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertEqual(sections.first?.section, .library)
         let library = try XCTUnwrap(sections.first?.title)
         try await eventually { window.title == library }
-        XCTAssertTrue(store.select(index: sections.count - 2))
-        try await eventually { window.title == sections[sections.count - 2].title }
+        XCTAssertTrue(store.select(index: sections.count - 1))
+        try await eventually { window.title == sections[sections.count - 1].title }
         // Share opens its sheet with the chosen references, never an empty page.
         store.share([HomeReference(item: ItemRef(key: "vale2024lanterns", library: "fixture"), title: "Lanterns")])
         XCTAssertTrue(store.sharing)
-        XCTAssertEqual(window.title, sections[sections.count - 2].title)
+        XCTAssertEqual(window.title, sections[sections.count - 1].title)
     }
 
     @MainActor
@@ -136,7 +136,7 @@ final class HomeWindowTests: XCTestCase {
         var requests: [HomeWork] = []
         var remembered: [URL] = []
         let store = HomeStore(engine: engine, libraryFile: fixture.library, openPicker: {},
-                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in }, defaults: TestDefaults(),
+                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in },
                               startHome: { request in
                                   requests.append(request.work)
                                   return try await engine.startHome(request)
@@ -146,7 +146,7 @@ final class HomeWindowTests: XCTestCase {
         defer { controller.close() }
         try await eventually { store.model != nil }
 
-        store.didChooseDocument(manuscript, forSharing: false)
+        store.didChooseDocument(manuscript)
         try await eventually(details: "Opening should check the document and render its bibliography.",
                              observed: store.messages[.thisDocument]) { !store.busy && store.bibliography != nil }
         XCTAssertEqual(requests, [.openDocument(path: manuscript.path),
@@ -156,6 +156,10 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { controller.window?.title == manuscript.lastPathComponent }
 
         requests.removeAll()
+        store.shareShown()
+        XCTAssertEqual(store.packSource, .document(path: manuscript.path))
+        XCTAssertTrue(requests.isEmpty, "Sharing the checked document should not reopen it.")
+        store.sharing = false
         XCTAssertTrue(store.open(missing))
         try await eventually { !store.busy }
         XCTAssertEqual(requests, [.openDocument(path: missing.path)])
@@ -163,15 +167,10 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertNil(store.bibliography)
         XCTAssertNotNil(store.messages[.thisDocument])
         try await eventually { controller.window?.title == missing.lastPathComponent }
-
-        requests.removeAll()
-        store.sharing = true
-        store.shareSource = .document
-        store.didChooseDocument(manuscript, forSharing: true)
-        try await eventually { !store.busy }
-        XCTAssertEqual(requests, [.chooseDocument(path: manuscript.path)])
-        XCTAssertEqual(store.document?.path, manuscript.path)
-        XCTAssertNil(store.reports[.thisDocument])
+        XCTAssertEqual(remembered, [manuscript])
+        XCTAssertTrue(store.sidebarDocuments.contains(manuscript))
+        try FileManager.default.removeItem(at: manuscript)
+        XCTAssertFalse(store.sidebarDocuments.contains(manuscript))
     }
 
     @MainActor
@@ -189,7 +188,7 @@ final class HomeWindowTests: XCTestCase {
         try FileManager.default.copyItem(at: samples.appendingPathComponent("lanterns.bib"), to: library)
         let original = try Data(contentsOf: document)
         let store = HomeStore(engine: fixture.client(), libraryFile: library, openPicker: {},
-                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in }, defaults: TestDefaults(),
+                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in },
                               noteRecentDocument: { _ in })
         var rename: (() -> Void)?
         store.didShowAction = { action, perform in
@@ -218,7 +217,7 @@ final class HomeWindowTests: XCTestCase {
     func testCancellingANormalOpenKeepsTheDocumentAlreadyShown() async throws {
         let fixture = try Fixture()
         let manuscript = fixture.root.appendingPathComponent("Cancelled.md")
-        let document = HomeDocument(actions: [], finishExtension: nil, name: manuscript.lastPathComponent, path: manuscript.path)
+        let document = HomeDocument(actions: [], name: manuscript.lastPathComponent, path: manuscript.path)
         let checking = HomeJobState(cancellable: true, id: 42, openedDocument: document, result: nil,
                                     running: true, status: "Checking citations…")
         let cancelled = HomeJobState(cancellable: false, id: checking.id, openedDocument: document, result: nil,
@@ -226,7 +225,7 @@ final class HomeWindowTests: XCTestCase {
         let changes = EngineClient.HomeJobs.makeStream()
         var remembered: [URL] = []
         let store = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
-                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in }, defaults: TestDefaults(),
+                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in },
                               startHome: { request in
                                   XCTAssertEqual(request.work, .openDocument(path: manuscript.path))
                                   changes.continuation.yield(checking)
@@ -241,7 +240,7 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { !store.busy }
         XCTAssertEqual(store.document, document)
         XCTAssertEqual(store.messages[.thisDocument], cancelled.status)
-        XCTAssertEqual(remembered, [manuscript])
+        XCTAssertTrue(remembered.isEmpty)
     }
 
     func testHomeJobsThroughTheDaemon() async throws {
@@ -249,7 +248,7 @@ final class HomeWindowTests: XCTestCase {
         _ = try fixture.identifyDaemon()
         let home = fixture.client()
         let model = try await home.homeModel(.enUS)
-        XCTAssertEqual(model.sections.map(\.section), [.library, .thisDocument, .cited, .addedByAi, .share])
+        XCTAssertEqual(model.sections.map(\.section), [.library, .thisDocument, .cited, .addedByAi])
 
         let manuscript = fixture.root.appendingPathComponent("Invented.md")
         try Data("Read [@vale2024lanterns] and [@inventedMissing].\n".utf8).write(to: manuscript)
@@ -257,8 +256,11 @@ final class HomeWindowTests: XCTestCase {
         guard case let .report(report)? = job.result else {
             return XCTFail(job.status)
         }
+        let tools = try XCTUnwrap(report.tools)
+        XCTAssertEqual(tools.exports.map(\.format), model.exports.map(\.format))
+        XCTAssertEqual(tools.exports.first { $0.format == .readingListMarkdown }?.file.basename, "Invented-References")
+        XCTAssertNil(tools.finish)
         let finding = try XCTUnwrap(report.findings.first)
-        XCTAssertEqual(finding.document, manuscript.path)
         XCTAssertEqual(finding.place?.line, 1)
         XCTAssertTrue(finding.text.contains("inventedMissing"))
         await home.closeHome()
@@ -280,7 +282,7 @@ final class HomeWindowTests: XCTestCase {
         let engine = fixture.client()
         var checks = 0
         let store = HomeStore(engine: engine, libraryFile: library, openPicker: {},
-                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in }, defaults: TestDefaults(),
+                              useLibrary: { _ in }, dropPDF: { _ in }, lookup: { _ in },
                               startHome: { request in
                                   if request.work == .checkDocument(path: draft.path) { checks += 1 }
                                   return try await engine.startHome(request)
@@ -367,15 +369,19 @@ final class HomeWindowTests: XCTestCase {
     func testFreeCopyFindingExposesItsLink() throws {
         let reply = Data("""
             {"outcome":"report","report":{"files":[],"findings":[
-              {"kind":"free-copy","document":"","text":"A free copy of Invented Bridges",
-               "link":"https://example.org/invented-bridges.pdf"}
+              {"kind":"free-copy","text":"A free copy of Invented Bridges",
+               "action":{"accessible_name":"Open","accessible_name_id":"open","consent":"direct",
+                         "help":"Open copy","help_id":"open","label":"Open","label_id":"open",
+                         "revision":1,"short_label":"Open","short_label_id":"open",
+                         "target":{"command":"open-link","url":"https://example.org/invented-bridges.pdf"}}}
             ],"message":"1 finding"}}
             """.utf8)
         guard case let .report(report) = try JSONDecoder().decode(HomeResult.self, from: reply) else {
             return XCTFail("Expected a Home report.")
         }
         let finding = try XCTUnwrap(report.findings.first)
-        XCTAssertEqual(finding.freeCopyURL?.absoluteString, "https://example.org/invented-bridges.pdf")
+        XCTAssertEqual(finding.kind, .freeCopy)
+        XCTAssertEqual(finding.action?.target, .openLink(url: "https://example.org/invented-bridges.pdf"))
     }
 
     func testCitedGroupsADeliveryByDocumentAndHonorsTheHistorySwitch() async throws {
@@ -405,12 +411,12 @@ final class HomeWindowTests: XCTestCase {
         guard case let .cited(onlyThisRun, _)? = opening.result else { return XCTFail(opening.status) }
         XCTAssertEqual(onlyThisRun, groups)
         let recents = try await home.readSettings().recentCopies
-        XCTAssertEqual(recents?.map(\.bibliography), [false, true])
+        XCTAssertEqual(recents?.map(\.action.bibliography), [false, true])
         for copy in recents ?? [] {
-            let result = try await home.systemAction(.init(action: .recent(bibliography: copy.bibliography, id: copy.id),
+            let result = try await home.systemAction(.init(action: .recent(copy: copy.action),
                                                            file: fixture.library.path, language: .enUS))
             guard case let .citation(content) = result else { return XCTFail("Expected a citation") }
-            XCTAssertEqual(content.text, copy.bibliography ? preview.entry?.text : preview.text)
+            XCTAssertEqual(content.text, copy.action.bibliography ? preview.entry?.text : preview.text)
         }
 
         let settings = try Data(contentsOf: fixture.settings)

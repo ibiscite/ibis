@@ -1304,6 +1304,8 @@ dependencies = [
 name = "ibis-os"
 version = "0.3.13"
 dependencies = [
+ "async-io",
+ "futures-lite",
  "keyring",
  "nix",
  "rustix",

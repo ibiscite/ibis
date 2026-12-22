@@ -500,10 +500,9 @@ fn the_word_pane_is_granted_the_citation_as_word_fields_hold_it() {
     let word = word.unwrap();
     assert_eq!(word.style, "apa");
     assert_eq!(word.references.len(), 1);
-    let fingerprint = Fingerprint::of_bytes(&serde_json::to_vec(&item).unwrap());
     assert_eq!(
         word.references[0].identity,
-        format!("urn:ibis:{}", fingerprint.as_str())
+        format!("urn:ibis:{}", item.identity_digest().as_str())
     );
     assert_eq!(
         word.references[0].locator,
@@ -1708,8 +1707,9 @@ fn after_add_return_and_reference_actions_use_the_shelf_until_down_selects_a_vis
     assert!(returned.screen.row_menus.iter().any(|menu| {
         menu.items.contains(&vale)
             && menu
-                .commands
+                .groups
                 .iter()
+                .flat_map(|group| &group.commands)
                 .any(|command| command.id == PickerRowAction::CopyKey)
     }));
     let copy = picker
@@ -1861,8 +1861,8 @@ fn picker_screen_distinguishes_an_empty_library_from_first_run() {
         None,
     );
     let empty = state.screen.empty.unwrap();
-    assert!(matches!(empty.kind, PickerEmptyKind::Choose));
-    assert!(matches!(empty.primary.unwrap().id, PickerActionId::ChooseLibrary));
+    assert!(matches!(empty.kind, PickerEmptyKind::NewLibrary));
+    assert!(matches!(empty.primary.unwrap().id, PickerActionId::OpenIbisWindow));
 
     let practice = act(
         &mut picker,
@@ -2149,6 +2149,13 @@ fn picker_open_names_the_library_and_offers_its_fix() {
             },
         )
     };
+    let local = open(None, None);
+    assert!(local.state.screen.search_prompt.is_some());
+    assert!(matches!(
+        local.state.screen.empty.unwrap().kind,
+        PickerEmptyKind::NewLibrary
+    ));
+
     let error = Some(ErrorCode::BadInput.into());
     let unreadable = open(Some(&source), error);
     assert!(unreadable.state.screen.search_prompt.is_none());
@@ -2497,7 +2504,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
         "Copied. Ibis doesn’t paste into password fields. Press ⌘V to paste."
     );
     assert_eq!(copied(System::Linux, None, None), "Copied. Press Ctrl+V to paste.");
-    let sent = receipt(
+    let mut sent = receipt(
         System::Windows,
         PickerDeliveryReceiptRequest {
             delivery: "a".repeat(32).try_into().unwrap(),
@@ -2512,7 +2519,13 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
         None,
     );
     assert_eq!(crate::catalogue::unmarked(&sent.text), "Paste sent to Word.");
-    let uncertain = receipt(
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    sent.show = false;
+    picker.set_receipt(&mut sent, Some("Invented project refusal".into()));
+    assert!(sent.show);
+    assert_eq!(sent.text, "Invented project refusal");
+    let mut uncertain = receipt(
         System::Windows,
         PickerDeliveryReceiptRequest {
             delivery: "a".repeat(32).try_into().unwrap(),
@@ -2528,6 +2541,12 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
         &preferences,
         None,
     );
+    picker.set_receipt(&mut uncertain, None);
+    let shown = act(&mut picker, &engine, json!({"intent":"refresh-notice"}));
+    let notice = shown.screen.notice.unwrap();
+    assert_eq!(notice.text, uncertain.text);
+    assert!(matches!(notice.kind, PickerNoticeKind::Remark));
+    assert!(notice.command.is_none());
     assert_eq!(
         crate::catalogue::unmarked(&uncertain.text),
         "Ibis couldn’t finish sending paste. Check Word and press Ctrl+V there only if the citation is missing."
@@ -3148,14 +3167,16 @@ fn references_with_the_same_commands_share_one_menu() {
     let without = menus.iter().find(|menu| menu.items.len() == 1).unwrap();
     assert!(
         with_doi
-            .commands
+            .groups
             .iter()
+            .flat_map(|group| &group.commands)
             .any(|command| command.id == PickerRowAction::CopyDoi)
     );
     assert!(
         !without
-            .commands
+            .groups
             .iter()
+            .flat_map(|group| &group.commands)
             .any(|command| command.id == PickerRowAction::CopyDoi)
     );
 }
@@ -3182,8 +3203,9 @@ fn quick_look_follows_the_reference_from_results_to_shelf_and_commands() {
         assert!(screen.row_menus.iter().any(|menu| {
             menu.items.contains(&item)
                 && menu
-                    .commands
+                    .groups
                     .iter()
+                    .flat_map(|group| &group.commands)
                     .any(|command| command.id == PickerRowAction::QuickLookPdf)
         }));
     }
@@ -3262,7 +3284,18 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
     let mut picker = session(&engine, "pandoc");
     let shown = act(&mut picker, &engine, json!({"intent":"type", "query":"lanterns"}));
     let menu = &shown.screen.row_menus[0];
-    let offered: Vec<_> = menu.commands.iter().map(|command| command.id).collect();
+    let wire = serde_json::to_value(menu).unwrap();
+    assert_eq!(wire["actions"], json!(["toggle", "page", "peek", "open-source"]));
+    assert_eq!(wire["groups"][0]["commands"][0]["id"], "open-link");
+    assert_eq!(wire["groups"][1]["label"], "Copy");
+    assert_eq!(wire["groups"][1]["commands"][0]["id"], "copy-citation");
+    assert!(wire["groups"][2].is_null(), "a work without files has no Files submenu");
+    let offered: Vec<_> = menu
+        .groups
+        .iter()
+        .flat_map(|group| &group.commands)
+        .map(|command| command.id)
+        .collect();
     for action in [
         PickerRowAction::CopyRis,
         PickerRowAction::CopyCslJson,
@@ -3448,8 +3481,9 @@ fn word_rows_only_act_on_the_current_result_without_changing_the_draft() {
     let vale = state.highlight.unwrap();
     assert!(
         state.screen.row_menus[0]
-            .commands
+            .groups
             .iter()
+            .flat_map(|group| &group.commands)
             .map(|cmd| cmd.id)
             .eq([PickerRowAction::CopyCitation, PickerRowAction::OpenPdf])
     );
@@ -3469,8 +3503,9 @@ fn word_rows_only_act_on_the_current_result_without_changing_the_draft() {
         .find(|menu| menu.items.contains(&fen))
         .unwrap();
     assert!(
-        menu.commands
+        menu.groups
             .iter()
+            .flat_map(|group| &group.commands)
             .map(|cmd| cmd.id)
             .eq([PickerRowAction::CopyCitation])
     );
@@ -3483,4 +3518,51 @@ fn word_rows_only_act_on_the_current_result_without_changing_the_draft() {
         matches!(copied.effect, Some(PickerEffect::CopyCitation {content}) if content.text.contains("Fen") && !content.text.contains("Vale"))
     );
     assert!(copied.citation.iter().any(|entry| entry.added && entry.row.id == vale));
+}
+
+#[test]
+fn local_suggestions_are_unique_dismissible_and_leave_the_draft_intact() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"vale","citation-key":"vale2024","title":"Imaginary lanterns","type":"book","DOI":"10.1234/lantern"}),
+        json!({"id":"fen","citation-key":"fen2023","title":"Invented bridges","type":"book"}),
+        json!({"id":"fan","citation-key":"fan2023","title":"Invented bridges","type":"book"}),
+    ]);
+    let mut picker = session(&engine, "pandoc");
+    let suggest = |source: &str, text: &str| json!({"intent":"suggest","source":source,"text":text});
+    for (source, text) in [
+        ("clipboard", "@vale2024"),
+        ("browser", "https://doi.org/10.1234/lantern?private=discard"),
+        ("pdf", "Imaginary lanterns.pdf"),
+    ] {
+        let state = act(&mut picker, &engine, suggest(source, text));
+        let card = state.suggestion.unwrap();
+        assert_eq!(card.title, "Imaginary lanterns");
+        assert!(!card.excerpt.contains("private"));
+        assert!(
+            act(&mut picker, &engine, json!({"intent":"dismiss-suggestion"}))
+                .suggestion
+                .is_none()
+        );
+        assert!(
+            picker
+                .act(&engine, PickerIntent::CiteSuggestion)
+                .unwrap()
+                .citation
+                .is_empty()
+        );
+    }
+    for text in ["Invented bridges", "https://example.invalid/unknown", ""] {
+        assert!(
+            act(&mut picker, &engine, suggest("clipboard", text))
+                .suggestion
+                .is_none()
+        );
+    }
+    act(&mut picker, &engine, suggest("clipboard", "fen2023"));
+    picker.act(&engine, PickerIntent::CiteSuggestion).unwrap();
+    act(&mut picker, &engine, suggest("clipboard", "vale2024"));
+    let state = picker.act(&engine, PickerIntent::CiteSuggestion).unwrap();
+    assert_eq!(state.citation.iter().filter(|row| row.added).count(), 2);
+    assert!(state.suggestion.is_none());
+    assert!(!state.deliver);
 }

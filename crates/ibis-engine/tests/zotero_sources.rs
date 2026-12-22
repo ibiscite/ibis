@@ -831,9 +831,18 @@ mod picker {
         }
 
         pub fn connect_to<T>(&self, server: &fixture::Server, body: impl FnOnce(&mut Picker<'_>) -> T) -> T {
+            self.connect_with(server, std::convert::identity, body)
+        }
+
+        pub fn connect_with<T>(
+            &self,
+            server: &fixture::Server,
+            configure: fn(Engine) -> Engine,
+            body: impl FnOnce(&mut Picker<'_>) -> T,
+        ) -> T {
             let engine = || {
                 self.engines.fetch_add(1, Ordering::SeqCst);
-                Engine::with_zotero_port(server.port)
+                Engine::with_zotero_port(server.port).map(configure)
             };
             let owner = |path: PathBuf| Arc::new(settings::Owner::open(path));
             let (notify, changes) = std::sync::mpsc::channel();
@@ -1390,7 +1399,8 @@ fn a_file_reload_searches_the_last_snapshot_then_repeats_the_live_search() {
     let file = folder.path().join("invented.bib");
     std::fs::write(&file, "@book{tides, title={Invented Tides}, year={2026}}").unwrap();
     let shared = picker::Shared::new();
-    shared.connect(|picker| {
+    // Only the explicit reload should publish a new snapshot during this test.
+    shared.connect_with(&shared.server, Engine::without_file_watches, |picker| {
         let first = picker.opening(json!({"language":"en-US", "file":file}));
         let ready = picker.wait_until_read(first);
         assert!(ready.libraries[0].condition == PickerLibraryCondition::Ready);

@@ -22,6 +22,24 @@ const IBIS: &str = env!("CARGO_BIN_EXE_ibis");
 /// The settings every native picker reads and writes.
 const PICKER_PROFILE: &str = ibis_engine::settings::PROFILE;
 
+// Key checks happen before Word is contacted, including with a missing import.
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn word_checks_ibis_keys_even_when_the_import_file_is_gone() {
+    let home = Home::new();
+    let profile = home.config().join(PICKER_PROFILE);
+    std::fs::create_dir_all(&profile).unwrap();
+    let settings = json!({"schema_version":2,"library":{"bibtex":profile.join("missing.bib")}});
+    std::fs::write(profile.join("settings.json"), settings.to_string()).unwrap();
+    let output = home
+        .command()
+        .args(["--json", "word", "insert", "absentkey"])
+        .output()
+        .unwrap();
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(reply["error"]["code"], "not-found", "{reply}");
+}
+
 struct Home(tempfile::TempDir);
 
 impl Home {
@@ -2697,10 +2715,11 @@ fn shell_replies_are_captured_for_the_shells() {
             .map(|option| option["id"].as_str().unwrap())
             .collect::<Vec<_>>()
     };
-    assert_eq!(ids(0), ["chicago-author-date"]);
-    assert_eq!(groups[0]["formats"][0]["pinned"], true);
-    assert_eq!(ids(1), [other, "modern-language-association"]);
-    assert_eq!(ids(2), [usual]);
+    assert_eq!(ids(0), [other]);
+    assert_eq!(ids(1), ["chicago-author-date"]);
+    assert_eq!(groups[1]["formats"][0]["pinned"], true);
+    assert_eq!(ids(2), ["modern-language-association"]);
+    assert_eq!(ids(3), [usual]);
     let why = shell_turn(engine, "picker/why-format", json!({"revision":state["revision"]}));
     let explanation = &reply(&why)["result"];
     let options = explanation["options"].as_array().unwrap();
@@ -2839,7 +2858,20 @@ fn shell_replies_are_captured_for_the_shells() {
             .any(|action| action["target"] == json!({"command":"tidy-file","path":library})),
         "{result}"
     );
+    let selected = reply(&overview)["result"]["page"]["rows"][0]["item"].clone();
+    assert!(selected.is_object(), "expected a selectable Library row");
     window.extend(overview);
+    window.extend(shell_turn(
+        engine,
+        "home/overview",
+        json!({"language":"en-US", "library_file":library,
+            "browse":{"text":"","offset":0,"selected":selected}}),
+    ));
+    window.extend(shell_turn(
+        engine,
+        "home/library",
+        json!({"language":"en-US","revision":0,"values":[],"selected":[]}),
+    ));
     let mut window_engine = PrivateEngine::start(&home);
     let subscription = shell_turn(&mut window_engine, "changes/subscribe", json!({}));
     let session = reply(&subscription)["result"]["session"].clone();
@@ -4757,20 +4789,14 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         assert_eq!(saved_files(), before);
 
         let ordinary = engine.call("library/open", open());
-        assert_eq!(
-            ordinary["libraries"].as_array().map(Vec::len),
-            Some(usize::from(saved_library))
-        );
+        assert_eq!(ordinary["libraries"][0]["file"].is_string(), saved_library);
         let closed = engine.reply("picker/practice", json!({"action":"type","query":"shannon"}));
         assert_eq!(closed["error"]["data"]["code"], "bad-input", "{closed}");
         engine.close();
 
         let mut reopened = PrivateEngine::start(&home);
         let opened = reopened.call("library/open", open());
-        assert_eq!(
-            opened["libraries"].as_array().map(Vec::len),
-            Some(usize::from(saved_library))
-        );
+        assert_eq!(opened["libraries"][0]["file"].is_string(), saved_library);
         if saved_library {
             let ordinary = reopened.call("picker/act", search());
             let preview = &ordinary["screen"]["preview"];

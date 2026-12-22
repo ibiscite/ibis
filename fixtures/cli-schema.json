@@ -363,7 +363,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -650,11 +655,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -2229,7 +2229,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -2516,11 +2521,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -4090,7 +4090,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -4377,11 +4382,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -5440,7 +5440,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -5727,11 +5732,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -7363,7 +7363,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -7650,11 +7655,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -11810,7 +11810,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -12097,11 +12102,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -13294,7 +13294,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -13581,11 +13586,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -16277,7 +16277,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -16564,11 +16569,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -17832,7 +17832,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -18119,11 +18124,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -20521,7 +20521,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -20808,11 +20813,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -21655,7 +21655,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -21942,11 +21947,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -22749,7 +22749,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -23036,11 +23041,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -23805,7 +23805,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -24092,11 +24097,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -25128,7 +25128,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -25415,11 +25420,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -26150,7 +26150,7 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "The highlights, underlines and notes the person made on a Zotero\nreference's attachments in Zotero's reader, read only when asked.",
+        "description": "Ibis and Zotero highlights and notes on a reference's attachments.",
         "properties": {
           "from": {
             "default": null,
@@ -26221,7 +26221,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -26511,11 +26516,6 @@
                 "type": "string"
               },
               {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
-                "type": "string"
-              },
-              {
                 "const": "zotero-web-unfinished",
                 "description": "zotero.org was still sending the library when Ibis stopped for now;\nthe next sync carries on from there.",
                 "type": "string"
@@ -26587,7 +26587,7 @@
                 "$ref": "#/$defs/HighlightKind"
               },
               "page": {
-                "description": "The page as Zotero shows it, usually the printed page.",
+                "description": "The printed label, when known.",
                 "type": [
                   "string",
                   "null"
@@ -27307,7 +27307,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -27594,11 +27599,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -28459,7 +28459,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -28746,11 +28751,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -29689,7 +29689,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -29976,11 +29981,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -35250,7 +35250,12 @@
                   "addition-changed",
                   "zotero-add-authorization",
                   "pdf-indexing",
-                  "import-format"
+                  "import-format",
+                  "store-locked",
+                  "store-unavailable",
+                  "store-denied",
+                  "store-ambiguous",
+                  "store-failed"
                 ],
                 "type": "string"
               },
@@ -35537,11 +35542,6 @@
               {
                 "const": "zotero-web-key-refused",
                 "description": "zotero.org refused the API key: it is wrong, was deleted, or may no\nlonger read the library.",
-                "type": "string"
-              },
-              {
-                "const": "zotero-web-key-store",
-                "description": "The system's password store did not give Ibis the zotero.org key:\nit is locked, or this computer has none.",
                 "type": "string"
               },
               {
@@ -36447,7 +36447,7 @@
                 "$ref": "#/$defs/HighlightKind"
               },
               "page": {
-                "description": "The page as Zotero shows it, usually the printed page.",
+                "description": "The printed label, when known.",
                 "type": [
                   "string",
                   "null"

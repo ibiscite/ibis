@@ -417,8 +417,8 @@ internal sealed class PickerEngine : IDisposable
     public Task<HomeLibraryView> ReadHomeBrowseAsync(HomeLibraryQuery query, CancellationToken cancellation) =>
         CallAsync(EngineMethods.HomeBrowse, new HomeBrowseRequest(interfaceLanguage, query), cancellation);
 
-    public Task<HomeLibraryOverview> ReadHomeOverviewAsync(CancellationToken cancellation) =>
-        CallAsync(EngineMethods.HomeOverview, new HomeOverviewRequest(interfaceLanguage), cancellation);
+    public Task<HomeLibraryOverview> ReadHomeOverviewAsync(CancellationToken cancellation, HomeSourceQuery? browse = null) =>
+        CallAsync(EngineMethods.HomeOverview, new HomeOverviewRequest(interfaceLanguage, Browse: browse), cancellation);
 
     public async Task<HomeJobState> RunHomeAsync(HomeWork work, CancellationToken closing, string? libraryFile = null,
         Action<HomeJobState>? draw = null, CancellationToken cancel = default)

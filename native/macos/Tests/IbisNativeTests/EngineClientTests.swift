@@ -55,26 +55,32 @@ final class EngineClientTests: XCTestCase {
         #!/bin/sh
         export LC_ALL=C
         cd "$(dirname "$0")" || exit 1
-        send() { printf 'Content-Length: %s\r\n\r\n%s' "${#1}" "$1"; }
+        send() {
+          framed='{"channel":'"$channel"',"frame":'"$1"'}'
+          printf 'Content-Length: %s\r\n\r\n%s' "${#framed}" "$framed"
+        }
         while IFS= read -r header && IFS= read -r separator; do
           count=$(printf '%s' "$header" | tr -dc '0-9')
-          request=$(dd bs=1 count="$count" 2>/dev/null)
+          request=$(dd bs=1 count="$count" 2>/dev/null | sed 's#\\/#/#g')
+          case "$request" in *'"frame"'*) ;; *) continue ;; esac
+          channel=$(printf '%s' "$request" | sed -n 's/^{"channel":\([0-9][0-9]*\).*/\1/p')
           id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+          # Swift writes the fields in any order.
           case "$request" in
             *'"changes/subscribe"'*)
               result='{"epoch":1,"sequence":0,"session":"preview","changes":[]}' ;;
             *'"preview/cancel"'*)
               case "$request" in *'"job":7'*) touch cancelled ;; *) exit 2 ;; esac
               result='{"kind":"empty"}' ;;
-            *'"preview/open"'*cancel.pdf*)
+            *cancel.pdf*)
               result='{"kind":"started","job":7}'
               touch started ;;
-            *'"preview/open"'*next.pdf*)
+            *next.pdf*)
               [ -e cancelled ] || exit 3
               result='{"kind":"started","job":8}'
               send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":1,"session":"preview","revision":7,"event":{"kind":"preview","job":7,"reply":{"kind":"cancelled"}}}}'
               send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":2,"session":"preview","revision":8,"event":{"kind":"preview","job":8,"reply":{"kind":"failure","error":"preview-error-slow","title":"Invented Preview","retry":true}}}}' ;;
-            *'"preview/open"'*malformed.pdf*)
+            *malformed.pdf*)
               result='{"kind":"started","job":9}'
               send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":3,"session":"preview","revision":9,"event":{"kind":"preview","job":9,"reply":{"kind":"open","value":{}}}}}' ;;
             *) exit 1 ;;
@@ -116,9 +122,9 @@ final class EngineClientTests: XCTestCase {
         let fd = pipe.fileHandleForWriting.fileDescriptor
         XCTAssertEqual(fcntl(fd, F_SETFL, O_NONBLOCK), 0)
         let frames = Frames(input: pipe.fileHandleForReading.fileDescriptor, output: fd)
-        frames.deadline = .now + .milliseconds(50)
+        let deadline = ContinuousClock.now + .milliseconds(50)
         try withExtendedLifetime(pipe) {
-            XCTAssertThrowsError(try frames.send(Data(repeating: 1, count: 1024 * 1024))) {
+            XCTAssertThrowsError(try frames.send(Data(repeating: 1, count: 1024 * 1024), until: deadline)) {
                 XCTAssertEqual($0 as? LinkError, .timedOut)
             }
         }
@@ -243,7 +249,7 @@ final class EngineClientTests: XCTestCase {
         let opening = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
                                         presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: false)
         let regular = try await picker.openWhenRead(opening)
-        XCTAssertTrue(regular.libraries.isEmpty)
+        XCTAssertEqual(regular.libraries.map(\.kind), [.snapshot], "Without a source, the picker opens the Library kept on this Mac.")
         let practice = try await picker.openPractice(.enUS)
         XCTAssertEqual(practice.state.query, "")
         let search = try await picker.practice(.type(query: "shannon"))
@@ -275,7 +281,7 @@ final class EngineClientTests: XCTestCase {
         let resuming = PickerOpenRequest(app: capture.app, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
                                          presentation: nil, reload: nil, resume: true, rowsFirst: nil, site: nil, summoned: false)
         let empty = try await picker.openWhenRead(resuming)
-        XCTAssertTrue(empty.libraries.isEmpty)
+        XCTAssertEqual(empty.libraries.map(\.kind), [.snapshot], "Without a source, the picker opens the Library kept on this Mac.")
         _ = try await settings.chooseLibrary(fixture.library)
 
         let reopenedPicker = fixture.client()
@@ -293,7 +299,7 @@ final class EngineClientTests: XCTestCase {
         let opening = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
                                         presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil)
         let empty = try await settings.openWhenRead(opening)
-        XCTAssertTrue(empty.libraries.isEmpty)
+        XCTAssertEqual(empty.libraries.map(\.kind), [.snapshot], "Without a source, the picker opens the Library kept on this Mac.")
         let saved = try await settings.chooseLibrary(fixture.library)
         XCTAssertEqual(saved.libraries.first?.name, fixture.library.lastPathComponent)
         XCTAssertEqual(saved.libraries.first?.missing, false)

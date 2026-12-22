@@ -61,7 +61,11 @@ final class OpeningShortcutTests: XCTestCase {
         _ = NSApplication.shared
         guard HotKey(action: {}).register(.repoDefault) else { throw XCTSkip("The default shortcut is already in use.") }
         let fixture = try Fixture()
-        let custom = try OpeningShortcut.parse("Control+Alt+Shift+Command+F17")
+        // Another app on this Mac may hold any one chord.
+        let chords = try ["F17", "F13", "KeyJ", "KeyU"].map { try OpeningShortcut.parse("Control+Alt+Shift+Command+\($0)") }
+        guard let custom = chords.first(where: { HotKey(action: {}).register($0) }) else {
+            throw XCTSkip("Every candidate shortcut is already in use.")
+        }
         let original = try fixture.identifyDaemon()
         let saved = try await fixture.client().setShortcut(custom.savedValue)
         XCTAssertEqual(saved.shortcut, custom.savedValue)

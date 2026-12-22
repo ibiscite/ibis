@@ -1,4 +1,4 @@
-//! The person's own highlights and notes from Zotero's reader, read only when
+//! The person's own highlights and notes from Ibis and Zotero, read only when
 //! asked: never part of search, so a library with thousands of them costs
 //! nothing until one reference's list is opened.
 use super::*;
@@ -28,7 +28,7 @@ pub struct HighlightEntry {
     pub text: Option<String>,
     /// The person's own comment.
     pub comment: Option<String>,
-    /// The page as Zotero shows it, usually the printed page.
+    /// The printed label, when known.
     pub page: Option<String>,
     /// The colour, as `#rrggbb`.
     pub color: Option<String>,
@@ -39,7 +39,7 @@ pub struct HighlightEntry {
     pub zotero_uri: Option<String>,
 }
 
-/// A Zotero reference's highlights and notes, from Zotero's reader.
+/// The highlights and notes on a reference.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HighlightsResult {
     pub highlights: Vec<HighlightEntry>,
@@ -58,45 +58,86 @@ impl Engine {
         cancel.check()?;
         let state = self.state()?;
         let parent = select(state.index.snapshot(), &state.libraries, &request.item)?;
-        let id = state.counterpart(parent.object.id());
-        let library = state
-            .libraries
-            .get(&id.library)
-            .filter(|_| matches!(parent.object, LibraryObject::Record(_)))
-            .and_then(|info| info.zotero)
-            .ok_or_else(|| EngineError::because(ErrorCode::BadInput, ErrorReason::ZoteroReferenceNeeded))?;
-        let (reading, port) = self.zotero_reading()?;
-        let found = reading
-            .annotations(&mut ibis_sources::zotero_source::LocalZotero::on_port(port), id, {
-                let cancel = cancel.clone();
-                Arc::new(move || cancel.is_cancelled())
-            })
-            .map_err(sources::zotero_error)?;
+        let id = parent.object.id();
+        if !matches!(parent.object, LibraryObject::Record(_)) {
+            return Err(ErrorCode::BadInput.into());
+        }
+        let mut found = Vec::new();
+        // Resolve through the same attachment grant as Preview. Never look
+        // up private annotations by an item key or a bare content hash.
+        if let Some(settings) = &self.online_settings
+            && crate::settings::library_root(settings)?
+                .join(ibis_os::paths::PROFILE)
+                .join("library.sqlite")
+                .try_exists()
+                .map_err(crate::library::store::unavailable)?
+        {
+            let target = crate::preview::PreviewTarget::Item {
+                item: ItemSelector::Id(id.clone()),
+                attachment: None,
+            };
+            if let Ok((source, revision, _)) = self.preview_snapshot(target, cancel) {
+                let marks = crate::preview::passages::read(
+                    settings,
+                    &source.identity,
+                    &revision,
+                    ibis_sources::pdf::MAX_PAGES,
+                )?;
+                for mark in marks {
+                    let text = Some(mark.quote).filter(|s| !s.is_empty());
+                    found.push(HighlightEntry {
+                        kind: if text.is_some() {
+                            HighlightKind::Highlight
+                        } else {
+                            HighlightKind::Note
+                        },
+                        text,
+                        comment: Some(mark.note).filter(|s| !s.is_empty()),
+                        page: mark.printed,
+                        color: None,
+                        citation: None,
+                        zotero_uri: None,
+                    });
+                }
+            }
+        }
+        let provider = state.counterpart(id);
+        if let Some(library) = state.libraries.get(&provider.library).and_then(|info| info.zotero) {
+            let (reading, port) = self.zotero_reading()?;
+            let annotations = reading
+                .annotations(
+                    &mut ibis_sources::zotero_source::LocalZotero::on_port(port),
+                    provider,
+                    {
+                        let cancel = cancel.clone();
+                        Arc::new(move || cancel.is_cancelled())
+                    },
+                )
+                .map_err(sources::zotero_error)?;
+            found.extend(annotations.iter().map(|mark| entry(mark, library)));
+        }
         cancel.check()?;
         let total = found.len();
         let from = request.from.unwrap_or_default() as usize;
         if from > total {
             return Err(error(ErrorCode::BadInput));
         }
-        let window = &found[from..total.min(from + MAX_HIGHLIGHTS)];
-        // One citation per page, so a page with many highlights formats once.
-        let mut cited: BTreeMap<&str, String> = BTreeMap::new();
-        for page in window
-            .iter()
-            .filter(|found| !found.text.is_empty())
-            .filter_map(|found| found.page_label.as_deref())
-        {
-            if cited.contains_key(page) {
+        let mut highlights: Vec<_> = found.into_iter().skip(from).take(MAX_HIGHLIGHTS).collect();
+        let mut cited = BTreeMap::new();
+        for mark in &mut highlights {
+            let (Some(words), Some(page)) = (&mark.text, &mark.page) else {
                 continue;
-            }
+            };
             cancel.check()?;
-            cited.insert(
-                page,
-                self.page_citation(&state, parent.object.id(), page, request.style.as_deref(), cancel)?,
-            );
+            if !cited.contains_key(page) {
+                cited.insert(
+                    page.clone(),
+                    self.page_citation(&state, id, page, request.style.as_deref(), cancel)?,
+                );
+            }
+            mark.citation = Some(format!("“{words}” {}", cited[page]));
         }
-        let highlights = window.iter().map(|found| entry(found, library, &cited)).collect();
-        let shown = from + window.len();
+        let shown = from + highlights.len();
         let value = HighlightsResult {
             highlights,
             total: u32::try_from(total).unwrap_or(u32::MAX),
@@ -152,11 +193,7 @@ impl Engine {
     }
 }
 
-fn entry(
-    found: &ItemAnnotation,
-    library: ibis_core::zotero::Library,
-    cited: &BTreeMap<&str, String>,
-) -> HighlightEntry {
+fn entry(found: &ItemAnnotation, library: ibis_core::zotero::Library) -> HighlightEntry {
     let words = Some(found.text.clone()).filter(|text| !text.is_empty());
     HighlightEntry {
         kind: match found.kind {
@@ -165,10 +202,7 @@ fn entry(
             AnnotationKind::Note => HighlightKind::Note,
             AnnotationKind::Text => HighlightKind::Text,
         },
-        citation: words
-            .as_ref()
-            .zip(found.page_label.as_deref().and_then(|page| cited.get(page)))
-            .map(|(words, citation)| format!("“{words}” {citation}")),
+        citation: None,
         text: words,
         comment: Some(found.comment.clone()).filter(|comment| !comment.is_empty()),
         page: found.page_label.clone(),

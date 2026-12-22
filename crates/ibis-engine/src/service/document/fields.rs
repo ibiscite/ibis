@@ -299,6 +299,12 @@ pub enum FieldsRefusal {
 }
 
 impl Engine {
+    /// The Word server also needs a searchable snapshot for its key checks.
+    pub fn open_document_library(&self) -> Result<(), EngineError> {
+        let settings = self.online_settings.as_deref().ok_or(ErrorCode::NotFound)?;
+        self.open_committed(settings).map(|_| ())
+    }
+
     /// Refresh a document's Zotero fields, inserting and changing citations as asked.
     pub fn document_fields(&self, request: &FieldsRequest, cancel: &Cancellation) -> Result<FieldsResult, EngineError> {
         cancel.check()?;
@@ -461,14 +467,22 @@ fn refresh(
                 return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
             };
             if let Some(snapshot) = &current {
-                if let Some(record) = snapshot.cited_record(&uri) {
+                if let Some(record) = snapshot.cited_record(&uri)
+                    && entry.get("uris").and_then(Value::as_array).is_none_or(|uris| {
+                        uris.iter().all(|u| {
+                            u.as_str()
+                                .and_then(|s| snapshot.cited_record(s))
+                                .is_some_and(|r| r.id == record.id)
+                        })
+                    })
+                {
                     let (live, data) = field_record(record)?;
                     if live != uri {
                         redirects.insert(uri, live.clone());
                         uri = live;
                         entry["id"] = json!(uri);
                         if let Some(uris) = entry.get_mut("uris").and_then(Value::as_array_mut) {
-                            uris[0] = json!(uri);
+                            *uris = vec![json!(uri)];
                         } else {
                             entry["uri"] = json!(uri);
                         }

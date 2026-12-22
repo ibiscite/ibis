@@ -95,7 +95,7 @@ final class LoginOfferTests: XCTestCase {
         try await eventually { store.settled && store.canRun(.deliver) }
         XCTAssertEqual(store.screen?.deliveryPlan.action, .copy)
         XCTAssertEqual(store.screen?.deliveryPlan.reason, .copyOnly)
-        XCTAssertNotEqual(store.engineNotice?.kind, .copy, "A remembered Copy Only choice needs no recovery notice.")
+        XCTAssertNil(store.engineNotice?.status, "A remembered Copy Only choice needs no recovery notice.")
 
         decision = IbisNoPermission
         try await openRealPicker()

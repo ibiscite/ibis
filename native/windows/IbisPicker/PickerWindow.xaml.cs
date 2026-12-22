@@ -80,9 +80,7 @@ public sealed partial class PickerWindow : Window
         Resize();
         Layout.Loaded += LayoutLoaded;
         appearance.TextScaleFactorChanged += TextScaleChanged;
-        var stopWatchingContrast = HighContrastEvents.Subscribe(
-            () => accessibility.HighContrastChanged += ContrastChanged,
-            () => accessibility.HighContrastChanged -= ContrastChanged);
+        appearance.ColorValuesChanged += ContrastChanged;
         Activated += (_, args) =>
         {
             active = args.WindowActivationState != WindowActivationState.Deactivated;
@@ -100,7 +98,7 @@ public sealed partial class PickerWindow : Window
                 preview.Close();
             ReleasePopupShortcut();
             appearance.TextScaleFactorChanged -= TextScaleChanged;
-            stopWatchingContrast?.Invoke();
+            appearance.ColorValuesChanged -= ContrastChanged;
             if (layoutRoot is not null)
                 layoutRoot.Changed -= ViewportChanged;
             CloseSetupWindows();
@@ -122,7 +120,7 @@ public sealed partial class PickerWindow : Window
 
     private void TextScaleChanged(UISettings sender, object args) => dispatcher.TryEnqueue(RefreshSizeLimits);
 
-    private void ContrastChanged(Windows.UI.ViewManagement.AccessibilitySettings sender, object args) =>
+    private void ContrastChanged(UISettings sender, object args) =>
         dispatcher.TryEnqueue(() =>
         {
             if (!closing.IsCancellationRequested)
@@ -241,7 +239,7 @@ public sealed partial class PickerWindow : Window
                 return;
             state = reference is not null
                 ? await client.ActAsync(new PickerIntentType(reference), closing.Token)
-                : editor is null && AppWindow.IsVisible && opened.Libraries.Length == 0
+                : editor is null && AppWindow.IsVisible && opened.FirstRun
                 ? await PresentWithoutLibrary(client, presentation)
                 : opened.State;
         }
@@ -301,8 +299,11 @@ public sealed partial class PickerWindow : Window
         if (captured == capture)
         {
             // A short line selected in the app seeds the search, as on the Mac.
-            if (pendingScreenLines is null && captured?.Selection is { Length: > 0 } selected && Search.IsEnabled && Search.Text.Length == 0)
+            if (screenFailure is null && pendingScreenLines is null && captured?.Selection is { Length: > 0 } selected && Search.IsEnabled && Search.Text.Length == 0)
                 Search.Text = selected;
+            else if (summoned && Search.IsEnabled && input == inputRevision && editor is null && captured?.Clue is { } clue &&
+                     screenFailure is null && pendingScreenLines is null && AppWindow.IsVisible && Search.Text.Length == 0)
+                SubmitAct(clue);
             ApplyScreenText();
             if (active && AppWindow.IsVisible && settingsWindow is null)
                 FocusPicker();
@@ -489,11 +490,11 @@ public sealed partial class PickerWindow : Window
     /// <summary>The engine turns the snip's lines into a search, or says it found no text.</summary>
     private void ApplyScreenText()
     {
-        if (offerCopiedScreenshot)
+        if (screenFailure is { } failure)
         {
-            offerCopiedScreenshot = false;
+            screenFailure = null;
             if (Search.IsEnabled)
-                OfferCopiedScreenshot();
+                ScreenFailure(failure);
             return;
         }
         if (pendingScreenLines is not { } lines)
@@ -536,7 +537,7 @@ public sealed partial class PickerWindow : Window
     }
 
     /// <summary>Keep Search visible while a library is loading.</summary>
-    private bool LibraryScreen => libraryEmpty?.Kind is PickerEmptyKind.Choose or PickerEmptyKind.PracticeOffer
+    private bool LibraryScreen => libraryEmpty?.Kind is PickerEmptyKind.PracticeOffer
         or PickerEmptyKind.Missing or PickerEmptyKind.Unreadable;
 
     /// <summary>
@@ -557,7 +558,7 @@ public sealed partial class PickerWindow : Window
         {
             PickerEmptyKind.NoMatches => "\uE721",
             PickerEmptyKind.Missing or PickerEmptyKind.Unreadable => "\uE7BA",
-            PickerEmptyKind.NewLibrary or PickerEmptyKind.Loading or PickerEmptyKind.Choose => "\uE8F1",
+            PickerEmptyKind.NewLibrary or PickerEmptyKind.Loading => "\uE8F1",
             PickerEmptyKind.PracticeOffer or PickerEmptyKind.PracticeSearch => "\uE7BE",
         };
         ToolTipService.SetToolTip(EmptyTitle, empty.Title);
@@ -879,10 +880,8 @@ public sealed partial class PickerWindow : Window
                 ReopenPinnedPicker();
         }
 
-        // A copy receipt belongs to the reopened picker when it can show it.
-        if (hidden && delivered is { Show: true } && !closing.IsCancellationRequested &&
-            (!AppWindow.IsVisible || delivered.Effect is not DeliveryEffectCopied))
-            notificationArea?.Notify(delivered.CopiedText is { } copiedText ? $"{delivered.Text}\n{copiedText}" : delivered.Text);
+        // The engine publishes the outcome on the delivery stream. A hidden
+        // picker must never forward the citation or target to a tray balloon.
         // The tray's recent citations follow the delivery, as on the Mac and GNOME.
         if (delivered is not null && delivered.Effect is not DeliveryEffectWriteFailed && !closing.IsCancellationRequested)
             Enqueue(ReadSetupSettings);
@@ -1093,7 +1092,7 @@ public sealed partial class PickerWindow : Window
         if (previous == PickerMode.Formats)
         {
             formatMenuRequest = null;
-            formatHighlight = null;
+            formatList.Items.Clear();
             FormatError.IsOpen = false;
             ClearFormatPreview();
             SetSearchText(inputQuery);
@@ -1243,7 +1242,7 @@ public sealed partial class PickerWindow : Window
             }
         }
         SetNoticePaused(AppWindow.IsVisible && NoticeBar.IsOpen && (pointerOnNotice || focused) &&
-            notice is { Kind: PickerNoticeKind.Removal } shown
+            notice is { } shown && (shown.RemainingMs is not null || pausedNotice == shown.Id)
             ? shown.Id : null);
     }
 

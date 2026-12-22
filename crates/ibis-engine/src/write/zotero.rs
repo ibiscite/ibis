@@ -204,7 +204,7 @@ pub(super) fn authorize() -> Result<(), WriteError> {
         .filter(|key| key.len() == 32 && safe_token(key))
         .filter(|_| body["remember"] == true)
         .ok_or(WriteProblem::ZoteroAuthorization)?;
-    ibis_os::secrets::write(&format!("zotero-local-{server}"), key).map_err(WriteError::from)
+    ibis_os::secrets::write(ibis_os::secrets::ibis(&format!("zotero-local-{server}")), key).map_err(WriteError::from)
 }
 
 pub(crate) fn connect(settings: &Path, root: &str, route: &Route, library: Library) -> Result<Client, WriteError> {
@@ -216,7 +216,7 @@ pub(crate) fn connect(settings: &Path, root: &str, route: &Route, library: Libra
             if server_id(root)? != *server {
                 return Err(WriteProblem::Changed.into());
             }
-            let key = ibis_os::secrets::read(&format!("zotero-local-{server}"))?
+            let key = ibis_os::secrets::read(ibis_os::secrets::ibis(&format!("zotero-local-{server}")))?
                 .filter(|key| key.len() == 32 && safe_token(key))
                 .ok_or(WriteProblem::ZoteroAuthorization)?;
             (root.to_owned(), key)

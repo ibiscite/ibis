@@ -1,7 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using System.IO.Compression;
 using System.Runtime.InteropServices;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
@@ -58,7 +57,8 @@ public sealed partial class IbisWindow
             // Only create and select a library when the person chooses Start References.
             try
             {
-                var path = LibraryFilePicker.SaveNew(this, "bib", words.StartReferences, words.ReferencesFilename, words.ExportBibtex);
+                var bib = model!.Exports.Single(option => option.Format == HomeExportFormat.Bibtex);
+                var path = LibraryFilePicker.SaveNew(this, bib.File.Extension, words.StartReferences, bib.File.Basename, bib.Label);
                 if (path is null)
                     continue;
                 if (await JobAsync(client, new HomeWorkStartReferences(path)) is not HomeResultLibrary library)
@@ -144,111 +144,237 @@ public sealed partial class IbisWindow
         }
     });
 
-    internal void ShareReferences(PickerEntry[] entries, string? file) => RunWhenReady(async (client, words) =>
+    private readonly SharePresenter sharePresenter = new();
+
+    // Capture the live draft, including unsaved edits and the picker's file override.
+    internal void ShareReferences(PickerEntry[] entries, string? file) =>
+        SharePack(new HomePackSourceSelection(entries.Select(entry => entry.Row.Id).ToArray()), file, null, true);
+
+    private void SharePack(HomePackSource source, string? file, ComboBox? currentStyle, bool draft = false) =>
+        RunWhenReady(async (client, words) =>
     {
-        var source = new HomePackSourceSelection(entries.Select(entry => entry.Row.Id).ToArray());
+        var defaults = model!.PackDefaults;
         var body = new StackPanel { Spacing = DesignTokens.GapRelated };
-        foreach (var entry in entries)
-            body.Children.Add(ReviewText(entry.Row.Title));
-        var attachments = new CheckBox { Content = words.IncludePdfs, IsChecked = true };
-        var references = new CheckBox { Content = words.IncludeReferenceFiles };
-        var numbered = new CheckBox { Content = SettingsDeclaration.Text("packNumbered") };
+        var sets = new List<(HomePackSource Source, string Title)>
+        {
+            (source, source is HomePackSourceDocument doc ? Path.GetFileName(doc.Path)
+                : draft ? words.CurrentDraft : words.ChosenReferences)
+        };
+        if (file is null)
+        {
+            if (source is not HomePackSourceDocument && tools is { Items.Length: > 0 })
+                sets.Add((new HomePackSourceDocument(tools.Path), Path.GetFileName(tools.Path)));
+            if (citedItems.Length > 0 && !(source is HomePackSourceSelection set && set.Items.SequenceEqual(citedItems)))
+                sets.Add((new HomePackSourceSelection(citedItems), CitedTitle.Text));
+        }
+        var selection = new ComboBox { Header = words.ChangeSelection, ItemsSource = sets.Select(set => set.Title).ToArray(), SelectedIndex = 0 };
+        if (sets.Count > 1) body.Children.Add(selection);
+        else body.Children.Add(ReviewText(sets[0].Title));
+        var style = new ComboBox
+        {
+            Header = words.CitationStyle, ItemsSource = DocumentStyle.ItemsSource,
+            DisplayMemberPath = nameof(SettingsCatalogueOption.Label), SelectedIndex = currentStyle?.SelectedIndex ?? 0,
+        };
+        var format = new ComboBox
+        {
+            Header = words.PackFormat, ItemsSource = new[] { words.PackZip, words.PackFolder },
+            SelectedIndex = defaults.Folder ? 1 : 0,
+        };
+        var attachments = new CheckBox { Content = words.IncludePdfs, IsChecked = defaults.Pdfs };
+        var references = new CheckBox { Content = words.IncludeReferenceFiles, IsChecked = defaults.ReferenceFiles };
+        var numbered = new CheckBox { Content = words.PackNumbered, IsChecked = defaults.Numbered };
+        body.Children.Add(style);
+        body.Children.Add(format);
         body.Children.Add(attachments);
         body.Children.Add(references);
         body.Children.Add(numbered);
         var dialog = ReferenceDialog(words.Share, body);
-        dialog.PrimaryButtonText = words.CopyPack;
-        dialog.SecondaryButtonText = words.SavePack;
+        dialog.PrimaryButtonText = words.ReviewPack;
         dialog.DefaultButton = ContentDialogButton.Primary;
-        var choice = await dialog.ShowAsync();
-        if (choice == ContentDialogResult.None || closing.IsCancellationRequested)
-            return;
-
-        bool copy = choice == ContentDialogResult.Primary;
-        bool pdfs = attachments.IsChecked == true;
-        bool files = references.IsChecked == true;
-        uint sequence = ScreenSnip.GetClipboardSequenceNumber();
-        FileInfo? stage = null;
-        try
+        while (await dialog.ShowAsync() == ContentDialogResult.Primary && !closing.IsCancellationRequested)
         {
-            if (copy)
+            var options = defaults with
             {
-                var folder = Directory.CreateTempSubdirectory("ibis-");
-                stage = new FileInfo(Path.Combine(folder.FullName, words.ReferencesFilename + ".zip"));
-            }
-            string? path = stage?.FullName ?? LibraryFilePicker.SaveNew(this, "zip", words.SavePack, words.ReferencesFilename, words.PackZip);
-            if (path is null)
+                Pdfs = attachments.IsChecked == true, ReferenceFiles = references.IsChecked == true,
+                Numbered = numbered.IsChecked == true, Folder = format.SelectedIndex == 1, Style = StyleId(style),
+            };
+            var request = new HomeWorkShare(options, sets[selection.SelectedIndex].Source);
+            if (await JobAsync(client, request, file) is not HomeResultPack result ||
+                !await ReviewPack(client, result.Pack, options.Folder, words))
                 return;
-            var work = new HomeWorkShare(pdfs, source, path, Numbered: numbered.IsChecked == true, ReferenceFiles: files);
-            if (await JobAsync(client, work, file) is not HomeResultReport { Report: var report })
-                return;
-            string message = report.Message;
-            if (copy && report.Saved == path)
-            {
-                var data = new DataPackage();
-                if (pdfs || files)
-                    data.SetStorageItems([await StorageFile.GetFileFromPathAsync(path)]);
-                else
-                {
-                    using var zip = ZipFile.OpenRead(path);
-                    // These are the engine's fixed archive paths (service/share.rs).
-                    using var plain = new StreamReader((zip.GetEntry("Reading list.txt") ?? throw new InvalidDataException()).Open());
-                    using var html = new StreamReader((zip.GetEntry("Reading list.html") ?? throw new InvalidDataException()).Open());
-                    data.SetText(await plain.ReadToEndAsync(closing.Token));
-                    data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(await html.ReadToEndAsync(closing.Token)));
-                }
-                // Never replace a newer clipboard while the engine was preparing the pack.
-                if (sequence != ScreenSnip.GetClipboardSequenceNumber())
-                {
-                    ShowProblem(SettingsDeclaration.Text("requestFailed"));
-                    return;
-                }
-                Clipboard.SetContent(data);
-                Clipboard.Flush();
-                DiscardPack(stagedPack);
-                stagedPack = null;
-                if (pdfs || files)
-                {
-                    stagedSequence = ScreenSnip.GetClipboardSequenceNumber();
-                    stagedPack = stage;
-                    stage = null;
-                }
-                message = pdfs || files ? SettingsDeclaration.Text("citations-editor-copied") + " · " + message : words.ListCopied;
-            }
-            ShareReceipt.Message = message;
-            ShareReceipt.IsOpen = true;
-        }
-        catch (Exception error) when (error is COMException or UnauthorizedAccessException or InvalidDataException or IOException)
-        {
-            ShowProblem(SettingsDeclaration.Text("requestFailed"));
-        }
-        finally
-        {
-            DiscardPack(stage);
         }
     });
 
-    // A file on the clipboard must survive closing the window. Retain only the last copied pack.
-    private static FileInfo? stagedPack;
-    private static uint stagedSequence;
-
-    internal static void ReleaseCopiedPack(bool exiting = false)
+    private async Task<bool> ReviewPack(PickerEngine client, HomePack pack, bool folder, HomeWords words)
     {
-        if (stagedPack is null || (!exiting && ScreenSnip.GetClipboardSequenceNumber() == stagedSequence))
-            return;
-        DiscardPack(stagedPack);
-        stagedPack = null;
+        var body = new StackPanel { Spacing = DesignTokens.GapRelated };
+        body.Children.Add(ReviewText(pack.Summary));
+        foreach (var lines in new[] { pack.Titles, pack.Files, pack.Exclusions })
+            if (lines.Length != 0) body.Children.Add(ReviewText(string.Join("\n", lines)));
+        var dialog = ReferenceDialog(pack.Filename, body);
+        bool edit = false, copy = false;
+        var change = new Button { Content = words.EditPack };
+        change.Click += (_, _) => { edit = true; dialog.Hide(); };
+        body.Children.Add(change);
+        var copyButton = new Button { Content = words.CopyPack };
+        copyButton.Click += (_, _) => { copy = true; dialog.Hide(); };
+        body.Children.Add(copyButton);
+        dialog.PrimaryButtonText = words.SavePack;
+        dialog.SecondaryButtonText = words.SharePack;
+        string? confirmation = null;
+        var uploads = new StackPanel { Spacing = DesignTokens.GapRelated };
+        foreach (var offer in pack.Uploads)
+        {
+            var details = new StackPanel { Spacing = DesignTokens.GapRelated };
+            details.Children.Add(ReviewText(offer.Review));
+            if (offer.Confirmation is { } id)
+            {
+                var upload = new Button { Content = new TextBlock { Text = offer.Label, TextWrapping = TextWrapping.Wrap } };
+                AutomationProperties.SetName(upload, offer.Label);
+                upload.Click += (_, _) => { confirmation = id; dialog.Hide(); };
+                details.Children.Add(upload);
+            }
+            uploads.Children.Add(new Expander
+            {
+                Header = offer.Destination, Content = details,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            });
+        }
+        if (pack.Exclusions.Length > 0)
+        {
+            uploads.Visibility = Visibility.Collapsed;
+            copyButton.IsEnabled = dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = false;
+            var proceed = new CheckBox { Content = words.ContinueWithoutFiles };
+            void Update(object sender, RoutedEventArgs args)
+            {
+                bool accepted = proceed.IsChecked == true;
+                copyButton.IsEnabled = dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = accepted;
+                uploads.Visibility = accepted ? Visibility.Visible : Visibility.Collapsed;
+            }
+            proceed.Checked += Update;
+            proceed.Unchecked += Update;
+            body.Children.Insert(body.Children.Count - 2, proceed);
+        }
+        body.Children.Add(uploads);
+        while (!closing.IsCancellationRequested)
+        {
+            copy = false;
+            var choice = await dialog.ShowAsync();
+            if (closing.IsCancellationRequested) return false;
+            if (confirmation is not null)
+            {
+                // Each confirmation consumes the review. Keep local Save and Copy available.
+                uploads.Children.Clear();
+                var receipt = await UploadPack(client, confirmation, words);
+                confirmation = null;
+                if (closing.IsCancellationRequested) return false;
+                change.IsEnabled = engine is not null;
+                body.Children.Insert(0, receipt);
+                continue;
+            }
+            if (!copy && choice == ContentDialogResult.None)
+                return edit;
+            try
+            {
+                if (choice == ContentDialogResult.Primary)
+                {
+                    if (folder)
+                    {
+                        if (LibraryFilePicker.PickFolder(this, words.SavePack) is not { } parent) continue;
+                        await Task.Run(() => SaveFolder(pack, parent));
+                    }
+                    else
+                    {
+                        if (LibraryFilePicker.SaveNew(this, "zip", words.SavePack, pack.Filename, words.PackZip) is not { } path) continue;
+                        await Task.Run(() => File.Copy(pack.Path, path));
+                    }
+                    ShareReceipt.Message = pack.Filename;
+                }
+                else
+                {
+                    uint sequence = ScreenSnip.GetClipboardSequenceNumber();
+                    Action<DataPackage> populate;
+                    if (copy && pack.Text is { } text)
+                    {
+                        populate = data =>
+                        {
+                            data.SetText(text);
+                            if (pack.Html is { } html) data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
+                        };
+                    }
+                    else
+                    {
+                        IStorageItem item = folder ? await StorageFolder.GetFolderFromPathAsync(pack.Path)
+                            : await StorageFile.GetFileFromPathAsync(pack.Path);
+                        if (closing.IsCancellationRequested) return false;
+                        populate = data => data.SetStorageItems([item]);
+                    }
+                    if (!copy)
+                    {
+                        if (sharePresenter.Show(this, pack.Filename, populate)) return false;
+                        dialog.Title = SettingsDeclaration.Text("requestFailed");
+                        continue;
+                    }
+                    var data = new DataPackage();
+                    populate(data);
+                    if (sequence != ScreenSnip.GetClipboardSequenceNumber())
+                        throw new IOException();
+                    Clipboard.SetContent(data);
+                    Clipboard.Flush();
+                    ShareReceipt.Message = pack.Text is null ? words.FileCopied : words.ListCopied;
+                }
+                ShareReceipt.IsOpen = true;
+                return false;
+            }
+            catch (Exception error) when (error is COMException or UnauthorizedAccessException or IOException)
+            {
+                dialog.Title = SettingsDeclaration.Text("requestFailed");
+            }
+        }
+        return false;
     }
 
-    private static void DiscardPack(FileInfo? file)
+    private async Task<FrameworkElement> UploadPack(PickerEngine client, string confirmation, HomeWords words)
     {
-        if (file is null)
-            return;
         try
         {
-            file.Delete();
-            file.Directory?.Delete();
+            if (await JobAsync(client, new HomeWorkUpload(confirmation)) is not HomeResultReport { Report: var report })
+                return ReviewText(Problem.Title ?? words.UploadUnknown);
+            var receipt = new StackPanel { Spacing = DesignTokens.GapRelated };
+            receipt.Children.Add(ReviewText(report.Message));
+            if (report.Link is { } link)
+            {
+                var open = new HyperlinkButton { Content = words.OpenUpload };
+                open.Click += async (_, _) => await OpenLinkAsync(link);
+                receipt.Children.Add(open);
+            }
+            return receipt;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        catch (PickerRequestException refusal) when (!refusal.ClosesConnection)
+        {
+            return ReviewText(refusal.Error.Text);
+        }
+        catch (Exception error) when (PickerWindow.IsEngineError(error))
+        {
+            engine?.Dispose();
+            engine = null;
+            return ReviewText(words.UploadUnknown);
+        }
+    }
+
+    private static void SaveFolder(HomePack pack, string parent)
+    {
+        // Publish the complete copy without merging into an existing directory.
+        string staging = Path.Combine(parent, Guid.NewGuid().ToString("N"));
+        try
+        {
+            Microsoft.VisualBasic.FileIO.FileSystem.CopyDirectory(pack.Path, staging);
+            Directory.Move(staging, Path.Combine(parent, pack.Filename));
+        }
+        finally
+        {
+            if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+        }
     }
 }

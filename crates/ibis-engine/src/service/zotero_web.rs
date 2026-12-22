@@ -23,8 +23,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// The password-store account that holds the key.
-pub const ACCOUNT: &str = "zotero.org";
+use super::accounts;
 /// An automatic sync waits this long after the last one.
 const SYNC_EVERY: Duration = Duration::from_secs(5 * 60);
 /// One sync stops after this long, inside the app's two-minute bound for a
@@ -162,7 +161,7 @@ pub(crate) fn write_key(
     {
         return Err(WriteProblem::LookupOff.into());
     }
-    let secret = native_key()?;
+    let secret = ibis_os::secrets::read(accounts::ZOTERO)?;
     let key = secret
         .as_deref()
         .and_then(valid_key)
@@ -211,17 +210,6 @@ fn writing_requires_the_exact_account_and_group_grant() {
     assert_eq!(write_scope(&current, WebLibrary::Group(42)), Ok(475));
     current["access"]["groups"]["42"]["library"] = json!(false);
     assert!(write_scope(&current, WebLibrary::Group(42)).is_err());
-}
-
-fn native_key() -> Result<Option<String>, ibis_os::secrets::SecretError> {
-    if cfg!(test) || crate::settings::test_profile() {
-        return Ok(None);
-    }
-    ibis_os::secrets::read(ACCOUNT)
-}
-
-fn store_error(_: ibis_os::secrets::SecretError) -> EngineError {
-    EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroWebKeyStore)
 }
 
 struct Transport<'a> {
@@ -304,7 +292,7 @@ impl WebOwner {
         if let Some(test) = &self.test {
             return Ok(test.key.recover_lock().clone());
         }
-        native_key().map_err(store_error)
+        accounts::read(accounts::ZOTERO)
     }
 
     fn write_key(&self, key: Option<&str>) -> Result<(), EngineError> {
@@ -313,14 +301,7 @@ impl WebOwner {
             *test.key.recover_lock() = key.map(str::to_owned);
             return Ok(());
         }
-        if cfg!(test) || crate::settings::test_profile() {
-            return Err(store_error(ibis_os::secrets::SecretError::Unavailable));
-        }
-        match key {
-            Some(key) => ibis_os::secrets::write(ACCOUNT, key),
-            None => ibis_os::secrets::delete(ACCOUNT),
-        }
-        .map_err(store_error)
+        accounts::change(accounts::ZOTERO, key)
     }
 }
 

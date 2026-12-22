@@ -126,6 +126,44 @@ pub fn duplicate() -> Vec<u8> {
     )
 }
 
+pub fn parity_paper() -> Vec<u8> {
+    let mut doc = Document::load_mem(&paper()).unwrap();
+    let pages = doc.get_pages();
+    let font = doc.add_object(dictionary! {"Type"=>"Font", "Subtype"=>"Type1", "BaseFont"=>"Helvetica"});
+    let cover = doc.add_object(Stream::new(
+        dictionary! {},
+        b"BT /F 12 Tf 72 720 Td (A tide survey) Tj 0 -30 Td (doi:10.5555/invented.tides) Tj ET".to_vec(),
+    ));
+    let page = doc.get_dictionary_mut(pages[&1]).unwrap();
+    page.set("Contents", cover);
+    page.set("Resources", dictionary! {"Font"=>dictionary!{"F"=>font}});
+    let form = doc.add_object(Stream::new(
+        dictionary! {
+            "Type"=>"XObject", "Subtype"=>"Form",
+            "BBox"=>vec![0.into(), 0.into(), 200.into(), 50.into()],
+            "Resources"=>dictionary!{"Font"=>dictionary!{"F"=>font}},
+        },
+        b"BT /F 12 Tf 10 20 Td (Form sounding) Tj ET".to_vec(),
+    ));
+    let content = doc.add_object(Stream::new(
+        dictionary! {},
+        br#"BT /F 12 Tf 300 700 Td (Right upper) Tj 0 -20 Td (Right lower) Tj ET
+BT /F 12 Tf 60 700 Td (Left upper) Tj 0 -20 Td (Left lower) Tj ET
+q BT /F 12 Tf 3 Tr 60 630 Td (Hidden sounding) Tj ET Q
+q 1 0 0 1 60 560 cm /Panel Do Q"#
+            .to_vec(),
+    ));
+    let page = doc.get_dictionary_mut(pages[&5]).unwrap();
+    page.set("Contents", content);
+    page.set(
+        "Resources",
+        dictionary! {
+            "Font"=>dictionary!{"F"=>font}, "XObject"=>dictionary!{"Panel"=>form},
+        },
+    );
+    save(doc)
+}
+
 pub fn book() -> Vec<u8> {
     invented_pdf(&["A long voyage"; 500], None)
 }

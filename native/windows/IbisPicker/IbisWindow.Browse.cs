@@ -231,7 +231,7 @@ public sealed partial class IbisWindow
                 var cite = AddLibraryButton(actions, words.Cite, () => RunAsync(async client =>
                 {
                     if (await JobAsync(client, new HomeWorkCopyCitation([row.Item], null)) is HomeResultCopied copied &&
-                        CopyHomeCitation(copied))
+                        CopyText(copied.Text, copied.Html, copied.Rtf))
                     {
                         libraryStatus!.Text = copied.Message;
                         libraryStatus.Visibility = Visibility.Visible;
@@ -409,5 +409,6 @@ public sealed partial class IbisWindow
         if (changed.Item is { } item)
             libraryQuery = libraryQuery with { Selected = item };
         await ReadLibraryBrowseAsync(client);
+        if (!editingLibrary) await BrowseAsync(client);
     }
 }

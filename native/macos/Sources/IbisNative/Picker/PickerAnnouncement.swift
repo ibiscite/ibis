@@ -28,11 +28,10 @@ final class PickerAnnouncer {
     private var task: Task<Void, Never>?
     private var pending: PickerSpeech?
 
-    func update(_ announcement: PickerAnnouncement?, query: String, skipNotice: Bool = false,
+    func update(_ announcement: PickerAnnouncement?, query: String,
                 post: @escaping (PickerSpeech) -> Void) {
         guard let announcement else { return }
-        let notice = skipNotice ? nil : announcement.notice
-        let immediate = announcement.citation + [notice, announcement.hint].compactMap { $0 }
+        let immediate = announcement.citation + [announcement.notice, announcement.hint].compactMap { $0 }
         guard announcement.results != nil || !immediate.isEmpty else { return }
 
         let waiting = pending?.query == query ? pending : nil

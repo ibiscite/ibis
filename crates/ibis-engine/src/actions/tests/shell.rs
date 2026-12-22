@@ -5,6 +5,44 @@ use std::time::Instant;
 use crate::test_support::snapshot;
 
 pub(super) fn cases(s: &mut Session<'_>, root: &Path, file: &str) {
+    let language = Language::English;
+    let overview = s.run(ShellMethod::HomeOverview, json!({"language":language}));
+    assert!(overview["problem"].is_null(), "{overview}");
+    let page = s
+        .request::<shell_methods::HomeLibrary>(json!({
+            "language":language,"revision":0,"values":[],"selected":[]
+        }))
+        .unwrap();
+    assert!(page["rows"].as_array().unwrap().is_empty());
+    assert_eq!(
+        s.turn(
+            ShellMethod::HomeLibrary,
+            json!({
+                "language":language,"revision":page["revision"],"command":"apply","values":[],"selected":[]
+            })
+        )
+        .unwrap_err()
+        .code,
+        ErrorCode::BadInput
+    );
+    let values: Vec<_> = page["fields"].as_array().unwrap().iter().map(|f| &f["value"]).collect();
+    let form = s.run(
+        ShellMethod::HomeLibrary,
+        json!({
+            "language":language,"revision":page["revision"],"command":"new","values":values,"selected":[]
+        }),
+    );
+    s.run(
+        ShellMethod::HomeLibrary,
+        json!({
+            "language":language,"revision":form["revision"],"command":"save",
+            "values":["Invented moonlight","Gale","2026","moonlight","",""],"selected":[]
+        }),
+    );
+    let local = s.run(ShellMethod::Open, json!({"language":language}));
+    assert_eq!(local["libraries"][0]["condition"], "ready");
+    let hit = s.run(ShellMethod::Act, json!({"intent":"type","query":"moonlight"}));
+    assert!(hit["highlight"].is_object(), "{hit}");
     preferences(s, root, file);
     let state = picker(s, file);
     delivery(s, file, &state["screen"]["preview"]);
@@ -265,9 +303,9 @@ fn preview_cases(s: &mut Session<'_>) {
         s.request::<PreviewPage>(page.clone()),
         s.request::<PreviewOutline>(json!({"doc":1})),
         s.request::<PreviewText>(page.clone()),
-        s.request::<PreviewFind>(json!({"doc":1,"query":"lantern"})),
+        s.request::<PreviewFind>(json!({"doc":1,"query":"lantern","mode":"text"})),
         s.request::<PreviewSelect>(json!({"doc":1,"from":point,"to":point,"mode":"text"})),
-        s.request::<PreviewAct>(json!({"doc":1,"action":"copy","page":1})),
+        s.request::<PreviewAct>(json!({"doc":1,"action":"print"})),
         s.request::<PreviewPlace>(page),
     ] {
         assert_eq!(reply.unwrap_err().code, ErrorCode::NotFound);
@@ -310,10 +348,10 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
             {"section":"library","title":"My Library"},
             {"section":"this-document","title":"This Document"},
             {"section":"cited","title":"Cited"},
-            {"section":"added-by-ai","title":"Added by AI"},
-            {"section":"share","title":"Share"}
+            {"section":"added-by-ai","title":"Added by AI"}
         ]}),
     );
+    snapshot(&model["words"], json!({"open_upload":"Open on service"}));
     let overview = json!({"language":language});
     let before = s.request::<HomeOverview>(overview.clone()).unwrap();
     assert_eq!(before["path"], file);
@@ -330,6 +368,21 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
             .collect::<Vec<_>>(),
         ["home-check-library", "home-tidy-file", "home-rename-files"]
     );
+    let item = &before["page"]["rows"][0]["item"];
+    assert_eq!(before["page"]["rows"][0]["title"], "Invented Lantern");
+    let mut query = json!({"text":"lantern","year":"2026","offset":0,"selected":item});
+    let browse = |query: &Value| json!({"language":language,"browse":query});
+    let page = &s.run(ShellMethod::HomeOverview, browse(&query))["page"];
+    assert_eq!(page["query"]["selected"], *item);
+    assert!(page["peek"].as_str().unwrap().contains("Lantern"));
+    for (index, command) in ["copy-citation", "open-reference"].into_iter().enumerate() {
+        assert_eq!(page["actions"][index]["target"], json!({"command":command,"item":item}));
+    }
+    query["year"] = json!("2024");
+    let empty = &s.run(ShellMethod::HomeOverview, browse(&query))["page"];
+    assert_eq!(empty["rows"], json!([]));
+    assert!(empty["query"]["selected"].is_null() && empty["peek"].is_null());
+    assert_eq!(empty["actions"], json!([]));
     s.case::<HomeStart>();
     let history = job(s, file, json!({"action":"cited"}));
     let opening = job(s, file, json!({"action":"cited-since-opening"}));

@@ -9,7 +9,7 @@ pub(super) struct Browser {
     pub query: RefCell<HomeLibraryQuery>,
     view: RefCell<Option<HomeLibraryView>>,
     search: RefCell<Option<gtk::SearchEntry>>,
-    detail: Cell<bool>,
+    pub detail: Cell<bool>,
     focus_row: Cell<bool>,
     pub stale: Cell<bool>,
     pub reading: Cell<bool>,
@@ -95,12 +95,24 @@ impl Home {
         glib::spawn_future_local(async move {
             let sent = query.clone();
             let source = home.library_file.borrow().clone();
-            let reload_tools = home.overview.borrow().is_none() || home.overview_stale.take();
+            let browse = home.library_query();
+            home.overview_stale.set(false);
+            if home.library_page.borrow().is_none() {
+                let page = home.call(|stream| stream.home_library(None, 0, vec![], vec![])).await;
+                match page {
+                    Ok(page) => {
+                        home.library_page
+                            .replace(Some((page.revision, home.library_browser(&page))));
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
+                    Err(error) => home.messages.borrow_mut()[slot(destination)] = Some(problem(&error)),
+                }
+            }
             let result = home
                 .call(move |stream| {
                     let view = stream.home_browse(sent)?;
-                    let overview = reload_tools.then(|| stream.home_overview(source).ok()).flatten();
-                    Ok((view, overview))
+                    let overview = stream.home_overview(source, browse)?;
+                    Ok((view, Some(overview)))
                 })
                 .await;
             home.library.reading.set(false);
@@ -382,18 +394,6 @@ impl Home {
             && let Some(row) = list.selected_row()
         {
             row.grab_focus();
-        }
-        if let Some(overview) = self.overview.borrow().as_ref() {
-            if let Some(problem) = &overview.problem {
-                self.page.append(&dim(problem));
-            } else {
-                self.page.append(&dim(&overview.checked));
-            }
-            self.page.append(&self.library_tools(overview));
-        }
-        self.reference_tools(model);
-        if let Some(review) = self.inline_review(model, None) {
-            self.page.append(&review);
         }
     }
 

@@ -276,7 +276,7 @@ public sealed partial class SettingsWindow
                     AutomationProperties.SetName(select, row.Label);
                     controls.Children.Add(select);
                     break;
-                case SettingsDetailControlEntry entry:
+                case SettingsDetailControlSecretEntry entry:
                     controls.Children.Add(Entry(entry, row.Label, perform));
                     break;
             }
@@ -286,53 +286,34 @@ public sealed partial class SettingsWindow
         return card;
     }
 
-    /// A text field with its button, as the engine declares it: what is typed goes back
-    /// with the entry's purpose and the field empties. A secret field is a PasswordBox.
-    private static StackPanel Entry(SettingsDetailControlEntry entry, string label, Func<SettingsDetailAction, Task> perform)
+    private static StackPanel Entry(SettingsDetailControlSecretEntry entry, string label, Func<SettingsDetailAction, Task> perform)
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
         var button = new Button { Content = entry.Label, IsEnabled = false };
         AutomationProperties.SetName(button, $"{entry.Label} · {label}");
-        Func<string> typed;
-        Action clear;
-        if (entry.Secret)
+        var field = new PasswordBox { PlaceholderText = entry.Placeholder, MinWidth = 240 };
+        AutomationProperties.SetName(field, label);
+        field.PasswordChanged += (_, _) => button.IsEnabled = !string.IsNullOrWhiteSpace(field.Password);
+        field.Unloaded += (_, _) => field.Password = "";
+        field.KeyDown += async (_, e) =>
         {
-            var field = new PasswordBox { PlaceholderText = entry.Placeholder, MinWidth = 240 };
-            AutomationProperties.SetName(field, label);
-            field.PasswordChanged += (_, _) => button.IsEnabled = !string.IsNullOrWhiteSpace(field.Password);
-            typed = () => field.Password;
-            clear = () => field.Password = "";
-            field.KeyDown += async (_, e) =>
+            if (e.Key == VirtualKey.Enter && button.IsEnabled)
             {
-                if (e.Key == VirtualKey.Enter && button.IsEnabled)
-                    await Send();
-            };
-            panel.Children.Add(field);
-        }
-        else
-        {
-            var field = new TextBox { PlaceholderText = entry.Placeholder, MinWidth = 240 };
-            AutomationProperties.SetName(field, label);
-            field.TextChanged += (_, _) => button.IsEnabled = !string.IsNullOrWhiteSpace(field.Text);
-            typed = () => field.Text;
-            clear = () => field.Text = "";
-            field.KeyDown += async (_, e) =>
-            {
-                if (e.Key == VirtualKey.Enter && button.IsEnabled)
-                    await Send();
-            };
-            panel.Children.Add(field);
-        }
+                e.Handled = true;
+                await Send();
+            }
+        };
+        panel.Children.Add(field);
         button.Click += async (_, _) => await Send();
         panel.Children.Add(button);
         return panel;
 
         async Task Send()
         {
-            var text = typed().Trim();
+            var text = field.Password.Trim();
             if (text.Length == 0)
                 return;
-            clear();
+            field.Password = "";
             await perform(new SettingsDetailActionChange(new SettingsChangeRequestEnter(entry.Purpose, text), false));
         }
     }

@@ -519,7 +519,7 @@ export function mountPane(page, office, word, host, platform) {
       if (actions.hidden) return;
       actions.setAttribute("aria-labelledby", option.id);
       const revision = state.revision;
-      for (const { id, label } of menu?.commands ?? []) {
+      for (const { id, label } of menu?.groups.flatMap(group => group.commands) ?? []) {
         const copy = id === "copy-citation";
         const control = button("subtle", label, () => {
           if (!upToDate() || !control.isConnected) return;

@@ -20,6 +20,7 @@ final class PreviewReader: ObservableObject {
     @Published private(set) var currentMatch: Int?
     @Published private(set) var searching = false
     @Published private(set) var selection: PreviewSelection?
+    @Published private var savedMarks: [PreviewWireSelectionPage] = []
     @Published private(set) var askedPage: Int?
     @Published private(set) var status: String?
     @Published private(set) var back: [PreviewPlace] = []
@@ -85,7 +86,9 @@ final class PreviewReader: ObservableObject {
     var canCite: Bool { document?.reference != nil }
     var canRetry: Bool { openFailure?.retry == true }
     var marks: [Int: [CGRect]] {
-        Dictionary(grouping: matches, by: { Int($0.place.page) }).mapValues { $0.flatMap { $0.rects.map(\.canvas) } }
+        var result = Dictionary(grouping: matches, by: { Int($0.place.page) }).mapValues { $0.flatMap { $0.rects.map(\.canvas) } }
+        for mark in savedMarks { result[Int(mark.page), default: []].append(contentsOf: mark.rects.map(\.canvas)) }
+        return result
     }
     var selectionMarks: [Int: [CGRect]] {
         var result = Dictionary(grouping: selection?.rectsByPage ?? [], by: { Int($0.page) })
@@ -120,7 +123,10 @@ final class PreviewReader: ObservableObject {
                 if let missing = document.requestedMissing {
                     self.status = self.word("no-printed-page", [("page", missing)])
                 }
-                if !compact { self.loadOutline() }
+                if !compact {
+                    self.loadOutline()
+                    self.act(.passages, quiet: true)
+                }
                 if let query = self.initialQuery, !query.isEmpty {
                     self.query = query
                     self.showFind = true
@@ -345,14 +351,15 @@ final class PreviewReader: ObservableObject {
         }
     }
 
-    func act(_ action: PreviewAction, withSelection: Bool = false, fromPage: Int? = nil) {
+    func act(_ action: PreviewAction, withSelection: Bool = false, fromPage: Int? = nil,
+             mark: UInt64? = nil, note: String? = nil, review: PreviewWireReview? = nil, quiet: Bool = false) {
         guard let document, actTask == nil else { return }
-        let selected = withSelection ? selection?.id : nil
+        let selected = withSelection ? selection?.id : mark
         let page = current.page
         actTask = Task { [weak self, client] in
             do {
                 let effect = try await client.act(action, page: page, fromPage: fromPage,
-                                                  selection: selected, in: document.doc)
+                                                  selection: selected, note: note, review: review, in: document.doc)
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 self.actTask = nil
                 if case .none = effect, action == .zotero {
@@ -363,13 +370,17 @@ final class PreviewReader: ObservableObject {
                     self.printed = ""
                     self.askedPage = Int(page)
                 } else {
-                    await self.perform(effect, action: action)
+                    await self.perform(effect, quiet: quiet || action == .highlight)
                     if action == .cite, fromPage == nil { self.citeAnchor = page }
                 }
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 self.actTask = nil
-                self.status = pickerError(error)
+                if let failure = error as? PreviewFailure {
+                    self.status = self.words[failure.error] ?? SettingsDeclaration.text(failure.error)
+                } else {
+                    self.status = pickerError(error)
+                }
             }
         }
     }
@@ -400,24 +411,80 @@ final class PreviewReader: ObservableObject {
         return PickerActionKey(open.key)?.matches(character, modifiers: modifiers) == true
     }
 
-    private func perform(_ effect: PreviewEffect, action: PreviewAction) async {
+    private func textView(_ text: String, title: String, editable: Bool) -> (NSScrollView, NSTextView) {
+        let scroll = NSTextView.scrollableTextView()
+        scroll.frame.size = NSSize(width: 420, height: 260)
+        let field = scroll.documentView as! NSTextView
+        field.isRichText = false
+        field.isEditable = editable
+        field.isSelectable = true
+        field.string = text
+        field.setAccessibilityLabel(title)
+        return (scroll, field)
+    }
+
+    func saveHighlight(id: UInt64, text: String? = nil, scanned: Bool = false) {
+        let alert = NSAlert()
+        alert.messageText = word(text == nil ? "highlight" : scanned ? "review-scan" : "page-text")
+        let note = NSTextField(frame: NSRect(x: 0, y: 0, width: 420, height: 24))
+        note.placeholderString = word("note")
+        note.setAccessibilityLabel(word("note"))
+        var field: NSTextView?
+        if let text {
+            let (scroll, editor) = textView(text, title: alert.messageText, editable: scanned)
+            field = editor
+            let body = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 300))
+            scroll.frame.origin.y = 40
+            body.addSubview(scroll)
+            body.addSubview(note)
+            alert.accessoryView = body
+            alert.window.initialFirstResponder = editor
+        } else {
+            alert.accessoryView = note
+        }
+        alert.addButton(withTitle: word("highlight"))
+        alert.addButton(withTitle: PickerWords.text(.cancel))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        var review: PreviewWireReview?
+        if let field {
+            let range = field.selectedRange()
+            guard range.length > 0 else { return }
+            review = PreviewWireReview(correction: scanned ? field.string : nil,
+                                       end: UInt64(NSMaxRange(range)), start: UInt64(range.location))
+        }
+        act(.highlight, mark: id, note: note.stringValue, review: review)
+    }
+
+    private func perform(_ effect: PreviewEffect, quiet: Bool) async {
         switch effect {
+        case .print(let lease, let path):
+            guard let doc = document?.doc else { return }
+            printPDF(at: URL(fileURLWithPath: path))
+            await client.release(lease, in: doc)
+        case .review(let id, let scanned, let text):
+            saveHighlight(id: id, text: text, scanned: scanned)
+        case .passages(let pages, let text):
+            savedMarks = pages
+            guard !quiet else { return }
+            let alert = NSAlert()
+            alert.messageText = word("passages")
+            alert.accessoryView = textView(text, title: alert.messageText, editable: false).0
+            if !pages.isEmpty { alert.addButton(withTitle: word("export-passages")) }
+            alert.addButton(withTitle: PickerWords.text(.cancel))
+            if alert.runModal() == .alertFirstButtonReturn && !pages.isEmpty { act(.exportPassages) }
         case .copy(let html, let rtf, let text):
-            let content = NSPasteboardItem()
-            content.setString(text, forType: .string)
-            if let html { content.setString(html, forType: .html) }
-            if let rtf { content.setData(Data(rtf.utf8), forType: .rtf) }
-            NSPasteboard.general.clearContents()
-            if NSPasteboard.general.writeObjects([content]) { status = word("copied") }
+            let token = ibis_native_begin()
+            let copied = withUtf8(text) { text in withUtf8(html) { html in withUtf8(rtf) { rtf in
+                ibis_native_write(token, text, html, rtf, false, false) != 0
+            } } }
+            if copied { status = word("copied") }
         case .added:
             if connectedPicker() { citeAdded() }
         case .uri(let uri):
             if let url = URL(string: uri) { NSWorkspace.shared.open(url) }
         case .file(let name, let path):
             let url = URL(fileURLWithPath: path)
-            if action == .print {
-                printPDF(at: url)
-            } else if let view = window?.contentView {
+            if let view = window?.contentView {
                 sharing.show(url, relativeTo: CGRect(x: view.bounds.midX, y: view.bounds.maxY - 40, width: 1, height: 1),
                              of: view) { [weak self] in self?.offerSave(url, name: name) }
             }
@@ -445,7 +512,7 @@ final class PreviewReader: ObservableObject {
         guard let data = try? Data(contentsOf: url),
               let pdf = PDFDocument(data: data),
               let operation = pdf.printOperation(for: nil, scalingMode: .pageScaleDownToFit, autoRotate: true) else {
-            status = word("error-unavailable")
+            status = word("error-print")
             return
         }
         operation.jobTitle = title
@@ -453,34 +520,6 @@ final class PreviewReader: ObservableObject {
         operation.printPanel.options.insert(.showsPageRange)
         withExtendedLifetime((data, pdf)) {
             _ = operation.run()
-        }
-    }
-
-    func showPageText() {
-        guard let document else { return }
-        let page = current.page
-        Task { [weak self, client] in
-            do {
-                let reading = try await client.pageText(page, in: document.doc)
-                guard let self, let window = self.window, self.document?.doc == document.doc else { return }
-                let title = self.word("page-text")
-                let alert = NSAlert()
-                alert.messageText = title
-                alert.addButton(withTitle: PickerWords.text(.closeWindow))
-                let scroll = NSTextView.scrollableTextView()
-                scroll.frame.size = NSSize(width: 460, height: 270)
-                if let text = scroll.documentView as? NSTextView {
-                    text.isEditable = false
-                    text.isSelectable = true
-                    text.setAccessibilityLabel(title)
-                    text.string = reading.text.isEmpty ? self.word("no-text") : reading.text
-                }
-                alert.accessoryView = scroll
-                alert.window.initialFirstResponder = scroll.documentView
-                alert.beginSheetModal(for: window, completionHandler: nil)
-            } catch {
-                self?.status = pickerError(error)
-            }
         }
     }
 
@@ -646,8 +685,12 @@ private struct PreviewRoot: View {
                             .disabled(reader.selection?.text.isEmpty != false || !reader.canCite)
                         Button(reader.word("cite-selection")) { reader.act(.citeSelection, withSelection: true) }
                             .disabled(reader.selection == nil || !reader.canCite)
+                        Button(reader.word("page-text")) { reader.act(.readPage) }
+                        Button(reader.word("highlight")) {
+                            if let selection = reader.selection { reader.saveHighlight(id: selection.id) }
+                        }.disabled(reader.selection == nil)
+                        Button(reader.word("passages")) { reader.act(.passages) }
                         Button(reader.word("print")) { reader.act(.print) }
-                        Button(reader.word("page-text"), action: reader.showPageText)
                         Button(reader.word("share")) { reader.act(.share, withSelection: reader.selection != nil) }
                         Divider()
                         Button(reader.word("open-in")) { reader.act(.open) }

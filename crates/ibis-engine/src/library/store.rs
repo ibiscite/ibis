@@ -59,21 +59,28 @@ impl LocalLibrary {
     /// Welcome only needs to know whether this profile already holds a record.
     /// Reading settings must not create a store or take the writer lock.
     pub(crate) fn has_records(base: &Path) -> Result<bool> {
-        let root = base.join(paths::PROFILE);
-        let path = root.join("library.sqlite");
-        match private_database(&path, &root) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-            result => result.map_err(unavailable)?,
-        }
-        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW)
-            .map_err(unavailable)?;
-        db.execute_batch("PRAGMA trusted_schema=OFF;").map_err(unavailable)?;
+        let Some(db) = Self::existing(base)? else {
+            return Ok(false);
+        };
         db.query_row(
             "SELECT EXISTS(SELECT 1 FROM objects WHERE json_extract(data, '$.kind')='record')",
             [],
             |row| row.get(0),
         )
         .map_err(unavailable)
+    }
+
+    pub(crate) fn existing(base: &Path) -> Result<Option<Connection>> {
+        let root = base.join(paths::PROFILE);
+        let path = root.join("library.sqlite");
+        match private_database(&path, &root) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            result => result.map_err(unavailable)?,
+        }
+        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW)
+            .map_err(unavailable)?;
+        db.execute_batch("PRAGMA trusted_schema=OFF;").map_err(unavailable)?;
+        Ok(Some(db))
     }
 
     pub(crate) fn open_in(base: &Path) -> Result<Self> {
@@ -234,54 +241,7 @@ impl LocalLibrary {
                 ));
             }
         }
-        // Edits may rename the Ibis key, never copy provider metadata into
-        // the saved record. Keep aliases with the device-local projection.
-        let projected = if let Some((item, _)) = edit {
-            tx.query_row(
-                "SELECT projection FROM source_links WHERE item=? AND projection IS NOT NULL",
-                [&item.key],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()
-            .map_err(unavailable)?
-        } else {
-            None
-        };
-        if let Some(data) = &projected {
-            let prior: LibraryObject = serde_json::from_str(data).map_err(unavailable)?;
-            if prior.as_record().is_none_or(|record| record.csl != fields) {
-                return Err(ErrorCode::BadInput.into());
-            }
-        }
-        let record = saved_record(&self.id, &mut objects, edit, fields, key)?;
-        let item = record.id.clone();
-        let start = objects.len();
-        objects.push(LibraryObject::Record(record));
-        if let Some(hash) = pdf {
-            objects.push(LibraryObject::Attachment(Attachment {
-                id: ItemRef {
-                    library: self.id.clone(),
-                    key: random_id()?,
-                },
-                parent: Some(item.clone()),
-                title: String::new(),
-                media_type: "application/pdf".into(),
-                availability: Availability::OnDisk,
-                content_hash: Some(hash),
-            }));
-        }
-        for object in &objects[start..] {
-            if projected.is_some() {
-                tx.execute(
-                    "UPDATE source_links SET projection=?2 WHERE item=?1 AND projection IS NOT NULL",
-                    params![object.id().key, serde_json::to_string(object).map_err(unavailable)?],
-                )
-                .map_err(unavailable)?;
-                merge::save(&tx, &link_data(object)?)?;
-            } else {
-                merge::save(&tx, object)?;
-            }
-        }
+        let item = save_in(&tx, &self.id, &mut objects, edit, fields, key, pdf)?;
         let snapshot = merge::snapshot(&tx, objects)?;
         if let Some(target) = target {
             let row = snapshot.get(&item).ok_or(ErrorCode::BadInput)?;
@@ -404,6 +364,65 @@ pub(crate) fn read_pdf(root: &Path, hash: &Fingerprint) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+pub(crate) fn save_in(
+    tx: &Connection,
+    library: &LibraryId,
+    objects: &mut Vec<LibraryObject>,
+    edit: Option<(&ItemRef, &Fingerprint)>,
+    fields: Csl,
+    key: Option<&str>,
+    pdf: Option<Fingerprint>,
+) -> Result<ItemRef> {
+    // Edits may rename the Ibis key, never copy provider metadata into
+    // the saved record. Keep aliases with the device-local projection.
+    let projected = if let Some((item, _)) = edit {
+        tx.query_row(
+            "SELECT projection FROM source_links WHERE item=? AND projection IS NOT NULL",
+            [&item.key],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(unavailable)?
+    } else {
+        None
+    };
+    if let Some(data) = &projected {
+        let prior: LibraryObject = serde_json::from_str(data).map_err(unavailable)?;
+        if prior.as_record().is_none_or(|record| record.csl != fields) {
+            return Err(ErrorCode::BadInput.into());
+        }
+    }
+    let record = saved_record(library, objects, edit, fields, key)?;
+    let item = record.id.clone();
+    let start = objects.len();
+    objects.push(LibraryObject::Record(record));
+    if let Some(hash) = pdf {
+        objects.push(LibraryObject::Attachment(Attachment {
+            id: ItemRef {
+                library: library.clone(),
+                key: random_id()?,
+            },
+            parent: Some(item.clone()),
+            title: String::new(),
+            media_type: "application/pdf".into(),
+            availability: Availability::OnDisk,
+            content_hash: Some(hash),
+        }));
+    }
+    for object in &objects[start..] {
+        if projected.is_some() {
+            tx.execute(
+                "UPDATE source_links SET projection=?2 WHERE item=?1 AND projection IS NOT NULL",
+                params![object.id().key, serde_json::to_string(object).map_err(unavailable)?],
+            )
+            .map_err(unavailable)?;
+            merge::save(tx, &link_data(object)?)?;
+        } else {
+            merge::save(tx, object)?;
+        }
+    }
+    Ok(item)
+}
 #[cfg(test)]
 #[path = "store_tests.rs"]
 mod tests;

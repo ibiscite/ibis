@@ -303,7 +303,6 @@ private struct SettingsPaneView: View {
                 if group.id == "appearance", let saved {
                     Section { AppearancePreview(preferences: saved.preferences) }
                 }
-                if group.id == "online" { ZenodoSettings(tokens: ZenodoKeychain()) }
             }
             if pane == .shortcuts, !previewKeys.isEmpty {
                 Section(PickerWords.text(.previewShortcuts)) {
@@ -640,7 +639,7 @@ struct SettingsRowView: View {
     /// A changed row offers one click back to how Ibis came; an unchanged row shows nothing.
     private var resetToDefault: (() -> Void)? {
         if row.binding == .native(key: .loginItem) {
-            return loginItem.canResetToDefault ? loginItem.resetToDefault : nil
+            return loginItem.canResetToDefault ? { loginItem.resetToDefault() } : nil
         }
         guard model.saved?.changedRows.contains(row.id) == true else { return nil }
         return { model.apply(.resetRow(row: row.id)) }

@@ -17,6 +17,7 @@ enum PickerWord {
     case accessWhy
     case actionsTitle
     case add
+    case addNamed
     case addReferenceMenu
     case after
     case afterExample
@@ -72,6 +73,7 @@ enum PickerWord {
     case copyKey
     case copyMode
     case copyVersion
+    case currentFormat
     case dark
     case deliveryAppConfirmedGeneric
     case deliveryAppUnconfirmedCopyFailed
@@ -90,6 +92,7 @@ enum PickerWord {
     case diagnosticsCopied
     case disconnected
     case dismissNotice
+    case dismissSuggestion
     case done
     case dragFile
     case editCopy
@@ -138,6 +141,9 @@ enum PickerWord {
     case noFormats
     case noLibrarySelected
     case noticeRestartAction
+    case ocrIdentity
+    case ocrLanguage
+    case ocrUnavailable
     case open
     case openIbisWindow
     case openLibrary
@@ -156,6 +162,7 @@ enum PickerWord {
     case pasted
     case peek
     case peekKey
+    case peekNamed
     case pickerWindow
     case pinFormat
     case practiceConfirm
@@ -199,6 +206,7 @@ enum PickerWord {
     case rememberedFormat
     case remove
     case removeFilter
+    case removeNamed
     case requestFailed
     case resetConfirm
     case resetConfirmButton
@@ -258,6 +266,7 @@ enum PickerWord {
     case startupDisabledByUser
     case startupEnabledByPolicy
     case startupReadFailed
+    case suggestClipboard
     case system
     case timedOut
     case tipTitle
@@ -268,7 +277,6 @@ enum PickerWord {
     case unsupportedManuscript
     case updateOfferBody
     case updateOfferTitle
-    case uploadToZenodo
     case useCopiedScreenshot
     case useOnce
     case useOwnLibrary
@@ -295,12 +303,6 @@ enum PickerWord {
     case wordInsertFailed
     case wordInserted
     case wrongPeer
-    case zenodoAttachmentHelp
-    case zenodoOpenDraft
-    case zenodoSaveToken
-    case zenodoToken
-    case zenodoTokenHelp
-    case zenodoTokenSaved
     case zoteroLibraryHint
     case zoteroPresenceUnknown
     case aboutFactBill
@@ -942,6 +944,7 @@ enum PickerWord {
     case previewCopy
     case previewCopySelection
     case previewCopyWithCitation
+    case previewEmptyPassages
     case previewErrorCloud
     case previewErrorDamaged
     case previewErrorImage
@@ -950,12 +953,16 @@ enum PickerWord {
     case previewErrorNoPdf
     case previewErrorPage
     case previewErrorPassword
+    case previewErrorPrint
+    case previewErrorScan
     case previewErrorSlow
     case previewErrorUnavailable
+    case previewExportPassages
     case previewFind
     case previewFitWidth
     case previewForward
     case previewGoToPage
+    case previewHighlight
     case previewInferred
     case previewLoading
     case previewMatches
@@ -963,6 +970,7 @@ enum PickerWord {
     case previewNextPage
     case previewNoMatches
     case previewNoText
+    case previewNote
     case previewOpen
     case previewOpenIn
     case previewOpenOriginal
@@ -975,11 +983,14 @@ enum PickerWord {
     case previewPageText
     case previewPageThumbnail
     case previewPages
+    case previewPassages
     case previewPreviousMatch
     case previewPreviousPage
     case previewPrint
     case previewRecent
+    case previewRecognized
     case previewRetry
+    case previewReviewScan
     case previewSaveAs
     case previewShare
     case previewShortcuts
@@ -1077,6 +1088,7 @@ enum PickerWords {
             .accessWhy: "يحتاج \u{2068}{IBIS_VALUE}\u{2069} إلى إذن تسهيلات الاستخدام ليضغط ⌘V في التطبيق الذي أتيت منه. لا يقرأ أبدًا ما تكتبه.",
             .actionsTitle: "الأوامر",
             .add: "أضف إلى الاستشهاد",
+            .addNamed: "أضف \u{2068}{IBIS_VALUE}\u{2069} إلى الاستشهاد",
             .addReferenceMenu: "أضف مرجعًا…",
             .after: "نص بعده",
             .afterExample: "التشديد مضاف",
@@ -1105,7 +1117,7 @@ enum PickerWords {
             .checkDocument: "تحقّق من \u{2068}{IBIS_VALUE}\u{2069}…",
             .checkForUpdates: "ابحث عن تحديثات…",
             .choose: "اختر مكتبة…",
-            .chooseHint: "اختر Zotero أو ملف مكتبة للبحث فيه.",
+            .chooseHint: "أضف مراجع في Ibis أو اربط مصدرًا.",
             .chooseLibraryFile: "اختر ملف مكتبة…",
             .chooseTitle: "اختر مكتبة",
             .chosenReferences: "المراجع المختارة",
@@ -1132,6 +1144,7 @@ enum PickerWords {
             .copyKey: "انسخ مفتاح الاستشهاد",
             .copyMode: "ينسخ Ibis الاستشهادات. اضغط ⌘V للصق.",
             .copyVersion: "انسخ الإصدار",
+            .currentFormat: "التنسيق الحالي",
             .dark: "داكن",
             .deliveryAppConfirmedGeneric: "أُدرج الاستشهاد في التطبيق.",
             .deliveryAppUnconfirmedCopyFailed: "أُرسل الاستشهاد. تحقّق من مستندك. تعذّر على Ibis نسخ الاستشهاد.",
@@ -1150,6 +1163,7 @@ enum PickerWords {
             .diagnosticsCopied: "نُسخت التشخيصات. لا تحوي عناوين ولا مفاتيح ولا مسارات ملفات.",
             .disconnected: "توقف محرك Ibis. حاول مجددًا.",
             .dismissNotice: "تجاهل الإشعار",
+            .dismissSuggestion: "تجاهل",
             .done: "تم.",
             .dragFile: "اسحب الملف",
             .editCopy: "نسخ",
@@ -1198,6 +1212,9 @@ enum PickerWords {
             .noFormats: "لا تنسيقات مطابقة",
             .noLibrarySelected: "مكتبة Ibis",
             .noticeRestartAction: "أعد التشغيل للتحديث",
+            .ocrIdentity: "يحتاج Windows إلى إصدار Ibis المُحزّم لقراءة الصور. اكتب ما تريد البحث عنه.",
+            .ocrLanguage: "ثبّت التعرّف على النصوص للغتك في إعدادات Windows أو اكتب ما تريد البحث عنه.",
+            .ocrUnavailable: "تعذّرت على Windows قراءة هذه الصورة. اكتب ما تريد البحث عنه.",
             .open: "افتح Ibis",
             .openIbisWindow: "افتح نافذة Ibis",
             .openLibrary: "افتح المكتبة",
@@ -1216,6 +1233,7 @@ enum PickerWords {
             .pasted: "القائمة الملصقة",
             .peek: "ألقِ نظرة على المرجع",
             .peekKey: "المفتاح",
+            .peekNamed: "ألقِ نظرة على \u{2068}{IBIS_VALUE}\u{2069}",
             .pickerWindow: "منتقي Ibis",
             .pinFormat: "ثبّت التنسيق",
             .practiceConfirm: "استشهاد تجريبي",
@@ -1259,6 +1277,7 @@ enum PickerWords {
             .rememberedFormat: "محفوظ لهذا التطبيق: \u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "أزل من الاستشهاد",
             .removeFilter: "أزل \u{2068}{IBIS_VALUE}\u{2069}",
+            .removeNamed: "أزل \u{2068}{IBIS_VALUE}\u{2069} من الاستشهاد",
             .requestFailed: "تعذّر على Ibis إكمال هذا الطلب. حاول مجددًا.",
             .resetConfirm: "أتعيد ضبط كل الإعدادات؟",
             .resetConfirmButton: "أعد الضبط",
@@ -1318,6 +1337,7 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis معطّل في Windows. فعّله في الإعدادات > التطبيقات > بدء التشغيل.",
             .startupEnabledByPolicy: "تُبقي سياسة Windows برنامج Ibis مفعّلًا عند تسجيل الدخول.",
             .startupReadFailed: "تعذّر على Ibis قراءة إعداد بدء التشغيل في Windows.",
+            .suggestClipboard: "البحث عن مرجع من الحافظة",
             .system: "النظام",
             .timedOut: "لم يردّ Ibis في الوقت المحدد.",
             .tipTitle: "هل تعلم؟",
@@ -1328,7 +1348,6 @@ enum PickerWords {
             .unsupportedManuscript: "اختر ملف مخطوطة مدعومًا.",
             .updateOfferBody: "افتح الإعدادات لتثبيته.",
             .updateOfferTitle: "يتوفر تحديث",
-            .uploadToZenodo: "ارفع إلى Zenodo",
             .useCopiedScreenshot: "استخدم لقطة الشاشة المنسوخة",
             .useOnce: "استخدمه مرة واحدة",
             .useOwnLibrary: "استخدم مكتبتك…",
@@ -1355,12 +1374,6 @@ enum PickerWords {
             .wordInsertFailed: "تعذّر على Word إدراج الاستشهاد القابل للتعديل. أعد فتح المنتقي واختر «نسخ» لاستخدام نص عادي.",
             .wordInserted: "أُدرج استشهاد قابل للتعديل في Word.",
             .wrongPeer: "تعذّر على Ibis التحقق من محركه المحلي.",
-            .zenodoAttachmentHelp: "استبعد أي ملف PDF لا تملك إذنًا بنشره.",
-            .zenodoOpenDraft: "افتح المسودة",
-            .zenodoSaveToken: "احفظ الرمز",
-            .zenodoToken: "رمز Zenodo",
-            .zenodoTokenHelp: "أنشئ رمز Zenodo بنطاق deposit:write فقط",
-            .zenodoTokenSaved: "حُفظ الرمز في سلسلة المفاتيح",
             .zoteroLibraryHint: "مكتبتك في Zotero، مفتوحًا كان أو مغلقًا",
             .zoteroPresenceUnknown: "تعذّر التحقق من Zotero.",
             .aboutFactBill: "يجد أبو منجل طعامه باللمس، إذ يسبر الطين بمنقاره الطويل المعقوف.",
@@ -1905,7 +1918,7 @@ enum PickerWords {
             .settingsWelcomeFactAnywhere: "اختصار واحد لأي تطبيق",
             .settingsWelcomeFactAnywhereLine: "Word أو LaTeX أو Markdown أو متصفح أو أي حقل نصي.",
             .settingsWelcomeFactLibrary: "مكتبتك كما هي",
-            .settingsWelcomeFactLibraryLine: "يستشهد Ibis من Zotero أو ملف \u{200e}.bib لديك ولا ينقلهما أو يستبدلهما أبدًا.",
+            .settingsWelcomeFactLibraryLine: "أضف المراجع في Ibis واستشهد بها دون اتصال. يمكنك أيضًا ربط Zotero أو ملف مكتبة.",
             .settingsWelcomeFactLocal: "تبقى البيانات على حاسوبك",
             .settingsWelcomeFactLocalLine: "لا تغادر مكتبتك حاسوبك أبدًا. يقتصر البحث عبر الإنترنت على إرسال ما تبحث عنه.",
             .settingsWelcomeFile: "افتح ملف مكتبة…",
@@ -1915,9 +1928,9 @@ enum PickerWords {
             .settingsWelcomeGetStarted: "ابدأ",
             .settingsWelcomeHelloFound: "عثر Ibis على مكتبة Zotero الخاصة بك.",
             .settingsWelcomeHomeMac: "يبقى Ibis في شريط القائمة. اضغط اختصارك في أي تطبيق أو انقر على الطائر.",
-            .settingsWelcomeIntroNote: "ليس Ibis مدير مراجع. إنه يستشهد من المدير الذي تستخدمه بالفعل.",
-            .settingsWelcomeLibraryFooter: "يمكنك تغيير هذا لاحقًا في الإعدادات.",
-            .settingsWelcomeLibraryLine: "اختر مكان مراجعك.",
+            .settingsWelcomeIntroNote: "احتفظ بمراجعك في Ibis أو استشهد من مكتبة تستخدمها بالفعل.",
+            .settingsWelcomeLibraryFooter: "تابع لاستخدام Ibis دون اتصال. يمكنك ربط مصدر لاحقًا في الإعدادات.",
+            .settingsWelcomeLibraryLine: "ابدأ بمكتبة فارغة أو اتصل بمصدر آخر.",
             .settingsWelcomeMovesLine: "جرّبها في منتقي التدريب. تعمل بالطريقة نفسها في مكتبتك.",
             .settingsWelcomeMovesTitle: "بعض الخطوات الإضافية",
             .settingsWelcomePasteSentence: "كما أظهرت نظرية المعلومات",
@@ -1929,7 +1942,7 @@ enum PickerWords {
             .settingsWelcomeSampleLine: "استكشف Ibis بأوراق شهيرة من شانون إلى داروين",
             .settingsWelcomeSettingsLine: "مفتاح واحد يضبط ما يناسب معظم المستخدمين، ولكل إعداد شرح لفائدته. تجد الباقي في الإعدادات.",
             .settingsWelcomeSettingsTitle: "إعداداتك",
-            .settingsWelcomeSetup: "اختر مكتبتك",
+            .settingsWelcomeSetup: "مكتبتك في Ibis",
             .settingsWelcomeShortcutCardDone: "عُرضت بطاقة الاختصار",
             .settingsWelcomeShortcutChange: "غيّره هنا الآن، أو في الإعدادات في أي وقت.",
             .settingsWelcomeSkipPractice: "تخطَّ التدريب",
@@ -2002,6 +2015,7 @@ enum PickerWords {
             .previewCopy: "نسخ",
             .previewCopySelection: "نسخ",
             .previewCopyWithCitation: "انسخ مع الاستشهاد",
+            .previewEmptyPassages: "لا توجد مقتطفات محفوظة لهذه النسخة من ملف PDF",
             .previewErrorCloud: "ملف PDF هذا غير موجود على هذا الحاسوب",
             .previewErrorDamaged: "ملف PDF هذا تالف",
             .previewErrorImage: "جزء من هذه الصفحة أكبر من أن يُرسم",
@@ -2010,12 +2024,16 @@ enum PickerWords {
             .previewErrorNoPdf: "لا يوجد ملف PDF لهذا المرجع",
             .previewErrorPage: "تعذّر رسم هذه الصفحة",
             .previewErrorPassword: "ملف PDF هذا محمي بكلمة سر",
+            .previewErrorPrint: "تعذّرت طباعة ملف PDF هذا",
+            .previewErrorScan: "تعذّر التعرّف على النص في هذه الصفحة",
             .previewErrorSlow: "استغرق فتح ملف PDF هذا وقتًا طويلًا جدًا",
             .previewErrorUnavailable: "تعذّر على Ibis فتح ملف PDF هذا",
+            .previewExportPassages: "تصدير المقتطفات…",
             .previewFind: "بحث",
             .previewFitWidth: "ملاءمة العرض",
             .previewForward: "تقدّم",
             .previewGoToPage: "انتقل إلى صفحة",
+            .previewHighlight: "حفظ التمييز",
             .previewInferred: "مستنتج",
             .previewLoading: "جارٍ فتح ملف PDF…",
             .previewMatches: "النتائج",
@@ -2023,6 +2041,7 @@ enum PickerWords {
             .previewNextPage: "الصفحة التالية",
             .previewNoMatches: "لا توجد نتائج",
             .previewNoText: "هذه الصفحة صورة بلا نص",
+            .previewNote: "ملاحظة (اختيارية)",
             .previewOpen: "افتح المعاينة",
             .previewOpenIn: "افتح في…",
             .previewOpenOriginal: "افتح في…",
@@ -2035,11 +2054,14 @@ enum PickerWords {
             .previewPageText: "نص الصفحة",
             .previewPageThumbnail: "صورة مصغّرة للصفحة",
             .previewPages: "الصفحات",
+            .previewPassages: "المقتطفات",
             .previewPreviousMatch: "النتيجة السابقة",
             .previewPreviousPage: "الصفحة السابقة",
             .previewPrint: "طباعة…",
             .previewRecent: "افتح المعاينة…",
+            .previewRecognized: "نص متعرّف عليه",
             .previewRetry: "حاول مجددًا",
+            .previewReviewScan: "مراجعة النص المتعرّف عليه",
             .previewSaveAs: "احفظ باسم…",
             .previewShare: "مشاركة",
             .previewShortcuts: "في المعاينة",
@@ -2069,6 +2091,7 @@ enum PickerWords {
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.",
             .actionsTitle: "Commands",
             .add: "Add to Citation",
+            .addNamed: "Add \u{2068}{IBIS_VALUE}\u{2069} to citation",
             .addReferenceMenu: "Add Reference…",
             .after: "Text after",
             .afterExample: "emphasis added",
@@ -2097,7 +2120,7 @@ enum PickerWords {
             .checkDocument: "Check \u{2068}{IBIS_VALUE}\u{2069}…",
             .checkForUpdates: "Check for Updates…",
             .choose: "Choose Library…",
-            .chooseHint: "Choose Zotero or a library file to search.",
+            .chooseHint: "Add references in Ibis or connect a source.",
             .chooseLibraryFile: "Choose a Library File…",
             .chooseTitle: "Choose a library",
             .chosenReferences: "Chosen references",
@@ -2124,6 +2147,7 @@ enum PickerWords {
             .copyKey: "Copy Citation Key",
             .copyMode: "Ibis copies citations. Press ⌘V to paste.",
             .copyVersion: "Copy Version",
+            .currentFormat: "Current format",
             .dark: "Dark",
             .deliveryAppConfirmedGeneric: "Cited in the app.",
             .deliveryAppUnconfirmedCopyFailed: "Citation sent. Check your document. Ibis couldn’t copy the citation.",
@@ -2142,6 +2166,7 @@ enum PickerWords {
             .diagnosticsCopied: "Diagnostics copied. They hold no titles, keys or file paths.",
             .disconnected: "The Ibis engine stopped. Try again.",
             .dismissNotice: "Dismiss Notice",
+            .dismissSuggestion: "Dismiss",
             .done: "Done.",
             .dragFile: "Drag File",
             .editCopy: "Copy",
@@ -2190,6 +2215,9 @@ enum PickerWords {
             .noFormats: "No matching formats",
             .noLibrarySelected: "Ibis Library",
             .noticeRestartAction: "Restart to Update",
+            .ocrIdentity: "Windows needs the packaged version of Ibis to read images. Type your search instead.",
+            .ocrLanguage: "Install text recognition for your language in Windows Settings, or type your search.",
+            .ocrUnavailable: "Windows couldn’t read this image. Type your search instead.",
             .open: "Open Ibis",
             .openIbisWindow: "Open Ibis Window",
             .openLibrary: "Open Library",
@@ -2208,6 +2236,7 @@ enum PickerWords {
             .pasted: "Pasted list",
             .peek: "Peek at Reference",
             .peekKey: "Key",
+            .peekNamed: "Peek at \u{2068}{IBIS_VALUE}\u{2069}",
             .pickerWindow: "Ibis Picker",
             .pinFormat: "Pin Format",
             .practiceConfirm: "Practice Citation",
@@ -2251,6 +2280,7 @@ enum PickerWords {
             .rememberedFormat: "Remembered for this app: \u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "Remove from Citation",
             .removeFilter: "Remove \u{2068}{IBIS_VALUE}\u{2069}",
+            .removeNamed: "Remove \u{2068}{IBIS_VALUE}\u{2069} from citation",
             .requestFailed: "Ibis couldn’t finish this request. Try again.",
             .resetConfirm: "Reset all settings?",
             .resetConfirmButton: "Reset",
@@ -2310,6 +2340,7 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis is turned off in Windows. Turn it on in Settings > Apps > Startup.",
             .startupEnabledByPolicy: "Windows policy keeps Ibis on at sign-in.",
             .startupReadFailed: "Ibis couldn’t read the Windows startup setting.",
+            .suggestClipboard: "Find a reference from the clipboard",
             .system: "System",
             .timedOut: "Ibis didn’t answer in time.",
             .tipTitle: "Did you know?",
@@ -2320,7 +2351,6 @@ enum PickerWords {
             .unsupportedManuscript: "Choose a supported manuscript file.",
             .updateOfferBody: "Open Settings to install it.",
             .updateOfferTitle: "An update is available",
-            .uploadToZenodo: "Upload to Zenodo",
             .useCopiedScreenshot: "Use Copied Screenshot",
             .useOnce: "Use Once",
             .useOwnLibrary: "Use Your Own Library…",
@@ -2347,12 +2377,6 @@ enum PickerWords {
             .wordInsertFailed: "Word couldn’t insert the editable citation. Reopen the picker and choose Copy to use fixed text.",
             .wordInserted: "Inserted an editable citation in Word.",
             .wrongPeer: "Ibis couldn’t verify its local engine.",
-            .zenodoAttachmentHelp: "Leave out any PDFs you don’t have permission to publish.",
-            .zenodoOpenDraft: "Open Draft",
-            .zenodoSaveToken: "Save Token",
-            .zenodoToken: "Zenodo Token",
-            .zenodoTokenHelp: "Create a Zenodo token with only the deposit:write scope",
-            .zenodoTokenSaved: "Token saved in Keychain",
             .zoteroLibraryHint: "Your Zotero library, open or closed",
             .zoteroPresenceUnknown: "Zotero couldn’t be checked.",
             .aboutFactBill: "An ibis finds food by touch, probing mud with its long curved bill.",
@@ -2897,7 +2921,7 @@ enum PickerWords {
             .settingsWelcomeFactAnywhere: "One key, any app",
             .settingsWelcomeFactAnywhereLine: "Word, LaTeX, Markdown, a browser or any text field.",
             .settingsWelcomeFactLibrary: "Your library, as it is",
-            .settingsWelcomeFactLibraryLine: "Ibis cites from Zotero or a .bib file you already keep. It never moves or replaces them.",
+            .settingsWelcomeFactLibraryLine: "Add references in Ibis and cite offline. You can also connect Zotero or a library file.",
             .settingsWelcomeFactLocal: "Stays on your computer",
             .settingsWelcomeFactLocalLine: "Your library never leaves it. Online lookups send only what you look up.",
             .settingsWelcomeFile: "Open a Library File…",
@@ -2907,9 +2931,9 @@ enum PickerWords {
             .settingsWelcomeGetStarted: "Get Started",
             .settingsWelcomeHelloFound: "Ibis found your Zotero library.",
             .settingsWelcomeHomeMac: "Ibis waits in the menu bar. Press your shortcut in any app, or click the bird.",
-            .settingsWelcomeIntroNote: "Ibis isn’t a reference manager. It cites from the one you already use.",
-            .settingsWelcomeLibraryFooter: "You can change this later in Settings.",
-            .settingsWelcomeLibraryLine: "Pick where your references live.",
+            .settingsWelcomeIntroNote: "Keep references in Ibis or cite from a library you already use.",
+            .settingsWelcomeLibraryFooter: "Continue to use Ibis offline. You can connect a source later in Settings.",
+            .settingsWelcomeLibraryLine: "Start with an empty library or connect another source.",
             .settingsWelcomeMovesLine: "Try them in the practice picker. Each one works the same in your own library.",
             .settingsWelcomeMovesTitle: "A few more moves",
             .settingsWelcomePasteSentence: "as information theory showed",
@@ -2921,7 +2945,7 @@ enum PickerWords {
             .settingsWelcomeSampleLine: "Explore Ibis with famous papers from Shannon to Darwin",
             .settingsWelcomeSettingsLine: "One switch sets what most people want, and each setting says why it helps. Everything else waits in Settings.",
             .settingsWelcomeSettingsTitle: "Your settings",
-            .settingsWelcomeSetup: "Choose your library",
+            .settingsWelcomeSetup: "Your Ibis library",
             .settingsWelcomeShortcutCardDone: "Shortcut card shown",
             .settingsWelcomeShortcutChange: "Change it here now, or in Settings at any time.",
             .settingsWelcomeSkipPractice: "Skip Practice",
@@ -2994,6 +3018,7 @@ enum PickerWords {
             .previewCopy: "Copy",
             .previewCopySelection: "Copy",
             .previewCopyWithCitation: "Copy with Citation",
+            .previewEmptyPassages: "No saved passages for this PDF revision",
             .previewErrorCloud: "This PDF isn’t on this computer",
             .previewErrorDamaged: "This PDF is damaged",
             .previewErrorImage: "Part of this page is too large to draw",
@@ -3002,12 +3027,16 @@ enum PickerWords {
             .previewErrorNoPdf: "No PDF for this reference",
             .previewErrorPage: "Couldn’t draw this page",
             .previewErrorPassword: "This PDF is password-protected",
+            .previewErrorPrint: "Couldn’t print this PDF",
+            .previewErrorScan: "Couldn’t recognize text on this page",
             .previewErrorSlow: "This PDF took too long to open",
             .previewErrorUnavailable: "Ibis couldn’t open this PDF",
+            .previewExportPassages: "Export Passages…",
             .previewFind: "Find",
             .previewFitWidth: "Fit Width",
             .previewForward: "Forward",
             .previewGoToPage: "Go to Page",
+            .previewHighlight: "Save Highlight",
             .previewInferred: "Inferred",
             .previewLoading: "Opening PDF…",
             .previewMatches: "Matches",
@@ -3015,6 +3044,7 @@ enum PickerWords {
             .previewNextPage: "Next Page",
             .previewNoMatches: "No matches",
             .previewNoText: "This page is an image without text",
+            .previewNote: "Note (optional)",
             .previewOpen: "Open Preview",
             .previewOpenIn: "Open in…",
             .previewOpenOriginal: "Open in…",
@@ -3027,11 +3057,14 @@ enum PickerWords {
             .previewPageText: "Page text",
             .previewPageThumbnail: "Page thumbnail",
             .previewPages: "Pages",
+            .previewPassages: "Passages",
             .previewPreviousMatch: "Previous Match",
             .previewPreviousPage: "Previous Page",
             .previewPrint: "Print…",
             .previewRecent: "Open Preview…",
+            .previewRecognized: "Recognized text",
             .previewRetry: "Try Again",
+            .previewReviewScan: "Review recognized text",
             .previewSaveAs: "Save As…",
             .previewShare: "Share",
             .previewShortcuts: "In Preview",
@@ -3061,6 +3094,7 @@ enum PickerWords {
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} necesita permiso de Accesibilidad para pulsar ⌘V en la app desde la que lo abriste. Nunca lee lo que escribes.",
             .actionsTitle: "Comandos",
             .add: "Añadir a la cita",
+            .addNamed: "Añadir \u{2068}{IBIS_VALUE}\u{2069} a la cita",
             .addReferenceMenu: "Añadir referencia…",
             .after: "Texto posterior a la cita",
             .afterExample: "énfasis añadido",
@@ -3089,7 +3123,7 @@ enum PickerWords {
             .checkDocument: "Comprobar \u{2068}{IBIS_VALUE}\u{2069}…",
             .checkForUpdates: "Buscar actualizaciones…",
             .choose: "Elegir biblioteca…",
-            .chooseHint: "Elige Zotero o un archivo de biblioteca para buscar.",
+            .chooseHint: "Añade referencias en Ibis o conecta una fuente.",
             .chooseLibraryFile: "Elegir archivo de biblioteca…",
             .chooseTitle: "Elige una biblioteca",
             .chosenReferences: "Referencias elegidas",
@@ -3116,6 +3150,7 @@ enum PickerWords {
             .copyKey: "Copiar clave de cita",
             .copyMode: "Ibis copia las citas. Pulsa ⌘V para pegarlas.",
             .copyVersion: "Copiar versión",
+            .currentFormat: "Formato actual",
             .dark: "Oscuro",
             .deliveryAppConfirmedGeneric: "Cita insertada en la aplicación.",
             .deliveryAppUnconfirmedCopyFailed: "Cita enviada. Revisa el documento. Ibis no pudo copiar la cita.",
@@ -3134,6 +3169,7 @@ enum PickerWords {
             .diagnosticsCopied: "Se ha copiado el diagnóstico. No contiene títulos, claves ni rutas de archivos.",
             .disconnected: "El motor de Ibis se ha detenido. Inténtalo de nuevo.",
             .dismissNotice: "Descartar aviso",
+            .dismissSuggestion: "Cerrar",
             .done: "Listo.",
             .dragFile: "Arrastrar archivo",
             .editCopy: "Copiar",
@@ -3182,6 +3218,9 @@ enum PickerWords {
             .noFormats: "No hay formatos coincidentes",
             .noLibrarySelected: "Biblioteca de Ibis",
             .noticeRestartAction: "Reiniciar para actualizar",
+            .ocrIdentity: "Para leer imágenes, Windows necesita la versión empaquetada de Ibis. Escribe tu búsqueda.",
+            .ocrLanguage: "Instala el reconocimiento de texto para tu idioma en Configuración de Windows o escribe tu búsqueda.",
+            .ocrUnavailable: "Windows no pudo leer esta imagen. Escribe tu búsqueda.",
             .open: "Abrir Ibis",
             .openIbisWindow: "Abrir la ventana de Ibis",
             .openLibrary: "Abrir biblioteca",
@@ -3200,6 +3239,7 @@ enum PickerWords {
             .pasted: "lista pegada",
             .peek: "Mostrar la vista rápida de la referencia",
             .peekKey: "Clave",
+            .peekNamed: "Mostrar la vista rápida de \u{2068}{IBIS_VALUE}\u{2069}",
             .pickerWindow: "Selector de Ibis",
             .pinFormat: "Fijar formato",
             .practiceConfirm: "Cita de práctica",
@@ -3243,6 +3283,7 @@ enum PickerWords {
             .rememberedFormat: "Formato guardado para esta app: \u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "Eliminar de la cita",
             .removeFilter: "Quitar \u{2068}{IBIS_VALUE}\u{2069}",
+            .removeNamed: "Eliminar \u{2068}{IBIS_VALUE}\u{2069} de la cita",
             .requestFailed: "Ibis no pudo finalizar esta solicitud. Inténtalo de nuevo.",
             .resetConfirm: "¿Restablecer todos los ajustes?",
             .resetConfirmButton: "Restablecer",
@@ -3302,6 +3343,7 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis está desactivado en Windows. Actívalo en Configuración > Aplicaciones > Inicio.",
             .startupEnabledByPolicy: "Una directiva de Windows mantiene Ibis activado al iniciar sesión.",
             .startupReadFailed: "Ibis no pudo leer el ajuste de inicio de Windows.",
+            .suggestClipboard: "Buscar una referencia en el portapapeles",
             .system: "Sistema",
             .timedOut: "Ibis no respondió a tiempo.",
             .tipTitle: "¿Sabías que…?",
@@ -3312,7 +3354,6 @@ enum PickerWords {
             .unsupportedManuscript: "Elige un archivo de manuscrito compatible.",
             .updateOfferBody: "Abre Ajustes para instalarlo.",
             .updateOfferTitle: "Hay una actualización disponible",
-            .uploadToZenodo: "Subir a Zenodo",
             .useCopiedScreenshot: "Usar captura de pantalla copiada",
             .useOnce: "Usar una vez",
             .useOwnLibrary: "Usar tu propia biblioteca…",
@@ -3339,12 +3380,6 @@ enum PickerWords {
             .wordInsertFailed: "Word no pudo insertar la cita editable. Vuelve a abrir el selector y elige Copiar para usar texto sin formato.",
             .wordInserted: "Se insertó una cita editable en Word.",
             .wrongPeer: "Ibis no pudo verificar su motor local.",
-            .zenodoAttachmentHelp: "Excluye los PDF que no tengas permiso para publicar.",
-            .zenodoOpenDraft: "Abrir borrador",
-            .zenodoSaveToken: "Guardar token",
-            .zenodoToken: "Token de Zenodo",
-            .zenodoTokenHelp: "Crea un token de Zenodo solo con el permiso deposit:write",
-            .zenodoTokenSaved: "Token guardado en el llavero",
             .zoteroLibraryHint: "Tu biblioteca de Zotero, tanto si Zotero está abierto como si está cerrado",
             .zoteroPresenceUnknown: "No se pudo consultar el estado de Zotero.",
             .aboutFactBill: "El ibis busca alimento al tacto: tantea el barro con su pico largo y curvo.",
@@ -3889,7 +3924,7 @@ enum PickerWords {
             .settingsWelcomeFactAnywhere: "Un atajo para cualquier aplicación",
             .settingsWelcomeFactAnywhereLine: "Word, LaTeX, Markdown, un navegador o cualquier campo de texto.",
             .settingsWelcomeFactLibrary: "Tu biblioteca tal como está",
-            .settingsWelcomeFactLibraryLine: "Ibis cita desde Zotero o un archivo .bib que ya tienes. Nunca los mueve ni los reemplaza.",
+            .settingsWelcomeFactLibraryLine: "Añade referencias en Ibis y cita sin conexión. También puedes conectar Zotero o un archivo de biblioteca.",
             .settingsWelcomeFactLocal: "Todo queda en tu equipo",
             .settingsWelcomeFactLocalLine: "Tu biblioteca nunca sale del equipo. Las consultas en línea solo envían lo que buscas.",
             .settingsWelcomeFile: "Abrir un archivo de biblioteca…",
@@ -3899,9 +3934,9 @@ enum PickerWords {
             .settingsWelcomeGetStarted: "Empezar",
             .settingsWelcomeHelloFound: "Ibis encontró tu biblioteca de Zotero.",
             .settingsWelcomeHomeMac: "Ibis está en la barra de menús. Pulsa el atajo en cualquier aplicación o haz clic en el pájaro.",
-            .settingsWelcomeIntroNote: "Ibis trabaja con tu gestor de referencias habitual y cita desde esa biblioteca.",
-            .settingsWelcomeLibraryFooter: "Puedes cambiar tu elección más tarde en Ajustes.",
-            .settingsWelcomeLibraryLine: "Elige dónde guardas tus referencias.",
+            .settingsWelcomeIntroNote: "Guarda referencias en Ibis o cita desde una biblioteca que ya uses.",
+            .settingsWelcomeLibraryFooter: "Continúa para usar Ibis sin conexión. Puedes conectar una fuente más tarde en Ajustes.",
+            .settingsWelcomeLibraryLine: "Empieza con una biblioteca vacía o conecta otra fuente.",
             .settingsWelcomeMovesLine: "Pruébalos en el selector de práctica. Funcionan igual en tu biblioteca.",
             .settingsWelcomeMovesTitle: "Algunos trucos más",
             .settingsWelcomePasteSentence: "como lo demostró la teoría de la información",
@@ -3913,7 +3948,7 @@ enum PickerWords {
             .settingsWelcomeSampleLine: "Explora Ibis con publicaciones conocidas, desde Shannon hasta Darwin",
             .settingsWelcomeSettingsLine: "Un interruptor activa los ajustes más usados y cada uno explica para qué sirve. El resto está en Ajustes.",
             .settingsWelcomeSettingsTitle: "Tus ajustes",
-            .settingsWelcomeSetup: "Elige tu biblioteca",
+            .settingsWelcomeSetup: "Tu biblioteca de Ibis",
             .settingsWelcomeShortcutCardDone: "Tarjeta de atajo mostrada",
             .settingsWelcomeShortcutChange: "Cámbialo aquí ahora o en Ajustes en cualquier momento.",
             .settingsWelcomeSkipPractice: "Omitir práctica",
@@ -3986,6 +4021,7 @@ enum PickerWords {
             .previewCopy: "Copiar",
             .previewCopySelection: "Copiar",
             .previewCopyWithCitation: "Copiar con cita",
+            .previewEmptyPassages: "No hay pasajes guardados para esta versión del PDF",
             .previewErrorCloud: "Este PDF no está en este equipo",
             .previewErrorDamaged: "Este PDF está dañado",
             .previewErrorImage: "Una parte de esta página es demasiado grande para dibujarla",
@@ -3994,12 +4030,16 @@ enum PickerWords {
             .previewErrorNoPdf: "Esta referencia no tiene PDF",
             .previewErrorPage: "No se pudo dibujar esta página",
             .previewErrorPassword: "Este PDF está protegido con contraseña",
+            .previewErrorPrint: "No se pudo imprimir este PDF",
+            .previewErrorScan: "No se pudo reconocer el texto de esta página",
             .previewErrorSlow: "Este PDF tardó demasiado en abrirse",
             .previewErrorUnavailable: "Ibis no pudo abrir este PDF",
+            .previewExportPassages: "Exportar pasajes…",
             .previewFind: "Buscar",
             .previewFitWidth: "Ajustar al ancho",
             .previewForward: "Adelante",
             .previewGoToPage: "Ir a la página",
+            .previewHighlight: "Guardar resaltado",
             .previewInferred: "Inferido",
             .previewLoading: "Abriendo PDF…",
             .previewMatches: "Coincidencias",
@@ -4007,6 +4047,7 @@ enum PickerWords {
             .previewNextPage: "Página siguiente",
             .previewNoMatches: "Sin coincidencias",
             .previewNoText: "Esta página es una imagen sin texto",
+            .previewNote: "Nota (opcional)",
             .previewOpen: "Abrir vista previa",
             .previewOpenIn: "Abrir en…",
             .previewOpenOriginal: "Abrir en…",
@@ -4019,11 +4060,14 @@ enum PickerWords {
             .previewPageText: "Texto de la página",
             .previewPageThumbnail: "Miniatura de página",
             .previewPages: "Páginas",
+            .previewPassages: "Pasajes",
             .previewPreviousMatch: "Coincidencia anterior",
             .previewPreviousPage: "Página anterior",
             .previewPrint: "Imprimir…",
             .previewRecent: "Abrir vista previa…",
+            .previewRecognized: "Texto reconocido",
             .previewRetry: "Volver a intentarlo",
+            .previewReviewScan: "Revisar texto reconocido",
             .previewSaveAs: "Guardar como…",
             .previewShare: "Compartir",
             .previewShortcuts: "En la vista previa",
@@ -4053,6 +4097,7 @@ enum PickerWords {
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} が元のアプリで ⌘V を押すには、アクセシビリティへのアクセスが必要です。入力した内容は読み取りません。",
             .actionsTitle: "コマンド",
             .add: "引用に追加",
+            .addNamed: "\u{2068}{IBIS_VALUE}\u{2069}を引用に追加",
             .addReferenceMenu: "参考文献を追加…",
             .after: "後ろに付けるテキスト",
             .afterExample: "強調は引用者",
@@ -4081,7 +4126,7 @@ enum PickerWords {
             .checkDocument: "\u{2068}{IBIS_VALUE}\u{2069} を確認…",
             .checkForUpdates: "アップデートを確認…",
             .choose: "ライブラリを選択…",
-            .chooseHint: "検索するZoteroライブラリまたはライブラリファイルを選んでください。",
+            .chooseHint: "Ibis に文献を追加するか、ソースに接続してください。",
             .chooseLibraryFile: "ライブラリファイルを選択…",
             .chooseTitle: "ライブラリを選択",
             .chosenReferences: "選択した参考文献",
@@ -4108,6 +4153,7 @@ enum PickerWords {
             .copyKey: "引用キーをコピー",
             .copyMode: "Ibisが引用をコピーします。⌘Vでペーストしてください。",
             .copyVersion: "バージョンをコピー",
+            .currentFormat: "現在の形式",
             .dark: "ダーク",
             .deliveryAppConfirmedGeneric: "アプリに引用を挿入しました。",
             .deliveryAppUnconfirmedCopyFailed: "引用を送信しました。書類を確認してください。Ibisは引用をコピーできませんでした。",
@@ -4126,6 +4172,7 @@ enum PickerWords {
             .diagnosticsCopied: "診断情報をコピーしました。タイトル、キー、ファイルパスは含まれていません。",
             .disconnected: "Ibisエンジンが停止しました。もう一度お試しください。",
             .dismissNotice: "通知を閉じる",
+            .dismissSuggestion: "閉じる",
             .done: "完了しました。",
             .dragFile: "ファイルをドラッグ",
             .editCopy: "コピー",
@@ -4174,6 +4221,9 @@ enum PickerWords {
             .noFormats: "該当する形式はありません。",
             .noLibrarySelected: "Ibis ライブラリ",
             .noticeRestartAction: "再起動してアップデート",
+            .ocrIdentity: "画像を読み取るにはパッケージ版の Ibis が必要です。検索語を入力してください。",
+            .ocrLanguage: "Windows の設定で言語に対応する文字認識をインストールするか、検索語を入力してください。",
+            .ocrUnavailable: "Windows で画像を読み取れませんでした。検索語を入力してください。",
             .open: "Ibisを開く",
             .openIbisWindow: "Ibisのウインドウを開く",
             .openLibrary: "ライブラリを開く",
@@ -4192,6 +4242,7 @@ enum PickerWords {
             .pasted: "ペーストしたリスト",
             .peek: "参考文献をプレビュー",
             .peekKey: "キー",
+            .peekNamed: "\u{2068}{IBIS_VALUE}\u{2069} をプレビュー",
             .pickerWindow: "Ibisピッカー",
             .pinFormat: "形式をピンで固定",
             .practiceConfirm: "引用を練習",
@@ -4235,6 +4286,7 @@ enum PickerWords {
             .rememberedFormat: "このアプリ用に記憶した形式：\u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "引用から削除",
             .removeFilter: "\u{2068}{IBIS_VALUE}\u{2069}を解除",
+            .removeNamed: "\u{2068}{IBIS_VALUE}\u{2069}を引用から削除",
             .requestFailed: "リクエストを完了できませんでした。もう一度お試しください。",
             .resetConfirm: "すべての設定をリセットしますか？",
             .resetConfirmButton: "リセット",
@@ -4294,6 +4346,7 @@ enum PickerWords {
             .startupDisabledByUser: "WindowsでIbisが無効になっています。［設定］＞［アプリ］＞［スタートアップ］でオンにしてください。",
             .startupEnabledByPolicy: "Windowsのポリシーにより、サインイン時にIbisが起動します。",
             .startupReadFailed: "Windowsのスタートアップ設定を読み込めませんでした。",
+            .suggestClipboard: "クリップボードから文献を探す",
             .system: "システム",
             .timedOut: "Ibisから時間内に応答がありませんでした。",
             .tipTitle: "ヒント",
@@ -4304,7 +4357,6 @@ enum PickerWords {
             .unsupportedManuscript: "対応する形式の原稿ファイルを選択してください。",
             .updateOfferBody: "「設定」を開いてインストールしてください。",
             .updateOfferTitle: "アップデートが利用可能です",
-            .uploadToZenodo: "Zenodoにアップロード",
             .useCopiedScreenshot: "コピーしたスクリーンショットを使用",
             .useOnce: "今回のみ使用",
             .useOwnLibrary: "自分のライブラリを使う…",
@@ -4331,12 +4383,6 @@ enum PickerWords {
             .wordInsertFailed: "Wordで編集可能な引用を挿入できませんでした。プレーンテキストを使うには、ピッカーを開き直して「コピー」を選択してください。",
             .wordInserted: "Wordに編集可能な引用を挿入しました。",
             .wrongPeer: "このコンピュータのIbisエンジンを確認できませんでした。",
-            .zenodoAttachmentHelp: "公開する権限のないPDFは除外してください。",
-            .zenodoOpenDraft: "下書きを開く",
-            .zenodoSaveToken: "トークンを保存",
-            .zenodoToken: "Zenodoトークン",
-            .zenodoTokenHelp: "権限をdeposit:writeに限定してZenodoトークンを作成",
-            .zenodoTokenSaved: "トークンをキーチェーンに保存しました",
             .zoteroLibraryHint: "Zoteroを開いていても、閉じていてもライブラリを利用できます",
             .zoteroPresenceUnknown: "Zoteroを確認できませんでした。",
             .aboutFactBill: "トキは長く曲がったくちばしを泥に差し込み、手触りで餌を探します。",
@@ -4881,7 +4927,7 @@ enum PickerWords {
             .settingsWelcomeFactAnywhere: "どのアプリでも同じキー",
             .settingsWelcomeFactAnywhereLine: "Word、LaTeX、Markdown、ブラウザなど、どのテキスト欄でも使えます。",
             .settingsWelcomeFactLibrary: "ライブラリはそのまま",
-            .settingsWelcomeFactLibraryLine: "Zoteroや手持ちの.bibファイルから引用します。Ibisが移動したり置き換えたりすることはありません。",
+            .settingsWelcomeFactLibraryLine: "Ibis に文献を追加し、オフラインで引用できます。Zotero やライブラリファイルにも接続できます。",
             .settingsWelcomeFactLocal: "コンピュータ内に保存",
             .settingsWelcomeFactLocalLine: "ライブラリは外部に送信されません。オンライン検索では検索内容だけを送信します。",
             .settingsWelcomeFile: "ライブラリファイルを開く…",
@@ -4891,9 +4937,9 @@ enum PickerWords {
             .settingsWelcomeGetStarted: "はじめる",
             .settingsWelcomeHelloFound: "Zoteroライブラリが見つかりました。",
             .settingsWelcomeHomeMac: "Ibisはメニューバーで待機します。どのアプリからでもショートカットを押すか、鳥のアイコンをクリックしてください。",
-            .settingsWelcomeIntroNote: "Ibisは、普段お使いの文献管理ツールのライブラリから引用します。",
-            .settingsWelcomeLibraryFooter: "あとから「設定」で変更できます。",
-            .settingsWelcomeLibraryLine: "参考文献の保存場所を選んでください。",
+            .settingsWelcomeIntroNote: "Ibisに文献を保存するか、すでに使っているライブラリから引用できます。",
+            .settingsWelcomeLibraryFooter: "そのまま進むと Ibis をオフラインで使えます。ソースは後から「設定」で接続できます。",
+            .settingsWelcomeLibraryLine: "空のライブラリで始めるか、別のソースに接続します。",
             .settingsWelcomeMovesLine: "練習用ピッカーで試してください。自分のライブラリでも同じように操作できます。",
             .settingsWelcomeMovesTitle: "さらに便利な操作",
             .settingsWelcomePasteSentence: "情報理論が示したように",
@@ -4905,7 +4951,7 @@ enum PickerWords {
             .settingsWelcomeSampleLine: "Shannonから Darwinまで、著名な論文を使ってIbisを試す",
             .settingsWelcomeSettingsLine: "スイッチ1つで一般的な設定を適用でき、各項目に利点が表示されます。その他の項目は「設定」にあります。",
             .settingsWelcomeSettingsTitle: "自分の設定",
-            .settingsWelcomeSetup: "ライブラリを選択",
+            .settingsWelcomeSetup: "あなたの Ibis ライブラリ",
             .settingsWelcomeShortcutCardDone: "ショートカットカードが表示されています",
             .settingsWelcomeShortcutChange: "ここで変更するか、あとで「設定」から変更できます。",
             .settingsWelcomeSkipPractice: "練習をスキップ",
@@ -4978,6 +5024,7 @@ enum PickerWords {
             .previewCopy: "コピー",
             .previewCopySelection: "コピー",
             .previewCopyWithCitation: "引用付きでコピー",
+            .previewEmptyPassages: "このバージョンのPDFに保存された抜粋はありません",
             .previewErrorCloud: "このPDFはこのコンピュータにありません",
             .previewErrorDamaged: "このPDFは破損しています",
             .previewErrorImage: "このページの一部が大きすぎて描画できません",
@@ -4986,12 +5033,16 @@ enum PickerWords {
             .previewErrorNoPdf: "この参考文献にPDFはありません",
             .previewErrorPage: "このページを描画できませんでした",
             .previewErrorPassword: "このPDFはパスワードで保護されています",
+            .previewErrorPrint: "このPDFをプリントできませんでした",
+            .previewErrorScan: "このページのテキストを認識できませんでした",
             .previewErrorSlow: "このPDFを開くのに時間がかかりすぎました",
             .previewErrorUnavailable: "IbisでこのPDFを開けませんでした",
+            .previewExportPassages: "抜粋を書き出す…",
             .previewFind: "検索",
             .previewFitWidth: "幅に合わせる",
             .previewForward: "進む",
             .previewGoToPage: "ページに移動",
+            .previewHighlight: "ハイライトを保存",
             .previewInferred: "推定",
             .previewLoading: "PDFを開いています…",
             .previewMatches: "検索結果",
@@ -4999,6 +5050,7 @@ enum PickerWords {
             .previewNextPage: "次のページ",
             .previewNoMatches: "一致する結果はありません",
             .previewNoText: "このページはテキストのない画像です",
+            .previewNote: "メモ（任意）",
             .previewOpen: "プレビューを開く",
             .previewOpenIn: "別のアプリで開く…",
             .previewOpenOriginal: "別のアプリで開く…",
@@ -5011,11 +5063,14 @@ enum PickerWords {
             .previewPageText: "ページのテキスト",
             .previewPageThumbnail: "ページのサムネイル",
             .previewPages: "ページ",
+            .previewPassages: "抜粋",
             .previewPreviousMatch: "前の検索結果",
             .previewPreviousPage: "前のページ",
             .previewPrint: "印刷…",
             .previewRecent: "プレビューを開く…",
+            .previewRecognized: "認識したテキスト",
             .previewRetry: "再試行",
+            .previewReviewScan: "認識したテキストを確認",
             .previewSaveAs: "名前を付けて保存…",
             .previewShare: "共有",
             .previewShortcuts: "プレビュー内",
@@ -5045,6 +5100,7 @@ enum PickerWords {
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} 需要辅助功能权限，才能在你来自的应用中按 ⌘V。它绝不会读取你输入的内容。",
             .actionsTitle: "命令",
             .add: "添加到引用",
+            .addNamed: "将 \u{2068}{IBIS_VALUE}\u{2069} 添加到引用",
             .addReferenceMenu: "添加参考文献…",
             .after: "后置文本",
             .afterExample: "着重号为引者所加",
@@ -5073,7 +5129,7 @@ enum PickerWords {
             .checkDocument: "检查“\u{2068}{IBIS_VALUE}\u{2069}”…",
             .checkForUpdates: "检查更新…",
             .choose: "选择文献库…",
-            .chooseHint: "选择要搜索的 Zotero 或文献库文件。",
+            .chooseHint: "在 Ibis 中添加参考文献或连接来源。",
             .chooseLibraryFile: "选择文献库文件…",
             .chooseTitle: "选择文献库",
             .chosenReferences: "已选参考文献",
@@ -5100,6 +5156,7 @@ enum PickerWords {
             .copyKey: "拷贝引用键",
             .copyMode: "Ibis 会拷贝引用。按 ⌘V 粘贴。",
             .copyVersion: "拷贝版本",
+            .currentFormat: "当前格式",
             .dark: "深色",
             .deliveryAppConfirmedGeneric: "已在应用中插入引用。",
             .deliveryAppUnconfirmedCopyFailed: "已发送引用。请检查文稿。Ibis 未能拷贝引用。",
@@ -5118,6 +5175,7 @@ enum PickerWords {
             .diagnosticsCopied: "已拷贝诊断信息。其中不含标题、键或文件路径。",
             .disconnected: "Ibis 引擎已停止。请重试。",
             .dismissNotice: "关闭通知",
+            .dismissSuggestion: "关闭",
             .done: "完成。",
             .dragFile: "拖移文件",
             .editCopy: "拷贝",
@@ -5166,6 +5224,9 @@ enum PickerWords {
             .noFormats: "没有匹配的格式",
             .noLibrarySelected: "Ibis 文献库",
             .noticeRestartAction: "重新启动以更新",
+            .ocrIdentity: "Windows 需要打包版 Ibis 才能识别图片。请手动输入搜索词。",
+            .ocrLanguage: "请在 Windows 设置中安装适用于你的语言的文字识别功能，或手动输入搜索词。",
+            .ocrUnavailable: "Windows 无法识别此图片。请手动输入搜索词。",
             .open: "打开 Ibis",
             .openIbisWindow: "打开 Ibis 窗口",
             .openLibrary: "打开文献库",
@@ -5184,6 +5245,7 @@ enum PickerWords {
             .pasted: "已粘贴的列表",
             .peek: "速览参考文献",
             .peekKey: "键",
+            .peekNamed: "速览\u{2068}{IBIS_VALUE}\u{2069}",
             .pickerWindow: "Ibis 选取器",
             .pinFormat: "固定格式",
             .practiceConfirm: "练习引用",
@@ -5227,6 +5289,7 @@ enum PickerWords {
             .rememberedFormat: "为此应用记住的格式：\u{2068}{IBIS_VALUE}\u{2069}",
             .remove: "从引用中移除",
             .removeFilter: "移除 \u{2068}{IBIS_VALUE}\u{2069}",
+            .removeNamed: "从引用中移除 \u{2068}{IBIS_VALUE}\u{2069}",
             .requestFailed: "Ibis 无法完成此请求。请重试。",
             .resetConfirm: "要重置所有设置吗？",
             .resetConfirmButton: "重置",
@@ -5286,6 +5349,7 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis 已在 Windows 中关闭。请在“设置”>“应用”>“启动”中将其打开。",
             .startupEnabledByPolicy: "Windows 策略要求 Ibis 在登录时启动。",
             .startupReadFailed: "Ibis 无法读取 Windows 启动设置。",
+            .suggestClipboard: "从剪贴板查找文献",
             .system: "跟随系统",
             .timedOut: "Ibis 未能及时响应。",
             .tipTitle: "你知道吗？",
@@ -5296,7 +5360,6 @@ enum PickerWords {
             .unsupportedManuscript: "请选择受支持的稿件文件。",
             .updateOfferBody: "打开“设置”进行安装。",
             .updateOfferTitle: "有可用的更新",
-            .uploadToZenodo: "上传到 Zenodo",
             .useCopiedScreenshot: "使用已拷贝的屏幕截图",
             .useOnce: "使用一次",
             .useOwnLibrary: "使用你自己的文献库…",
@@ -5323,12 +5386,6 @@ enum PickerWords {
             .wordInsertFailed: "Word 无法插入可编辑引用。请重新打开选取器并选择“拷贝”，以使用纯文本。",
             .wordInserted: "已在 Word 中插入可编辑的引用。",
             .wrongPeer: "Ibis 无法验证其本地引擎。",
-            .zenodoAttachmentHelp: "请排除你无权发布的 PDF。",
-            .zenodoOpenDraft: "打开草稿",
-            .zenodoSaveToken: "保存令牌",
-            .zenodoToken: "Zenodo 令牌",
-            .zenodoTokenHelp: "创建仅具有 deposit:write 权限的 Zenodo 令牌",
-            .zenodoTokenSaved: "令牌已保存到钥匙串",
             .zoteroLibraryHint: "你的 Zotero 文献库，无论 Zotero 是否打开",
             .zoteroPresenceUnknown: "无法检查 Zotero。",
             .aboutFactBill: "朱鹭靠触觉觅食，用长而弯的喙探入泥中。",
@@ -5873,7 +5930,7 @@ enum PickerWords {
             .settingsWelcomeFactAnywhere: "一个快捷键，适用于所有应用",
             .settingsWelcomeFactAnywhereLine: "Word、LaTeX、Markdown、浏览器或任意文本框。",
             .settingsWelcomeFactLibrary: "直接使用现有文献库",
-            .settingsWelcomeFactLibraryLine: "Ibis 从 Zotero 或你已有的 .bib 文件中引用，不会移动或替换它们。",
+            .settingsWelcomeFactLibraryLine: "在 Ibis 中添加参考文献并离线引用。也可以连接 Zotero 或文献库文件。",
             .settingsWelcomeFactLocal: "数据留在本机",
             .settingsWelcomeFactLocalLine: "文献库始终保留在本机。在线查询只发送你要查询的内容。",
             .settingsWelcomeFile: "打开文献库文件…",
@@ -5883,9 +5940,9 @@ enum PickerWords {
             .settingsWelcomeGetStarted: "开始使用",
             .settingsWelcomeHelloFound: "Ibis 找到了你的 Zotero 文献库。",
             .settingsWelcomeHomeMac: "Ibis 在菜单栏中等候。在任意应用中按快捷键，或点按小鸟图标。",
-            .settingsWelcomeIntroNote: "Ibis 不是文献管理器。它从你已在使用的文献管理器中引用。",
-            .settingsWelcomeLibraryFooter: "你之后可以在“设置”中更改。",
-            .settingsWelcomeLibraryLine: "选择你的参考文献存放的位置。",
+            .settingsWelcomeIntroNote: "你可以在 Ibis 中保存文献，也可以从已有的文献库中引用。",
+            .settingsWelcomeLibraryFooter: "继续离线使用 Ibis。稍后可以在“设置”中连接来源。",
+            .settingsWelcomeLibraryLine: "从空文献库开始，或连接其他来源。",
             .settingsWelcomeMovesLine: "在练习选取器中试一试。在你的文献库中也可以进行相同的操作。",
             .settingsWelcomeMovesTitle: "再学几招",
             .settingsWelcomePasteSentence: "正如信息论所表明的",
@@ -5897,7 +5954,7 @@ enum PickerWords {
             .settingsWelcomeSampleLine: "用香农、达尔文等人的著名论文试用 Ibis",
             .settingsWelcomeSettingsLine: "一个开关即可启用适合大多数用户的设置，每项都有用途说明。其他选项可在“设置”中调整。",
             .settingsWelcomeSettingsTitle: "你的设置",
-            .settingsWelcomeSetup: "选择你的文献库",
+            .settingsWelcomeSetup: "你的 Ibis 文献库",
             .settingsWelcomeShortcutCardDone: "已显示快捷键卡片",
             .settingsWelcomeShortcutChange: "现在就在这里更改，或随时在“设置”中更改。",
             .settingsWelcomeSkipPractice: "跳过练习",
@@ -5970,6 +6027,7 @@ enum PickerWords {
             .previewCopy: "复制",
             .previewCopySelection: "复制",
             .previewCopyWithCitation: "复制并附上引文",
+            .previewEmptyPassages: "此 PDF 版本没有已保存的摘录",
             .previewErrorCloud: "此 PDF 不在本机上",
             .previewErrorDamaged: "此 PDF 已损坏",
             .previewErrorImage: "此页的部分内容过大，无法绘制",
@@ -5978,12 +6036,16 @@ enum PickerWords {
             .previewErrorNoPdf: "此参考文献没有 PDF",
             .previewErrorPage: "无法绘制此页",
             .previewErrorPassword: "此 PDF 受密码保护",
+            .previewErrorPrint: "无法打印此 PDF",
+            .previewErrorScan: "无法识别此页的文本",
             .previewErrorSlow: "打开此 PDF 超时",
             .previewErrorUnavailable: "Ibis 无法打开此 PDF",
+            .previewExportPassages: "导出摘录…",
             .previewFind: "查找",
             .previewFitWidth: "适合宽度",
             .previewForward: "前进",
             .previewGoToPage: "前往页面",
+            .previewHighlight: "保存高亮",
             .previewInferred: "推断值",
             .previewLoading: "正在打开 PDF…",
             .previewMatches: "匹配项",
@@ -5991,6 +6053,7 @@ enum PickerWords {
             .previewNextPage: "下一页",
             .previewNoMatches: "无匹配项",
             .previewNoText: "此页是没有文本的图像",
+            .previewNote: "笔记（可选）",
             .previewOpen: "打开预览",
             .previewOpenIn: "打开方式…",
             .previewOpenOriginal: "打开方式…",
@@ -6003,11 +6066,14 @@ enum PickerWords {
             .previewPageText: "页面文本",
             .previewPageThumbnail: "页面缩略图",
             .previewPages: "页面",
+            .previewPassages: "摘录",
             .previewPreviousMatch: "上一个匹配项",
             .previewPreviousPage: "上一页",
             .previewPrint: "打印…",
             .previewRecent: "打开预览…",
+            .previewRecognized: "识别的文本",
             .previewRetry: "重试",
+            .previewReviewScan: "核对识别的文本",
             .previewSaveAs: "另存为…",
             .previewShare: "共享",
             .previewShortcuts: "在预览中",

@@ -32,6 +32,11 @@ public sealed partial class PickerWindow
             new PointerEventHandler((sender, args) => actionsPressedByMouse = IsMousePress(sender, args)), true);
         TrackFlyout(actionsMenu);
         copiedScreenshotAction.Click += (_, _) => UseCopiedScreenshot();
+        var copied = new MenuFlyoutItem { Text = SettingsDeclaration.Text("useCopiedScreenshot") };
+        copied.Click += (_, _) => UseCopiedScreenshot();
+        var images = new MenuFlyout { Items = { copied } };
+        TrackFlyout(images);
+        ScreenSearchTool.ContextFlyout = images;
         noticeAction.Click += (_, _) =>
         {
             if (notice is { } shown && CanActOnNotice(shown))
@@ -127,8 +132,12 @@ public sealed partial class PickerWindow
     {
         bool shown = !formatOpen && palette is null && Search.Text.Length == 0
             && !Collapses(CollapseRole.Tools);
-        if (!shown && (ScreenSearchTool.FocusState != FocusState.Unfocused || LibraryTool.FocusState != FocusState.Unfocused))
+        if (!shown && (ClipboardTool.FocusState != FocusState.Unfocused || ScreenSearchTool.FocusState != FocusState.Unfocused || LibraryTool.FocusState != FocusState.Unfocused))
             Search.Focus(FocusState.Programmatic);
+        ClipboardTool.IsEnabled = Search.IsEnabled && !Practicing && editorRequest is null;
+        string clipboardLabel = SettingsDeclaration.Text("suggestClipboard");
+        AutomationProperties.SetName(ClipboardTool, clipboardLabel);
+        ToolTipService.SetToolTip(ClipboardTool, clipboardLabel);
         SearchTools.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
         foreach (var (button, id) in new[] { (ScreenSearchTool, PickerActionId.SearchFromScreen), (LibraryTool, PickerActionId.ChooseLibrary) })
         {
@@ -369,6 +378,7 @@ public sealed partial class PickerWindow
     }
 
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? numbersTimer;
+    private void RefreshRowNumbers(object? sender, object args) => ShowRowNumbers(true);
 
     /// <summary>
     /// After half a second of Alt alone, each row Alt+1 to 9 reaches shows its key over the row buttons, as the Mac shows
@@ -379,6 +389,7 @@ public sealed partial class PickerWindow
         numbersTimer?.Stop();
         if (!held)
         {
+            Results.LayoutUpdated -= RefreshRowNumbers;
             ShowRowNumbers(false);
             return;
         }
@@ -387,7 +398,11 @@ public sealed partial class PickerWindow
             numbersTimer = dispatcher.CreateTimer();
             numbersTimer.Interval = TimeSpan.FromMilliseconds(500);
             numbersTimer.IsRepeating = false;
-            numbersTimer.Tick += (_, _) => ShowRowNumbers(true);
+            numbersTimer.Tick += (_, _) =>
+            {
+                Results.LayoutUpdated += RefreshRowNumbers;
+                ShowRowNumbers(true);
+            };
         }
         numbersTimer.Start();
     }
@@ -701,7 +716,7 @@ public sealed partial class PickerWindow
             actionsMenu.ShowAt(ActionsButton);
     }
 
-    private MenuFlyoutItem CommandItem(PickerAction action, ItemRef? reference = null)
+    private MenuFlyoutItem CommandItem(PickerAction action, ItemRef? reference = null, ulong revision = 0)
     {
         MenuFlyoutItem item = action.Id switch
         {
@@ -714,7 +729,7 @@ public sealed partial class PickerWindow
         item.KeyboardAcceleratorTextOverride = PickerKeys.Shown(action) ?? "";
         RunAfterMenu(item, () =>
         {
-            if (CanRun(action.Id) && (reference is null || screen?.RowMenuTarget == reference))
+            if (CanRun(action.Id) && (reference is null || CurrentRow(reference, revision)))
                 Run(action.Id);
         });
         return item;

@@ -161,7 +161,7 @@ struct PickerFormatChooser: View {
                     }
                     // Scrolling stops on a line's top, so the list's edges stay on whole lines.
                     .scrollTargetBehavior(.viewAligned)
-                    .onChange(of: mode.selection) { _, next in if let next { scroll.scrollTo(next) } }
+                    .onChange(of: mode.selection, initial: true) { _, next in if let next { scroll.scrollTo(next) } }
                     .onChange(of: menu.groups) { lineEnds = [:] }
                 }
             }
@@ -271,11 +271,12 @@ struct PickerFormatChooser: View {
 
     private func formatRow(_ option: PickerFormatOption) -> some View {
         let selected = mode.selection == option.id
+        let current = option.id == store.state?.format
         let pin = PickerWords.text(option.pinned ? .unpinFormat : .pinFormat)
         // The format in use is checked in the icon column, as a menu checks its item.
         return PickerIconLine(alignment: .center) {
             PickerSymbol(name: "checkmark").macTextStyle(.body)
-                .opacity(option.id == store.state?.format ? 1 : 0)
+                .opacity(current ? 1 : 0).accessibilityHidden(true)
         } content: {
             Button { mode.select(option.id) } label: {
                 // Editions and variants often differ only in the middle of a long name.
@@ -290,6 +291,7 @@ struct PickerFormatChooser: View {
             .buttonStyle(.plain)
             .help(option.name)
             .accessibilityLabel(option.name)
+            .accessibilityValue(current ? PickerWords.text(.currentFormat) : "")
             .accessibilityAddTraits(selected ? .isSelected : [])
         } trailing: {
             RowButton(symbol: option.pinned ? "star.fill" : "star", label: option.pinned ? .unpinFormat : .pinFormat,

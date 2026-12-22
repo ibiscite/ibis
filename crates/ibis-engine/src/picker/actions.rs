@@ -148,7 +148,8 @@ impl ScreenInput<'_> {
             (true, true) => w("picker-native-paste-reference-bibtex"),
             (true, false) => w("picker-native-copy-reference-bibtex"),
         };
-        let can_practice = self.library.is_none()
+        let can_practice = (self.library.is_none()
+            || (self.library_empty && self.library.is_some_and(|l| l.kind == LibraryKind::Snapshot)))
             && !editor
             && !self.practice
             && self.presentation.zotero_presence == Some(ZoteroPresence::Absent)
@@ -194,7 +195,7 @@ impl ScreenInput<'_> {
             (OpenIbisWindow, "palette-ibis", !self.practice, LibraryRequired, true),
             (ShareReferences, "palette-ibis", ready && !self.entries.is_empty() && !self.practice, NoCitation, true),
             (VerifyCitations, "palette-ibis", !self.practice, LibraryRequired, true),
-            (OpenSource, "palette-library", ready || opens_zotero, LibraryRequired, true),
+            (OpenSource, "palette-library", (ready && !self.library.is_some_and(|l| l.kind == LibraryKind::Snapshot)) || opens_zotero, LibraryRequired, true),
             (OpenReference, "", self.open_reference, Select, false),
             (OpenAtPage, "", self.open_at_page, OpenPage, false),
             (RevealInZotero, "", self.reveal_in_zotero, Select, false),
@@ -353,10 +354,10 @@ impl ScreenInput<'_> {
                     Some(ChooseLibrary),
                 ),
                 None => (
-                    E::Choose,
-                    w("library-none-chosen"),
-                    Some(w("picker-native-choose-sources")),
-                    Some(ChooseLibrary),
+                    E::NewLibrary,
+                    w("local-library"),
+                    Some(w("local-start")),
+                    Some(OpenIbisWindow),
                     None,
                 ),
                 // With no matching rows, show the source that is still opening.
@@ -425,6 +426,13 @@ impl ScreenInput<'_> {
                     }),
                     Some(ClearSearch),
                 ),
+                Some(library) if self.library_empty && library.kind == LibraryKind::Snapshot => (
+                    E::NewLibrary,
+                    w("local-library"),
+                    Some(w("local-start")),
+                    Some(OpenIbisWindow),
+                    can_practice.then_some(Practice),
+                ),
                 Some(library) if self.library_empty => (
                     E::NewLibrary,
                     crate::catalogue::say(lang, "library-empty-title", &[("name", &display_name(library))]),
@@ -470,11 +478,8 @@ impl ScreenInput<'_> {
         } else if empty.as_ref().is_some_and(|empty| {
             matches!(
                 empty.kind,
-                PickerEmptyKind::Choose
-                    | PickerEmptyKind::PracticeOffer
-                    | PickerEmptyKind::Missing
-                    | PickerEmptyKind::Unreadable
-            )
+                PickerEmptyKind::PracticeOffer | PickerEmptyKind::Missing | PickerEmptyKind::Unreadable
+            ) || empty.primary.as_ref().is_some_and(|action| action.id == OpenIbisWindow)
         }) {
             Some(PickerEnterAction::Recovery)
         } else if (ready || self.practice) && (self.can_deliver || self.practice) {
