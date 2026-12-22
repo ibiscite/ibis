@@ -344,27 +344,24 @@ impl Host {
                 lifetime,
                 read_text,
             } => {
-                let adapters = !selection.adapters.is_empty();
-                let directory = selection.adapter_directory.clone();
-                let better_bibtex = selection.better_bibtex;
                 let mut selected = match lifetime {
-                    Lifetime::Shared => self.scope(selection)?,
+                    Lifetime::Shared => self.scope(selection.clone())?,
                     Lifetime::Session => self.cli_engine()?,
                     Lifetime::Transient => self.cli_engine()?.without_file_watches(),
                 };
-                if let Some(enabled) = better_bibtex {
+                if let Some(enabled) = selection.better_bibtex {
                     selected = selected.with_zotero_better_bibtex(enabled);
                 }
-                if adapters || matches!(lifetime, Lifetime::Transient) {
+                if !selection.adapters.is_empty() || matches!(lifetime, Lifetime::Transient) {
                     selected = selected
                         .with_external_sources(sources::configuration().unwrap_or_default())
-                        .with_source_directory(directory);
+                        .with_source_directory(selection.adapter_directory.clone());
                 }
                 if read_text {
                     selected = for_reading(selected);
                 }
                 *engine = selected;
-                Ok(Value::Null)
+                encode(selection.open(engine, matches!(lifetime, Lifetime::Session), cancel)?)
             }
             Intent::OpenSource { .. } => {
                 let _open = locked(&self.adapter_open);
@@ -419,7 +416,9 @@ fn answer_here(engine: &Engine, intent: &Intent, cancel: &Cancellation) -> Resul
         Intent::CiteKeys { request, writing } => encode(cite_keys(engine, request, writing.as_ref(), cancel)?),
         Intent::CiteWriting { request, writing } => encode(engine.cite_writing(writing, request, cancel)?),
         Intent::KeyAdvice { key, reason } => encode(key_advice(engine, key, *reason)),
-        Intent::Select { .. } => Ok(Value::Null),
+        Intent::Select {
+            selection, lifetime, ..
+        } => encode(selection.open(engine, matches!(lifetime, Lifetime::Session), cancel)?),
         Intent::KeepFolder { .. } | Intent::Edit { .. } | Intent::Restore { .. } | Intent::StartMcp(_) => {
             Err(offline())
         }
@@ -512,7 +511,7 @@ impl Remote {
         let ready = self
             .setup
             .iter()
-            .all(|setup| matches!(setup, Intent::Select { .. }) || answer_here(engine, setup, &cancel).is_ok());
+            .all(|setup| answer_here(engine, setup, &cancel).is_ok());
         if ready {
             self.setup.clear();
             self.own = true;
@@ -581,9 +580,16 @@ impl<'a> Backend<'a> {
         matches!(self, Self::Remote(remote) if locked(remote).lost)
     }
 
-    pub fn select(&self, selection: Selection, lifetime: Lifetime, read_text: bool) -> Result<(), EngineError> {
+    pub fn select(
+        &self,
+        selection: Selection,
+        lifetime: Lifetime,
+        read_text: bool,
+    ) -> Result<Option<EngineError>, EngineError> {
         match self {
-            Self::Local(_) => Ok(()),
+            Self::Local(engine) => {
+                selection.open(engine, matches!(lifetime, Lifetime::Session), &Cancellation::default())
+            }
             Self::Remote(remote) => locked(remote).setup(
                 Intent::Select {
                     selection,

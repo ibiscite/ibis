@@ -513,20 +513,35 @@ fn explicit_file_scopes_suggestions_search_and_late_restoration() {
     let (_, view) = shell.views.get_mut(&1).unwrap();
     // Supply the rendered file without depending on PDFium.
     view.info = f.view().info;
-    let source = &view.info.as_ref().unwrap().source;
-    assert_ne!(view.window_identity(source), f.view().window_identity(source));
+    let info = view.info.as_ref().unwrap();
+    let loose = info.source.handle_key(&info.revision, view.library_file.as_deref());
+    assert_ne!(loose, info.source.handle_key(&info.revision, None));
+    let identity = info.source.identity.clone();
     let rows = dialog(f.prepare(view, &cx, false));
     assert_eq!(rows.rows.len(), 1);
     let rows = dialog(f.send(view, Command::Search { query: "Vale".into() }).unwrap());
     assert_eq!(rows.rows.len(), 1);
     assert!(rows.rows[0].byline.contains("May"));
-    let Reply::Linked { reference, .. } = f.send(view, Command::Confirm {}).unwrap() else {
+    let Reply::Linked {
+        reference, handle_key, ..
+    } = f.send(view, Command::Confirm {}).unwrap()
+    else {
         panic!()
     };
+    let linked = view.info.as_ref().unwrap();
+    assert_eq!(identity, linked.source.identity);
+    assert_ne!(loose, handle_key);
+    assert_ne!(handle_key, linked.source.handle_key(&linked.revision, None));
     let fresh = Engine::new().unwrap().without_file_watches();
     cx.engine = &fresh;
     view.info = f.view().info;
     assert!(view.info.as_ref().unwrap().source.reference.is_none());
-    assert!(matches!(f.prepare(view, &cx, true), Reply::Linked { .. }));
+    let Reply::Linked {
+        handle_key: restored, ..
+    } = f.prepare(view, &cx, true)
+    else {
+        panic!()
+    };
+    assert_eq!(handle_key, restored);
     assert_eq!(view.info.as_ref().unwrap().source.reference.as_ref(), Some(&reference));
 }

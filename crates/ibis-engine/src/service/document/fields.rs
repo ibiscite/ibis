@@ -305,7 +305,14 @@ impl Engine {
     /// The Word server also needs a searchable snapshot for its key checks.
     pub fn open_document_library(&self) -> Result<(), EngineError> {
         let settings = self.online_settings.as_deref().ok_or(ErrorCode::NotFound)?;
-        self.open_committed(settings).map(|_| ())
+        self.open_chosen(
+            settings,
+            None,
+            None,
+            crate::LibraryView::Document,
+            &Cancellation::default(),
+        )
+        .map(|_| ())
     }
 
     /// Refresh a document's Zotero fields, inserting and changing citations as asked.

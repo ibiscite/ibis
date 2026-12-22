@@ -13,7 +13,7 @@ private func dialog(_ query: String, _ turn: UInt64) -> PreviewWireLinkDialog {
 private func looseDocument() -> PreviewDocumentInfo {
     let anchor = PreviewWireAnchor(hit: nil, place: .init(page: 4, y: 700), quote: nil, revision: "spring")
     return PreviewDocumentInfo(.init(anchor: anchor, authors: nil, citeEnabled: true, doc: 9,
-        first: nil, identity: "atlas", linkLabel: "Link", pages: 8, peekOpenLabel: nil, reference: nil,
+        first: nil, handleKey: "loose", identity: "atlas", linkLabel: "Link", pages: 8, peekOpenLabel: nil, reference: nil,
         requestedMissing: nil, title: "Atlas.pdf", year: nil, zotero: false), generation: 6)
 }
 
@@ -63,7 +63,7 @@ final class PreviewReaderTests: XCTestCase {
         let state = PreviewLinkState(initial, request: { request in
             requests.append(request)
             if case .search(let query) = request.command { return .link(value: dialog(query, 2)) }
-            return .linked(authors: nil, citeEnabled: true, doc: 7, reference: .init(key: "tides", library: "atlas"),
+            return .linked(authors: nil, citeEnabled: true, doc: 7, handleKey: "linked", reference: .init(key: "tides", library: "atlas"),
                            title: "Tides", year: nil, zotero: false)
         }, finish: { _ in linked.fulfill() })
         let observation = state.$dialog.sink { if $0.turn == 2 { rows.fulfill() } }
@@ -98,14 +98,17 @@ final class PreviewReaderTests: XCTestCase {
         var document = looseDocument()
         let anchor = document.anchor
         let reference = ItemRef(key: "tides", library: "atlas")
-        let reply = PreviewWireReply.linked(authors: nil, citeEnabled: true, doc: 9, reference: reference,
+        let reply = PreviewWireReply.linked(authors: nil, citeEnabled: true, doc: 9, handleKey: "linked", reference: reference,
                                             title: "Tides", year: nil, zotero: false)
         document.applyLink(.empty, in: document.doc)
         document.applyLink(reply, in: .init(id: 9, generation: 5))
         document.applyLink(reply, in: .init(id: 8, generation: 6))
         XCTAssertNil(document.reference)
+        XCTAssertEqual(document.handleKey, "loose")
         document.applyLink(reply, in: document.doc)
         XCTAssertEqual(document.reference, reference)
+        XCTAssertEqual(document.handleKey, "linked")
+        XCTAssertTrue(document.matches(looseDocument()))
         XCTAssertEqual(document.anchor, anchor)
     }
 
@@ -129,7 +132,7 @@ final class PreviewReaderTests: XCTestCase {
                 throw EngineClient.Rejected(code: -32602, data: .init(citationError: nil, code: .badInput,
                     reason: nil, text: "Invented refusal"))
             }
-            return .linked(authors: "B. Reed", citeEnabled: true, doc: 9, reference: item,
+            return .linked(authors: "B. Reed", citeEnabled: true, doc: 9, handleKey: "linked", reference: item,
                            title: "Tides", year: "2026", zotero: false)
         }, finish: { reply in
             if let reply { document.applyLink(reply, in: document.doc) }
@@ -157,21 +160,25 @@ final class PreviewReaderTests: XCTestCase {
         let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("Atlas.pdf")))
         let client = PreviewClient(engine: fixture.client())
         let reader = PreviewReader(client: client, request: request, connectedPicker: { true })
-        func document(_ revision: String, page: UInt64) -> PreviewDocumentInfo {
+        func document(_ revision: String, page: UInt64, library: String = "one") -> PreviewDocumentInfo {
             let anchor = PreviewWireAnchor(hit: nil, place: .init(page: page, y: 2500), quote: nil, revision: revision)
-            return PreviewDocumentInfo(.init(anchor: anchor, authors: nil, citeEnabled: true, doc: page, first: nil, identity: "atlas",
+            return PreviewDocumentInfo(.init(anchor: anchor, authors: nil, citeEnabled: true, doc: page, first: nil, handleKey: revision + library, identity: "atlas",
                 linkLabel: "Link", pages: 10, peekOpenLabel: nil, reference: nil, requestedMissing: nil, title: "Atlas", year: nil,
                 zotero: false), generation: 1)
         }
         let first = document("spring", page: 1)
         let next = document("spring", page: 7)
         XCTAssertTrue(first.matches(next))
-        XCTAssertFalse(first.matches(document("summer", page: 7)))
+        let refreshed = document("spring", page: 7, library: "two")
+        XCTAssertTrue(first.matches(refreshed))
         reader.setDocument(first, compact: false)
-        XCTAssertFalse(reader.needsPickerDocument(next))
+        XCTAssertFalse(reader.needsDocument(next, fromPicker: true))
+        XCTAssertTrue(reader.needsDocument(refreshed, fromPicker: true))
+        XCTAssertTrue(reader.needsDocument(refreshed, fromPicker: false))
+        XCTAssertTrue(reader.needsDocument(document("summer", page: 7), fromPicker: true))
         let standalone = PreviewReader(client: client, request: request)
         standalone.setDocument(first, compact: false)
-        XCTAssertTrue(standalone.needsPickerDocument(next))
+        XCTAssertTrue(standalone.needsDocument(next, fromPicker: true))
         var expansion = request
         expansion.handoff = next.anchor
         expansion.pendingCitation = 7
@@ -181,7 +188,40 @@ final class PreviewReaderTests: XCTestCase {
         XCTAssertEqual(reader.askedPage, 7)
         XCTAssertEqual(reader.query, "archipelago")
         XCTAssertTrue(reader.showFind)
+        let confirmed = try XCTUnwrap(reader.takePage())
         reader.cancelPage()
+        XCTAssertEqual(confirmed.action, .cite)
+        XCTAssertEqual(confirmed.destination, 7)
+        XCTAssertNil(reader.takePage())
+        reader.applyOpen(expansion, find: nil, reopening: true)
+        reader.cancelPage()
+        XCTAssertNil(reader.takePage())
+        reader.applyOpen(expansion, find: nil, reopening: true)
+        expansion.pendingCitation = nil
+        reader.applyOpen(expansion, find: nil, reopening: true)
         XCTAssertNil(reader.askedPage)
+    }
+
+    @MainActor
+    func testPreviewRequestTransfersCitationOnceAndNeverToRecents() throws {
+        let fixture = try Fixture()
+        let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("Atlas.pdf")),
+            printed: "v", libraryFile: "atlas.bib", peek: 2,
+            handoff: .init(hit: nil, place: .init(page: 7, y: 0), quote: nil, revision: "spring"), pendingCitation: 7)
+        let recent = request.recent
+        XCTAssertEqual(recent.target, request.target)
+        XCTAssertEqual(recent.libraryFile, request.libraryFile)
+        XCTAssertNil(recent.pendingCitation)
+        XCTAssertNil(recent.handoff)
+        XCTAssertNil(recent.printed)
+        XCTAssertNil(recent.peek)
+        let reader = PreviewReader(client: PreviewClient(engine: fixture.client()), request: request)
+        XCTAssertEqual(reader.takeOpenRequest().pendingCitation, 7)
+        XCTAssertNil(reader.takeOpenRequest().pendingCitation)
+    }
+
+    func testPreviewZoomOutNeverEnlargesAWidePage() {
+        XCTAssertEqual(PreviewCanvasZoom.fitWidth.stepped(by: 0.8, fit: 0.1), .fitWidth)
+        XCTAssertEqual(PreviewCanvasZoom.scale(4).stepped(by: 1.2, fit: 0.1), .scale(4))
     }
 }

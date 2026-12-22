@@ -475,7 +475,7 @@ fn peek_shows_documents_from_successful_checks_and_replaces_rechecked_citations(
         })
         .unwrap();
     engine.open_file_id(&fixture.library, &Cancellation::default()).unwrap();
-    engine.accept_import(&fixture.settings).unwrap();
+    engine.accept_source(&fixture.settings).unwrap();
     let snapshot = engine.snapshot().unwrap();
     let item = snapshot.unique_key_owner("lantern2026").unwrap();
     assert_ne!(item, &report.citations[0].items[0]);
@@ -517,7 +517,7 @@ fn a_file_saved_in_the_library_still_shares_every_reference_file() {
     let engine = Fixture::engine().unwrap();
     let source = settings::LibrarySetting::Bibtex(fixture.library.clone());
     crate::picker::open_library(&engine, &source, false, None, &Cancellation::default()).unwrap();
-    engine.accept_import(&fixture.settings).unwrap();
+    engine.accept_source(&fixture.settings).unwrap();
     let path = fixture.path("invented.md");
     fs::write(&path, "Read [@lantern2026] in the invented archive.\n").unwrap();
     for file in [None, Some(library)] {
@@ -1347,3 +1347,41 @@ fn report_controls_follow_the_scan_and_export_in_citation_order() {
 }
 
 mod data;
+
+#[test]
+fn a_reference_from_the_chosen_file_opens_the_pdf_beside_it_even_after_a_key_repeats() {
+    let mut fixture = Fixture::new();
+    let folder = fixture.library.parent().unwrap().to_owned();
+    let pdf = folder.join("atlas.pdf");
+    fs::write(&pdf, "%PDF-1.4\n").unwrap();
+    let atlas = "@book{atlas,title={Invented Atlas},author={Vale, Avery},year={2020},file={:atlas.pdf:PDF}}\n";
+    fs::write(&fixture.library, atlas).unwrap();
+    fs::write(
+        &fixture.settings,
+        serde_json::json!({"online_actions":false,"library":{"bibtex":fixture.library}}).to_string(),
+    )
+    .unwrap();
+    let manuscript = folder.join("draft.md");
+    fs::write(&manuscript, "[@atlas]").unwrap();
+    let open = |fixture: &mut Fixture| {
+        let path = manuscript.to_str().unwrap().to_owned();
+        let state = fixture.run_from(None, HomeWork::OpenDocument { path });
+        let Some(HomeResult::Report { report }) = state.result else {
+            panic!("{}", state.status)
+        };
+        let item = report.tools.unwrap().items[0].clone();
+        let opened = fixture.run_from(None, HomeWork::OpenReference { item });
+        let uri = String::from(url::Url::from_file_path(&pdf).unwrap());
+        assert!(
+            matches!(opened.result, Some(HomeResult::Open { uri: found }) if found == uri),
+            "{}",
+            opened.status
+        );
+    };
+    open(&mut fixture);
+    // The Library can't take a file that repeats a key, but the rest of the
+    // file still answers.
+    let twice = "@book{twice,title={Invented Tide},year={2021}}\n".repeat(2);
+    fs::write(&fixture.library, format!("{atlas}{twice}")).unwrap();
+    open(&mut fixture);
+}

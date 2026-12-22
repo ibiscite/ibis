@@ -394,8 +394,12 @@ fn look(
     looked.extend(files.iter().map(|path| file(path, None)));
     looked.extend((0..zotero_named).map(|_| zotero(None)));
     if let Some(Ok(chosen)) = app {
-        looked.extend(chosen.selection.files.iter().map(|path| file(path, Some(chosen.app))));
-        looked.extend(chosen.selection.zotero.iter().map(|_| zotero(Some(chosen.app))));
+        use ibis_engine::settings::LibrarySetting::*;
+        match &chosen.source {
+            Bibtex(path) => looked.push(file(path, Some(chosen.app))),
+            Zotero(groups) => looked.extend(groups.libraries().iter().map(|_| zotero(Some(chosen.app)))),
+            ZoteroWeb(_) => {}
+        }
     }
     Ok(looked)
 }

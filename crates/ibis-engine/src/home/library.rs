@@ -5,7 +5,7 @@
 //! `.bib`, the fixes come back ready for Review Changes; for other libraries
 //! they are only reported.
 
-use super::{HomeResult, Work, document::report};
+use super::{HomeResult, LibraryView, Work, document::report};
 use crate::method::methods::{CheckIdentifiers, OpenAccess, SuggestNames};
 use crate::online::{CheckOnlineRequest, CheckScope, OpenAccessStatus, SuggestedChange, Suggestions};
 use crate::settings::{LibrarySetting, Settings};
@@ -56,7 +56,12 @@ impl Work {
     /// The start page's account of the library: read now, so its count and
     /// any problem are current. A library that cannot be read is reported,
     /// not an error, so the page still offers its ways out.
-    pub(super) fn library_overview(&self, source: Option<&LibrarySetting>, saved: &Settings) -> HomeLibraryOverview {
+    pub(super) fn library_overview(
+        &self,
+        source: Option<&LibrarySetting>,
+        saved: &Settings,
+        explicit: bool,
+    ) -> HomeLibraryOverview {
         let (name, kind, path, bib) = match source {
             None => (self.words.get("local-library"), String::new(), None, false),
             Some(LibrarySetting::Bibtex(path)) => (
@@ -78,34 +83,22 @@ impl Work {
                 false,
             ),
         };
-        let read = match source {
-            Some(source) => crate::picker::open_library(
-                &self.engine,
-                source,
-                false,
-                saved.device.zotero_profile.as_deref(),
-                &self.cancel,
-            )
-            .and_then(|()| self.engine.search_index())
-            .map(|index| {
-                index
-                    .snapshot()
-                    .objects()
-                    .iter()
-                    .filter(|o| o.object.as_record().is_some())
-                    .count()
-            }),
-            None => self.engine.open_committed(&self.settings).and_then(|id| {
-                let snapshot = self.engine.snapshot()?;
-                Ok(crate::health::counts(&snapshot).get(&id).copied().unwrap_or_default())
-            }),
-        };
-        let (references, problem) = match read {
-            Ok(count) => (
-                Some(self.words.counted("home-library-references", &[("count", count)])),
-                None,
-            ),
-            Err(error) => (None, Some(self.words.error(error))),
+        let profile = saved.device.zotero_profile.as_deref();
+        let read = self.engine.open_chosen(
+            &self.settings,
+            source,
+            profile,
+            LibraryView::app(explicit),
+            &self.cancel,
+        );
+        let problem = read.unwrap_or_else(Some).map(|error| self.words.error(error));
+        let references = if problem.is_none() {
+            self.engine.snapshot().ok().map(|snapshot| {
+                let count = crate::health::counts(&snapshot).values().sum();
+                self.words.counted("home-library-references", &[("count", count)])
+            })
+        } else {
+            None
         };
         let checked = match self.checks().get(&check_key(source)).copied() {
             None => self.words.get("home-library-checked-never"),

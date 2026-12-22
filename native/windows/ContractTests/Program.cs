@@ -395,6 +395,17 @@ static void CheckTaggedReplies()
 
 static void CheckPreviewReplies()
 {
+    var queue = new PreviewOpenQueue<string>();
+    queue.Enqueue("first", true, null);
+    int first = queue.Revision;
+    var prompt = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+    if (queue.Take() != "first")
+        throw new Exception("The first handoff must start before the second arrives.");
+    queue.Enqueue("second", true, () => prompt.TrySetResult(null));
+    if (!prompt.Task.IsCompletedSuccessfully || prompt.Task.Result is not null || first == queue.Revision ||
+        queue.Take() != "second" || queue.Take() is not null)
+        throw new Exception("A new handoff must cancel the active prompt immediately and run once.");
+
     var zoom = new PreviewScale();
     if (zoom.FitWidth(400, 800) != 0.5f || zoom.FitWidth(1200, 800) != 1.5f ||
         zoom.FitWidth(100, 800) != 0.25f || zoom.FitWidth(4000, 800) != 4f)
@@ -433,7 +444,7 @@ static void CheckPreviewReplies()
         { Value: { Doc: 4, Turn: 2, Chosen: 0, Rows: [{ Title: "Invented Tides" }], ConfirmEnabled: true } } shown)
         throw new Exception("Expected a selected Reader proposal.");
     const string linked = """
-        {"kind":"linked","doc":4,"reference":{"key":"tides","library":"atlas"},
+        {"kind":"linked","doc":4,"handle_key":"linked","reference":{"key":"tides","library":"atlas"},
          "title":"Invented Tides","authors":"B. Reed","year":"2026","zotero":false,"cite_enabled":true}
         """;
     if (JsonSerializer.Deserialize(linked, EngineMethods.PreviewLink.Reply) is not PreviewWireReplyLinked
@@ -448,10 +459,11 @@ static void CheckPreviewReplies()
         rows.Confirmation("tide", 2, false, false) is not { Doc: 4, Turn: 2, Command: PreviewWireLinkCommandConfirm })
         throw new Exception("Only idle, displayed results may be confirmed.");
 
-    var rendering = new WinPreviewDoc(new object(), 4, "pdf", "tides.pdf", null, null, 1, null,
+    var rendering = new WinPreviewDoc(new object(), 4, "pdf", "loose", "tides.pdf", null, null, 1, null,
         null, null, new(new(1, 0), "revision"), null, false, "Link", true);
     var updated = rendering.Linked(binding);
-    if (updated.LinkLabel is not null || updated.Title != "Invented Tides" || !rendering.SameHandle(updated) ||
+    if (updated.Identity != rendering.Identity || updated.HandleKey != "linked" ||
+        updated.LinkLabel is not null || updated.Title != "Invented Tides" || !rendering.SameHandle(updated) ||
         rendering.SameHandle(updated with { Doc = 5 }) || rendering.SameHandle(updated with { Connection = new object() }))
         throw new Exception("An in-flight tile belongs to the open handle across reference changes.");
 

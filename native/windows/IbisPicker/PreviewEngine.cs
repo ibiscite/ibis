@@ -116,7 +116,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
                 doc.Anchor.Place.Page == 0 || doc.Anchor.Place.Page > doc.Pages || doc.Pages > uint.MaxValue ||
                 doc.Anchor.Hit is { } hit && hit.Place != doc.Anchor.Place)
                 throw InvalidReply();
-            return new(this, doc.Doc, doc.Identity, doc.Title, doc.Authors, doc.Year, checked((uint)doc.Pages),
+            return new(this, doc.Doc, doc.Identity, doc.HandleKey, doc.Title, doc.Authors, doc.Year, checked((uint)doc.Pages),
                 doc.First is { } first ? Page(first) : null, doc.RequestedMissing,
                 doc.Reference, doc.Anchor, doc.PeekOpenLabel, doc.Zotero, doc.LinkLabel, doc.CiteEnabled);
         }

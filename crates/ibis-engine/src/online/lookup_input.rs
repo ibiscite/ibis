@@ -119,7 +119,7 @@ pub(super) fn record(
     if let Some(found) = crate::service::verification::pasted_reference(engine, text, cancel) {
         return found.map(|record| (record, None));
     }
-    if !search_text(text) {
+    if !search_text(text) || legal::is_bare(text) {
         return Err(input());
     }
     lookup_openalex::first(&engine.online_http(cancel)?, text)

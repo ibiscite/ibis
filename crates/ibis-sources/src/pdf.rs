@@ -744,6 +744,16 @@ impl PdfStamp {
     pub fn bytes(&self) -> u64 {
         self.bytes
     }
+
+    /// Includes the full modification time, even for files older than the Unix epoch.
+    pub fn fingerprint(&self) -> Fingerprint {
+        let [volume, file] = self.identity;
+        let (sign, offset) = match self.modified.duration_since(std::time::UNIX_EPOCH) {
+            Ok(after) => ("", after),
+            Err(before) => ("-", before.duration()),
+        };
+        Fingerprint::of_bytes(format!("{volume}:{file}:{}:{sign}{}", self.bytes, offset.as_nanos()).as_bytes())
+    }
 }
 
 /// The open reader's size and modification time, preserving the revision
@@ -889,6 +899,20 @@ pub fn citable_label(label: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reader_handle_stamp_preserves_both_sides_of_the_epoch() {
+        let epoch = std::time::UNIX_EPOCH;
+        let tick = Duration::from_nanos(100);
+        let stamp = PdfStamp {
+            identity: [1, 2],
+            bytes: 42,
+            modified: epoch - tick,
+        };
+        for modified in [epoch - tick * 2, epoch, epoch + tick] {
+            assert_ne!(stamp.fingerprint(), PdfStamp { modified, ..stamp }.fingerprint());
+        }
+    }
 
     fn extracted(pages: u32, labels: Option<Vec<Option<&str>>>, text: Option<Vec<&str>>) -> Extracted {
         Extracted {

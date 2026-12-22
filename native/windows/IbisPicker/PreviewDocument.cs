@@ -7,7 +7,7 @@ internal sealed record WinPreviewPlace(uint Page, int Y = 0)
 }
 
 internal sealed record WinPreviewPage(uint Page, int Width, int Height, int Rotation, string? Label, string Indicator, string Description);
-internal sealed record WinPreviewDoc(object Connection, ulong Doc, string Identity, string Title, string? Authors, string? Year,
+internal sealed record WinPreviewDoc(object Connection, ulong Doc, string Identity, string HandleKey, string Title, string? Authors, string? Year,
     uint Pages, WinPreviewPage? First,
     string? RequestedMissing, ItemRef? Reference, PreviewWireAnchor Anchor, string? PeekOpenLabel, bool Zotero,
     string? LinkLabel, bool CiteEnabled)
@@ -20,6 +20,7 @@ internal sealed record WinPreviewDoc(object Connection, ulong Doc, string Identi
 
     internal WinPreviewDoc Linked(PreviewWireReplyLinked result) => this with
     {
+        HandleKey = result.HandleKey,
         Title = result.Title, Authors = result.Authors, Year = result.Year,
         Reference = result.Reference, Zotero = result.Zotero,
         CiteEnabled = result.CiteEnabled, LinkLabel = null,

@@ -119,27 +119,16 @@ impl Dialog {
 }
 
 impl View {
-    // Windows in all shells use this key for reuse. The saved link and
-    // reading place still belong to the original PDF.
-    pub(super) fn window_identity(&self, source: &PreviewSource) -> Fingerprint {
-        if source.selected.is_none()
-            && let Some(file) = &self.library_file
-        {
-            let mut key = source.identity.as_str().as_bytes().to_vec();
-            key.extend_from_slice(file.as_os_str().as_encoded_bytes());
-            return Fingerprint::of_bytes(&key);
-        }
-        source.identity.clone()
-    }
-
     pub(super) fn link_library(&self, default: Option<LibrarySetting>) -> Option<LibrarySetting> {
         self.library_file.clone().map(LibrarySetting::Bibtex).or(default)
     }
 
     pub(super) fn linked(&self, doc: u64, engine: &Engine) -> Result<Reply, EngineError> {
-        let source = &self.info.as_ref().ok_or(ErrorCode::NotFound)?.source;
+        let info = self.info.as_ref().ok_or(ErrorCode::NotFound)?;
+        let source = &info.source;
         Ok(Reply::Linked {
             doc,
+            handle_key: source.handle_key(&info.revision, self.library_file.as_deref()),
             reference: source.reference.clone().ok_or(ErrorCode::NotFound)?,
             title: source.title.clone().unwrap_or_else(|| word("preview-window", &[])),
             authors: source.authors.clone(),

@@ -1,5 +1,6 @@
 //! Source handles stay outside Shared: callbacks upgrade only publication state.
 mod import;
+pub use import::LibraryView;
 pub(crate) mod picker;
 use super::*;
 pub(super) use crate::integrations::zotero_error;
@@ -76,7 +77,9 @@ pub(super) struct Registry {
     next: u64,
     slots: BTreeMap<u64, Slot>,
     binding: Option<import::Binding>,
+    observed: Option<(Weak<SnapshotIndex>, Observation)>,
 }
+type Observation = (Option<std::time::SystemTime>, LibraryView, bool);
 struct Slot {
     generation: u64,
     path: PathBuf,
@@ -426,11 +429,15 @@ impl Engine {
         cancel.check()?;
         let checked = {
             let registry = self.shared.sources.recover_lock();
-            revision.as_ref().is_some_and(|observed| {
-                registry
-                    .slots
-                    .values()
-                    .any(|slot| slot.path == path && slot.reusable && slot.revision == *observed)
+            // Attachment probes can require a fresh read of identical bytes.
+            // Keep the joined index if the probes also gave the same answer.
+            registry.slots.values().any(|slot| {
+                slot.path == path
+                    && (slot.reusable && revision.as_ref() == Some(&slot.revision)
+                        || registry.observed.is_some()
+                            && loaded.kind != LibraryKind::Folder
+                            && slot.revision == observation.revision()
+                            && slot.loaded.snapshot.fingerprints().full == loaded.snapshot.fingerprints().full)
             }) && self.shared.file_checked(&library)?
         };
         if !checked {

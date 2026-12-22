@@ -16,6 +16,8 @@ struct PreviewOpenRequest {
         request.libraryFile = libraryFile ?? path
         return request
     }
+
+    var recent: Self { Self(target: target, libraryFile: libraryFile) }
 }
 
 extension PreviewWireTargetRequest {
@@ -31,6 +33,7 @@ struct PreviewDocumentHandle: Hashable, Sendable {
 struct PreviewDocumentInfo {
     let doc: PreviewDocumentHandle
     let identity: String
+    var handleKey: String
     var title: String
     var authors: String?
     var year: String?
@@ -38,7 +41,7 @@ struct PreviewDocumentInfo {
     let pages: Int
     let first: PreviewPageInfo?
     func matches(_ other: PreviewDocumentInfo) -> Bool {
-        !identity.isEmpty && identity == other.identity && anchor.revision == other.anchor.revision
+        !identity.isEmpty && identity == other.identity
     }
 
     var openAt: PreviewPlace { PreviewPlace(anchor.place) }
@@ -52,6 +55,7 @@ struct PreviewDocumentInfo {
     init(_ value: PreviewWireDocument, generation: UInt64) {
         doc = PreviewDocumentHandle(id: value.doc, generation: generation)
         identity = value.identity
+        handleKey = value.handleKey
         pages = Int(value.pages)
         title = value.title
         authors = value.authors
@@ -68,8 +72,9 @@ struct PreviewDocumentInfo {
 
     mutating func applyLink(_ reply: PreviewWireReply, in opened: PreviewDocumentHandle) {
         guard doc == opened, self.reference == nil,
-              case .linked(let authors, let enabled, let id, let reference, let title, let year, let zotero) = reply,
+              case .linked(let authors, let enabled, let id, let handleKey, let reference, let title, let year, let zotero) = reply,
               id == doc.id else { return }
+        self.handleKey = handleKey
         self.reference = reference
         self.title = title
         self.authors = authors

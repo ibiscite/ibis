@@ -96,6 +96,8 @@ fn visible_tiles(full: PixelRect, x: f64, y: f64, width: f64, height: f64) -> Ve
     out
 }
 
+pub type PageRange = ((i32, i32), (i32, i32));
+
 pub struct Page {
     pub widget: gtk::Box,
     canvas: gtk::Overlay,
@@ -261,7 +263,7 @@ impl Page {
         text: PageText,
         empty: &str,
         label: &str,
-        select: impl Fn((i32, i32), (i32, i32)) + 'static,
+        select: impl Fn(Option<PageRange>) + 'static,
         expanded: impl Fn(bool) + 'static,
     ) {
         let buffer = self.text.buffer();
@@ -287,17 +289,12 @@ impl Page {
             {
                 return;
             }
-            let Some((start, end)) = buffer.selection_bounds() else {
-                return;
-            };
-            let Some(chars) = text.chars.get(start.offset() as usize..end.offset() as usize) else {
-                return;
-            };
-            let first = chars.iter().find_map(|character| character.rect);
-            let last = chars.iter().rev().find_map(|character| character.rect);
-            if let (Some(first), Some(last)) = (first, last) {
-                select((first.left, first.top), (last.right, last.bottom));
-            }
+            select(buffer.selection_bounds().and_then(|(start, end)| {
+                let chars = text.chars.get(start.offset() as usize..end.offset() as usize)?;
+                let first = chars.iter().find_map(|character| character.rect)?;
+                let last = chars.iter().rev().find_map(|character| character.rect)?;
+                Some(((first.left, first.top), (last.right, last.bottom)))
+            }));
         });
     }
 

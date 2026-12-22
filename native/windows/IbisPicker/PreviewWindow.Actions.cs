@@ -402,7 +402,11 @@ public sealed partial class PreviewWindow
     {
         using var lookup = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         var cancel = new Button { Content = Word("cancel") };
-        Action cancelLookup = lookup.Cancel;
+        Action cancelLookup = () =>
+        {
+            ClearPageField();
+            lookup.Cancel();
+        };
         cancel.Click += (_, _) => cancelLookup();
         SetPageField(Word(title), cancelLookup, new ProgressRing { IsActive = true, Width = 20, Height = 20 }, cancel);
         cancel.Focus(FocusState.Programmatic);
@@ -577,13 +581,13 @@ public sealed partial class PreviewWindow
         if (pageTops.Length < 3 || !args.GetCurrentPoint(Strip).Properties.IsLeftButtonPressed
             || args.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse)
             return;
+        selectionTurn++;
         selection = null;
         DrawMarks();
         regionSelection = Held(VirtualKey.Menu);
         if (!Strip.CapturePointer(args.Pointer))
             return;
         selectionOrigin = PointOnPaper(args);
-        selectionTurn++;
         dragY = args.GetCurrentPoint(Viewport).Position.Y;
         if (dragScroll is null)
         {
@@ -764,6 +768,7 @@ public sealed partial class PreviewWindow
                 await ReviewPassage(opened, selected.Id, null);
                 return;
             }
+            int revision = openRequests.Revision;
             uint physical = toPage ?? place.Page;
             ulong? selectionId = action is "copy" or "copy-with-citation" or "cite-selection" or "share" ? selection?.Id : null;
             var reply = await engine.ActionReply(opened.Doc, action, physical, fromPage, selectionId, lifetime.Token);
@@ -784,16 +789,26 @@ public sealed partial class PreviewWindow
             var asked = new HashSet<uint>();
             while (answer is PreviewWireEffectAsk ask && ask.Page <= uint.MaxValue && asked.Add((uint)ask.Page))
             {
+                if (revision != openRequests.Revision)
+                    return;
                 uint unknown = (uint)ask.Page;
                 if (place.Page != unknown)
                     await Navigate(new(unknown), jump: false);
+                if (revision != openRequests.Revision)
+                    return;
                 var question = Phrase("preview-print-page", ("page", Number(unknown)));
-                if (await AskPageField(question, Word("preview-use-printed-page")) is not { } printed)
+                if (await AskPageField(question, Word("preview-use-printed-page")) is not { } printed ||
+                    revision != openRequests.Revision)
                     return;
                 await engine.Place(opened.Doc, place.Page == unknown ? place : new(unknown), printed, lifetime.Token);
+                if (revision != openRequests.Revision)
+                    return;
                 if (page?.Page == unknown)
                 {
-                    page = await engine.Page(opened.Doc, unknown, lifetime.Token);
+                    var refreshed = await engine.Page(opened.Doc, unknown, lifetime.Token);
+                    if (revision != openRequests.Revision)
+                        return;
+                    page = refreshed;
                     UpdateIndicator(page.Indicator);
                     pageInfo[unknown] = page;
                     if (visiblePages.TryGetValue(unknown, out var displayed))

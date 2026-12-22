@@ -46,11 +46,8 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
-    func testPreviewEventsCanCompleteBeforeTheStartedReplyAndAfterACancelledJob() async throws {
-        let fixture = try Fixture()
+    private func previewClient(_ fixture: Fixture) throws -> PreviewClient {
         let helper = fixture.root.appendingPathComponent("preview-engine")
-        let started = fixture.root.appendingPathComponent("started")
-        let cancelled = fixture.root.appendingPathComponent("cancelled")
         try #"""
         #!/bin/sh
         export LC_ALL=C
@@ -72,6 +69,18 @@ final class EngineClientTests: XCTestCase {
             *'"preview/cancel"'*)
               case "$request" in *'"job":7'*) touch cancelled ;; *) exit 2 ;; esac
               result='{"kind":"empty"}' ;;
+            *atlas.pdf*)
+              result='{"kind":"open","value":{"doc":1,"identity":"atlas","handle_key":"first","cite_enabled":true,"pages":9,"title":"Atlas","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
+            *'"preview/place"'*)
+              case "$request" in *'"printed":"xiv"'*) touch remembered ;; *) exit 4 ;; esac
+              result='{"kind":"empty"}' ;;
+            *'"preview/page"'*)
+              [ -e remembered ] || exit 5
+              result='{"kind":"page","value":{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","indicator":"xiv","description":"Page xiv"}}' ;;
+            *'"preview/act"'*)
+              case "$request" in *'"action":"cite"'*) ;; *) exit 6 ;; esac
+              case "$request" in *'"page":7'*) ;; *) exit 7 ;; esac
+              result='{"kind":"effect","value":{"kind":"added"}}' ;;
             *cancel.pdf*)
               result='{"kind":"started","job":7}'
               touch started ;;
@@ -89,7 +98,33 @@ final class EngineClientTests: XCTestCase {
         done
         """#.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
-        let client = PreviewClient(engine: fixture.client(binary: helper))
+        return PreviewClient(engine: fixture.client(binary: helper))
+    }
+
+    @MainActor
+    func testPreviewConfirmationSurvivesAlertDismissal() async throws {
+        let fixture = try Fixture()
+        let client = try previewClient(fixture)
+        let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("atlas.pdf")), pendingCitation: 7)
+        var added = 0
+        let reader = PreviewReader(client: client, request: request, connectedPicker: { true }, citeAdded: { added += 1 })
+        reader.setDocument(try await client.open(request), compact: true)
+        reader.applyOpen(reader.takeOpenRequest(), find: nil, reopening: false)
+        reader.printed = "xiv"
+        reader.confirmPage()
+        reader.cancelPage()
+        reader.confirmPage()
+        try await eventually(observed: reader.status) { added == 1 }
+        XCTAssertEqual(reader.pageInfo[7]?.label, "xiv")
+        XCTAssertNil(reader.askedPage)
+    }
+
+    @MainActor
+    func testPreviewEventsCanCompleteBeforeTheStartedReplyAndAfterACancelledJob() async throws {
+        let fixture = try Fixture()
+        let started = fixture.root.appendingPathComponent("started")
+        let cancelled = fixture.root.appendingPathComponent("cancelled")
+        let client = try previewClient(fixture)
         let first = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("cancel.pdf")))
         let opening = Task { try await client.open(first) }
         defer { opening.cancel() }

@@ -598,6 +598,7 @@ impl Shell {
             quote = None;
         }
         let explicit = open.library_file.map(PathBuf::from);
+        let view_kind = crate::LibraryView::app(explicit.is_some());
         let library = if item.is_some() && open.peek.is_none() {
             explicit
                 .clone()
@@ -629,7 +630,7 @@ impl Shell {
             target,
             printed: printed.clone(),
             quote,
-            library,
+            library: library.map(|source| (cx.settings.to_owned(), source, view_kind)),
             profile: cx.profile.take(),
         };
         let result = self.start(
@@ -872,7 +873,8 @@ impl Shell {
                 let reply = Reply::Open {
                     value: Box::new(Opened {
                         doc: pending.doc,
-                        identity: view.window_identity(source),
+                        identity: source.identity.clone(),
+                        handle_key: source.handle_key(&info.revision, view.library_file.as_deref()),
                         title: source.title.clone().unwrap_or_else(|| word("preview-window", &[])),
                         authors: source.authors.clone(),
                         year: source.year.clone(),
@@ -1044,6 +1046,26 @@ impl Reading {
                 rects,
             }],
         ))
+    }
+}
+
+impl PreviewSource {
+    fn handle_key(&self, revision: &Fingerprint, library_file: Option<&std::path::Path>) -> Fingerprint {
+        // Include the file stamp checked by check_snapshot even for byte-identical replacements.
+        let stamp = self.stamp.map(|stamp| stamp.fingerprint());
+        let library_file = library_file.map(|file| Fingerprint::of_bytes(file.as_os_str().as_encoded_bytes()));
+        // Only the item key can contain a colon, so it comes last.
+        let key = format!(
+            "{}:{}:{}:{}:{}:{}:{}",
+            self.identity.as_str(),
+            revision.as_str(),
+            library_file.as_ref().map_or("", Fingerprint::as_str),
+            self.library_revision.as_ref().map_or("", Fingerprint::as_str),
+            stamp.as_ref().map_or("", Fingerprint::as_str),
+            self.reference.as_ref().map_or("", |item| item.library.as_str()),
+            self.reference.as_ref().map_or("", |item| item.key.as_str()),
+        );
+        Fingerprint::of_bytes(key.as_bytes())
     }
 }
 
@@ -1684,6 +1706,37 @@ fn quote_rtf(quote: &str, citation: &str) -> Option<String> {
 mod tests {
     use super::*;
     use ibis_core::contract::LibraryId;
+
+    #[test]
+    fn reader_handle_key_tracks_the_authorized_snapshot() {
+        let root = crate::test_support::scratch().unwrap();
+        let file = root.path().join("atlas.pdf");
+        std::fs::write(&file, b"%PDF-invented").unwrap();
+        let (mut source, revision, _) = Engine::new()
+            .unwrap()
+            .preview_snapshot(PreviewTarget::File(file), &Cancellation::default())
+            .unwrap();
+        source.reference = Some(ItemRef {
+            library: LibraryId::digest(b"invented"),
+            key: "atlas".into(),
+        });
+        source.library_revision = Some(Fingerprint::of_bytes(b"first"));
+        let key = source.handle_key(&revision, None);
+        source.title = Some("Atlas".into());
+        assert_eq!(key, source.handle_key(&revision, None));
+        assert_ne!(key, source.handle_key(&Fingerprint::of_bytes(b"new bytes"), None));
+        source.library_revision = Some(Fingerprint::of_bytes(b"second"));
+        assert_ne!(key, source.handle_key(&revision, None));
+        source.library_revision = Some(Fingerprint::of_bytes(b"first"));
+        source.reference.as_mut().unwrap().key = "map".into();
+        assert_ne!(key, source.handle_key(&revision, None));
+        source.reference.as_mut().unwrap().key = "atlas".into();
+        let stamp = source.stamp.take();
+        assert_ne!(key, source.handle_key(&revision, None));
+        source.stamp = stamp;
+        source.identity = Fingerprint::of_bytes(b"other attachment");
+        assert_ne!(key, source.handle_key(&revision, None));
+    }
 
     #[test]
     fn text_find_treats_page_prefix_as_document_text() {

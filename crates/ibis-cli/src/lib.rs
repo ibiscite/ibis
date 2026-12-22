@@ -2094,7 +2094,14 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
     if name == "serve" {
         return serve(engine, matches, args, defaults, input, output);
     }
-    let OpenedLibraries { names, tokens } = open_libraries(&backend, matches, name, defaults)?;
+    let OpenedLibraries { names, tokens, warning } = open_libraries(&backend, matches, name, defaults)?;
+    if let Some(warning) = warning {
+        write_stream(
+            errors,
+            format!("ibis: {}\n", terminal_display(&warning.sentence())).as_bytes(),
+        )
+        .map_err(|error| Failure::new(ErrorCode::Internal, human::write_failure(&error)))?;
+    }
     if name == "sources" {
         return Ok(Execution::Result(
             local(sources::run(engine, matches, args, &names, &tokens)?),
@@ -2194,7 +2201,7 @@ impl<'a> ServedLibraries<'a> {
 
     fn configure(&self, engine: Engine) -> Engine {
         match self.app.as_ref().and_then(|app| app.choice.as_ref().ok()) {
-            Some(app) => app.selection.configure(engine),
+            Some(app) => engine.with_zotero_better_bibtex(app.better_bibtex),
             None => engine,
         }
     }
@@ -2217,6 +2224,7 @@ impl<'a> ServedLibraries<'a> {
 
 #[derive(Default)]
 struct OpenedLibraries {
+    warning: Option<Failure>,
     names: std::collections::BTreeMap<String, String>,
     tokens: std::collections::BTreeMap<LibraryId, String>,
 }
@@ -2230,6 +2238,16 @@ fn open_libraries(
     defaults: Defaults,
 ) -> Result<OpenedLibraries, Failure> {
     open_libraries_using(engine, matches, name, defaults, app_libraries::load)
+}
+
+fn union<T: Clone + Eq>(named: &mut Vec<T>, chosen: &[T]) -> Vec<T> {
+    let mut all = std::mem::take(named);
+    for id in chosen {
+        if !all.contains(id) {
+            all.push(id.clone());
+        }
+    }
+    all
 }
 
 fn open_libraries_using(
@@ -2298,9 +2316,18 @@ fn open_libraries_using(
     let online_only = matches
         .subcommand_matches("verify")
         .is_some_and(|verify| verify.get_flag("online"));
+    let mut saved_only = false;
     let app = if asked || (defaults == Defaults::App && !named && reads_app) {
         match load_app() {
             Ok(app) => Some(app),
+            Err(failure)
+                if name != "mcp"
+                    && failure.engine_error().reason == Some(ErrorReason::NoLibraryChosen)
+                    && ibis_engine::library::store::LocalLibrary::last_save().is_some() =>
+            {
+                saved_only = true;
+                None
+            }
             Err(failure)
                 if online_only && !asked && failure.engine_error().reason == Some(ErrorReason::NoLibraryChosen) =>
             {
@@ -2311,8 +2338,10 @@ fn open_libraries_using(
     } else {
         None
     };
-    let named_files = files.clone();
-    let selection = app_libraries::Selection {
+    use ibis_engine::settings::LibrarySetting::*;
+    let mut selection = app_libraries::Selection {
+        chosen: app.as_ref().map(|app| app.source.clone()),
+        saved_only,
         files,
         adapter_directory: (!sources.is_empty() || transient)
             .then(|| std::env::current_dir().ok())
@@ -2323,12 +2352,29 @@ fn open_libraries_using(
             .into_iter()
             .chain(named_groups.iter().copied().map(ZoteroLibrary::Group))
             .collect(),
-        zotero_profile: source_values::<String>(matches, "zotero-profile").pop(),
+        zotero_profile: source_values::<String>(matches, "zotero-profile")
+            .pop()
+            .or_else(|| app.as_ref()?.profile.clone()),
         zotero_web: web,
-        better_bibtex: (app.is_none() && defaults == Defaults::App && (named_personal || !named_groups.is_empty()))
-            .then(app_libraries::better_bibtex),
+        better_bibtex: app.as_ref().map(|app| app.better_bibtex).or_else(|| {
+            (defaults == Defaults::App && (named_personal || !named_groups.is_empty()))
+                .then(app_libraries::better_bibtex)
+        }),
+    };
+    // Explicit inputs take precedence. Each manager replaces its whole
+    // selection on open, so request the union in a single read.
+    match &mut selection.chosen {
+        Some(Bibtex(file)) if selection.files.contains(file) => selection.chosen = None,
+        Some(Zotero(groups)) if !selection.zotero.is_empty() => {
+            let all = union(&mut selection.zotero, groups.libraries());
+            *groups = ibis_engine::settings::ZoteroLibraries::new(all).ok_or(EngineError::new(ErrorCode::BadInput))?;
+        }
+        Some(ZoteroWeb(groups)) if !selection.zotero_web.is_empty() => {
+            let all = union(&mut selection.zotero_web, groups.libraries());
+            *groups = ibis_engine::settings::WebLibraries::new(all).ok_or(EngineError::new(ErrorCode::BadInput))?;
+        }
+        _ => {}
     }
-    .with_app(app.as_ref());
     if let Some(path) = selection.files.iter().find(|path| path.to_str().is_none()) {
         return Err(Failure::new(
             ErrorCode::BadInput,
@@ -2338,42 +2384,57 @@ fn open_libraries_using(
             ),
         ));
     }
-    if matches!(engine, Backend::Remote(_)) {
-        engine.select(
-            app_libraries::Selection {
-                files: headless::selection_paths(&selection.files),
-                ..selection.clone()
-            },
-            match (name, transient) {
-                (_, true) => headless::Lifetime::Transient,
-                ("mcp", false) => headless::Lifetime::Session,
-                _ => headless::Lifetime::Shared,
-            },
-            reads_attachment_text(matches),
-        )?;
-    }
-    // A path named on the command line is the person's own, even if the app chose it too.
-    let chosen_in = |path: &PathBuf| app.as_ref().filter(|_| !named_files.contains(path)).map(|app| app.app);
-    for path in &selection.files {
-        let chosen = chosen_in(path);
-        // A path the app chose is never shown: agents read these messages too.
-        // The file is named even when the engine gives a reason: several may be open.
-        let message = |error| match chosen {
-            Some(app) => cli(
-                "cli-chosen-library-unopened",
-                &[("app", app), ("reason", &human::file_reason(path, error))],
-            ),
-            None => human::file_failure(path, error),
+    let zotero_failure = |error: EngineError| {
+        let profiles = if error.reason == Some(ErrorReason::ZoteroProfileNeeded) {
+            zotero_profiles(engine, &cancel)
+        } else {
+            vec![]
         };
+        zotero_open_failure(error, &profiles)
+    };
+    let explain = |error, id| match &selection.chosen {
+        Some(Bibtex(path)) => Failure::explained(
+            error,
+            cli(
+                id,
+                &[
+                    ("app", ibis_engine::settings::APP),
+                    ("reason", &human::file_reason(path, error)),
+                ],
+            ),
+        ),
+        Some(Zotero(_)) => zotero_failure(error),
+        Some(ZoteroWeb(_)) => zotero_web::open_failure(error),
+        None => Failure::from(error),
+    };
+    let lifetime = match name {
+        "mcp" => headless::Lifetime::Session,
+        _ if transient || (asked && named) => headless::Lifetime::Transient,
+        _ => headless::Lifetime::Shared,
+    };
+    let mut scope = selection.clone();
+    scope.files = headless::selection_paths(&selection.files);
+    let warning = engine
+        .select(scope, lifetime, reads_attachment_text(matches))
+        .map_err(|error| explain(error, "cli-chosen-library-unopened"))?
+        .map(|error| explain(error, "cli-chosen-library-saved"));
+    if let Some(app) = &app
+        && selection.chosen.is_some()
+    {
+        for library in engine.libraries()?.libraries {
+            let shown = match library.zotero {
+                Some(ZoteroLibrary::Group(group)) => format!("Zotero group {group} (chosen in {})", app.app),
+                Some(_) => format!("Zotero (chosen in {})", app.app),
+                None => format!("Library chosen in {}", app.app),
+            };
+            names.insert(library.id.as_str().to_owned(), shown);
+        }
+    }
+    for path in &selection.files {
         let library = engine
             .open_file(path, &cancel)
-            .map_err(|error| Failure::explained(error, message(error)))?;
-        // Library ids are digests, never locations; people see the path they gave.
-        let shown = match chosen {
-            Some(app) => format!("Library chosen in {app}"),
-            None => path.display().to_string(),
-        };
-        names.entry(library.as_str().to_owned()).or_insert(shown);
+            .map_err(|error| Failure::explained(error, human::file_failure(path, error)))?;
+        names.insert(library.as_str().to_owned(), path.display().to_string());
     }
     for source in &selection.adapters {
         let (name, library) = split_source(source);
@@ -2382,55 +2443,22 @@ fn open_libraries_using(
         names.insert(info.id.as_str().to_owned(), source.clone());
         tokens.insert(info.id, token);
     }
-    if let Some(request) = selection.zotero_request() {
-        let params = serde_json::to_value(request).map_err(|_| EngineError::new(ErrorCode::Internal))?;
+    if !selection.zotero.is_empty() {
+        let params = json!({"action":"open-zotero","libraries":selection.zotero,"profile":selection.zotero_profile,"reload":false});
         let configured = match engine {
-            Backend::Local(engine) => Some(selection.configure(Engine::clone(engine))),
+            Backend::Local(engine) => {
+                Some(Engine::clone(engine).with_zotero_better_bibtex(selection.better_bibtex.unwrap_or(true)))
+            }
             Backend::Remote(_) => None,
         };
         let local = configured.as_ref().map(Backend::Local);
-        let engine = local.as_ref().unwrap_or(engine);
-        // A Zotero failure keeps its own wording with a reason too, so the
-        // profiles a person can name are listed beside it.
-        dispatch(engine, Method::Libraries, &params, &cancel).map_err(|error| {
-            let profiles = if error.reason == Some(ErrorReason::ZoteroProfileNeeded) {
-                zotero_profiles(engine, &cancel)
-            } else {
-                vec![]
-            };
-            zotero_open_failure(error, &profiles)
-        })?;
-        // Each Zotero library is the app's only when the app chose it and the command line did not.
-        if let Some(app) = &app {
-            for library in engine.libraries()?.libraries {
-                if library.zotero.is_none() {
-                    continue;
-                }
-                let group = match library.zotero {
-                    Some(ZoteroLibrary::Group(id)) => Some(id),
-                    _ => None,
-                };
-                let (chosen, shown) = match group {
-                    Some(group) => (
-                        app.selection.zotero.contains(&ZoteroLibrary::Group(group)) && !named_groups.contains(&group),
-                        format!("Zotero group {group} (chosen in {})", app.app),
-                    ),
-                    None => (
-                        app.selection.zotero.contains(&ZoteroLibrary::User) && !named_personal,
-                        format!("Zotero (chosen in {})", app.app),
-                    ),
-                };
-                if chosen {
-                    names.insert(library.id.as_str().to_owned(), shown);
-                }
-            }
-        }
+        dispatch(local.as_ref().unwrap_or(engine), Method::Libraries, &params, &cancel).map_err(zotero_failure)?;
     }
-    if let Some(request) = selection.web_request() {
-        let params = serde_json::to_value(request).map_err(|_| EngineError::new(ErrorCode::Internal))?;
+    if !selection.zotero_web.is_empty() {
+        let params = json!({"action":"open-zotero-web","libraries":selection.zotero_web,"reload":false});
         dispatch(engine, Method::Libraries, &params, &cancel).map_err(zotero_web::open_failure)?;
     }
-    Ok(OpenedLibraries { names, tokens })
+    Ok(OpenedLibraries { names, tokens, warning })
 }
 
 /// Runs an engine method once its libraries are open.
