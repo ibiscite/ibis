@@ -63,7 +63,7 @@ final class PreviewReaderTests: XCTestCase {
         let state = PreviewLinkState(initial, request: { request in
             requests.append(request)
             if case .search(let query) = request.command { return .link(value: dialog(query, 2)) }
-            return .linked(authors: nil, citeEnabled: true, doc: 7, handleKey: "linked", reference: .init(key: "tides", library: "atlas"),
+            return .linked(authors: nil, citeEnabled: true, doc: 7, reference: .init(key: "tides", library: "atlas"),
                            title: "Tides", year: nil, zotero: false)
         }, finish: { _ in linked.fulfill() })
         let observation = state.$dialog.sink { if $0.turn == 2 { rows.fulfill() } }
@@ -98,7 +98,7 @@ final class PreviewReaderTests: XCTestCase {
         var document = looseDocument()
         let anchor = document.anchor
         let reference = ItemRef(key: "tides", library: "atlas")
-        let reply = PreviewWireReply.linked(authors: nil, citeEnabled: true, doc: 9, handleKey: "linked", reference: reference,
+        let reply = PreviewWireReply.linked(authors: nil, citeEnabled: true, doc: 9, reference: reference,
                                             title: "Tides", year: nil, zotero: false)
         document.applyLink(.empty, in: document.doc)
         document.applyLink(reply, in: .init(id: 9, generation: 5))
@@ -107,7 +107,7 @@ final class PreviewReaderTests: XCTestCase {
         XCTAssertEqual(document.handleKey, "loose")
         document.applyLink(reply, in: document.doc)
         XCTAssertEqual(document.reference, reference)
-        XCTAssertEqual(document.handleKey, "linked")
+        XCTAssertEqual(document.handleKey, "loose")
         XCTAssertTrue(document.matches(looseDocument()))
         XCTAssertEqual(document.anchor, anchor)
     }
@@ -132,7 +132,7 @@ final class PreviewReaderTests: XCTestCase {
                 throw EngineClient.Rejected(code: -32602, data: .init(citationError: nil, code: .badInput,
                     reason: nil, text: "Invented refusal"))
             }
-            return .linked(authors: "B. Reed", citeEnabled: true, doc: 9, handleKey: "linked", reference: item,
+            return .linked(authors: "B. Reed", citeEnabled: true, doc: 9, reference: item,
                            title: "Tides", year: "2026", zotero: false)
         }, finish: { reply in
             if let reply { document.applyLink(reply, in: document.doc) }

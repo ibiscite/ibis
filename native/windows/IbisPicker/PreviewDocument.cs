@@ -20,7 +20,6 @@ internal sealed record WinPreviewDoc(object Connection, ulong Doc, string Identi
 
     internal WinPreviewDoc Linked(PreviewWireReplyLinked result) => this with
     {
-        HandleKey = result.HandleKey,
         Title = result.Title, Authors = result.Authors, Year = result.Year,
         Reference = result.Reference, Zotero = result.Zotero,
         CiteEnabled = result.CiteEnabled, LinkLabel = null,

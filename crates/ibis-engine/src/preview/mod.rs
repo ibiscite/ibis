@@ -93,15 +93,10 @@ pub struct PreviewDocument {
 }
 
 impl PreviewDocument {
-    fn reference_current(&self, engine: &Engine) -> Result<bool, EngineError> {
-        let Some(item) = &self.source.reference else {
+    fn attachment_current(&self, engine: &Engine) -> Result<bool, EngineError> {
+        let (Some(_), Some(item)) = (&self.source.selected, &self.source.reference) else {
             return Ok(true);
         };
-        // Loose files have no attachment generation. Local citations validate
-        // their expected fingerprint against the committed record at use.
-        if self.local {
-            return Ok(true);
-        }
         Ok(self.source.library_revision.as_ref() == Some(&engine.reader_generation(&item.library)?))
     }
 }
@@ -140,6 +135,7 @@ pub enum PreviewWork {
     Link {
         doc: Arc<PreviewDocument>,
         restore_only: bool,
+        need_labels: bool,
         settings: PathBuf,
         library: Option<crate::settings::LibrarySetting>,
         profile: Option<String>,
@@ -163,15 +159,25 @@ pub enum PreviewWork {
     },
 }
 
+pub enum LinkSource {
+    Libraries(Vec<ibis_core::contract::LibraryId>),
+    Unavailable,
+    Unchecked,
+}
+
 pub enum PreviewResult {
     Opened(Arc<PreviewDocument>),
-    Restored(Option<Arc<PreviewDocument>>),
+    NoLink,
+    Restored {
+        doc: Arc<PreviewDocument>,
+        labels: Option<Vec<Option<String>>>,
+    },
     Link {
         prior: Option<ItemRef>,
-        file: Option<ibis_core::contract::LibraryId>,
+        source: LinkSource,
         details: Option<Box<ibis_sources::pdf::PdfDetails>>,
         local: Option<Box<Engine>>,
-        source_unavailable: bool,
+        saved_at: Option<std::time::SystemTime>,
     },
     Page(PageInfo),
     Outline(Vec<Bookmark>),
@@ -326,6 +332,15 @@ fn page(renderer: &mut Renderer, n: u32, stopped: &dyn Fn() -> bool) -> Result<P
 }
 
 impl Document {
+    fn labels(&self, engine: &Engine, pages: u32, stopped: &dyn Fn() -> bool) -> Vec<Option<String>> {
+        engine
+            .pdf_reader()
+            .and_then(|reader| reader.snapshot_labels(self.snapshot.clone(), stopped).ok())
+            .filter(|pdf| pdf.pages == pages)
+            .and_then(|pdf| pdf.labels)
+            .unwrap_or_default()
+    }
+
     fn run(
         &self,
         task: PreviewWork,
@@ -340,13 +355,15 @@ impl Document {
         if let PreviewWork::Link {
             doc,
             restore_only,
+            need_labels,
             settings,
             library,
             profile,
         } = task
         {
             let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
-            return Ok(links::prepare(
+            let pages = doc.pages;
+            let mut result = links::prepare(
                 doc,
                 &settings,
                 engine,
@@ -359,7 +376,12 @@ impl Document {
                         .snapshot_details(self.snapshot.clone(), &stopped)
                         .ok()
                 }),
-            )?);
+            )?;
+            if need_labels && let PreviewResult::Restored { labels, .. } = &mut result {
+                *labels = Some(self.labels(engine, pages, &stopped));
+                cancel.check()?;
+            }
+            return Ok(result);
         }
         let mut guard = self.renderer.recover_lock();
         let renderer = guard.as_mut().ok_or(PreviewError::Stale)?;
@@ -377,13 +399,7 @@ impl Document {
                 return stage_print(&output.bytes, cancel);
             }
             PreviewWork::Labels => {
-                let n = renderer.pages() as usize;
-                let labels = engine
-                    .pdf_reader()
-                    .and_then(|reader| reader.snapshot_labels(self.snapshot.clone(), &stopped).ok())
-                    .filter(|pdf| pdf.pages as usize == n)
-                    .and_then(|pdf| pdf.labels)
-                    .unwrap_or_default();
+                let labels = self.labels(engine, renderer.pages(), &stopped);
                 cancel.check()?;
                 return Ok(PreviewResult::Labels(labels));
             }

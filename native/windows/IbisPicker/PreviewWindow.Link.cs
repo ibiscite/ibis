@@ -41,7 +41,7 @@ public sealed partial class PreviewWindow
         var error = Line();
         AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Assertive);
         AutomationProperties.SetLiveSetting(count, AutomationLiveSetting.Polite);
-        var body = new StackPanel { Spacing = LayoutTokens.GapRelated, Children = { search, notice, count, list, create, error } };
+        var body = new StackPanel { Spacing = DesignTokens.GapRelated, Children = { search, notice, count, list, create, error } };
         var dialog = new ContentDialog
         {
             Content = body, FlowDirection = Layout.FlowDirection,
@@ -178,7 +178,7 @@ public sealed partial class PreviewWindow
         Draw(initial);
         dialog.Opened += (_, _) => search.Focus(FocusState.Programmatic);
         dialog.Closing += (_, _) => Cancel();
-        dialog.PrimaryButtonClick += (_, args) =>
+        dialog.PrimaryButtonClick += (sender, args) =>
         {
             args.Cancel = true;
             _ = Send(new PreviewWireLinkCommandConfirm());
@@ -211,7 +211,7 @@ public sealed partial class PreviewWindow
                 UpdateConfirm();
             });
         };
-        search.KeyDown += (_, args) =>
+        search.KeyDown += (sender, args) =>
         {
             if (composing || args.Handled || args.Key is not (VirtualKey.Up or VirtualKey.Down or VirtualKey.Enter))
                 return;

@@ -254,7 +254,7 @@ impl PreviewSession {
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(RenderError::Damaged.into()),
             Ok(result) => result.and_then(|done| match done {
                 Completion::Opened(doc) => {
-                    if !doc.info.reference_current(&self.engine)? {
+                    if !doc.info.attachment_current(&self.engine)? {
                         return Err(PreviewError::Stale);
                     }
                     let result = PreviewResult::Opened(doc.info.clone());
@@ -364,6 +364,27 @@ impl Queue {
 }
 
 #[cfg(test)]
+impl PreviewSession {
+    pub(super) fn install_test_document(
+        &mut self,
+        view: PreviewView,
+        generation: u64,
+        info: Arc<PreviewDocument>,
+        bytes: Vec<u8>,
+    ) {
+        let document = Arc::new(Document {
+            revision: info.revision.clone(),
+            snapshot: Arc::new(bytes),
+            cache: self.shared.cache.clone(),
+            renderer: Mutex::default(),
+        });
+        let current = self.views.get_mut(&view).unwrap();
+        current.generation = generation;
+        current.document = Some(Installed { document, info });
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -388,16 +409,7 @@ mod tests {
             at: None,
             hit: None,
         });
-        let document = Arc::new(Document {
-            revision: revision.clone(),
-            snapshot: Arc::new(bytes),
-            cache: pool.shared.cache.clone(),
-            renderer: Mutex::default(),
-        });
-        session.views.get_mut(&view).unwrap().document = Some(Installed {
-            document,
-            info: info.clone(),
-        });
+        session.install_test_document(view, 0, info.clone(), bytes);
         // Hold the queue until after the caller can read the opened document.
         pool.queue.0.recover_lock().active = WORKERS;
         let job = session
@@ -407,6 +419,7 @@ mod tests {
                 PreviewWork::Link {
                     doc: info,
                     restore_only: true,
+                    need_labels: false,
                     settings: root.path().join("settings.json"),
                     library: None,
                     profile: None,
@@ -416,10 +429,7 @@ mod tests {
         assert_eq!(session.document(view, 0).unwrap().revision, revision);
         assert!(pool.queue.0.recover_lock().waiting[0].revision.is_none());
         pool.queue.drain();
-        assert!(matches!(
-            session.finish(job).unwrap().result,
-            Ok(PreviewResult::Restored(None))
-        ));
+        assert!(matches!(session.finish(job).unwrap().result, Ok(PreviewResult::NoLink)));
     }
 
     #[test]

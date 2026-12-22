@@ -283,7 +283,6 @@ pub enum PreviewReply {
     },
     Linked {
         doc: u64,
-        handle_key: Fingerprint,
         reference: ItemRef,
         title: String,
         authors: Option<String>,

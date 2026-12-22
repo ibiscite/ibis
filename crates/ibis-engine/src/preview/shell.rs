@@ -48,8 +48,7 @@ enum ReplyTo {
     },
     Select(Select),
     Act(Act),
-    Link,
-    RestoreLink,
+    Link(Act),
     ShareRegion,
     Print,
     ReadPage,
@@ -431,14 +430,22 @@ impl Shell {
                 if (act.review.is_some() || act.note.is_some()) && !matches!(act.action, Action::Highlight) {
                     return Err(ErrorCode::BadInput.into());
                 }
+                let citing = matches!(
+                    act.action,
+                    Action::Cite | Action::CiteSelection | Action::CopyWithCitation
+                );
+                if act
+                    .page
+                    .into_iter()
+                    .chain(act.from_page)
+                    .any(|p| !(1..=count).contains(&p))
+                {
+                    return Err(ErrorCode::BadInput.into());
+                }
                 let restore_only = matches!(act.action, Action::RestoreLink);
                 if restore_only
                     || matches!(act.action, Action::LinkReference)
-                    || (info.source.reference.is_none()
-                        && matches!(
-                            act.action,
-                            Action::Cite | Action::CiteSelection | Action::CopyWithCitation
-                        ))
+                    || (info.source.reference.is_none() && citing)
                 {
                     if info.source.selected.is_some() {
                         return Err(ErrorCode::BadInput.into());
@@ -446,20 +453,15 @@ impl Shell {
                     if info.source.reference.is_some() {
                         return view.linked(doc, cx.engine);
                     }
-                    if restore_only
-                        && (view.dialog.is_some()
-                            || self
-                                .pending
-                                .values()
-                                .any(|job| job.doc == doc && matches!(job.reply, ReplyTo::Link | ReplyTo::RestoreLink)))
-                    {
-                        return Ok(Reply::Empty {});
-                    }
-                    if self
-                        .pending
-                        .values()
-                        .any(|job| job.doc == doc && matches!(job.reply, ReplyTo::Link))
-                    {
+                    let mut pending = self.pending.values().filter_map(|job| match &job.reply {
+                        ReplyTo::Link(request) if job.doc == doc => Some(request.action),
+                        _ => None,
+                    });
+                    if restore_only {
+                        if view.dialog.is_some() || pending.any(|action| matches!(action, Action::RestoreLink)) {
+                            return Ok(Reply::Empty {});
+                        }
+                    } else if pending.any(|action| !matches!(action, Action::RestoreLink)) {
                         return Err(ErrorCode::BadInput.into());
                     }
                     view.authorize(cx.engine)?;
@@ -469,20 +471,13 @@ impl Shell {
                     let work = PreviewWork::Link {
                         doc: info.clone(),
                         restore_only,
+                        need_labels: citing && view.labels.is_none(),
                         settings: cx.settings.into(),
                         library: view.link_library(cx.library),
                         profile: cx.profile,
                     };
                     self.session.as_mut().ok_or_else(unavailable)?.use_engine(cx.engine);
-                    return self.start(
-                        doc,
-                        work,
-                        if restore_only {
-                            ReplyTo::RestoreLink
-                        } else {
-                            ReplyTo::Link
-                        },
-                    );
+                    return self.start(doc, work, ReplyTo::Link(act));
                 }
                 if matches!(act.action, Action::ReadPage | Action::Print) {
                     view.authorize(cx.engine)?;
@@ -526,24 +521,10 @@ impl Shell {
                         },
                         ReplyTo::ShareRegion,
                     )
+                } else if (citing || matches!(act.action, Action::Highlight)) && view.labels.is_none() {
+                    (PreviewWork::Labels, ReplyTo::Act(act))
                 } else {
-                    if act
-                        .page
-                        .into_iter()
-                        .chain(act.from_page)
-                        .any(|p| !(1..=count).contains(&p))
-                    {
-                        return Err(ErrorCode::BadInput.into());
-                    }
-                    if matches!(
-                        act.action,
-                        Action::Cite | Action::CiteSelection | Action::CopyWithCitation | Action::Highlight
-                    ) && view.labels.is_none()
-                    {
-                        (PreviewWork::Labels, ReplyTo::Act(act))
-                    } else {
-                        return view.act(act, &mut cx);
-                    }
+                    return view.act(act, &mut cx);
                 }
             }
             _ => return Err(ErrorCode::Usage.into()),
@@ -990,7 +971,18 @@ impl Shell {
                 view.print = Some((id, file));
                 Ok(effect(Effect::Print { path, lease: id }))
             }
-            (ReplyTo::Link | ReplyTo::RestoreLink, result) => view.finish_link(pending.doc, cx, result),
+            (ReplyTo::Link(act), result) => {
+                let reply = view.finish_link(pending.doc, cx, result)?;
+                if matches!(reply, Reply::Linked { .. })
+                    && matches!(
+                        act.action,
+                        Action::Cite | Action::CiteSelection | Action::CopyWithCitation
+                    )
+                {
+                    return view.act(act, cx);
+                }
+                Ok(reply)
+            }
             (ReplyTo::Act(act), PreviewResult::Labels(labels)) => {
                 view.labels = Some(labels);
                 view.act(act, cx)
@@ -1054,17 +1046,24 @@ impl PreviewSource {
         // Include the file stamp checked by check_snapshot even for byte-identical replacements.
         let stamp = self.stamp.map(|stamp| stamp.fingerprint());
         let library_file = library_file.map(|file| Fingerprint::of_bytes(file.as_os_str().as_encoded_bytes()));
-        // Only the item key can contain a colon, so it comes last.
-        let key = format!(
-            "{}:{}:{}:{}:{}:{}:{}",
+        let mut key = format!(
+            "{}:{}:{}:{}",
             self.identity.as_str(),
             revision.as_str(),
-            library_file.as_ref().map_or("", Fingerprint::as_str),
-            self.library_revision.as_ref().map_or("", Fingerprint::as_str),
             stamp.as_ref().map_or("", Fingerprint::as_str),
-            self.reference.as_ref().map_or("", |item| item.library.as_str()),
-            self.reference.as_ref().map_or("", |item| item.key.as_str()),
+            library_file.as_ref().map_or("", Fingerprint::as_str),
         );
+        // Only library attachments change handles when their record changes.
+        if self.selected.is_some()
+            && let Some(item) = &self.reference
+        {
+            key.push_str(&format!(
+                ":{}:{}:{}",
+                self.library_revision.as_ref().map_or("", Fingerprint::as_str),
+                item.library.as_str(),
+                item.key.as_str()
+            ));
+        }
         Fingerprint::of_bytes(key.as_bytes())
     }
 }
@@ -1073,7 +1072,7 @@ impl View {
     fn authorize(&self, engine: &Engine) -> Result<&PreviewDocument, EngineError> {
         let doc = self.info.as_deref().ok_or(ErrorCode::NotFound)?;
         check_snapshot(&doc.source)?;
-        if !doc.reference_current(engine)? {
+        if !doc.attachment_current(engine)? {
             return Err(EngineError::because(
                 ErrorCode::SourceUnavailable,
                 ErrorReason::FileChanging,
@@ -1374,7 +1373,11 @@ impl View {
             && !info.local
             && let Some(picker) = &mut cx.picker
         {
-            picker.stage_preview(cx.engine, &item, locator.clone())?;
+            // Direct citations pass expected_cite below. Staging needs the same check.
+            if cx.engine.snapshot()?.get(&item).map(|row| &row.fingerprints.cite) != info.source.cite.as_ref() {
+                return Err(links::changed());
+            }
+            picker.stage_preview(cx.engine, &item, locator)?;
             return Ok(effect(Effect::Added {}));
         }
         let request = CitationRequest {
@@ -1720,6 +1723,7 @@ mod tests {
             library: LibraryId::digest(b"invented"),
             key: "atlas".into(),
         });
+        source.selected = Some(Fingerprint::of_bytes(b"attachment"));
         source.library_revision = Some(Fingerprint::of_bytes(b"first"));
         let key = source.handle_key(&revision, None);
         source.title = Some("Atlas".into());

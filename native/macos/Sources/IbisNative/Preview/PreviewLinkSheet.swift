@@ -72,7 +72,7 @@ final class PreviewLinkState: ObservableObject, Identifiable {
                             dialog = value
                             error = nil
                         }
-                    case .linked(_, _, let doc, _, _, _, _, _):
+                    case .linked(_, _, let doc, _, _, _, _):
                         guard doc == dialog.doc else { throw CocoaError(.fileReadCorruptFile) }
                         closed = true
                         finish(reply)

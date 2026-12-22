@@ -4698,6 +4698,7 @@ preview-link-confirm = Link
 preview-link-create-confirm = Create and Link
 preview-link-cancel = Cancel
 preview-link-empty = No matching references
+preview-link-unchecked = Ibis can’t check the saved reference right now. Your link is still saved. Reopen the original library to check it.
 preview-link-unavailable = The selected library is unavailable. You can still use references saved in Ibis.
 preview-link-id = Matching identifier
 preview-link-title = Matching title

@@ -3709,6 +3709,7 @@ enum SettingsDeclaration {
         "preview-link-search": .previewLinkSearch,
         "preview-link-title": .previewLinkTitle,
         "preview-link-unavailable": .previewLinkUnavailable,
+        "preview-link-unchecked": .previewLinkUnchecked,
         "preview-loading": .previewLoading,
         "preview-matches": .previewMatches,
         "preview-next-match": .previewNextMatch,

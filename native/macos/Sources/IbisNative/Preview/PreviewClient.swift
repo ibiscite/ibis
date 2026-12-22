@@ -33,7 +33,7 @@ struct PreviewDocumentHandle: Hashable, Sendable {
 struct PreviewDocumentInfo {
     let doc: PreviewDocumentHandle
     let identity: String
-    var handleKey: String
+    let handleKey: String
     var title: String
     var authors: String?
     var year: String?
@@ -72,9 +72,8 @@ struct PreviewDocumentInfo {
 
     mutating func applyLink(_ reply: PreviewWireReply, in opened: PreviewDocumentHandle) {
         guard doc == opened, self.reference == nil,
-              case .linked(let authors, let enabled, let id, let handleKey, let reference, let title, let year, let zotero) = reply,
+              case .linked(let authors, let enabled, let id, let reference, let title, let year, let zotero) = reply,
               id == doc.id else { return }
-        self.handleKey = handleKey
         self.reference = reference
         self.title = title
         self.authors = authors

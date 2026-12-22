@@ -52,64 +52,104 @@ pub(super) fn prepare(
     cancel: &Cancellation,
     details: Option<impl FnOnce() -> Option<ibis_sources::pdf::PdfDetails>>,
 ) -> Result<PreviewResult, EngineError> {
-    let db = LocalLibrary::existing(&crate::settings::library_root(settings)?)?;
+    let root = crate::settings::library_root(settings)?;
+    let saved_at = LocalLibrary::saved_at(&root);
+    let db = LocalLibrary::existing(&root)?;
     let prior = match db.as_ref() {
         Some(db) if db.table_exists(None, "reader_links").map_err(unavailable)? => lookup(db, &doc)?,
         _ => None,
     };
     if prior.is_none() && details.is_none() {
-        return Ok(PreviewResult::Restored(None));
+        return Ok(PreviewResult::NoLink);
     }
-    let is_local = match (&db, &prior) {
-        (Some(db), Some(item)) => item.library == library_id(db)?,
-        _ => false,
-    };
-    let local = db
+    let local_id = db.as_ref().map(library_id).transpose()?;
+    let is_local = prior
         .as_ref()
-        .filter(|_| is_local || details.is_some())
-        .map(committed)
-        .transpose()?;
+        .is_some_and(|item| Some(&item.library) == local_id.as_ref());
+    let local = db.as_ref().filter(|_| is_local).map(committed).transpose()?;
     if is_local && let (Some(item), Some(local)) = (&prior, &local) {
         if local.snapshot()?.get(item).is_some() {
             let info = Arc::make_mut(&mut doc);
             info.source.bind(local, item)?;
             info.local = true;
-            return Ok(PreviewResult::Restored(Some(doc)));
+            return Ok(PreviewResult::Restored { doc, labels: None });
         }
         if details.is_none() {
-            return Ok(PreviewResult::Restored(None));
+            return Ok(PreviewResult::NoLink);
         }
     }
     let opened = match library {
         Some(LibrarySetting::Bibtex(path)) => engine.open_file_id(path, cancel).map(Some),
         Some(other) => crate::picker::open_library(engine, other, false, profile, cancel).map(|()| None),
+        // An open picker already owns its selected libraries.
         None => Ok(None),
     };
     cancel.check()?;
-    let source_unavailable = opened.is_err();
-    let file = opened.unwrap_or_default();
+    // ItemRef includes the library ID. Only a successful read of that library
+    // can establish that a previously linked record has disappeared.
+    let mut source = match opened {
+        Err(_) => LinkSource::Unavailable,
+        Ok(file) => LinkSource::Libraries(
+            engine
+                .libraries()?
+                .libraries
+                .into_iter()
+                .filter(|info| Some(&info.id) != local_id.as_ref())
+                .filter(|info| match library {
+                    Some(LibrarySetting::Bibtex(_)) => file.as_ref() == Some(&info.id),
+                    Some(LibrarySetting::Zotero(set)) => {
+                        info.zotero.as_ref().is_some_and(|id| set.libraries().contains(id))
+                    }
+                    Some(LibrarySetting::ZoteroWeb(set)) => {
+                        info.zotero_web.as_ref().is_some_and(|id| set.libraries().contains(id))
+                    }
+                    None => true,
+                })
+                .map(|info| info.id)
+                .collect(),
+        ),
+    };
     if !is_local && let Some(item) = &prior {
-        // An unavailable or different library cannot attest that a record is gone.
-        if source_unavailable || file.as_ref().is_some_and(|id| id != &item.library) {
-            return Err(changed());
-        }
-        if engine.snapshot()?.get(item).is_some() {
+        if !matches!(&source, LinkSource::Libraries(ids) if ids.contains(&item.library)) {
+            source = LinkSource::Unchecked;
+        } else if engine.snapshot()?.get(item).is_some() {
             Arc::make_mut(&mut doc).source.bind(engine, item)?;
-            return Ok(PreviewResult::Restored(Some(doc)));
+            return Ok(PreviewResult::Restored { doc, labels: None });
+        } else if !can_verify_missing(engine, item)? {
+            source = LinkSource::Unchecked;
         }
     }
     let Some(details) = details else {
-        return Ok(PreviewResult::Restored(None));
+        return Ok(PreviewResult::NoLink);
     };
-    let details = details().map(Box::new);
+    let (details, local) = match source {
+        LinkSource::Unchecked => (None, None),
+        _ => {
+            let local = match local {
+                Some(local) => Some(local),
+                None => db.as_ref().map(committed).transpose()?,
+            };
+            (details().map(Box::new), local)
+        }
+    };
     cancel.check()?;
     Ok(PreviewResult::Link {
         prior,
-        file,
+        source,
         details,
         local,
-        source_unavailable,
+        saved_at,
     })
+}
+
+fn can_verify_missing(engine: &Engine, item: &ItemRef) -> Result<bool, EngineError> {
+    Ok(engine.libraries()?.libraries.iter().any(|info| {
+        info.id == item.library
+            && info.refresh_error.is_none()
+            && !info.cut_short
+            && !info.duplicate_keys.contains_key(&item.key)
+            && !info.damaged_keys.contains_key(&item.key)
+    }))
 }
 
 pub(super) enum Choice<'a> {
@@ -148,7 +188,7 @@ pub(super) fn save(
                 .get(old)
                 .is_some()
         } else {
-            engine.snapshot()?.get(old).is_some()
+            !can_verify_missing(engine, old)? || engine.snapshot()?.get(old).is_some()
         };
         if current {
             return Err(changed());

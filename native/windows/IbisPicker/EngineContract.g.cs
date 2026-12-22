@@ -5674,7 +5674,6 @@ public sealed partial record PreviewWireReplyLink(
 public sealed partial record PreviewWireReplyLinked(
     [property: JsonPropertyName("cite_enabled"), JsonRequired] bool CiteEnabled,
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
-    [property: JsonPropertyName("handle_key"), JsonRequired] string HandleKey,
     [property: JsonPropertyName("reference"), JsonRequired] ItemRef Reference,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("zotero"), JsonRequired] bool Zotero,

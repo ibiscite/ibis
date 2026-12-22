@@ -7,7 +7,6 @@ impl Reader {
     pub(super) fn apply_link(&self, reply: Reply) {
         if let Reply::Linked {
             doc,
-            handle_key,
             title,
             authors,
             year,
@@ -16,9 +15,7 @@ impl Reader {
             ..
         } = reply
             && self.doc.get() == Some(doc)
-            && self.handle_key.borrow().as_ref() != Some(&handle_key)
         {
-            self.handle_key.replace(Some(handle_key));
             self.show_reference(&title, authors, year, cite_enabled, zotero);
             self.link.set_visible(false);
         }

@@ -201,7 +201,6 @@ impl PreviewSource {
         let state = engine.state()?;
         let parent = state.index.snapshot().get(item).ok_or(ErrorCode::NotFound)?;
         let record = parent.object.as_record().ok_or(ErrorCode::BadInput)?;
-        self.library_revision = Some(library_revision(&state, &record.id.library)?);
         self.reference = Some(record.id.clone());
         self.cite = Some(parent.fingerprints.cite.clone());
         (self.title, self.authors, self.year) = reference_details(record);

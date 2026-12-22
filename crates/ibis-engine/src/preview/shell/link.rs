@@ -1,8 +1,8 @@
 use super::*;
-use crate::settings::LibrarySetting;
+use crate::{library::store::LocalLibrary, settings::LibrarySetting};
 use contract::{PreviewLinkCommand as Command, PreviewLinkDialog, PreviewLinkRequest, PreviewLinkRow};
 use ibis_core::{
-    contract::{Csl, LibraryId, SnapshotObject},
+    contract::{Csl, SnapshotObject},
     identifier::{Identifier, of_record},
 };
 
@@ -16,8 +16,9 @@ struct Candidate {
 
 pub(super) struct Dialog {
     prior: Option<ItemRef>,
-    file: Option<LibraryId>,
-    source_unavailable: bool,
+    source: LinkSource,
+    local: Option<Box<Engine>>,
+    saved_at: Option<std::time::SystemTime>,
     draft: Csl,
     identifier: Option<Identifier>,
     title: String,
@@ -28,17 +29,22 @@ pub(super) struct Dialog {
 }
 
 impl Dialog {
-    fn search(&mut self, engine: &Engine, committed: Option<&Engine>, query: String) -> Result<(), EngineError> {
+    fn can_create(&self) -> bool {
+        !matches!(self.source, LinkSource::Unchecked) && !self.title.is_empty()
+    }
+
+    fn search(&mut self, engine: &Engine, query: String) -> Result<(), EngineError> {
         if query.len() > 512 {
             return Err(ErrorCode::BadInput.into());
         }
         let mut rows = Vec::new();
         let mut titles = Vec::new();
-        for (source, local) in [((!self.source_unavailable).then_some(engine), false), (committed, true)] {
-            let Some(source) = source else {
-                continue;
-            };
-            let file = self.file.as_ref().filter(|_| !local);
+        let external = match &self.source {
+            LinkSource::Libraries(ids) if !ids.is_empty() => Some((engine, Some(ids))),
+            _ => None,
+        };
+        let committed = self.local.as_deref().map(|engine| (engine, None));
+        for (source, libraries) in external.into_iter().chain(committed) {
             let candidate = |object: &SnapshotObject, reason: Option<&str>| {
                 let row = crate::picker::row(
                     object,
@@ -49,7 +55,7 @@ impl Dialog {
                         ..Default::default()
                     },
                 )?;
-                let name = if local {
+                let name = if libraries.is_none() {
                     word("preview-link-local", &[])
                 } else {
                     source.picker_library_name(&row.id.library).unwrap_or_default()
@@ -71,7 +77,7 @@ impl Dialog {
                     let Some(record) = object.object.as_record() else {
                         continue;
                     };
-                    if file.is_some_and(|id| id != &record.id.library) {
+                    if libraries.is_some_and(|ids| !ids.contains(&record.id.library)) {
                         continue;
                     }
                     if self
@@ -97,7 +103,7 @@ impl Dialog {
                 let request = crate::request::SearchRequest {
                     query: query.clone(),
                     limit: LIMIT,
-                    libraries: file.map(|id| vec![id.clone()]),
+                    libraries: libraries.cloned(),
                     tag: None,
                     collection: None,
                     display: None,
@@ -128,7 +134,6 @@ impl View {
         let source = &info.source;
         Ok(Reply::Linked {
             doc,
-            handle_key: source.handle_key(&info.revision, self.library_file.as_deref()),
             reference: source.reference.clone().ok_or(ErrorCode::NotFound)?,
             title: source.title.clone().unwrap_or_else(|| word("preview-window", &[])),
             authors: source.authors.clone(),
@@ -145,23 +150,29 @@ impl View {
         result: PreviewResult,
     ) -> Result<Reply, EngineError> {
         let info = self.authorize(cx.engine)?;
+        if let PreviewResult::Restored { doc: restored, labels } = result {
+            if self.dialog.is_some() {
+                return Ok(Reply::Empty {});
+            }
+            if info.source.reference.is_none() {
+                self.info = Some(restored);
+            }
+            if labels.is_some() {
+                self.labels = labels;
+            }
+            return self.linked(doc, cx.engine);
+        }
         if info.source.reference.is_some() {
             return self.linked(doc, cx.engine);
         }
         let PreviewResult::Link {
             prior,
-            file,
+            source,
             details,
             local,
-            source_unavailable,
+            saved_at,
         } = result
         else {
-            if let PreviewResult::Restored(Some(restored)) = result
-                && self.dialog.is_none()
-            {
-                self.info = Some(restored);
-                return self.linked(doc, cx.engine);
-            }
             return Ok(Reply::Empty {});
         };
         let details = details.as_deref();
@@ -169,8 +180,9 @@ impl View {
         let title = fields["title"].as_str().unwrap_or_default().trim().to_owned();
         let mut dialog = Dialog {
             prior,
-            file,
-            source_unavailable,
+            local,
+            source,
+            saved_at,
             draft: fields.into(),
             identifier: details.and_then(crate::online::pdf_identifier),
             title,
@@ -179,7 +191,7 @@ impl View {
             chosen: None,
             create: false,
         };
-        dialog.search(cx.engine, local.as_deref(), String::new())?;
+        dialog.search(cx.engine, String::new())?;
         self.dialog = Some(Box::new(dialog));
         self.link_reply(doc)
     }
@@ -198,10 +210,15 @@ impl View {
                     .unwrap_or_default(),
                 rows: dialog.rows.iter().map(|c| c.row.clone()).collect(),
                 chosen: dialog.chosen,
-                notice: dialog.source_unavailable.then(|| word("preview-link-unavailable", &[])),
-                empty: dialog.rows.is_empty().then(|| word("preview-link-empty", &[])),
+                notice: match dialog.source {
+                    LinkSource::Libraries(_) => None,
+                    LinkSource::Unavailable => Some(word("preview-link-unavailable", &[])),
+                    LinkSource::Unchecked => Some(word("preview-link-unchecked", &[])),
+                },
+                empty: (dialog.rows.is_empty() && !matches!(dialog.source, LinkSource::Unchecked))
+                    .then(|| word("preview-link-empty", &[])),
                 create_label: word("preview-link-create", &[("title", &dialog.title)]),
-                create_enabled: !dialog.title.is_empty(),
+                create_enabled: dialog.can_create(),
                 create_selected: dialog.create,
                 confirm_label: word(
                     if dialog.create {
@@ -229,7 +246,12 @@ impl View {
                 return Ok(Reply::Empty {});
             }
             Command::Search { query } => {
-                dialog.search(cx.engine, links::local_library(cx.settings)?.as_deref(), query)?
+                let saved_at = LocalLibrary::saved_at(&crate::settings::library_root(cx.settings)?);
+                if saved_at != dialog.saved_at && !matches!(dialog.source, LinkSource::Unchecked) {
+                    dialog.local = links::local_library(cx.settings)?;
+                    dialog.saved_at = saved_at;
+                }
+                dialog.search(cx.engine, query)?
             }
             Command::Choose { row } if (row as usize) < dialog.rows.len() => {
                 dialog.chosen = Some(row);
@@ -246,7 +268,7 @@ impl View {
                     dialog.create = false;
                 }
             }
-            Command::Create {} if !dialog.title.is_empty() => {
+            Command::Create {} if dialog.can_create() => {
                 dialog.create = true;
                 dialog.chosen = None;
             }
