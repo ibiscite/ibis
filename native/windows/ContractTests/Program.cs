@@ -332,6 +332,12 @@ static async Task CheckPickerReplies()
     Reject<SettingsChangeRequest>(history.Replace("recent_citations", "future"));
     Reject<SettingsChangeRequest>(history.Replace("value", "missing"));
 
+    // Settings reads each saved value by its key.
+    var saved = EngineContractJson.Default.SettingsPreferences.Properties.Select(property => property.Name).ToHashSet();
+    foreach (var key in Enum.GetValues<SettingsPreference>())
+        if (!saved.Contains(SettingsPreferenceConverter.Wire(key)))
+            throw new Exception($"No saved value for the {key} setting.");
+
     const string receipt = """
         {"copied_text":"Vale, p. 7","text":"Copied","show":true,"effect":{"reason":null,"outcome":"copied"},"counts_for_login":true,"needs_attention":false}
         """;

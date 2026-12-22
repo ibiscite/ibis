@@ -21,20 +21,12 @@ extension SettingsDeclaration {
     }
 }
 
-/// The features this Mac has. A capability the app does not know yet stays hidden.
+/// The features of this build. The engine already leaves out rows the Mac does not have.
 struct SettingsCapabilities: Equatable {
     /// Builds with an updater show the Updates rows.
     var updates = false
 
-    func supports(_ row: SettingsRow) -> Bool {
-        switch row.capability.rawValue {
-        case "always", "native-paste", "per-app-paste", "paste-permission", "clipboard-restore", "login-item",
-             "picker-appearance", "picker-placement", "colour-menu-bar", "screen-reading", "preview-panel",
-             "shortcut-card", "settings-file", "word-pane": true
-        case "updates": updates
-        default: false
-        }
-    }
+    func supports(_ row: SettingsRow) -> Bool { updates || row.capability != .updates }
 }
 
 /// One row a search found, with the pane that holds it.
