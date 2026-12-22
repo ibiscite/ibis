@@ -130,9 +130,11 @@ private struct HomeRoot: View {
                         .help(words.refresh)
                         .disabled(store.busy)
                 }
-                Button(words.share, systemImage: "square.and.arrow.up", action: store.shareShown)
-                    .help(words.share)
-                    .disabled(store.busy || store.section == .library)
+                if store.section != .thisDocument || store.reports[.thisDocument]?.tools?.pack != nil {
+                    Button(words.share, systemImage: "square.and.arrow.up", action: store.shareShown)
+                        .help(words.share)
+                        .disabled(store.busy)
+                }
                 Button(words.copyBibliography, systemImage: "document.on.document", action: store.copyBibliography)
                     .help(words.copyBibliography)
                     .disabled(store.bibliography == nil)

@@ -1,7 +1,7 @@
 use super::Work;
 use super::document::{absolute, export_output, export_text, report, style};
 use crate::picker::session::palette::Links;
-use crate::request::{ItemSelector, ShareRequest};
+use crate::request::ShareRequest;
 use crate::{outputs, recents, settings};
 use ibis_core::contract::home::*;
 use ibis_core::contract::{
@@ -10,7 +10,6 @@ use ibis_core::contract::{
 };
 use ibis_core::destination::AppId;
 use ibis_os::atomic_file::AtomicFile;
-use std::path::PathBuf;
 
 /// A library record's title as people read it, or its key when it has none.
 pub(super) fn record_title(snapshot: &Snapshot, item: &ItemRef) -> Option<String> {
@@ -32,6 +31,7 @@ impl Work {
     pub(super) fn history_off(&self) -> HomeResult {
         HomeResult::Cited {
             groups: Vec::new(),
+            scopes: Vec::new(),
             message: self.words.get("home-history-off"),
         }
     }
@@ -55,7 +55,7 @@ impl Work {
         };
         let snapshot = self.engine.snapshot().map_err(|error| self.words.error(error))?;
         let grants = crate::grants::Grants::beside(&self.settings);
-        let groups = groups
+        let groups: Vec<_> = groups
             .iter()
             .filter_map(|group| {
                 let references: Vec<_> = group
@@ -92,6 +92,7 @@ impl Work {
             .collect();
         if enabled() {
             Ok(HomeResult::Cited {
+                scopes: self.words.cited_scopes(&groups),
                 groups,
                 message: self.words.get("home-no-citations"),
             })
@@ -321,55 +322,26 @@ impl Work {
         // Native sheets, drags and clipboard recipients can read after this
         // window or process exits. Leave published copies to OS temp cleanup.
         let uploads = self.upload_offers(review.upload)?;
-        let _ = stage.keep();
-        Ok(HomeResult::Pack {
-            pack: HomePack {
-                uploads,
-                path: path.to_string_lossy().into_owned(),
+        let handoff = HomeHandoff {
+            uploads,
+            filename: filename.clone(),
+            path: path.to_string_lossy().into_owned(),
+            text: review.text,
+            html: review.html,
+        };
+        Ok(self.review_pack(
+            HomePack {
+                acknowledge: None,
+                handoff: None,
                 filename,
                 summary,
                 titles: review.titles,
                 files: pack.files.into_iter().map(|file| file.path).collect(),
                 exclusions,
-                text: review.text,
-                html: review.html,
             },
-        })
-    }
-
-    fn pack_summary(&self, references: usize, attachments: usize) -> String {
-        self.words.counted(
-            "home-pack-summary",
-            &[("references", references), ("attachments", attachments)],
-        )
-    }
-
-    /// The references a pack holds: the draft's, a manuscript's or a selection.
-    fn pack_items(
-        &self,
-        source: HomePackSource,
-        saved: &settings::Settings,
-    ) -> Result<(Vec<ItemSelector>, Option<PathBuf>), String> {
-        Ok(match source {
-            HomePackSource::Draft {} => {
-                let (draft, _) = saved
-                    .portable
-                    .recent_citations()
-                    .then(|| crate::picker::Drafts::beside(&self.settings).load())
-                    .flatten()
-                    .ok_or_else(|| format!("{}\n{}", self.pack_summary(0, 0), self.words.get("home-no-draft")))?;
-                (
-                    draft
-                        .items
-                        .into_iter()
-                        .map(|(item, _)| ItemSelector::Id(item))
-                        .collect(),
-                    None,
-                )
-            }
-            HomePackSource::Document { path } => (Vec::new(), Some(self.document(path)?.path.into())),
-            HomePackSource::Selection { items } => (items.into_iter().map(ItemSelector::Id).collect(), None),
-        })
+            handoff,
+            stage,
+        ))
     }
 
     pub(super) fn start_references(&self, destination: String) -> Result<HomeResult, String> {

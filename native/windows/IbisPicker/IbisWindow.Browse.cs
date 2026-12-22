@@ -20,6 +20,8 @@ public sealed partial class IbisWindow
     private TextBlock? libraryStatus;
     private bool drawingLibrary;
     private bool showLibraryDetails;
+    // Allow both panes 340 effective pixels, including space for the detail actions.
+    private bool NarrowLibrary => LibraryBrowser.ActualWidth < 680;
     private bool librarySourceAvailable;
 
     private async Task ReadLibraryBrowseAsync(PickerEngine client)
@@ -68,9 +70,18 @@ public sealed partial class IbisWindow
             if (!drawingLibrary && libraryRows.SelectedItem is ListViewItem { Tag: HomeLibraryRow row })
                 await SelectLibraryRowAsync(row, words);
         };
+        libraryRows.PreviewKeyDown += async (_, args) =>
+        {
+            if (NarrowLibrary && args.Key == global::Windows.System.VirtualKey.Enter &&
+                libraryRows.SelectedItem is ListViewItem { Tag: HomeLibraryRow row })
+            {
+                args.Handled = true;
+                await SelectLibraryRowAsync(row, words);
+            }
+        };
         libraryRows.ItemClick += async (_, args) =>
         {
-            if (args.ClickedItem is ListViewItem { Tag: HomeLibraryRow row })
+            if (args.ClickedItem is FrameworkElement { Tag: HomeLibraryRow row })
                 await SelectLibraryRowAsync(row, words);
         };
 
@@ -100,7 +111,7 @@ public sealed partial class IbisWindow
             DrawLibraryDetails(selected, words);
         else
             await FilterLibraryAsync(libraryQuery with { Selected = row.Item });
-        if (LibraryBrowser.ActualWidth < 560 && libraryDetails?.Children.FirstOrDefault() is Button back)
+        if (NarrowLibrary && libraryDetails?.Children.FirstOrDefault() is Button back)
             back.Focus(FocusState.Programmatic);
     }
 
@@ -142,7 +153,7 @@ public sealed partial class IbisWindow
         libraryRows!.Items.Clear();
         foreach (var row in view.Rows)
         {
-            var content = new StackPanel { Spacing = DesignTokens.GapTight };
+            var content = new StackPanel { Spacing = DesignTokens.GapTight, Tag = row };
             content.Children.Add(new TextBlock { Text = row.Title, TextWrapping = TextWrapping.Wrap });
             var metadata = string.Join(" · ", new[] { row.Author, row.Year, row.HasPdf ? words.Pdf : "" }.Where(value => value.Length != 0));
             if (metadata.Length > 0)
@@ -283,7 +294,7 @@ public sealed partial class IbisWindow
     {
         if (libraryBody is not { } body || libraryList is not { } list || libraryDetails is not { } detail)
             return;
-        bool narrow = LibraryBrowser.ActualWidth < 560;
+        bool narrow = NarrowLibrary;
         bool hasDetails = detail.Children.Count > 0;
         bool showDetails = hasDetails && (!narrow || showLibraryDetails);
         list.Visibility = !narrow || !showDetails ? Visibility.Visible : Visibility.Collapsed;

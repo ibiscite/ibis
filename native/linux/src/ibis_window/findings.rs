@@ -1,10 +1,10 @@
 use super::*;
-use ibis_core::contract::home::{HomeAction, HomeTarget};
+use ibis_core::contract::home::{HomeAction, HomeTarget, ReviewKind};
 use ibis_engine::request::{CitedAs, ItemSelector};
 
 impl Home {
     pub(super) fn home_action(self: &Rc<Self>, action: &HomeAction, finding: Option<usize>) -> gtk::Button {
-        let control = button(&action.label, matches!(action.target, HomeTarget::CheckDocument { .. }));
+        let control = button(&action.label, false);
         control.set_widget_name(&action.label_id);
         control.set_valign(gtk::Align::Center);
         control.set_tooltip_text(Some(&action.help));
@@ -104,6 +104,57 @@ impl Home {
         if let Some(note) = &report.note {
             self.page.append(&label(note));
         }
+        let mut active = None;
+        if let Some(tools) = &report.tools {
+            let controls = buttons();
+            let plan = &tools.review;
+            let step = self
+                .evidence
+                .get()
+                .and_then(|i| plan.evidence.get(i).map(|step| (i, step)));
+            let primary = if let Some((index, step)) = step {
+                active = Some(index);
+                for link in [&step.previous, &step.next].into_iter().flatten() {
+                    let jump = button(&link.label, false);
+                    let index = link.index;
+                    self.on_click(&jump, move |home| {
+                        home.reviewing.take();
+                        home.evidence.set(Some(index));
+                        home.render();
+                    });
+                    controls.append(&jump);
+                }
+                &step.primary
+            } else {
+                &plan.primary
+            };
+            match primary.kind {
+                ReviewKind::ReviewNext => {
+                    let start = button(&primary.label, true);
+                    self.on_click(&start, |home| {
+                        home.reviewing.take();
+                        home.evidence.set(Some(0));
+                        home.render();
+                    });
+                    controls.append(&start);
+                }
+                ReviewKind::Bibliography => {
+                    let copy = self.copy_bibliography(&primary.label, HomeSection::ThisDocument);
+                    copy.set_sensitive(self.bibliographies.borrow()[slot(HomeSection::ThisDocument)].is_some());
+                    controls.append(&copy);
+                }
+                ReviewKind::Recheck => {
+                    let check = button(&primary.label, true);
+                    let path = tools.path.clone();
+                    self.on_click(&check, move |home| {
+                        home.run(HomeWork::CheckDocument { path: path.clone() })
+                    });
+                    controls.append(&check);
+                }
+                ReviewKind::Finding => {}
+            }
+            self.page.append(&controls);
+        }
         for action in &report.actions {
             self.page.append(&self.home_action(action, None));
         }
@@ -137,6 +188,9 @@ impl Home {
                 group.set_title(&words.needs_attention);
             }
             for (index, finding) in report.findings.iter().enumerate() {
+                if active.is_some_and(|selected| selected != index) {
+                    continue;
+                }
                 let row = adw::ActionRow::builder()
                     .title(glib::markup_escape_text(&finding.text).as_str())
                     .title_selectable(true)
@@ -163,7 +217,14 @@ impl Home {
                     continue;
                 }
                 if let Some(action) = &finding.action {
-                    row.add_suffix(&self.home_action(action, Some(index)));
+                    let control = self.home_action(action, Some(index));
+                    if let Some(tools) = &report.tools
+                        && active == Some(index)
+                        && matches!(tools.review.evidence[index].primary.kind, ReviewKind::Finding)
+                    {
+                        control.add_css_class("suggested-action");
+                    }
+                    row.add_suffix(&control);
                 }
                 group.add(&row);
             }

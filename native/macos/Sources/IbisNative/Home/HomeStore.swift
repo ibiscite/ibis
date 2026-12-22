@@ -82,14 +82,12 @@ final class HomeStore: ObservableObject {
     @Published private(set) var uploadReport: HomeReport?
     @Published private(set) var uploadMessage: String?
     @Published private var submittedUpload = false
-    @Published var acceptedExclusions = false
     @Published var includeAttachments = false { didSet { clearShareReport() } }
     @Published var includeReferenceFiles = false { didSet { clearShareReport() } }
     @Published var numbered = false { didSet { clearShareReport() } }
     @Published var packStyle: SettingsCatalogueOption? { didSet { clearShareReport() } }
     @Published var packFolder = false { didSet { clearShareReport() } }
 
-    var packIsText: Bool { !includeAttachments && !includeReferenceFiles }
     private var pendingShare: (references: [HomeReference], draft: Bool)?
 
     /// A preview belongs to the tool section or the exact finding that requested it.
@@ -149,10 +147,25 @@ final class HomeStore: ObservableObject {
         let rtf: String?
     }
 
-    var citedReferences: [HomeReference] {
-        var seen = Set<ItemRef>()
-        return groups.flatMap(\.references).filter { seen.insert($0.item).inserted }
+    @Published private(set) var scopes: [HomeCitedScope] = []
+    @Published private(set) var scope = 0
+    @Published private(set) var evidence: Int?
+
+    var citedItems: [ItemRef] { scopes.indices.contains(scope) ? scopes[scope].items : [] }
+
+    func selectScope(_ index: Int) {
+        guard !busy, scopes.indices.contains(index) else { return }
+        scope = index
+        renderShownBibliography()
     }
+
+    func showEvidence(_ index: Int) {
+        guard !busy else { return }
+        reviewing = nil
+        evidence = index
+    }
+
+    func recheck(_ path: String) { run(.checkDocument(path: path)) }
 
     /// The shown section's bibliography: the document's, or the cited references'.
     var bibliography: Bibliography? { bibliographies[section] }
@@ -164,7 +177,7 @@ final class HomeStore: ObservableObject {
         switch section {
         case .thisDocument:
             return reports[.thisDocument]?.tools?.items ?? []
-        case .cited: return citedReferences.map(\.item)
+        case .cited: return citedItems
         case .library, .addedByAi: return []
         }
     }
@@ -234,6 +247,7 @@ final class HomeStore: ObservableObject {
         section = .cited
         if changed {
             groups = []
+            scopes = []
             refresh()
         }
     }
@@ -247,55 +261,32 @@ final class HomeStore: ObservableObject {
 
     func setDraft(_ items: [ItemRef]) { draft = items }
 
-    var alternativePackSources: [(source: HomePackSource, title: String)] {
-        guard let words = model?.words else { return [] }
-        var sources: [(source: HomePackSource, title: String)] = []
-        if !draft.isEmpty { sources.append((.selection(items: draft), words.currentDraft)) }
-        if let document, !(reports[.thisDocument]?.tools?.items.isEmpty ?? true) {
-            sources.append((.document(path: document.path), document.name))
-        }
-        if !citedReferences.isEmpty {
-            sources.append((.selection(items: citedReferences.map(\.item)), model?.sections.first { $0.section == .cited }?.title ?? words.chosenReferences))
-        }
-        return sources.filter { $0.source != packSource }
-    }
-
-    func changePackSource(_ source: HomePackSource, title: String) {
-        guard !busy else { return }
-        packSource = source
-        packTitle = title
-        clearShareReport()
-    }
-
     func shareShown() {
         guard let words = model?.words else { return }
-        if section == .thisDocument, let document {
-            beginShare(shownItems.isEmpty ? nil : .document(path: document.path), title: document.name)
-        } else if section == .cited {
-            let items = citedReferences.map(\.item)
-            let title = model?.sections.first { $0.section == .cited }?.title ?? words.chosenReferences
-            beginShare(items.isEmpty ? nil : .selection(items: items), title: title)
-        } else {
+        switch section {
+        case .thisDocument:
+            guard let document, let source = reports[.thisDocument]?.tools?.pack else { return }
+            beginShare(source, title: document.name)
+        case .cited:
+            guard scopes.indices.contains(scope) else { shareDraft(label: words.currentDraft); return }
+            beginShare(.selection(items: citedItems), title: scopes[scope].title)
+        case .library, .addedByAi:
             shareDraft(label: words.currentDraft)
         }
     }
 
     func shareDraft(label: String) {
-        beginShare(draft.isEmpty ? nil : .selection(items: draft), title: label)
+        beginShare(.draft(items: draft), title: label)
     }
 
     func share(_ references: [HomeReference], asDraft: Bool = false) {
         guard let words = model?.words, !busy else { pendingShare = (references, asDraft); return }
-        let title = asDraft ? words.currentDraft : words.chosenReferences
-        let source = references.isEmpty ? nil : HomePackSource.selection(items: references.map(\.item))
-        if sharing, !asDraft, let source {
-            changePackSource(source, title: title)
-        } else {
-            beginShare(source, title: title)
-        }
+        let items = references.map(\.item)
+        beginShare(asDraft ? .draft(items: items) : .selection(items: items),
+                   title: asDraft ? words.currentDraft : words.chosenReferences)
     }
 
-    private func beginShare(_ source: HomePackSource?, title: String) {
+    private func beginShare(_ source: HomePackSource, title: String) {
         guard let model, !busy else { return }
         packSource = source
         packTitle = title
@@ -337,6 +328,8 @@ final class HomeStore: ObservableObject {
     func hideHistory() {
         guard !groups.isEmpty else { return }
         groups = []
+        scopes = []
+        bibliographies[.cited] = nil
         if section == .cited && !busy { refresh() }
     }
 
@@ -795,9 +788,10 @@ final class HomeStore: ObservableObject {
         sharing && !busy && packSource != nil && reviewedPack == nil && packMessage == nil
     }
 
-    var handoffPack: HomePack? {
-        guard !busy, let reviewedPack, reviewedPack.exclusions.isEmpty || acceptedExclusions else { return nil }
-        return reviewedPack
+    var handoffPack: HomeHandoff? { busy ? nil : reviewedPack?.handoff }
+
+    func acknowledgePack(_ revision: UInt64) {
+        run(.acknowledgePack(revision: revision))
     }
 
     func preparePack() {
@@ -817,7 +811,7 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    private func savePack(_ pack: HomePack, to destination: URL) {
+    private func savePack(_ pack: HomeHandoff, to destination: URL) {
         do {
             try FileManager.default.copyItem(at: URL(fileURLWithPath: pack.path), to: destination)
             reveal(destination.path)
@@ -839,7 +833,7 @@ final class HomeStore: ObservableObject {
         } catch { packMessage = PickerWords.text(.requestFailed) }
     }
 
-    private func shareLink(_ pack: HomePack, from folder: URL, onSaved: ((URL) -> Void)?) throws {
+    private func shareLink(_ pack: HomeHandoff, from folder: URL, onSaved: ((URL) -> Void)?) throws {
         let filename = pack.filename as NSString
         let ext = packFolder ? "" : "." + filename.pathExtension
         let name = packFolder ? pack.filename : filename.deletingPathExtension
@@ -996,16 +990,19 @@ final class HomeStore: ObservableObject {
             } else {
                 reports[destination] = report
                 if let tools = report.tools {
+                    evidence = nil
                     if case .openDocument = work { remember(URL(fileURLWithPath: tools.path)) }
                     pendingBibliography = (destination, tools.items)
                 }
             }
         case let .pack(pack):
             if sharing { reviewedPack = pack }
-        case let .cited(groups, message):
+        case let .cited(groups, message, scopes):
+            self.scopes = scopes
+            scope = 0
             self.groups = groups
             if groups.isEmpty { messages[destination] = message }
-            else { pendingBibliography = (destination, citedReferences.map(\.item)) }
+            else { pendingBibliography = (destination, citedItems) }
         case let .copied(html, message, rtf, text):
             messages[destination] = write(text, html: html, rtf: rtf, token: copyToken)
                 ? message : PickerWords.text(.requestFailed)
@@ -1099,7 +1096,6 @@ final class HomeStore: ObservableObject {
 
     private func clearShareReport() {
         reviewedPack = nil
-        acceptedExclusions = false
         packMessage = nil
         uploadReport = nil
         uploadMessage = nil
@@ -1158,7 +1154,7 @@ extension BibRequest {
 private extension HomeWork {
     var isPackWork: Bool {
         switch self {
-        case .share, .upload: true
+        case .share, .acknowledgePack, .upload: true
         default: false
         }
     }

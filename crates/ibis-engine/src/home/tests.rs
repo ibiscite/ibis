@@ -285,9 +285,23 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
         let Some(HomeResult::Pack { pack }) = job.result else {
             panic!("{}", job.status)
         };
+        let pack = if let Some(revision) = pack.acknowledge {
+            assert!(pack.handoff.is_none());
+            let released = fixture.run(HomeWork::AcknowledgePack { revision });
+            let Some(HomeResult::Pack { pack }) = released.result else {
+                panic!("{}", released.status)
+            };
+            pack
+        } else {
+            pack
+        };
         assert_eq!(pack.titles, ["An Invented Lantern"]);
         assert_eq!(
-            Path::new(&pack.path).file_name().unwrap().to_str().unwrap(),
+            Path::new(&pack.handoff.as_ref().unwrap().path)
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap(),
             pack.filename
         );
         pack
@@ -298,7 +312,7 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
         ["Reading list.html", "Reading list.md", "Reading list.txt"]
     );
     assert!(light.exclusions.is_empty());
-    let [blocked] = light.uploads.as_slice() else {
+    let [blocked] = light.handoff.as_ref().unwrap().uploads.as_slice() else {
         panic!("expected one recovery for all destinations")
     };
     assert!(blocked.confirmation.is_none());
@@ -308,7 +322,16 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
     });
     assert!(denied.result.is_none());
     assert_eq!(denied.status, Words(Language::default()).get("home-upload-changed"));
-    assert!(light.text.as_ref().unwrap().contains("Lantern"));
+    assert!(
+        light
+            .handoff
+            .as_ref()
+            .unwrap()
+            .text
+            .as_ref()
+            .unwrap()
+            .contains("Lantern")
+    );
     let options = HomePackOptions {
         pdfs: true,
         reference_files: true,
@@ -316,9 +339,9 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
         style: Some("apa".into()),
         folder: false,
     };
-    let first = prepare(&mut fixture, HomePackSource::Draft {}, options.clone());
+    let first = prepare(&mut fixture, HomePackSource::Draft { items: vec![] }, options.clone());
     assert_eq!(first.filename, "References.zip");
-    assert!(first.text.is_none() && first.html.is_none());
+    assert!(first.handoff.as_ref().unwrap().text.is_none() && first.handoff.as_ref().unwrap().html.is_none());
     assert_eq!(first.exclusions.len(), 1);
     assert!(first.exclusions[0].contains("An Invented Lantern"));
     assert!(
@@ -336,7 +359,10 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
     });
     assert!(failed.result.is_none());
     let newer = prepare(&mut fixture, selection, options.clone());
-    assert_ne!(first.path, newer.path);
+    assert_ne!(
+        first.handoff.as_ref().unwrap().path,
+        newer.handoff.as_ref().unwrap().path
+    );
     fs::write(&path, "Read [@lantern2026] and [@unresolved].").unwrap();
     let folder = prepare(
         &mut fixture,
@@ -352,10 +378,10 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
     assert_eq!(newer.exclusions, folder.exclusions[1..]);
     drop(fixture);
     // The recipient opens the original ZIP only after the source and job session are gone.
-    let mut zip = zip::ZipArchive::new(fs::File::open(&first.path).unwrap()).unwrap();
+    let mut zip = zip::ZipArchive::new(fs::File::open(&first.handoff.as_ref().unwrap().path).unwrap()).unwrap();
     assert_eq!(zip.len(), first.files.len());
     for name in &first.files {
-        let content = fs::read(Path::new(&folder.path).join(name)).unwrap();
+        let content = fs::read(Path::new(&folder.handoff.as_ref().unwrap().path).join(name)).unwrap();
         let mut bytes = Vec::new();
         std::io::Read::read_to_end(&mut zip.by_name(name).unwrap(), &mut bytes).unwrap();
         assert_eq!(bytes, content, "{name}");
@@ -365,16 +391,42 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
     }
     drop(zip);
     for pack in [first, newer, folder, light] {
-        let root = Path::new(&pack.path).parent().unwrap();
+        let root = Path::new(&pack.handoff.as_ref().unwrap().path).parent().unwrap();
         assert!(root.file_name().unwrap().to_string_lossy().starts_with("ibis-pack-"));
         fs::remove_dir_all(root).unwrap();
     }
 }
 
 #[test]
+fn excluded_files_hold_the_staged_pack_until_this_review_is_acknowledged() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("notes.md");
+    fs::write(&path, "Read [@lantern2026] and [@missing].").unwrap();
+    let job = fixture.run(HomeWork::Share {
+        source: HomePackSource::Document { path },
+        options: HomePackOptions::default(),
+    });
+    let Some(HomeResult::Pack { pack }) = job.result else {
+        panic!("{}", job.status)
+    };
+    assert!(!pack.exclusions.is_empty());
+    assert_eq!(pack.acknowledge, Some(job.id));
+    assert!(pack.handoff.is_none());
+    let accept = HomeWork::AcknowledgePack { revision: job.id };
+    let Some(HomeResult::Pack { pack }) = fixture.run(accept.clone()).result else {
+        panic!()
+    };
+    assert!(pack.acknowledge.is_none());
+    let handoff = pack.handoff.unwrap();
+    assert!(Path::new(&handoff.path).exists());
+    assert!(fixture.run(accept).result.is_none());
+    fs::remove_dir_all(Path::new(&handoff.path).parent().unwrap()).unwrap();
+}
+
+#[test]
 fn previewing_an_empty_draft_explains_why_there_is_nothing_to_share() {
     let job = Fixture::new().run(HomeWork::Share {
-        source: HomePackSource::Draft {},
+        source: HomePackSource::Draft { items: vec![] },
         options: HomePackOptions::default(),
     });
     assert!(job.result.is_none());
@@ -1156,6 +1208,27 @@ fn stale_rename_cannot_change_a_switched_or_edited_manuscript() {
 }
 
 #[test]
+fn review_next_separates_evidence_recheck_and_clean_copy() {
+    let mut fixture = Fixture::new();
+    fs::write(&fixture.library, "@book{first, title={Lamp}}").unwrap();
+    let path = fixture.path("paper.md");
+    let mut review = |text: &str| {
+        fs::write(&path, text).unwrap();
+        let report = fixture.report(HomeWork::OpenDocument { path: path.clone() });
+        serde_json::to_value(report.tools.unwrap()).unwrap()["review"].clone()
+    };
+    let mixed = review("[@first] [@absent]\n[@unknown]");
+    assert_eq!(mixed["primary"]["label"], "Review Next");
+    assert_eq!(mixed["evidence"][0]["next"]["index"], 1);
+    assert!(mixed["evidence"][0]["previous"].is_null());
+    assert_eq!(mixed["evidence"][1]["previous"]["index"], 0);
+    assert!(mixed["evidence"][1]["next"].is_null());
+    assert_eq!(mixed["evidence"][1]["primary"]["kind"], "recheck");
+    assert_eq!(review("No citations")["primary"]["kind"], "recheck");
+    assert_eq!(review("[@first]")["primary"]["kind"], "bibliography");
+}
+
+#[test]
 fn report_controls_follow_the_scan_and_export_in_citation_order() {
     use std::io::Write;
     let mut fixture = Fixture::new();
@@ -1219,6 +1292,32 @@ fn report_controls_follow_the_scan_and_export_in_citation_order() {
         let report = fixture.report(HomeWork::OpenDocument { path: path.clone() });
         let tools = report.tools.unwrap();
         assert_eq!(tools.items.len(), count, "{text}");
+        match &tools.pack {
+            Some(HomePackSource::Document { path: source }) => {
+                assert!(count > 0);
+                assert_eq!(source, &path);
+            }
+            None => assert_eq!(count, 0),
+            _ => panic!("a document must keep its own pack source"),
+        }
+        if index == 4 {
+            let group = |title: &str, items: &[ibis_core::contract::ItemRef]| HomeCitedGroup {
+                app: None,
+                title: title.into(),
+                references: items
+                    .iter()
+                    .map(|item| HomeReference {
+                        item: item.clone(),
+                        title: item.key.clone(),
+                    })
+                    .collect(),
+            };
+            let scopes = Words(Language::default())
+                .cited_scopes(&[group("Notes", &tools.items[1..]), group("Draft", &tools.items)]);
+            assert_eq!(scopes[0].items, [tools.items[1].clone(), tools.items[0].clone()]);
+            assert_eq!(scopes[1].items, tools.items[1..]);
+            assert_eq!(scopes[2].items, tools.items);
+        }
         assert_eq!(tools.finish.is_some(), finish, "{text}");
         assert_eq!(report.findings.is_empty(), !text.contains("missing"));
         if count == 0 {

@@ -401,13 +401,13 @@ final class HomeWindowTests: XCTestCase {
         // Acknowledge an invented copy without using the system pasteboard.
         _ = try await picker.deliver(delivery) { _ in 42 }
         let history = try await completed(.cited, on: home, fixture: fixture)
-        guard case let .cited(groups, _)? = history.result else { return XCTFail(history.status) }
+        guard case let .cited(groups, _, _)? = history.result else { return XCTFail(history.status) }
         let group = try XCTUnwrap(groups.first)
         XCTAssertEqual(group.app, "com.apple.textedit")
         XCTAssertTrue(group.title.contains(document.name))
         XCTAssertEqual(group.references.first?.title, "Invented lanterns of North Quay")
         let opening = try await completed(.citedSinceOpening, on: home, fixture: fixture)
-        guard case let .cited(onlyThisRun, _)? = opening.result else { return XCTFail(opening.status) }
+        guard case let .cited(onlyThisRun, _, _)? = opening.result else { return XCTFail(opening.status) }
         XCTAssertEqual(onlyThisRun, groups)
         let recents = try await home.readSettings().recentCopies
         XCTAssertEqual(recents?.map(\.action.bibliography), [false, true])
@@ -423,10 +423,10 @@ final class HomeWindowTests: XCTestCase {
         updated["recent_citations"] = false
         try JSONSerialization.data(withJSONObject: updated).write(to: fixture.settings, options: .atomic)
         let hidden = try await completed(.cited, on: home, fixture: fixture)
-        guard case let .cited(groups, _)? = hidden.result else { return XCTFail(hidden.status) }
+        guard case let .cited(groups, _, _)? = hidden.result else { return XCTFail(hidden.status) }
         XCTAssertTrue(groups.isEmpty)
         let hiddenOpening = try await completed(.citedSinceOpening, on: home, fixture: fixture)
-        guard case let .cited(alsoHidden, _)? = hiddenOpening.result else { return XCTFail(hiddenOpening.status) }
+        guard case let .cited(alsoHidden, _, _)? = hiddenOpening.result else { return XCTFail(hiddenOpening.status) }
         XCTAssertTrue(alsoHidden.isEmpty)
         await home.closeHome()
     }
