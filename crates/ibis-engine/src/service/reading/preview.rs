@@ -13,6 +13,7 @@ impl Engine {
             let cancel = cancel.clone();
             Arc::new(move || cancel.is_cancelled())
         };
+        let mut saved_hash = None;
         let (path, expected, mut source) = match target {
             PreviewTarget::File(path) => {
                 let path = std::path::absolute(path).map_err(|_| PreviewError::File(TextAvailability::NotLocal))?;
@@ -62,7 +63,17 @@ impl Engine {
                     .filter(|a| a.is_pdf() && !a.link_only)
                 {
                     cancel.check()?;
-                    let location = locate(&listed);
+                    let saved = if matches!(owner, Owner::Snapshot)
+                        && let Some(settings) = &self.online_settings
+                    {
+                        crate::library::store::LocalLibrary::saved_pdf(settings, &record.id, Some(&listed), cancel)?
+                    } else {
+                        None
+                    };
+                    let location = match &saved {
+                        Some((path, _)) => Ok(Some(path.clone())),
+                        None => locate(&listed),
+                    };
                     // A .bib slot is positional and its parsed metadata omits
                     // paths. Keep the file's identity across a reorder, but
                     // invalidate the switcher token for the former occupant.
@@ -109,6 +120,7 @@ impl Engine {
                         .map_or(selected.is_none() && file.is_ok(), |wanted| wanted == &id)
                     {
                         let (path, stamp) = file.map_err(PreviewError::File)?;
+                        saved_hash = saved.map(|(_, hash)| hash);
                         selected = Some((path, stamp, identity, id));
                     }
                 }
@@ -154,6 +166,9 @@ impl Engine {
         }
         source.stamp = Some(stamp);
         let revision = Fingerprint::of_bytes(&bytes);
+        if saved_hash.is_some_and(|hash| hash != revision) {
+            return Err(PreviewError::Stale);
+        }
         cancel.check()?;
         Ok((source, revision, bytes))
     }

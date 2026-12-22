@@ -2413,12 +2413,16 @@ impl PickerSession {
         screen.shown_preview = screen.preview_pending.then(|| self.last_shown.clone()).flatten();
         screen.notice = if palette.is_some() { None } else { notice };
         // Every system and the Word pane decide Tab-to-add from this one rule.
-        screen.typed_add = (palette.is_none()
-            && (self.practice || self.opening.ready())
-            && !self.blocked()
-            && !self.query.trim().is_empty()
-            && (highlight.is_some() || entries.iter().any(|entry| !entry.added)))
-        .then(|| crate::keys::navigation_chord(&(&[], crate::keys::TYPED_ADD)));
+        if palette.is_none() && (self.practice || self.opening.ready()) {
+            let chord = crate::keys::navigation_chord(&(&[], crate::keys::TYPED_ADD));
+            if !self.blocked()
+                && !self.query.trim().is_empty()
+                && (highlight.is_some() || entries.iter().any(|entry| !entry.added))
+            {
+                screen.typed_add = Some(chord.clone());
+            }
+            screen.pending_typed_add = Some(chord);
+        }
         let added = entries.iter().filter(|entry| entry.added).count();
         let added_label = (added > 1)
             .then(|| crate::catalogue::count_in(language, "picker-native-reference-count", added))

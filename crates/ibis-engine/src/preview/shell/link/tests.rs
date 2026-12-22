@@ -1,5 +1,5 @@
 use super::*;
-use crate::settings::LibrarySetting;
+use crate::{library::store::LocalLibrary, settings::LibrarySetting};
 use ibis_sources::pdf::PdfDetails;
 use ibis_sources::pdf::{
     checked_details,
@@ -56,6 +56,7 @@ impl Fixture {
             picker: None,
             places: None,
             library: None,
+            link_source: None,
             profile: None,
             output: None,
             output_locale: None,
@@ -79,9 +80,10 @@ impl Fixture {
             .unwrap();
         let path = self.root.path().join("voyages.bib");
         View {
-            link_library: path.exists().then_some(LibrarySetting::Bibtex(path)),
+            links: Arc::new(links::LinkLibrary::new(
+                path.exists().then_some((LibrarySetting::Bibtex(path), None)),
+            )),
             info: Some(Arc::new(PreviewDocument {
-                local: false,
                 source,
                 revision,
                 pages: 2,
@@ -112,16 +114,16 @@ impl Fixture {
     }
 
     fn prepare(&self, view: &mut View, cx: &Context<'_>, restore: bool) -> Reply {
-        let result = links::prepare(
-            view.info.clone().unwrap(),
-            &self.settings,
-            cx.engine,
-            (view.link_library.as_ref(), None),
-            &Cancellation::default(),
-            restore,
-            || Some(self.details.clone()),
-        )
-        .unwrap();
+        let result = view
+            .links
+            .prepare(
+                view.info.clone().unwrap(),
+                &self.settings,
+                &Cancellation::default(),
+                restore,
+                || Some(self.details.clone()),
+            )
+            .unwrap();
         view.finish_link(1, cx, result).unwrap()
     }
 
@@ -370,7 +372,10 @@ fn the_same_reader_handle_accepts_link_commands_and_then_cite() {
 fn unavailable_source_leaves_local_search_and_creation_available() {
     let f = Fixture::new("@book{stale,title={Invented Tides}}");
     let mut view = f.view();
-    view.link_library = Some(LibrarySetting::Bibtex(f.root.path().join("missing.bib")));
+    view.links = Arc::new(links::LinkLibrary::new(Some((
+        LibrarySetting::Bibtex(f.root.path().join("missing.bib")),
+        None,
+    ))));
     let proposal = f.begin(&mut view);
     assert!(proposal.notice.is_some() && proposal.rows.is_empty() && proposal.create_enabled);
     f.send(&mut view, Command::Create {}).unwrap();
@@ -379,7 +384,10 @@ fn unavailable_source_leaves_local_search_and_creation_available() {
     };
     assert_eq!(title, "Invented Tides");
     let mut view = f.another_file();
-    view.link_library = Some(LibrarySetting::Bibtex(f.root.path().join("missing.bib")));
+    view.links = Arc::new(links::LinkLibrary::new(Some((
+        LibrarySetting::Bibtex(f.root.path().join("missing.bib")),
+        None,
+    ))));
     let proposal = f.begin(&mut view);
     assert_eq!(proposal.rows[0].title, "Invented Tides");
 }
@@ -433,9 +441,18 @@ fn citations_and_search_read_the_current_local_record() {
     assert_eq!(proposal.rows.len(), 1);
     assert_eq!(proposal.rows[0].source, word("preview-link-local", &[]));
     let index = |view: &View| {
-        let dialog = view.dialog.as_ref().unwrap();
-        dialog.local.as_ref().unwrap().snapshot().unwrap()
+        view.links
+            .current(&f.settings, &Cancellation::default())
+            .unwrap()
+            .engine
+            .snapshot()
+            .unwrap()
     };
+    let committed = index(&restored);
+    for _ in 0..2 {
+        copied(restored.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
+        assert!(Arc::ptr_eq(&committed, &index(&restored)));
+    }
     let initial = index(&another);
     for query in ["T", "Ti", "Tides", ""] {
         f.search(&mut another, query);
@@ -490,12 +507,97 @@ fn only_an_intervening_write_prevents_replacement() {
 }
 
 #[test]
+fn reopening_a_loose_pdf_uses_the_new_implicit_selection() {
+    let f = Fixture::new("@book{a,title={Invented Tides},author={Vale, Ada}}");
+    let other = f.root.path().join("other.bib");
+    fs::write(&other, "@book{b,title={Invented Tides},author={Tern, May}}").unwrap();
+    let mut shell = Shell::default();
+    shell.subscribe(Arc::new(|| {}));
+    let mut open = |path, author: &str| {
+        let mut cx = f.context();
+        cx.link_source = Some((LibrarySetting::Bibtex(path), None));
+        let request = serde_json::json!({"target":{"kind":"file","path":f.file}});
+        shell.call(ShellMethod::PreviewOpen, request, cx).unwrap();
+        let view = &mut shell.views.get_mut(&shell.next).unwrap().1;
+        view.info = f.view().info;
+        let proposal = f.begin(view);
+        assert_eq!(proposal.rows.len(), 1);
+        assert!(proposal.rows[0].byline.contains(author));
+        let info = view.info.as_ref().unwrap();
+        info.source.handle_key(&info.revision, view.links.key().as_ref())
+    };
+    let first = open(f.root.path().join("voyages.bib"), "Vale");
+    assert_ne!(first, open(other, "Tern"));
+}
+
+#[test]
+fn picker_search_stays_in_a_after_linking_and_citing_from_b() {
+    let f = Fixture::new("@book{a,title={Invented Atlas},author={Vale, Ada}}");
+    let search = || {
+        crate::picker::search(
+            &f.engine,
+            "Invented",
+            &[],
+            catalogue::language(),
+            Default::default(),
+            &Cancellation::default(),
+        )
+        .unwrap()
+        .sections
+        .into_iter()
+        .flat_map(|s| s.rows)
+        .map(|r| r.title)
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(search(), ["Invented Atlas"]);
+    let other = f.root.path().join("other.bib");
+    fs::write(&other, "@book{b,title={Invented Tides},author={Tern, May},year={2026}}").unwrap();
+    let mut view = f.view();
+    view.links = Arc::new(links::LinkLibrary::new(Some((LibrarySetting::Bibtex(other), None))));
+    assert_eq!(f.begin(&mut view).rows.len(), 1);
+    assert_eq!(search(), ["Invented Atlas"]);
+    f.confirm(&mut view);
+    let mut picker = crate::picker::PickerSession::default();
+    let mut cx = f.context();
+    cx.picker = Some(&mut picker);
+    assert!(copied(view.act(Act::new(1, Action::Cite), &mut cx).unwrap()).contains("Tern"));
+    assert_eq!(search(), ["Invented Atlas"]);
+}
+
+#[test]
+fn a_missing_choice_leaves_no_store_and_the_reader_can_still_link_locally() {
+    let f = Fixture::new("@book{a,title={Invented Tides}}");
+    let mut view = f.view();
+    f.begin(&mut view);
+    fs::remove_file(f.root.path().join("voyages.bib")).unwrap();
+    assert!(matches!(f.send(&mut view, Command::Confirm {}), Err(e) if e.reason == Some(ErrorReason::AdditionChanged)));
+    assert!(LocalLibrary::existing(f.root.path()).unwrap().is_none());
+
+    f.send(&mut view, Command::Create {}).unwrap();
+    let item = f.confirm(&mut view);
+    let mut other = f.another_file();
+    assert_eq!(f.begin(&mut other).rows.len(), 1);
+    assert_eq!(f.confirm(&mut other), item);
+    assert!(copied(other.act(Act::new(1, Action::Cite), &mut f.context()).unwrap()).contains("Vale"));
+}
+
+#[test]
+fn confirm_checks_the_current_source_before_saving_a_choice() {
+    let f = Fixture::new("@book{a,title={Invented Tides}}");
+    let mut view = f.view();
+    f.begin(&mut view);
+    fs::write(f.root.path().join("voyages.bib"), "@book{a,title={Another Work}}").unwrap();
+    assert!(matches!(f.send(&mut view, Command::Confirm {}), Err(e) if e.reason == Some(ErrorReason::AdditionChanged)));
+    assert!(f.restored().info.unwrap().source.reference.is_none());
+}
+
+#[test]
 fn explicit_file_scopes_suggestions_search_and_late_restoration() {
     let f = Fixture::new("@book{default,title={Invented Tides},author={Vale, Ada}}");
     let explicit = f.root.path().join("explicit.bib");
     fs::write(&explicit, "@book{chosen,title={Invented Tides},author={Vale, May}}").unwrap();
     let mut cx = f.context();
-    cx.library = f.view().link_library;
+    cx.link_source = Some((LibrarySetting::Bibtex(f.root.path().join("voyages.bib")), None));
     let mut shell = Shell::default();
     shell.subscribe(Arc::new(|| {}));
     let open = serde_json::json!({"target":{"kind":"file","path":f.file},"library_file":explicit});
@@ -505,7 +607,7 @@ fn explicit_file_scopes_suggestions_search_and_late_restoration() {
     view.info = f.view().info;
     let handle = |view: &View| {
         let info = view.info.as_ref().unwrap();
-        info.source.handle_key(&info.revision, view.library_file.as_deref())
+        info.source.handle_key(&info.revision, view.links.key().as_ref())
     };
     let loose = handle(view);
     assert_ne!(loose, handle(&f.view()));
@@ -543,12 +645,31 @@ fn restore_checks_the_work_even_when_the_key_survives() {
     f.begin(&mut view);
     f.send(&mut view, Command::Confirm {}).unwrap();
     let path = f.root.path().join("voyages.bib");
-    fs::write(
-        &path,
-        "@book{a,title={The Invented Tides},author={Vale, Ada},year={2025}}",
-    )
-    .unwrap();
-    assert!(f.restored().info.unwrap().source.reference.is_some());
+    for (title, author, year, same) in [
+        ("Invented Tides", "Vale", 2025, true),
+        ("Invented Tides", "Tern", 2026, true),
+        ("Invented Tides", "Tern", 2025, false),
+        ("The Invented Tides", "Vale", 2025, false),
+        ("Another Title", "Vale", 2026, false),
+    ] {
+        fs::write(
+            &path,
+            format!("@book{{a,title={{{title}}},author={{{author}, Ada}},year={{{year}}}}}"),
+        )
+        .unwrap();
+        let view = f.restored();
+        assert_eq!(
+            view.info.as_ref().unwrap().source.reference.is_some(),
+            same,
+            "{title} {author} {year}"
+        );
+        if !same {
+            assert_eq!(
+                dialog(view.link_reply(1).unwrap()).notice,
+                Some(word("preview-link-changed", &[("title", "Invented Tides")]))
+            );
+        }
+    }
     for damaged in ["@book{a,title={Broken", "@book{a,title={First}}@book{a,title={Second}}"] {
         fs::write(&path, format!("@book{{b,title={{Other}}}}\n{damaged}")).unwrap();
         let view = f.restored();
@@ -572,6 +693,29 @@ fn restore_checks_the_work_even_when_the_key_survives() {
 }
 
 #[test]
+fn restoring_a_link_compares_dois_only_when_both_are_present() {
+    let f = Fixture::new("@book{a,title={Invented Tides},author={Vale, Ada},year={2026},doi={10.5555/first}}");
+    let mut view = f.view();
+    f.begin(&mut view);
+    f.confirm(&mut view);
+    let path = f.root.path().join("voyages.bib");
+    for (record, same) in [
+        ("title={Invented Tides}", true),
+        (
+            "title={Another Book},author={Tern, Kai},year={2025},doi={10.5555/FIRST}",
+            true,
+        ),
+        (
+            "title={Invented Tides},author={Vale, Ada},year={2026},doi={10.5555/second}",
+            false,
+        ),
+    ] {
+        fs::write(&path, format!("@book{{a,{record}}}")).unwrap();
+        assert_eq!(f.restored().info.unwrap().source.reference.is_some(), same, "{record}");
+    }
+}
+
+#[test]
 fn restored_links_follow_projected_files_and_local_merges() {
     let f = Fixture::new("@book{a,title={Invented Tides},author={Vale, Ada}}");
     let mut view = f.view();
@@ -580,7 +724,7 @@ fn restored_links_follow_projected_files_and_local_merges() {
     let owner = crate::settings::Owner::open(f.settings.clone());
     owner
         .change(|saved| {
-            saved.portable.library = view.link_library.clone();
+            saved.portable.library = Some(LibrarySetting::Bibtex(f.root.path().join("voyages.bib")));
             Ok::<_, crate::settings::SettingsError>(())
         })
         .unwrap();
@@ -589,8 +733,8 @@ fn restored_links_follow_projected_files_and_local_merges() {
     let Reply::Linked { reference, .. } = f.prepare(&mut projected, &f.context(), true) else {
         panic!()
     };
-    assert!(projected.info.unwrap().local);
     let mut local = LocalLibrary::open_in(f.root.path()).unwrap();
+    assert_eq!(reference.library, local.id);
     let mut other = f.another_file();
     f.begin(&mut other);
     f.send(&mut other, Command::Create {}).unwrap();
@@ -616,7 +760,6 @@ fn a_loose_file_outlives_library_edits_but_citation_checks_its_record() {
             format!("@book{{a,title={{{title}}},author={{Vale, Ada}},year={{2026}}}}\n@book{{b,title={{Other}}}}"),
         )
         .unwrap();
-        f.engine.open_file_id(&path, &Cancellation::default()).unwrap();
         assert!(view.authorize(&f.engine).is_ok());
         assert!(view.act(Act::new(1, Action::Passages), &mut f.context()).is_ok());
         assert_eq!(

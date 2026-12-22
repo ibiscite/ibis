@@ -24,7 +24,7 @@ public sealed partial class PickerWindow
 
     internal void Summon(bool fromShortcut = false, bool forceForeground = false, string? pickerLink = null)
     {
-        if (closing.IsCancellationRequested || summonPending || choosingLibraryFile)
+        if (closing.IsCancellationRequested || (summonPending && pickerLink is null) || choosingLibraryFile)
             return;
         if (pickerLink is null)
             CancelScreenSearch();
@@ -68,7 +68,7 @@ public sealed partial class PickerWindow
                     return;
 
                 ConfirmSettings(state);
-                if (!offeredWelcome && !fromShortcut && state.FirstRun)
+                if (query is null && !offeredWelcome && !fromShortcut && state.FirstRun)
                 {
                     OpenIbisWindow();
                     ShowWelcome(forceForeground);
@@ -478,7 +478,7 @@ public sealed partial class PickerWindow
             peekOverride = null;
             UpdatePeek();
         }
-        if (!state.FirstRun || openingTried is not null || ShortcutRegistered)
+        if (!state.FirstRun || openingTried || ShortcutRegistered)
             UseOpeningShortcut(state.Shortcut ?? OpeningShortcut.Default);
         if (settingsReadProblem is not null)
         {
@@ -594,7 +594,7 @@ public sealed partial class PickerWindow
                     CommitOpening(wanted);
                 else if (!same)
                     DiscardOpening();
-                openingTried = null;
+                openingTried = false;
                 if (!saved)
                     problem ??= SettingsDeclaration.Text("shortcutNotSaved");
                 origin.CompleteOpening(problem);

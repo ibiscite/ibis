@@ -4528,6 +4528,7 @@ home-local-saved-searches = 保存済みの検索
 home-local-save-search = 検索を保存
 home-local-name = 名前
 home-local-all = すべて
+home-local-filter = 絞り込み
 home-local-sort = 並べ替え
 home-local-date-added = 追加日
 home-local-relevance = 関連度

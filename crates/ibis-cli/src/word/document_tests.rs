@@ -126,11 +126,10 @@ impl Document for Paper {
         Ok(changed)
     }
 
-    fn convert(&mut self, notes: bool) -> Result<(), Problem> {
-        for (index, (code, _)) in self.fields.iter().enumerate() {
-            if code.contains("ZOTERO_ITEM") {
-                self.noted[index] = notes;
-            }
+    fn convert(&mut self, notes: bool, ids: &[String]) -> Result<(), Problem> {
+        let positions: Vec<_> = ids.iter().map(|id| self.index(id)).collect();
+        for index in positions {
+            self.noted[index] = notes;
         }
         Ok(())
     }

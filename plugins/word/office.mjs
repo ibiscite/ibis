@@ -589,9 +589,11 @@ export async function remove(context, made) {
  * Zotero does when a document changes between note and in-text styles. The
  * moved field keeps its text, so the refresh after it rewrites it in the new style.
  */
-export async function convert(context, notes) {
+export async function convert(context, notes, ids, original) {
   const found = await locate(context);
-  const moving = found.fields.filter((entry) => entry.field.code.includes("ZOTERO_ITEM") && Boolean(entry.note) !== notes);
+  checkUnchanged(snapshot(found), original);
+  const selected = new Set(ids);
+  const moving = found.fields.filter((entry) => selected.has(entry.id));
   if (notes) {
     // Last first, so the places still to visit do not move.
     for (const entry of [...moving].reverse()) {
@@ -724,7 +726,7 @@ export function document(context, placement) {
       await context.sync();
       return found.fields.length;
     },
-    convert: (notes) => convert(context, notes),
+    convert: (notes, ids, original) => convert(context, notes, ids, original),
     sections: () => sections(context),
     // A bulk rewrite can show as tracked changes.
     async tracking() {

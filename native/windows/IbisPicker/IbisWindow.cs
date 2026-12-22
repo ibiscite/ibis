@@ -19,9 +19,9 @@ public sealed partial class IbisWindow : Window
     private HomeModel? model;
     internal Action<ProjectAppendUndo?>? DidAppendProject { get; set; }
     private Func<PickerEngine, HomeWords, Task>? pendingCommand;
-    internal Action<ItemRef, string?>? OpenCitedPreview { get; set; }
+    internal Action<ItemRef, string?>? OpenReferencePreview { get; set; }
     private bool pendingCited;
-    private readonly Queue<Func<PickerEngine, Task>> pendingDrops = new();
+    private readonly Queue<Func<PickerEngine, Task>> pendingFiles = new();
     private HomeDocument? document;
     private HomeDocumentTools? tools;
     private HomeResultBibliography? documentList;
@@ -242,7 +242,7 @@ public sealed partial class IbisWindow : Window
     private void CitedPreviewClicked(object sender, RoutedEventArgs args)
     {
         if (sender is Button { DataContext: CitedReference reference })
-            OpenCitedPreview?.Invoke(reference.Item, BibFile);
+            OpenReferencePreview?.Invoke(reference.Item, BibFile);
     }
 
     private void ClearPreview()
@@ -589,15 +589,24 @@ public sealed partial class IbisWindow : Window
         bool intoLibrary = ReferenceEquals(target, LibraryItem);
         var references = intoLibrary ? paths.Where(IsLibraryDrop).ToArray() : Array.Empty<string>();
         var documents = intoLibrary ? paths.Where(path => !IsLibraryDrop(path)).ToArray() : paths;
-        pendingDrops.Enqueue(async client =>
+        await QueueFilesAsync(async client =>
         {
             if (references.Length > 0)
                 await ApplyLibraryChangeAsync(client, new HomeLibraryChangeImportFiles(references));
             foreach (var path in documents)
                 await OpenPathAsync(client, path);
         });
-        if (!busy && pendingDrops.TryDequeue(out var drop))
-            await RunAsync(drop);
+    }
+
+    internal void OpenManuscript(PickerLaunch request) =>
+        _ = QueueFilesAsync(client => request.IsDocument(model!.DocumentExtensions)
+            ? OpenPathAsync(client, request.Target) : Task.CompletedTask);
+
+    // Open with may arrive before Navigation loads or while a prior document is being checked.
+    private Task QueueFilesAsync(Func<PickerEngine, Task> operation)
+    {
+        pendingFiles.Enqueue(operation);
+        return model is not null && !busy ? RunAsync(pendingFiles.Dequeue()) : Task.CompletedTask;
     }
 
     private Task OpenPathAsync(string path) => RunAsync(client => OpenPathAsync(client, path));
@@ -701,8 +710,8 @@ public sealed partial class IbisWindow : Window
                     pendingCommand = null;
                     RunWhenReady(command);
                 }
-                else if (pendingDrops.TryDequeue(out var drop))
-                    _ = RunAsync(drop);
+                else if (model is not null && pendingFiles.TryDequeue(out var files))
+                    _ = RunAsync(files);
                 else if (pendingSearch is { } text)
                     _ = SearchLibraryAsync(text);
             }
@@ -861,8 +870,10 @@ public sealed partial class IbisWindow : Window
         DocumentsItem.IsEnabled = model is not null && (!busy || documents);
         LibraryHeader.Visibility = LibraryBrowser.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
         LibraryDocuments.Visibility = documents ? Visibility.Visible : Visibility.Collapsed;
-        LibraryScroll.Visibility = library || cited || documents ? Visibility.Visible : Visibility.Collapsed;
-        RefreshLibraryControls(library);
+        LibraryScroll.Visibility = cited || documents ? Visibility.Visible : Visibility.Collapsed;
+        LibrarySources.Visibility = library && librarySourceAvailable ? Visibility.Visible : Visibility.Collapsed;
+        LibraryCommands.IsEnabled = LibraryInspector.IsEnabled = !busy;
+        LibraryStatus.Visibility = LibraryStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         DocumentHeader.Visibility = reading ? Visibility.Visible : Visibility.Collapsed;
         Findings.Visibility = reading && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;
         Findings.IsEnabled = !busy;

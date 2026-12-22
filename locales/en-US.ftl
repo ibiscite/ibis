@@ -4783,6 +4783,7 @@ home-local-saved-searches = Saved Searches
 home-local-save-search = Save Search
 home-local-name = Name
 home-local-all = All
+home-local-filter = Filter
 home-local-sort = Sort
 home-local-date-added = Date Added
 home-local-relevance = Relevance

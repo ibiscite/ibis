@@ -441,10 +441,15 @@ public sealed partial class PickerWindow
             if (!pressed.StartsWith("Control+", StringComparison.Ordinal) && !pressed.StartsWith("Alt+", StringComparison.Ordinal))
                 return false;
         }
-        if (inSearch && screen?.TypedAdd is { } typedAdd && PickerKeys.Has([typedAdd], pressed))
+        var typedAdd = Search.Text == shownState?.Query ? screen?.TypedAdd : screen?.PendingTypedAdd;
+        if (inSearch && !string.IsNullOrWhiteSpace(Search.Text) && typedAdd is not null && PickerKeys.Has([typedAdd], pressed))
         {
             if (!args.KeyStatus.WasKeyDown)
+            {
+                // Text can precede TextChanged. Queue it before clearing the field.
+                QueryChanged(Search, null);
                 SubmitAct(new PickerIntentAdd(), clearSearch: true);
+            }
             return true;
         }
         // The hardware menu key is an alias for the engine's Shift+F10 command.

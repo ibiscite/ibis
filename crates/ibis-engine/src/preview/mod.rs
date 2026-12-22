@@ -82,7 +82,6 @@ impl PreviewSource {
 
 #[derive(Clone)]
 pub struct PreviewDocument {
-    local: bool,
     pub source: PreviewSource,
     pub revision: Fingerprint,
     pub pages: u32,
@@ -129,7 +128,11 @@ pub enum PreviewWork {
         target: PreviewTarget,
         printed: Option<String>,
         quote: Option<String>,
-        library: Option<(std::path::PathBuf, crate::settings::LibrarySetting, crate::LibraryView)>,
+        library: Option<(
+            std::path::PathBuf,
+            Option<crate::settings::LibrarySetting>,
+            crate::LibraryView,
+        )>,
         profile: Option<String>,
     },
     Link {
@@ -137,8 +140,7 @@ pub enum PreviewWork {
         restore_only: bool,
         need_labels: bool,
         settings: PathBuf,
-        library: Option<crate::settings::LibrarySetting>,
-        profile: Option<String>,
+        library: Arc<links::LinkLibrary>,
     },
     Contents,
     ReadPage(u32),
@@ -169,10 +171,8 @@ pub enum PreviewResult {
     Link {
         prior: Option<String>,
         notice: Option<(&'static str, String)>,
-        source: Option<Vec<ibis_core::contract::LibraryId>>,
+        available: bool,
         details: Option<Box<ibis_sources::pdf::PdfDetails>>,
-        local: Option<Box<Engine>>,
-        saved_at: Option<std::time::SystemTime>,
     },
     Page(PageInfo),
     Outline(Vec<Bookmark>),
@@ -307,7 +307,6 @@ impl Shared {
         Ok((
             document,
             PreviewDocument {
-                local: false,
                 source,
                 revision,
                 pages,
@@ -353,25 +352,16 @@ impl Document {
             need_labels,
             settings,
             library,
-            profile,
         } = task
         {
             let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
             let pages = doc.pages;
-            let mut result = links::prepare(
-                doc,
-                &settings,
-                engine,
-                (library.as_ref(), profile.as_deref()),
-                cancel,
-                restore_only,
-                || {
-                    engine
-                        .pdf_reader()?
-                        .snapshot_details(self.snapshot.clone(), &stopped)
-                        .ok()
-                },
-            )?;
+            let mut result = library.prepare(doc, &settings, cancel, restore_only, || {
+                engine
+                    .pdf_reader()?
+                    .snapshot_details(self.snapshot.clone(), &stopped)
+                    .ok()
+            })?;
             if need_labels && let PreviewResult::Restored { labels, .. } = &mut result {
                 *labels = Some(self.labels(engine, pages, &stopped));
                 cancel.check()?;

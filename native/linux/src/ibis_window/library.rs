@@ -497,7 +497,7 @@ impl Home {
         let showing = if query.trash {
             &words.trash
         } else {
-            named.map_or(&words.all, |choice| &choice.title)
+            named.map_or(&words.filter, |choice| &choice.title)
         };
         w.menus
             .append(&gtk::MenuButton::builder().label(showing).menu_model(&filters).build());
@@ -513,11 +513,7 @@ impl Home {
                 (HomeLibrarySort::Year, &words.year),
                 (HomeLibrarySort::Relevance, &words.relevance),
             ],
-            &query.sort.unwrap_or(if query.query.trim().is_empty() {
-                HomeLibrarySort::DateAdded
-            } else {
-                HomeLibrarySort::Relevance
-            }),
+            &view.sort,
             |home, value| {
                 let mut query = home.library.query.borrow_mut();
                 query.saved_search = None;
@@ -534,7 +530,7 @@ impl Home {
             &add,
             "add",
             &words.add,
-            !query.trash,
+            view.can_add,
             Box::new(|home| home.edit_library(None)),
         );
         let (prompt, extensions) = (words.import_files.clone(), model.library_import_extensions.clone());
@@ -542,7 +538,7 @@ impl Home {
             &add,
             "import",
             &words.import_files,
-            !query.trash,
+            view.can_add,
             Box::new(move |home| home.choose_import(&prompt, &extensions)),
         );
         command(
@@ -552,14 +548,14 @@ impl Home {
             true,
             Box::new(|home| home.name_library(false)),
         );
-        w.menus.append(&menu_button("list-add-symbolic", &words.add, &add));
+        w.menus.append(&menu_button("list-add-symbolic", &words.add_menu, &add));
 
         let more = gio::Menu::new();
         command(
             &more,
             "all",
             &words.select_all,
-            view.total > 0 && view.total <= view.selection_limit,
+            view.can_select_all,
             Box::new(|home| home.load_library(false, true)),
         );
         command(
@@ -691,7 +687,12 @@ impl Home {
                 app: None,
             })
         });
-        if n == 1 {
+        if n == 1
+            && view
+                .rows
+                .iter()
+                .any(|row| row.can_open && self.library.chosen.borrow().contains_key(&row.item))
+        {
             action(&words.open, |h| {
                 h.run(HomeWork::OpenReference {
                     item: h.library.ids().remove(0),

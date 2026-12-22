@@ -3,17 +3,31 @@ using System.Text.Json;
 
 namespace IbisPicker;
 
+internal enum LaunchKind { Preview, Reference, PickerLink, File }
+
 internal sealed record PickerLaunch(string Target, string? Page = null, string? Find = null,
-    bool Reference = false, bool PickerLink = false, string? LibraryFile = null)
+    LaunchKind Kind = LaunchKind.Preview, string? LibraryFile = null)
 {
     private const int MaxRequest = 64 * 1024;
+
+    // A running ZIP or Store copy must never receive another installation's files.
+    internal static string InstanceKey(string user, string directory, string? testProfile)
+    {
+        var scope = directory.ToUpperInvariant() + (testProfile is null ? "" : "\0" + testProfile);
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(scope));
+        return $"org.ibiscite.IbisPicker.{user}.{Convert.ToHexString(hash)}";
+    }
 
     internal static PickerLaunch? Parse(string[] arguments)
     {
         if (arguments is [var link] && link.StartsWith("ibis:", StringComparison.OrdinalIgnoreCase))
-            return new PickerLaunch(link, PickerLink: true);
+            return new PickerLaunch(link, Kind: LaunchKind.PickerLink);
+        // Explorer passes an absolute path. Home supplies the manuscript extensions.
+        if (arguments is [var path] && Path.IsPathFullyQualified(path))
+            return new PickerLaunch(path, Kind: Path.GetExtension(path).Equals(".pdf", StringComparison.OrdinalIgnoreCase)
+                ? LaunchKind.Preview : LaunchKind.File);
         if (arguments is ["--reference", { Length: > 0 } id])
-            return new PickerLaunch(id, Reference: true);
+            return new PickerLaunch(id, Kind: LaunchKind.Reference);
         if (arguments.Length < 2 || arguments[0] != "--preview" || string.IsNullOrWhiteSpace(arguments[1]))
             return null;
         string? page = null, find = null, library = null;
@@ -33,6 +47,9 @@ internal sealed record PickerLaunch(string Target, string? Page = null, string? 
         return new PickerLaunch(target, page, find, LibraryFile: library);
     }
 
+    internal bool IsDocument(string[] extensions) => Kind == LaunchKind.File &&
+        extensions.Contains(Path.GetExtension(Target).TrimStart('.'), StringComparer.OrdinalIgnoreCase);
+
     // A null request is an ordinary summon. Acknowledge only after UI dispatch accepts it.
     internal static bool Forward(string pipeName, PickerLaunch? request)
     {
@@ -42,8 +59,9 @@ internal sealed record PickerLaunch(string Target, string? Page = null, string? 
             if (payload.Length > MaxRequest)
                 return false;
             using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            // The mutex may belong to a simultaneous cold launch still starting WinUI.
+            pipe.Connect(15000);
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-            pipe.Connect(2500);
             pipe.WriteAsync(BitConverter.GetBytes(payload.Length), deadline.Token).AsTask().GetAwaiter().GetResult();
             pipe.WriteAsync(payload, deadline.Token).AsTask().GetAwaiter().GetResult();
             byte[] ack = new byte[1];

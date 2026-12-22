@@ -65,9 +65,7 @@ struct View {
     opening: u64,
     dialog: Option<Box<link::Dialog>>,
     link_turn: u64,
-    link_library: Option<crate::settings::LibrarySetting>,
-    link_profile: Option<String>,
-    library_file: Option<PathBuf>,
+    links: Arc<links::LinkLibrary>,
     info: Option<Arc<PreviewDocument>>,
     pages: BTreeMap<u32, PageInfo>,
     confirmed: BTreeMap<u32, String>,
@@ -131,6 +129,7 @@ pub(crate) struct Context<'a> {
     pub picker: Option<&'a mut crate::picker::PickerSession>,
     pub places: Option<crate::picker::PdfPlaces>,
     pub library: Option<crate::settings::LibrarySetting>,
+    pub link_source: Option<(crate::settings::LibrarySetting, Option<String>)>,
     pub profile: Option<String>,
     pub output: Option<OutputSpec>,
     pub output_locale: Option<String>,
@@ -453,7 +452,7 @@ impl Shell {
                         return Err(ErrorCode::BadInput.into());
                     }
                     if info.source.reference.is_some() {
-                        return view.linked(doc, cx.engine);
+                        return view.linked(doc);
                     }
                     view.authorize(cx.engine)?;
                     if view.dialog.is_some() {
@@ -520,7 +519,7 @@ impl Shell {
         self.start(doc, work, reply)
     }
 
-    fn open(&mut self, open: Open, cx: &mut Context<'_>) -> Result<Reply, EngineError> {
+    fn open(&mut self, mut open: Open, cx: &mut Context<'_>) -> Result<Reply, EngineError> {
         static POOL: OnceLock<Option<PreviewPool>> = OnceLock::new();
         let Some(pool) = POOL.get_or_init(|| PreviewPool::new(std::env::current_exe().ok()?).ok()) else {
             return Err(unavailable());
@@ -566,41 +565,42 @@ impl Shell {
             printed = None;
             quote = None;
         }
-        let explicit = open.library_file.map(PathBuf::from);
-        let view_kind = crate::LibraryView::app(explicit.is_some());
-        let selected = explicit
-            .clone()
-            .map(crate::settings::LibrarySetting::Bibtex)
-            .or(cx.library.take());
-        let library = (item.is_some() && open.peek.is_none())
-            .then(|| selected.clone())
-            .flatten();
+        let mut view = View::default();
+        if item.is_none() {
+            let source = open
+                .library_file
+                .take()
+                .map(|file| (crate::settings::LibrarySetting::Bibtex(file.into()), None))
+                .or(cx.link_source.take());
+            view.links = Arc::new(links::LinkLibrary::new(source));
+        }
+        let view_kind = crate::LibraryView::app(open.library_file.is_some());
+        let library = if item.is_some() && open.peek.is_none() {
+            open.library_file
+                .map(PathBuf::from)
+                .map(crate::settings::LibrarySetting::Bibtex)
+                .or(cx.library.take())
+        } else {
+            None
+        };
+        // A new Reader connection can have a saved Library but no linked
+        // source. Peek already has the picker snapshot and must keep it.
+        let load_saved = open.peek.is_none() && cx.picker.is_none() && matches!(item, Some(ItemSelector::Id(_)));
         let library_file = match &library {
             Some(crate::settings::LibrarySetting::Bibtex(path)) => Some(path.clone()),
             _ => None,
         };
         let session = self.session.get_or_insert_with(|| pool.session(cx.engine));
         session.use_engine(cx.engine);
-        let view = session.view().map_err(|_| unavailable())?;
+        let handle = session.view().map_err(|_| unavailable())?;
         self.next += 1;
         let doc = self.next;
-        self.views.insert(
-            doc,
-            (
-                view,
-                View {
-                    link_library: selected,
-                    link_profile: cx.profile.clone(),
-                    library_file: explicit,
-                    ..View::default()
-                },
-            ),
-        );
+        self.views.insert(doc, (handle, view));
         let work = PreviewWork::OpenConfigured {
             target,
             printed: printed.clone(),
             quote,
-            library: library.map(|source| (cx.settings.to_owned(), source, view_kind)),
+            library: (library.is_some() || load_saved).then(|| (cx.settings.to_owned(), library, view_kind)),
             profile: cx.profile.take(),
         };
         let result = self.start(
@@ -864,7 +864,7 @@ impl Shell {
                     value: Box::new(Opened {
                         doc: pending.doc,
                         identity: source.identity.clone(),
-                        handle_key: source.handle_key(&info.revision, view.library_file.as_deref()),
+                        handle_key: source.handle_key(&info.revision, view.links.key().as_ref()),
                         title: source.title.clone().unwrap_or_else(|| word("preview-window", &[])),
                         authors: source.authors.clone(),
                         year: source.year.clone(),
@@ -1065,28 +1065,30 @@ impl Reading {
 }
 
 impl PreviewSource {
-    fn handle_key(&self, revision: &Fingerprint, library_file: Option<&std::path::Path>) -> Fingerprint {
+    fn handle_key(&self, revision: &Fingerprint, link_source: Option<&Fingerprint>) -> Fingerprint {
         // Include the file stamp checked by check_snapshot even for byte-identical replacements.
         let stamp = self.stamp.map(|stamp| stamp.fingerprint());
-        let library_file = library_file.map(|file| Fingerprint::of_bytes(file.as_os_str().as_encoded_bytes()));
-        let mut key = format!(
+        if self.selected.is_some() {
+            return Fingerprint::of_bytes(
+                format!(
+                    "{}:{}:{}:{}:{}:{}",
+                    self.identity.as_str(),
+                    revision.as_str(),
+                    self.library_revision.as_ref().map_or("", Fingerprint::as_str),
+                    stamp.as_ref().map_or("", Fingerprint::as_str),
+                    self.reference.as_ref().map_or("", |item| item.library.as_str()),
+                    self.reference.as_ref().map_or("", |item| item.key.as_str()),
+                )
+                .as_bytes(),
+            );
+        }
+        let key = format!(
             "{}:{}:{}:{}",
             self.identity.as_str(),
             revision.as_str(),
             stamp.as_ref().map_or("", Fingerprint::as_str),
-            library_file.as_ref().map_or("", Fingerprint::as_str),
+            link_source.map_or("", Fingerprint::as_str),
         );
-        // Only library attachments change handles when their record changes.
-        if self.selected.is_some()
-            && let Some(item) = &self.reference
-        {
-            key.push_str(&format!(
-                ":{}:{}:{}",
-                self.library_revision.as_ref().map_or("", Fingerprint::as_str),
-                item.library.as_str(),
-                item.key.as_str()
-            ));
-        }
         Fingerprint::of_bytes(key.as_bytes())
     }
 }
@@ -1288,6 +1290,15 @@ impl View {
         }))
     }
 
+    fn reference_engine(&self, cx: &Context<'_>) -> Result<Engine, EngineError> {
+        let info = self.info.as_ref().ok_or(ErrorCode::NotFound)?;
+        if info.source.selected.is_some() {
+            Ok(cx.engine.clone())
+        } else {
+            Ok(self.links.current(cx.settings, &Cancellation::default())?.engine)
+        }
+    }
+
     fn act(&mut self, act: Act, cx: &mut Context<'_>) -> Result<Reply, EngineError> {
         let info = self.info.as_ref().ok_or(ErrorCode::NotFound)?;
         let page = act.page.or_else(|| self.place.map(|p| p.page)).unwrap_or(1);
@@ -1357,7 +1368,7 @@ impl View {
                     return Ok(effect(Effect::None {}));
                 };
                 return Ok(
-                    match cx.engine.zotero_link(
+                    match self.reference_engine(cx)?.zotero_link(
                         &ZoteroLinkRequest {
                             item: ItemSelector::Id(item),
                             target: ZoteroLinkTarget::Reveal {},
@@ -1392,15 +1403,11 @@ impl View {
             value,
         };
         self.authorize(cx.engine)?;
-        if !matches!(act.action, Action::CopyWithCitation)
-            && !info.local
+        if info.source.selected.is_some()
+            && !matches!(act.action, Action::CopyWithCitation)
             && let Some(picker) = &mut cx.picker
         {
-            // Direct citations pass expected_cite below. Staging needs the same check.
-            if cx.engine.snapshot()?.get(&item).map(|row| &row.fingerprints.cite) != info.source.cite.as_ref() {
-                return Err(links::changed());
-            }
-            picker.stage_preview(cx.engine, &item, locator)?;
+            picker.stage_preview(cx.engine, &item, locator.clone())?;
             return Ok(effect(Effect::Added {}));
         }
         let request = CitationRequest {
@@ -1422,13 +1429,7 @@ impl View {
             input_language: None,
             output_locale: cx.output_locale.clone(),
         };
-        let local;
-        let engine = if info.local {
-            local = links::local_library(cx.settings)?.ok_or_else(links::changed)?;
-            &*local
-        } else {
-            cx.engine
-        };
+        let engine = self.reference_engine(cx)?;
         let cite = engine.cite(&request, &Cancellation::default())?;
         if let Some(selection) = selection.filter(|_| matches!(act.action, Action::CopyWithCitation)) {
             let quote = format!("“{}”", selection.text.trim());
@@ -1455,7 +1456,7 @@ fn default_output() -> OutputSpec {
     }
 }
 
-fn can_reveal(engine: &Engine, source: &PreviewSource) -> bool {
+pub(super) fn can_reveal(engine: &Engine, source: &PreviewSource) -> bool {
     source.reference.as_ref().is_some_and(|item| {
         engine
             .zotero_link(
@@ -1802,6 +1803,7 @@ mod tests {
             picker: None,
             places: None,
             library: None,
+            link_source: None,
             profile: None,
             output: None,
             output_locale: None,
@@ -1815,7 +1817,6 @@ mod tests {
                 .unwrap();
             View {
                 info: Some(Arc::new(PreviewDocument {
-                    local: false,
                     source,
                     revision,
                     pages: 10_000,
@@ -1944,7 +1945,6 @@ mod tests {
         let (source, revision, _) = engine.preview_snapshot(target, &cancel).unwrap();
         let mut view = View {
             info: Some(Arc::new(PreviewDocument {
-                local: false,
                 source,
                 revision,
                 pages: 3,
@@ -1977,6 +1977,7 @@ mod tests {
             picker: None,
             places: None,
             library: None,
+            link_source: None,
             profile: None,
             output: None,
             output_locale: None,

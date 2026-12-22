@@ -662,28 +662,35 @@ impl<'a> Connection<'a> {
             .enabled(&self.settings)
             .then(|| PdfPlaces::beside(&self.settings));
         let saved = settings.then(|| self.owner().view());
-        let library = if self.preview_picker_open {
-            self.source().cloned()
+        let chosen = saved.as_ref().and_then(|s| s.cites().ok());
+        // An item already in the picker opens against that publication. Only
+        // a loose PDF needs the selection itself for its private library.
+        let library = chosen
+            .filter(|_| self.source().is_none())
+            .and_then(|s| s.chosen().cloned());
+        let profile = chosen.and_then(|s| s.device.zotero_profile.clone());
+        let link_source = if self.preview_picker_open {
+            self.loading
+                .as_ref()
+                .map(|pending| &pending.selection)
+                .or(self.selection.as_ref())
+                .map(|selection| (selection.source.clone(), selection.profile.clone()))
         } else {
-            saved.as_ref().and_then(|s| s.cites().ok()?.chosen().cloned())
+            chosen.and_then(|s| s.chosen().cloned()).map(|source| {
+                let selection = Selection::new(source, chosen);
+                (selection.source, selection.profile)
+            })
         };
-        let profile = saved
-            .as_ref()
-            .and_then(|saved| saved.cites().ok()?.device.zotero_profile.clone());
         let cx = crate::preview::shell::Context {
+            link_source,
             settings: &self.settings,
             engine: &self.engine,
             picker: self.preview_picker_open.then_some(&mut self.session),
             places,
             library,
             profile,
-            output: saved
-                .as_ref()
-                .and_then(|saved| saved.cites().ok())
-                .map(|settings| crate::format::choose(settings, None).output),
-            output_locale: saved
-                .as_ref()
-                .and_then(|saved| saved.cites().ok()?.portable.citation_locale.clone()),
+            output: chosen.map(|settings| crate::format::choose(settings, None).output),
+            output_locale: chosen.and_then(|s| s.portable.citation_locale.clone()),
         };
 
         let result = run(&mut self.preview, cx);
@@ -2908,5 +2915,71 @@ pub fn refusal(language: Language, error: EngineError) -> ShellError {
         reason: error.reason,
         citation_error: error.citation_error,
         text: crate::catalogue::message_in(language, &problem.info.message, crate::catalogue::Audience::App),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{preview::PreviewTarget, request::ItemSelector};
+    use ibis_core::contract::preview::PreviewReply;
+    use serde_json::json;
+
+    #[test]
+    fn open_pdf_uses_the_explicit_picker_publication_without_a_reader_file_argument() {
+        let home = crate::test_support::TestHome::new().unwrap();
+        let settings = home.path().join("settings.json");
+        let owner = Arc::new(Owner::open(settings.clone()));
+        let file = home.path().join("picker.bib");
+        let pdf = home.path().join("atlas.pdf");
+        std::fs::write(&file, "@book{atlas,title={Island Atlas},file={:atlas.pdf:PDF}}").unwrap();
+        std::fs::write(&pdf, b"%PDF-1.7\ninvented").unwrap();
+        let (send, loaded) = std::sync::mpsc::channel();
+        let services = Services {
+            engine: &|| Ok(Engine::new()?.without_file_watches()),
+            settings: &|_| owner.clone(),
+            histories: &Histories::default(),
+            problems: &Problems::default(),
+            checks: &Checks::default(),
+            wake_changes: Arc::new(|| {}),
+            library_changed: Arc::new(move |completion| send.send(completion).unwrap()),
+        };
+        let mut picker = Connection::new(services, Access::Private { paste: false }, settings).unwrap();
+        let call = |picker: &mut Connection, method, args| match picker
+            .answer(method, &args, Instant::now(), |_| unreachable!())
+            .unwrap()
+        {
+            Turned::Reply(result) => result.unwrap(),
+            _ => unreachable!(),
+        };
+        call(&mut picker, ShellMethod::Open, json!({"language":"en-US","file":file}));
+        picker
+            .complete_library(loaded.recv_timeout(std::time::Duration::from_secs(5)).unwrap())
+            .unwrap();
+        let state: PickerState = serde_json::from_value(call(
+            &mut picker,
+            ShellMethod::Act,
+            json!(PickerIntent::Type { query: "Atlas".into() }),
+        ))
+        .unwrap();
+        let item = state.screen.sections[0].rows[0].id.clone();
+        picker
+            .preview_turn(true, |_, cx| {
+                assert!(cx.picker.is_some());
+                assert!(
+                    cx.library.is_none(),
+                    "an attachment must not reload the explicit file as the saved library"
+                );
+                assert_eq!(cx.link_source, Some((settings::LibrarySetting::Bibtex(file), None)));
+                let target = PreviewTarget::Item {
+                    item: ItemSelector::Id(item.clone()),
+                    attachment: None,
+                };
+                let (source, _, _) = cx.engine.preview_snapshot(target, &Cancellation::default()).unwrap();
+                assert_eq!(source.reference, Some(item));
+                assert_eq!(source.path, pdf);
+                Ok(PreviewReply::Empty {})
+            })
+            .unwrap();
     }
 }

@@ -282,7 +282,7 @@ use super::Words;
 use crate::library::{
     identity::random_id,
     merge::{self, Decision},
-    store::{LocalLibrary, pdf_path, read_objects, read_pdf, unavailable},
+    store::{LocalLibrary, read_objects, unavailable},
 };
 use ibis_core::{
     contract::{Collection, Csl, ItemRef, Record, Snapshot, SnapshotObject, home::*},
@@ -304,6 +304,7 @@ const PAGE_ROWS: usize = 300;
 pub(crate) struct Browse {
     pub(super) connected: BTreeMap<String, String>,
     pub(super) problem: Option<String>,
+    pub(super) zotero: Option<crate::Engine>,
     local: Option<LocalLibrary>,
     cache: Option<Cache>,
 }
@@ -440,6 +441,12 @@ impl Browse {
                 years.insert(year.to_string());
             }
         }
+        let searching = !query.query.trim().is_empty();
+        let sort = query.sort.unwrap_or(if searching {
+            HomeLibrarySort::Relevance
+        } else {
+            HomeLibrarySort::DateAdded
+        });
         if cache.order.as_ref().is_none_or(|(last, _)| last != &key) {
             let mut order: Vec<usize> = records
                 .iter()
@@ -452,7 +459,6 @@ impl Browse {
                     .then_some(i)
                 })
                 .collect();
-            let searching = !query.query.trim().is_empty();
             if searching {
                 if cache.index.is_none() {
                     cache.index = Some(SnapshotIndex::new(Arc::new(
@@ -482,11 +488,7 @@ impl Browse {
             } else {
                 order.sort_unstable_by_key(|&i| &record(i).id);
             }
-            match query.sort.unwrap_or(if searching {
-                HomeLibrarySort::Relevance
-            } else {
-                HomeLibrarySort::DateAdded
-            }) {
+            match sort {
                 // One import gives many references the same date.
                 HomeLibrarySort::DateAdded => order.sort_by_cached_key(|&i| {
                     (
@@ -511,8 +513,9 @@ impl Browse {
                 revision: revisions.get(&r.id)?,
             })
         };
+        let within_limit = count <= SELECTION_LIMIT;
         let selection = if request.select_all == Some(true) {
-            if count > SELECTION_LIMIT {
+            if !within_limit {
                 return Err(ErrorCode::BadInput.into());
             }
             order.iter().map(|&i| pair(record(i))).collect::<Result<_, _>>()?
@@ -521,7 +524,10 @@ impl Browse {
         };
         let row = |record: &Record, full: bool| {
             let (title, author, year, notes) = fields(record);
+            let has_pdf = pdfs.contains(&record.id);
             Ok::<_, EngineError>(HomeLibraryRow {
+                can_open: !query.trash
+                    && (has_pdf || crate::picker::session::palette::Links::can_open(record, self.zotero.as_ref())),
                 item: record.id.clone(),
                 revision: pair(record)?.revision,
                 title: if full {
@@ -537,7 +543,7 @@ impl Browse {
                 key: record.citation_key().ok().flatten().unwrap_or_default().to_owned(),
                 venue: field(record, "container-title").to_owned(),
                 sources: links.get(&record.id.key).cloned().unwrap_or_default(),
-                has_pdf: pdfs.contains(&record.id),
+                has_pdf,
                 collections: membership.get(&record.id).cloned().unwrap_or_default(),
             })
         };
@@ -590,12 +596,14 @@ impl Browse {
             .collect::<Result<_, _>>()
             .map_err(unavailable)?;
         Ok(HomeLibraryView {
+            can_add: !query.trash,
+            can_select_all: count > 0 && within_limit,
+            sort,
             query,
             rows,
             years: years.into_iter().rev().collect(),
             sources,
             selection,
-            selection_limit: SELECTION_LIMIT,
             total: count,
             can_undo: undo(&read, &revisions)?.is_some(),
             selected,
@@ -629,6 +637,8 @@ fn fields(record: &Record) -> (String, String, String, String) {
 fn library_words(words: Words) -> HomeLibraryWords {
     let get = |id: &str| words.get(id);
     HomeLibraryWords {
+        filter: get("home-local-filter"),
+        add_menu: get("verify-add"),
         key: get("local-key"),
         venue: get("local-venue"),
         source: get("local-origin"),
@@ -764,29 +774,12 @@ fn stale_edit() -> EngineError {
 impl Work {
     /// Only a live committed reference can open the copy owned by this profile.
     pub(super) fn library_pdf(&self, item: &ItemRef) -> Result<Option<String>, EngineError> {
-        let local = LocalLibrary::connect(&crate::settings::library_root(&self.settings)?)?;
-        if item.library != local.id {
+        let Some((path, _)) = LocalLibrary::saved_pdf(&self.settings, item, None, &self.cancel)? else {
             return Ok(None);
-        }
-        let snapshot = merge::committed(&local.db, &local.id)?;
-        if snapshot.get(item).and_then(|row| row.object.as_record()).is_none() {
-            return Ok(None);
-        }
-        for object in snapshot.objects() {
-            self.cancel.check()?;
-            if let LibraryObject::Attachment(file) = &object.object
-                && file.parent.as_ref() == Some(item)
-                && file.media_type == "application/pdf"
-                && let Some(hash) = &file.content_hash
-                && read_pdf(&local.root, hash).is_ok()
-            {
-                let path = pdf_path(&local.root, hash)?;
-                return url::Url::from_file_path(path)
-                    .map(|uri| Some(uri.into()))
-                    .map_err(|()| ErrorCode::BadInput.into());
-            }
-        }
-        Ok(None)
+        };
+        url::Url::from_file_path(path)
+            .map(|uri| Some(uri.into()))
+            .map_err(|()| ErrorCode::BadInput.into())
     }
 }
 

@@ -61,7 +61,7 @@ async function main() {
         const { properties, fields } = await ask("read");
         return { prefs: joinPrefs(properties), fields };
       },
-      convert: (notes) => ask("convert", { notes }),
+      convert: (notes, ids) => ask("convert", { notes, ids }),
       placeholder: (code, footnote, heading) => ask("placeholder", { name: code.trim().slice("ADDIN ".length), bibliography: code === BIBLIOGRAPHY, footnote, heading }),
       async apply(snapshot, answer) {
         const prefs = answer.prefs === snapshot.prefs ? null : prefPieces(answer.prefs);

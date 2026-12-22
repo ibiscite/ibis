@@ -731,7 +731,7 @@ end run"#,
                 .collect()
         }
 
-        fn convert(&mut self, _notes: bool) -> Result<(), Problem> {
+        fn convert(&mut self, _notes: bool, _ids: &[String]) -> Result<(), Problem> {
             Err(Problem::Refused("notes-change".to_owned()))
         }
     }
@@ -991,8 +991,8 @@ mod windows {
             Ok(list(&changed).iter().map(text).collect())
         }
 
-        fn convert(&mut self, notes: bool) -> Result<(), Problem> {
-            self.ask("convert", json!({ "notes": notes })).map(|_| ())
+        fn convert(&mut self, notes: bool, ids: &[String]) -> Result<(), Problem> {
+            self.ask("convert", json!({ "notes": notes, "ids": ids })).map(|_| ())
         }
 
         fn undo_step(&mut self, open: bool) {

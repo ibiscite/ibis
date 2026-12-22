@@ -202,23 +202,18 @@ impl ConfirmedWork {
     }
 
     pub(crate) fn matches(&self, record: &Record) -> bool {
-        use VerificationProblem::*;
         let data = Metadata::read(|field| record.csl.get(field), record_doi(record));
-        let problems = data.problems(&Evidence {
-            title: Some(&self.title),
-            author: self.author.clone(),
-            year: self.year,
-            doi: self.doi.clone(),
-            ..Evidence::default()
-        });
-        // Dates can be corrected. A title edit needs support from the author or DOI.
-        if problems.contains(&DoiMismatch) {
-            return false;
+        if let Some((saved, current)) = self.doi.as_ref().zip(data.doi.as_ref()) {
+            return saved == current;
         }
-        let author = self.author.is_some() && self.author == data.author;
-        let doi = self.doi.is_some() && self.doi == data.doi;
-        let title = !self.title.is_empty() && data.title.is_some() && !problems.contains(&TitleMismatch);
-        title || author || doi && !problems.contains(&AuthorMismatch)
+        let title = title_words(&self.title);
+        let author_changed = self
+            .author
+            .as_ref()
+            .zip(data.author.as_ref())
+            .is_some_and(|(a, b)| a != b);
+        let year_changed = self.year.zip(data.year).is_some_and(|(a, b)| a != b);
+        !title.is_empty() && data.title.as_ref() == Some(&title) && !(author_changed && year_changed)
     }
 }
 

@@ -229,7 +229,7 @@ const composing = watchQuery(query, () => {
 });
 query.onkeydown = event => {
   if (busy || !session || composing() || event.isComposing || event.keyCode === 229 || (event.key === "Enter" && event.repeat)) return;
-  const edit = pickerEdit(event, state?.screen, query.value);
+  const edit = pickerEdit(event, state?.screen, query.value, state?.query);
   const key = resultKey(event);
   let work;
   if (edit) {

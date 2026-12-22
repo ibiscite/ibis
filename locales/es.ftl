@@ -4657,6 +4657,7 @@ home-local-saved-searches = Búsquedas guardadas
 home-local-save-search = Guardar búsqueda
 home-local-name = Nombre
 home-local-all = Todas
+home-local-filter = Filtrar
 home-local-sort = Ordenar
 home-local-date-added = Fecha de adición
 home-local-relevance = Relevancia

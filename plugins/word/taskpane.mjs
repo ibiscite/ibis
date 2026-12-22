@@ -635,7 +635,7 @@ export function mountPane(page, office, word, host, platform) {
         return;
       }
       const key = resultKey(event);
-      const edit = add && pickerEdit(event, state?.screen, input.value);
+      const edit = add && pickerEdit(event, state?.screen, input.value, state?.query);
       if (edit) {
         event.preventDefault();
         event.stopPropagation();

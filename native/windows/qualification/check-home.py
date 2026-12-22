@@ -90,6 +90,15 @@ def exercise(app, environment, document, unreadable, module, driver, pictures, *
                 library_focus(home, "PrimaryButton")
                 press(home, check.ENTER)
 
+            def library_menu(home, button, *entries):
+                library_focus(home, button)
+                press(home, check.ENTER)
+                for entry in entries:
+                    wait(process, lambda: read(home, action="HomeReviewControl",
+                                               reviewQuery={"name": entry, "focus": True}).get("focused"),
+                         f"keyboard focus on {entry}")
+                    press(home, check.ENTER)
+
             def exercise_library(home):
                 title = LIBRARY_TITLE
 
@@ -100,8 +109,17 @@ def exercise(app, environment, document, unreadable, module, driver, pictures, *
                     fill_field(home, "LibrarySearch", query)
                     press(home, check.ENTER)
 
-                library_focus(home, "LibraryAdd")
-                press(home, check.ENTER)
+                root = Path(environment["IBIS_TEST_ROOT"])
+                for n in (1, 2):
+                    (root / f"chart{n}.bib").write_text(f"@book{{chart{n},title={{Invented chart {n}}}}}", encoding="utf-8")
+                library_menu(home, "LibraryAdd", "Import Files…")
+                file_name('"chart1.bib" "chart2.bib"')
+                for n in (1, 2):
+                    wait(process, lambda: read(home, action="HomeLibraryRow",
+                                               reviewQuery={"title": f"Invented chart {n}"}).get("found"),
+                         f"reference from file {n} in one import")
+
+                library_menu(home, "LibraryAdd", "Add Reference")
                 save_field(home, "LibraryEditTitle", title)
                 wait(process, lambda: row().get("found"), "the added offline reference")
 
@@ -128,25 +146,25 @@ def exercise(app, environment, document, unreadable, module, driver, pictures, *
 
                 for action, description in (("LibraryMoveToTrash", "the reference moved to Trash"),
                                             ("LibraryRestore", "the reference restored from Trash")):
-                    library_focus(home, action)
-                    press(home, check.ENTER)
-                    library_focus(home, "LibraryTrash")
+                    if action == "LibraryMoveToTrash":
+                        library_menu(home, "MoreButton", "Move to Trash")
+                    else:
+                        library_focus(home, action)
+                        press(home, check.ENTER)
                     wait(process, lambda: not row().get("found"), description)
-                    press(home, 0x20)  # Space toggles a WinUI checkbox.
+                    library_menu(home, "LibraryFilter", "Trash")
                     wait(process, lambda: row(select=True).get("selected"), "the selected reference after switching Trash")
 
-                library_focus(home, "LibrarySaveSearch")
-                press(home, check.ENTER)
+                library_menu(home, "MoreButton", "Save Search")
                 save_field(home, "LibraryFilterName", "Invented orchard records")
+                wait(process, lambda: "Save Search" in read(home, action="HomeReviewControl",
+                                                           reviewQuery={"id": "LibraryStatus"}).get("name", ""),
+                     "the saved search confirmation")
                 search("no invented orchards match this phrase")
                 library_focus(home, "LibraryRefresh")
                 wait(process, lambda: not row().get("found"), "the reference hidden before reopening the named search")
-                wait(process, lambda: read(home, action="HomeSavedSearch",
-                                           reviewQuery={"name": "Invented orchard records", "select": True}).get("found"),
-                     "the named offline search")
-                press(home, 0x23)  # End selects the only saved search after All.
-                press(home, check.ENTER)
-                wait(process, lambda: row().get("selected"), "the retained selection when reopening the named search")
+                library_menu(home, "LibraryFilter", "Saved Searches", "Invented orchard records")
+                wait(process, lambda: row(select=True).get("selected"), "the selected result after reopening the named search")
 
                 require_foreground(home)
                 driver.resize(home, 750)
@@ -172,8 +190,9 @@ def exercise(app, environment, document, unreadable, module, driver, pictures, *
                 wait(process, lambda: read(home, action="HomeLibraryNotes",
                                            reviewQuery={"text": LIBRARY_NOTES}).get("found"),
                      "the saved reference notes after restart")
-                wait(process, lambda: read(home, action="HomeSavedSearch",
-                                           reviewQuery={"name": "Invented orchard records"}).get("found"),
+                library_menu(home, "LibraryFilter", "Saved Searches", "Invented orchard records")
+                wait(process, lambda: read(home, action="HomeEditReady",
+                                           reviewQuery={"id": "LibrarySearch", "text": "Orchard Lantern"}).get("ready"),
                      "the named offline search after restart")
                 return
             exercise_library(home)
