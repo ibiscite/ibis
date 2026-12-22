@@ -129,7 +129,7 @@ fn kind(code: ErrorCode) -> (i32, &'static str) {
         ErrorCode::Internal => (-32603, "Internal error"),
         ErrorCode::TimedOut => (-32007, "Request timed out"),
         ErrorCode::AlreadyDelivered => (-32008, "Delivery already granted"),
-        ErrorCode::Cancelled => (-32800, "Request cancelled"),
+        ErrorCode::Cancelled => (-32800, "Request canceled"),
     }
 }
 pub fn invalid_request(id: Option<&RequestId>) -> Value {

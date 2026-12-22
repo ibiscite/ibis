@@ -80,7 +80,7 @@ impl fmt::Display for Error {
             Self::Destination => formatter.write_str(REOPEN),
             Self::Editor => formatter.write_str(EDITOR),
             Self::SnapshotChanged => formatter.write_str("The context changed."),
-            Self::Cancelled => formatter.write_str("Cancelled."),
+            Self::Cancelled => formatter.write_str("Canceled."),
             Self::Session(error) => error.fmt(formatter),
             Self::Presented(problem) => {
                 formatter.write_str(&crate::catalogue::problem(problem, crate::catalogue::Audience::App))
