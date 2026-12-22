@@ -46,7 +46,7 @@ pub enum FieldsApp {
     Word,
     /// Reference marks (LibreOffice).
     Libreoffice,
-    /// Named ranges with codes in document properties (Google Docs).
+    /// Named ranges carrying their own codes (Google Docs).
     GoogleDocs,
 }
 
@@ -286,10 +286,6 @@ fn refresh(
         Err(failure) => return Err(formatter_error(failure)),
     };
     let notes = ibis_csl::Formatter::style_writes_notes(&prefs.style).map_err(formatter_error)?;
-
-    if notes && request.app == FieldsApp::GoogleDocs {
-        return Ok(Err(FieldsRefusal::StyleCannotWrite));
-    }
 
     let mut ids = HashSet::new();
     let mut citation_ids = HashSet::new();

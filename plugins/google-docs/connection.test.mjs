@@ -96,12 +96,13 @@ test("a paired sidebar searches an isolated library and delivers a real field th
     replaceChildren(...items) { this.children = items; }
     setAttribute(name, value) { this[name] = value; }
     removeAttribute(name) { delete this[name]; }
-    focus() {}
+    focus() { document.activeElement = this; }
     select() {}
     scrollIntoView() {}
   }
-  const elements = Object.fromEntries([...html.matchAll(/ id="(\w+)"/g)].map(([, id]) => [id, new Element()]));
+  const elements = Object.fromEntries([...html.matchAll(/ id="([\w-]+)"/g)].map(([, id]) => [id, new Element()]));
   const main = { hidden: true };
+  let bearer;
   const document = {
     documentElement: {}, body: new Element(), getElementById: id => elements[id],
     createElement: () => new Element(), querySelector: () => main, querySelectorAll: () => [],
@@ -112,7 +113,8 @@ test("a paired sidebar searches an isolated library and delivers a real field th
     fetch: (url, options) => {
       assert.ok(url.startsWith(base + "/"));
       const { method, params } = JSON.parse(options.body);
-      traffic.push(params?.frame?.method ?? method);
+      traffic.push(params?.frame?.params?.intent ?? params?.frame?.method ?? method);
+      if (method === "styles") bearer = options.headers.Authorization;
       if (params?.acknowledge) events.push(params.acknowledge);
       if (params?.frame?.method === "picker/delivery-receipt") events.push(params.frame.params.effect.outcome);
       // Count attached sessions. An opening refused with 401 never attaches.
@@ -130,14 +132,16 @@ test("a paired sidebar searches an isolated library and delivers a real field th
     return paired;
   }
   await answerPairing(connect.onclick, false);
-  assert.equal(doc.context.pairingToken(), null);
+  assert.equal(document.activeElement, connect);
   assert.equal(main.hidden, true);
   await answerPairing(connect.onclick, true);
   assert.equal(main.hidden, false, status.textContent);
   assert.equal(style.value, "apa");
   assert.equal(sessions.size, 1);
   assert.equal(traffic.filter(method => method === "changes").length, 1);
-  const paired = { ...headers, Authorization: "Bearer " + doc.context.pairingToken() };
+  assert.equal(document.activeElement, query);
+  assert.ok(!events.includes("savePairing") && !events.includes("pairingToken"));
+  const paired = { ...headers, Authorization: bearer };
   for (const call of [
     { method: "changes", params: { session: "unrelated-session-001" } },
     { method: "picker", params: { frame: { method: "changes/subscribe", params: { desktop: true } } } },
@@ -151,8 +155,19 @@ test("a paired sidebar searches an isolated library and delivers a real field th
     const denied = await http("/rpc", { method: "POST", headers: paired, body: JSON.stringify(call) });
     assert.equal(denied.status, 403);
   }
+  const count = traffic.length;
+  query.oncompositionstart();
+  query.value = "灯";
+  await query.oninput({ isComposing: true });
+  for (const key of ["ArrowUp", "ArrowDown", "Enter", "Escape"]) {
+    await query.onkeydown({ key, preventDefault: assert.fail });
+  }
+  assert.equal(traffic.length, count);
+  assert.equal(query.value, "灯");
   query.value = "Lanterns";
+  await query.oncompositionend();
   await query.oninput();
+  assert.equal(traffic.slice(count).filter(turn => turn === "type").length, 1);
   // The initial library can finish loading after the first keystroke.
   const found = () => results.children.some(row => row.textContent === "Lanterns of the North");
   for (let i = 0; i < 100 && !found(); i++) await pause(50);
@@ -175,9 +190,9 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   page.value = "7";
   await save.onclick();
   assert.equal(doc.line.value, "(Vale, 2024, p. 7)", status.textContent);
-  doc.at(doc.line, doc.line.value.length);
+  doc.offset = doc.line.value.length;
   await bibliography.onclick();
-  assert.ok(doc.named.has("ibis_bibl"), status.textContent);
+  assert.ok(doc.context.readDocument().fields.some(f => f.id === "bibl"), status.textContent);
   await refresh.onclick();
   assert.equal(status.textContent, "No updates needed.");
   assert.ok(style.options.some(option => option.value === "chicago-author-date"));
@@ -189,8 +204,10 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   const other = await answerPairing(() => post("/pair", {}), true);
   assert.equal(other.status, 200);
   await other.json();
-  await query.oninput();
+  for (let i = 0; i < 100 && !main.hidden; i++) await pause(25);
   assert.equal(main.hidden, true);
+  assert.equal(document.activeElement, connect);
+  assert.equal(results.childElementCount, 0);
   assert.equal(connect.hidden, false);
   await answerPairing(connect.onclick, true);
   assert.equal(main.hidden, false, status.textContent);

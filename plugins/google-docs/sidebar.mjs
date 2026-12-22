@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { bibliographyEditor, survey, documentOptions, documentStyle, engineCall, run, TimedOut } from "../word/client.mjs";
 import { citationValues, pickerSession, pickerEdit } from "../word/session.mjs";
-import { googleDocument, script } from "./gdocs.mjs";
+import { googleDocument } from "./gdocs.mjs";
 
 // The build supplies catalogue. All document and library text stays text.
 const { language, direction, picker, words, terms } = catalogue;
@@ -12,6 +12,7 @@ document.documentElement.dir = direction;
 for (const el of document.querySelectorAll("[data-word]")) el.textContent = words[el.dataset.word];
 query.placeholder = words.searchLibrary;
 query.setAttribute("aria-label", words.searchLibrary);
+get("results").setAttribute("aria-label", words.references);
 const tell = message => { get("status").textContent = message; };
 const element = (tag, text) => {
   const el = document.createElement(tag);
@@ -19,6 +20,22 @@ const element = (tag, text) => {
   return el;
 };
 let token, session, state, busy = false, currentStyle;
+
+let composing = false, committed;
+function disconnect() {
+  token = state = null;
+  session?.close();
+  session = null;
+  composing = false;
+  committed = undefined;
+  query.value = "";
+  query.setAttribute("aria-expanded", "false");
+  query.removeAttribute("aria-activedescendant");
+  for (const id of ["results", "basket", "preview", "empty", "citations", "entry-editor"]) get(id).replaceChildren();
+  main.hidden = true;
+  get("connect").hidden = false;
+  get("connect").focus();
+}
 
 function failed(error) {
   const key = error.message?.replace(/^.*Error: /, "");
@@ -34,22 +51,25 @@ async function perform(work) {
   finally { busy = false; document.body.removeAttribute("aria-busy"); }
 }
 
-function post(path, body, signal) {
+async function post(path, body, signal) {
+  const grant = token;
   const headers = { "Content-Type": "application/json" };
   if (path === "/rpc") headers.Authorization = "Bearer " + token;
-  return fetch("http://127.0.0.1:37478" + path, {
-    method: "POST", headers, body: JSON.stringify(body), signal, credentials: "omit", redirect: "error",
-  });
+  try {
+    const response = await fetch("http://127.0.0.1:37478" + path, {
+      method: "POST", headers, body: JSON.stringify(body), signal, credentials: "omit", redirect: "error",
+    });
+    if (grant !== token || response.status === 401 || response.status === 403) throw Error("connect");
+    return response;
+  } catch (error) {
+    if (!signal?.aborted && grant === token) disconnect();
+    throw error;
+  }
 }
 async function rpc(method, params, budget) {
-  const { response, answer } = await engineCall(method, params,
+  if (!token) throw Error("connect");
+  const { answer } = await engineCall(method, params,
     signal => post("/rpc", { method, params }, signal), words.unavailable, budget);
-  if (response.status === 401) {
-    main.hidden = true;
-    get("connect").hidden = false;
-    token = null;
-    throw Error("connect");
-  }
   if (answer.error === "timed-out") throw new TimedOut(words.unavailable);
   if (!answer.ok) throw Object.assign(Error(answer.error === "library" ? "noLibrary" : answer.error), { kind: answer.error });
   return answer.data;
@@ -80,24 +100,30 @@ function render(next) {
     }
   }
   query.setAttribute("aria-expanded", String(list.childElementCount > 0));
-  query.ariaActiveDescendantElement = active;
+  if (active) query.setAttribute("aria-activedescendant", active.id);
+  else query.removeAttribute("aria-activedescendant");
   active?.scrollIntoView({ block: "nearest" });
   get("empty").textContent = [screen.empty?.title, screen.empty?.detail].filter(Boolean).join(" ");
   get("basket").replaceChildren(...state.citation.filter(e => e.added).map(({ row, occurrence }) => {
-    const chip = element("button", row.title + " ×");
-    chip.setAttribute("aria-label", words.remove.replace("{title}", row.title));
-    chip.onclick = () => perform(() => act({ intent: "remove", item: row.id, occurrence }));
+    const chip = element("button", words.remove.replace("{title}", row.title));
+    chip.onclick = () => perform(async () => {
+      await act({ intent: "remove", item: row.id, occurrence });
+      query.focus();
+    });
     return chip;
   }));
   get("preview").textContent = [screen.preview?.text || screen.shown_preview?.text,
     ...state.status.map(s => s.text), ...(screen.preview?.warnings ?? []).map(w => w.text),
     screen.notice?.text].filter(Boolean).join("\n");
-  if (screen.preview_pending && session.idle()) act({ intent: "preview" }).catch(failed);
+  if (screen.preview_pending && session?.idle()) act({ intent: "preview" }).catch(failed);
   return next;
 }
 
 async function listDocument(result) {
   const doc = googleDocument();
+  const snapshot = await doc.read();
+  get("import-word").disabled = !!snapshot.prefs;
+  get("return-word").hidden = !snapshot.source;
   currentStyle = await documentStyle(doc);
   get("delay-updates").checked = (await documentOptions(doc)).delayUpdates;
   if (currentStyle && ![...styles.options].some(o => o.value === currentStyle)) styles.add(new Option(currentStyle, currentStyle));
@@ -115,8 +141,11 @@ async function listDocument(result) {
       pageInput.setAttribute("aria-label", pageInput.placeholder);
       pageInput.value = item.locator;
       const save = element("button", words.save);
-      save.onclick = () => perform(() => command("revise", { original, field: original.id, index,
-        locator: pageInput.value.trim() ? { term: item.label, value: pageInput.value.trim() } : null }));
+      save.onclick = () => perform(async () => {
+        await command("revise", { original, field: original.id, index,
+          locator: pageInput.value.trim() ? { term: item.label, value: pageInput.value.trim() } : null });
+        query.focus();
+      });
       const line = element("div", "");
       line.className = "page";
       line.append(pageInput, save);
@@ -132,8 +161,8 @@ async function listDocument(result) {
   } else if (!result.written) tell(words.noUpdates);
 }
 
-function write(name, options = {}) {
-  return run(name, { defaultStyle: true, style: styles.value, ...options }, googleDocument(), p => rpc("fields", p));
+function write(name, options = {}, beginWrite) {
+  return run(name, { defaultStyle: true, style: styles.value, ...options }, googleDocument(undefined, rpc, beginWrite), p => rpc("fields", p));
 }
 const command = (name, options) => write(name, options).then(listDocument);
 
@@ -147,12 +176,13 @@ async function insert(clicked = null) {
     ticket: preview.ticket, content_hash: preview.content_hash,
     intent: { action: "return", shown: plan.action, shown_reason: plan.reason ?? null, refusal: null },
     delivery: crypto.randomUUID().replaceAll("-", ""),
-  }, async ({ word }) => {
+  }, async ({ word }, beginWrite) => {
     if (!word) throw Error("refusalCitation");
-    result = await write("insert", citationValues(word));
+    result = await write("insert", citationValues(word), beginWrite);
   });
   // The receipt covers the document write. Reading the sidebar back can fail independently.
   query.value = "";
+  query.focus();
   await act({ intent: "start-over" });
   await listDocument(result);
   await act({ intent: "use-format", id: styles.value });
@@ -161,9 +191,23 @@ async function add() {
   query.value = (await act({ intent: "add" })).query || "";
   query.focus();
 }
-query.oninput = () => session.type(query.value).then(render, failed);
+query.oncompositionstart = () => { composing = true; committed = undefined; };
+query.oncompositionend = () => {
+  composing = false;
+  const turn = query.oninput();
+  committed = query.value;
+  return turn;
+};
+query.oninput = event => {
+  if (!session || composing || event?.isComposing) return;
+  const duplicate = committed === query.value;
+  committed = undefined;
+  if (duplicate) return;
+  const owner = session;
+  return owner.type(query.value).then(next => owner === session && render(next), failed);
+};
 query.onkeydown = event => {
-  if (busy || event.isComposing || event.keyCode === 229) return;
+  if (!session || busy || composing || event.isComposing || event.keyCode === 229) return;
   const edit = pickerEdit(event, state?.screen, query.value);
   const down = event.key === "ArrowDown";
   let work;
@@ -175,7 +219,7 @@ query.onkeydown = event => {
       query.select();
       work = () => act({ intent: edit });
     }
-  } else if (event.key === "Enter") work = event.ctrlKey || event.metaKey ? add : insert;
+  } else if (event.key === "Enter" && !event.repeat) work = event.ctrlKey || event.metaKey ? add : insert;
   else if (down || event.key === "ArrowUp") work = () => act({ intent: "move", step: down ? 1 : -1 });
   else if (event.key === "Escape" && query.value) work = () => { query.value = ""; return act({ intent: "clear-search" }); };
   if (work) { event.preventDefault(); return perform(work); }
@@ -207,6 +251,25 @@ styles.onchange = () => perform(async () => {
   }
 });
 
+get("import-word").onchange = event => perform(async () => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+  if (file.size > 1024 * 1024) throw Error("storage");
+  await googleDocument(undefined, rpc).importWord(JSON.parse(await file.text()));
+  await listDocument();
+  await act({ intent: "use-format", id: styles.value });
+});
+get("return-word").onclick = () => perform(async () => {
+  const snapshot = await googleDocument().read();
+  if (!snapshot.source) throw Error("missing");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(snapshot)], { type: "application/json" }));
+  link.download = "ibis-word.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+
 async function openSidebar() {
   const result = await rpc("styles", { limit: 100 });
   styles.replaceChildren(...result.styles.map(({ title, id }) => new Option(title, id)));
@@ -221,7 +284,7 @@ async function openSidebar() {
     suggestions: false,
     follow: (session, signal) => post("/rpc", { method: "changes", params: { session } }, signal),
   });
-  session.onLibraryChange(render, failed);
+  session.onLibraryChange(render, error => { disconnect(); failed(error); });
   render(await session.open());
   await act({ intent: "use-format", id: styles.value });
   main.hidden = false;
@@ -231,13 +294,13 @@ async function openSidebar() {
 }
 get("connect").onclick = () => perform(async () => {
   tell(words.pairing);
-  const reply = await (await post("/pair", {})).json();
-  if (!reply.ok) throw Error(reply.error);
-  token = reply.data.token;
-  await script("savePairing", token);
-  await openSidebar();
-});
-perform(async () => {
-  token = await script("pairingToken");
-  if (token) await openSidebar();
+  try {
+    const reply = await (await post("/pair", {})).json();
+    if (!reply.ok) throw Error("connect");
+    token = reply.data.token;
+    await openSidebar();
+  } catch (error) {
+    disconnect();
+    throw error;
+  }
 });

@@ -724,16 +724,37 @@ fn google_docs_named_ranges_refresh_without_word_or_reference_mark_wrappers() {
 }
 
 #[test]
-fn google_docs_refuses_note_styles_before_insertion() {
+fn word_docs_return_preserves_citation_identity_and_revised_locator() {
     let (engine, _folder) = open(None);
-    let request = FieldsRequest {
-        current_library: false,
-        app: FieldsApp::GoogleDocs,
-        prefs: None,
-        style: Some("chicago-notes-bibliography".into()),
-        fields: vec![],
-    };
-    assert_eq!(refused(&engine, &request), FieldsRefusal::StyleCannotWrite);
+    for name in ["apa", "notes"] {
+        let mut request = word_fixture(name);
+        let original = code_json(&request.fields[1].code);
+        request.app = FieldsApp::GoogleDocs;
+        let docs = answer(&engine, &request);
+        apply(&mut request, &docs);
+        assert!(answer(&engine, &request).edits.is_empty());
+        request.fields[1].set = Some(FieldSet::Revise {
+            index: 0,
+            item: None,
+            locator: Some(Locator {
+                term: LocatorTerm::Page,
+                value: "41".into(),
+            }),
+        });
+        let revised = answer(&engine, &request);
+        apply(&mut request, &revised);
+        request.app = FieldsApp::Word;
+        let word = answer(&engine, &request);
+        apply(&mut request, &word);
+        assert!(request.fields.iter().all(|f| f.code.starts_with(" ADDIN ")));
+        let returned = code_json(&request.fields[1].code);
+        assert_eq!(returned["citationID"], original["citationID"]);
+        assert_eq!(returned["properties"]["noteIndex"], original["properties"]["noteIndex"]);
+        assert_eq!(returned["citationItems"][0]["locator"], "41");
+        assert!(request.fields[1].text.contains("41"));
+        assert!(request.fields[2].text.contains("Ostrander"));
+        assert!(answer(&engine, &request).edits.is_empty());
+    }
 }
 
 #[test]
@@ -920,13 +941,18 @@ fn bibliography_overrides_follow_the_work_through_reordering_and_restore() {
 }
 
 #[test]
-fn word_writer_round_trip_changes_envelopes_even_for_kept_fields() {
+fn host_round_trip_changes_envelopes_even_for_kept_fields() {
     let (engine, _folder) = open(None);
     let mut request = word_fixture("apa");
     request.fields[1].text = "確認 <i>عربي & 7".into();
     request.fields[1].code = request.fields[1].code.replace("Paper harbours", "港 <i>عربي & 🐦");
     let citations: Vec<_> = request.fields[..2].iter().map(|f| code_json(&f.code)).collect();
-    for (app, kind) in [(FieldsApp::Libreoffice, "ReferenceMark"), (FieldsApp::Word, "Field")] {
+    for (app, kind) in [
+        (FieldsApp::Libreoffice, "ReferenceMark"),
+        (FieldsApp::Word, "Field"),
+        (FieldsApp::GoogleDocs, "NamedRange"),
+        (FieldsApp::Word, "Field"),
+    ] {
         request.app = app;
         let result = answer(&engine, &request);
         assert_eq!(result.edits.len(), 3);

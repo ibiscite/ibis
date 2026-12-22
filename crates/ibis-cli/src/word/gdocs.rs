@@ -127,7 +127,7 @@ impl Pairing {
         }
     }
 
-    fn pair(&self, origin: &str, output: &Mutex<impl Write>) -> Result<Value, Refusal> {
+    fn pair(&self, origin: &str, output: &Mutex<impl Write>, shells: &picker::Shells) -> Result<Value, Refusal> {
         let notice = google_docs::pairing_notice(origin).ok_or_else(denied)?;
         let (tx, rx) = mpsc::channel();
         {
@@ -143,6 +143,10 @@ impl Pairing {
         let allowed = sent && rx.recv_timeout(Duration::from_secs(60)) == Ok(true);
         let mut pending = self.pending.lock().map_err(|_| denied())?;
         *pending = None;
+        // A completed prompt ends the last grant, even on denial or timeout.
+        // Close its change stream before publishing a replacement.
+        *self.token.lock().map_err(|_| denied())? = None;
+        shells.revoke();
         if !allowed {
             return Err(denied());
         }
@@ -198,6 +202,7 @@ fn picker_turn(params: &Value) -> bool {
                 && p["word_fallback"] != true
                 && p["word_automation_denied"] != true
                 && (p["effect"] == json!({"outcome":"word-inserted"})
+                    || p["effect"] == json!({"outcome":"write-failed"})
                     || p["effect"] == json!({"outcome":"unknown","uncertainty":"word-field"}))
         }
         Some(ShellMethod::Act) => match p["intent"].as_str() {
@@ -243,17 +248,18 @@ fn handle(
             if json_body(reader, &request)? != json!({}) {
                 return Err(denied());
             }
-            let paired = pairing.pair(origin, output)?;
-            libraries.shells.revoke();
-            Ok(paired)
+            pairing.pair(origin, output, &libraries.shells)
         }
         (Some("POST"), Some("/rpc")) => {
             if !pairing.accepts(only(&request, "authorization")) {
                 return Err(refuse("401 Unauthorized", "token"));
             }
             let call = json_body(reader, &request)?;
-            // Of the Word pane's methods the sidebar needs only styles and
-            // its own fields. Pairing does not grant PDF or lookup access.
+            // Reading the body can outlive a grant. Recheck before dispatch.
+            if !pairing.accepts(only(&request, "authorization")) {
+                return Err(refuse("401 Unauthorized", "token"));
+            }
+            // Pairing does not grant PDF or lookup access.
             match call["method"].as_str() {
                 Some("changes") => {
                     let bearer = only(&request, "authorization").ok_or_else(denied)?;
@@ -261,7 +267,7 @@ fn handle(
                     return Ok(Value::Null);
                 }
                 Some("picker") if !picker_turn(&call["params"]) => return Err(refuse(FORBIDDEN, "picker-method")),
-                Some("picker" | "styles") => {}
+                Some("picker" | "styles" | "placement") => {}
                 Some("fields") if call["params"]["app"] == "google-docs" => {}
                 _ => return Err(refuse(FORBIDDEN, "rpc-method")),
             }
@@ -400,6 +406,8 @@ mod tests {
         let header = format!("Authorization: Bearer {}\r\n", token["token"].as_str().unwrap());
         assert_eq!(send(&header).unwrap()["outcome"], "refreshed");
         assert_eq!(send(&header.repeat(2)), Err("token"));
+        assert_eq!(answer(&pairing, false), Err("pairing"));
+        assert_eq!(send(&header), Err("token"));
         assert_ne!(answer(&pairing, true).unwrap(), token);
         assert_eq!(send(&header), Err("token"));
     }
@@ -428,6 +436,14 @@ mod tests {
                 &Mutex::default(),
             )
         };
+        for footnote in [false, true] {
+            let steps = send(json!({"method":"placement", "params":{
+                "at":{"selection":"caret","paragraph":{"text":"A"},"preceding":"A","outline":[]},
+                "insert":{"kind":"citation","code":"invented","footnote":footnote}
+            }}))
+            .unwrap();
+            assert_eq!(steps[0]["step"], if footnote { "insert-field" } else { "insert-text" });
+        }
         for method in [
             "read",
             "lookup",

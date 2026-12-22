@@ -30762,7 +30762,7 @@
               },
               {
                 "const": "google-docs",
-                "description": "Named ranges with codes in document properties (Google Docs).",
+                "description": "Named ranges carrying their own codes (Google Docs).",
                 "type": "string"
               }
             ]

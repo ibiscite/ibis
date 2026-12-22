@@ -176,7 +176,7 @@ export async function desktop(adapter) {
       process.exitCode = launched.status ?? 1;
       return;
     }
-    if (command !== "edit") throw new WordActionError("actionUnknownCommand", { command });
+    if (command !== "edit" && command !== "return-docs") throw new WordActionError("actionUnknownCommand", { command });
     let name = null;
     const doc = {
       read() {
@@ -193,11 +193,51 @@ export async function desktop(adapter) {
         return { written: edits.length - changed.length, changed, kept: answer.kept };
       },
     };
-    console.log(JSON.stringify(await run(command, values, doc, (params) => fields(ibis, options, params))));
+    const call = params => fields(ibis, options, params);
+    if (command === "return-docs") {
+      const { readFileSync } = await import("node:fs");
+      let data;
+      try { data = JSON.parse(readFileSync(0, "utf8")); }
+      catch { throw new WordActionError("actionEngineInvalidReply"); }
+      console.log(JSON.stringify(await returnToWord(doc, data, call)));
+    } else console.log(JSON.stringify(await run(command, values, doc, call)));
   } catch (failure) {
     console.error(failure.message);
     process.exitCode = 1;
   }
+}
+
+export async function returnToWord(doc, data, ibis) {
+  const original = await doc.read();
+  const reject = () => { throw new WordActionError("actionDocumentChanged"); };
+  if (data?.source !== await wordSource(original) || !data.prefs ||
+      !original.fields.length || data.fields?.length !== original.fields.length) reject();
+  const fields = original.fields.map((field, i) => {
+    const next = data.fields[i];
+    if (field.note !== next.note || isBibliography(field) !== isBibliography(next)) reject();
+    if (!isBibliography(field)) {
+      const id = citationData(field)?.citationID;
+      if (!id || id !== citationData(next)?.citationID) reject();
+    }
+    return { ...next, id: field.id };
+  });
+  const answer = await ask(ibis, request("word", { fields, prefs: data.prefs }));
+  if (answer.edits.length !== fields.length) reject();
+  for (const edit of answer.edits) {
+    const field = original.fields.find(f => f.id === edit.id);
+    if (!field || (edit.code_only && edit.text !== field.text)) reject();
+    edit.expect = field.code;
+  }
+  return store(doc, original, answer);
+}
+
+// Bind the file exchange to the original Word document and its exact fields.
+// Only the digest travels with the copy, never the local document name.
+export async function wordSource({ name, prefs, fields }) {
+  const bytes = new TextEncoder().encode(JSON.stringify([name, prefs,
+    fields.map(({ id, code, text, note }) => [id, code, text, note])]));
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, "0")).join("");
 }
 
 function cite(values) {
@@ -494,7 +534,7 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
   // does, then ask again, since note numbers and places changed.
   if (!doc.convert) throw new WordActionError("actionStylePlacement");
   checkUnchanged(await doc.read(), snapshot);
-  await doc.convert(answer.notes);
+  await doc.convert(answer.notes, style);
   const moved = await doc.read();
   return store(doc, moved, await update(moved));
 }

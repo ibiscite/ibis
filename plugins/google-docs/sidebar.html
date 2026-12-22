@@ -2,30 +2,25 @@
 <meta charset="utf-8">
 <base target="_top">
 <style>
-  :root { font: 14px/1.45 Roboto, system-ui, sans-serif; color: #202124; background: white; --ink: #0b57d0; --tint: #e9f1ff }
-  body { margin: 16px }
+  :root { color-scheme: light dark; font: 1rem/1.4 system-ui, sans-serif; color: CanvasText; background: Canvas }
+  body { margin: 1rem }
   * { box-sizing: border-box }
-  button, input, select { font: inherit; border: 1px solid #c4c7c5; background: white; color: inherit; padding: 8px 12px; border-radius: 8px; max-width: 100% }
-  button { border-radius: 24px; cursor: pointer; color: var(--ink); font-weight: 500 }
-  button:hover, [aria-selected=true] { background: var(--tint) }
-  button.primary { background: var(--ink); color: white; border-color: transparent }
-  :focus-visible { outline: 2px solid var(--ink); outline-offset: 1px }
-  label, h2, h3, small { display: block; font-size: 12px; color: #53575e; margin: 8px 0 4px }
-  h2 { font-size: 14px; margin-top: 20px; border-top: 1px solid #dadce0; padding-top: 14px }
-  input, select, textarea, .row { width: 100% }
-  #query { border-radius: 24px; background: #f0f4f9 }
-  #results { max-height: 38vh; overflow-y: auto; margin: 8px 0 }
-  .row { text-align: start; color: inherit; border-radius: 10px; border: none; padding: 8px; overflow-wrap: anywhere }
-  small { margin: 0; font-weight: 400 }
-  .actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 }
-  .page { display: flex; gap: 8px; margin: 8px 0 16px }
-  #status, #preview { overflow-wrap: anywhere; white-space: pre-wrap; margin-block: 8px }
-  #status:not(:empty) { background: var(--tint); padding: 10px; border-radius: 8px }
-  #basket button { font-size: 12px; margin-block: 2px }
+  button, input, select, textarea { font: inherit; max-width: 100% }
+  button { padding: .3em .6em }
+  [aria-selected=true] { background: Highlight; color: HighlightText }
+  label, h2, h3, small { display: block; font-size: .875rem; margin: .5rem 0 .25rem }
+  h2 { font-size: 1rem; margin-top: 1.25rem; border-top: 1px solid GrayText; padding-top: .75rem }
+  input:not([type=checkbox]), select, textarea, .row { width: 100% }
+  #results { max-height: 38vh; overflow-y: auto; margin: .5rem 0 }
+  .row { text-align: start; overflow-wrap: anywhere }
+  small { margin: 0 }
+  .actions, .page { display: flex; gap: .4rem; margin-block: .5rem }
+  .actions { flex-wrap: wrap }
+  #status, #preview { overflow-wrap: anywhere; white-space: pre-wrap; margin-block: .5rem }
   [aria-busy=true] { opacity: .7; pointer-events: none }
 </style>
 <div id="status" role="status"></div>
-<button id="connect" class="primary" data-word="connect"></button>
+<button id="connect" data-word="connect"></button>
 <main hidden>
   <input type="search" id="query" role="combobox" aria-controls="results" aria-autocomplete="list" aria-expanded="false">
   <div id="results" role="listbox"></div>
@@ -33,7 +28,7 @@
   <div id="basket"></div>
   <div id="preview" aria-live="polite"></div>
   <div class="actions">
-    <button id="insert" class="primary" data-word="insert"></button>
+    <button id="insert" data-word="insert"></button>
     <button id="add" data-word="add"></button>
   </div>
   <h2 data-word="document"></h2>
@@ -46,9 +41,12 @@
     <button id="bibliography" data-word="bibliography"></button>
   </div>
   <div id="entry-editor"></div>
-  <label><input type="checkbox" id="delay-updates" style="width:auto"> <span data-word="delayUpdates"></span></label>
+  <label><input type="checkbox" id="delay-updates"> <span data-word="delayUpdates"></span></label>
   <h2 data-word="citations"></h2>
   <div id="citations"></div>
+  <label for="import-word" data-word="importWord"></label>
+  <input id="import-word" type="file" accept=".json">
+  <button id="return-word" data-word="returnWord" hidden></button>
 </main>
 <script type="module">
 /* ibis */
