@@ -299,8 +299,11 @@ public sealed partial class PickerWindow : Window
         if (captured == capture)
         {
             // A short line selected in the app seeds the search, as on the Mac.
-            if (pendingScreenLines is null && captured?.Selection is { Length: > 0 } selected && Search.IsEnabled && Search.Text.Length == 0)
+            if (screenFailure is null && pendingScreenLines is null && captured?.Selection is { Length: > 0 } selected && Search.IsEnabled && Search.Text.Length == 0)
                 Search.Text = selected;
+            else if (summoned && Search.IsEnabled && input == inputRevision && editor is null && captured?.Clue is { } clue &&
+                     screenFailure is null && pendingScreenLines is null && AppWindow.IsVisible && Search.Text.Length == 0)
+                SubmitAct(clue);
             ApplyScreenText();
             if (active && AppWindow.IsVisible && settingsWindow is null)
                 FocusPicker();
@@ -487,11 +490,11 @@ public sealed partial class PickerWindow : Window
     /// <summary>The engine turns the snip's lines into a search, or says it found no text.</summary>
     private void ApplyScreenText()
     {
-        if (offerCopiedScreenshot)
+        if (screenFailure is { } failure)
         {
-            offerCopiedScreenshot = false;
+            screenFailure = null;
             if (Search.IsEnabled)
-                OfferCopiedScreenshot();
+                ScreenFailure(failure);
             return;
         }
         if (pendingScreenLines is not { } lines)

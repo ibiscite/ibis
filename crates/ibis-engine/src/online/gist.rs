@@ -11,7 +11,7 @@ use url::Url;
 
 const API: &str = "https://api.github.com/gists";
 /// GitHub truncates a Gist file past this through its API.
-const MAX_FILE_BYTES: usize = 1024 * 1024;
+pub(crate) const MAX_FILE_BYTES: usize = 1024 * 1024;
 
 /// Create a secret Gist described as `description` holding `files`
 /// (name, text), and give its page.
@@ -23,7 +23,7 @@ pub(crate) fn create(
     cancel: &Cancellation,
 ) -> Result<String, EngineError> {
     let token = token.trim();
-    if token.is_empty() || token.len() > 1024 || !token.chars().all(|c| c.is_ascii_graphic()) {
+    if !crate::service::accounts::valid_token(token) {
         return Err(sign_in());
     }
     if files.is_empty() || files.len() > 300 || files.iter().any(|(_, text)| text.len() > MAX_FILE_BYTES) {
@@ -49,11 +49,33 @@ pub(crate) fn create(
         }
         _ => return Err(refused()),
     };
+    if created.get("public") != Some(&Value::Bool(false)) {
+        return Err(refused());
+    }
     let page = created
         .get("html_url")
         .and_then(Value::as_str)
         .and_then(|page| Url::parse(page).ok())
-        .filter(|page| page.scheme() == "https" && page.host_str() == Some("gist.github.com"))
+        .filter(|page| {
+            page.scheme() == "https"
+                && page.host_str() == Some("gist.github.com")
+                && page.port().is_none()
+                && page.username().is_empty()
+                && page.password().is_none()
+                && page.query().is_none()
+                && page.fragment().is_none()
+                && !page.path().contains(token)
+                && page
+                    .path()
+                    .trim_start_matches('/')
+                    .split_once('/')
+                    .is_some_and(|(owner, id)| {
+                        !owner.is_empty()
+                            && owner.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                            && !id.is_empty()
+                            && id.bytes().all(|b| b.is_ascii_hexdigit())
+                    })
+        })
         .ok_or_else(refused)?;
     Ok(page.into())
 }

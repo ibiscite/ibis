@@ -92,6 +92,7 @@ enum PickerWord {
     case diagnosticsCopied
     case disconnected
     case dismissNotice
+    case dismissSuggestion
     case done
     case dragFile
     case editCopy
@@ -140,6 +141,9 @@ enum PickerWord {
     case noFormats
     case noLibrarySelected
     case noticeRestartAction
+    case ocrIdentity
+    case ocrLanguage
+    case ocrUnavailable
     case open
     case openIbisWindow
     case openLibrary
@@ -262,6 +266,7 @@ enum PickerWord {
     case startupDisabledByUser
     case startupEnabledByPolicy
     case startupReadFailed
+    case suggestClipboard
     case system
     case timedOut
     case tipTitle
@@ -272,7 +277,6 @@ enum PickerWord {
     case unsupportedManuscript
     case updateOfferBody
     case updateOfferTitle
-    case uploadToZenodo
     case useCopiedScreenshot
     case useOnce
     case useOwnLibrary
@@ -299,12 +303,6 @@ enum PickerWord {
     case wordInsertFailed
     case wordInserted
     case wrongPeer
-    case zenodoAttachmentHelp
-    case zenodoOpenDraft
-    case zenodoSaveToken
-    case zenodoToken
-    case zenodoTokenHelp
-    case zenodoTokenSaved
     case zoteroLibraryHint
     case zoteroPresenceUnknown
     case aboutFactBill
@@ -1164,6 +1162,7 @@ enum PickerWords {
             .diagnosticsCopied: "نُسخت التشخيصات. لا تحوي عناوين ولا مفاتيح ولا مسارات ملفات.",
             .disconnected: "توقف محرك Ibis. حاول مجددًا.",
             .dismissNotice: "تجاهل الإشعار",
+            .dismissSuggestion: "تجاهل",
             .done: "تم.",
             .dragFile: "اسحب الملف",
             .editCopy: "نسخ",
@@ -1212,6 +1211,9 @@ enum PickerWords {
             .noFormats: "لا تنسيقات مطابقة",
             .noLibrarySelected: "مكتبة Ibis",
             .noticeRestartAction: "أعد التشغيل للتحديث",
+            .ocrIdentity: "يحتاج Windows إلى إصدار Ibis المُحزّم لقراءة الصور. اكتب ما تريد البحث عنه.",
+            .ocrLanguage: "ثبّت التعرّف على النصوص للغتك في إعدادات Windows أو اكتب ما تريد البحث عنه.",
+            .ocrUnavailable: "تعذّرت على Windows قراءة هذه الصورة. اكتب ما تريد البحث عنه.",
             .open: "افتح Ibis",
             .openIbisWindow: "افتح نافذة Ibis",
             .openLibrary: "افتح المكتبة",
@@ -1334,6 +1336,7 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis معطّل في Windows. فعّله في الإعدادات > التطبيقات > بدء التشغيل.",
             .startupEnabledByPolicy: "تُبقي سياسة Windows برنامج Ibis مفعّلًا عند تسجيل الدخول.",
             .startupReadFailed: "تعذّر على Ibis قراءة إعداد بدء التشغيل في Windows.",
+            .suggestClipboard: "البحث عن مرجع من الحافظة",
             .system: "النظام",
             .timedOut: "لم يردّ Ibis في الوقت المحدد.",
             .tipTitle: "هل تعلم؟",
@@ -1344,7 +1347,6 @@ enum PickerWords {
             .unsupportedManuscript: "اختر ملف مخطوطة مدعومًا.",
             .updateOfferBody: "افتح الإعدادات لتثبيته.",
             .updateOfferTitle: "يتوفر تحديث",
-            .uploadToZenodo: "ارفع إلى Zenodo",
             .useCopiedScreenshot: "استخدم لقطة الشاشة المنسوخة",
             .useOnce: "استخدمه مرة واحدة",
             .useOwnLibrary: "استخدم مكتبتك…",
@@ -1371,12 +1373,6 @@ enum PickerWords {
             .wordInsertFailed: "تعذّر على Word إدراج الاستشهاد القابل للتعديل. أعد فتح المنتقي واختر «نسخ» لاستخدام نص عادي.",
             .wordInserted: "أُدرج استشهاد قابل للتعديل في Word.",
             .wrongPeer: "تعذّر على Ibis التحقق من محركه المحلي.",
-            .zenodoAttachmentHelp: "استبعد أي ملف PDF لا تملك إذنًا بنشره.",
-            .zenodoOpenDraft: "افتح المسودة",
-            .zenodoSaveToken: "احفظ الرمز",
-            .zenodoToken: "رمز Zenodo",
-            .zenodoTokenHelp: "أنشئ رمز Zenodo بنطاق deposit:write فقط",
-            .zenodoTokenSaved: "حُفظ الرمز في سلسلة المفاتيح",
             .zoteroLibraryHint: "مكتبتك في Zotero، مفتوحًا كان أو مغلقًا",
             .zoteroPresenceUnknown: "تعذّر التحقق من Zotero.",
             .aboutFactBill: "يجد أبو منجل طعامه باللمس، إذ يسبر الطين بمنقاره الطويل المعقوف.",
@@ -2168,6 +2164,7 @@ enum PickerWords {
             .diagnosticsCopied: "Diagnostics copied. They hold no titles, keys or file paths.",
             .disconnected: "The Ibis engine stopped. Try again.",
             .dismissNotice: "Dismiss Notice",
+            .dismissSuggestion: "Dismiss",
             .done: "Done.",
             .dragFile: "Drag File",
             .editCopy: "Copy",
@@ -2216,6 +2213,9 @@ enum PickerWords {
             .noFormats: "No matching formats",
             .noLibrarySelected: "Ibis Library",
             .noticeRestartAction: "Restart to Update",
+            .ocrIdentity: "Windows needs the packaged version of Ibis to read images. Type your search instead.",
+            .ocrLanguage: "Install text recognition for your language in Windows Settings, or type your search.",
+            .ocrUnavailable: "Windows couldn’t read this image. Type your search instead.",
             .open: "Open Ibis",
             .openIbisWindow: "Open Ibis Window",
             .openLibrary: "Open Library",
@@ -2338,6 +2338,7 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis is turned off in Windows. Turn it on in Settings > Apps > Startup.",
             .startupEnabledByPolicy: "Windows policy keeps Ibis on at sign-in.",
             .startupReadFailed: "Ibis couldn’t read the Windows startup setting.",
+            .suggestClipboard: "Find a reference from the clipboard",
             .system: "System",
             .timedOut: "Ibis didn’t answer in time.",
             .tipTitle: "Did you know?",
@@ -2348,7 +2349,6 @@ enum PickerWords {
             .unsupportedManuscript: "Choose a supported manuscript file.",
             .updateOfferBody: "Open Settings to install it.",
             .updateOfferTitle: "An update is available",
-            .uploadToZenodo: "Upload to Zenodo",
             .useCopiedScreenshot: "Use Copied Screenshot",
             .useOnce: "Use Once",
             .useOwnLibrary: "Use Your Own Library…",
@@ -2375,12 +2375,6 @@ enum PickerWords {
             .wordInsertFailed: "Word couldn’t insert the editable citation. Reopen the picker and choose Copy to use fixed text.",
             .wordInserted: "Inserted an editable citation in Word.",
             .wrongPeer: "Ibis couldn’t verify its local engine.",
-            .zenodoAttachmentHelp: "Leave out any PDFs you don’t have permission to publish.",
-            .zenodoOpenDraft: "Open Draft",
-            .zenodoSaveToken: "Save Token",
-            .zenodoToken: "Zenodo Token",
-            .zenodoTokenHelp: "Create a Zenodo token with only the deposit:write scope",
-            .zenodoTokenSaved: "Token saved in Keychain",
             .zoteroLibraryHint: "Your Zotero library, open or closed",
             .zoteroPresenceUnknown: "Zotero couldn’t be checked.",
             .aboutFactBill: "An ibis finds food by touch, probing mud with its long curved bill.",
@@ -3172,6 +3166,7 @@ enum PickerWords {
             .diagnosticsCopied: "Se ha copiado el diagnóstico. No contiene títulos, claves ni rutas de archivos.",
             .disconnected: "El motor de Ibis se ha detenido. Inténtalo de nuevo.",
             .dismissNotice: "Descartar aviso",
+            .dismissSuggestion: "Cerrar",
             .done: "Listo.",
             .dragFile: "Arrastrar archivo",
             .editCopy: "Copiar",
@@ -3220,6 +3215,9 @@ enum PickerWords {
             .noFormats: "No hay formatos coincidentes",
             .noLibrarySelected: "Biblioteca de Ibis",
             .noticeRestartAction: "Reiniciar para actualizar",
+            .ocrIdentity: "Para leer imágenes, Windows necesita la versión empaquetada de Ibis. Escribe tu búsqueda.",
+            .ocrLanguage: "Instala el reconocimiento de texto para tu idioma en Configuración de Windows o escribe tu búsqueda.",
+            .ocrUnavailable: "Windows no pudo leer esta imagen. Escribe tu búsqueda.",
             .open: "Abrir Ibis",
             .openIbisWindow: "Abrir la ventana de Ibis",
             .openLibrary: "Abrir biblioteca",
@@ -3342,6 +3340,7 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis está desactivado en Windows. Actívalo en Configuración > Aplicaciones > Inicio.",
             .startupEnabledByPolicy: "Una directiva de Windows mantiene Ibis activado al iniciar sesión.",
             .startupReadFailed: "Ibis no pudo leer el ajuste de inicio de Windows.",
+            .suggestClipboard: "Buscar una referencia en el portapapeles",
             .system: "Sistema",
             .timedOut: "Ibis no respondió a tiempo.",
             .tipTitle: "¿Sabías que…?",
@@ -3352,7 +3351,6 @@ enum PickerWords {
             .unsupportedManuscript: "Elige un archivo de manuscrito compatible.",
             .updateOfferBody: "Abre Ajustes para instalarlo.",
             .updateOfferTitle: "Hay una actualización disponible",
-            .uploadToZenodo: "Subir a Zenodo",
             .useCopiedScreenshot: "Usar captura de pantalla copiada",
             .useOnce: "Usar una vez",
             .useOwnLibrary: "Usar tu propia biblioteca…",
@@ -3379,12 +3377,6 @@ enum PickerWords {
             .wordInsertFailed: "Word no pudo insertar la cita editable. Vuelve a abrir el selector y elige Copiar para usar texto sin formato.",
             .wordInserted: "Se insertó una cita editable en Word.",
             .wrongPeer: "Ibis no pudo verificar su motor local.",
-            .zenodoAttachmentHelp: "Excluye los PDF que no tengas permiso para publicar.",
-            .zenodoOpenDraft: "Abrir borrador",
-            .zenodoSaveToken: "Guardar token",
-            .zenodoToken: "Token de Zenodo",
-            .zenodoTokenHelp: "Crea un token de Zenodo solo con el permiso deposit:write",
-            .zenodoTokenSaved: "Token guardado en el llavero",
             .zoteroLibraryHint: "Tu biblioteca de Zotero, tanto si Zotero está abierto como si está cerrado",
             .zoteroPresenceUnknown: "No se pudo consultar el estado de Zotero.",
             .aboutFactBill: "El ibis busca alimento al tacto: tantea el barro con su pico largo y curvo.",
@@ -4176,6 +4168,7 @@ enum PickerWords {
             .diagnosticsCopied: "診断情報をコピーしました。タイトル、キー、ファイルパスは含まれていません。",
             .disconnected: "Ibisエンジンが停止しました。もう一度お試しください。",
             .dismissNotice: "通知を閉じる",
+            .dismissSuggestion: "閉じる",
             .done: "完了しました。",
             .dragFile: "ファイルをドラッグ",
             .editCopy: "コピー",
@@ -4224,6 +4217,9 @@ enum PickerWords {
             .noFormats: "該当する形式はありません。",
             .noLibrarySelected: "Ibis ライブラリ",
             .noticeRestartAction: "再起動してアップデート",
+            .ocrIdentity: "画像を読み取るにはパッケージ版の Ibis が必要です。検索語を入力してください。",
+            .ocrLanguage: "Windows の設定で言語に対応する文字認識をインストールするか、検索語を入力してください。",
+            .ocrUnavailable: "Windows で画像を読み取れませんでした。検索語を入力してください。",
             .open: "Ibisを開く",
             .openIbisWindow: "Ibisのウインドウを開く",
             .openLibrary: "ライブラリを開く",
@@ -4346,6 +4342,7 @@ enum PickerWords {
             .startupDisabledByUser: "WindowsでIbisが無効になっています。［設定］＞［アプリ］＞［スタートアップ］でオンにしてください。",
             .startupEnabledByPolicy: "Windowsのポリシーにより、サインイン時にIbisが起動します。",
             .startupReadFailed: "Windowsのスタートアップ設定を読み込めませんでした。",
+            .suggestClipboard: "クリップボードから文献を探す",
             .system: "システム",
             .timedOut: "Ibisから時間内に応答がありませんでした。",
             .tipTitle: "ヒント",
@@ -4356,7 +4353,6 @@ enum PickerWords {
             .unsupportedManuscript: "対応する形式の原稿ファイルを選択してください。",
             .updateOfferBody: "「設定」を開いてインストールしてください。",
             .updateOfferTitle: "アップデートが利用可能です",
-            .uploadToZenodo: "Zenodoにアップロード",
             .useCopiedScreenshot: "コピーしたスクリーンショットを使用",
             .useOnce: "今回のみ使用",
             .useOwnLibrary: "自分のライブラリを使う…",
@@ -4383,12 +4379,6 @@ enum PickerWords {
             .wordInsertFailed: "Wordで編集可能な引用を挿入できませんでした。プレーンテキストを使うには、ピッカーを開き直して「コピー」を選択してください。",
             .wordInserted: "Wordに編集可能な引用を挿入しました。",
             .wrongPeer: "このコンピュータのIbisエンジンを確認できませんでした。",
-            .zenodoAttachmentHelp: "公開する権限のないPDFは除外してください。",
-            .zenodoOpenDraft: "下書きを開く",
-            .zenodoSaveToken: "トークンを保存",
-            .zenodoToken: "Zenodoトークン",
-            .zenodoTokenHelp: "権限をdeposit:writeに限定してZenodoトークンを作成",
-            .zenodoTokenSaved: "トークンをキーチェーンに保存しました",
             .zoteroLibraryHint: "Zoteroを開いていても、閉じていてもライブラリを利用できます",
             .zoteroPresenceUnknown: "Zoteroを確認できませんでした。",
             .aboutFactBill: "トキは長く曲がったくちばしを泥に差し込み、手触りで餌を探します。",
@@ -5180,6 +5170,7 @@ enum PickerWords {
             .diagnosticsCopied: "已拷贝诊断信息。其中不含标题、键或文件路径。",
             .disconnected: "Ibis 引擎已停止。请重试。",
             .dismissNotice: "关闭通知",
+            .dismissSuggestion: "关闭",
             .done: "完成。",
             .dragFile: "拖移文件",
             .editCopy: "拷贝",
@@ -5228,6 +5219,9 @@ enum PickerWords {
             .noFormats: "没有匹配的格式",
             .noLibrarySelected: "Ibis 文献库",
             .noticeRestartAction: "重新启动以更新",
+            .ocrIdentity: "Windows 需要打包版 Ibis 才能识别图片。请手动输入搜索词。",
+            .ocrLanguage: "请在 Windows 设置中安装适用于你的语言的文字识别功能，或手动输入搜索词。",
+            .ocrUnavailable: "Windows 无法识别此图片。请手动输入搜索词。",
             .open: "打开 Ibis",
             .openIbisWindow: "打开 Ibis 窗口",
             .openLibrary: "打开文献库",
@@ -5350,6 +5344,7 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis 已在 Windows 中关闭。请在“设置”>“应用”>“启动”中将其打开。",
             .startupEnabledByPolicy: "Windows 策略要求 Ibis 在登录时启动。",
             .startupReadFailed: "Ibis 无法读取 Windows 启动设置。",
+            .suggestClipboard: "从剪贴板查找文献",
             .system: "跟随系统",
             .timedOut: "Ibis 未能及时响应。",
             .tipTitle: "你知道吗？",
@@ -5360,7 +5355,6 @@ enum PickerWords {
             .unsupportedManuscript: "请选择受支持的稿件文件。",
             .updateOfferBody: "打开“设置”进行安装。",
             .updateOfferTitle: "有可用的更新",
-            .uploadToZenodo: "上传到 Zenodo",
             .useCopiedScreenshot: "使用已拷贝的屏幕截图",
             .useOnce: "使用一次",
             .useOwnLibrary: "使用你自己的文献库…",
@@ -5387,12 +5381,6 @@ enum PickerWords {
             .wordInsertFailed: "Word 无法插入可编辑引用。请重新打开选取器并选择“拷贝”，以使用纯文本。",
             .wordInserted: "已在 Word 中插入可编辑的引用。",
             .wrongPeer: "Ibis 无法验证其本地引擎。",
-            .zenodoAttachmentHelp: "请排除你无权发布的 PDF。",
-            .zenodoOpenDraft: "打开草稿",
-            .zenodoSaveToken: "保存令牌",
-            .zenodoToken: "Zenodo 令牌",
-            .zenodoTokenHelp: "创建仅具有 deposit:write 权限的 Zenodo 令牌",
-            .zenodoTokenSaved: "令牌已保存到钥匙串",
             .zoteroLibraryHint: "你的 Zotero 文献库，无论 Zotero 是否打开",
             .zoteroPresenceUnknown: "无法检查 Zotero。",
             .aboutFactBill: "朱鹭靠触觉觅食，用长而弯的喙探入泥中。",

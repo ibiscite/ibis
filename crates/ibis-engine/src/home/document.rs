@@ -13,6 +13,47 @@ use std::path::Path;
 
 pub(super) const EXTENSIONS: &[&str] = &["docx", "odt", "md", "tex", "qmd", "typ", "rmd"];
 
+pub(super) fn exports(words: Words, document: Option<&Path>) -> Vec<HomeExport> {
+    use HomeExportFormat::*;
+    let references = words.get("home-references-filename");
+    let stem = document
+        .and_then(Path::file_stem)
+        .and_then(|s| s.to_str())
+        .unwrap_or(&references);
+    [
+        (Bibtex, "home-export-bibtex", "bib"),
+        (Ris, "home-export-ris", "ris"),
+        (CslJson, "home-export-csl-json", "json"),
+        (Csv, "home-export-csv", "csv"),
+        (CitationCff, "home-export-cff", "cff"),
+        (ReadingListHtml, "home-export-html", "html"),
+        (ReadingListMarkdown, "home-export-markdown", "md"),
+        (ReadingListText, "home-export-text", "txt"),
+    ]
+    .into_iter()
+    .map(|(format, id, extension)| {
+        let basename = if matches!(format, CitationCff) {
+            "CITATION".into()
+        } else if document
+            .and_then(Path::extension)
+            .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
+        {
+            format!("{stem}-{references}")
+        } else {
+            stem.to_owned()
+        };
+        HomeExport {
+            format,
+            label: words.get(id),
+            file: HomeSave {
+                basename,
+                extension: extension.into(),
+            },
+        }
+    })
+    .collect()
+}
+
 impl Work {
     pub(super) fn document(&self, path: String) -> Result<HomeDocument, String> {
         let document = Path::new(&path);
@@ -32,7 +73,6 @@ impl Work {
             .map(|target| self.words.action(self.revision, target))
             .into(),
             name: document.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-            finish_extension: Kind::of(document).and(extension),
             path,
         })
     }
@@ -51,6 +91,51 @@ impl Work {
             return Err(self.words.document_refusal(reason));
         };
         let read = checked.read;
+        // Only a complete Office scan whose markers resolve can be formatted.
+        // A DOI or link warning added below does not block a static copy.
+        let path = Path::new(&document.path);
+        let finish = match read.kind {
+            crate::service::ManuscriptKind::Docx => Some("docx"),
+            crate::service::ManuscriptKind::Odt => Some("odt"),
+            _ => None,
+        }
+        .filter(|_| read.settled() && read.citations != 0)
+        .map(|extension| HomeSave {
+            basename: format!(
+                "{}-{}",
+                path.file_stem().unwrap_or_default().to_string_lossy(),
+                self.words.get("home-finished-suffix")
+            ),
+            extension: extension.into(),
+        });
+        let mut seen = std::collections::HashSet::new();
+        let items: Vec<_> = cited
+            .iter()
+            .flat_map(|citation| &citation.items)
+            .filter(|item| seen.insert(*item))
+            .cloned()
+            .collect();
+        let skipped = read.keys.saturating_sub(items.len());
+        let mut summary = if read.citations == 0 {
+            self.words.get("home-document-no-citations")
+        } else {
+            self.words.counted("home-library-references", &[("count", items.len())])
+        };
+        if skipped > 0 {
+            summary.push_str(" · ");
+            summary.push_str(&self.words.counted("library-skipped", &[("count", skipped)]));
+        }
+        let tools = HomeDocumentTools {
+            path: document.path.clone(),
+            summary,
+            exports: if items.is_empty() {
+                Vec::new()
+            } else {
+                exports(self.words, Some(path))
+            },
+            items,
+            finish,
+        };
         let additions = additions(Path::new(&document.path), &read.findings);
         let mut findings = self.findings(&document, read.findings, additions.as_ref(), true);
         if let Some(links) = &links {
@@ -144,6 +229,7 @@ impl Work {
         let HomeResult::Report { mut report } = report(summary, findings, None) else {
             unreachable!()
         };
+        report.tools = Some(Box::new(tools));
         report.citations = citations;
         report.note = caveat;
         if let Some((file, entries)) = additions
@@ -221,11 +307,12 @@ impl Work {
         path: String,
         format: HomeExportFormat,
         destination: String,
+        selected: Option<String>,
         saved: &settings::Settings,
     ) -> Result<HomeResult, String> {
         let document = self.document(path)?;
         self.phase("home-exporting")?;
-        let output = export_output(format, saved);
+        let output = export_output(format, selected, saved);
         let list = matches!(output, OutputSpec::Csl { .. });
         let result = self
             .engine
@@ -288,9 +375,6 @@ impl Work {
         saved: &settings::Settings,
     ) -> Result<HomeResult, String> {
         let document = self.document(path)?;
-        if document.finish_extension.is_none() {
-            return Err(self.words.get("home-finish-destination"));
-        }
         self.phase("home-finishing")?;
         let result = self
             .engine
@@ -561,6 +645,7 @@ fn additions(document: &Path, findings: &[Finding]) -> Option<(std::path::PathBu
 pub(super) fn report(message: String, findings: Vec<HomeFinding>, saved: Option<String>) -> HomeResult {
     HomeResult::Report {
         report: HomeReport {
+            tools: None,
             message,
             findings,
             saved,
@@ -586,14 +671,24 @@ pub(super) fn absolute(path: &str, words: Words) -> Result<&Path, String> {
     }
 }
 
-pub(super) fn export_output(format: HomeExportFormat, saved: &settings::Settings) -> OutputSpec {
+pub(super) fn export_output(
+    format: HomeExportFormat,
+    selected: Option<String>,
+    saved: &settings::Settings,
+) -> OutputSpec {
     let syntax = match format {
         HomeExportFormat::Bibtex => "bibtex",
         HomeExportFormat::Ris => "ris",
         HomeExportFormat::CslJson => "csl-json",
         HomeExportFormat::Csv => "csv",
         HomeExportFormat::CitationCff => "citation-cff",
-        _ => return OutputSpec::Csl { style: style(saved) },
+        HomeExportFormat::ReadingListHtml
+        | HomeExportFormat::ReadingListMarkdown
+        | HomeExportFormat::ReadingListText => {
+            return OutputSpec::Csl {
+                style: selected.unwrap_or_else(|| style(saved)),
+            };
+        }
     };
     OutputSpec::Key {
         syntax: syntax.into(),

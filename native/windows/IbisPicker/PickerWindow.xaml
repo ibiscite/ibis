@@ -52,6 +52,10 @@
             <StackPanel x:Name="SearchTools" Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource GapTight}" Margin="{StaticResource GapTightRightInset}"
                         HorizontalAlignment="Right" VerticalAlignment="Center">
                 <!-- Drawn at the field's text size, 36 epx so a finger finds them too. -->
+                <Button x:Name="ClipboardTool" MinWidth="36" MinHeight="36" Padding="0"
+                        Style="{StaticResource SubtleButtonStyle}" Click="SuggestClipboard">
+                    <FontIcon Glyph="&#xE77F;" FontSize="{StaticResource SearchText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Button>
                 <Button x:Name="ScreenSearchTool" MinWidth="36" MinHeight="36" Padding="0"
                         Style="{StaticResource SubtleButtonStyle}" Click="SearchToolClicked">
                     <FontIcon Glyph="&#xEE6F;" FontSize="{StaticResource SearchText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -78,7 +82,7 @@
                                TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                Style="{StaticResource CaptionTextBlockStyle}" />
-                    <!-- The latest Zotero PDF highlight, as on the Mac: its words, page and citation, and one button to cite it. -->
+                    <!-- One dismissible local suggestion. -->
                     <Border x:Name="HighlightCard" Visibility="Collapsed"
                             Margin="{StaticResource PickerHighlightMargin}" Padding="{StaticResource PickerCardInset}" CornerRadius="{StaticResource RadiusCard}"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}"
@@ -98,7 +102,10 @@
                                        Style="{StaticResource CaptionTextBlockStyle}" />
                             <TextBlock x:Name="HighlightSource" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Grid.Row="1" MaxLines="1" VerticalAlignment="Center"
                                        TextTrimming="CharacterEllipsis" Style="{StaticResource CaptionTextBlockStyle}" />
-                            <Button x:Name="HighlightCite" Grid.Row="1" Grid.Column="1" Click="HighlightCiteClicked" />
+                            <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource GapTight}">
+                                <Button x:Name="HighlightCite" Click="HighlightCiteClicked" />
+                                <Button x:Name="DismissSuggestion" Click="DismissSuggestionClicked" Style="{StaticResource SubtleButtonStyle}" />
+                            </StackPanel>
                         </Grid>
                     </Border>
                 </StackPanel>

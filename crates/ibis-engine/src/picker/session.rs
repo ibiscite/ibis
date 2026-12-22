@@ -19,7 +19,7 @@ mod enter;
 mod notice;
 mod online;
 pub(crate) mod palette;
-mod peek;
+pub(crate) mod peek;
 mod row_menu;
 mod suggestion;
 pub(super) mod surface;
@@ -100,6 +100,7 @@ pub struct PickerSession {
     found: Option<PickerSearchResult>,
     highlight: Option<ItemRef>,
     pub(super) wake: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    pending_clue: Option<(PickerSuggestionKind, String, Instant)>,
     suggestion_read: Option<SuggestionRead>,
     suggestion_card: Option<SuggestionCard>,
     /// The format a suggestion over Zotero cites in, once one may be offered.
@@ -294,6 +295,13 @@ impl PickerSession {
         self.forget_preview();
         self.entries.clear();
         let mut state = self.refresh(engine);
+        if let Some((source, text, expires)) = self.pending_clue.take()
+            && Instant::now() < expires
+            && self.held_return.is_none()
+        {
+            self.offer_clue(engine, source, &text, expires);
+            state = self.state(engine);
+        }
         if let Some((press, seen)) = self.held_return.take() {
             state.held_return = Some(press);
             // A reload can leave a snapshot visible. Respect its seen row,
@@ -645,15 +653,7 @@ impl PickerSession {
         if self.query.is_empty()
             && let Some(format) = self.suggestion_format.clone()
         {
-            self.suggestion_read = SuggestionRead::start(
-                engine,
-                format,
-                self.language,
-                self.choices.details,
-                (!self.word_pane()).then_some(titles),
-                self.wake.clone(),
-                change,
-            );
+            self.suggestion_read = SuggestionRead::start(engine, format, self, titles, change);
         }
         self.suggestion_read.is_some()
     }
@@ -686,6 +686,7 @@ impl PickerSession {
     }
 
     pub(super) fn clear_suggestion(&mut self) {
+        self.pending_clue = None;
         self.suggestion_read = None;
         self.suggestion_card = None;
         self.suggestion_format = None;
@@ -910,6 +911,8 @@ impl PickerSession {
                     return self.act(engine, typed);
                 }
             }
+            Suggest { source, text } => self.suggest(engine, source, &text),
+            DismissSuggestion => self.clear_suggestion(),
             ZoteroRows { titles } => self.zotero_selected_rows(engine, titles),
             Type { query } => {
                 if !accepts_query(&query) {
@@ -939,6 +942,7 @@ impl PickerSession {
                 }
             }
             OpenPalette if !self.practice && self.palette_input().is_none() => {
+                self.clear_suggestion();
                 self.palette_source_query = std::mem::take(&mut self.query);
                 self.palette_from_key = true;
                 self.palette_feedback = None;
@@ -1016,12 +1020,25 @@ impl PickerSession {
             }
             RunPalette { .. } => {}
             CiteSuggestion => {
-                if let Some(card) = &self.suggestion_card {
-                    let entries = card.entries.clone();
-                    let held = card.format.clone().map(|format| self.held.replace(format));
-                    self.save_selection_undo(held);
-                    self.replace_added(entries);
-                    self.keep_order = false;
+                self.expire_suggestion();
+                if let Some(card) = self.suggestion_card.take() {
+                    if matches!(
+                        card.shown.kind,
+                        PickerSuggestionKind::Pdf | PickerSuggestionKind::Clipboard | PickerSuggestionKind::Browser
+                    ) {
+                        if self.added_index(&card.shown.item, None).is_none() {
+                            self.save_undo();
+                            for (row, details) in card.entries {
+                                self.stage(row, details);
+                            }
+                        }
+                    } else {
+                        let entries = card.entries;
+                        let held = card.format.map(|format| self.held.replace(format));
+                        self.save_selection_undo(held);
+                        self.replace_added(entries);
+                        self.keep_order = false;
+                    }
                 }
             }
             Toggle { item } => self.toggle(&item),
@@ -1195,6 +1212,7 @@ impl PickerSession {
 
     /// Search again and redraw, as after opening or a changed scope.
     pub fn refresh(&mut self, engine: &Engine) -> PickerState {
+        self.suggestion_card = None;
         if self.search(engine).is_err() {
             self.found = None;
             self.clear_selection();
@@ -1770,6 +1788,7 @@ impl PickerSession {
             self.delivered();
             let _ = self.search(engine);
         }
+        self.expire_suggestion();
         if self.wake.is_none() {
             self.take_suggestion();
         }

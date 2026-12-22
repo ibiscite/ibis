@@ -101,12 +101,62 @@ public sealed partial class IbisWindow
             await OpenPathAsync(recent.Path);
     }
 
-    private async Task ReadOverviewAsync(PickerEngine client)
+    private async void LibrarySearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) =>
+        await BrowseAsync(new HomeLibraryQuery(Offset: 0, Text: args.QueryText, Year: overview?.Page?.Query.Year));
+
+    private async void LibraryYearChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (!busy && LibraryYear.SelectedIndex >= 0)
+            await BrowseAsync(new HomeLibraryQuery(Offset: 0, Text: LibrarySearch.Text,
+                Year: LibraryYear.SelectedIndex == 0 ? null : LibraryYear.SelectedItem as string));
+    }
+
+    private async void LibraryPageClicked(object sender, RoutedEventArgs args)
+    {
+        if (overview?.Page is { } page && (ReferenceEquals(sender, LibraryNext) ? page.Next : page.Previous) is { } offset)
+            await BrowseAsync(page.Query with { Offset = offset, Selected = null });
+    }
+
+    private async void LibraryRowSelected(object sender, SelectionChangedEventArgs args)
+    {
+        if (!busy && overview?.Page is { } page && LibraryRows.SelectedItem is HomeLibraryRow row)
+            await BrowseAsync(page.Query with { Selected = row.Item });
+    }
+
+    private Task BrowseAsync(HomeLibraryQuery query) => RunAsync(client => ReadOverviewAsync(client, query));
+
+    private void DrawLibraryPage(HomeBrowsePage page, HomeWords words)
+    {
+        LibrarySearch.Text = page.Query.Text;
+        LibraryYear.ItemsSource = new[] { words.AllReferences }.Concat(page.Years).ToArray();
+        LibraryYear.SelectedItem = page.Query.Year ?? words.AllReferences;
+        LibraryMatches.Text = page.Matches;
+        LibraryRows.ItemsSource = page.Rows;
+        LibraryRows.SelectedItem = page.Rows.FirstOrDefault(row => row.Item == page.Query.Selected);
+        if (LibraryRows.SelectedItem is { } selected)
+            LibraryRows.ScrollIntoView(selected);
+        LibraryPeek.Visibility = page.Peek is null ? Visibility.Collapsed : Visibility.Visible;
+        PeekText.Text = page.Peek ?? "";
+        DrawActions(ReferenceActions, page.Actions);
+    }
+
+    private void DrawActions(PickerFooter controls, HomeAction[] actions)
+    {
+        controls.Children.Clear();
+        foreach (var action in actions)
+        {
+            var button = new Button { Content = action.Label };
+            BindAction(button, action);
+            controls.Children.Add(button);
+        }
+    }
+
+    private async Task ReadOverviewAsync(PickerEngine client, HomeLibraryQuery? browse = null)
     {
         var previous = overview;
         try
         {
-            overview = await client.ReadHomeOverviewAsync(closing.Token);
+            overview = await client.ReadHomeOverviewAsync(closing.Token, browse ?? previous?.Page?.Query);
             closing.Token.ThrowIfCancellationRequested();
         }
         catch
@@ -129,13 +179,9 @@ public sealed partial class IbisWindow
         LibraryChecked.Text = overview.Checked;
         LibraryProblem.Message = overview.Problem ?? "";
         LibraryProblem.IsOpen = overview.Problem is not null;
-        LibraryActions.Children.Clear();
-        foreach (var action in overview.Actions)
-        {
-            var button = new Button { Content = action.Label };
-            BindAction(button, action);
-            LibraryActions.Children.Add(button);
-        }
+        DrawActions(LibraryActions, overview.Actions);
+        if (overview.Page is { } page && model is not null)
+            DrawLibraryPage(page, model.Words);
         LibrarySource.Visibility = Visibility.Visible;
     }
 

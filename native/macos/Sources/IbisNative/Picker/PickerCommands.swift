@@ -95,7 +95,7 @@ extension PickerStore {
         case .verifyCitations: panel?.checkClipboardCitations?()
         case .shareReferences:
             guard settled else { return false }
-            panel?.openHome?(citation.map { HomeReference(item: $0.row.id, title: $0.row.title) })
+            panel?.openHomeDraft?(citation.map { HomeReference(item: $0.row.id, title: $0.row.title) })
         case .openSource: panel?.openSource()
         case .locateLibrary: panel?.chooseLibrary(locate: true)
         case .chooseLibrary: choosePickerLibrary()

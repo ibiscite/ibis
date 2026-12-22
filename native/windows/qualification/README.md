@@ -291,16 +291,19 @@ type *Lanterns at the Edge of Maps* and its DOI,
 library in Settings. Use an invented clipboard sentinel before each
 capture. Close the test windows and delete the temporary profile afterward.
 
-| Given | When | The writer sees |
-| --- | --- | --- |
-| Notepad is in front | Choose **Search from screen** from the tray and snip the title and DOI | Windows opens its snipping overlay. The picker searches the DOI alone and highlights *Lanterns at the Edge of Maps*. |
-| The picker was summoned from Notepad | Choose **Search from screen** in Actions and snip the title wrapped over two lines | The command has that name and its key. The picker disappears during the snip and reopens with the joined title and the matching paper highlighted. |
-| A capture has opened the picker | Check the clipboard, then press Return | Before Return, the clipboard has the sentinel text again. The picker offers **Paste into Notepad** and Return inserts `(Vale & Øster, 2024)` in the original Notepad window. |
-| The overlay is open | Press Esc, or leave it without making a selection for 30 seconds | No picker or notice opens for that capture. |
-| The overlay is open | Snip blank space | The picker opens with an empty search. Its InfoBar shows and announces **No text found in the snip.** |
-| The clipboard changes again after the snip | Let the picker finish reading | Ibis preserves the newer clipboard content. |
+Run separately from the installed ZIP and from Start in the installed MSIX.
+Record the build, Snipping Tool version, and package identity of **both**
+IbisPicker and its IbisOCR child (use the Package name column in Task Manager
+while reading an invented scanned PDF). Keep a citation with a locator staged.
 
-Ibis can restore earlier plain text when Windows gives it access to the
-clipboard. Other formats, an unavailable clipboard, and a later copy can
-prevent restoration. Windows controls its snipping and clipboard history
-settings.
+| Channel | Check | Expected |
+| --- | --- | --- |
+| ZIP without identity | Search from Screen, then Use Copied Screenshot with the invented image | Capture unavailable, then a separate message that recognition needs the packaged app. Typing still works. No overlay or inferred image. |
+| MSIX | Snip the DOI from the tray, then the wrapped title from the picker | Only the requested text seeds the local search. Check the matching reference and original Notepad destination. |
+| MSIX | Escape, then try a new request. Also summon again during capture | Cancellation and late results leave the draft intact. No earlier result appears in the new opening. |
+| MSIX | Disable or remove Snipping Tool on the disposable device | Capture unavailable offers explicit Use Copied Screenshot. Read the known image with that button. |
+| MSIX | Repeat with no supported OCR language, then with a blank image and a working language | Missing recognition and no text give different messages. |
+| Both | Copy unrelated text and an unrelated image during the request | Neither becomes an automatic search. Ibis never restores or overwrites the newer copy. |
+| Both | Open an invented PDF, render a page and request recognition | Rendering works independently. Only an identified helper with a recognizer returns the known text. |
+
+Verify the staged citation, locator and query after each cancellation or failure.

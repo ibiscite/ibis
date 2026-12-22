@@ -1,6 +1,7 @@
 //! A projection of live Settings into the same small set of controls for every shell.
 
 use super::native::{format_options, key_format, settings_catalogue, settings_catalogue_with};
+use crate::service::accounts;
 use ibis_core::contract::picker::PickerFix;
 use ibis_core::contract::settings::{
     SettingsChangeRequest as Change, SettingsDetailAction as Effect, SettingsDetailControl as Control,
@@ -308,6 +309,19 @@ pub(crate) fn read(
     Ok(page)
 }
 
+fn secret_entry(purpose: SettingsEntryPurpose, saved: Result<bool, EngineError>) -> Control {
+    let label = if saved == Ok(true) {
+        "settings-zotero-web-key-replace"
+    } else {
+        "settings-zotero-web-key-add"
+    };
+    Control::SecretEntry {
+        placeholder: crate::catalogue::say(None, "settings-zotero-web-key-placeholder", &[]),
+        label: crate::catalogue::say(None, label, &[]),
+        purpose,
+    }
+}
+
 /// One switch per online service, each with a line on what it sends.
 fn online_services(saved: &SettingsResult) -> Page {
     // Each service waits on Online actions: while it is off, the switches are
@@ -330,7 +344,47 @@ fn online_services(saved: &SettingsResult) -> Page {
             row
         })
         .collect();
-    Page::new("settings-online-services", rows)
+    let mut page = Page::new("settings-online-services", rows);
+    let say = |id| crate::catalogue::say(None, id, &[]);
+    let mut rows = Vec::new();
+    for account in accounts::UPLOADS {
+        let key = accounts::read(account.store);
+        let saved = key.as_ref().map(Option::is_some).map_err(|e| *e);
+        let status = match key {
+            Ok(Some(token)) => crate::catalogue::say(
+                None,
+                "account-identity",
+                &[
+                    ("name", &say(accounts::status(saved))),
+                    ("id", &accounts::key_id(&token)),
+                ],
+            ),
+            _ => say(accounts::status(saved)),
+        };
+        let purpose = account.purpose;
+        let mut row = Row::new(account.label, say(account.label))
+            .help(say(account.help))
+            .value(status);
+        row.controls.push(secret_entry(purpose, saved));
+        row = row.button(
+            "account-manage",
+            Effect::OpenLink {
+                url: account.manage.into(),
+            },
+        );
+        if saved != Ok(false) {
+            row = row.button(
+                "settings-zotero-web-forget-button",
+                change(Change::ForgetAccount { purpose }),
+            );
+        }
+        rows.push(row);
+    }
+    page.groups.push(Group {
+        title: Some(say("account-uploads")),
+        rows,
+    });
+    page
 }
 
 fn permission(title: &str, help: &str, enabled: bool, key: &str, page: SettingsPageId) -> Page {
@@ -643,21 +697,9 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
     let saved_key = engine.zotero_web_key_saved();
     let mut key = Row::new("key", say("settings-zotero-web-key"))
         .help(say("settings-zotero-web-key-line"))
-        .value(say(match saved_key {
-            Ok(true) => "settings-zotero-web-key-saved",
-            Ok(false) => "settings-zotero-web-key-none",
-            Err(_) => "settings-zotero-web-key-locked",
-        }));
-    key.controls.push(Control::Entry {
-        placeholder: say("settings-zotero-web-key-placeholder"),
-        label: say(if saved_key == Ok(true) {
-            "settings-zotero-web-key-replace"
-        } else {
-            "settings-zotero-web-key-add"
-        }),
-        secret: true,
-        purpose: SettingsEntryPurpose::ZoteroWebKey,
-    });
+        .value(say(accounts::status(saved_key)));
+    key.controls
+        .push(secret_entry(SettingsEntryPurpose::ZoteroWebKey, saved_key));
     let mut rows = vec![
         key,
         Row::new("get-key", say("settings-zotero-web-get-key")).button(
@@ -668,15 +710,19 @@ fn zotero_web(saved: &SettingsResult, engine: &crate::Engine) -> Page {
         ),
     ];
     let mut groups = Vec::new();
-    if saved_key == Ok(true) {
+    if saved_key != Ok(false) {
         rows.push(
             Row::new("forget-key", say("settings-zotero-web-forget"))
                 .help(say("settings-zotero-web-forget-line"))
                 .button(
                     "settings-zotero-web-forget-button",
-                    change(Change::ForgetZoteroWebKey {}),
+                    change(Change::ForgetAccount {
+                        purpose: SettingsEntryPurpose::ZoteroWebKey,
+                    }),
                 ),
         );
+    }
+    if saved_key == Ok(true) {
         let chosen: Vec<crate::settings::WebLibrary> = saved
             .zotero_web
             .iter()
@@ -1746,10 +1792,22 @@ mod online_services_tests {
             .unwrap()
         };
         let usable = |on| {
-            super::online_services(&set(on))
-                .groups
+            let page = super::online_services(&set(on));
+            let purposes = page.groups[1]
+                .rows
                 .iter()
-                .flat_map(|group| &group.rows)
+                .flat_map(|row| &row.controls)
+                .filter_map(|control| {
+                    if let Control::SecretEntry { purpose, .. } = control {
+                        Some(*purpose)
+                    } else {
+                        None
+                    }
+                });
+            assert!(purposes.eq(super::accounts::UPLOADS.map(|account| account.purpose)));
+            page.groups[0]
+                .rows
+                .iter()
                 .flat_map(|row| &row.controls)
                 .all(|control| matches!(control, Control::Toggle { action: Some(_), .. }))
         };

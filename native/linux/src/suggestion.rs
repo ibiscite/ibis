@@ -1,7 +1,4 @@
-//! The picker's one suggestion row, as on the Mac and Windows: when the app
-//! in front gives a clue (a recent Zotero highlight, the references selected
-//! in Zotero), one row above the results offers it. Typing hides it; the
-//! engine decides what it offers and words it.
+//! One local suggestion above the results. The engine decides when it applies.
 use crate::layout_tokens::design;
 use gtk::prelude::*;
 use ibis_core::contract::picker::PickerSuggestion;
@@ -12,6 +9,7 @@ pub struct SuggestionRow {
     detail: gtk::Label,
     citation: gtk::Label,
     pub cite: gtk::Button,
+    pub dismiss: gtk::Button,
     shown: Cell<bool>,
 }
 
@@ -58,12 +56,17 @@ impl SuggestionRow {
             .build();
         row.append(&text);
         row.append(&cite);
+        let dismiss = gtk::Button::with_label(&crate::word("picker-dismiss"));
+        dismiss.set_valign(gtk::Align::Center);
+        dismiss.add_css_class("flat");
+        row.append(&dismiss);
         Self {
             row,
             title,
             detail,
             citation,
             cite,
+            dismiss,
             shown: Cell::new(false),
         }
     }
@@ -74,6 +77,7 @@ impl SuggestionRow {
                 self.title.set_text(&shown.title);
                 let detail = match &shown.page {
                     Some(page) => format!("{page} · {}", shown.excerpt),
+                    None if shown.excerpt == shown.title => String::new(),
                     None => shown.excerpt.clone(),
                 };
                 self.detail.set_text(&detail);

@@ -1092,54 +1092,41 @@ impl<'a> Connection<'a> {
                 Ok(SettingsWatchResult { generation, snapshot })
             }),
             ShellMethod::SettingsChange => answer::<shell_methods::SettingsChange>(params, |request| {
-                use ibis_core::contract::settings::{SettingsChangeRequest, SettingsEntryPurpose};
-                // The zotero.org key goes to the password store, never the settings file.
-                match &request {
-                    SettingsChangeRequest::Enter {
-                        purpose: SettingsEntryPurpose::ZoteroWebKey,
-                        text,
-                    } => {
-                        self.engine.save_zotero_web_key(text, &Cancellation::default())?;
-                        return settings::native::read_settings(
+                use ibis_core::contract::settings::SettingsChangeRequest;
+                // Secret entry and removal never reach the settings owner or its history.
+                let account = match &request {
+                    SettingsChangeRequest::Enter { purpose, text } => Some((*purpose, Some(text.as_str()))),
+                    SettingsChangeRequest::ForgetAccount { purpose } => Some((*purpose, None)),
+                    _ => None,
+                };
+                if let Some((purpose, value)) = account {
+                    self.engine.change_account(purpose, value)?;
+                    return self.read_settings(ibis_core::contract::settings::SettingsReadRequest::Read {});
+                }
+                if let SettingsChangeRequest::SyncZoteroWeb {} = &request {
+                    let read = || {
+                        settings::native::read_settings(
                             ibis_core::contract::settings::SettingsReadRequest::Read {},
                             &self.owner(),
                             self.opened().as_ref(),
-                        );
+                        )
+                    };
+                    let chosen: Vec<crate::settings::WebLibrary> = read()?
+                        .zotero_web
+                        .iter()
+                        .filter_map(|library| library.parse().ok())
+                        .collect();
+                    if chosen.is_empty() {
+                        return Err(ErrorCode::BadInput.into());
                     }
-                    SettingsChangeRequest::ForgetZoteroWebKey {} => {
-                        self.engine.forget_zotero_web(&[], true)?;
-                        return settings::native::read_settings(
-                            ibis_core::contract::settings::SettingsReadRequest::Read {},
-                            &self.owner(),
-                            self.opened().as_ref(),
-                        );
+                    // A failed sync keeps the copies; the page says why.
+                    match self
+                        .engine
+                        .open_zotero_web(Some(&chosen), true, &Cancellation::default())
+                    {
+                        Err(error) if error.code == ErrorCode::Cancelled => return Err(error),
+                        _ => return read(),
                     }
-                    SettingsChangeRequest::SyncZoteroWeb {} => {
-                        let read = || {
-                            settings::native::read_settings(
-                                ibis_core::contract::settings::SettingsReadRequest::Read {},
-                                &self.owner(),
-                                self.opened().as_ref(),
-                            )
-                        };
-                        let chosen: Vec<crate::settings::WebLibrary> = read()?
-                            .zotero_web
-                            .iter()
-                            .filter_map(|library| library.parse().ok())
-                            .collect();
-                        if chosen.is_empty() {
-                            return Err(ErrorCode::BadInput.into());
-                        }
-                        // A failed sync keeps the copies; the page says why.
-                        match self
-                            .engine
-                            .open_zotero_web(Some(&chosen), true, &Cancellation::default())
-                        {
-                            Err(error) if error.code == ErrorCode::Cancelled => return Err(error),
-                            _ => return read(),
-                        }
-                    }
-                    _ => {}
                 }
                 let clear_history = matches!(request, SettingsChangeRequest::ClearHistory {});
                 let endpoint_change = matches!(

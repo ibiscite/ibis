@@ -185,7 +185,7 @@ impl PickerSession {
     }
 }
 
-fn render(
+pub(crate) fn render(
     engine: &Engine,
     lang: Language,
     mut peek: PickerPeek,

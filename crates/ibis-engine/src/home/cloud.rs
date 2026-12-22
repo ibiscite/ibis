@@ -1,10 +1,49 @@
-//! Synced cloud folders, found where each service's own app keeps them, so
-//! a pack saved there can get a link from that service. Ibis uploads
-//! nothing itself and needs no account.
-
-use ibis_core::contract::home::{CloudService, HomeCloudFolder};
+//! Link handoff to a local sync provider, and explicit one-shot uploads.
+use super::{Work, document::report};
+use crate::service::{UploadPlan, accounts};
+use ibis_core::contract::ErrorCode;
+use ibis_core::contract::home::{CloudService, HomeCloudFolder, HomeResult, HomeUploadOffer};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+
+impl Work {
+    pub(super) fn upload_offers(&self, mut plan: UploadPlan) -> Result<Vec<HomeUploadOffer>, String> {
+        let mut offers = plan
+            .review(self.engine.online_actions_enabled(), self.words, accounts::read)
+            .map_err(|error| self.words.error(error))?;
+        if offers.iter().any(|offer| offer.confirmation.is_some()) {
+            self.progress.update(|job, _| job.upload = Some(plan));
+        } else if let [first, rest @ ..] = offers.as_mut_slice()
+            && rest.iter().all(|offer| offer.review == first.review)
+        {
+            // One recovery for a shared problem such as Online actions being off.
+            first.destination = self.words.get("account-uploads");
+            first.label.clear();
+            offers.truncate(1);
+        }
+        Ok(offers)
+    }
+
+    pub(super) fn upload(&self, plan: Option<UploadPlan>, confirmation: &str) -> Result<HomeResult, String> {
+        let changed = || self.words.get("home-upload-changed");
+        let upload = plan
+            .ok_or_else(changed)?
+            .send(&self.engine, confirmation, self.words, &self.cancel, accounts::read)
+            .map_err(|error| {
+                if error.code == ErrorCode::BadInput && error.reason.is_none() {
+                    changed()
+                } else {
+                    self.words.error(error)
+                }
+            })?;
+        let mut result = report(upload.message, Vec::new(), None);
+        if let HomeResult::Report { report } = &mut result {
+            report.files = upload.files;
+            report.link = Some(upload.link);
+        }
+        Ok(result)
+    }
+}
 
 /// The cloud folders on this computer that exist now.
 pub(super) fn folders() -> Vec<HomeCloudFolder> {

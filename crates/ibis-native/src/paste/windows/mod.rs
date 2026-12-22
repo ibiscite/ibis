@@ -32,6 +32,31 @@ const ASK_LIMIT: Duration = Duration::from_millis(250);
 #[derive(Clone)]
 pub struct Window(pub Arc<Mutex<w::HWND>>);
 
+/// Only a PDF filename from the captured viewer. Never read document contents.
+pub fn pdf_name(front: &Front, window: &Window) -> Option<String> {
+    let app = front.id.as_deref()?.to_ascii_lowercase();
+    if !matches!(
+        app.as_str(),
+        "acrord32.exe"
+            | "acrobat.exe"
+            | "sumatrapdf.exe"
+            | "foxitpdfreader.exe"
+            | "msedge.exe"
+            | "chrome.exe"
+            | "firefox.exe"
+    ) {
+        return None;
+    }
+    let window = window.0.lock().ok()?;
+    if window.GetWindowThreadProcessId().1 != u32::try_from(front.pid).ok()? {
+        return None;
+    }
+    let title = window.GetWindowText().ok()?;
+    let end = title.to_ascii_lowercase().find(".pdf")? + 4;
+    let name = title[..end].rsplit(['/', '\\']).next()?;
+    (name.len() <= 512).then(|| name.to_owned())
+}
+
 /// The app in front, before the picker shows; its window is kept unless it is
 /// Ibis itself, so showing the picker again keeps the earlier one.
 pub fn capture() -> (Option<Front>, Option<Window>) {

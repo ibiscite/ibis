@@ -430,6 +430,11 @@ thread_local! {
     static OPEN_READERS: RefCell<Vec<std::rc::Weak<Reader>>> = const { RefCell::new(Vec::new()) };
 }
 
+pub fn active_title() -> Option<String> {
+    let reader = find_reader(|reader| reader.window.upgrade().is_some_and(|window| window.is_active()))?;
+    reader.window.upgrade()?.title().map(|title| title.to_string())
+}
+
 fn find_reader(matches: impl Fn(&Rc<Reader>) -> bool) -> Option<Rc<Reader>> {
     OPEN_READERS.with(|readers| {
         let mut readers = readers.borrow_mut();

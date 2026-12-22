@@ -2728,7 +2728,15 @@ fn shell_replies_are_captured_for_the_shells() {
             .any(|action| action["target"] == json!({"command":"tidy-file","path":library})),
         "{result}"
     );
+    let selected = reply(&overview)["result"]["page"]["rows"][0]["item"].clone();
+    assert!(selected.is_object(), "expected a selectable Library row");
     window.extend(overview);
+    window.extend(shell_turn(
+        engine,
+        "home/overview",
+        json!({"language":"en-US", "library_file":library,
+            "browse":{"text":"","offset":0,"selected":selected}}),
+    ));
     window.extend(shell_turn(
         engine,
         "home/library",

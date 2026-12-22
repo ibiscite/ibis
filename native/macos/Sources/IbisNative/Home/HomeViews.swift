@@ -1,8 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The Ibis window's sidebar: documents opened here and recently, then the
-/// library's lists.
+/// Library destinations, then open and recent documents.
 struct HomeSidebar: View {
     @ObservedObject var store: HomeStore
     @ObservedObject var additions: AiAdditionsObserver
@@ -32,6 +31,15 @@ struct HomeSidebar: View {
         List(selection: selection) {
             if let words = store.model?.words {
                 Section {
+                    ForEach(store.model?.sections.filter { $0.section == .library || $0.section == .cited || $0.section == .addedByAi } ?? [],
+                            id: \.section) { item in
+                        row(item.title, symbol: icon(item.section), selected: store.section == item.section,
+                            anchor: item.section.rawValue)
+                            .badge(item.section == .addedByAi ? additions.count : 0)
+                            .tag(Item.section(item.section))
+                    }
+                }
+                Section {
                     ForEach(store.sidebarDocuments, id: \.self) { url in
                         row(url.lastPathComponent, symbol: "doc.text", selected: store.section == .thisDocument
                             && store.document?.path == url.path, anchor: HomeSection.thisDocument.rawValue)
@@ -45,17 +53,6 @@ struct HomeSidebar: View {
                     .selectionDisabled()
                 } header: {
                     sidebarHeader(words.documents)
-                }
-                Section {
-                    ForEach(store.model?.sections.filter { $0.section == .cited || $0.section == .addedByAi } ?? [],
-                            id: \.section) { item in
-                        row(item.title, symbol: icon(item.section), selected: store.section == item.section,
-                            anchor: item.section.rawValue)
-                            .badge(item.section == .addedByAi ? additions.count : 0)
-                            .tag(Item.section(item.section))
-                    }
-                } header: {
-                    sidebarHeader(words.library)
                 }
             }
         }
@@ -83,10 +80,10 @@ struct HomeSidebar: View {
 
     private func icon(_ section: HomeSection) -> String {
         switch section {
+        case .library: "books.vertical"
         case .thisDocument: "doc.text"
         case .cited: "clock"
         case .addedByAi: "sparkles"
-        case .share: "square.and.arrow.up"
         }
     }
 }
@@ -110,9 +107,8 @@ struct HomeContent: View {
         Group {
             if let model = store.model {
                 switch store.section {
-                case .thisDocument, .share:
-                    if store.document != nil { HomeDocumentView(store: store, words: model.words) }
-                    else { HomeLibraryView(store: store, words: model.words) }
+                case .library: HomeLibraryView(store: store, words: model.words)
+                case .thisDocument: HomeDocumentView(store: store, words: model.words)
                 case .cited: HomeCitedView(store: store, words: model.words)
                 case .addedByAi: HomeAddedByAiView(store: store, additions: store.aiAdditions, words: model.words)
                 }
@@ -135,8 +131,8 @@ struct HomeContent: View {
             else { ProgressView().padding() }
         }
         .sheet(isPresented: $store.sharing) {
-            if let model = store.model, let title = model.sections.first(where: { $0.section == .share })?.title {
-                HomeShareSheet(store: store, words: model.words, title: title)
+            if let model = store.model {
+                HomeShareSheet(store: store, words: model.words, title: model.words.share)
             } else { ProgressView().padding() }
         }
         .sheet(item: $store.batchReview) { review in
@@ -149,8 +145,7 @@ struct HomeContent: View {
     }
 }
 
-/// The page the window starts on with no document: the library and what can
-/// be done to it, then the documents opened before, as Pages and Xcode start.
+/// The Library stays reachable alongside the open document.
 private struct HomeLibraryView: View {
     @ObservedObject var store: HomeStore
     let words: HomeWords
@@ -228,7 +223,11 @@ private struct HomeLibraryView: View {
                     ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)
                 }
             }
-            if let findings = store.reports[.thisDocument]?.findings, !findings.isEmpty {
+            if let page = store.overview?.page {
+                LibraryBrowser(store: store, words: words, page: page)
+                    .disabled(store.busy)
+            }
+            if let findings = store.reports[.library]?.findings, !findings.isEmpty {
                 Section(words.needsAttention) {
                     ForEach(Array(findings.enumerated()), id: \.offset) { index, finding in
                         HomeFindingRow(store: store, index: index, finding: finding, words: words)
@@ -253,7 +252,63 @@ private struct HomeLibraryView: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { if store.overview == nil { store.refresh() } }
+    }
+}
+
+private struct LibraryBrowser: View {
+    @ObservedObject var store: HomeStore
+    let words: HomeWords
+    let page: HomeBrowsePage
+    @State private var search = ""
+
+    private func browse(_ offset: UInt64, _ item: ItemRef? = nil) {
+        store.readOverview(HomeLibraryQuery(offset: offset, selected: item, text: page.query.text, year: page.query.year))
+    }
+
+    var body: some View {
+        Section {
+            TextField(words.searchReferences, text: $search)
+                .textFieldStyle(.roundedBorder)
+                .onChange(of: page.query.text, initial: true) { _, text in search = text }
+                .onSubmit {
+                    store.readOverview(HomeLibraryQuery(offset: 0, selected: nil, text: search, year: page.query.year))
+                }
+            Picker(words.year, selection: Binding(get: { page.query.year }, set: { year in
+                store.readOverview(HomeLibraryQuery(offset: 0, selected: nil, text: search, year: year))
+            })) {
+                Text(words.allReferences).tag(String?.none)
+                ForEach(page.years, id: \.self) { year in Text(year).tag(Optional(year)) }
+            }
+            HStack {
+                Text(page.matches)
+                Spacer()
+                Button(words.previous) { if let offset = page.previous { browse(offset) } }
+                    .disabled(page.previous == nil)
+                Button(words.next) { if let offset = page.next { browse(offset) } }
+                    .disabled(page.next == nil)
+            }
+            ForEach(page.rows, id: \.item) { row in
+                let selected = page.query.selected == row.item
+                Button { browse(page.query.offset, row.item) } label: {
+                    VStack(alignment: .leading) {
+                        Text(row.title)
+                        if !row.byline.isEmpty { Text(row.byline).foregroundStyle(.secondary) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(words.peek)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                if selected, let peek = page.peek {
+                    VStack(alignment: .leading) {
+                        Text(words.peek).font(.headline)
+                        Text(peek).textSelection(.enabled)
+                        HStack { HomeActionList(store: store, actions: page.actions) }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -268,7 +323,21 @@ private struct HomeStatusRows: View {
     private var message: String? { showsMessage ? store.messages[store.section] : nil }
 
     var body: some View {
-        if store.busy || message != nil || store.receipt != nil {
+        if store.busy || message != nil || store.receipt != nil || store.savedFiles[store.section] != nil {
+            if let result = store.savedFiles[store.section] {
+                Section {
+                    Text(result.message)
+                    ForEach(result.findings.indices, id: \.self) { index in
+                        Text(result.findings[index].text)
+                    }
+                    if let path = result.saved {
+                        LabeledContent(URL(fileURLWithPath: path).lastPathComponent) {
+                            Button(words.openDocument) { store.openDocument(path) }
+                            Button(words.revealFile) { store.reveal(path) }
+                        }
+                    }
+                }
+            }
             Section {
                 if store.busy {
                     LabeledContent {
@@ -314,15 +383,11 @@ private struct HomeDocumentView: View {
     private var report: HomeReport? { store.reports[.thisDocument] }
 
     var body: some View {
-        if let report, report.findings.isEmpty, (report.citations ?? []).isEmpty, !store.busy, store.receipt == nil {
+        if let report, report.tools != nil, report.findings.isEmpty, (report.citations ?? []).isEmpty, !store.busy, store.receipt == nil {
             ContentUnavailableView {
                 Label(words.noCitations, systemImage: "text.quote")
             } description: {
                 if let note = report.note { Text(note) }
-            } actions: {
-                if let action = store.document?.checkAction {
-                    HomeActionButton(store: store, action: action)
-                }
             }
         } else {
             Form {
@@ -348,7 +413,7 @@ private struct HomeDocumentView: View {
                     }
                     if let citations = report.citations, !citations.isEmpty {
                         Section {
-                            ForEach(citations.indices, id: \.self) { HomeCitationRow(citation: citations[$0]) }
+                            ForEach(citations.indices, id: \.self) { HomeCitationRow(store: store, words: words, citation: citations[$0]) }
                         } header: {
                             Text(words.citations)
                         } footer: {
@@ -368,10 +433,26 @@ private struct HomeDocumentView: View {
 
 /// A citation as the document writes it, the work it names, and where it is.
 private struct HomeCitationRow: View {
+    let store: HomeStore
+    let words: HomeWords
     let citation: HomeCitation
 
     var body: some View {
         LabeledContent {
+            if let item = citation.items.first {
+                if citation.items.count == 1 {
+                    Button(words.openReference) { store.openReference(item) }.disabled(store.busy)
+                } else {
+                    Menu(words.openReference) {
+                        ForEach(citation.items.indices, id: \.self) { index in
+                            let item = citation.items[index]
+                            let titles = citation.works ?? []
+                            Button(titles.indices.contains(index) ? titles[index] : item.key) { store.openReference(item) }
+                        }
+                    }
+                    .disabled(store.busy)
+                }
+            }
             Text(citation.place).foregroundStyle(supportingInk).monospacedDigit()
         } label: {
             Text(citation.text).lineLimit(1).truncationMode(.tail)
@@ -663,7 +744,7 @@ private struct HomeCitedView: View {
     }
 
     @ViewBuilder private func exportButtons(_ items: [ItemRef]) -> some View {
-        HomeExportOptions(words: words) { store.exportReferences(items, format: $0) }
+        HomeExportOptions(choices: store.model?.exports ?? []) { store.exportReferences(items, choice: $0) }
     }
 }
 
@@ -682,24 +763,46 @@ private struct HomeShareSheet: View {
                 .padding(.top, DesignTokens.gapSection)
             Form {
                 HomeShareView(store: store, words: words)
-                if let report = store.reports[.share], report.saved != nil || report.link != nil {
-                    Section {
-                        HStack {
-                            Text(report.message).textSelection(.enabled)
-                            Spacer()
-                            if let path = report.saved {
-                                HomePackFile(url: URL(fileURLWithPath: path))
-                                HomeShareButton(label: words.sharePack, url: URL(fileURLWithPath: path))
-                                Button(words.copyFile) { store.copyFile(path) }
-                                Button(words.revealFile) { store.reveal(path) }
-                            }
-                            if let link = report.link, let url = URL(string: link),
-                               url.scheme == "https", url.host == "zenodo.org" {
-                                Link(PickerWords.text(.zenodoOpenDraft), destination: url)
+                if let pack = store.reviewedPack {
+                    Section(words.reviewPack) {
+                        LabeledContent(pack.filename, value: pack.summary)
+                        ForEach(pack.titles.indices, id: \.self) { Text(pack.titles[$0]) }
+                        ForEach(pack.files.indices, id: \.self) { Text(pack.files[$0]).textSelection(.enabled) }
+                        ForEach(pack.exclusions.indices, id: \.self) { Text(pack.exclusions[$0]) }
+                        if !pack.exclusions.isEmpty, !store.acceptedExclusions {
+                            Button(words.continueWithoutFiles) { store.acceptedExclusions = true }
+                                .disabled(store.busy)
+                        }
+                        if let ready = store.handoffPack {
+                            let url = URL(fileURLWithPath: ready.path)
+                            HStack {
+                                HomePackFile(url: url)
+                                HomeShareButton(label: words.sharePack, url: url)
+                                Button(words.revealFile) { store.reveal(ready.path) }
                             }
                         }
-                        ForEach(report.files.indices, id: \.self) { Text(report.files[$0]).textSelection(.enabled) }
                     }
+                }
+                if let pack = store.handoffPack {
+                    ForEach(pack.uploads, id: \.self) { offer in
+                        DisclosureGroup(offer.destination) {
+                            Text(offer.review).textSelection(.enabled)
+                            if store.uploadConfirmation(for: offer) != nil {
+                                Button(offer.label) { store.upload(offer) }
+                            }
+                        }
+                    }
+                }
+                if let report = store.uploadReport {
+                    Section {
+                        Text(report.message).textSelection(.enabled)
+                        if let link = report.link, let url = URL(string: link), url.scheme == "https" {
+                            Link(words.openUpload, destination: url)
+                        }
+                    }
+                }
+                if let message = store.uploadMessage {
+                    Section { Text(message).textSelection(.enabled) }
                 }
             }
             .formStyle(.grouped)
@@ -708,20 +811,23 @@ private struct HomeShareSheet: View {
             HStack(spacing: DesignTokens.gapRelated) {
                 if store.busy { ProgressView().controlSize(.small) }
                 Spacer()
-                Button(words.cancel) { store.sharing = false }.keyboardShortcut(.cancelAction)
-                Button(words.savePack) { store.pack(save: true) }
-                    .disabled(store.packSummary == nil || store.busy)
+                Button(words.cancel) { store.sharing = false }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(store.busy)
+                Button(words.savePack) { store.savePack() }
+                    .disabled(store.handoffPack == nil)
                 // Return copies: the quickest way into a chat, an email or a folder.
                 Button(words.copyPack) { store.copyPack() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(store.packSummary == nil || store.busy)
+                    .disabled(store.handoffPack == nil)
             }
             .padding(DesignTokens.gapSection)
         }
         .frame(width: MacLayout.sheetSize.width, height: MacLayout.homeSize.height)
+        .interactiveDismissDisabled(store.busy)
         .onChange(of: store.needsPackPreview, initial: true) { _, needed in
-            if needed { store.pack(save: false) }
+            if needed { store.preparePack() }
         }
     }
 }
@@ -731,47 +837,37 @@ private struct HomeShareView: View {
     let words: HomeWords
 
     var body: some View {
+        let alternatives = store.alternativePackSources
         Section {
-            Picker(selection: $store.shareSource) {
-                Text(words.packReferences).tag(HomeStore.ShareSource.references)
-                Text(words.openDocument).tag(HomeStore.ShareSource.document)
-            } label: { EmptyView() }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel(words.chosenReferences)
-            if store.shareSource == .references {
-                LabeledContent(store.chosen.isEmpty ? words.currentDraft : words.chosenReferences) {
-                    if let summary = store.packSummary { Text(summary) }
-                }
-                ForEach(store.chosen, id: \.item) { Text($0.title) }
-                Button(words.chooseReferences) { store.openPicker() }
-            } else if store.shareSource == .document {
-                if let document = store.document {
-                    LabeledContent {
-                        if let summary = store.packSummary { Text(summary) }
-                    } label: { Label(document.name, systemImage: "doc") }
-                } else {
-                    Button(words.chooseDocument) { store.chooseDocument() }
+            if let title = store.packTitle { Text(title).font(.headline) }
+            if store.packSource == nil {
+                Button(words.chooseReferences, action: store.openPicker)
+            } else if !alternatives.isEmpty {
+                Menu(words.changeSelection) {
+                    ForEach(alternatives.indices, id: \.self) { index in
+                        let option = alternatives[index]
+                        Button(option.title) { store.changePackSource(option.source, title: option.title) }
+                    }
                 }
             }
-            if let message = store.messages[.share] { Text(message).foregroundStyle(.primary) }
+            if let message = store.packMessage {
+                Text(message)
+                if store.packSource != nil, store.reviewedPack == nil {
+                    Button(words.reviewPack, action: store.preparePack)
+                }
+            }
             CitationFormatChoice(label: words.citationStyle, prompt: words.searchStyles,
                                  defaultLabel: words.defaultStyle, selection: $store.packStyle,
                                  search: store.citationStyles)
         }
         .disabled(store.busy)
-        // What goes in: the reading list always, attachments unless turned off, and
-        // the files a reference manager imports when asked for.
         Section {
-            Toggle(PickerWords.text(.packNumbered), isOn: $store.numbered)
+            Toggle(words.packNumbered, isOn: $store.numbered)
             Toggle(words.includePdfs, isOn: $store.includeAttachments)
             Toggle(words.includeReferenceFiles, isOn: $store.includeReferenceFiles)
-            if !store.packIsText {
-                Picker(words.packFormat, selection: $store.packFolder) {
-                    Text(words.packZip).tag(false)
-                    Text(words.packFolder).tag(true)
-                }
+            Picker(words.packFormat, selection: $store.packFolder) {
+                Text(words.packZip).tag(false)
+                Text(words.packFolder).tag(true)
             }
         } footer: {
             Text(store.packIsText ? words.copyHintText : words.copyHintFiles)
@@ -785,40 +881,21 @@ private struct HomeShareView: View {
                         Button(folder.name) { store.shareLink(in: folder) }
                     }
                 }
-                .disabled(store.packSummary == nil || store.busy)
+                .disabled(store.handoffPack == nil)
             } footer: {
                 Text(words.shareLinkHelp).foregroundStyle(.secondary)
             }
         }
-        Section {
-            Toggle(words.includePdfs, isOn: $store.includeZenodoAttachments)
-                .accessibilityHint(PickerWords.text(.zenodoAttachmentHelp))
-            HStack {
-                Button(PickerWords.text(.uploadToZenodo)) { store.uploadToZenodo() }
-                    .disabled(store.packSummary == nil)
-                Button(PickerWords.text(.settings)) { store.openZenodoSettings() }
-            }
-        } footer: {
-            Text(PickerWords.text(.zenodoAttachmentHelp)).foregroundStyle(.secondary)
-        }
-        .disabled(store.busy)
     }
 }
 
 struct HomeExportOptions: View {
-    let words: HomeWords
-    let export: (HomeExportFormat) -> Void
+    let choices: [HomeExport]
+    let export: (HomeExport) -> Void
 
     var body: some View {
-        Button(words.exportBibtex) { export(.bibtex) }
-        Button(words.exportRis) { export(.ris) }
-        Button(words.exportCslJson) { export(.cslJson) }
-        Button(words.exportCsv) { export(.csv) }
-        Button(words.exportCff) { export(.citationCff) }
-        Menu(words.readingList) {
-            Button(words.exportHtml) { export(.readingListHtml) }
-            Button(words.exportMarkdown) { export(.readingListMarkdown) }
-            Button(words.exportText) { export(.readingListText) }
+        ForEach(choices, id: \.format) { choice in
+            Button(choice.label) { export(choice) }
         }
     }
 }

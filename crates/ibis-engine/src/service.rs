@@ -36,6 +36,7 @@ mod prepared;
 mod receipt;
 mod search_content;
 pub use prepared::{CitationCommitError, PreparedCitation};
+pub(crate) mod accounts;
 pub(crate) mod answers;
 pub use answers::MethodSchema;
 pub(crate) mod bibfile;
@@ -658,6 +659,9 @@ impl Engine {
             LibraryObject::Record(record) => Ok(record.clone()),
             _ => Err(error(ErrorCode::NotFound)),
         }
+    }
+    pub(crate) fn search_index(&self) -> Result<Arc<SnapshotIndex>, EngineError> {
+        Ok(self.state()?.index.clone())
     }
     pub fn snapshot(&self) -> Result<Arc<Snapshot>, EngineError> {
         Ok(self.state()?.index.snapshot().clone())
@@ -1302,6 +1306,13 @@ impl Engine {
                         self.bib_dialect(None, None, None, libraries.iter().copied())
                     });
                 }
+                let project_fields: FieldProjection = match &named.output {
+                    OutputSpec::Key { syntax, .. } if syntax == "csv" => match representations {
+                        CitationRepresentations::Clipboard => CitableFields::for_csv,
+                        CitationRepresentations::ReadingList => CitableFields::for_shared_csv,
+                    },
+                    _ => project_fields,
+                };
                 ibis_core::syntax::cite_with_fields(snapshot, &named, project_fields).map_err(key_error)?
             }
             OutputSpec::Template { name } => crate::outputs::template(name)

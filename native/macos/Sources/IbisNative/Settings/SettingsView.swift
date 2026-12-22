@@ -303,7 +303,6 @@ private struct SettingsPaneView: View {
                 if group.id == "appearance", let saved {
                     Section { AppearancePreview(preferences: saved.preferences) }
                 }
-                if group.id == "online" { ZenodoSettings(tokens: ZenodoKeychain()) }
             }
             if pane == .shortcuts, !previewKeys.isEmpty {
                 Section(PickerWords.text(.previewShortcuts)) {

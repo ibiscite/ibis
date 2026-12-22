@@ -218,6 +218,11 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("moveLater", "picker-native-move-later"),
         ("searchFromScreen", "picker-native-search-from-screen"),
         ("snipNoText", "picker-native-snip-no-text"),
+        ("ocrIdentity", "picker-native-ocr-identity"),
+        ("ocrLanguage", "picker-native-ocr-language"),
+        ("ocrUnavailable", "picker-native-ocr-unavailable"),
+        ("suggestClipboard", "picker-native-suggest-clipboard"),
+        ("dismissSuggestion", "picker-dismiss"),
         ("snipUnavailable", "picker-native-snip-unavailable"),
         ("screenRecordingRequired", "picker-native-screen-recording-required"),
         (
@@ -288,13 +293,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("copyFile", "home-copy-file"),
         ("dragFile", "picker-row-drag-file"),
         ("packNumbered", "home-pack-numbered"),
-        ("uploadToZenodo", "home-upload-to-zenodo"),
-        ("zenodoAttachmentHelp", "home-zenodo-attachment-help"),
-        ("zenodoOpenDraft", "home-zenodo-open-draft"),
-        ("zenodoSaveToken", "home-zenodo-save-token"),
-        ("zenodoToken", "home-zenodo-token"),
-        ("zenodoTokenHelp", "home-zenodo-token-help"),
-        ("zenodoTokenSaved", "home-zenodo-token-saved"),
     ];
     let with_args = with_args();
     let login_item = [

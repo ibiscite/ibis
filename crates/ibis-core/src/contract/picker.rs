@@ -1296,6 +1296,12 @@ pub enum PickerIntent {
     Sort {
         sort: PickerSort,
     },
+    /// A single local clue, never an online lookup or a replacement search.
+    Suggest {
+        source: PickerSuggestionKind,
+        text: String,
+    },
+    DismissSuggestion,
     /// Lines recognized on the device, in top-to-bottom reading order.
     ScreenText {
         lines: Vec<String>,
@@ -1536,6 +1542,9 @@ pub enum PickerSuggestionKind {
     ZoteroHighlight,
     /// The references selected in Zotero's window.
     ZoteroSelection,
+    Clipboard,
+    Pdf,
+    Browser,
 }
 
 /// The one suggestion row the picker offers above the results when the app

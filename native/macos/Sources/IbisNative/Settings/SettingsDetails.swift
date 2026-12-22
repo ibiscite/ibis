@@ -205,10 +205,11 @@ struct SettingsDetailContents: View {
                 }
             }
             .labelsHidden()
-        case let .entry(title, placeholder, purpose, secret):
-            SettingsDetailEntry(label: label, title: title, placeholder: placeholder, secret: secret) { text in
+        case let .secretEntry(title, placeholder, purpose):
+            SettingsDetailEntry(label: label, title: title, placeholder: placeholder) { text in
                 perform(.change(request: .enter(purpose: purpose, text: text), returnToParent: false))
             }
+            .id(purpose)
         }
     }
 
@@ -248,30 +249,20 @@ private extension SettingsDetailAction {
     }
 }
 
-/// A text field with its button, as the engine declares it: what is typed goes
-/// back with the entry's purpose and the field empties. A secret field hides
-/// what is typed and never shows a saved value.
 private struct SettingsDetailEntry: View {
     let label: String
     let title: String
     let placeholder: String
-    let secret: Bool
     let submit: (String) -> Void
     @State private var text = ""
 
     var body: some View {
         HStack {
-            Group {
-                if secret {
-                    SecureField(placeholder, text: $text)
-                } else {
-                    TextField(placeholder, text: $text)
-                }
-            }
-            .textFieldStyle(.roundedBorder)
-            .frame(minWidth: 220)
-            .accessibilityLabel(label)
-            .onSubmit(send)
+            SecureField(placeholder, text: $text)
+                .textFieldStyle(.roundedBorder)
+                .frame(minWidth: 220)
+                .accessibilityLabel(label)
+                .onSubmit(send)
             Button(title, action: send)
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }

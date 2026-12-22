@@ -18,6 +18,10 @@ struct DemoSceneView: View {
         if case let .report(report)? = session.sceneResults[tab.id]?.result { report } else { nil }
     }
 
+    private var pack: HomePack? {
+        if case let .pack(pack)? = session.sceneResults[tab.id]?.result { pack } else { nil }
+    }
+
     /// A check names each citation's works itself; a pack is read beforehand.
     private var citations: [HomeCitation] {
         (tab.id == .check ? report?.citations : nil) ?? session.sceneCitations[tab.id] ?? []
@@ -64,9 +68,14 @@ struct DemoSceneView: View {
         }
         .task { await session.readCitations(tab) }
         .onChange(of: session.sceneResults[tab.id]) { _, job in
-            if case let .report(report)? = job?.result {
+            let message: String? = switch job?.result {
+            case let .report(report)?: report.message
+            case let .pack(pack)?: pack.summary
+            default: nil
+            }
+            if let message {
                 NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
-                    .announcement: report.message, .priority: NSAccessibilityPriorityLevel.medium.rawValue
+                    .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue
                 ])
             }
         }
@@ -160,6 +169,18 @@ struct DemoSceneView: View {
             ZStack(alignment: .topLeading) {
                 if let report {
                     result(report).transition(.opacity)
+                } else if let pack {
+                    VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
+                        Text(pack.summary).macTextStyle(.title3).fontWeight(.semibold)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(pack.titles.indices, id: \.self) { index in
+                            row(pack.titles[index], symbol: "text.book.closed.fill", tint: MacLayout.welcomeInk)
+                        }
+                        Divider()
+                        files(pack.files)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(.opacity)
                 } else if let job = session.sceneResults[tab.id] {
                     Text(job.status).foregroundStyle(supportingInk)
                 } else {
@@ -172,7 +193,7 @@ struct DemoSceneView: View {
             }
             .padding(DesignTokens.gapPage)
             .frame(maxWidth: .infinity, minHeight: MacLayout.codePreviewHeight * scale, alignment: .topLeading)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: report != nil)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: report != nil || pack != nil)
         }
         .modifier(DemoPaper())
     }
@@ -184,20 +205,11 @@ struct DemoSceneView: View {
                 .macTextStyle(.title3).fontWeight(.semibold)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            if tab.id == .check {
-                ForEach(Array(report.findings.enumerated()), id: \.offset) { _, finding in
-                    row(finding.text, symbol: "exclamationmark.triangle.fill", tint: .orange)
-                }
-                ForEach(Array(works.enumerated()), id: \.offset) { _, work in
-                    row(work, symbol: "checkmark.circle.fill", tint: .green)
-                }
-            } else {
-                // What goes out: the works the draft cites, then the files that carry them.
-                ForEach(Array(works.enumerated()), id: \.offset) { _, work in
-                    row(work, symbol: "text.book.closed.fill", tint: MacLayout.welcomeInk)
-                }
-                if !works.isEmpty { Divider() }
-                files(report.files)
+            ForEach(Array(report.findings.enumerated()), id: \.offset) { _, finding in
+                row(finding.text, symbol: "exclamationmark.triangle.fill", tint: .orange)
+            }
+            ForEach(Array(works.enumerated()), id: \.offset) { _, work in
+                row(work, symbol: "checkmark.circle.fill", tint: .green)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -23,8 +23,7 @@ public sealed partial class PickerWindow
 
     internal void Summon(bool fromShortcut = false, bool forceForeground = false, string? pickerLink = null)
     {
-        if (closing.IsCancellationRequested || summonPending || choosingLibraryFile ||
-            (screenSearch is not null && ScreenSnip.IsSnippingWindow(GetForegroundWindow())))
+        if (closing.IsCancellationRequested || summonPending || choosingLibraryFile)
             return;
         if (pickerLink is null)
             CancelScreenSearch();
@@ -206,12 +205,8 @@ public sealed partial class PickerWindow
 
     private void StartSettingsWatch()
     {
-        Clipboard.ContentChanged += ClipboardChanged;
         _ = FollowSettings();
     }
-
-    private void ClipboardChanged(object? sender, object args) =>
-        dispatcher.TryEnqueue(() => IbisWindow.ReleaseCopiedPack());
 
     private void UpdateLibraryWatch()
     {
@@ -327,8 +322,6 @@ public sealed partial class PickerWindow
     private void CloseSetupWindows()
     {
         UpdateLibraryWatch();
-        Clipboard.ContentChanged -= ClipboardChanged;
-        IbisWindow.ReleaseCopiedPack(exiting: true);
         welcomeWindow?.Close();
         settingsWindow?.Close();
         ibisWindow?.Close();
