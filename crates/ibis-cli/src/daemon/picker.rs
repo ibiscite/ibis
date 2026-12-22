@@ -334,10 +334,13 @@ fn serve(
                 )?;
             }
         }
-        let event = if free && picker.owes_preview() {
-            match events.recv_timeout(PREVIEW_QUIET) {
+        let preview = picker.owes_preview().then(|| Instant::now() + PREVIEW_QUIET);
+        let event = if free && let Some(due) = preview.into_iter().chain(picker.suggestion_deadline()).min() {
+            match events.recv_timeout(due.saturating_duration_since(Instant::now())) {
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    picker.send_preview();
+                    if preview == Some(due) {
+                        picker.send_preview();
+                    }
                     continue;
                 }
                 event => event.map_err(|_| io::ErrorKind::BrokenPipe)?,

@@ -18,26 +18,6 @@ env:
   IBIS_TEST_PROFILE: "1"
 
 jobs:
-  # GitHub's Macs can take long to start. A pull request waits for one only when
-  # it changes the Mac app, its generated contract included. Main always builds it.
-  scope:
-    name: Scope
-    runs-on: ubuntu-26.04
-    timeout-minutes: 2
-    outputs:
-      mac: ${{ steps.changed.outputs.mac }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - id: changed
-        run: |
-          files=$(git diff --name-only HEAD^1 HEAD)
-          grep -qE '^(native/macos/|scripts/native-macos\.sh$)' <<< "$files" && mac=true || mac=false
-          [ "$GITHUB_EVENT_NAME" = push ] && mac=true
-          echo "mac=$mac" >> "$GITHUB_OUTPUT"
-
   # Two halves in parallel: Rust checks and tests, then generated files and
   # script tests. Each starts from the dependencies warm-cache.yml built on main.
   quick:
@@ -91,11 +71,12 @@ jobs:
 
   mac:
     name: Build Mac
-    needs: scope
-    if: needs.scope.outputs.mac == 'true'
-    # On main a waiting Mac build gives way to the newer one. Nothing else waits for it.
+    # GitHub often has no free Mac for an hour, so a pull request does not wait for one.
+    # Main builds after every merge. A waiting build gives way to the newer one.
+    # Compile Swift changes on a Mac before opening the pull request.
+    if: github.event_name == 'push'
     concurrency:
-      group: mac-${{ github.event.pull_request.number || github.ref }}
+      group: mac-${{ github.ref }}
     runs-on: xcode-27
     timeout-minutes: 30
     env:
@@ -176,7 +157,7 @@ jobs:
 
   checks:
     name: Checks
-    needs: [scope, quick, windows, linux, mac]
+    needs: [quick, windows, linux, mac]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 2
@@ -185,6 +166,6 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          jq -e '(.scope.outputs.mac == "false") as $no_mac
-            | to_entries | all(.value.result == "success" or ($no_mac and .key == "mac" and .value.result == "skipped"))' <<< "$NEEDS" \
+          jq -e --arg event "$GITHUB_EVENT_NAME" 'to_entries | all(.value.result == "success"
+            or ($event == "pull_request" and .key == "mac" and .value.result == "skipped"))' <<< "$NEEDS" \
             || { jq 'map_values(.result)' <<< "$NEEDS"; exit 1; }
