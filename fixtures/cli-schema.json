@@ -31033,6 +31033,10 @@
         "additionalProperties": false,
         "description": "A document's citation and bibliography fields, in document order.",
         "properties": {
+          "adopt_zotero": {
+            "description": "The person agreed to let Ibis manage the Zotero citations in this snapshot.",
+            "type": "boolean"
+          },
           "app": {
             "$ref": "#/$defs/FieldsApp"
           },
@@ -31291,6 +31295,19 @@
           },
           "FieldsRefusal": {
             "oneOf": [
+              {
+                "description": "Ask before writing anything, including the document preferences.",
+                "properties": {
+                  "reason": {
+                    "const": "zotero-confirmation",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
               {
                 "description": "The document has no style yet: name one.",
                 "properties": {
@@ -35756,6 +35773,19 @@
           },
           "FieldsRefusal": {
             "oneOf": [
+              {
+                "description": "Ask before writing anything, including the document preferences.",
+                "properties": {
+                  "reason": {
+                    "const": "zotero-confirmation",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
               {
                 "description": "The document has no style yet: name one.",
                 "properties": {

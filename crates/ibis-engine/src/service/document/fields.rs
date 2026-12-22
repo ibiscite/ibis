@@ -55,6 +55,9 @@ pub enum FieldsApp {
 #[serde(deny_unknown_fields)]
 pub struct FieldsRequest {
     pub app: FieldsApp,
+    /// The person agreed to let Ibis manage the Zotero citations in this snapshot.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub adopt_zotero: bool,
     /// Explicitly resolve the manuscript against the open library. Ordinary
     /// refreshes and delivery grants use only the records they carry.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -281,6 +284,8 @@ pub enum KeptReason {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "reason", content = "detail", rename_all = "kebab-case")]
 pub enum FieldsRefusal {
+    /// Ask before writing anything, including the document preferences.
+    ZoteroConfirmation,
     /// The document has no style yet: name one.
     NoStyle,
     /// Ibis does not carry the document's style.
@@ -367,7 +372,7 @@ fn refresh(
         if !ids.insert(field.id.as_str()) {
             return Ok(Err(FieldsRefusal::SameId(field.id.clone())));
         }
-        let read = match &field.set {
+        let mut read = match &field.set {
             Some(FieldSet::Bibliography) => Read::Bibliography {
                 json: json!({"uncited": [], "omitted": [], "custom": []}),
                 suffix: String::new(),
@@ -383,6 +388,24 @@ fn refresh(
                 None => return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone()))),
             },
         };
+        // Both programs use Zotero envelopes. Ownership travels with each
+        // citation, so a pasted Zotero field needs its own decision too.
+        if let Read::Citation { json, .. } = &mut read
+            && json.get("ibisManaged") != Some(&Value::Bool(true))
+            && json
+                .get("citationItems")
+                .and_then(Value::as_array)
+                .is_some_and(|items| {
+                    items
+                        .iter()
+                        .any(|item| first_uri(item).is_some_and(|uri| !uri.starts_with("urn:ibis:")))
+                })
+        {
+            if !request.adopt_zotero {
+                return Ok(Err(FieldsRefusal::ZoteroConfirmation));
+            }
+            json.insert("ibisManaged".into(), Value::Bool(true));
+        }
         reads.push(read);
     }
 
