@@ -1,6 +1,7 @@
 //! The shell's side of the picker connection: typed turns over the engine's
 //! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
 mod relay;
+mod requests;
 
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
@@ -31,7 +32,6 @@ use ibis_core::destination::CopyReason;
 use ibis_engine::settings::detail::SettingsDetailResult;
 use ibis_engine::{ShellRow, catalogue, shell_methods};
 pub use relay::{Completion, Notice, shutdown};
-use serde::Serialize;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::io;
@@ -208,13 +208,6 @@ impl Stream {
 
     pub fn settings_detail(&mut self, request: &SettingsDetailRequest) -> io::Result<SettingsDetailResult> {
         self.call::<shell_methods::SettingsDetail>(request)
-    }
-
-    pub fn updates(
-        &mut self,
-        request: &ibis_core::contract::settings::UpdatesRequest,
-    ) -> io::Result<ibis_core::contract::settings::UpdatesResult> {
-        self.call::<shell_methods::Updates>(request)
     }
 
     pub fn change_settings(&mut self, request: &SettingsChangeRequest) -> io::Result<SettingsResult> {
@@ -551,7 +544,7 @@ impl Stream {
         self.call::<shell_methods::HomeCancel>(&HomeJobRequest { id })
     }
 
-    pub(crate) fn call<M: ShellRow>(&mut self, params: &impl Serialize) -> io::Result<M::Result> {
+    pub(crate) fn call<M: ShellRow>(&mut self, params: &M::Params) -> io::Result<M::Result> {
         let until = Instant::now() + M::METHOD.deadline().duration();
         self.id += 1;
         let request = json!({ "jsonrpc": "2.0", "id": self.id, "method": M::METHOD.as_str(), "params": params });
@@ -710,8 +703,7 @@ fn app_run() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ibis_core::contract::diagnostics::DiagnosticsReport;
-    use ibis_core::contract::picker::{PickerDeliverResult, PickerLibraryCondition};
+    use ibis_core::contract::picker::PickerLibraryCondition;
     use ibis_core::contract::preview::PreviewReply;
 
     #[test]
@@ -801,10 +793,13 @@ mod tests {
     /// this picker's own types, and refusals reach it as refusals.
     #[test]
     fn captured_shell_replies_decode_into_the_picker_types() {
-        use ibis_core::contract::picker::ProjectUndoResult;
-        use ibis_core::contract::settings::{
-            SettingsBackupResult, SettingsCatalogueResult, SettingsLicencesResult, WelcomeLookupResult,
-        };
+        struct Captured(Value, u64);
+        impl ibis_engine::ShellVisitor for Captured {
+            type Output = io::Result<()>;
+            fn visit<M: ShellRow>(self) -> Self::Output {
+                decode::<M::Result>(self.0, self.1).map(drop)
+            }
+        }
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shell-replies");
         let files = std::fs::read_dir(&folder)
             .unwrap_or_else(|error| panic!("no captured shell replies in {}: {error}", folder.display()));
@@ -834,42 +829,9 @@ mod tests {
 
         // Every reply to a method this picker sends decodes, or is refused as a refusal.
         for ((name, index), (method, id, reply)) in &turns {
-            let decoded = match method.as_str() {
-                "settings/read" | "settings/change" => decode::<SettingsResult>(reply.clone(), *id).map(drop),
-                "settings/ai" | "settings/ai-change" => decode::<SettingsAiResult>(reply.clone(), *id).map(drop),
-                "settings/file" => decode::<SettingsFile>(reply.clone(), *id).map(drop),
-                "app/updates" => decode::<ibis_core::contract::settings::UpdatesResult>(reply.clone(), *id).map(drop),
-                "settings/catalogue" => decode::<SettingsCatalogueResult>(reply.clone(), *id).map(drop),
-                "settings/detail" => decode::<SettingsDetailResult>(reply.clone(), *id).map(drop),
-                "settings/licences" => decode::<SettingsLicencesResult>(reply.clone(), *id).map(drop),
-                "settings/import" | "settings/export" => decode::<SettingsBackupResult>(reply.clone(), *id).map(drop),
-                "welcome/lookup" => decode::<WelcomeLookupResult>(reply.clone(), *id).map(drop),
-                "library/open" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
-                "changes/subscribe" => {
-                    decode::<ibis_core::contract::events::ChangeSnapshot>(reply.clone(), *id).map(drop)
-                }
-                "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),
-                "picker/format-menu" => decode::<PickerFormatMenu>(reply.clone(), *id).map(drop),
-                "picker/format-preview" => decode::<PickerFormatPreviewResult>(reply.clone(), *id).map(drop),
-                "picker/why-format" => decode::<PickerWhyFormat>(reply.clone(), *id).map(drop),
-                "picker/drag" => decode::<PickerDragResult>(reply.clone(), *id).map(drop),
-                "picker/peek" => decode::<PickerPeek>(reply.clone(), *id).map(drop),
-                method if method.starts_with("preview/") => decode::<PreviewReply>(reply.clone(), *id).map(drop),
-                "diagnostics/report" => decode::<DiagnosticsReport>(reply.clone(), *id).map(drop),
-                "picker/change-format" => decode::<PickerState>(reply.clone(), *id).map(drop),
-                "write/lookup" => decode::<ibis_core::contract::write::WriteResolution>(reply.clone(), *id).map(drop),
-                "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
-                "picker/project-undo" => decode::<ProjectUndoResult>(reply.clone(), *id).map(drop),
-                "system/action" => decode::<SystemActionResult>(reply.clone(), *id).map(drop),
-                "system/reference-change" => decode::<SystemReferenceChanged>(reply.clone(), *id).map(drop),
-                "system/integration" => decode::<IntegrationResult>(reply.clone(), *id).map(drop),
-                "system/maintenance" => decode::<MaintenanceResult>(reply.clone(), *id).map(drop),
-                "home/model" => decode::<HomeModel>(reply.clone(), *id).map(drop),
-                "home/browse" => decode::<HomeLibraryView>(reply.clone(), *id).map(drop),
-                "home/overview" => decode::<HomeLibraryOverview>(reply.clone(), *id).map(drop),
-                "home/start" | "home/cancel" => decode::<HomeJobState>(reply.clone(), *id).map(drop),
-                _ => continue,
-            };
+            let decoded = ibis_engine::ShellMethod::parse(method)
+                .unwrap_or_else(|| panic!("unknown shell method {method}"))
+                .visit(Captured(reply.clone(), *id));
             match decoded {
                 Err(error) if reply.get("error").is_some() => {
                     assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{name} turn {index}");
