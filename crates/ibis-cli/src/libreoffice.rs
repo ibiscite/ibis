@@ -80,6 +80,7 @@ fn report(status: &Status, json: bool, output: &mut impl Write) -> Result<(), Fa
     } else {
         match status.state {
             State::NoLibreOffice => "LibreOffice is not installed here.".to_owned(),
+            State::NeedsPython => libreoffice::NEEDS_PYTHON.to_owned(),
             State::Needed => "The Ibis add-on is not in LibreOffice yet. Run `ibis libreoffice setup`.".to_owned(),
             State::Outdated => "An older Ibis add-on is in LibreOffice. Run `ibis libreoffice setup`.".to_owned(),
             State::Ready => format!("The Ibis add-on {} is in LibreOffice.", status.version),

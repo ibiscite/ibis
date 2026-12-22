@@ -4064,6 +4064,7 @@ settings-libreoffice-ready = Added. In Writer, open the picker or use the Ibis m
 settings-libreoffice-needed = Not added yet
 settings-libreoffice-outdated = An update for the add-on is ready
 settings-libreoffice-missing = LibreOffice isn’t installed on this computer.
+settings-libreoffice-python = LibreOffice’s Python support isn’t installed. On Ubuntu and Debian, install libreoffice-script-provider-python, then restart LibreOffice.
 settings-libreoffice-add = Add to LibreOffice
 settings-libreoffice-update = Update Add-on
 settings-doi = DOI and PubMed lookup

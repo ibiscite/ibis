@@ -3838,6 +3838,7 @@ settings-libreoffice-ready = 追加しました。Writerでピッカーを開く
 settings-libreoffice-needed = 未追加
 settings-libreoffice-outdated = 拡張機能の更新があります
 settings-libreoffice-missing = このコンピュータにはLibreOfficeがインストールされていません。
+settings-libreoffice-python = LibreOfficeのPythonサポートがインストールされていません。UbuntuとDebianではlibreoffice-script-provider-pythonをインストールし、LibreOfficeを再起動してください。
 settings-libreoffice-add = LibreOfficeに追加
 settings-libreoffice-update = 拡張機能を更新
 settings-backup-on-system = { $system ->
