@@ -68,7 +68,7 @@ public sealed partial class PickerWindow
                     if (string.IsNullOrEmpty(doc.Identity))
                         return true;
                     var documentKey = (doc.Identity, doc.Anchor.Revision);
-                    if (handoff is null && previewDocuments.TryGetValue(documentKey, out var matching) &&
+                    if (previewDocuments.TryGetValue(documentKey, out var matching) &&
                         !ReferenceEquals(candidate, matching))
                     {
                         previewRequests[request] = matching;

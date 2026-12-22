@@ -8,6 +8,7 @@ struct PreviewOpenRequest {
     var libraryFile: String? = nil
     var peek: UInt64? = nil
     var handoff: PreviewWireAnchor? = nil
+    var pendingCitation: Int? = nil
 }
 
 extension PreviewWireTargetRequest {
@@ -29,9 +30,13 @@ struct PreviewDocumentInfo {
     let reference: ItemRef?
     let pages: Int
     let first: PreviewPageInfo?
+    func matches(_ other: PreviewDocumentInfo) -> Bool {
+        !identity.isEmpty && identity == other.identity && anchor.revision == other.anchor.revision
+    }
+
     var openAt: PreviewPlace { PreviewPlace(anchor.place) }
     let requestedMissing: String?
-    let anchor: PreviewWireAnchor
+    var anchor: PreviewWireAnchor
     let peekOpenLabel: String?
     var zotero: Bool
 

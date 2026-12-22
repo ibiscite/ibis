@@ -36,7 +36,7 @@ public sealed partial class PreviewWindow
             1 => Enumerable.Range(1, checked((int)opened.Pages))
                 .Select(number => new PreviewNavigationRow(Phrase("preview-pdf-page", ("page", Number(number))),
                     new((uint)number), drawsThumbnail: true)).ToArray(),
-            2 => hits.Select(hit => new PreviewNavigationRow(hit.Snippet, hit.Place)).ToArray(),
+            2 => hits.Select((hit, index) => new PreviewNavigationRow(hit.Snippet, hit.Place, match: index)).ToArray(),
             _ => null,
         };
     }
@@ -95,7 +95,11 @@ public sealed partial class PreviewWindow
 
     private void SidebarItemClicked(object sender, ItemClickEventArgs args)
     {
-        if (args.ClickedItem is PreviewNavigationRow row)
+        if (args.ClickedItem is not PreviewNavigationRow row)
+            return;
+        if (row.Match is { } index)
+            ChooseMatch(index);
+        else
             NavigateTo(row.Place);
     }
 
@@ -195,19 +199,22 @@ public sealed partial class PreviewWindow
         return true;
     }
 
+    private readonly PreviewScale zoom = new();
+
     private void ZoomTo(double factor)
     {
+        zoom.ManualZoom();
         Viewport.ChangeView(null, null, (float)Math.Clamp(factor, 0.25, 4), disableAnimation: true);
     }
 
     private void FitWidth()
     {
-        if (document is null || Viewport.ViewportWidth <= 2 * PageGap)
+        if (page is null || document is null || Viewport.ViewportWidth <= 2 * PageGap)
             return;
-        var factor = Math.Clamp((Viewport.ViewportWidth - 2 * PageGap) / PageWidth(place.Page), 0.25, 4);
+        var factor = zoom.FitWidth(Viewport.ViewportWidth - 2 * PageGap, PageWidth(place.Page));
         var y = (PageTop(place.Page) - PageGap + place.Y * DipPerMillipoint) * factor;
         var x = Math.Max(0, (Strip.Width * factor - Viewport.ViewportWidth) / 2);
-        Viewport.ChangeView(x, Math.Max(0, y), (float)factor, disableAnimation: true);
+        Viewport.ChangeView(x, Math.Max(0, y), factor, disableAnimation: true);
     }
 
     private void StepPage(int delta)
@@ -268,6 +275,23 @@ public sealed partial class PreviewWindow
         return true;
     }
 
+    private string? anchoredFind;
+    private bool moveToFirstMatch;
+
+    private void ApplyFind(string? query, PreviewWireAnchor? anchor)
+    {
+        if (string.IsNullOrWhiteSpace(query) || !ShowFind())
+            return;
+        if (FindField.Text == query)
+        {
+            if (anchor is null)
+                ChooseMatch(0);
+            return;
+        }
+        anchoredFind = anchor is null ? null : query;
+        FindField.Text = query;
+    }
+
     private void HideFind()
     {
         FindBar.Visibility = Visibility.Collapsed;
@@ -289,6 +313,8 @@ public sealed partial class PreviewWindow
         UpdateActions();
         if (SidebarMode.SelectedIndex == 2)
             UpdateSidebar();
+        moveToFirstMatch = FindField.Text != anchoredFind;
+        anchoredFind = null;
         string query = FindField.Text.Trim();
         if (query.Length == 0 || document is not { } opened)
             return;
@@ -305,7 +331,7 @@ public sealed partial class PreviewWindow
                 if (token.IsCancellationRequested)
                     return;
                 hits.AddRange(batch.Hits);
-                if (matchIndex < 0 && hits.Count > 0)
+                if (moveToFirstMatch && matchIndex < 0 && hits.Count > 0)
                     MoveMatch(1);
                 else
                     UpdateMatchCount(batch.Done);
@@ -330,14 +356,22 @@ public sealed partial class PreviewWindow
     {
         if (hits.Count == 0)
             return;
-        matchIndex = (matchIndex + hits.Count + step) % hits.Count;
+        int current = matchIndex < 0 && step < 0 ? 0 : matchIndex;
+        ChooseMatch((current + hits.Count + step) % hits.Count);
+    }
+
+    private void ChooseMatch(int index)
+    {
+        if (index < 0 || index >= hits.Count)
+            return;
+        matchIndex = index;
         NavigateTo(hits[matchIndex].Place);
         UpdateMatchCount(true);
     }
 
     private void UpdateMatchCount(bool done)
     {
-        MatchCount.Text = matchIndex < 0
+        MatchCount.Text = hits.Count == 0
             ? (done ? Word("reader-no-matches") : "")
             : Phrase("preview-match-count", ("index", Number(matchIndex + 1)), ("count", Number(hits.Count)));
         if (done)
@@ -645,7 +679,7 @@ public sealed partial class PreviewWindow
         foreach (var mark in savedMarks.Where(mark => mark.Page == number))
             foreach (var rect in mark.Rects)
                 Draw(PreviewEngine.Rect(rect), 0.24);
-        if (document?.Anchor.Hit is { } anchor && anchor.Place.Page == number)
+        if ((handoff ?? document?.Anchor)?.Hit is { } anchor && anchor.Place.Page == number)
             foreach (var rect in PreviewEngine.Hit(anchor).Rects)
                 Draw(rect, 0.48);
         if (selection?.RectsByPage.FirstOrDefault(group => group.Page == number) is { } group)
@@ -959,11 +993,12 @@ public sealed partial class PreviewWindow
 
 public sealed class PreviewNavigationRow : INotifyPropertyChanged
 {
-    internal PreviewNavigationRow(string title, WinPreviewPlace place, bool drawsThumbnail = false)
+    internal PreviewNavigationRow(string title, WinPreviewPlace place, bool drawsThumbnail = false, int? match = null)
     {
         Title = title;
         Place = place;
         DrawsThumbnail = drawsThumbnail;
+        Match = match;
     }
 
     public string Title { get; private set; }
@@ -971,6 +1006,7 @@ public sealed class PreviewNavigationRow : INotifyPropertyChanged
     public Visibility ThumbnailVisibility => Thumbnail is null ? Visibility.Collapsed : Visibility.Visible;
     internal WinPreviewPlace Place { get; }
     internal bool DrawsThumbnail { get; }
+    internal int? Match { get; }
     public event PropertyChangedEventHandler? PropertyChanged;
 
     internal void Update(string title, ImageSource? image)
