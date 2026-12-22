@@ -527,7 +527,17 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
     ...request(app, document, style, set),
     ...(values.currentLibrary ? { current_library: true } : {}),
   });
-  const answer = await update(snapshot);
+  let answer;
+  try {
+    answer = await update(snapshot);
+  } catch (error) {
+    if (command !== "refresh" || error.values?.reason !== "zotero-confirmation"
+        || !await values.confirmZotero?.()) throw error;
+    // Only the request refused before a write can be resubmitted. store
+    // checks that the person is still looking at the same fields.
+    const adopted = await ask(ibis, { ...request(app, snapshot, style), adopt_zotero: true });
+    return store(doc, snapshot, adopted);
+  }
   if (command !== "refresh" || !misplaced(snapshot, answer.notes)) return store(doc, snapshot, answer);
   // A restyle between note and in-text styles: move the citations, as Zotero
   // does, then ask again, since note numbers and places changed.

@@ -163,6 +163,7 @@ fn granted_word_items_keep_their_identity_and_data_after_library_publication() -
 
     let render = |engine: &Engine, app, style: &str, note, title: &str| -> Result<(), Box<dyn std::error::Error>> {
         let request = FieldsRequest {
+            adopt_zotero: false,
             current_library: false,
             app,
             prefs: None,
