@@ -79,6 +79,14 @@ public sealed partial class PickerWindow : Window
         Layout.AddHandler(UIElement.DropEvent, new DragEventHandler(LibraryDropped), handledEventsToo: true);
         Resize();
         Layout.Loaded += LayoutLoaded;
+        // The recovery button can replace Search after the library finishes
+        // opening. It cannot take focus until WinUI has arranged it.
+        EmptyPrimary.SizeChanged += (_, args) =>
+        {
+            if (args.PreviousSize.Width == 0 && args.NewSize.Width > 0 && LibraryScreen &&
+                active && AppWindow.IsVisible && settingsWindow is null)
+                FocusPicker();
+        };
         appearance.TextScaleFactorChanged += TextScaleChanged;
         appearance.ColorValuesChanged += ContrastChanged;
         Activated += (_, args) =>
@@ -155,7 +163,8 @@ public sealed partial class PickerWindow : Window
         if (layoutRoot is not null)
             layoutRoot.Changed += ViewportChanged;
         RefreshSizeLimits();
-        if (!opening)
+        // Focusing a hidden picker makes it the foreground window before we capture the editor.
+        if (!opening && AppWindow.IsVisible)
             FocusPicker();
     }
 

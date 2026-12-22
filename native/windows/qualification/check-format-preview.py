@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 from time import monotonic
 
 from shots import DOCUMENT_TITLE, REVIEW, capture_window, check, review_document, show_window, wait
@@ -84,7 +83,9 @@ def exercise(app, environment, module, driver, pictures):
 
             def bottom():
                 state = popover()
-                if state.get("scrollPercent") is not None and state["scrollPercent"] >= 100:
+                # A short note can fit entirely, with no vertical scroll range.
+                percent = state.get("scrollPercent")
+                if state.get("noteInView") or (percent is not None and percent >= 100):
                     return state["preview"]
 
             return wait(process, bottom, "End to reach the bottom of the sample")
@@ -302,7 +303,7 @@ def main():
     with review_document() as document:
         for theme in ("light", "dark") if args.shots else ("light",):
             print(f"{theme} format popover", flush=True)
-            with tempfile.TemporaryDirectory(prefix="ibis-winui-format-preview-") as profile:
+            with check.TestProfile(prefix="ibis-winui-format-preview-") as profile:
                 environment = check.profile_environment(profile)
                 for key, value in (("interface_language", "en-US"), ("output", "apa"),
                                    ("appearance", theme), ("paste", "false")):
