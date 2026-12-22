@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace IbisPicker;
 
 internal sealed record PickerLaunch(string Target, string? Page = null, string? Find = null,
-    bool Reference = false, bool PickerLink = false)
+    bool Reference = false, bool PickerLink = false, string? LibraryFile = null)
 {
     private const int MaxRequest = 64 * 1024;
 
@@ -16,19 +16,21 @@ internal sealed record PickerLaunch(string Target, string? Page = null, string? 
             return new PickerLaunch(id, Reference: true);
         if (arguments.Length < 2 || arguments[0] != "--preview" || string.IsNullOrWhiteSpace(arguments[1]))
             return null;
-        string? page = null, find = null;
+        string? page = null, find = null, library = null;
         for (int index = 2; index + 1 < arguments.Length; index += 2)
         {
             if (arguments[index] == "--page")
                 page = arguments[index + 1];
             else if (arguments[index] == "--find")
                 find = arguments[index + 1];
+            else if (arguments[index] == "--file")
+                library = arguments[index + 1];
         }
 
         string target = arguments[1];
         if (!Path.IsPathFullyQualified(target) && File.Exists(target))
             target = Path.GetFullPath(target);
-        return new PickerLaunch(target, page, find);
+        return new PickerLaunch(target, page, find, LibraryFile: library);
     }
 
     // A null request is an ordinary summon. Acknowledge only after UI dispatch accepts it.

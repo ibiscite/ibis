@@ -9,6 +9,13 @@ struct PreviewOpenRequest {
     var peek: UInt64? = nil
     var handoff: PreviewWireAnchor? = nil
     var pendingCitation: Int? = nil
+
+    func withLibraryFallback(_ path: String?) -> Self {
+        if case .file = target { return self }
+        var request = self
+        request.libraryFile = libraryFile ?? path
+        return request
+    }
 }
 
 extension PreviewWireTargetRequest {
@@ -59,6 +66,18 @@ struct PreviewDocumentInfo {
         zotero = value.zotero
     }
 
+    mutating func applyLink(_ reply: PreviewWireReply, in opened: PreviewDocumentHandle) {
+        guard doc == opened, self.reference == nil,
+              case .linked(let authors, let enabled, let id, let reference, let title, let year, let zotero) = reply,
+              id == doc.id else { return }
+        self.reference = reference
+        self.title = title
+        self.authors = authors
+        self.year = year
+        self.zotero = zotero
+        citeEnabled = enabled
+        linkLabel = nil
+    }
 }
 
 struct PreviewPageInfo {

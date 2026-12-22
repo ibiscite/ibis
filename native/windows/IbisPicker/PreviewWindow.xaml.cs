@@ -183,6 +183,8 @@ public sealed partial class PreviewWindow : Window
                     Notice.ActionButton = go;
                 }
             }
+            if (opened.LinkLabel is not null)
+                _ = RestoreLink(opened);
             _ = LoadOutline(opened);
             _ = RunAction("passages", quiet: true);
             ApplyFind(initialFind, handoff);

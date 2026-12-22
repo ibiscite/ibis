@@ -138,6 +138,30 @@ fn preferred_languages(variable: impl Fn(&str) -> Option<String>) -> Vec<String>
     listed.unwrap_or_else(|| locale.into_iter().collect())
 }
 
+#[derive(Default)]
+struct PreviewOptions {
+    library: Option<String>,
+    page: Option<String>,
+    find: Option<String>,
+}
+
+fn preview_options(args: &[std::ffi::OsString]) -> Option<PreviewOptions> {
+    let mut options = PreviewOptions::default();
+    let (switches, remainder) = args.as_chunks::<2>();
+    for [flag, value] in switches {
+        let field = match flag.to_str()? {
+            "--file" => &mut options.library,
+            "--page" => &mut options.page,
+            "--find" => &mut options.find,
+            _ => return None,
+        };
+        if field.replace(value.to_str()?.to_owned()).is_some() {
+            return None;
+        }
+    }
+    remainder.is_empty().then_some(options)
+}
+
 fn main() -> ExitCode {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     if arguments.len() == 1 && arguments[0] == "--application-id" {
@@ -236,22 +260,9 @@ fn main() -> ExitCode {
                 let Some(target) = args.get(1).and_then(|target| target.to_str()) else {
                     return glib::ExitCode::FAILURE;
                 };
-                let mut page = None;
-                let mut find = None;
-                let (switches, remainder) = args[2..].as_chunks::<2>();
-                for pair in switches {
-                    let (Some(flag), Some(value)) = (pair[0].to_str(), pair[1].to_str()) else {
-                        return glib::ExitCode::FAILURE;
-                    };
-                    match flag {
-                        "--page" if page.is_none() => page = Some(value.to_owned()),
-                        "--find" if find.is_none() => find = Some(value.to_owned()),
-                        _ => return glib::ExitCode::FAILURE,
-                    }
-                }
-                if !remainder.is_empty() {
+                let Some(PreviewOptions { library, page, find }) = preview_options(&args[2..]) else {
                     return glib::ExitCode::FAILURE;
-                }
+                };
                 let path = std::path::Path::new(target);
                 let path = command
                     .cwd()
@@ -269,7 +280,7 @@ fn main() -> ExitCode {
                         key: target.to_string(),
                     }
                 };
-                picker.open_preview_target(app.upcast_ref(), target, None, page, find);
+                picker.open_preview_target(app.upcast_ref(), target, library, page, find);
             } else if let [file] = args {
                 if let Some(url) = file.to_str().filter(|s| is_picker_scheme(s)) {
                     let Some(query) = ibis_engine::picker_link(url) else {
@@ -6936,6 +6947,15 @@ fn restored_selection(previous: &[PickerEntry], entries: &[PickerEntry], index: 
 mod tests {
     use super::*;
     use ibis_core::contract::citation::{DisplayNode, DisplayRun};
+
+    #[test]
+    fn preview_keeps_the_explicit_library_with_the_page() {
+        let args = ["--file", "/tmp/invented.bib", "--page", "xiv"].map(std::ffi::OsString::from);
+        let options = preview_options(&args).unwrap();
+        assert_eq!(options.library.as_deref(), Some("/tmp/invented.bib"));
+        assert_eq!(options.page.as_deref(), Some("xiv"));
+        assert!(preview_options(&args[..3]).is_none());
+    }
 
     #[test]
     fn rich_preview_marks_styled_runs_and_escapes_text() {

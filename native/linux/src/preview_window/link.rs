@@ -4,6 +4,25 @@ use ibis_engine::preview::contract::{PreviewLinkCommand as Command, PreviewLinkR
 use tokio::sync::mpsc;
 
 impl Reader {
+    pub(super) fn apply_link(&self, reply: Reply) {
+        if let Reply::Linked {
+            doc,
+            reference,
+            title,
+            authors,
+            year,
+            zotero,
+            cite_enabled,
+        } = reply
+            && self.doc.get() == Some(doc)
+            && self.reference.borrow().is_none()
+        {
+            self.reference.replace(Some(reference));
+            self.show_reference(&title, authors, year, cite_enabled, zotero);
+            self.link.set_visible(false);
+        }
+    }
+
     pub(super) fn show_reference(
         &self,
         title: &str,
@@ -40,6 +59,13 @@ struct Sheet {
     drawing: Cell<bool>,
     closed: Cell<bool>,
     revision: Cell<u64>,
+    turn: Cell<u64>,
+}
+
+struct Event {
+    revision: u64,
+    confirm_turn: Option<u64>,
+    command: Command,
 }
 
 impl Sheet {
@@ -85,7 +111,6 @@ impl Sheet {
         view.set_content(Some(&body));
         dialog.set_child(Some(&view));
         AdwDialogExt::set_focus(&dialog, Some(&search));
-        dialog.set_default_widget(Some(&confirm));
         let sheet = Rc::new(Self {
             dialog,
             search,
@@ -102,6 +127,7 @@ impl Sheet {
             drawing: Cell::new(false),
             closed: Cell::new(false),
             revision: Cell::new(0),
+            turn: Cell::new(value.turn),
         });
         sheet.draw(value);
         sheet
@@ -150,12 +176,13 @@ impl Sheet {
         self.create_selected.set(value.create_selected);
         self.create.set_active(value.create_selected);
         self.confirm.set_label(&value.confirm_label);
+        self.turn.set(value.turn);
         self.confirm.set_sensitive(value.confirm_enabled);
         self.cancel.set_label(&value.cancel_label);
         self.drawing.set(false);
     }
 
-    fn events(self: &Rc<Self>) -> mpsc::UnboundedReceiver<(u64, Command)> {
+    fn events(self: &Rc<Self>) -> mpsc::UnboundedReceiver<Event> {
         let (tx, rx) = mpsc::unbounded_channel();
         let weak = Rc::downgrade(self);
         let send = Rc::new(move |command| {
@@ -163,6 +190,15 @@ impl Sheet {
             if sheet.closed.get() || sheet.drawing.get() {
                 return;
             }
+            let confirm_turn = if matches!(command, Command::Confirm {}) {
+                if !sheet.confirm.is_sensitive() {
+                    return;
+                }
+                Some(sheet.turn.get())
+            } else {
+                None
+            };
+            sheet.confirm.set_sensitive(false);
             if matches!(command, Command::Cancel {}) {
                 sheet.closed.set(true);
                 sheet.revision.set(sheet.revision.get() + 1);
@@ -174,7 +210,11 @@ impl Sheet {
                     &sheet.search.placeholder_text().unwrap_or_default(),
                 )]);
             }
-            let _ = tx.send((sheet.revision.get(), command));
+            let _ = tx.send(Event {
+                revision: sheet.revision.get(),
+                confirm_turn,
+                command,
+            });
         });
         let search = send.clone();
         self.search.connect_changed(move |field| {
@@ -199,26 +239,25 @@ impl Sheet {
         });
         let confirm = send.clone();
         self.confirm.connect_clicked(move |_| confirm(Command::Confirm {}));
+        // SearchEntry emits these after its input method has had the key.
+        let activate = send.clone();
+        self.search.connect_activate(move |_| activate(Command::Confirm {}));
+        let cancel = self.cancel.clone();
+        self.search.connect_stop_search(move |_| cancel.emit_clicked());
         let keys = gtk::EventControllerKey::new();
-        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let dialog = self.dialog.downgrade();
         let navigate = send.clone();
-        keys.connect_key_pressed(move |_, key, _, _| {
+        keys.connect_key_pressed(move |_, key, _, modifiers| {
+            if modifiers.intersects(gtk::accelerator_get_default_mod_mask()) {
+                return glib::Propagation::Proceed;
+            }
             match key {
                 gdk::Key::Up => navigate(Command::Previous {}),
                 gdk::Key::Down => navigate(Command::Next {}),
-                gdk::Key::Return | gdk::Key::KP_Enter => navigate(Command::Confirm {}),
-                gdk::Key::Escape => {
-                    navigate(Command::Cancel {});
-                    if let Some(dialog) = dialog.upgrade() {
-                        dialog.close();
-                    }
-                }
                 _ => return glib::Propagation::Proceed,
             }
             glib::Propagation::Stop
         });
-        self.dialog.add_controller(keys);
+        self.search.add_controller(keys);
         let dialog = self.dialog.downgrade();
         let cancel = send.clone();
         self.cancel.connect_clicked(move |_| {
@@ -238,15 +277,21 @@ pub(super) async fn present(reader: Rc<Reader>, window: &adw::ApplicationWindow,
     sheet.dialog.present(Some(window));
     let doc = value.doc;
     let mut turn = value.turn;
-    while let Some((revision, command)) = events.recv().await {
+    while let Some(Event {
+        revision,
+        confirm_turn,
+        command,
+    }) = events.recv().await
+    {
         if revision != sheet.revision.get() {
             continue;
         }
-        if matches!(command, Command::Confirm {}) && (!value.confirm_enabled || sheet.search.text() != value.query) {
-            continue;
-        }
         let cancel = matches!(command, Command::Cancel {});
-        let request = PreviewLinkRequest { doc, turn, command };
+        let request = PreviewLinkRequest {
+            doc,
+            turn: confirm_turn.unwrap_or(turn),
+            command,
+        };
         let result = reader.client.request_preview_link(&request, || true).await;
         let message = match result {
             Ok(Reply::Link { value: next }) if next.doc == doc => {
@@ -259,24 +304,14 @@ pub(super) async fn present(reader: Rc<Reader>, window: &adw::ApplicationWindow,
                             .announce(&next.count_label, gtk::AccessibleAnnouncementPriority::Low);
                     }
                     value = *next;
-                    sheet.draw(&value);
+                    if events.is_empty() {
+                        sheet.draw(&value);
+                    }
                 }
                 continue;
             }
-            Ok(Reply::Linked {
-                doc: id,
-                reference,
-                title,
-                authors,
-                year,
-                zotero,
-                cite_enabled,
-            }) if id == doc => {
-                if reader.doc.get() == Some(doc) {
-                    reader.reference.replace(Some(reference));
-                    reader.show_reference(&title, authors, year, cite_enabled, zotero);
-                    reader.link.set_visible(false);
-                }
+            Ok(linked @ Reply::Linked { doc: id, .. }) if id == doc => {
+                reader.apply_link(linked);
                 sheet.dialog.close();
                 return;
             }
@@ -313,7 +348,7 @@ pub(super) async fn present(reader: Rc<Reader>, window: &adw::ApplicationWindow,
         }
         if revision == sheet.revision.get() {
             sheet.revision.set(revision + 1);
-            if sheet.search.text() == value.query {
+            if turn == value.turn && sheet.search.text() == value.query {
                 sheet.draw(&value);
             }
             sheet.error.set_label(&message);
@@ -360,21 +395,39 @@ mod tests {
             cancel_label: "Cancel".into(),
         };
         let sheet = Sheet::new(&proposal);
+        let dialog_controllers = sheet.dialog.observe_controllers();
+        let initial = dialog_controllers.n_items();
         let mut events = sheet.events();
+        // No dialog key interceptor ahead of the focused control or IM.
+        assert_eq!(dialog_controllers.n_items(), initial);
         assert_eq!(sheet.selection.selected(), 1);
         assert!(gtk::test_accessible_has_property(
             &sheet.list,
             gtk::AccessibleProperty::Label
         ));
         sheet.selection.set_selected(0);
-        assert!(matches!(events.try_recv(), Ok((0, Command::Choose { row: 0 }))));
+        assert!(matches!(events.try_recv().unwrap().command, Command::Choose { row: 0 }));
+        sheet.search.emit_by_name::<()>("activate", &[]);
+        assert!(events.try_recv().is_err());
         proposal.chosen = None;
         proposal.create_selected = true;
         sheet.draw(&proposal);
         assert!(sheet.create.is_active());
         assert!(events.try_recv().is_err());
         sheet.search.set_text("tide");
-        assert!(matches!(events.try_recv(), Ok((1, Command::Search { query })) if query == "tide"));
+        assert!(matches!(events.try_recv().unwrap().command, Command::Search { query } if query == "tide"));
         assert_eq!(sheet.rows.n_items(), 0);
+        sheet.search.emit_by_name::<()>("activate", &[]);
+        sheet.confirm.emit_clicked();
+        assert!(events.try_recv().is_err());
+        proposal.query = "tide".into();
+        proposal.turn = 3;
+        sheet.draw(&proposal);
+        sheet.search.emit_by_name::<()>("activate", &[]);
+        let event = events.try_recv().unwrap();
+        assert!(matches!(event.command, Command::Confirm {}));
+        assert_eq!(event.confirm_turn, Some(3));
+        sheet.cancel.emit_clicked();
+        assert!(matches!(events.try_recv().unwrap().command, Command::Cancel {}));
     }
 }

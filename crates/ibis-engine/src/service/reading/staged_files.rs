@@ -27,7 +27,8 @@ pub(crate) fn stage_share(
     let stale = || EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::FileChanging);
     let outside = engine.outside_library();
     let authorize = || {
-        if let Some(item) = &source.reference
+        if source.selected.is_some()
+            && let Some(item) = &source.reference
             && (source.library_revision.as_ref() != Some(&engine.reader_generation(&item.library)?)
                 || outside && !engine.outside_library())
         {
@@ -36,10 +37,10 @@ pub(crate) fn stage_share(
         Ok(())
     };
     authorize()?;
-    let target = match &source.reference {
-        Some(item) => PreviewTarget::Item {
-            item: ItemSelector::Id(item.clone()),
-            attachment: source.selected.clone(),
+    let target = match &source.selected {
+        Some(slot) => PreviewTarget::Item {
+            item: ItemSelector::Id(source.reference.clone().ok_or_else(stale)?),
+            attachment: Some(slot.clone()),
         },
         None => PreviewTarget::File(source.path.clone()),
     };

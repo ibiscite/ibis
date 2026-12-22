@@ -74,7 +74,7 @@ impl PreviewSource {
 
 #[derive(Clone)]
 pub struct PreviewDocument {
-    local: Option<Box<Engine>>,
+    local: bool,
     pub source: PreviewSource,
     pub revision: Fingerprint,
     pub pages: u32,
@@ -89,7 +89,11 @@ impl PreviewDocument {
         let Some(item) = &self.source.reference else {
             return Ok(true);
         };
-        let engine = self.local.as_deref().unwrap_or(engine);
+        // Loose files have no attachment generation. Local citations validate
+        // their expected fingerprint against the committed record at use.
+        if self.local {
+            return Ok(true);
+        }
         Ok(self.source.library_revision.as_ref() == Some(&engine.reader_generation(&item.library)?))
     }
 }
@@ -124,9 +128,10 @@ pub enum PreviewWork {
         quote: Option<String>,
         library: Option<crate::settings::LibrarySetting>,
         profile: Option<String>,
-        settings: Option<PathBuf>,
     },
     Link {
+        doc: Arc<PreviewDocument>,
+        restore_only: bool,
         settings: PathBuf,
         library: Option<crate::settings::LibrarySetting>,
         profile: Option<String>,
@@ -152,7 +157,10 @@ pub enum PreviewWork {
 
 pub enum PreviewResult {
     Opened(Arc<PreviewDocument>),
+    Restored(Option<Arc<PreviewDocument>>),
     Link {
+        prior: Option<ItemRef>,
+        file: Option<ibis_core::contract::LibraryId>,
         details: Option<Box<ibis_sources::pdf::PdfDetails>>,
         local: Option<Box<Engine>>,
         source_unavailable: bool,
@@ -290,7 +298,7 @@ impl Shared {
         Ok((
             document,
             PreviewDocument {
-                local: None,
+                local: false,
                 source,
                 revision,
                 pages,
@@ -322,27 +330,28 @@ impl Document {
             return stage_print(&self.snapshot, cancel);
         }
         if let PreviewWork::Link {
+            doc,
+            restore_only,
             settings,
             library,
             profile,
         } = task
         {
-            let source_unavailable = library.is_some_and(|library| {
-                crate::picker::open_library(engine, &library, false, profile.as_deref(), cancel).is_err()
-            });
-            cancel.check()?;
-            let local = links::local_library(&settings)?;
             let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
-            let details = engine
-                .pdf_reader()
-                .and_then(|reader| reader.snapshot_details(self.snapshot.clone(), &stopped).ok())
-                .map(Box::new);
-            cancel.check()?;
-            return Ok(PreviewResult::Link {
-                details,
-                local,
-                source_unavailable,
-            });
+            return Ok(links::prepare(
+                doc,
+                &settings,
+                engine,
+                library.as_ref(),
+                profile.as_deref(),
+                cancel,
+                (!restore_only).then_some(|| {
+                    engine
+                        .pdf_reader()?
+                        .snapshot_details(self.snapshot.clone(), &stopped)
+                        .ok()
+                }),
+            )?);
         }
         let mut guard = self.renderer.recover_lock();
         let renderer = guard.as_mut().ok_or(PreviewError::Stale)?;

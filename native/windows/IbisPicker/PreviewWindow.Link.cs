@@ -9,6 +9,26 @@ namespace IbisPicker;
 
 public sealed partial class PreviewWindow
 {
+    private async Task RestoreLink(WinPreviewDoc opened)
+    {
+        try
+        {
+            if (await engine.ActionReply(opened.Doc, "restore-link", null, null, null, lifetime.Token)
+                is PreviewWireReplyLinked linked && linked.Doc == opened.Doc)
+                ApplyLink(opened, linked);
+        }
+        catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
+    }
+
+    private void ApplyLink(WinPreviewDoc opened, PreviewWireReplyLinked linked)
+    {
+        if (lifetime.IsCancellationRequested || document is not { LinkLabel: not null } current ||
+            !opened.SameHandle(current))
+            return;
+        document = current.Linked(linked);
+        ShowReference(document);
+    }
+
     private async Task LinkToReference(WinPreviewDoc opened, PreviewWireLinkDialog initial)
     {
         var owner = engine;
@@ -25,15 +45,19 @@ public sealed partial class PreviewWindow
         var dialog = new ContentDialog
         {
             Content = body, FlowDirection = Layout.FlowDirection,
-            DefaultButton = ContentDialogButton.Primary,
         };
         var state = initial;
         var turn = initial.Turn;
-        int revision = 0;
+        bool composing = false;
+        string requested = initial.Query;
+        int revision = 0, composition = 0;
         bool drawing = false, closed = false, running = false, linked = false;
         var pending = new Queue<PreviewWireLinkCommand>();
 
         static TextBlock Line(string? text = null) => new() { Text = text ?? "", TextWrapping = TextWrapping.Wrap };
+
+        void UpdateConfirm() =>
+            dialog.IsPrimaryButtonEnabled = state.Confirmation(search.Text, turn, running, composing) is not null;
 
         void Draw(PreviewWireLinkDialog value)
         {
@@ -41,7 +65,7 @@ public sealed partial class PreviewWindow
             state = value;
             dialog.Title = value.Title;
             dialog.PrimaryButtonText = value.ConfirmLabel;
-            dialog.IsPrimaryButtonEnabled = value.ConfirmEnabled;
+            UpdateConfirm();
             dialog.CloseButtonText = value.CancelLabel;
             search.PlaceholderText = value.SearchLabel;
             AutomationProperties.SetName(search, value.SearchLabel);
@@ -78,45 +102,44 @@ public sealed partial class PreviewWindow
         // Consume every turn, including superseded searches, before sending the next intent.
         async Task Send(PreviewWireLinkCommand input)
         {
+            // Confirmation belongs to the rows on screen and never waits in the queue.
+            PreviewWireLinkRequest? confirmation = null;
+            if (input is PreviewWireLinkCommandConfirm)
+            {
+                confirmation = state.Confirmation(search.Text, turn, running, composing);
+                if (closed || confirmation is null) return;
+            }
             if (input is PreviewWireLinkCommandSearch or PreviewWireLinkCommandCancel)
             {
                 revision++;
                 pending.Clear();
             }
-            pending.Enqueue(input);
+            if (confirmation is null) pending.Enqueue(input);
             if (running) return;
             running = true;
+            UpdateConfirm();
             try
             {
-                while (pending.TryDequeue(out var command))
+                while (confirmation is not null || pending.Count > 0)
                 {
-                    if (command is PreviewWireLinkCommandConfirm && (!state.ConfirmEnabled || state.Query != search.Text))
-                        continue;
+                    var request = confirmation ?? new PreviewWireLinkRequest(pending.Dequeue(), opened.Doc, turn);
+                    confirmation = null;
                     int sent = revision;
                     try
                     {
-                        var reply = await owner.Link(new(command, opened.Doc, turn));
+                        var reply = await owner.Link(request);
                         switch (reply)
                         {
                             case PreviewWireReplyLink next when next.Value.Doc == opened.Doc:
                                 turn = next.Value.Turn;
-                                if (!closed && sent == revision && next.Value.Query == search.Text) Draw(next.Value);
+                                if (!closed && sent == revision && next.Value.Query == requested) Draw(next.Value);
                                 break;
                             case PreviewWireReplyLinked result when result.Doc == opened.Doc:
                                 linked = true;
-                                if (ReferenceEquals(document, opened) && !lifetime.IsCancellationRequested)
-                                {
-                                    document = opened with
-                                    {
-                                        Title = result.Title, Authors = result.Authors, Year = result.Year,
-                                        Reference = result.Reference, Zotero = result.Zotero,
-                                        CiteEnabled = result.CiteEnabled, LinkLabel = null,
-                                    };
-                                    ShowReference(document);
-                                    if (!closed) dialog.Hide();
-                                }
+                                ApplyLink(opened, result);
+                                if (!closed) dialog.Hide();
                                 return;
-                            case PreviewWireReplyEmpty when command is PreviewWireLinkCommandCancel:
+                            case PreviewWireReplyEmpty when request.Command is PreviewWireLinkCommandCancel:
                                 return;
                             default:
                                 throw new IOException(Word("invalidFrame"));
@@ -138,7 +161,11 @@ public sealed partial class PreviewWindow
                     }
                 }
             }
-            finally { running = false; }
+            finally
+            {
+                running = false;
+                if (!closed) UpdateConfirm();
+            }
         }
 
         void Cancel()
@@ -156,23 +183,38 @@ public sealed partial class PreviewWindow
             args.Cancel = true;
             _ = Send(new PreviewWireLinkCommandConfirm());
         };
-        search.TextChanged += (_, _) =>
+        void Search()
         {
-            if (closed) return;
+            if (closed || composing || search.Text == requested) return;
+            requested = search.Text;
             list.Items.Clear();
             count.Text = "";
             AutomationProperties.SetName(list, state.SearchLabel);
-            _ = Send(new PreviewWireLinkCommandSearch(search.Text));
-        };
-        search.PreviewKeyDown += (_, args) =>
+            _ = Send(new PreviewWireLinkCommandSearch(requested));
+        }
+        search.TextChanged += (_, _) => Search();
+        search.TextCompositionStarted += (_, _) =>
         {
-            if (args.Key == VirtualKey.Escape)
+            composition++;
+            composing = true;
+            UpdateConfirm();
+        };
+        search.TextCompositionEnded += (_, _) =>
+        {
+            // Let the IME finish dispatching the commit key and text changes.
+            int ended = composition;
+            search.DispatcherQueue.TryEnqueue(() =>
             {
-                args.Handled = true;
-                dialog.Hide();
+                if (closed || ended != composition) return;
+                composing = false;
+                Search();
+                UpdateConfirm();
+            });
+        };
+        search.KeyDown += (_, args) =>
+        {
+            if (composing || args.Handled || args.Key is not (VirtualKey.Up or VirtualKey.Down or VirtualKey.Enter))
                 return;
-            }
-            if (args.Key is not (VirtualKey.Up or VirtualKey.Down or VirtualKey.Enter)) return;
             args.Handled = true;
             _ = Send(args.Key switch
             {

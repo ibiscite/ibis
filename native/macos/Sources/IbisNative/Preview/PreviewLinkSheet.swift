@@ -3,22 +3,21 @@ import SwiftUI
 @MainActor
 final class PreviewLinkState: ObservableObject, Identifiable {
     typealias Command = PreviewWireLinkCommand
-    typealias Update = (inout PreviewDocumentInfo) -> Void
 
     @Published private(set) var dialog: PreviewWireLinkDialog
     @Published private(set) var query: String
     @Published private(set) var error: String?
     private let request: (PreviewWireLinkRequest) async throws -> PreviewWireReply
-    private let finish: (Update?) -> Void
-    private var pending: [Command] = []
-    private var running = false
+    private let finish: (PreviewWireReply?) -> Void
+    private var pending: [(Command, UInt64?)] = []
+    @Published private var running = false
     private var closed = false
     private var revision = 0
     private var turn: UInt64
 
     init(_ dialog: PreviewWireLinkDialog,
          request: @escaping (PreviewWireLinkRequest) async throws -> PreviewWireReply,
-         finish: @escaping (Update?) -> Void) {
+         finish: @escaping (PreviewWireReply?) -> Void) {
         self.dialog = dialog
         query = dialog.query
         turn = dialog.turn
@@ -29,20 +28,28 @@ final class PreviewLinkState: ObservableObject, Identifiable {
     func cancel() {
         guard !closed else { return }
         closed = true
-        pending = [.cancel]
+        pending = [(.cancel, nil)]
         finish(nil)
         start()
     }
 
-    func send(_ command: Command) {
+    var canConfirm: Bool {
+        !running && dialog.turn == turn && dialog.query == query && dialog.confirmEnabled
+    }
+
+    func send(_ command: Command, visibleTurn: UInt64? = nil) {
         guard !closed else { return }
+        // A Return during search cannot become consent to the next result.
+        if command == .confirm {
+            guard canConfirm, visibleTurn == dialog.turn else { return }
+        }
         if case .search(let text) = command {
             guard text != query else { return }
             revision += 1
             query = text
             pending.removeAll()
         }
-        pending.append(command)
+        pending.append((command, visibleTurn))
         start()
     }
 
@@ -52,11 +59,10 @@ final class PreviewLinkState: ObservableObject, Identifiable {
         Task {
             defer { running = false }
             while !pending.isEmpty {
-                let command = pending.removeFirst()
+                let (command, visibleTurn) = pending.removeFirst()
                 let sent = revision
-                if command == .confirm && (!dialog.confirmEnabled || dialog.query != query) { continue }
                 do {
-                    let reply = try await request(.init(command: command, doc: dialog.doc, turn: turn))
+                    let reply = try await request(.init(command: command, doc: dialog.doc, turn: visibleTurn ?? turn))
                     switch reply {
                     case .link(let value):
                         guard value.doc == dialog.doc else { throw CocoaError(.fileReadCorruptFile) }
@@ -66,18 +72,10 @@ final class PreviewLinkState: ObservableObject, Identifiable {
                             dialog = value
                             error = nil
                         }
-                    case .linked(let authors, let enabled, let doc, let reference, let title, let year, let zotero):
+                    case .linked(_, _, let doc, _, _, _, _):
                         guard doc == dialog.doc else { throw CocoaError(.fileReadCorruptFile) }
                         closed = true
-                        finish {
-                            $0.reference = reference
-                            $0.title = title
-                            $0.authors = authors
-                            $0.year = year
-                            $0.zotero = zotero
-                            $0.citeEnabled = enabled
-                            $0.linkLabel = nil
-                        }
+                        finish(reply)
                         return
                     case .empty where command == .cancel: return
                     case .started, .cancelled, .failure, .empty, .effect, .open, .page, .tile,
@@ -106,10 +104,7 @@ struct PreviewLinkSheet: View {
         let dialog = state.dialog
         VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             Text(dialog.title).font(.headline)
-            NativeTextField(text: state.query, focusOnAttach: true, placeholder: dialog.searchLabel,
-                            label: dialog.searchLabel, style: .search, command: command) {
-                state.send(.search(query: $0))
-            }
+            searchField(dialog)
             if let notice = dialog.notice { Text(notice) }
             if let error = state.error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
             ScrollViewReader { proxy in
@@ -146,22 +141,31 @@ struct PreviewLinkSheet: View {
                 .disabled(!dialog.createEnabled)
             HStack {
                 Spacer()
-                Button(dialog.cancelLabel) { state.cancel() }.keyboardShortcut(.cancelAction)
-                Button(dialog.confirmLabel) { state.send(.confirm) }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!dialog.confirmEnabled)
+                Button(dialog.cancelLabel) { state.cancel() }
+                Button(dialog.confirmLabel) { state.send(.confirm, visibleTurn: dialog.turn) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!state.canConfirm)
             }
         }
         .padding()
         .frame(minWidth: 420, idealWidth: 540, minHeight: 360, idealHeight: 480)
+        .onExitCommand { state.cancel() }
         .onDisappear { state.cancel() }
     }
 
-    private func command(_ selector: Selector) -> Bool {
+    func searchField(_ dialog: PreviewWireLinkDialog) -> NativeTextField {
+        NativeTextField(text: state.query, focusOnAttach: true, placeholder: dialog.searchLabel,
+                        label: dialog.searchLabel, style: .search,
+                        command: { command($0, turn: dialog.turn) }) {
+            state.send(.search(query: $0))
+        }
+    }
+
+    private func command(_ selector: Selector, turn: UInt64) -> Bool {
         switch selector {
         case #selector(NSResponder.moveUp(_:)): state.send(.previous)
         case #selector(NSResponder.moveDown(_:)): state.send(.next)
-        case #selector(NSResponder.insertNewline(_:)): state.send(.confirm)
+        case #selector(NSResponder.insertNewline(_:)): state.send(.confirm, visibleTurn: turn)
         case #selector(NSResponder.cancelOperation(_:)): state.cancel()
         default: return false
         }

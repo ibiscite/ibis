@@ -165,7 +165,9 @@ impl PreviewSession {
         };
         let task = Task {
             priority,
-            revision: if opening {
+            // Link lookups only read the snapshot. They must not reserve the
+            // renderer while the library opens or prevent visible tiles.
+            revision: if opening || matches!(work, PreviewWork::Link { .. }) {
                 None
             } else {
                 current.document.as_ref().map(|d| d.info.revision.clone())
@@ -183,16 +185,15 @@ impl PreviewSession {
                 }
                 let completion = match work {
                     PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } => {
-                        let (target, printed, quote, library, profile, settings) = match work {
-                            PreviewWork::Open(target) => (target, None, None, None, None, None),
+                        let (target, printed, quote, library, profile) = match work {
+                            PreviewWork::Open(target) => (target, None, None, None, None),
                             PreviewWork::OpenConfigured {
                                 target,
                                 printed,
                                 quote,
                                 library,
                                 profile,
-                                settings,
-                            } => (target, printed, quote, library, profile, settings),
+                            } => (target, printed, quote, library, profile),
                             _ => unreachable!(),
                         };
                         let file = matches!(target, PreviewTarget::File(_));
@@ -206,18 +207,7 @@ impl PreviewSession {
                             .and_then(|()| {
                                 shared.open(&engine, target, printed.as_deref(), quote.as_deref(), &cancel, deadline)
                             })
-                            .map(|(document, mut opened)| {
-                                if file && let Some(settings) = settings {
-                                    // An unavailable library must never prevent reading the file.
-                                    let _ = links::restore(
-                                        &mut opened,
-                                        &settings,
-                                        &engine,
-                                        library.as_ref(),
-                                        profile.as_deref(),
-                                        &cancel,
-                                    );
-                                }
+                            .map(|(document, opened)| {
                                 Completion::Opened(Installed {
                                     document,
                                     info: Arc::new(opened),
@@ -374,6 +364,61 @@ impl Queue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restore_is_a_separate_job_that_does_not_reserve_the_renderer() {
+        let root = crate::test_support::scratch().unwrap();
+        let path = root.path().join("loose.pdf");
+        std::fs::write(&path, b"%PDF-1.7\nInvented").unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        let (source, revision, bytes) = engine
+            .preview_snapshot(PreviewTarget::File(path), &Cancellation::default())
+            .unwrap();
+        let pool = PreviewPool::new(PathBuf::new()).unwrap();
+        let mut session = pool.session(&engine);
+        let view = session.view().unwrap();
+        let info = Arc::new(PreviewDocument {
+            source,
+            revision: revision.clone(),
+            local: false,
+            pages: 1,
+            first: Err(RenderError::Page),
+            at: None,
+            hit: None,
+        });
+        let document = Arc::new(Document {
+            revision: revision.clone(),
+            snapshot: Arc::new(bytes),
+            cache: pool.shared.cache.clone(),
+            renderer: Mutex::default(),
+        });
+        session.views.get_mut(&view).unwrap().document = Some(Installed {
+            document,
+            info: info.clone(),
+        });
+        // Hold the queue until after the caller can read the opened document.
+        pool.queue.0.recover_lock().active = WORKERS;
+        let job = session
+            .start(
+                view,
+                0,
+                PreviewWork::Link {
+                    doc: info,
+                    restore_only: true,
+                    settings: root.path().join("settings.json"),
+                    library: None,
+                    profile: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(session.document(view, 0).unwrap().revision, revision);
+        assert!(pool.queue.0.recover_lock().waiting[0].revision.is_none());
+        pool.queue.drain();
+        assert!(matches!(
+            session.finish(job).unwrap().result,
+            Ok(PreviewResult::Restored(None))
+        ));
+    }
 
     #[test]
     fn bound_includes_pending_replies_and_releases_on_drop() {

@@ -13,18 +13,9 @@ internal sealed record WinPreviewTarget(string Kind, ItemRef? Item = null, strin
     private static bool PathIsAbsolute(string value) => System.IO.Path.IsPathFullyQualified(value);
 }
 
-internal sealed record WinPreviewPlace(uint Page, int Y = 0);
 internal sealed record WinPreviewRect(int Left, int Top, int Right, int Bottom);
 internal sealed record WinPreviewClip(uint X, uint Y, uint Width, uint Height);
 internal sealed record WinPreviewPoint(uint Page, int X, int Y);
-internal sealed record WinPreviewPage(uint Page, int Width, int Height, int Rotation, string? Label, string Indicator, string Description);
-internal sealed record WinPreviewDoc(ulong Doc, string Identity, string Title, string? Authors, string? Year,
-    uint Pages, WinPreviewPage? First,
-    string? RequestedMissing, ItemRef? Reference, PreviewWireAnchor Anchor, string? PeekOpenLabel, bool Zotero,
-    string? LinkLabel, bool CiteEnabled)
-{
-    internal WinPreviewPlace OpenAt => PreviewEngine.Place(Anchor.Place);
-}
 internal sealed record WinPreviewShortcut(string Id, string Title, PickerKeyChord Key, string Label);
 internal sealed record WinPreviewShortcuts(WinPreviewShortcut[] Shortcuts);
 internal sealed record WinPreviewBookmark(string Title, uint Level, WinPreviewPlace Place);
@@ -87,7 +78,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
 
     private static IOException InvalidReply() => new(SettingsDeclaration.Text("invalidFrame"));
 
-    internal static WinPreviewPlace Place(PdfRenderPreviewPlace place) => new(checked((uint)place.Page), checked((int)place.Y));
+    internal static WinPreviewPlace Place(PdfRenderPreviewPlace place) => WinPreviewPlace.From(place);
     private static WinPreviewPage Page(PreviewWirePageReply page) => new(checked((uint)page.Page),
         checked((int)page.Width), checked((int)page.Height), checked((int)page.Rotation), page.Label, page.Indicator, page.Description);
     internal static WinPreviewRect Rect(PdfRenderPreviewRect rect) => new(checked((int)rect.Left),
@@ -125,7 +116,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
                 doc.Anchor.Place.Page == 0 || doc.Anchor.Place.Page > doc.Pages || doc.Pages > uint.MaxValue ||
                 doc.Anchor.Hit is { } hit && hit.Place != doc.Anchor.Place)
                 throw InvalidReply();
-            return new(doc.Doc, doc.Identity, doc.Title, doc.Authors, doc.Year, checked((uint)doc.Pages),
+            return new(this, doc.Doc, doc.Identity, doc.Title, doc.Authors, doc.Year, checked((uint)doc.Pages),
                 doc.First is { } first ? Page(first) : null, doc.RequestedMissing,
                 doc.Reference, doc.Anchor, doc.PeekOpenLabel, doc.Zotero, doc.LinkLabel, doc.CiteEnabled);
         }

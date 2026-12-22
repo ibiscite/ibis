@@ -1,10 +1,10 @@
 use super::*;
+use crate::settings::LibrarySetting;
 use contract::{PreviewLinkCommand as Command, PreviewLinkDialog, PreviewLinkRequest, PreviewLinkRow};
 use ibis_core::{
-    contract::{Csl, SnapshotObject},
+    contract::{Csl, LibraryId, SnapshotObject},
     identifier::{Identifier, of_record},
 };
-use ibis_sources::pdf::PdfDetails;
 
 const LIMIT: usize = 50;
 
@@ -15,7 +15,8 @@ struct Candidate {
 }
 
 pub(super) struct Dialog {
-    local: Option<Box<Engine>>,
+    prior: Option<ItemRef>,
+    file: Option<LibraryId>,
     source_unavailable: bool,
     draft: Csl,
     identifier: Option<Identifier>,
@@ -27,19 +28,17 @@ pub(super) struct Dialog {
 }
 
 impl Dialog {
-    fn search(&mut self, engine: &Engine, query: String) -> Result<(), EngineError> {
+    fn search(&mut self, engine: &Engine, committed: Option<&Engine>, query: String) -> Result<(), EngineError> {
         if query.len() > 512 {
             return Err(ErrorCode::BadInput.into());
         }
         let mut rows = Vec::new();
         let mut titles = Vec::new();
-        for (source, local) in [
-            (Some(engine).filter(|_| !self.source_unavailable), false),
-            (self.local.as_deref(), true),
-        ] {
+        for (source, local) in [((!self.source_unavailable).then_some(engine), false), (committed, true)] {
             let Some(source) = source else {
                 continue;
             };
+            let file = self.file.as_ref().filter(|_| !local);
             let candidate = |object: &SnapshotObject, reason: Option<&str>| {
                 let row = crate::picker::row(
                     object,
@@ -72,6 +71,9 @@ impl Dialog {
                     let Some(record) = object.object.as_record() else {
                         continue;
                     };
+                    if file.is_some_and(|id| id != &record.id.library) {
+                        continue;
+                    }
                     if self
                         .identifier
                         .as_ref()
@@ -95,7 +97,7 @@ impl Dialog {
                 let request = crate::request::SearchRequest {
                     query: query.clone(),
                     limit: LIMIT,
-                    libraries: None,
+                    libraries: file.map(|id| vec![id.clone()]),
                     tag: None,
                     collection: None,
                     display: None,
@@ -117,22 +119,68 @@ impl Dialog {
 }
 
 impl View {
-    pub(super) fn begin_link(
+    // Windows in all shells use this key for reuse. The saved link and
+    // reading place still belong to the original PDF.
+    pub(super) fn window_identity(&self, source: &PreviewSource) -> Fingerprint {
+        if source.selected.is_none()
+            && let Some(file) = &self.library_file
+        {
+            let mut key = source.identity.as_str().as_bytes().to_vec();
+            key.extend_from_slice(file.as_os_str().as_encoded_bytes());
+            return Fingerprint::of_bytes(&key);
+        }
+        source.identity.clone()
+    }
+
+    pub(super) fn link_library(&self, default: Option<LibrarySetting>) -> Option<LibrarySetting> {
+        self.library_file.clone().map(LibrarySetting::Bibtex).or(default)
+    }
+
+    pub(super) fn linked(&self, doc: u64, engine: &Engine) -> Result<Reply, EngineError> {
+        let source = &self.info.as_ref().ok_or(ErrorCode::NotFound)?.source;
+        Ok(Reply::Linked {
+            doc,
+            reference: source.reference.clone().ok_or(ErrorCode::NotFound)?,
+            title: source.title.clone().unwrap_or_else(|| word("preview-window", &[])),
+            authors: source.authors.clone(),
+            year: source.year.clone(),
+            zotero: can_reveal(engine, source),
+            cite_enabled: true,
+        })
+    }
+
+    pub(super) fn finish_link(
         &mut self,
         doc: u64,
         cx: &Context<'_>,
-        details: Option<&PdfDetails>,
-        local: Option<Box<Engine>>,
-        source_unavailable: bool,
+        result: PreviewResult,
     ) -> Result<Reply, EngineError> {
         let info = self.authorize(cx.engine)?;
         if info.source.reference.is_some() {
-            return Err(links::changed());
+            return self.linked(doc, cx.engine);
         }
+        let PreviewResult::Link {
+            prior,
+            file,
+            details,
+            local,
+            source_unavailable,
+        } = result
+        else {
+            if let PreviewResult::Restored(Some(restored)) = result
+                && self.dialog.is_none()
+            {
+                self.info = Some(restored);
+                return self.linked(doc, cx.engine);
+            }
+            return Ok(Reply::Empty {});
+        };
+        let details = details.as_deref();
         let fields = crate::online::pdf_draft(details, &info.source.path);
         let title = fields["title"].as_str().unwrap_or_default().trim().to_owned();
         let mut dialog = Dialog {
-            local,
+            prior,
+            file,
             source_unavailable,
             draft: fields.into(),
             identifier: details.and_then(crate::online::pdf_identifier),
@@ -142,7 +190,7 @@ impl View {
             chosen: None,
             create: false,
         };
-        dialog.search(cx.engine, String::new())?;
+        dialog.search(cx.engine, local.as_deref(), String::new())?;
         self.dialog = Some(Box::new(dialog));
         self.link_reply(doc)
     }
@@ -191,7 +239,9 @@ impl View {
                 self.dialog = None;
                 return Ok(Reply::Empty {});
             }
-            Command::Search { query } => dialog.search(cx.engine, query)?,
+            Command::Search { query } => {
+                dialog.search(cx.engine, links::local_library(cx.settings)?.as_deref(), query)?
+            }
             Command::Choose { row } if (row as usize) < dialog.rows.len() => {
                 dialog.chosen = Some(row);
                 dialog.create = false;
@@ -223,17 +273,9 @@ impl View {
                 };
                 let info = Arc::make_mut(self.info.as_mut().ok_or(ErrorCode::NotFound)?);
                 check_snapshot(&info.source)?;
-                let reference = links::save(cx.settings, info, cx.engine, choice)?;
+                links::save(cx.settings, info, cx.engine, dialog.prior.as_ref(), choice)?;
                 self.dialog = None;
-                return Ok(Reply::Linked {
-                    doc,
-                    reference,
-                    title: info.source.title.clone().unwrap_or_else(|| word("preview-window", &[])),
-                    authors: info.source.authors.clone(),
-                    year: info.source.year.clone(),
-                    zotero: can_reveal(cx.engine, &info.source),
-                    cite_enabled: true,
-                });
+                return self.linked(doc, cx.engine);
             }
             _ => return Err(ErrorCode::BadInput.into()),
         }

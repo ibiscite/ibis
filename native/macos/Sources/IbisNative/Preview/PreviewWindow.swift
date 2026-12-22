@@ -50,6 +50,7 @@ final class PreviewReader: ObservableObject {
     private var placeTask: Task<Void, Never>?
     private var selectTask: Task<Void, Never>?
     @Published var linking: PreviewLinkState?
+    private var restoreTask: Task<Void, Never>?
     private var actTask: Task<Void, Never>?
     private var retryAction: (PreviewAction, Bool, Int?)?
     private var keys: [PreviewClient.Shortcut] = []
@@ -127,6 +128,14 @@ final class PreviewReader: ObservableObject {
                     self.act(.passages, quiet: true)
                 }
                 self.applyOpen(request, find: self.initialQuery, reopening: false)
+                if document.linkLabel != nil {
+                    self.restoreTask = Task { [weak self] in
+                        guard let reply = try? await client.act(.restoreLink, page: document.openAt.page,
+                                                               selection: nil, in: document.doc),
+                              !Task.isCancelled, case .linked = reply else { return }
+                        self?.document?.applyLink(reply, in: document.doc)
+                    }
+                }
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 self.openTask = nil
@@ -151,6 +160,7 @@ final class PreviewReader: ObservableObject {
         placeTask?.cancel()
         selectTask?.cancel()
         actTask?.cancel()
+        restoreTask?.cancel()
         linking?.cancel()
         linking = nil
         if let document {
@@ -373,15 +383,16 @@ final class PreviewReader: ObservableObject {
                                                   selection: selected, note: note, review: review, in: document.doc)
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 self.actTask = nil
+                if case .linked = reply {
+                    self.document?.applyLink(reply, in: document.doc)
+                    return
+                }
                 if case .link(let dialog) = reply, dialog.doc == document.doc.id {
                     self.linking = PreviewLinkState(dialog, request: { params in
                         try await client.requestPreviewLink(params, document: document.doc)
-                    }, finish: { [weak self] update in
-                        guard let self, var current = self.document, current.doc == document.doc else { return }
-                        if let update {
-                            update(&current)
-                            self.document = current
-                        }
+                    }, finish: { [weak self] reply in
+                        guard let self, self.document?.doc == document.doc else { return }
+                        if let reply { self.document?.applyLink(reply, in: document.doc) }
                         self.linking = nil
                     })
                     return

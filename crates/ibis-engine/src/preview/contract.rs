@@ -124,6 +124,7 @@ pub struct PreviewSelectRequest {
 #[serde(rename_all = "kebab-case")]
 #[schemars(rename = "PreviewWireAction")]
 pub enum PreviewAction {
+    RestoreLink,
     LinkReference,
     Cite,
     Copy,

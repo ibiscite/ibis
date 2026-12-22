@@ -5468,6 +5468,7 @@ struct PreviewWireActRequest: Codable, Hashable, Sendable {
 }
 
 enum PreviewWireAction: String, Codable, Hashable, Sendable {
+    case restoreLink = "restore-link"
     case linkReference = "link-reference"
     case cite = "cite"
     case copy = "copy"

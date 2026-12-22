@@ -59,7 +59,6 @@ fn session_shares_a_revision_until_last_close_and_disconnect() {
                 quote: Some("Turning east".into()),
                 library: None,
                 profile: None,
-                settings: None,
             },
         )
         .unwrap();

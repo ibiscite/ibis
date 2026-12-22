@@ -49,7 +49,10 @@ string reference = "id:" + new string('a', 64);
 var launch = PickerLaunch.Parse(["--reference", reference]);
 if (launch != new PickerLaunch(reference, Reference: true))
     throw new Exception("Expected a reference activation.");
-foreach (PickerLaunch? request in new PickerLaunch?[] { null, new("invented-\u6587.pdf", "3"), cold, launch })
+var previewLaunch = PickerLaunch.Parse(["--preview", "invented-\u6587.pdf", "--page", "3", "--file", "atlas.bib"]);
+if (previewLaunch is not { Page: "3", LibraryFile: "atlas.bib" })
+    throw new Exception("Lost the explicit Reader library.");
+foreach (PickerLaunch? request in new PickerLaunch?[] { null, previewLaunch, cold, launch })
 foreach (bool accept in new[] { false, true })
 {
     string pipe = "ibis-invented-" + Guid.NewGuid().ToString("N");
@@ -427,15 +430,30 @@ static void CheckPreviewReplies()
           "confirm_label":"Link","confirm_enabled":true,"cancel_label":"Cancel"},"kind":"link"}
         """;
     if (JsonSerializer.Deserialize(proposal, EngineMethods.PreviewAct.Reply) is not PreviewWireReplyLink
-        { Value: { Doc: 4, Turn: 2, Chosen: 0, Rows: [{ Title: "Invented Tides" }], ConfirmEnabled: true } })
+        { Value: { Doc: 4, Turn: 2, Chosen: 0, Rows: [{ Title: "Invented Tides" }], ConfirmEnabled: true } } shown)
         throw new Exception("Expected a selected Reader proposal.");
     const string linked = """
         {"kind":"linked","doc":4,"reference":{"key":"tides","library":"atlas"},
          "title":"Invented Tides","authors":"B. Reed","year":"2026","zotero":false,"cite_enabled":true}
         """;
     if (JsonSerializer.Deserialize(linked, EngineMethods.PreviewLink.Reply) is not PreviewWireReplyLinked
-        { Doc: 4, Reference.Key: "tides", Authors: "B. Reed", Year: "2026", Zotero: false, CiteEnabled: true })
+        { Doc: 4, Reference.Key: "tides", Authors: "B. Reed", Year: "2026", Zotero: false, CiteEnabled: true } binding)
         throw new Exception("Expected the linked reference on the same Reader document.");
+
+    var rows = shown.Value;
+    if (rows.Confirmation("tide", 2, running: true, composing: false) is not null ||
+        rows.Confirmation("tide", 2, running: false, composing: true) is not null ||
+        rows.Confirmation("tides", 2, false, false) is not null ||
+        rows.Confirmation("tide", 3, false, false) is not null ||
+        rows.Confirmation("tide", 2, false, false) is not { Doc: 4, Turn: 2, Command: PreviewWireLinkCommandConfirm })
+        throw new Exception("Only idle, displayed results may be confirmed.");
+
+    var rendering = new WinPreviewDoc(new object(), 4, "pdf", "tides.pdf", null, null, 1, null,
+        null, null, new(new(1, 0), "revision"), null, false, "Link", true);
+    var updated = rendering.Linked(binding);
+    if (updated.LinkLabel is not null || updated.Title != "Invented Tides" || !rendering.SameHandle(updated) ||
+        rendering.SameHandle(updated with { Doc = 5 }) || rendering.SameHandle(updated with { Connection = new object() }))
+        throw new Exception("An in-flight tile belongs to the open handle across reference changes.");
 
     string[] malformedReplies =
     [

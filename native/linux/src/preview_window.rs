@@ -22,7 +22,8 @@ mod link;
 fn action_selection(action: Action, selection: Option<&Selection>) -> Option<u64> {
     match action {
         Action::Share | Action::Copy | Action::CopyWithCitation | Action::CiteSelection => selection.map(|s| s.id),
-        Action::LinkReference
+        Action::RestoreLink
+        | Action::LinkReference
         | Action::Cite
         | Action::Open
         | Action::Zotero
@@ -1019,9 +1020,6 @@ impl Reader {
                 opened.zotero,
             );
             reader.link.set_visible(opened.link_label.is_some());
-            if let Some(label) = opened.link_label {
-                reader.link.set_label(&label);
-            }
             candidate.present();
             reader.print.set_sensitive(true);
             reader.handoff.set_sensitive(true);
@@ -1031,6 +1029,10 @@ impl Reader {
             reader.populate_contents();
             reader.saved.borrow_mut().clear();
             reader.send_action(PreviewActRequest::new(opened.doc, Action::Passages), true);
+            if let Some(label) = opened.link_label {
+                reader.link.set_label(&label);
+                reader.send_action(PreviewActRequest::new(opened.doc, Action::RestoreLink), true);
+            }
             if let Some(missing) = opened.requested_missing {
                 reader.say(&word_with("preview-no-printed-page", &[("page", &missing)]));
                 if let Ok(page) = missing.parse::<u32>()
@@ -2093,6 +2095,8 @@ impl Reader {
             let action = params.action;
             let page = params.page.unwrap_or_default();
             let effect = match result {
+                Ok(linked @ Reply::Linked { doc: id, .. }) if id == doc => return reader.apply_link(linked),
+                _ if matches!(action, Action::RestoreLink) => return,
                 Ok(Reply::Link { value }) if value.doc == doc => {
                     reader.linking.set(true);
                     link::present(reader.clone(), &window, *value).await;

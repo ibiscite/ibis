@@ -767,8 +767,13 @@ public sealed partial class PreviewWindow
             uint physical = toPage ?? place.Page;
             ulong? selectionId = action is "copy" or "copy-with-citation" or "cite-selection" or "share" ? selection?.Id : null;
             var reply = await engine.ActionReply(opened.Doc, action, physical, fromPage, selectionId, lifetime.Token);
-            if (lifetime.IsCancellationRequested || !ReferenceEquals(document, opened))
+            if (lifetime.IsCancellationRequested || !opened.SameHandle(document))
                 return;
+            if (reply is PreviewWireReplyLinked linked && linked.Doc == opened.Doc)
+            {
+                ApplyLink(opened, linked);
+                return;
+            }
             if (reply is PreviewWireReplyLink proposal && proposal.Value.Doc == opened.Doc)
             {
                 await LinkToReference(opened, proposal.Value);
@@ -798,7 +803,7 @@ public sealed partial class PreviewWindow
                     }
                 }
                 answer = await engine.Act(opened.Doc, action, physical, fromPage, selectionId, lifetime.Token);
-                if (lifetime.IsCancellationRequested || !ReferenceEquals(document, opened))
+                if (lifetime.IsCancellationRequested || !opened.SameHandle(document))
                     return;
             }
             switch (answer)
@@ -851,7 +856,7 @@ public sealed partial class PreviewWindow
                         };
                         if (passages.Pages.Length > 0)
                             dialog.PrimaryButtonText = Word("preview-export-passages");
-                        if (await ShowDialog(dialog) == ContentDialogResult.Primary && ReferenceEquals(document, opened))
+                        if (await ShowDialog(dialog) == ContentDialogResult.Primary && opened.SameHandle(document))
                             await RunAction("export-passages");
                     }
                     break;
@@ -899,12 +904,12 @@ public sealed partial class PreviewWindow
             body.Children.Add(field);
         }
         body.Children.Add(note);
-        if (await ShowDialog(dialog) != ContentDialogResult.Primary || !ReferenceEquals(document, opened))
+        if (await ShowDialog(dialog) != ContentDialogResult.Primary || !opened.SameHandle(document))
             return;
         PreviewWireReview? range = field is null ? null : new(Start: (ulong)field.SelectionStart,
             End: (ulong)(field.SelectionStart + field.SelectionLength), Correction: review!.Scanned ? field.Text : null);
         if (await engine.Act(opened.Doc, "highlight", null, null, id, lifetime.Token, note.Text, range)
-            is PreviewWireEffectPassages result && ReferenceEquals(document, opened))
+            is PreviewWireEffectPassages result && opened.SameHandle(document))
         {
             savedMarks = result.Pages;
             DrawMarks();

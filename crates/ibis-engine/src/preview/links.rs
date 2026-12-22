@@ -4,6 +4,7 @@ use crate::library::{
     merge,
     store::{self, LocalLibrary, unavailable},
 };
+use crate::settings::LibrarySetting;
 use ibis_core::contract::{Csl, ErrorCode, ErrorReason, LibraryId};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::path::Path;
@@ -19,8 +20,12 @@ pub(super) fn local_library(settings: &Path) -> Result<Option<Box<Engine>>, Engi
     let Some(db) = LocalLibrary::existing(&crate::settings::library_root(settings)?)? else {
         return Ok(None);
     };
-    let snapshot = merge::committed(&db, &library_id(&db)?)?;
-    Ok(Some(Box::new(Engine::from_snapshot(Arc::new(snapshot)))))
+    committed(&db).map(Some)
+}
+
+fn committed(db: &Connection) -> Result<Box<Engine>, EngineError> {
+    let snapshot = merge::committed(db, &library_id(db)?)?;
+    Ok(Box::new(Engine::from_snapshot(Arc::new(snapshot))))
 }
 
 fn lookup(db: &Connection, doc: &PreviewDocument) -> Result<Option<ItemRef>, EngineError> {
@@ -36,34 +41,75 @@ fn lookup(db: &Connection, doc: &PreviewDocument) -> Result<Option<ItemRef>, Eng
         .transpose()
 }
 
-pub(super) fn restore(
-    doc: &mut PreviewDocument,
+// A proposal also checks for an existing link. The user can ask to link
+// before the optional restore job has even started.
+pub(super) fn prepare(
+    mut doc: Arc<PreviewDocument>,
     settings: &Path,
     engine: &Engine,
-    library: Option<&crate::settings::LibrarySetting>,
+    library: Option<&LibrarySetting>,
     profile: Option<&str>,
     cancel: &Cancellation,
-) -> Result<(), EngineError> {
-    let Some(db) = LocalLibrary::existing(&crate::settings::library_root(settings)?)? else {
-        return Ok(());
+    details: Option<impl FnOnce() -> Option<ibis_sources::pdf::PdfDetails>>,
+) -> Result<PreviewResult, EngineError> {
+    let db = LocalLibrary::existing(&crate::settings::library_root(settings)?)?;
+    let prior = match db.as_ref() {
+        Some(db) if db.table_exists(None, "reader_links").map_err(unavailable)? => lookup(db, &doc)?,
+        _ => None,
     };
-    if !db.table_exists(None, "reader_links").map_err(unavailable)? {
-        return Ok(());
+    if prior.is_none() && details.is_none() {
+        return Ok(PreviewResult::Restored(None));
     }
-    let Some(item) = lookup(&db, doc)? else {
-        return Ok(());
+    let is_local = match (&db, &prior) {
+        (Some(db), Some(item)) => item.library == library_id(db)?,
+        _ => false,
     };
-    if item.library == library_id(&db)? {
-        let local = Engine::from_snapshot(Arc::new(merge::committed(&db, &item.library)?));
-        doc.source.bind(&local, &item)?;
-        doc.local = Some(Box::new(local));
-    } else {
-        if let Some(library) = library {
-            crate::picker::open_library(engine, library, false, profile, cancel)?;
+    let local = db
+        .as_ref()
+        .filter(|_| is_local || details.is_some())
+        .map(committed)
+        .transpose()?;
+    if is_local && let (Some(item), Some(local)) = (&prior, &local) {
+        if local.snapshot()?.get(item).is_some() {
+            let info = Arc::make_mut(&mut doc);
+            info.source.bind(local, item)?;
+            info.local = true;
+            return Ok(PreviewResult::Restored(Some(doc)));
         }
-        doc.source.bind(engine, &item)?;
+        if details.is_none() {
+            return Ok(PreviewResult::Restored(None));
+        }
     }
-    Ok(())
+    let opened = match library {
+        Some(LibrarySetting::Bibtex(path)) => engine.open_file_id(path, cancel).map(Some),
+        Some(other) => crate::picker::open_library(engine, other, false, profile, cancel).map(|()| None),
+        None => Ok(None),
+    };
+    cancel.check()?;
+    let source_unavailable = opened.is_err();
+    let file = opened.unwrap_or_default();
+    if !is_local && let Some(item) = &prior {
+        // An unavailable or different library cannot attest that a record is gone.
+        if source_unavailable || file.as_ref().is_some_and(|id| id != &item.library) {
+            return Err(changed());
+        }
+        if engine.snapshot()?.get(item).is_some() {
+            Arc::make_mut(&mut doc).source.bind(engine, item)?;
+            return Ok(PreviewResult::Restored(Some(doc)));
+        }
+    }
+    let Some(details) = details else {
+        return Ok(PreviewResult::Restored(None));
+    };
+    let details = details().map(Box::new);
+    cancel.check()?;
+    Ok(PreviewResult::Link {
+        prior,
+        file,
+        details,
+        local,
+        source_unavailable,
+    })
 }
 
 pub(super) enum Choice<'a> {
@@ -79,8 +125,9 @@ pub(super) fn save(
     settings: &Path,
     doc: &mut PreviewDocument,
     engine: &Engine,
+    prior: Option<&ItemRef>,
     choice: Choice<'_>,
-) -> Result<ItemRef, EngineError> {
+) -> Result<(), EngineError> {
     let mut local = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
     let tx = local
         .db
@@ -92,20 +139,28 @@ pub(super) fn save(
         PRIMARY KEY(attachment,revision))",
     )
     .map_err(unavailable)?;
-    let prior = lookup(&tx, doc)?;
+    if lookup(&tx, doc)?.as_ref() != prior {
+        return Err(changed());
+    }
+    if let Some(old) = prior {
+        let current = if old.library == local.id {
+            merge::snapshot(&tx, store::read_objects(&tx, &local.id)?)?
+                .get(old)
+                .is_some()
+        } else {
+            engine.snapshot()?.get(old).is_some()
+        };
+        if current {
+            return Err(changed());
+        }
+    }
     let item = match choice {
         Choice::Existing(item, _) => item.clone(),
         Choice::Create(fields) => {
-            if prior.is_some() {
-                return Err(changed());
-            }
             let mut objects = store::read_objects(&tx, &local.id)?;
             store::save_in(&tx, &local.id, &mut objects, None, fields.clone(), None, None)?
         }
     };
-    if prior.as_ref().is_some_and(|old| old != &item) {
-        return Err(changed());
-    }
     let local = if item.library == local.id {
         let snapshot = merge::snapshot(&tx, store::read_objects(&tx, &local.id)?)?;
         Some(Engine::from_snapshot(Arc::new(snapshot)))
@@ -119,19 +174,18 @@ pub(super) fn save(
     {
         return Err(changed());
     }
-    if prior.is_none() {
-        tx.execute(
-            "INSERT INTO reader_links VALUES (?,?,?)",
-            params![
-                source.identity.as_str(),
-                doc.revision.as_str(),
-                serde_json::to_string(&item).map_err(unavailable)?
-            ],
-        )
-        .map_err(unavailable)?;
-    }
+    tx.execute(
+        "INSERT INTO reader_links VALUES (?,?,?)
+             ON CONFLICT(attachment,revision) DO UPDATE SET item=excluded.item",
+        params![
+            source.identity.as_str(),
+            doc.revision.as_str(),
+            serde_json::to_string(&item).map_err(unavailable)?
+        ],
+    )
+    .map_err(unavailable)?;
     tx.commit().map_err(unavailable)?;
     doc.source = source;
-    doc.local = local.map(Box::new);
-    Ok(item)
+    doc.local = local.is_some();
+    Ok(())
 }

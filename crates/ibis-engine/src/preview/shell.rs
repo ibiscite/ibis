@@ -49,6 +49,7 @@ enum ReplyTo {
     Select(Select),
     Act(Act),
     Link,
+    RestoreLink,
     ShareRegion,
     Print,
     ReadPage,
@@ -65,6 +66,7 @@ struct View {
     opening: u64,
     dialog: Option<Box<link::Dialog>>,
     link_turn: u64,
+    library_file: Option<PathBuf>,
     info: Option<Arc<PreviewDocument>>,
     pages: BTreeMap<u32, PageInfo>,
     confirmed: BTreeMap<u32, String>,
@@ -429,18 +431,34 @@ impl Shell {
                 if (act.review.is_some() || act.note.is_some()) && !matches!(act.action, Action::Highlight) {
                     return Err(ErrorCode::BadInput.into());
                 }
-                if matches!(act.action, Action::LinkReference)
+                let restore_only = matches!(act.action, Action::RestoreLink);
+                if restore_only
+                    || matches!(act.action, Action::LinkReference)
                     || (info.source.reference.is_none()
                         && matches!(
                             act.action,
                             Action::Cite | Action::CiteSelection | Action::CopyWithCitation
                         ))
                 {
-                    if info.source.reference.is_some()
-                        || self
-                            .pending
-                            .values()
-                            .any(|job| job.doc == doc && matches!(job.reply, ReplyTo::Link))
+                    if info.source.selected.is_some() {
+                        return Err(ErrorCode::BadInput.into());
+                    }
+                    if info.source.reference.is_some() {
+                        return view.linked(doc, cx.engine);
+                    }
+                    if restore_only
+                        && (view.dialog.is_some()
+                            || self
+                                .pending
+                                .values()
+                                .any(|job| job.doc == doc && matches!(job.reply, ReplyTo::Link | ReplyTo::RestoreLink)))
+                    {
+                        return Ok(Reply::Empty {});
+                    }
+                    if self
+                        .pending
+                        .values()
+                        .any(|job| job.doc == doc && matches!(job.reply, ReplyTo::Link))
                     {
                         return Err(ErrorCode::BadInput.into());
                     }
@@ -448,15 +466,22 @@ impl Shell {
                     if view.dialog.is_some() {
                         return view.link_reply(doc);
                     }
+                    let work = PreviewWork::Link {
+                        doc: info.clone(),
+                        restore_only,
+                        settings: cx.settings.into(),
+                        library: view.link_library(cx.library),
+                        profile: cx.profile,
+                    };
                     self.session.as_mut().ok_or_else(unavailable)?.use_engine(cx.engine);
                     return self.start(
                         doc,
-                        PreviewWork::Link {
-                            settings: cx.settings.into(),
-                            library: cx.library,
-                            profile: cx.profile,
+                        work,
+                        if restore_only {
+                            ReplyTo::RestoreLink
+                        } else {
+                            ReplyTo::Link
                         },
-                        ReplyTo::Link,
                     );
                 }
                 if matches!(act.action, Action::ReadPage | Action::Print) {
@@ -572,9 +597,10 @@ impl Shell {
             printed = None;
             quote = None;
         }
+        let explicit = open.library_file.map(PathBuf::from);
         let library = if item.is_some() && open.peek.is_none() {
-            open.library_file
-                .map(PathBuf::from)
+            explicit
+                .clone()
                 .map(crate::settings::LibrarySetting::Bibtex)
                 .or(cx.library.take())
         } else {
@@ -589,18 +615,22 @@ impl Shell {
         let view = session.view().map_err(|_| unavailable())?;
         self.next += 1;
         let doc = self.next;
-        self.views.insert(doc, (view, View::default()));
+        self.views.insert(
+            doc,
+            (
+                view,
+                View {
+                    library_file: explicit,
+                    ..View::default()
+                },
+            ),
+        );
         let work = PreviewWork::OpenConfigured {
             target,
             printed: printed.clone(),
             quote,
-            library: if standalone_file.is_some() {
-                cx.library.take()
-            } else {
-                library
-            },
+            library,
             profile: cx.profile.take(),
-            settings: standalone_file.as_ref().map(|_| cx.settings.to_owned()),
         };
         let result = self.start(
             doc,
@@ -842,7 +872,7 @@ impl Shell {
                 let reply = Reply::Open {
                     value: Box::new(Opened {
                         doc: pending.doc,
-                        identity: source.identity.clone(),
+                        identity: view.window_identity(source),
                         title: source.title.clone().unwrap_or_else(|| word("preview-window", &[])),
                         authors: source.authors.clone(),
                         year: source.year.clone(),
@@ -958,14 +988,7 @@ impl Shell {
                 view.print = Some((id, file));
                 Ok(effect(Effect::Print { path, lease: id }))
             }
-            (
-                ReplyTo::Link,
-                PreviewResult::Link {
-                    details,
-                    local,
-                    source_unavailable,
-                },
-            ) => view.begin_link(pending.doc, cx, details.as_deref(), local, source_unavailable),
+            (ReplyTo::Link | ReplyTo::RestoreLink, result) => view.finish_link(pending.doc, cx, result),
             (ReplyTo::Act(act), PreviewResult::Labels(labels)) => {
                 view.labels = Some(labels);
                 view.act(act, cx)
@@ -1240,7 +1263,8 @@ impl View {
             })
             .transpose()?;
         match act.action {
-            Action::LinkReference
+            Action::RestoreLink
+            | Action::LinkReference
             | Action::Print
             | Action::ReadPage
             | Action::Highlight
@@ -1325,7 +1349,7 @@ impl View {
         };
         self.authorize(cx.engine)?;
         if !matches!(act.action, Action::CopyWithCitation)
-            && info.local.is_none()
+            && !info.local
             && let Some(picker) = &mut cx.picker
         {
             picker.stage_preview(cx.engine, &item, locator.clone())?;
@@ -1350,11 +1374,14 @@ impl View {
             input_language: None,
             output_locale: cx.output_locale.clone(),
         };
-        let cite = info
-            .local
-            .as_deref()
-            .unwrap_or(cx.engine)
-            .cite(&request, &Cancellation::default())?;
+        let local;
+        let engine = if info.local {
+            local = links::local_library(cx.settings)?.ok_or_else(links::changed)?;
+            &*local
+        } else {
+            cx.engine
+        };
+        let cite = engine.cite(&request, &Cancellation::default())?;
         if let Some(selection) = selection.filter(|_| matches!(act.action, Action::CopyWithCitation)) {
             let quote = format!("“{}”", selection.text.trim());
             let text = format!("{quote} {}", cite.text);
@@ -1708,7 +1735,7 @@ mod tests {
                 .unwrap();
             View {
                 info: Some(Arc::new(PreviewDocument {
-                    local: None,
+                    local: false,
                     source,
                     revision,
                     pages: 10_000,
@@ -1837,7 +1864,7 @@ mod tests {
         let (source, revision, _) = engine.preview_snapshot(target, &cancel).unwrap();
         let mut view = View {
             info: Some(Arc::new(PreviewDocument {
-                local: None,
+                local: false,
                 source,
                 revision,
                 pages: 3,

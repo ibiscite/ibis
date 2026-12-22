@@ -5356,12 +5356,13 @@ public sealed partial record PreviewWireActRequest(
     [property: JsonPropertyName("selection")] ulong? Selection = null);
 
 [JsonConverter(typeof(PreviewWireActionConverter))]
-public enum PreviewWireAction { LinkReference, Cite, Copy, CopyWithCitation, CiteSelection, Share, Print, ReadPage, Highlight, Passages, ExportPassages, Open, Zotero }
+public enum PreviewWireAction { RestoreLink, LinkReference, Cite, Copy, CopyWithCitation, CiteSelection, Share, Print, ReadPage, Highlight, Passages, ExportPassages, Open, Zotero }
 
 internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireAction>
 {
     internal static PreviewWireAction? Parse(string? wire) => wire switch
     {
+        "restore-link" => PreviewWireAction.RestoreLink,
         "link-reference" => PreviewWireAction.LinkReference,
         "cite" => PreviewWireAction.Cite,
         "copy" => PreviewWireAction.Copy,
@@ -5380,6 +5381,7 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
 
     internal static string Wire(PreviewWireAction value) => value switch
     {
+        PreviewWireAction.RestoreLink => "restore-link",
         PreviewWireAction.LinkReference => "link-reference",
         PreviewWireAction.Cite => "cite",
         PreviewWireAction.Copy => "copy",
