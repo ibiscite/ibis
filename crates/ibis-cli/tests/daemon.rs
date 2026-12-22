@@ -2627,9 +2627,16 @@ fn shell_replies_are_captured_for_the_shells() {
     let bibliography = bibliography["citation"]["text"].as_str().unwrap();
     assert!(bibliography.contains("Invented Lantern") && bibliography.contains("Invented Bridge"));
     transcripts.push(("picker-deliver", held));
-    transcripts.push(("picker-delivery-receipt", shell_turn(engine, "picker/delivery-receipt", json!({
-        "delivery":"0123456789abcdef0123456789abcdef", "effect":{"outcome":"copied","reason":null},"attempted_paste":false,"language":"en-US"
-    }))));
+    transcripts.push((
+        "picker-delivery-receipt",
+        shell_turn(
+            engine,
+            "picker/delivery-receipt",
+            json!({
+                "delivery":"0123456789abcdef0123456789abcdef", "effect":{"outcome":"copied","reason":null}
+            }),
+        ),
+    ));
 
     transcripts.push((
         "write-lookup",
@@ -3966,7 +3973,7 @@ fn word_fields(home: &Home) {
 }
 
 fn word_receipt(id: &str) -> Value {
-    json!({"delivery":id,"effect":{"outcome":"word-inserted"},"attempted_paste":false,"language":"en-US"})
+    json!({"delivery":id,"effect":{"outcome":"word-inserted"}})
 }
 
 fn word_outcome(home: &Home) -> Value {
@@ -4641,8 +4648,7 @@ fn an_open_picker_updates_why_it_copies_when_paste_is_enabled() {
         "picker/delivery-receipt",
         json!({
             "delivery":"0123456789abcdef0123456789abcdef",
-            "effect":{"outcome":"copied","reason":grant["plan"]["reason"]},
-            "attempted_paste":false,"language":"en-US"
+            "effect":{"outcome":"copied","reason":grant["plan"]["reason"]}
         }),
     );
     let text = receipt["text"].as_str().unwrap();
@@ -4675,10 +4681,15 @@ fn explicit_copies_only_preview_the_matching_delivery_when_permitted() {
         write_frame(&mut picker.input, &json!("written")).unwrap();
         let receipt = |delivery: &str| {
             json!({
-                "delivery":delivery,"effect":{"outcome":"copied","reason":null},
-                "attempted_paste":false,"language":"en-US"
+                "delivery":delivery,"effect":{"outcome":"copied","reason":null}
             })
         };
+        let mut forged = receipt(&id);
+        forged["attempted_paste"] = json!(false);
+        assert_eq!(
+            picker.reply("picker/delivery-receipt", forged)["error"]["data"]["code"],
+            "bad-input"
+        );
         let mut wrong = receipt(&id);
         wrong["effect"] = json!({"outcome":"paste-sent"});
         assert_eq!(
@@ -4687,7 +4698,13 @@ fn explicit_copies_only_preview_the_matching_delivery_when_permitted() {
         );
         let other = picker.reply("picker/delivery-receipt", receipt(&"f".repeat(32)));
         assert_eq!(other["error"]["data"]["code"], "bad-input");
-        let result = picker.call("picker/delivery-receipt", receipt(&id));
+        // A shell cannot replace the grant's copy reason, even on recovery.
+        let mut copied = receipt(&id);
+        copied["effect"]["reason"] = json!("prior-paste");
+        let result = picker.call("picker/delivery-receipt", copied);
+        let restored = picker.call("write/lookup", json!({"operation":id}));
+        assert_eq!(restored["receipt"]["effect"], result["effect"]);
+        assert_eq!(result["effect"]["reason"], grant["plan"]["reason"]);
         assert_eq!(result["show"], show);
         assert_eq!(
             result["copied_text"],

@@ -135,10 +135,7 @@ fn picker_turn(params: &Value) -> bool {
         }
         Some(ShellMethod::Deliver) => p["intent"]["action"] == "return",
         Some(ShellMethod::DeliveryReceipt) => {
-            p["attempted_paste"] == false
-                && p["target_label"].is_null()
-                && p["word_refused"] != true
-                && p["word_automation_denied"] != true
+            p["word_automation_denied"] != true
                 && serde_json::from_value(p["effect"].clone())
                     .is_ok_and(|effect| ibis_engine::picker::connection::held_effect(true, effect))
         }
@@ -494,7 +491,7 @@ mod tests {
         ] {
             assert_eq!(
                 picker_turn(&json!({"frame":{"method":"picker/delivery-receipt","params":{
-                    "effect": effect, "attempted_paste": false
+                    "effect": effect
                 }}})),
                 allowed
             );
@@ -504,7 +501,7 @@ mod tests {
         assert!(!picker_turn(&json!({"acknowledge":"held","libraryChanged":1})));
         assert!(picker_turn(&json!({"acknowledge":"held"})));
         assert!(picker_turn(&json!({"frame":{"method":"picker/delivery-receipt",
-            "params":{"attempted_paste":false, "effect":{"outcome":"write-failed"}}}})));
+            "params":{"effect":{"outcome":"write-failed"}}}})));
         assert!(!picker_turn(&json!({"libraryChanged":1})));
         assert!(picker_turn(
             &json!({"frame":{"method":"library/open","params":{"presentation":{"word_pane":true}}}})

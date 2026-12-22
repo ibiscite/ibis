@@ -36,13 +36,13 @@ use ibis_core::contract::citation::{DisplayTree, Script};
 use ibis_core::contract::diagnostics::ShellFacts;
 use ibis_core::contract::home::{HomeReference, HomeSection};
 use ibis_core::contract::picker::{
-    DeliveryAction, DeliveryEffect, DeliveryIntent, DestinationSend, NoticeFeedback, NoticePrompt, PasteUncertainty,
-    PickerAction, PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest,
-    PickerDeliveryReceiptRequest, PickerDragRequest, PickerEditTarget, PickerEffect, PickerEmptyKind,
-    PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
-    PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek,
-    PickerPeekRequest, PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerSection,
-    PickerSectionKind, PickerShelf, PickerState, PickerStayRule, PickerSuggestionKind, TrayLibraryCommand,
+    DeliveryAction, DeliveryEffect, DeliveryIntent, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
+    PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest, PickerDeliveryReceiptRequest,
+    PickerDragRequest, PickerEditTarget, PickerEffect, PickerEmptyKind, PickerEnterAction, PickerEntry,
+    PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent, PickerLibraryCondition, PickerLocator,
+    PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek, PickerPeekRequest,
+    PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu, PickerSection, PickerSectionKind, PickerShelf,
+    PickerState, PickerStayRule, PickerSuggestionKind, TrayLibraryCommand,
 };
 use ibis_core::contract::settings::{
     Accent, Appearance, Density, PickerSize, Preference, PreferenceValue, SearchIcon, SettingsResult, TextSize,
@@ -1561,6 +1561,7 @@ struct Picker {
     escape_held: Cell<bool>,
     /// The pin and size on the engine's latest screen.
     keep_open: Cell<bool>,
+    copy_confirmation: RefCell<Option<String>>,
     screen_size: Cell<Option<PickerSize>>,
     /// A dialog of another process (the file chooser portal) is open over the picker.
     outside: Cell<u32>,
@@ -1619,7 +1620,6 @@ struct Picker {
     sample_button: gtk::Button,
     empty_others: [gtk::Button; 3],
     empty_other_actions: [Cell<Option<PickerActionId>>; 3],
-    replace_library: gtk::Button,
     empty_icon: gtk::Image,
     empty_card: gtk::Box,
     empty_actions: adw::WrapBox,
@@ -1847,11 +1847,6 @@ impl Picker {
             .build();
         empty_card.append(&empty_icon);
         empty_card.append(&empty_text);
-        let replace_library = gtk::Button::builder()
-            .label(word("picker-native-settings-replace-library"))
-            .visible(false)
-            .css_classes(["pill"])
-            .build();
         let sample_button = gtk::Button::builder().visible(false).css_classes(["pill"]).build();
         // The engine's other ways out, such as Open Library or Clear Search.
         let empty_others = [(); 3].map(|_| gtk::Button::builder().visible(false).css_classes(["pill"]).build());
@@ -1866,7 +1861,6 @@ impl Picker {
         for button in &empty_others {
             empty_actions.append(button);
         }
-        empty_actions.append(&replace_library);
         empty_text.append(&empty_title);
         empty_text.append(&empty_detail);
         empty_text.append(&empty_actions);
@@ -2134,6 +2128,7 @@ impl Picker {
             stay_rules: RefCell::default(),
             escape_held: Cell::default(),
             keep_open: Cell::new(false),
+            copy_confirmation: RefCell::default(),
             screen_size: Cell::default(),
             outside: Cell::new(0),
             search,
@@ -2188,7 +2183,6 @@ impl Picker {
             sample_button,
             empty_others,
             empty_other_actions: Default::default(),
-            replace_library,
             empty_icon,
             empty_card,
             empty_actions,
@@ -2598,11 +2592,6 @@ impl Picker {
             #[weak(rename_to = picker)]
             self,
             move |_| picker.open_chooser(picker.locating.get())
-        ));
-        self.replace_library.connect_clicked(glib::clone!(
-            #[weak(rename_to = picker)]
-            self,
-            move |_| picker.open_chooser(false)
         ));
         self.add_reference.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
@@ -3122,6 +3111,7 @@ impl Picker {
 
     fn settings_saved(self: &Rc<Self>, state: &SettingsResult) {
         self.delivery.configured(state);
+        self.copy_confirmation.replace(state.copy_confirmation.clone());
         tray::settings(state);
         let saved = &state.preferences;
         let resize = self.picker_size.get() != saved.picker_size && self.screen_size.get().is_some();
@@ -4256,7 +4246,7 @@ impl Picker {
                             reason: if pasting {
                                 Some(CopyReason::PasteUnavailable)
                             } else {
-                                grant.plan.reason
+                                None
                             },
                         }
                     } else {
@@ -4317,10 +4307,6 @@ impl Picker {
                         let request = (!to_editor).then(|| PickerDeliveryReceiptRequest {
                             delivery,
                             effect,
-                            attempted_paste: pasting,
-                            target_label: grant.plan.target_label,
-                            language: catalogue::language(),
-                            word_refused: false,
                             word_automation_denied: false,
                         });
                         let receipt = stream.acknowledge(accepted, request);
@@ -4408,20 +4394,10 @@ impl Picker {
                             picker.connection_lost(false);
                         }
                     } else {
-                        let message = match effect {
-                            DeliveryEffect::Unknown { .. } => Some("picker-delivery-partial-input"),
-                            DeliveryEffect::PasteSent {} => Some("picker-delivery-app-unconfirmed-generic"),
-                            DeliveryEffect::DestinationSent { send, copied } => Some(match (send, copied) {
-                                (DestinationSend::Confirmed, true) => "picker-delivery-app-confirmed-generic",
-                                (DestinationSend::Confirmed, false) => "picker-delivery-sent-copy-failed",
-                                (DestinationSend::Unconfirmed, true) => "picker-delivery-app-unconfirmed-generic",
-                                (DestinationSend::Unconfirmed, false) => "picker-delivery-app-unconfirmed-copy-failed",
-                            }),
-                            _ => None,
-                        };
-                        if same_presentation && let Some(id) = message {
-                            let text = word(id);
-                            picker.receipt.show(&text, true);
+                        if same_presentation {
+                            picker
+                                .receipt
+                                .show(&ibis_engine::picker::disconnected_receipt(effect).text, true);
                         }
                         picker.connection_lost(false);
                     }
@@ -4810,9 +4786,6 @@ impl Picker {
                 self.locating.set(action.id == PickerActionId::LocateLibrary);
                 self.choose_library.set_sensitive(action.enabled);
             }
-            self.replace_library.set_visible(
-                empty.is_some_and(|empty| matches!(empty.kind, PickerEmptyKind::Missing) && empty.secondary.is_none()),
-            );
             style(&self.choose_library, choose.map(|action| action.id));
             style(&self.sample_button, sample.map(|action| action.id));
             // The engine's other choices, such as Open Library and Clear Search.
@@ -5396,6 +5369,7 @@ impl Picker {
     /// The one executor for what a reply asks: run a command, copy what a row command
     /// made, or open its PDF or Zotero item.
     fn perform_effect(self: &Rc<Self>, effect: PickerEffect) {
+        let copying = matches!(effect, PickerEffect::CopyCitation { .. } | PickerEffect::Copy { .. });
         let done = match effect {
             PickerEffect::Run { action } => {
                 self.run_effect_command(action);
@@ -5456,6 +5430,13 @@ impl Picker {
                 true
             }
         };
+        if done
+            && copying
+            && let Some(message) = self.copy_confirmation.borrow().as_ref()
+        {
+            self.search
+                .announce(message, gtk::AccessibleAnnouncementPriority::Medium);
+        }
         if !done {
             self.set_status(&word("picker-native-request-failed"));
         }

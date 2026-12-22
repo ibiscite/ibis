@@ -225,6 +225,23 @@ export function csharpBindings(schemas, adjacent, actionIds) {
       `        Call(EngineMethods.${member}, request, token);`),
     "}",
     "",
+    ...schemas.filter(({ minimum }) => minimum).map(({ minimum, held_failure }) => [
+      "public sealed partial record DeliveryReceipt",
+      "{",
+      "    internal static DeliveryReceipt Disconnected(DeliveryEffect effect, bool held) =>",
+      "        new(false, effect, true, true, SettingsDeclaration.Text(effect switch",
+      "        {",
+      ...minimum.map(([{ outcome, send, copied, reason, uncertainty }, word]) => {
+        const pattern = send ? ` { Send: DestinationSend.${pascal(send)}, Copied: ${copied} }` :
+          uncertainty ? ` { Uncertainty: PasteUncertainty.${pascal(uncertainty)} }` :
+          reason ? ` { Reason: CopyReason.${pascal(reason)} }` : "";
+        const label = outcome === "write-failed" ? `held ? ${quoted(held_failure)} : ${quoted(word)}` : quoted(word);
+        return `            DeliveryEffect${pascal(outcome)}${pattern} => ${label},`;
+      }),
+      '            _ => throw new InvalidDataException(nameof(DeliveryEffect)),',
+      "        }));",
+      "}", "",
+    ].join("\n")),
     "// Computed members that shells add in partial records never reach the wire.",
     "[JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, IgnoreReadOnlyProperties = true)]",
     ...serializable.map((name) => `[JsonSerializable(typeof(${name}))]`),

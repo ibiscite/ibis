@@ -405,6 +405,8 @@ macro_rules! rows {
                     "turn": Turn::$turn,
                     "deadline": Deadline::$deadline,
                     "deadline_ms": Deadline::$deadline.millis(),
+                    "minimum": (Self::$shell == Self::DeliveryReceipt).then_some(crate::picker::delivery::MINIMUM),
+                    "held_failure": (Self::$shell == Self::DeliveryReceipt).then_some("wordInsertFailed"),
                     "ack": (Turn::$turn == Turn::Held).then(|| schema_for!(DeliveryAck)),
                     "docs": concat!($($shell_doc),+).trim(),
                     "params": Self::$shell.params_schema(),

@@ -12,8 +12,9 @@ import subprocess
 import sys
 import threading
 
-from com.sun.star.awt.MessageBoxButtons import BUTTONS_OK
-from com.sun.star.awt.MessageBoxType import INFOBOX
+from com.sun.star.awt.MessageBoxButtons import BUTTONS_OK, BUTTONS_YES_NO, DEFAULT_BUTTON_NO
+from com.sun.star.awt.MessageBoxResults import YES
+from com.sun.star.awt.MessageBoxType import INFOBOX, QUERYBOX
 from com.sun.star.awt.PosSize import POS
 from ibis_writer import Writer, WriterError
 # Ibis writes this module when it builds the add-on: the words shown in Writer,
@@ -45,7 +46,7 @@ def hidden():
     return {"creationflags": 0x08000000} if sys.platform == "win32" else {}
 
 
-def say(text):
+def message_box(text, question=False):
     context = XSCRIPTCONTEXT.getComponentContext()  # noqa: F821 (given by LibreOffice)
     toolkit = context.ServiceManager.createInstanceWithContext("com.sun.star.awt.Toolkit", context)
     document = XSCRIPTCONTEXT.getDocument()  # noqa: F821
@@ -53,7 +54,12 @@ def say(text):
         parent = document.getCurrentController().getFrame().getContainerWindow()
     except AttributeError:
         parent = toolkit.getDesktopWindow()
-    toolkit.createMessageBox(parent, INFOBOX, BUTTONS_OK, WORDS["title"], text).execute()
+    kind, buttons = (QUERYBOX, BUTTONS_YES_NO | DEFAULT_BUTTON_NO) if question else (INFOBOX, BUTTONS_OK)
+    return toolkit.createMessageBox(parent, kind, buttons, WORDS["title"], text).execute()
+
+
+def say(text):
+    message_box(text)
 
 
 def writer_document():
@@ -149,6 +155,7 @@ def edit(command, *args):
     writer = Writer(document, live=True)
     actions = {
         "read": writer.read,
+        "confirm_zotero": lambda: message_box(WORDS["adopt-zotero"], question=True) == YES,
         "selected": writer.selected,
         "dialog": dialog,
         "convert": writer.convert,

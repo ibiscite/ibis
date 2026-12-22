@@ -684,6 +684,29 @@ enum HomeCancelMethod: PickerRPC {
     typealias Reply = HomeJobState
 }
 
+extension DeliveryReceipt {
+    static func disconnected(_ effect: DeliveryEffect, held: Bool) -> Self {
+        let word: PickerWord = switch effect {
+        case .copied(.clipboardChanged): .deliveryClipboardChanged
+        case .copied(.priorPaste): .deliveryPriorPaste
+        case .copied: .copied
+        case .pasteSent: .deliveryAppUnconfirmedGeneric
+        case .wordInserted: .wordInserted
+        case .destinationSent(true, .confirmed): .deliveryAppConfirmedGeneric
+        case .destinationSent(false, .confirmed): .deliverySentCopyFailed
+        case .destinationSent(true, .unconfirmed): .deliveryAppUnconfirmedGeneric
+        case .destinationSent(false, .unconfirmed): .deliveryAppUnconfirmedCopyFailed
+        case .unknown(.ctrlHeld): .deliveryCtrlHeld
+        case .unknown(.vHeld): .deliveryVHeld
+        case .unknown(.ctrlAndVHeld): .deliveryCtrlAndVHeld
+        case .unknown(.wordField): .wordFieldUnconfirmed
+        case .unknown(.partialInput): .deliveryPartialInput
+        case .writeFailed: held ? .wordInsertFailed : .deliveryWriteFailed
+        }
+        return Self(copiedText: nil, countsForLogin: false, effect: effect, fix: nil, needsAttention: true, show: true, text: PickerWords.text(word))
+    }
+}
+
 extension EngineClient {
     func requestPickerHello(_ request: PickerHelloRequest) async throws -> PickerHelloResult {
         try await sendRead(PickerHelloMethod.self, request)
@@ -1298,6 +1321,7 @@ enum ChangePresentation: String, Codable, Hashable, Sendable {
 struct ChangeSet: Codable, Hashable, Sendable {
     let apply: String
     let confirm: Fingerprint
+    let destructive: Bool
     let diff: String
     let entries: [EntryChange]
     let file: String
@@ -3949,22 +3973,14 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
 }
 
 struct PickerDeliveryReceiptRequest: Codable, Hashable, Sendable {
-    let attemptedPaste: Bool
     let delivery: DeliveryId
     let effect: DeliveryEffect
-    let language: Language
-    let targetLabel: String?
     let wordAutomationDenied: Bool?
-    let wordRefused: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case attemptedPaste = "attempted_paste"
         case delivery = "delivery"
         case effect = "effect"
-        case language = "language"
-        case targetLabel = "target_label"
         case wordAutomationDenied = "word_automation_denied"
-        case wordRefused = "word_refused"
     }
 }
 
@@ -7303,6 +7319,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let buildNumber: String?
     let changedRows: [SettingsRowId]
     let citationLocale: String?
+    let copyConfirmation: String?
     let defaultFormat: String?
     let defaultKeyFormat: String?
     let editorEndpoint: SettingsEditorEndpoint
@@ -7350,6 +7367,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case buildNumber = "build_number"
         case changedRows = "changed_rows"
         case citationLocale = "citation_locale"
+        case copyConfirmation = "copy_confirmation"
         case defaultFormat = "default_format"
         case defaultKeyFormat = "default_key_format"
         case editorEndpoint = "editor_endpoint"

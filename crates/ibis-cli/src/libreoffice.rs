@@ -257,6 +257,14 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
 }
 
 impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
+    fn confirm_zotero(&mut self) -> Result<(), Problem> {
+        if self.ask(json!({"action":"confirm_zotero"}))? == true {
+            Ok(())
+        } else {
+            Err(Problem::Refused("cancelled".into()))
+        }
+    }
+
     fn read(&mut self) -> Result<Snapshot, Problem> {
         let mut read = self.ask(json!({ "action": "read" }))?;
         let pieces = serde_json::from_value(read["properties"].take()).map_err(|_| Problem::Word(None))?;

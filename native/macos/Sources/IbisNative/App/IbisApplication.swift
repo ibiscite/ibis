@@ -103,7 +103,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             }
         }
         store.birdLooksUp = { [weak self] in self?.statusMenu.lookUp() }
-        store.didReceiveDelivery = { text, _, _ in
+        store.didReceiveDelivery = { text, _ in
             // A closed picker has no notice line. Announce the outcome without
             // opening another panel or putting the copied citation on screen.
             NoticeHUD.announce(text)

@@ -254,6 +254,61 @@ fn delivery_words(language: Language, system: System, app: Option<&str>, id: &st
     )
 }
 
+/// Copies made by row actions have no citation ticket. Never echo their payload.
+pub(crate) fn copy_confirmation(language: Language, enabled: bool) -> Option<String> {
+    enabled.then(|| delivery_words(language, crate::SYSTEM, None, "picker-delivery-copied", "explicit-copy"))
+}
+
+/// A lost reply permits only a private, target-free announcement. No retries,
+/// clipboard content, login credit, or follow-up actions. The generated clients
+/// use this same table. A copy without a specific warning matches last.
+#[rustfmt::skip]
+pub(crate) const MINIMUM: &[(DeliveryEffect, &str)] = &{
+    use DeliveryEffect::*;
+    use DestinationSend::*;
+    use PasteUncertainty::*;
+    [
+        (Copied { reason: Some(CopyReason::ClipboardChanged) }, "deliveryClipboardChanged"),
+        (Copied { reason: Some(CopyReason::PriorPaste) }, "deliveryPriorPaste"),
+        (Copied { reason: None }, "copied"),
+        (PasteSent {}, "deliveryAppUnconfirmedGeneric"),
+        (WordInserted {}, "wordInserted"),
+        (DestinationSent { send: Confirmed, copied: true }, "deliveryAppConfirmedGeneric"),
+        (DestinationSent { send: Confirmed, copied: false }, "deliverySentCopyFailed"),
+        (DestinationSent { send: Unconfirmed, copied: true }, "deliveryAppUnconfirmedGeneric"),
+        (DestinationSent { send: Unconfirmed, copied: false }, "deliveryAppUnconfirmedCopyFailed"),
+        (Unknown { uncertainty: CtrlHeld }, "deliveryCtrlHeld"),
+        (Unknown { uncertainty: VHeld }, "deliveryVHeld"),
+        (Unknown { uncertainty: CtrlAndVHeld }, "deliveryCtrlAndVHeld"),
+        (Unknown { uncertainty: WordField }, "wordFieldUnconfirmed"),
+        (Unknown { uncertainty: PartialInput }, "deliveryPartialInput"),
+        (WriteFailed {}, "deliveryWriteFailed"),
+    ]
+};
+
+pub fn disconnected_receipt(effect: DeliveryEffect) -> DeliveryReceipt {
+    let words = super::shell_words(crate::catalogue::language());
+    let key = MINIMUM
+        .iter()
+        .find(|(pattern, _)| {
+            *pattern == effect
+                || matches!(
+                    (pattern, effect),
+                    (DeliveryEffect::Copied { reason: None }, DeliveryEffect::Copied { .. })
+                )
+        })
+        .map_or("disconnected", |(_, key)| *key);
+    DeliveryReceipt {
+        effect,
+        text: words[key].clone(),
+        show: true,
+        needs_attention: true,
+        copied_text: None,
+        fix: None,
+        counts_for_login: false,
+    }
+}
+
 pub(super) fn permission_fix(system: System, reason: Option<CopyReason>) -> Option<PickerFix> {
     (system == System::Macos
         && matches!(
@@ -282,7 +337,7 @@ pub fn held_effect(field: bool, effect: DeliveryEffect) -> bool {
 pub(super) enum Expected {
     Held(bool),
     Sent(DestinationSend, bool),
-    Clipboard(DeliveryAction),
+    Clipboard(DeliveryAction, Option<CopyReason>),
     Failed,
 }
 
@@ -293,7 +348,7 @@ impl Expected {
         }
         match ack {
             DeliveryAck::Held => Self::Held(grant.word.is_some()),
-            DeliveryAck::Written => Self::Clipboard(grant.plan.action),
+            DeliveryAck::Written => Self::Clipboard(grant.plan.action, grant.plan.reason),
             DeliveryAck::Declined => Self::Failed,
         }
     }
@@ -303,7 +358,7 @@ impl Expected {
             Self::Held(field) => held_effect(field, effect),
             Self::Sent(send, copied) => effect == DeliveryEffect::DestinationSent { send, copied },
             Self::Failed => effect == DeliveryEffect::WriteFailed {},
-            Self::Clipboard(action) => match effect {
+            Self::Clipboard(action, _) => match effect {
                 DeliveryEffect::Copied { .. } => true,
                 DeliveryEffect::PasteSent {} => action == DeliveryAction::Paste,
                 DeliveryEffect::Unknown { uncertainty } => {
@@ -315,14 +370,67 @@ impl Expected {
     }
 }
 
+/// The grant owns the target and paste decision. Only the native outcome
+/// and an OS permission refusal come back across the wire.
+pub(super) struct Granted {
+    pub id: ibis_core::contract::picker::DeliveryId,
+    pub expected: Expected,
+    pub text: String,
+    pub project_notice: Option<String>,
+    pub target_label: Option<String>,
+    pub language: Language,
+}
+
+impl Granted {
+    /// Normalize before saving the outcome so a lost reply cannot change its reason.
+    pub fn validate(&self, report: &mut PickerDeliveryReceiptRequest) -> Result<(), ErrorCode> {
+        if self.id != report.delivery || !self.expected.accepts(report.effect) {
+            return Err(ErrorCode::BadInput);
+        }
+        if let Expected::Clipboard(DeliveryAction::Copy, reason) = self.expected {
+            report.effect = DeliveryEffect::Copied { reason };
+        }
+        Ok(())
+    }
+
+    pub fn finish(
+        self,
+        report: PickerDeliveryReceiptRequest,
+        preferences: &settings::Portable,
+    ) -> (DeliveryReceipt, Option<String>) {
+        let effect = report.effect;
+        let facts = ReceiptFacts {
+            effect,
+            language: self.language,
+            target_label: self.target_label,
+            attempted_paste: matches!(self.expected, Expected::Clipboard(DeliveryAction::Paste, _)),
+            word_refused: matches!(self.expected, Expected::Held(_))
+                && matches!(effect, DeliveryEffect::WriteFailed {}),
+            word_automation_denied: report.word_automation_denied,
+        };
+        (
+            receipt(crate::SYSTEM, facts, preferences, Some(self.text)),
+            self.project_notice,
+        )
+    }
+}
+
+pub(super) struct ReceiptFacts {
+    pub effect: DeliveryEffect,
+    pub language: Language,
+    pub target_label: Option<String>,
+    pub attempted_paste: bool,
+    pub word_refused: bool,
+    pub word_automation_denied: bool,
+}
+
 pub(super) fn receipt(
     system: System,
-    request: PickerDeliveryReceiptRequest,
+    request: ReceiptFacts,
     preferences: &settings::Portable,
     delivered_text: Option<String>,
 ) -> DeliveryReceipt {
-    let PickerDeliveryReceiptRequest {
-        delivery: _,
+    let ReceiptFacts {
         effect,
         target_label,
         attempted_paste,
@@ -471,11 +579,10 @@ pub(super) fn resolve_write(
         .lookup(&request)
         .map_err(|_| ErrorCode::SourceUnavailable)?
         .ok_or(ErrorCode::NotFound)?;
-    let receipt = outcome.effect.and_then(|effect| {
+    let receipt = outcome.effect.map(|effect| {
         let mut restored = receipt(
             crate::SYSTEM,
-            PickerDeliveryReceiptRequest {
-                delivery: request.operation.try_into().ok()?,
+            ReceiptFacts {
                 effect,
                 target_label: None,
                 attempted_paste: !matches!(effect, DeliveryEffect::Copied { reason: None }),
@@ -487,7 +594,7 @@ pub(super) fn resolve_write(
             None,
         );
         restored.counts_for_login = false;
-        Some(restored)
+        restored
     });
     Ok(WriteResolution { outcome, receipt })
 }
@@ -886,6 +993,30 @@ mod tests {
         assert_eq!(
             context.write_plan(Copy, DeliveryIntent::Copy {}, true),
             Write::Clipboard
+        );
+    }
+
+    #[test]
+    fn offline_receipts_do_not_repeat_text_or_offer_a_second_effect() {
+        for &(effect, key) in MINIMUM {
+            let receipt = disconnected_receipt(effect);
+            assert_eq!(receipt.effect, effect);
+            assert_eq!(
+                receipt.text,
+                super::super::shell_words(crate::catalogue::language())[key]
+            );
+            assert!(receipt.show && receipt.needs_attention && receipt.copied_text.is_none());
+            assert!(!receipt.counts_for_login && receipt.fix.is_none());
+        }
+        assert_eq!(copy_confirmation(Language::English, false), None);
+        assert!(
+            copy_confirmation(Language::English, true)
+                .unwrap()
+                .contains(if crate::SYSTEM == System::Macos {
+                    "\u{2318}V"
+                } else {
+                    "Ctrl+V"
+                })
         );
     }
 

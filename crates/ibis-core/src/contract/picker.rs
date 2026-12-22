@@ -757,11 +757,6 @@ pub struct DeliveryReceipt {
 pub struct PickerDeliveryReceiptRequest {
     pub delivery: DeliveryId,
     pub effect: DeliveryEffect,
-    pub target_label: Option<String>,
-    pub attempted_paste: bool,
-    pub language: Language,
-    #[serde(default)]
-    pub word_refused: bool,
     /// macOS denied automation permission before Word could write.
     #[serde(default)]
     pub word_automation_denied: bool,

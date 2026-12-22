@@ -40,12 +40,6 @@ pub(super) fn passages(
         return read(settings, &doc.source.identity, &doc.revision, doc.pages);
     };
     let mut db = store::LocalLibrary::connect(&crate::settings::library_root(settings)?)?.db;
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS passages(
-        attachment TEXT NOT NULL, revision TEXT NOT NULL, id TEXT NOT NULL, data BLOB NOT NULL,
-        PRIMARY KEY(attachment,revision,id))",
-    )
-    .map_err(store::unavailable)?;
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(store::unavailable)?;
@@ -78,9 +72,6 @@ pub(crate) fn read(
     let Some(db) = store::LocalLibrary::existing(&crate::settings::library_root(settings)?)? else {
         return Ok(Vec::new());
     };
-    if !db.table_exists(None, "passages").map_err(store::unavailable)? {
-        return Ok(Vec::new());
-    }
     list(&db, attachment.as_str(), revision.as_str(), count)
 }
 

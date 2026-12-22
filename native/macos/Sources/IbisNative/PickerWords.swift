@@ -63,7 +63,6 @@ enum PickerWord {
     case commands
     case compact
     case copied
-    case copiedPaste
     case copiedScreenshot
     case copyCitation
     case copyDiagnostics
@@ -82,10 +81,10 @@ enum PickerWord {
     case deliveryCtrlAndVHeld
     case deliveryCtrlHeld
     case deliveryPartialInput
-    case deliveryPasteSent
     case deliveryPriorPaste
     case deliverySentCopyFailed
     case deliveryVHeld
+    case deliveryWriteFailed
     case density
     case details
     case detailsAdd
@@ -105,6 +104,7 @@ enum PickerWord {
     case editorDeliveryUnconfirmed
     case findSource
     case format
+    case formatBackToReferences
     case formatDefault
     case formatForOne
     case formatForget
@@ -1100,7 +1100,6 @@ enum PickerWords {
             .commands: "الأوامر",
             .compact: "مضغوطة",
             .copied: "نُسخ",
-            .copiedPaste: "نُسخ. اضغط ⌘V للصق.",
             .copiedScreenshot: "من لقطة الشاشة التي نسختها.",
             .copyCitation: "انسخ الاستشهاد",
             .copyDiagnostics: "انسخ التشخيصات",
@@ -1119,10 +1118,10 @@ enum PickerWords {
             .deliveryCtrlAndVHeld: "أرسل Ibis اللصق. اضغط Ctrl وحرّره، ثم V، واحذف حرف v الذي يكتبه.",
             .deliveryCtrlHeld: "أرسل Ibis اللصق. اضغط Ctrl وحرّره قبل الكتابة.",
             .deliveryPartialInput: "تعذّر على Ibis إكمال اللصق. تحقّق من مستندك قبل إعادة المحاولة.",
-            .deliveryPasteSent: "أُرسل اللصق.",
             .deliveryPriorPaste: "ربما أُرسل لصقٌ بالفعل.",
             .deliverySentCopyFailed: "أُدرج الاستشهاد في التطبيق. تعذّر على Ibis نسخ الاستشهاد.",
             .deliveryVHeld: "أرسل Ibis اللصق. اضغط V وحرّره، ثم احذف حرف v الذي يكتبه.",
+            .deliveryWriteFailed: "لم تقبل الحافظة الاستشهاد. حاول مجددًا.",
             .density: "كثافة الصفوف",
             .details: "تفاصيل الاستشهاد",
             .detailsAdd: "أضف مرجعًا",
@@ -1142,6 +1141,7 @@ enum PickerWords {
             .editorDeliveryUnconfirmed: "تعذّر على Ibis التأكّد من وصول الاستشهاد إلى المحرّر.",
             .findSource: "ابحث…",
             .format: "التنسيق",
+            .formatBackToReferences: "عُد إلى المراجع",
             .formatDefault: "التنسيق الافتراضي",
             .formatForOne: "هذا اللصق فقط",
             .formatForget: "انسَ التنسيق لـ \u{2068}{IBIS_VALUE}\u{2069}",
@@ -2069,7 +2069,6 @@ enum PickerWords {
             .commands: "Commands",
             .compact: "Compact",
             .copied: "Copied",
-            .copiedPaste: "Copied. Press ⌘V to paste.",
             .copiedScreenshot: "From your copied screenshot.",
             .copyCitation: "Copy Citation",
             .copyDiagnostics: "Copy Diagnostics",
@@ -2088,10 +2087,10 @@ enum PickerWords {
             .deliveryCtrlAndVHeld: "Ibis sent paste. Press and release Ctrl, then V, and delete the v it types.",
             .deliveryCtrlHeld: "Ibis sent paste. Press and release Ctrl before typing.",
             .deliveryPartialInput: "Ibis couldn’t finish sending paste. Check your document before retrying.",
-            .deliveryPasteSent: "Paste sent.",
             .deliveryPriorPaste: "A paste may already have been sent.",
             .deliverySentCopyFailed: "Cited in the app. Ibis couldn’t copy the citation.",
             .deliveryVHeld: "Ibis sent paste. Press and release V, then delete the v it types.",
+            .deliveryWriteFailed: "The clipboard didn’t accept the citation. Try again.",
             .density: "Row density",
             .details: "Citation Details",
             .detailsAdd: "Add Reference",
@@ -2111,6 +2110,7 @@ enum PickerWords {
             .editorDeliveryUnconfirmed: "Ibis couldn’t confirm that the editor received the citation.",
             .findSource: "Find…",
             .format: "Format",
+            .formatBackToReferences: "Back to References",
             .formatDefault: "Default format",
             .formatForOne: "This paste only",
             .formatForget: "Forget format for \u{2068}{IBIS_VALUE}\u{2069}",
@@ -3038,7 +3038,6 @@ enum PickerWords {
             .commands: "Comandos",
             .compact: "Compacto",
             .copied: "Copiado",
-            .copiedPaste: "Copiado. Pulsa ⌘V para pegar.",
             .copiedScreenshot: "De la captura de pantalla que has copiado.",
             .copyCitation: "Copiar cita",
             .copyDiagnostics: "Copiar diagnóstico",
@@ -3057,10 +3056,10 @@ enum PickerWords {
             .deliveryCtrlAndVHeld: "Ibis ha enviado el comando Pegar. Pulsa y suelta Ctrl y después V. Borra la «v» que aparezca.",
             .deliveryCtrlHeld: "Ibis ha enviado el comando Pegar. Pulsa y suelta Ctrl antes de escribir.",
             .deliveryPartialInput: "Ibis no pudo completar el pegado. Revisa el documento antes de volver a intentarlo.",
-            .deliveryPasteSent: "Se ha enviado el comando Pegar.",
             .deliveryPriorPaste: "Es posible que Ibis ya haya enviado el comando Pegar.",
             .deliverySentCopyFailed: "Cita insertada en la aplicación. Ibis no pudo copiarla.",
             .deliveryVHeld: "Ibis ha enviado el comando Pegar. Pulsa y suelta V y borra la «v» que aparezca.",
+            .deliveryWriteFailed: "El portapapeles no aceptó la cita. Inténtalo de nuevo.",
             .density: "Densidad de las filas",
             .details: "Detalles de la cita",
             .detailsAdd: "Añadir referencia",
@@ -3080,6 +3079,7 @@ enum PickerWords {
             .editorDeliveryUnconfirmed: "Ibis no pudo confirmar que el editor recibiera la cita.",
             .findSource: "Localizar…",
             .format: "Formato",
+            .formatBackToReferences: "Volver a las referencias",
             .formatDefault: "Formato por omisión",
             .formatForOne: "Solo esta vez",
             .formatForget: "Borrar el formato guardado para \u{2068}{IBIS_VALUE}\u{2069}",
@@ -4007,7 +4007,6 @@ enum PickerWords {
             .commands: "コマンド",
             .compact: "コンパクト",
             .copied: "コピー済み",
-            .copiedPaste: "コピーしました。⌘Vでペーストできます。",
             .copiedScreenshot: "コピーしたスクリーンショットから読み取りました。",
             .copyCitation: "引用をコピー",
             .copyDiagnostics: "診断情報をコピー",
@@ -4026,10 +4025,10 @@ enum PickerWords {
             .deliveryCtrlAndVHeld: "ペーストの操作を送信しました。Ctrlキーを押して放し、次にVキーを押して放してください。「v」が入力された場合は削除してください。",
             .deliveryCtrlHeld: "ペーストの操作を送信しました。入力を続ける前に、Ctrlキーを押して放してください。",
             .deliveryPartialInput: "Ibisはペーストを完了できませんでした。再試行する前に書類を確認してください。",
-            .deliveryPasteSent: "ペーストの操作を送信しました。",
             .deliveryPriorPaste: "ペーストの操作はすでに送信されている可能性があります。",
             .deliverySentCopyFailed: "アプリに引用を挿入しました。Ibisは引用をコピーできませんでした。",
             .deliveryVHeld: "ペーストの操作を送信しました。Vキーを押して放し、「v」が入力された場合は削除してください。",
+            .deliveryWriteFailed: "引用をクリップボードに書き込めませんでした。もう一度お試しください。",
             .density: "行の間隔",
             .details: "引用の詳細",
             .detailsAdd: "参考文献を追加",
@@ -4049,6 +4048,7 @@ enum PickerWords {
             .editorDeliveryUnconfirmed: "Ibisはエディターに引用が届いたことを確認できませんでした。",
             .findSource: "場所を探す…",
             .format: "形式",
+            .formatBackToReferences: "参考文献に戻る",
             .formatDefault: "デフォルトの形式",
             .formatForOne: "今回のペーストのみ",
             .formatForget: "\u{2068}{IBIS_VALUE}\u{2069}用に記憶した形式を解除",
@@ -4976,7 +4976,6 @@ enum PickerWords {
             .commands: "命令",
             .compact: "紧凑",
             .copied: "已拷贝",
-            .copiedPaste: "已拷贝。按 ⌘V 粘贴。",
             .copiedScreenshot: "来自你拷贝的屏幕截图。",
             .copyCitation: "拷贝引用",
             .copyDiagnostics: "拷贝诊断信息",
@@ -4995,10 +4994,10 @@ enum PickerWords {
             .deliveryCtrlAndVHeld: "Ibis 已发送粘贴。请按下并松开 Ctrl，再按下并松开 V，然后删除输入的 v。",
             .deliveryCtrlHeld: "Ibis 已发送粘贴。请先按下并松开 Ctrl 再输入。",
             .deliveryPartialInput: "Ibis 未能完成粘贴。重试前请检查文稿。",
-            .deliveryPasteSent: "已发送粘贴。",
             .deliveryPriorPaste: "可能已经发送过一次粘贴。",
             .deliverySentCopyFailed: "已在应用中插入引用。Ibis 未能拷贝引用。",
             .deliveryVHeld: "Ibis 已发送粘贴。请按下并松开 V，然后删除输入的 v。",
+            .deliveryWriteFailed: "剪贴板未接受该引用。请重试。",
             .density: "行密度",
             .details: "引用详细信息",
             .detailsAdd: "添加参考文献",
@@ -5018,6 +5017,7 @@ enum PickerWords {
             .editorDeliveryUnconfirmed: "Ibis 无法确认编辑器是否已收到引文。",
             .findSource: "查找…",
             .format: "格式",
+            .formatBackToReferences: "返回参考文献",
             .formatDefault: "默认格式",
             .formatForOne: "仅本次粘贴",
             .formatForget: "忘记 \u{2068}{IBIS_VALUE}\u{2069} 的格式",

@@ -5,8 +5,9 @@ Citations in Word are kept in Zotero's own format:
 - the bibliography is a field of its own;
 - the style is stored in the document's `ZOTERO_PREF_` properties.
 
-So a document Ibis wrote keeps refreshing in Zotero, and one Zotero wrote
-refreshes in Ibis. The native CLI and Office pane use the engine's fields
+Ibis can read citations made with Zotero. To let Ibis manage them, choose
+**Refresh Citations** in the pane and confirm. Declining leaves the document alone.
+The native CLI and Office pane use the engine's fields
 method. When a citation style uses notes, Ibis creates Word footnotes.
 ([The fields method](../../docs/cli.md#citations-in-word-and-libreoffice).)
 

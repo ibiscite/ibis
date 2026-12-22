@@ -346,6 +346,10 @@ static async Task CheckPickerReplies()
     Reject<DeliveryReceipt>(receipt.Replace("counts_for_login", "missing"));
     Reject<DeliveryReceipt>(receipt.Replace("needs_attention", "missing"));
     Reject<DeliveryReceipt>(receipt[..^1]);
+    if (DeliveryReceipt.Disconnected(new DeliveryEffectUnknown(PasteUncertainty.CtrlHeld), false)
+        is not { Text: "deliveryCtrlHeld", CopiedText: null, Fix: null, Show: true, NeedsAttention: true, CountsForLogin: false }
+        || DeliveryReceipt.Disconnected(new DeliveryEffectWriteFailed(), true).Text != "wordInsertFailed")
+        throw new Exception("Lost the private receipt after a disconnected paste or Word grant.");
 
     foreach (string frame in new[] { "Content-Len", "Content-Length: 16777217\r\n\r\n", "Content-Length: 3\r\n\r\n{}", "Content-Length: -1\r\n\r\n" })
     {

@@ -171,6 +171,21 @@ export function swiftBindings(schemas, publicDeadlines, adjacent, actionIds, pas
       "]"].join("\n"),
     declaration("ActionId", { kind: "enum", values: actionIds }, true),
     ...calls,
+    ...schemas.filter(({ minimum }) => minimum).map(({ minimum, held_failure }) => [
+      "extension DeliveryReceipt {",
+      "    static func disconnected(_ effect: DeliveryEffect, held: Bool) -> Self {",
+      "        let word: PickerWord = switch effect {",
+      ...minimum.map(([{ outcome, send, copied, reason, uncertainty }, word]) => {
+        const pattern = send ? `(${copied}, .${fieldName(send)})` :
+          reason || uncertainty ? `(.${fieldName(reason ?? uncertainty)})` : "";
+        const label = outcome === "write-failed" ? `held ? .${held_failure} : .${word}` : `.${word}`;
+        return `        case .${fieldName(outcome)}${pattern}: ${label}`;
+      }),
+      "        }",
+      "        return Self(copiedText: nil, countsForLogin: false, effect: effect, fix: nil, needsAttention: true, show: true, text: PickerWords.text(word))",
+      "    }",
+      "}",
+    ].join("\n")),
     [
       "extension EngineClient {",
       ...methods.filter(({ turn, method }) => turn !== "held" && !method.startsWith("preview/")).map(({ method, turn, params, result }) => {

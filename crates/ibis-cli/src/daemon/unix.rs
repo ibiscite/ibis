@@ -355,8 +355,7 @@ mod tests {
             let effect = if turn == 3 { "paste-sent" } else { "word-inserted" };
             picker
                 .send(&json!({"jsonrpc":"2.0","id":turn,"method":"picker/delivery-receipt",
-                                "params":{"delivery":delivery,"effect":{"outcome":effect},
-                                          "attempted_paste":false,"language":"en-US"}}))
+                                "params":{"delivery":delivery,"effect":{"outcome":effect}}}))
                 .unwrap();
             let reply = picker.receive::<Value>().unwrap();
             assert_eq!(reply["error"]["data"]["code"], "source-unavailable");
