@@ -21,6 +21,14 @@ extension SettingsPreferences {
     }
 }
 
+/// A read tied to the displayed revision must use the existing socket.
+protocol ShownPickerRequest: Sendable { var revision: UInt64 { get } }
+extension PickerFormatMenuRequest: ShownPickerRequest {}
+extension PickerFormatPreviewRequest: ShownPickerRequest {}
+extension PickerWhyFormatRequest: ShownPickerRequest {}
+extension PickerDragRequest: ShownPickerRequest {}
+extension PickerPeekRequest: ShownPickerRequest {}
+
 /// Blocking file descriptors and daemon launches stay on one utility queue.
 /// Reads may reconnect and replay the opening. Picker intents and clipboard
 /// writes never replay.
@@ -103,12 +111,12 @@ final class EngineClient: @unchecked Sendable {
         try await requestSystemMaintenance(request)
     }
 
-    func sendRead<M: ReconnectableRPC>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply
+    func sendRead<M: ReconnectableRPC & SendableMetatype>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply
         where M.Parameters: Sendable {
         try await onQueue { try self.read(M.self, request, restoring: false) }
     }
 
-    func sendChange<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply
+    func sendChange<M: PickerRPC & SendableMetatype>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply
         where M.Parameters: Sendable {
         try await onQueue {
             let link = try self.connect(restoring: false)
@@ -247,10 +255,6 @@ final class EngineClient: @unchecked Sendable {
             self.desktop = nil
             self.socket = nil
         }
-    }
-
-    func capturePolicy(_ request: PickerCapturePolicyRequest) async throws -> PasteChoice {
-        try await onQueue { try self.read(PickerCapturePolicyMethod.self, request, restoring: false) }
     }
 
     func open(_ request: PickerOpenRequest) async throws -> PickerOpenResult {
@@ -482,14 +486,6 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    func formatMenu(_ request: PickerFormatMenuRequest) async throws -> PickerFormatMenu {
-        try await readShown(PickerFormatMenuMethod.self, request)
-    }
-
-    func previewFormat(_ request: PickerFormatPreviewRequest) async throws -> PickerFormatPreviewResult {
-        try await readShown(PickerFormatPreviewMethod.self, request)
-    }
-
     func changeFormat(_ request: PickerChangeFormatRequest, for opening: PickerOpenRequest) async throws -> PickerState {
         try await onQueue {
             guard self.lastOpening == opening else { throw LinkError.changed }
@@ -505,10 +501,6 @@ final class EngineClient: @unchecked Sendable {
     }
 
     /// These read the revision on screen, so reconnecting to a new session cannot answer them.
-    func whyFormat(_ request: PickerWhyFormatRequest) async throws -> PickerWhyFormat {
-        try await readShown(PickerWhyFormatMethod.self, request)
-    }
-
     func renderedPeek(_ request: PickerPeekRequest) async throws -> PickerPeek {
         let token = UUID()
         let pending = try await onQueue {
@@ -540,7 +532,8 @@ final class EngineClient: @unchecked Sendable {
         try queue.sync { try self.exchangeShown(PickerDragMethod.self, request) }
     }
 
-    private func readShown<M: PickerRPC & SendableMetatype>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply {
+    func sendRead<M: ReconnectableRPC & SendableMetatype>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply
+        where M.Parameters: ShownPickerRequest {
         try await onQueue { try self.exchangeShown(method, request) }
     }
 

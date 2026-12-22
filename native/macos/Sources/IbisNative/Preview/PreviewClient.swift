@@ -140,7 +140,7 @@ struct PreviewClient: Sendable {
 
     init(engine: EngineClient) { self.engine = engine }
 
-    private func request<M: PickerRPC>(
+    func request<M: PickerRPC>(
         _ method: M.Type, _ params: M.Parameters, opening: Bool = false, document: PreviewDocumentHandle? = nil
     ) async throws -> PreviewWireReply where M.Reply == PreviewWireReply {
         let (reply, _) = try await engine.previewRequest(method, params, opening: opening, document: document)
@@ -171,19 +171,19 @@ struct PreviewClient: Sendable {
     }
 
     func words() async throws -> [String: String] {
-        guard case .words(let words) = try await request(PreviewWordsMethod.self, PreviewWireCatalogueRequest(), opening: true)
+        guard case .words(let words) = try await requestPreviewWords(PreviewWireCatalogueRequest(), opening: true)
         else { throw PreviewClientError.invalidReply }
         return Dictionary(words.map { ($0.id, $0.text) }, uniquingKeysWith: { first, _ in first })
     }
 
     func shortcuts() async throws -> [Shortcut] {
-        guard case .keys(let shortcuts) = try await request(PreviewKeysMethod.self, PreviewWireCatalogueRequest(), opening: true)
+        guard case .keys(let shortcuts) = try await requestPreviewKeys(PreviewWireCatalogueRequest(), opening: true)
         else { throw PreviewClientError.invalidReply }
         return shortcuts
     }
 
     func page(_ number: Int, in doc: PreviewDocumentHandle) async throws -> PreviewPageInfo {
-        guard case .page(let value) = try await request(PreviewPageMethod.self, PreviewWirePageRequest(doc: doc.id, page: UInt64(number)), document: doc)
+        guard case .page(let value) = try await requestPreviewPage(PreviewWirePageRequest(doc: doc.id, page: UInt64(number)), document: doc)
         else { throw PreviewClientError.invalidReply }
         guard value.page == UInt64(number), value.width > 0, value.height > 0 else {
             throw PreviewClientError.invalidReply
@@ -192,7 +192,7 @@ struct PreviewClient: Sendable {
     }
 
     func outline(_ doc: PreviewDocumentHandle) async throws -> PreviewOutline {
-        guard case .outline(let value) = try await request(PreviewOutlineMethod.self, PreviewWireDocRequest(doc: doc.id), document: doc)
+        guard case .outline(let value) = try await requestPreviewOutline(PreviewWireDocRequest(doc: doc.id), document: doc)
         else { throw PreviewClientError.invalidReply }
         return PreviewOutline(entries: value.entries, inferred: value.inferred)
     }
@@ -202,7 +202,7 @@ struct PreviewClient: Sendable {
                                      x: UInt64(tile.x), y: UInt64(tile.y))
         let params = PreviewWireTileRequest(clip: clip, doc: doc.id, page: UInt64(tile.page),
                                            prefetch: tile.prefetch, scale: UInt64(tile.scale))
-        guard case .tile(let value) = try await request(PreviewTileMethod.self, params, document: doc)
+        guard case .tile(let value) = try await requestPreviewTile(params, document: doc)
         else { throw PreviewClientError.invalidReply }
         let path = value.path
         let lease = value.lease
@@ -239,7 +239,7 @@ struct PreviewClient: Sendable {
     }
 
     func pageText(_ page: Int, in doc: PreviewDocumentHandle) async throws -> PdfRenderPageText {
-        guard case .text(let value) = try await request(PreviewTextMethod.self, PreviewWirePageRequest(doc: doc.id, page: UInt64(page)), document: doc)
+        guard case .text(let value) = try await requestPreviewText(PreviewWirePageRequest(doc: doc.id, page: UInt64(page)), document: doc)
         else { throw PreviewClientError.invalidReply }
         return value
     }
@@ -257,7 +257,7 @@ struct PreviewClient: Sendable {
 
     func find(_ query: String, from: Int, in doc: PreviewDocumentHandle, mode: PreviewWireFindMode = .text) async throws -> PreviewMatches {
         let params = PreviewWireFindRequest(doc: doc.id, from: UInt64(from), mode: mode, query: query)
-        guard case .hits(let value) = try await request(PreviewFindMethod.self, params, document: doc)
+        guard case .hits(let value) = try await requestPreviewFind(params, document: doc)
         else { throw PreviewClientError.invalidReply }
         return PreviewMatches(hits: value.hits, searchedPages: Int(value.searchedPages), done: value.done)
     }
@@ -269,7 +269,7 @@ struct PreviewClient: Sendable {
         }
         let params = PreviewWireSelectRequest(doc: doc.id, from: point(drag.from),
             mode: drag.mode == .text ? .text : .region, to: point(drag.to))
-        guard case .selection(let value) = try await request(PreviewSelectMethod.self, params, document: doc)
+        guard case .selection(let value) = try await requestPreviewSelect(params, document: doc)
         else { throw PreviewClientError.invalidReply }
         return PreviewSelection(id: value.id, text: value.text, rectsByPage: value.rectsByPage)
     }
@@ -278,14 +278,14 @@ struct PreviewClient: Sendable {
              review: PreviewWireReview? = nil, in doc: PreviewDocumentHandle) async throws -> PreviewEffect {
         let params = PreviewWireActRequest(action: action, doc: doc.id, fromPage: fromPage.map(UInt64.init),
                                            note: note, page: UInt64(page), printPages: nil, review: review, selection: selection)
-        guard case .effect(let value) = try await request(PreviewActMethod.self, params, document: doc)
+        guard case .effect(let value) = try await requestPreviewAct(params, document: doc)
         else { throw PreviewClientError.invalidReply }
         return value
     }
 
     func remember(_ place: PreviewPlace, printed: String? = nil, in doc: PreviewDocumentHandle) async throws {
         let params = PreviewWirePlaceRequest(doc: doc.id, page: UInt64(place.page), printed: printed, y: Int64(place.y))
-        guard case .empty = try await request(PreviewPlaceMethod.self, params, document: doc)
+        guard case .empty = try await requestPreviewPlace(params, document: doc)
         else { throw PreviewClientError.invalidReply }
     }
 

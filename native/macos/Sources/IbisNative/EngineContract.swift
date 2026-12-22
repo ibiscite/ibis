@@ -729,48 +729,6 @@ extension EngineClient {
     func requestPickerDrag(_ request: PickerDragRequest) async throws -> PickerDragResult {
         try await sendRead(PickerDragMethod.self, request)
     }
-    func requestPreviewOpen(_ request: PreviewWireOpenRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewOpenMethod.self, request)
-    }
-    func requestPreviewPage(_ request: PreviewWirePageRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewPageMethod.self, request)
-    }
-    func requestPreviewOutline(_ request: PreviewWireDocRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewOutlineMethod.self, request)
-    }
-    func requestPreviewTile(_ request: PreviewWireTileRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewTileMethod.self, request)
-    }
-    func requestPreviewRelease(_ request: PreviewWireReleaseRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewReleaseMethod.self, request)
-    }
-    func requestPreviewText(_ request: PreviewWirePageRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewTextMethod.self, request)
-    }
-    func requestPreviewFind(_ request: PreviewWireFindRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewFindMethod.self, request)
-    }
-    func requestPreviewSelect(_ request: PreviewWireSelectRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewSelectMethod.self, request)
-    }
-    func requestPreviewAct(_ request: PreviewWireActRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewActMethod.self, request)
-    }
-    func requestPreviewPlace(_ request: PreviewWirePlaceRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewPlaceMethod.self, request)
-    }
-    func requestPreviewClose(_ request: PreviewWireDocRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewCloseMethod.self, request)
-    }
-    func requestPreviewCancel(_ request: PreviewWireJobRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewCancelMethod.self, request)
-    }
-    func requestPreviewKeys(_ request: PreviewWireCatalogueRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewKeysMethod.self, request)
-    }
-    func requestPreviewWords(_ request: PreviewWireCatalogueRequest) async throws -> PreviewWireReply {
-        try await sendChange(PreviewWordsMethod.self, request)
-    }
     func requestPickerChangeFormat(_ request: PickerChangeFormatRequest) async throws -> PickerState {
         try await sendChange(PickerChangeFormatMethod.self, request)
     }
@@ -869,6 +827,51 @@ extension EngineClient {
     }
     func requestHomeCancel(_ request: HomeJobRequest) async throws -> HomeJobState {
         try await sendChange(HomeCancelMethod.self, request)
+    }
+}
+
+extension PreviewClient {
+    func requestPreviewOpen(_ params: PreviewWireOpenRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewOpenMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewPage(_ params: PreviewWirePageRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewPageMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewOutline(_ params: PreviewWireDocRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewOutlineMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewTile(_ params: PreviewWireTileRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewTileMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewRelease(_ params: PreviewWireReleaseRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewReleaseMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewText(_ params: PreviewWirePageRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewTextMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewFind(_ params: PreviewWireFindRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewFindMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewSelect(_ params: PreviewWireSelectRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewSelectMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewAct(_ params: PreviewWireActRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewActMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewPlace(_ params: PreviewWirePlaceRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewPlaceMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewClose(_ params: PreviewWireDocRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewCloseMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewCancel(_ params: PreviewWireJobRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewCancelMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewKeys(_ params: PreviewWireCatalogueRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewKeysMethod.self, params, opening: opening, document: document)
+    }
+    func requestPreviewWords(_ params: PreviewWireCatalogueRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewWordsMethod.self, params, opening: opening, document: document)
     }
 }
 
@@ -2136,6 +2139,11 @@ struct HomeCitedGroup: Codable, Hashable, Sendable {
     let title: String
 }
 
+struct HomeCitedScope: Codable, Hashable, Sendable {
+    let items: [ItemRef]
+    let title: String
+}
+
 struct HomeCloudFolder: Codable, Hashable, Sendable {
     let name: String
     let path: String
@@ -2152,7 +2160,9 @@ struct HomeDocumentTools: Codable, Hashable, Sendable {
     let exports: [HomeExport]
     let finish: HomeSave?
     let items: [ItemRef]
+    let pack: HomePackSource?
     let path: String
+    let review: HomeReview
     let summary: String
 }
 
@@ -2190,6 +2200,14 @@ enum HomeFindingKind: String, Codable, Hashable, Sendable {
     case identifier = "identifier"
     case name = "name"
     case freeCopy = "free-copy"
+}
+
+struct HomeHandoff: Codable, Hashable, Sendable {
+    let filename: String
+    let html: String?
+    let path: String
+    let text: String?
+    let uploads: [HomeUploadOffer]
 }
 
 struct HomeJobRequest: Codable, Hashable, Sendable {
@@ -2509,15 +2527,13 @@ struct HomeOverviewRequest: Codable, Hashable, Sendable {
 }
 
 struct HomePack: Codable, Hashable, Sendable {
+    let acknowledge: UInt64?
     let exclusions: [String]
     let filename: String
     let files: [String]
-    let html: String?
-    let path: String
+    let handoff: HomeHandoff?
     let summary: String
-    let text: String?
     let titles: [String]
-    let uploads: [HomeUploadOffer]
 }
 
 struct HomePackOptions: Codable, Hashable, Sendable {
@@ -2537,20 +2553,20 @@ struct HomePackOptions: Codable, Hashable, Sendable {
 }
 
 enum HomePackSource: Codable, Hashable, Sendable {
-    case draft
+    case draft(items: [ItemRef])
     case document(path: String)
     case selection(items: [ItemRef])
 
     private enum CodingKeys: String, CodingKey {
         case source = "source"
-        case path = "path"
         case items = "items"
+        case path = "path"
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .source) {
-        case "draft": self = .draft
+        case "draft": self = .draft(items: try container.decode([ItemRef].self, forKey: .items))
         case "document": self = .document(path: try container.decode(String.self, forKey: .path))
         case "selection": self = .selection(items: try container.decode([ItemRef].self, forKey: .items))
         default: throw DecodingError.dataCorruptedError(forKey: .source, in: container, debugDescription: "Unknown HomePackSource")
@@ -2560,8 +2576,9 @@ enum HomePackSource: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case .draft:
+        case let .draft(items):
             try container.encode("draft", forKey: .source)
+            try container.encode(items, forKey: .items)
         case let .document(path):
             try container.encode("document", forKey: .source)
             try container.encode(path, forKey: .path)
@@ -2619,7 +2636,7 @@ enum HomeResult: Codable, Hashable, Sendable {
     case pack(pack: HomePack)
     case document(document: HomeDocument)
     case report(report: HomeReport)
-    case cited(groups: [HomeCitedGroup], message: String)
+    case cited(groups: [HomeCitedGroup], message: String, scopes: [HomeCitedScope])
     case copied(html: String?, message: String, rtf: String?, text: String)
     case bibliography(html: String?, rtf: String?, text: String)
     case open(uri: String)
@@ -2633,6 +2650,7 @@ enum HomeResult: Codable, Hashable, Sendable {
         case report = "report"
         case groups = "groups"
         case message = "message"
+        case scopes = "scopes"
         case html = "html"
         case rtf = "rtf"
         case text = "text"
@@ -2647,7 +2665,7 @@ enum HomeResult: Codable, Hashable, Sendable {
         case "pack": self = .pack(pack: try container.decode(HomePack.self, forKey: .pack))
         case "document": self = .document(document: try container.decode(HomeDocument.self, forKey: .document))
         case "report": self = .report(report: try container.decode(HomeReport.self, forKey: .report))
-        case "cited": self = .cited(groups: try container.decode([HomeCitedGroup].self, forKey: .groups), message: try container.decode(String.self, forKey: .message))
+        case "cited": self = .cited(groups: try container.decode([HomeCitedGroup].self, forKey: .groups), message: try container.decode(String.self, forKey: .message), scopes: try container.decode([HomeCitedScope].self, forKey: .scopes))
         case "copied": self = .copied(html: try container.decodeIfPresent(String.self, forKey: .html), message: try container.decode(String.self, forKey: .message), rtf: try container.decodeIfPresent(String.self, forKey: .rtf), text: try container.decode(String.self, forKey: .text))
         case "bibliography": self = .bibliography(html: try container.decodeIfPresent(String.self, forKey: .html), rtf: try container.decodeIfPresent(String.self, forKey: .rtf), text: try container.decode(String.self, forKey: .text))
         case "open": self = .open(uri: try container.decode(String.self, forKey: .uri))
@@ -2669,10 +2687,11 @@ enum HomeResult: Codable, Hashable, Sendable {
         case let .report(report):
             try container.encode("report", forKey: .outcome)
             try container.encode(report, forKey: .report)
-        case let .cited(groups, message):
+        case let .cited(groups, message, scopes):
             try container.encode("cited", forKey: .outcome)
             try container.encode(groups, forKey: .groups)
             try container.encode(message, forKey: .message)
+            try container.encode(scopes, forKey: .scopes)
         case let .copied(html, message, rtf, text):
             try container.encode("copied", forKey: .outcome)
             try container.encodeIfPresent(html, forKey: .html)
@@ -2696,6 +2715,11 @@ enum HomeResult: Codable, Hashable, Sendable {
             try container.encodeIfPresent(item, forKey: .item)
         }
     }
+}
+
+struct HomeReview: Codable, Hashable, Sendable {
+    let evidence: [ReviewEvidence]
+    let primary: ReviewAction
 }
 
 struct HomeSave: Codable, Hashable, Sendable {
@@ -3034,6 +3058,7 @@ enum HomeWork: Codable, Hashable, Sendable {
     case openReference(item: ItemRef)
     case exportReferences(destination: String, format: HomeExportFormat, items: [ItemRef], style: String?)
     case share(options: HomePackOptions, source: HomePackSource)
+    case acknowledgePack(revision: UInt64)
     case upload(confirmation: String)
     case zoteroCollection(confirm: Fingerprint?, library: LibraryId, path: String, revision: UInt64)
     case archiveLink(revision: UInt64, url: String)
@@ -3054,10 +3079,10 @@ enum HomeWork: Codable, Hashable, Sendable {
         case item = "item"
         case options = "options"
         case source = "source"
+        case revision = "revision"
         case confirmation = "confirmation"
         case confirm = "confirm"
         case library = "library"
-        case revision = "revision"
         case url = "url"
         case change = "change"
         case from = "from"
@@ -3082,6 +3107,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "open-reference": self = .openReference(item: try container.decode(ItemRef.self, forKey: .item))
         case "export-references": self = .exportReferences(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), items: try container.decode([ItemRef].self, forKey: .items), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "share": self = .share(options: try container.decode(HomePackOptions.self, forKey: .options), source: try container.decode(HomePackSource.self, forKey: .source))
+        case "acknowledge-pack": self = .acknowledgePack(revision: try container.decode(UInt64.self, forKey: .revision))
         case "upload": self = .upload(confirmation: try container.decode(String.self, forKey: .confirmation))
         case "zotero-collection": self = .zoteroCollection(confirm: try container.decodeIfPresent(Fingerprint.self, forKey: .confirm), library: try container.decode(LibraryId.self, forKey: .library), path: try container.decode(String.self, forKey: .path), revision: try container.decode(UInt64.self, forKey: .revision))
         case "archive-link": self = .archiveLink(revision: try container.decode(UInt64.self, forKey: .revision), url: try container.decode(String.self, forKey: .url))
@@ -3145,6 +3171,9 @@ enum HomeWork: Codable, Hashable, Sendable {
             try container.encode("share", forKey: .action)
             try container.encode(options, forKey: .options)
             try container.encode(source, forKey: .source)
+        case let .acknowledgePack(revision):
+            try container.encode("acknowledge-pack", forKey: .action)
+            try container.encode(revision, forKey: .revision)
         case let .upload(confirmation):
             try container.encode("upload", forKey: .action)
             try container.encode(confirmation, forKey: .confirmation)
@@ -3191,6 +3220,8 @@ enum IntegrationAction: Codable, Hashable, Sendable {
     case updateVault(path: String)
     case libreOfficeStatus
     case addToLibreOffice
+    case googleDocsStatus
+    case disconnectGoogleDocs
 
     private enum CodingKeys: String, CodingKey {
         case action = "action"
@@ -3209,6 +3240,8 @@ enum IntegrationAction: Codable, Hashable, Sendable {
         case "update-vault": self = .updateVault(path: try container.decode(String.self, forKey: .path))
         case "libre-office-status": self = .libreOfficeStatus
         case "add-to-libre-office": self = .addToLibreOffice
+        case "google-docs-status": self = .googleDocsStatus
+        case "disconnect-google-docs": self = .disconnectGoogleDocs
         default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown IntegrationAction")
         }
     }
@@ -3237,6 +3270,10 @@ enum IntegrationAction: Codable, Hashable, Sendable {
             try container.encode("libre-office-status", forKey: .action)
         case .addToLibreOffice:
             try container.encode("add-to-libre-office", forKey: .action)
+        case .googleDocsStatus:
+            try container.encode("google-docs-status", forKey: .action)
+        case .disconnectGoogleDocs:
+            try container.encode("disconnect-google-docs", forKey: .action)
         }
     }
 }
@@ -3245,6 +3282,7 @@ struct IntegrationButton: Codable, Hashable, Sendable {
     let action: IntegrationAction
     let before: WordEffect?
     let label: String
+    let open: String?
     let progress: String?
 }
 
@@ -5901,6 +5939,29 @@ struct RenamedKey: Codable, Hashable, Sendable {
         case key = "key"
         case newKey = "new_key"
     }
+}
+
+struct ReviewAction: Codable, Hashable, Sendable {
+    let kind: ReviewKind
+    let label: String
+}
+
+struct ReviewEvidence: Codable, Hashable, Sendable {
+    let next: ReviewLink?
+    let previous: ReviewLink?
+    let primary: ReviewAction
+}
+
+enum ReviewKind: String, Codable, Hashable, Sendable {
+    case reviewNext = "review-next"
+    case finding = "finding"
+    case recheck = "recheck"
+    case bibliography = "bibliography"
+}
+
+struct ReviewLink: Codable, Hashable, Sendable {
+    let index: UInt64
+    let label: String
 }
 
 enum Script: String, Codable, Hashable, Sendable {

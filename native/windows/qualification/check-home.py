@@ -77,6 +77,19 @@ def exercise(app, environment, document, unreadable, module, driver, pictures, *
                 wait(process, lambda: read(home, action="HomeLibraryFocus", reviewQuery={"id": control}).get("ready"),
                      f"keyboard focus on {control}")
 
+            def fill_field(home, control, text):
+                library_focus(home, control)
+                press(home, check.CTRL, 0x41)
+                require_foreground(home)
+                driver.text(text)
+                wait(process, lambda: read(home, action="HomeEditReady",
+                                           reviewQuery={"id": control, "text": text}).get("ready"), "the complete field")
+
+            def save_field(home, control, text):
+                fill_field(home, control, text)
+                library_focus(home, "PrimaryButton")
+                press(home, check.ENTER)
+
             def exercise_library(home):
                 title = LIBRARY_TITLE
 
@@ -84,28 +97,18 @@ def exercise(app, environment, document, unreadable, module, driver, pictures, *
                     return read(home, action="HomeLibraryRow", reviewQuery={"title": title, "select": select})
 
                 def search(query):
-                    library_focus(home, "LibrarySearch")
-                    press(home, check.CTRL, 0x41)
-                    require_foreground(home)
-                    driver.text(query)
+                    fill_field(home, "LibrarySearch", query)
                     press(home, check.ENTER)
 
                 library_focus(home, "LibraryAdd")
                 press(home, check.ENTER)
-                library_focus(home, "LibraryEditTitle")
-                require_foreground(home)
-                driver.text(title)
-                press(home, check.ENTER)
+                save_field(home, "LibraryEditTitle", title)
                 wait(process, lambda: row().get("found"), "the added offline reference")
 
                 notes = LIBRARY_NOTES
                 library_focus(home, "LibraryEdit")
                 press(home, check.ENTER)
-                library_focus(home, "LibraryEditNotes")
-                require_foreground(home)
-                driver.text(notes)
-                library_focus(home, "LibraryEditTitle")
-                press(home, check.ENTER)
+                save_field(home, "LibraryEditNotes", notes)
                 wait(process, lambda: read(home, action="HomeLibraryNotes", reviewQuery={"text": notes}).get("found"),
                      "the saved prose in the reference details")
 
@@ -134,17 +137,15 @@ def exercise(app, environment, document, unreadable, module, driver, pictures, *
 
                 library_focus(home, "LibrarySaveSearch")
                 press(home, check.ENTER)
-                library_focus(home, "LibraryFilterName")
-                require_foreground(home)
-                driver.text("Invented orchard records")
-                press(home, check.ENTER)
-                library_focus(home, "LibrarySearch")
+                save_field(home, "LibraryFilterName", "Invented orchard records")
                 search("no invented orchards match this phrase")
                 library_focus(home, "LibraryRefresh")
                 wait(process, lambda: not row().get("found"), "the reference hidden before reopening the named search")
                 wait(process, lambda: read(home, action="HomeSavedSearch",
                                            reviewQuery={"name": "Invented orchard records", "select": True}).get("found"),
                      "the named offline search")
+                press(home, 0x23)  # End selects the only saved search after All.
+                press(home, check.ENTER)
                 wait(process, lambda: row().get("selected"), "the retained selection when reopening the named search")
 
                 require_foreground(home)
@@ -180,6 +181,10 @@ def exercise(app, environment, document, unreadable, module, driver, pictures, *
             wait(process, lambda: checked(home), "the selected document and its missing citation finding")
             if pictures is not None:
                 capture_window(home, process.pid, pictures / "home-document.png")
+            wait(process, lambda: read(home, action="HomeReviewControl",
+                                       reviewQuery={"name": "Review Next", "focus": True}).get("focused"),
+                 "Review Next")
+            press(home, check.ENTER)
             original = document.read_bytes()
             for control in ("home-fix-rename", "UndoChange"):
                 wait(process, lambda: read(home, action="HomeReport", reviewQuery={"focus": control}).get("focused"),

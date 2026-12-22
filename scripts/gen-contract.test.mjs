@@ -36,6 +36,13 @@ test("GTK takes both types from the engine row and never sends a held turn as an
   assert.throws(() => gtkRequests([row, { ...row, method: "sample/read_page" }]), /read-page.*read_page/);
 });
 
+test("preview requests wait for the scoped completion on each desktop", () => {
+  const row = { ...method("preview/page", { ...empty, title: "PreviewWireReply" }), rust: "PreviewPage" };
+  assert.match(gtkRequests([row]), /impl crate::preview_client::Client/);
+  assert.match(swiftBindings([row], {}, [], [], []), /extension PreviewClient/);
+  assert.match(csharpBindings([row], [], []), /abstract class PreviewRequests/);
+});
+
 const tagged = (kind, field) => ({
   type: "object", properties: { kind: { const: kind }, [field]: { type: "string" } },
 });

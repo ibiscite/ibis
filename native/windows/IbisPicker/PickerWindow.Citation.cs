@@ -381,7 +381,7 @@ public sealed partial class PickerWindow
             FormOption[] examples;
             try
             {
-                examples = (await engine.FormsAsync(request, closing.Token)).Forms;
+                examples = (await engine.PickerFormsAsync(request, closing.Token)).Forms;
             }
             catch (PickerRequestException)
             {

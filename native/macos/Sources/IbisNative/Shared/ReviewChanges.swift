@@ -40,6 +40,7 @@ struct ReviewChangesView: View {
     let words: ReviewChangesWords
     @State private var showsDiff = false
 
+    @FocusState private var cancelFocused: Bool
     private var changes: ChangeSet { review.changes }
 
     var body: some View {
@@ -111,10 +112,12 @@ struct ReviewChangesView: View {
         HStack(spacing: DesignTokens.gapRelated) {
             Spacer()
             if store.busy { ProgressView().controlSize(.small) }
-            Button(words.cancel) { store.cancelReview(review) }.keyboardShortcut(.cancelAction)
+            Button(words.cancel) { store.cancelReview(review) }
+                .keyboardShortcut(.cancelAction)
+                .focused($cancelFocused)
+                .onAppear { cancelFocused = true }
             Button(changes.apply) { store.applyReview(review) }
                 .buttonStyle(.borderedProminent)
-                .keyboardShortcut(changes.presentation == .batch ? .defaultAction : nil)
                 .anchor(.systemButton, if: ReviewState.requested != nil)
         }
         .disabled(store.busy)

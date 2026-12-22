@@ -628,7 +628,6 @@ enum PickerWord {
     case settingsFoundTitle
     case settingsGeneral
     case settingsGoogleDocs
-    case settingsGoogleDocsAdd
     case settingsGoogleDocsLine
     case settingsImport
     case settingsImportButton
@@ -1654,9 +1653,8 @@ enum PickerWords {
             .settingsFormatDefault: "التنسيق المقترح",
             .settingsFoundTitle: "الموجود على هذا الحاسوب",
             .settingsGeneral: "عام",
-            .settingsGoogleDocs: "??????? Google",
-            .settingsGoogleDocsAdd: "????? ??? ??????? Google",
-            .settingsGoogleDocsLine: "???? ??????????? ??????? ?? ?????? ??????? ?? Ibis ?? ??????? Google.",
+            .settingsGoogleDocs: "مستندات Google",
+            .settingsGoogleDocsLine: "أدرج الاستشهادات وحدّثها من شريط Ibis الجانبي في مستندات Google.",
             .settingsImport: "استورد الإعدادات",
             .settingsImportButton: "استورد…",
             .settingsImportConfirm: "أتستورد الإعدادات؟",
@@ -2614,7 +2612,6 @@ enum PickerWords {
             .settingsFoundTitle: "Found on This Computer",
             .settingsGeneral: "General",
             .settingsGoogleDocs: "Google Docs",
-            .settingsGoogleDocsAdd: "Add to Google Docs",
             .settingsGoogleDocsLine: "Insert and update citations from the Ibis sidebar in Google Docs.",
             .settingsImport: "Import settings",
             .settingsImportButton: "Import…",
@@ -3573,7 +3570,6 @@ enum PickerWords {
             .settingsFoundTitle: "Encontrado en este equipo",
             .settingsGeneral: "General",
             .settingsGoogleDocs: "Google Docs",
-            .settingsGoogleDocsAdd: "A?adir a Google Docs",
             .settingsGoogleDocsLine: "Inserta y actualiza citas desde la barra lateral de Ibis en Google Docs.",
             .settingsImport: "Importar ajustes",
             .settingsImportButton: "Importar…",
@@ -4531,9 +4527,8 @@ enum PickerWords {
             .settingsFormatDefault: "おすすめの形式",
             .settingsFoundTitle: "このコンピュータで見つかった項目",
             .settingsGeneral: "一般",
-            .settingsGoogleDocs: "Google ??????",
-            .settingsGoogleDocsAdd: "Google ?????????",
-            .settingsGoogleDocsLine: "Google ???????Ibis???????????????????",
+            .settingsGoogleDocs: "Google Docs",
+            .settingsGoogleDocsLine: "Google DocsのIbisサイドバーから引用を挿入、更新できます。",
             .settingsImport: "設定を読み込む",
             .settingsImportButton: "読み込む…",
             .settingsImportConfirm: "設定を読み込みますか？",
@@ -5490,9 +5485,8 @@ enum PickerWords {
             .settingsFormatDefault: "建议格式",
             .settingsFoundTitle: "在本机上找到",
             .settingsGeneral: "通用",
-            .settingsGoogleDocs: "Google ??",
-            .settingsGoogleDocsAdd: "??? Google ??",
-            .settingsGoogleDocsLine: "?? Google ???? Ibis ???????????",
+            .settingsGoogleDocs: "Google 文档",
+            .settingsGoogleDocsLine: "在 Google 文档的 Ibis 边栏中插入和更新引用。",
             .settingsImport: "导入设置",
             .settingsImportButton: "导入…",
             .settingsImportConfirm: "要导入设置吗？",

@@ -1092,7 +1092,8 @@ Document properties hold the codes and preferences. This format uses
 local service, start `ibis gdocs serve --origin HTTPS_ORIGIN` with the
 exact origin printed by the test deployment. It listens only on
 `http://127.0.0.1:37478`. The app answers pairing notices on standard input.
-Closing the pipe ends the server and revokes the grant.
+Closing the pipe ends the server. The connection stays until it is
+disconnected in the sidebar or in Settings.
 
 ### Resolving typed citation clues
 

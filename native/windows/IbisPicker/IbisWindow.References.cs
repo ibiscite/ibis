@@ -148,32 +148,19 @@ public sealed partial class IbisWindow
 
     // Capture the live draft, including unsaved edits and the picker's file override.
     internal void ShareReferences(PickerEntry[] entries, string? file) =>
-        SharePack(new HomePackSourceSelection(entries.Select(entry => entry.Row.Id).ToArray()), file, null, true);
+        SharePack(new HomePackSourceDraft(entries.Select(entry => entry.Row.Id).ToArray()), file, null, null);
 
-    private void SharePack(HomePackSource source, string? file, ComboBox? currentStyle, bool draft = false) =>
+    private void SharePack(HomePackSource source, string? file, string? title, string? currentStyle) =>
         RunWhenReady(async (client, words) =>
     {
         var defaults = model!.PackDefaults;
         var body = new StackPanel { Spacing = DesignTokens.GapRelated };
-        var sets = new List<(HomePackSource Source, string Title)>
-        {
-            (source, source is HomePackSourceDocument doc ? Path.GetFileName(doc.Path)
-                : draft ? words.CurrentDraft : words.ChosenReferences)
-        };
-        if (file is null)
-        {
-            if (source is not HomePackSourceDocument && tools is { Items.Length: > 0 })
-                sets.Add((new HomePackSourceDocument(tools.Path), Path.GetFileName(tools.Path)));
-            if (citedItems.Length > 0 && !(source is HomePackSourceSelection set && set.Items.SequenceEqual(citedItems)))
-                sets.Add((new HomePackSourceSelection(citedItems), CitedTitle.Text));
-        }
-        var selection = new ComboBox { Header = words.ChangeSelection, ItemsSource = sets.Select(set => set.Title).ToArray(), SelectedIndex = 0 };
-        if (sets.Count > 1) body.Children.Add(selection);
-        else body.Children.Add(ReviewText(sets[0].Title));
+        body.Children.Add(ReviewText(title ?? words.CurrentDraft));
         var style = new ComboBox
         {
             Header = words.CitationStyle, ItemsSource = DocumentStyle.ItemsSource,
-            DisplayMemberPath = nameof(SettingsCatalogueOption.Label), SelectedIndex = currentStyle?.SelectedIndex ?? 0,
+            DisplayMemberPath = nameof(SettingsCatalogueOption.Label), SelectedValuePath = nameof(SettingsCatalogueOption.Id),
+            SelectedValue = currentStyle ?? "",
         };
         var format = new ComboBox
         {
@@ -198,24 +185,35 @@ public sealed partial class IbisWindow
                 Pdfs = attachments.IsChecked == true, ReferenceFiles = references.IsChecked == true,
                 Numbered = numbered.IsChecked == true, Folder = format.SelectedIndex == 1, Style = StyleId(style),
             };
-            var request = new HomeWorkShare(options, sets[selection.SelectedIndex].Source);
+            var request = new HomeWorkShare(options, source);
             if (await JobAsync(client, request, file) is not HomeResultPack result ||
                 !await ReviewPack(client, result.Pack, options.Folder, words))
                 return;
         }
     });
 
-    private async Task<bool> ReviewPack(PickerEngine client, HomePack pack, bool folder, HomeWords words)
+    private async Task<bool> ReviewPack(PickerEngine client, HomePack review, bool folder, HomeWords words)
     {
         var body = new StackPanel { Spacing = DesignTokens.GapRelated };
-        body.Children.Add(ReviewText(pack.Summary));
-        foreach (var lines in new[] { pack.Titles, pack.Files, pack.Exclusions })
+        body.Children.Add(ReviewText(review.Summary));
+        foreach (var lines in new[] { review.Titles, review.Files, review.Exclusions })
             if (lines.Length != 0) body.Children.Add(ReviewText(string.Join("\n", lines)));
-        var dialog = ReferenceDialog(pack.Filename, body);
+        var dialog = ReferenceDialog(review.Filename, body);
         bool edit = false, copy = false;
         var change = new Button { Content = words.EditPack };
         change.Click += (_, _) => { edit = true; dialog.Hide(); };
         body.Children.Add(change);
+        if (review.Acknowledge is { } revision)
+        {
+            dialog.PrimaryButtonText = words.ContinueWithoutFiles;
+            dialog.DefaultButton = ContentDialogButton.Close;
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || closing.IsCancellationRequested)
+                return edit;
+            if (await JobAsync(client, new HomeWorkAcknowledgePack(revision)) is not HomeResultPack released)
+                return false;
+            return await ReviewPack(client, released.Pack, folder, words);
+        }
+        if (review.Handoff is not { } pack) return false;
         var copyButton = new Button { Content = words.CopyPack };
         copyButton.Click += (_, _) => { copy = true; dialog.Hide(); };
         body.Children.Add(copyButton);
@@ -240,21 +238,6 @@ public sealed partial class IbisWindow
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
             });
-        }
-        if (pack.Exclusions.Length > 0)
-        {
-            uploads.Visibility = Visibility.Collapsed;
-            copyButton.IsEnabled = dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = false;
-            var proceed = new CheckBox { Content = words.ContinueWithoutFiles };
-            void Update(object sender, RoutedEventArgs args)
-            {
-                bool accepted = proceed.IsChecked == true;
-                copyButton.IsEnabled = dialog.IsPrimaryButtonEnabled = dialog.IsSecondaryButtonEnabled = accepted;
-                uploads.Visibility = accepted ? Visibility.Visible : Visibility.Collapsed;
-            }
-            proceed.Checked += Update;
-            proceed.Unchecked += Update;
-            body.Children.Insert(body.Children.Count - 2, proceed);
         }
         body.Children.Add(uploads);
         while (!closing.IsCancellationRequested)
@@ -363,7 +346,7 @@ public sealed partial class IbisWindow
         }
     }
 
-    private static void SaveFolder(HomePack pack, string parent)
+    private static void SaveFolder(HomeHandoff pack, string parent)
     {
         // Publish the complete copy without merging into an existing directory.
         string staging = Path.Combine(parent, Guid.NewGuid().ToString("N"));

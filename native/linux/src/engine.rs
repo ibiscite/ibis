@@ -11,11 +11,11 @@ use ibis_core::contract::home::{
 };
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction,
-    PickerActionId, PickerChangeFormatRequest, PickerDeliverRequest, PickerDeliveryReceiptRequest, PickerDragRequest,
-    PickerDragResult, PickerFormatMenu, PickerFormatMenuRequest, PickerFormatPreviewRequest, PickerFormatPreviewResult,
-    PickerFormsRequest, PickerIntent, PickerOpenRequest, PickerOpenResult, PickerPeek, PickerPeekRequest,
-    PickerPracticeOpenRequest, PickerPracticeRequest, PickerPracticeResult, PickerPresentation, PickerRow,
-    PickerScreen, PickerState, PickerWhyFormat, PickerWhyFormatRequest, ShellError,
+    PickerActionId, PickerChangeFormatRequest, PickerDeliverRequest, PickerDeliveryReceiptRequest, PickerFormatMenu,
+    PickerFormatMenuRequest, PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent,
+    PickerOpenRequest, PickerOpenResult, PickerPeek, PickerPeekRequest, PickerPracticeOpenRequest,
+    PickerPracticeRequest, PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState,
+    PickerWhyFormat, PickerWhyFormatRequest, ShellError,
 };
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest,
@@ -79,7 +79,7 @@ impl Process {
             app: None,
         };
         if catalogue::language() != ibis_core::contract::Language::default() {
-            stream.call::<shell_methods::Hello>(&ibis_core::contract::picker::PickerHelloRequest {
+            stream.request_picker_hello(&ibis_core::contract::picker::PickerHelloRequest {
                 language: catalogue::language(),
             })?;
         }
@@ -200,10 +200,6 @@ fn date(date_text: Option<&str>) -> Option<&str> {
 }
 
 impl Stream {
-    pub fn drag(&mut self, request: &PickerDragRequest) -> io::Result<PickerDragResult> {
-        self.call::<shell_methods::Drag>(request)
-    }
-
     pub fn integration(&mut self, action: IntegrationAction) -> io::Result<IntegrationResult> {
         self.request_system_integration(&IntegrationRequest {
             language: catalogue::language(),
@@ -309,15 +305,15 @@ impl Stream {
                     .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
             Turn::Edit(intent) => self.act(&intent),
-            Turn::Forms(request) => self.call::<shell_methods::Forms>(&request).map(Reply::Forms),
+            Turn::Forms(request) => self.request_picker_forms(&request).map(Reply::Forms),
             Turn::PracticeOpen => self
-                .call::<shell_methods::PracticeOpen>(&PickerPracticeOpenRequest {
+                .request_picker_practice_open(&PickerPracticeOpenRequest {
                     language: catalogue::language(),
                 })
                 .map(Box::new)
                 .map(Reply::Practice),
             Turn::Practice(request) => self
-                .call::<shell_methods::Practice>(&request)
+                .request_picker_practice(&request)
                 .map(Box::new)
                 .map(Reply::Practice),
             Turn::Search(query) => self.act(&PickerIntent::Type { query }),
@@ -326,22 +322,22 @@ impl Stream {
             Turn::RunPalette(item) => self.act(&PickerIntent::RunPalette { item }),
             Turn::UseFormat(id) => self.act(&PickerIntent::UseFormat { id: Some(id) }),
             Turn::FormatMenu(generation, request) => self
-                .call::<shell_methods::FormatMenu>(&request)
+                .request_picker_format_menu(&request)
                 .map(|result| Reply::FormatMenu(generation, request, result)),
             Turn::FormatPreview(generation, request) => self
-                .call::<shell_methods::FormatPreview>(&request)
+                .request_picker_format_preview(&request)
                 .map(|result| Reply::FormatPreview(generation, request, result)),
             Turn::WhyFormat(request) => self
-                .call::<shell_methods::WhyFormat>(&request)
+                .request_picker_why_format(&request)
                 .map(|result| Reply::WhyFormat(request, result)),
             Turn::Peek(request) => self
-                .call::<shell_methods::Peek>(&request)
+                .request_picker_peek(&request)
                 .map(|result| Reply::Peek(request, result)),
             Turn::Diagnostics(facts) => self
                 .request_diagnostics_report(&DiagnosticsRequest { shell: Some(facts) })
                 .map(|report| Reply::Diagnostics(report.text)),
             Turn::ChangeFormat(request) => self
-                .call::<shell_methods::ChangeFormat>(&request)
+                .request_picker_change_format(&request)
                 .map(Box::new)
                 .map(Reply::State),
             Turn::Copy(preview, delivery, intent) => {
@@ -377,7 +373,7 @@ impl Stream {
         if !self.subscribed {
             self.subscribe()?;
         }
-        let opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
+        let opened = self.request_library_open(&PickerOpenRequest {
             app_run: editor.is_none().then(|| app_run().to_owned()),
             history_document: None,
             editor: editor.clone(),
@@ -403,7 +399,7 @@ impl Stream {
         if matches!(intent, PickerIntent::Dismiss) {
             self.editor = None;
         }
-        self.call::<shell_methods::Act>(intent)
+        self.request_picker_act(intent)
             .map(|state| Reply::State(Box::new(state)))
     }
 
@@ -454,7 +450,7 @@ impl Stream {
         &mut self,
         append: &ibis_core::contract::picker::ProjectAppendUndo,
     ) -> io::Result<ibis_core::contract::picker::ProjectUndoResult> {
-        self.call::<shell_methods::ProjectUndo>(&ibis_core::contract::picker::ProjectUndoRequest {
+        self.request_picker_project_undo(&ibis_core::contract::picker::ProjectUndoRequest {
             project: append.project.clone(),
             token: append.token.clone(),
             language: catalogue::language(),
@@ -526,7 +522,7 @@ impl Stream {
     }
 
     pub fn subscribe_desktop(&mut self) -> io::Result<()> {
-        let snapshot: ChangeSnapshot = self.call::<shell_methods::ChangesSubscribe>(&Subscribe {
+        let snapshot: ChangeSnapshot = self.request_changes_subscribe(&Subscribe {
             desktop: true,
             ..Subscribe::default()
         })?;
@@ -552,7 +548,7 @@ impl Stream {
     }
 
     pub fn subscribe(&mut self) -> io::Result<()> {
-        let snapshot: ChangeSnapshot = self.call::<shell_methods::ChangesSubscribe>(&Subscribe::default())?;
+        let snapshot: ChangeSnapshot = self.request_changes_subscribe(&Subscribe::default())?;
         self.session = snapshot.session;
         self.subscribed = true;
         Ok(())
@@ -574,7 +570,7 @@ impl Stream {
     }
 
     pub fn lookup(&mut self, delivery: DeliveryId, session: Option<String>) -> io::Result<Option<DeliveryReceipt>> {
-        self.call::<shell_methods::WriteLookup>(&ibis_core::contract::write::WriteLookup {
+        self.request_write_lookup(&ibis_core::contract::write::WriteLookup {
             operation: delivery.into(),
             session,
         })
@@ -597,7 +593,7 @@ impl Stream {
                 self.channel.close();
                 return Err(transport_error(error));
             }
-            return self.call::<shell_methods::DeliveryReceipt>(&request).map(Some);
+            return self.request_picker_delivery_receipt(&request).map(Some);
         }
         self.editor = None;
         if self.exchange::<bool>(ack, until)? {

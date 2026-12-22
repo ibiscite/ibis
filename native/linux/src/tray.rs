@@ -40,7 +40,7 @@ pub enum Action {
     /// Copy one of the recent citations again.
     CopyRecent(RecentAction),
     OpenPreview,
-    OpenRecentPreview(serde_json::Value, Option<String>),
+    OpenRecentPreview(ibis_engine::preview::contract::PreviewTargetRequest, Option<String>),
     ReviewAiAdditions,
     /// The Ibis window's Paste to Add.
     AddReference,
@@ -66,7 +66,11 @@ struct State {
     append: Option<ProjectAppendUndo>,
     /// The engine's latest delivered citations, newest first: what the menu shows and what it copies.
     recent: Vec<RecentCopy>,
-    preview: Vec<(String, serde_json::Value, Option<String>)>,
+    preview: Vec<(
+        String,
+        ibis_engine::preview::contract::PreviewTargetRequest,
+        Option<String>,
+    )>,
     ai_additions: Option<String>,
     /// The engine's words for the newer version that waits, if one does.
     update: Option<String>,
@@ -295,7 +299,11 @@ pub fn set_ai_additions(additions: &AiAdditionState) {
     change(|state| state.ai_additions = label);
 }
 
-pub fn remember_preview(title: String, target: serde_json::Value, library: Option<String>) {
+pub fn remember_preview(
+    title: String,
+    target: ibis_engine::preview::contract::PreviewTargetRequest,
+    library: Option<String>,
+) {
     change(|state| {
         state
             .preview

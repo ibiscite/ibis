@@ -398,8 +398,31 @@ private struct HomeDocumentView: View {
 
     private var report: HomeReport? { store.reports[.thisDocument] }
 
+    private func reviewControls(_ tools: HomeDocumentTools) -> some View {
+        let step = store.evidence.flatMap { tools.review.evidence.indices.contains($0) ? tools.review.evidence[$0] : nil }
+        let primary = step?.primary ?? tools.review.primary
+        return HStack {
+            if let previous = step?.previous {
+                Button(previous.label) { store.showEvidence(Int(previous.index)) }
+            }
+            if let next = step?.next {
+                Button(next.label) { store.showEvidence(Int(next.index)) }
+            }
+            switch primary.kind {
+            case .reviewNext:
+                Button(primary.label) { store.showEvidence(0) }.buttonStyle(.borderedProminent)
+            case .recheck:
+                Button(primary.label) { store.recheck(tools.path) }.buttonStyle(.borderedProminent)
+            case .bibliography:
+                Button(primary.label, action: store.copyBibliography).buttonStyle(.borderedProminent)
+                    .disabled(store.bibliography == nil)
+            case .finding: EmptyView()
+            }
+        }.disabled(store.busy)
+    }
+
     var body: some View {
-        if let report, (report.actions ?? []).isEmpty, report.findings.isEmpty, (report.citations ?? []).isEmpty, !store.busy, store.receipt == nil {
+        if let report, report.tools == nil, (report.actions ?? []).isEmpty, report.findings.isEmpty, (report.citations ?? []).isEmpty, !store.busy, store.receipt == nil {
             ContentUnavailableView {
                 Label(words.noCitations, systemImage: "text.quote")
             } description: {
@@ -409,6 +432,9 @@ private struct HomeDocumentView: View {
             Form {
                 HomeStatusRows(store: store, words: words)
                 if let report {
+                    if let tools = report.tools {
+                        reviewControls(tools)
+                    }
                     if let actions = report.actions, !actions.isEmpty {
                         Section {
                             Text(report.message).textSelection(.enabled)
@@ -431,7 +457,10 @@ private struct HomeDocumentView: View {
                                 }
                             }
                             ForEach(Array(report.findings.enumerated()), id: \.offset) { index, finding in
-                                HomeFindingRow(store: store, index: index, finding: finding, words: words)
+                                if store.evidence == nil || store.evidence == index {
+                                    HomeFindingRow(store: store, index: index, finding: finding, words: words,
+                                                   primary: store.evidence == index && report.tools?.review.evidence[index].primary.kind == .finding)
+                                }
                             }
                         }
                     }
@@ -589,6 +618,13 @@ private struct HomeCitedView: View {
                     }
                 }
             }
+            if store.scopes.count > 1 {
+                Picker(words.bibliography, selection: Binding(get: { store.scope }, set: store.selectScope)) {
+                    ForEach(store.scopes.indices, id: \.self) { i in Text(store.scopes[i].title).tag(i) }
+                }.disabled(store.busy)
+                Menu(words.exportReferences) { exportButtons(store.citedItems) }
+                    .disabled(store.busy)
+            }
             ForEach(Array(store.groups.enumerated()), id: \.offset) { _, group in
                 Section {
                     ForEach(group.references, id: \.item) { reference in
@@ -598,7 +634,10 @@ private struct HomeCitedView: View {
                     HStack {
                         Text(group.title)
                         Spacer()
-                        Menu(words.exportReferences) { exportButtons(group.references.map(\.item)) }
+                        Menu(words.exportReferences) {
+                            Button(words.share) { store.share(group.references) }
+                            exportButtons(group.references.map(\.item))
+                        }
                             .menuStyle(.button).buttonStyle(.borderless).fixedSize()
                     }
                 }
@@ -621,6 +660,7 @@ private struct HomeCitedView: View {
                 Menu {
                     Button(words.openReference) { store.openReference(item) }
                     Button(PickerWords.text(.previewOpen)) { store.openPreview?(item) }
+                    Button(words.share) { store.share([HomeReference(item: item, title: title)]) }
                     exportButtons([item])
                 } label: {
                     Label(PickerWords.text(.actionsTitle), systemImage: "ellipsis.circle")
@@ -662,8 +702,8 @@ private struct HomeShareSheet: View {
                         ForEach(pack.titles.indices, id: \.self) { Text(pack.titles[$0]) }
                         ForEach(pack.files.indices, id: \.self) { Text(pack.files[$0]).textSelection(.enabled) }
                         ForEach(pack.exclusions.indices, id: \.self) { Text(pack.exclusions[$0]) }
-                        if !pack.exclusions.isEmpty, !store.acceptedExclusions {
-                            Button(words.continueWithoutFiles) { store.acceptedExclusions = true }
+                        if let revision = pack.acknowledge {
+                            Button(words.continueWithoutFiles) { store.acknowledgePack(revision) }
                                 .disabled(store.busy)
                         }
                         if let ready = store.handoffPack {
@@ -731,19 +771,8 @@ private struct HomeShareView: View {
     let words: HomeWords
 
     var body: some View {
-        let alternatives = store.alternativePackSources
         Section {
             if let title = store.packTitle { Text(title).font(.headline) }
-            if store.packSource == nil {
-                Button(words.chooseReferences, action: store.openPicker)
-            } else if !alternatives.isEmpty {
-                Menu(words.changeSelection) {
-                    ForEach(alternatives.indices, id: \.self) { index in
-                        let option = alternatives[index]
-                        Button(option.title) { store.changePackSource(option.source, title: option.title) }
-                    }
-                }
-            }
             if let message = store.packMessage {
                 Text(message)
                 if store.packSource != nil, store.reviewedPack == nil {
@@ -764,8 +793,10 @@ private struct HomeShareView: View {
                 Text(words.packFolder).tag(true)
             }
         } footer: {
-            Text(store.packIsText ? words.copyHintText : words.copyHintFiles)
-                .foregroundStyle(.secondary)
+            if let pack = store.handoffPack {
+                Text(pack.text == nil ? words.copyHintFiles : words.copyHintText)
+                    .foregroundStyle(.secondary)
+            }
         }
         .disabled(store.busy)
         if let folders = store.model?.cloudFolders, !folders.isEmpty {

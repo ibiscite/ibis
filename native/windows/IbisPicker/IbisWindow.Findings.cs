@@ -88,6 +88,40 @@ public sealed partial class IbisWindow
         }
     });
 
+    private void ShowEvidence(HomeReport report, int? index)
+    {
+        ClearPreview();
+        ReviewControls.Children.Clear();
+        var plan = report.Tools?.Review;
+        var step = index is int i ? plan?.Evidence[i] : null;
+        var primary = step?.Primary ?? plan?.Primary;
+        Findings.ItemsSource = index is int selected
+            ? new[] { new FindingRow(report.Findings[selected], primary?.Kind == ReviewKind.Finding) }
+            : report.Findings.Select(finding => new FindingRow(finding)).ToArray();
+        if (primary is null) return;
+        foreach (var link in new[] { step?.Previous, step?.Next })
+        {
+            if (link is null) continue;
+            var move = new Button { Content = link.Label };
+            move.Click += (_, _) => ShowEvidence(report, (int)link.Index);
+            ReviewControls.Children.Add(move);
+        }
+        if (primary.Kind == ReviewKind.Finding) return;
+        var button = new Button { Content = primary.Label, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        button.Click += async (_, _) =>
+        {
+            switch (primary.Kind)
+            {
+                case ReviewKind.ReviewNext: ShowEvidence(report, 0); break;
+                case ReviewKind.Recheck: await RunAsync(client => RecheckAsync(client, report.Tools!.Path)); break;
+                case ReviewKind.Bibliography:
+                    if (documentList is { } list) CopyText(list.Text, list.Html, list.Rtf);
+                    break;
+            }
+        };
+        ReviewControls.Children.Add(button);
+    }
+
     private void Reveal(string path)
     {
         if (!PickerWindow.Reveal(new Uri(path).AbsoluteUri))
@@ -101,8 +135,9 @@ public sealed partial class IbisWindow
     }
 }
 
-public sealed class FindingRow(HomeFinding finding) : INotifyPropertyChanged
+public sealed class FindingRow(HomeFinding finding, bool primary = false) : INotifyPropertyChanged
 {
+    public Style FixStyle => (Style)Application.Current.Resources[primary ? "AccentButtonStyle" : "DefaultButtonStyle"];
     public HomeFinding Finding { get; } = finding;
     public StackPanel? Preview { get; private set; }
     public event PropertyChangedEventHandler? PropertyChanged;

@@ -3,7 +3,30 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:IbisPicker">
-    <Grid Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+    <Grid x:Name="Root" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" KeyDown="ReviewKeyDown">
+    <Grid.Resources>
+        <DataTemplate x:Key="ChangeReview" x:DataType="local:ChangeReview">
+            <StackPanel Spacing="{StaticResource GapRelated}">
+                <TextBlock Text="{x:Bind File}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                <TextBlock Text="{x:Bind Summary}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                <ItemsControl ItemsSource="{x:Bind Entries}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="local:ChangeReviewEntry">
+                            <StackPanel Spacing="{StaticResource GapTight}" Margin="{StaticResource GapRelatedBottomInset}">
+                                <TextBlock Text="{x:Bind Heading}" Style="{ThemeResource BodyStrongTextBlockStyle}"
+                                           TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level3" />
+                                <TextBlock Text="{x:Bind Details}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Expander Header="{x:Bind ShowDiff}" Visibility="{x:Bind DiffVisibility}" IsExpanded="{x:Bind OnlyDiff}"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                    <TextBlock Text="{x:Bind Diff}" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontFamily="Consolas" />
+                </Expander>
+            </StackPanel>
+        </DataTemplate>
+    </Grid.Resources>
     <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
         <RowDefinition Height="*" />
@@ -55,6 +78,7 @@
                     <Button x:Name="CitedRefresh" Grid.Column="1" VerticalAlignment="Bottom" Click="CitedRefreshClicked" />
                     <ComboBox x:Name="CitedStyle" Grid.Column="2" MaxWidth="240" VerticalAlignment="Bottom" Visibility="Collapsed" />
                 </Grid>
+                <ComboBox x:Name="CitedScope" DisplayMemberPath="Title" HorizontalAlignment="Stretch" Visibility="Collapsed" />
                 <TextBlock x:Name="CitedStatus" VerticalAlignment="Center"
                                TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -106,6 +130,7 @@
                                    TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <TextBlock x:Name="ReportNote" TextWrapping="Wrap"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <StackPanel x:Name="ReviewControls" Orientation="Horizontal" Spacing="{StaticResource GapRelated}" />
                         <Grid x:Name="Additions" Visibility="Collapsed" ColumnSpacing="{StaticResource GapGroup}"
                               Padding="{StaticResource GapRelatedVerticalInset}">
                             <Grid.ColumnDefinitions>
@@ -146,7 +171,7 @@
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <ContentPresenter Content="{x:Bind Preview, Mode=OneWay}" />
                             </StackPanel>
-                            <Button Grid.Column="2" Content="{x:Bind FixLabel}" Visibility="{x:Bind FixVisibility, Mode=OneWay}"
+                            <Button Grid.Column="2" Content="{x:Bind FixLabel}" Style="{x:Bind FixStyle}" Visibility="{x:Bind FixVisibility, Mode=OneWay}"
                                     AutomationProperties.AutomationId="{x:Bind ActionId}" AutomationProperties.Name="{x:Bind ActionName}"
                                     AutomationProperties.HelpText="{x:Bind ActionHelp}" ToolTipService.ToolTip="{x:Bind ActionHelp}"
                                     Click="FixFindingClicked" />
@@ -258,7 +283,7 @@
                                                        TextWrapping="Wrap" VerticalAlignment="Center"
                                                        AutomationProperties.HeadingLevel="Level2" />
                                             <DropDownButton Grid.Column="1" Content="{x:Bind Words.ExportReferences}"
-                                                            Loaded="ExportLoaded" AutomationProperties.HelpText="{x:Bind Title}" />
+                                                            Flyout="{x:Bind Commands}" AutomationProperties.HelpText="{x:Bind Title}" />
                                         </Grid>
                                         <ItemsControl ItemsSource="{x:Bind References}" TabFocusNavigation="Local">
                                             <ItemsControl.ItemTemplate>
@@ -276,7 +301,7 @@
                                                                 AutomationProperties.HelpText="{x:Bind Title}" Click="CitedCopyClicked" />
                                                         <Button Grid.Column="2" Content="{x:Bind PreviewLabel}" VerticalAlignment="Center"
                                                                 AutomationProperties.HelpText="{x:Bind Title}" Click="CitedPreviewClicked" />
-                                                        <DropDownButton Grid.Column="3" Loaded="ExportLoaded"
+                                                        <DropDownButton Grid.Column="3" Flyout="{x:Bind Commands}"
                                                                         Content="{x:Bind ActionsLabel}" AutomationProperties.HelpText="{x:Bind Title}" />
                                                     </Grid>
                                                 </DataTemplate>

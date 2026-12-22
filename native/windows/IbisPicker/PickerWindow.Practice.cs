@@ -84,8 +84,8 @@ public sealed partial class PickerWindow
         try
         {
             result = request is null
-                ? await practice.PracticeOpenAsync(SettingsDeclaration.Language, closing.Token)
-                : await practice.PracticeAsync(request, closing.Token);
+                ? await practice.PickerPracticeOpenAsync(new(SettingsDeclaration.Language), closing.Token)
+                : await practice.PickerPracticeAsync(request, closing.Token);
         }
         catch (PickerRequestException refusal)
         {
