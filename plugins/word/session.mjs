@@ -67,7 +67,7 @@ export async function copyText(text, denied) {
 }
 
 /** Map browser keys to the edits offered by the picker. */
-export function pickerEdit(event, screen, text) {
+export function pickerEdit(event, screen, text, query) {
   if (event.isComposing || event.keyCode === 229) return null;
   const key = event.key === "Enter" ? "Return" : event.key;
   function pressed(chord) {
@@ -76,7 +76,7 @@ export function pickerEdit(event, screen, text) {
     return event.ctrlKey === held.has("control") && event.altKey === held.has("alt")
       && event.shiftKey === held.has("shift") && event.metaKey === held.has("command");
   }
-  if (text?.trim() && pressed(screen?.typed_add)) return "add";
+  if (text?.trim() && pressed(text === query ? screen?.typed_add : screen?.pending_typed_add)) return "add";
   const toggle = screen?.actions.find(({ id }) => id === "toggle");
   if (toggle?.keys.some(pressed)) return toggle.enabled ? "toggle-highlighted" : "disabled";
   return null;
@@ -205,7 +205,18 @@ export function pickerSession(opening, call, unavailable, { follow, suggestions 
     queue = turn.catch(() => {});
     return turn;
   }
-  const act = (intent) => enqueue((input) => send("picker/act", input), intent);
+  // A refused Type leaves the old highlight in place. Keep the dependency
+  // even when the next Type is already queued behind this Add.
+  let search;
+  function act(intent) {
+    const required = intent.intent === "add" ? search : null;
+    const reply = enqueue(async input => {
+      if (required) await required;
+      return send("picker/act", input);
+    }, intent);
+    if (intent.intent === "type") search = reply;
+    return reply;
+  }
   return {
     close,
     onLibraryChange(render, error) {
@@ -216,6 +227,7 @@ export function pickerSession(opening, call, unavailable, { follow, suggestions 
     // Opening again, keeping the citation, reads what changed in the library
     // and what was just highlighted in Zotero.
     reopen: () => enqueue(async () => {
+      search = null;
       opened = await open({ ...opening(), resume: true });
       return opened.state;
     }),

@@ -1627,6 +1627,7 @@ struct Picker {
     copy_keys: RefCell<Vec<Binding>>,
     /// The engine's Tab-to-add key, present only while it adds.
     typed_add_keys: RefCell<Vec<Binding>>,
+    pending_typed_add: RefCell<Vec<Binding>>,
     status: gtk::Label,
     /// The notice's one fix and its Dismiss, as on the Mac.
     notice_fix: gtk::Button,
@@ -2186,6 +2187,7 @@ impl Picker {
             delivery_shown: Cell::default(),
             copy_keys: RefCell::default(),
             typed_add_keys: RefCell::default(),
+            pending_typed_add: RefCell::default(),
             status,
             empty_title,
             empty_detail,
@@ -2823,10 +2825,7 @@ impl Picker {
                 // An in-flight search can establish pending references before Add runs.
                 // With an empty field, leave Tab to native focus traversal.
                 if !picker.search.text().trim().is_empty()
-                    && (keys::matches(&picker.typed_add_keys.borrow(), key, modifiers)
-                        || (!picker.accept_row_input.get()
-                            && picker.palette.borrow().is_none()
-                            && keys::binding(key, modifiers) == ibis_engine::keys::TYPED_ADD))
+                    && keys::matches(&picker.typed_add_keys.borrow(), key, modifiers)
                 {
                     held_submit.set(Some(code));
                     // Typing before the reply replaces the query Tab is adding.
@@ -3473,6 +3472,7 @@ impl Picker {
         self.cancel_speech();
         self.search_revision.set(self.search_revision.get().wrapping_add(1));
         self.search_started.set(timing_start());
+        self.typed_add_keys.replace(self.pending_typed_add.borrow().clone());
         self.accept_row_input.set(false);
         self.hide_peek();
         self.peek_target.take();
@@ -4806,6 +4806,8 @@ impl Picker {
         );
         self.typed_add_keys
             .replace(state.screen.typed_add.iter().map(Binding::from).collect());
+        self.pending_typed_add
+            .replace(state.screen.pending_typed_add.iter().map(Binding::from).collect());
         // Escape's steps stay with Escape, and the keys in `keys::ACTIONS` are the app's.
         // Every other command a person may give a key runs from that key here.
         let escape = Binding::parse("Escape");
