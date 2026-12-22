@@ -73,22 +73,26 @@ def exercise(app, env, module, driver, pictures):
             driver.text(query)
             return start
 
-        def find_hit(label):
+        def search_for(label):
             focus_search()
+            # An earlier result list can contain the same label below its first
+            # entry. Let it close before using Down on the new query.
+            press(check.CTRL, 0x41)
+            press(check.BACKSPACE)
+            wait(process, lambda: not state(suggestion=label).get("suggestion"), "old search to clear")
             started = type_query(label.lower())
             wait(process, lambda: state(suggestion=label).get("suggestion"), label, interval=.01)
-            results_ms = (monotonic() - started) * 1000
+            return (monotonic() - started) * 1000
+
+        def find_hit(label):
+            results_ms = search_for(label)
             started = monotonic()
             press(DOWN)
             press(check.ENTER)
             return results_ms, started
 
         def submit_query(label):
-            focus_search()
-            press(check.CTRL, 0x41)
-            press(check.BACKSPACE)
-            type_query(label.lower())
-            wait(process, lambda: state(suggestion=label).get("suggestion"), label)
+            search_for(label)
             press(check.ENTER)
 
         def stays_on_page(page, suggestion):
@@ -235,7 +239,11 @@ def exercise(app, env, module, driver, pictures):
                 press(check.ENTER)
 
             phase = f"closing {layout} Settings"
-            wait(process, lambda: state(back=True).get("backFocused"), "focus on the title bar's Back button")
+            # Citing is a top-level page. Back only exists inside a detail.
+            wait(process, lambda: not state(suggestion=no_match).get("suggestion"), "no-match list to close")
+            if layout == "narrow" and state().get("searchVisible"):
+                press(check.ESCAPE)
+                wait(process, lambda: not state().get("searchVisible"), "the navigation pane to close")
             press(check.ESCAPE)
             wait(process, lambda: window not in driver.windows(), "Settings to close")
             window = show_window(driver, process, "Ibis Picker")
