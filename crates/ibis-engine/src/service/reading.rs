@@ -81,6 +81,8 @@ impl Engine {
 }
 
 mod preview;
+mod staged_files;
+pub(crate) use staged_files::{stage_export, stage_share};
 mod reader;
 pub use reader::{ReaderPage, ReaderPageRequest};
 mod quote;
@@ -299,14 +301,21 @@ impl Engine {
                 i64::try_from(index).ok()? + 1
             }
             None => {
-                // The offset belongs to the PDF a preview showed, so only that file uses it.
-                let shown = self.reference_pdf_files(item, cancel).ok()?.into_iter().next()?;
+                let places = places?;
+                let (shown, revision, _) = self
+                    .preview_snapshot(
+                        crate::preview::PreviewTarget::Item {
+                            item: ItemSelector::Id(item.clone()),
+                            attachment: None,
+                        },
+                        cancel,
+                    )
+                    .ok()?;
                 if ibis_sources::openable_file(&shown.path).as_deref() != Some(path.as_path()) {
                     return None;
                 }
-                let offset = places?
-                    .place(&crate::picker::pdf_places::key(item, &shown.key), false)
-                    .offset?;
+                let (_, offset) = places.reader_place(&shown.place_key(), &revision)?;
+                let offset = offset?;
                 i64::from(printed.parse::<u32>().ok()?) - i64::from(offset)
             }
         };

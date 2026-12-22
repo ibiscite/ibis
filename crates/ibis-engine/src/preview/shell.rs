@@ -19,11 +19,7 @@ use ibis_core::contract::{
 };
 use ibis_sources::pdf::citable_label;
 use serde_json::Value;
-use std::{
-    collections::{BTreeMap, VecDeque},
-    io::Write,
-    sync::OnceLock,
-};
+use std::{collections::BTreeMap, io::Write, sync::OnceLock};
 
 const SEARCH_PAGES: u32 = 2;
 const LABEL_SEARCH_PAGES: u32 = 64;
@@ -72,7 +68,6 @@ struct View {
     place: Option<PreviewPlace>,
     leases: BTreeMap<u64, TileLease>,
     selection: Option<Selection>,
-    exports: VecDeque<tempfile::TempDir>,
     print: Option<tempfile::NamedTempFile>,
     range_print: Option<tempfile::NamedTempFile>,
 }
@@ -339,7 +334,7 @@ impl Shell {
                 view.place = Some(current);
                 if let Some(places) = &cx.places {
                     let request = PickerPdfPlaceRequest {
-                        key: info.source.identity.clone(),
+                        key: info.source.place_key(),
                         page: place.page,
                         printed: place.printed.map(|label| PickerPrintedPage {
                             page: place.page,
@@ -744,7 +739,7 @@ impl Shell {
                 let remembered = cx
                     .places
                     .as_ref()
-                    .and_then(|places| places.reader_place(&source.identity, &info.revision));
+                    .and_then(|places| places.reader_place(&source.place_key(), &info.revision));
                 view.offset = remembered.and_then(|(_, offset)| offset);
                 let inferred = requested
                     .as_deref()
@@ -971,22 +966,12 @@ impl View {
     }
 
     fn export(
-        &mut self,
+        &self,
         extension: &str,
         save: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
     ) -> Result<Reply, EngineError> {
-        let directory = tempfile::Builder::new()
-            .prefix("ibis-preview-export-")
-            .tempdir()
-            .map_err(|_| unavailable())?;
         let name = format!("Selection.{extension}");
-        let path = directory.path().join(&name);
-        let mut file = ibis_os::atomic_file::create_private(&path).map_err(|_| unavailable())?;
-        save(&mut file).map_err(|_| unavailable())?;
-        if self.exports.len() >= 8 {
-            self.exports.pop_front();
-        }
-        self.exports.push_back(directory);
+        let path = crate::service::reading::stage_export(&name, save)?;
         Ok(effect(Effect::File {
             path: path.to_str().ok_or_else(unavailable)?.into(),
             name,
@@ -1025,23 +1010,20 @@ impl View {
                     };
                 }
                 if matches!(act.action, Action::Share) {
-                    check_snapshot(&info.source)?;
+                    let path = crate::service::reading::stage_share(cx.engine, &info.source, &info.revision)?;
+                    return Ok(effect(Effect::File {
+                        name: path
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .ok_or_else(unavailable)?
+                            .into(),
+                        path: path.to_str().ok_or_else(unavailable)?.into(),
+                    }));
                 }
                 if let Ok(path) = std::fs::canonicalize(&info.source.path)
                     && let Ok(uri) = url::Url::from_file_path(&path)
                 {
-                    return Ok(if matches!(act.action, Action::Share) {
-                        effect(Effect::File {
-                            path: path.to_str().ok_or_else(unavailable)?.into(),
-                            name: path
-                                .file_name()
-                                .and_then(|s| s.to_str())
-                                .ok_or_else(unavailable)?
-                                .into(),
-                        })
-                    } else {
-                        effect(Effect::Uri { uri: uri.into() })
-                    });
+                    return Ok(effect(Effect::Uri { uri: uri.into() }));
                 }
                 return Ok(effect(Effect::None {}));
             }
@@ -1419,13 +1401,13 @@ fn citing_a_standalone_pdf_does_not_ask_for_a_printed_page() {
     let file = root.path().join("invented.pdf");
     std::fs::write(&file, b"%PDF-invented").unwrap();
     let engine = Engine::new().unwrap();
-    let (source, bytes) = engine
+    let (source, revision, _) = engine
         .preview_snapshot(PreviewTarget::File(file), &Cancellation::default())
         .unwrap();
     let mut view = View {
         info: Some(Arc::new(PreviewDocument {
             source,
-            revision: Fingerprint::of_bytes(&bytes),
+            revision,
             pages: 1,
             first: Err(RenderError::Page),
             at: None,

@@ -8,7 +8,7 @@ fn print_staging_keeps_the_open_bytes_and_releases_them_after_use() {
     std::fs::write(&path, original).unwrap();
     let cancel = Cancellation::default();
     let engine = Engine::new().unwrap().without_file_watches();
-    let (_, opened) = engine
+    let (_, _, opened) = engine
         .preview_snapshot(PreviewTarget::File(path.clone()), &cancel)
         .unwrap();
     std::fs::write(path, b"%PDF-1.7\nReplacement").unwrap();
@@ -22,6 +22,24 @@ fn print_staging_keeps_the_open_bytes_and_releases_them_after_use() {
 
     cancel.cancel();
     assert!(stage_print(&opened, &cancel).is_err());
+}
+
+#[test]
+fn standalone_copies_have_distinct_windows_and_share_a_revision_place() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    let open = |name| {
+        let path = root.path().join(name);
+        std::fs::write(&path, b"%PDF-1.7\nInvented").unwrap();
+        engine
+            .preview_snapshot(PreviewTarget::File(path), &Cancellation::default())
+            .unwrap()
+    };
+    let (source, revision, _) = open("invented.pdf");
+    let (copied, copy_revision, _) = open("copy.pdf");
+    assert_ne!(source.identity, copied.identity);
+    assert_eq!(revision, copy_revision);
+    assert_eq!(source.place_key(), copied.place_key());
 }
 
 fn target(attachment: Option<Fingerprint>) -> PreviewTarget {
@@ -47,15 +65,30 @@ fn resolves_the_exact_attachment_without_extraction_and_refuses_replacements() {
     let engine = Engine::new().unwrap().without_file_watches();
     let cancel = Cancellation::default();
     engine.open_file_id(&path, &cancel).unwrap();
-    let (info, bytes) = engine.preview_snapshot(target(None), &cancel).unwrap();
+    let (info, _, bytes) = engine.preview_snapshot(target(None), &cancel).unwrap();
     assert_eq!(info.attachments.len(), 3);
     assert_eq!(info.title.as_deref(), Some("Two"));
     assert_eq!(bytes, a);
     assert_eq!(info.selected.as_ref(), Some(&info.attachments[0].id));
     let other = info.attachments[1].id.clone();
     let read_other = || engine.preview_snapshot(target(Some(other.clone())), &cancel);
-    let (previous, bytes) = read_other().unwrap();
+    let (previous, previous_revision, bytes) = read_other().unwrap();
     assert_eq!(bytes, b);
+    let previous_place = previous.place_key();
+    let places = crate::picker::PdfPlaces::beside(&root.path().join("settings.json"));
+    let position = ibis_core::contract::preview::PreviewPlace { page: 1, y: 40_000 };
+    places
+        .remember_reader(
+            &ibis_core::contract::picker::PickerPdfPlaceRequest {
+                key: previous_place.clone(),
+                page: 1,
+                printed: None,
+            },
+            false,
+            &previous_revision,
+            position,
+        )
+        .unwrap();
     assert_eq!(
         engine
             .preview_snapshot(target(Some(Fingerprint::of_bytes(b"unknown"))), &cancel)
@@ -70,10 +103,16 @@ fn resolves_the_exact_attachment_without_extraction_and_refuses_replacements() {
         PreviewError::File(TextAvailability::Missing)
     );
     std::fs::write(root.path().join("other.pdf"), b"%PDF-new").unwrap();
-    let (new, bytes) = read_other().unwrap();
+    let (new, revision, _) = read_other().unwrap();
     assert_eq!(new.identity, previous.identity);
+    assert_eq!(new.place_key(), previous_place);
+    assert_eq!(places.reader_place(&new.place_key(), &revision), None);
+    assert_eq!(
+        places.reader_place(&previous_place, &previous_revision),
+        Some((position, None))
+    );
     assert_eq!(new.selected, Some(other.clone()));
-    assert_ne!(Fingerprint::of_bytes(&bytes), Fingerprint::of_bytes(b));
+    assert_ne!(revision, Fingerprint::of_bytes(b));
     std::fs::write(&path, "@book{two,title={Changed},file={:main.pdf:PDF}}").unwrap();
     assert!(read_other().is_err());
     std::fs::write(
@@ -83,8 +122,9 @@ fn resolves_the_exact_attachment_without_extraction_and_refuses_replacements() {
     .unwrap();
     engine.open_file_id(&path, &cancel).unwrap();
     assert_eq!(read_other().unwrap_err(), PreviewError::Stale);
-    let (reordered, bytes) = engine.preview_snapshot(target(None), &cancel).unwrap();
-    assert_eq!(reordered.identity, previous.identity);
+    let (reordered, reordered_revision, bytes) = engine.preview_snapshot(target(None), &cancel).unwrap();
+    assert_eq!(reordered.identity, new.identity);
+    assert_eq!(reordered_revision, revision);
     assert_eq!(bytes, b"%PDF-new");
 }
 
@@ -113,16 +153,16 @@ fn library_reach_and_standalone_local_file_checks_are_preserved() {
     std::os::unix::fs::symlink(&external, &link).unwrap();
     assert!(engine.preview_snapshot(PreviewTarget::File(link), &cancel).is_err());
     let standalone = Engine::new().unwrap();
-    let (source, _) = standalone
+    let (source, _, _) = standalone
         .preview_snapshot(PreviewTarget::File(external), &cancel)
         .unwrap();
     assert!(source.reference.is_none());
-    assert!(
-        engine
-            .with_attachment_text_outside_library(true)
-            .preview_snapshot(target(None), &cancel)
-            .is_ok()
-    );
+    let (allowed, digest, _) = engine
+        .clone()
+        .with_attachment_text_outside_library(true)
+        .preview_snapshot(target(None), &cancel)
+        .unwrap();
+    assert!(crate::service::reading::stage_share(&engine, &allowed, &digest).is_err());
 }
 
 #[test]

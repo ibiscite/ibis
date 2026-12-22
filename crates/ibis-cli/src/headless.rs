@@ -38,11 +38,15 @@ fn pdf_reader() -> Option<ibis_sources::pdf::PdfReader> {
         "IbisOCR"
     });
     let tools = cfg!(any(target_os = "macos", windows))
-        || (cfg!(target_os = "linux")
-            && ["pdftoppm", "tesseract"]
-                .iter()
-                .all(|tool| ibis_os::tools::find(tool).is_some()));
+        || (cfg!(target_os = "linux") && ibis_os::tools::find("pdftoppm").is_some());
     let ocr = (tools && helper.is_file()).then_some(helper);
+    #[cfg(target_os = "linux")]
+    let reader = reader.with_ocr_language(
+        settings_backup::settings_file()
+            .ok()
+            .and_then(|(_, path)| ibis_engine::settings::load(&path).interface().ok()?.interface_language)
+            .unwrap_or_default(),
+    );
     let reader = reader.with_index(root.join("pdf-text-index"), ocr);
     Some(match ibis_sources::identity::cache_dir() {
         Some(cache) => reader.with_page_images(cache.join("pdf-page-images")),

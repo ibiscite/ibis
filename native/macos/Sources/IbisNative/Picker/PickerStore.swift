@@ -2069,13 +2069,6 @@ final class PickerStore: ObservableObject {
             }
             return nil
         }
-        provider.registerDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier, visibility: .all) { completion in
-            Task {
-                do { completion(try await file.value.dataRepresentation, nil) }
-                catch { completion(nil, error) }
-            }
-            return nil
-        }
         return provider
     }
 

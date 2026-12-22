@@ -40,10 +40,11 @@ pub struct PreviewAttachment {
     pub availability: TextAvailability,
 }
 
-/// Identity stays stable across edits. The content digest below identifies the
+/// The attachment is stable across edits. The content digest identifies the
 /// bytes in the child. Neither is an attachment ID suitable for quoting.
 #[derive(Debug, Clone)]
 pub struct PreviewSource {
+    /// Attachment identity for finding an already open Reader window.
     pub identity: Fingerprint,
     /// Switcher token for this library revision. A standalone file has none.
     pub selected: Option<Fingerprint>,
@@ -56,6 +57,17 @@ pub struct PreviewSource {
     pub path: PathBuf,
     pub stamp: Option<ibis_sources::pdf::PdfStamp>,
     pub attachments: Vec<PreviewAttachment>,
+}
+
+impl PreviewSource {
+    pub(crate) fn place_key(&self) -> Fingerprint {
+        if self.reference.is_none() {
+            // The place store scopes this key to the revision, even when the file moves.
+            Fingerprint::of_bytes(b"ibis standalone pdf")
+        } else {
+            self.identity.clone()
+        }
+    }
 }
 
 pub struct PreviewDocument {
@@ -180,8 +192,7 @@ impl Shared {
         deadline: Instant,
     ) -> Result<(Arc<Document>, PreviewDocument), PreviewError> {
         let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
-        let (source, bytes) = engine.preview_snapshot(target, cancel)?;
-        let revision = Fingerprint::of_bytes(&bytes);
+        let (source, revision, bytes) = engine.preview_snapshot(target, cancel)?;
         let bytes = Arc::new(bytes);
         if stopped() {
             cancel.check()?;

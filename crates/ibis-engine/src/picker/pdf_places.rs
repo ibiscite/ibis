@@ -84,6 +84,7 @@ impl PdfPlaces {
     }
 
     /// What is remembered for `key`. A PDF with page labels has no offset.
+    #[cfg(test)]
     pub(crate) fn place(&self, key: &Fingerprint, labeled: bool) -> PickerPdfPlace {
         let found = self.read().places.into_iter().find(|place| &place.key == key);
         answer(key, found.as_ref(), labeled)
@@ -326,16 +327,22 @@ mod tests {
     fn the_last_page_and_offset_outlive_the_session_and_stay_bounded() {
         let folder = tempfile::tempdir().unwrap();
         let settings = folder.path().join("settings.json");
-        let chapter = key(&item("invented-chapter"), "ATTACH01");
-        let other = key(&item("invented-chapter"), "ATTACH02");
-        assert_ne!(chapter, other, "each attachment has its own place");
+        let bytes = Fingerprint::of_bytes(b"%PDF-invented common bytes");
+        let reference = item("invented-chapter");
+        let chapter = key(&reference, "ATTACH01");
+        let next_attachment = key(&reference, "ATTACH02");
+        let other = key(&item("another-chapter"), "ATTACH01");
+        let position = PreviewPlace { page: 7, y: 30_000 };
+        assert_ne!(chapter, next_attachment, "each attachment has its own place");
+        assert_ne!(chapter, other, "shared PDF bytes still have a place per reference");
         PdfPlaces::beside(&settings)
-            .remember(&request(&chapter, 7, typed(7, "221")), false)
+            .remember_reader(&request(&chapter, 7, typed(7, "221")), false, &bytes, position)
             .unwrap();
 
-        let reopened = PdfPlaces::beside(&settings).place(&chapter, false);
-        assert_eq!((reopened.page, reopened.offset), (Some(7), Some(214)));
-        assert_eq!(PdfPlaces::beside(&settings).place(&other, false).page, None);
+        let reopened = PdfPlaces::beside(&settings);
+        assert_eq!(reopened.reader_place(&chapter, &bytes), Some((position, Some(214))));
+        assert_eq!(reopened.reader_place(&next_attachment, &bytes), None);
+        assert_eq!(reopened.reader_place(&other, &bytes), None);
         let saved = fs::read_to_string(settings.with_file_name("pdf-places.json")).unwrap();
         assert!(!saved.contains("invented-chapter") && !saved.contains("ATTACH01"));
 

@@ -2019,22 +2019,12 @@ impl Reader {
         let save = gtk::Button::with_label(&word("preview-save-as"));
         view.append(&save);
         let drag = gtk::DragSource::builder().actions(gdk::DragAction::COPY).build();
-        let staged = Rc::new(RefCell::new(None::<DragCopy>));
-        let prepared = staged.clone();
+        let staged = file.clone();
         drag.connect_prepare(move |_, _, _| {
-            let prepared = prepared.borrow();
-            let source = prepared.as_ref()?;
-            let files = gdk::FileList::from_array(&[gio::File::for_path(&source.path)]);
+            let files = gdk::FileList::from_array(std::slice::from_ref(&staged));
             Some(gdk::ContentProvider::for_value(&files.to_value()))
         });
         label.add_controller(drag);
-        let copy_from = path.to_owned();
-        let copy_name = name.to_owned();
-        glib::spawn_future_local(async move {
-            if let Ok(Some(copy)) = gio::spawn_blocking(move || DragCopy::stage(&copy_from, &copy_name)).await {
-                staged.replace(Some(copy));
-            }
-        });
         let save_file = file.clone();
         let window_weak = window.downgrade();
         let name = name.to_owned();
@@ -2084,31 +2074,6 @@ impl Reader {
         if !text.is_empty() {
             self.status.announce(text, gtk::AccessibleAnnouncementPriority::Low);
         }
-    }
-}
-
-/// A drag never transfers the original attachment. The receiving program may
-/// open its copy after the drag ends, so keep it until the share control closes.
-struct DragCopy {
-    directory: std::path::PathBuf,
-    path: std::path::PathBuf,
-}
-
-impl DragCopy {
-    fn stage(source: &str, name: &str) -> Option<Self> {
-        let name = std::path::Path::new(name).file_name()?;
-        let directory = glib::mkdtemp(std::env::temp_dir().join("ibis-share-XXXXXX"))?;
-        let path = directory.join(name);
-        let copy = Self { directory, path };
-        std::fs::copy(source, &copy.path).ok()?;
-        Some(copy)
-    }
-}
-
-impl Drop for DragCopy {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
-        let _ = std::fs::remove_dir(&self.directory);
     }
 }
 
