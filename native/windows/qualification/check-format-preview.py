@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 from time import monotonic
 
 from shots import DOCUMENT_TITLE, REVIEW, capture_window, check, review_document, show_window, wait
@@ -302,7 +301,7 @@ def main():
     with review_document() as document:
         for theme in ("light", "dark") if args.shots else ("light",):
             print(f"{theme} format popover", flush=True)
-            with tempfile.TemporaryDirectory(prefix="ibis-winui-format-preview-") as profile:
+            with check.TestProfile(prefix="ibis-winui-format-preview-") as profile:
                 environment = check.profile_environment(profile)
                 for key, value in (("interface_language", "en-US"), ("output", "apa"),
                                    ("appearance", theme), ("paste", "false")):

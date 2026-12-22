@@ -4,7 +4,6 @@ import hashlib
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 from time import monotonic, sleep
 
 from shots import DOCUMENT_TITLE, REVIEW, capture_window, check, review_document, show_window, wait
@@ -52,7 +51,12 @@ def exercise(app, env, module, driver, pictures):
                 if predicate(current):
                     return
                 seen.append((current.get("focusId"), current.get("focus")))
-                press(check.TAB)
+                # From a category, go back to search instead of walking every
+                # control on the selected page (Libraries alone has over 18).
+                if (current.get("focusId") or "").startswith("SettingsPage") and current.get("searchVisible"):
+                    press(check.SHIFT, check.TAB)
+                else:
+                    press(check.TAB)
                 sleep(.03)
             raise AssertionError(f"Tab could not reach {description}; saw {seen}")
 
@@ -259,7 +263,7 @@ def main():
     with review_document() as document:
         for theme in ("light", "dark") if args.shots else ("light",):
             print(f"{theme} Settings search", flush=True)
-            with tempfile.TemporaryDirectory(prefix="ibis-winui-settings-search-") as profile:
+            with check.TestProfile(prefix="ibis-winui-settings-search-") as profile:
                 env = check.profile_environment(profile)
                 for key, value in (("appearance", theme), ("interface_language", "en-US"),
                                    ("paste", "false"), ("row_authors", "true"), ("online_actions", "true")):

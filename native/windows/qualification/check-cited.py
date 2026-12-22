@@ -7,7 +7,6 @@ from queue import Empty, Queue
 import re
 import subprocess
 import sys
-import tempfile
 from threading import Thread
 from uuid import uuid4
 
@@ -232,7 +231,7 @@ def main():
     system = sys.getwindowsversion()
     print(f"Windows {system.major}.{system.minor} build {system.build}, {platform.machine()}", flush=True)
     for theme in ("light", "dark") if args.shots else (None,):
-        with tempfile.TemporaryDirectory(prefix="ibis-winui-cited-") as profile:
+        with check.TestProfile(prefix="ibis-winui-cited-") as profile:
             environment = check.profile_environment(profile)
             settings = [("interface_language", "en-US"), ("recent_citations", "true"), ("output", "chicago-author-date")]
             if theme:

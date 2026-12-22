@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 from time import monotonic, sleep
 
 
@@ -83,7 +82,7 @@ def review_document():
 def capture(executable, scenario, theme, output, module, driver, document):
     identifier = scenario["id"]
     cli = executable.with_name("ibis.exe")
-    with tempfile.TemporaryDirectory(prefix="ibis-winui-shots-") as profile:
+    with check.TestProfile(prefix="ibis-winui-shots-") as profile:
         environment = check.profile_environment(profile, shots=True)
         for key, value in (("appearance", theme), ("output", REVIEW["format"]),
                            ("interface_language", "en-US"), ("paste", "false")):

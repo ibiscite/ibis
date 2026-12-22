@@ -5,7 +5,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
 
 from shots import DOCUMENT_TITLE, capture_window, check, review_document, show_window, wait
 
@@ -98,7 +97,7 @@ def main():
     trials = [(theme, fixture) for theme in ("light", "dark")] if args.shots else [(None, fixture)]
     trials.append((None, check.ROOT / "fixtures/matrix/same-doi.json"))
     for theme, source in trials:
-        with tempfile.TemporaryDirectory(prefix="ibis-winui-library-") as profile:
+        with check.TestProfile(prefix="ibis-winui-library-") as profile:
             environment = check.profile_environment(profile)
             settings = [("interface_language", "en-US"), ("recent_citations", "true"), ("online_actions", "false")]
             if theme:
