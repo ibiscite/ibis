@@ -9,6 +9,17 @@ const SCALARS = new Set(["boolean", "string", "integer"]);
 // change or a held delivery never is.
 const TURNS = new Set(["read", "change", "held"]);
 
+/** Check the names that will actually be emitted in a single native scope. */
+export function uniqueNames(scope, wires, convert) {
+  const seen = new Map();
+  return wires.map((wire) => {
+    const member = convert(wire);
+    if (seen.has(member)) throw new Error(`${scope}: ${seen.get(member)} and ${wire} are both ${member}`);
+    seen.set(member, wire);
+    return member;
+  });
+}
+
 /** Join action IDs to their routes before emitting any native code. */
 export function checkActions(ids, publicDeadlines, shell) {
   const handlers = new Set(Object.keys(publicDeadlines));

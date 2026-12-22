@@ -1,4 +1,4 @@
-import { contractShapes } from "./gen-contract.mjs";
+import { contractShapes, uniqueNames } from "./gen-contract.mjs";
 
 // The engine contract as C# for .NET 8 and System.Text.Json: positional
 // records, string enums with converters that refuse unknown values, tagged
@@ -13,22 +13,21 @@ export function pascal(wire) {
   return name;
 }
 
-/** Distinct names for one scope, refusing two wire names that meet. */
-function unique(scope, wires, name = pascal) {
-  const seen = new Map();
-  return wires.map((wire) => {
-    const member = name(wire);
-    if (seen.has(member)) throw new Error(`${scope}: ${seen.get(member)} and ${wire} are both ${member}`);
-    if (member === scope) throw new Error(`${scope}: member ${wire} would share its type's name`);
-    seen.set(member, wire);
-    return member;
-  });
+function unique(scope, wires) {
+  const members = uniqueNames(scope, wires, pascal);
+  if (members.includes(scope)) throw new Error(`${scope}: member would share its type's name`);
+  return members;
 }
 
 export function csharpBindings(schemas, adjacent, actionIds) {
   const { methods, types } = contractShapes(schemas);
   const shapes = new Map(types.map(({ name, shape }) => [name, shape]));
   const names = new Set(shapes.keys());
+  function declare(member) {
+    if (names.has(member)) throw new Error(`C# type name collision: ${member}`);
+    names.add(member);
+  }
+  for (const name of ["ActionId", "EngineMethods", "EngineReader", "EngineContractJson"]) declare(name);
 
   function type(shape) {
     switch (shape.kind) {
@@ -63,6 +62,7 @@ export function csharpBindings(schemas, adjacent, actionIds) {
   }
 
   function enumeration(name, values) {
+    declare(name + "Converter");
     const members = unique(name, values);
     const cases = (from, to) => values.map((wire, index) => `        ${from(wire, members[index])} => ${to(wire, members[index])},`);
     return [
@@ -94,10 +94,7 @@ export function csharpBindings(schemas, adjacent, actionIds) {
 
   function union(name, { tag, variants }) {
     const members = unique(name, variants.map(({ wire }) => wire)).map((member) => `${name}${member}`);
-    for (const member of members) {
-      if (names.has(member)) throw new Error(`${name}: variant ${member} would share a contract type's name`);
-      names.add(member);
-    }
+    members.forEach(declare);
     return [
       `[JsonPolymorphic(TypeDiscriminatorPropertyName = ${quoted(tag)}, UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]`,
       ...variants.map(({ wire }, index) => `[JsonDerivedType(typeof(${members[index]}), ${quoted(wire)})]`),
@@ -109,16 +106,14 @@ export function csharpBindings(schemas, adjacent, actionIds) {
   // A value of one of several scalar kinds: one record per kind, read by its
   // JSON token and written back as the bare value.
   function scalars(name, kinds) {
+    declare(name + "Converter");
     const scalar = {
       boolean: { type: "bool", tokens: "JsonTokenType.True or JsonTokenType.False", read: "reader.GetBoolean()", write: "WriteBooleanValue" },
       string: { type: "string", tokens: "JsonTokenType.String", read: "reader.GetString()!", write: "WriteStringValue" },
       integer: { type: "long", tokens: "JsonTokenType.Number", read: "reader.GetInt64()", write: "WriteNumberValue" },
     };
     const members = unique(name, kinds).map((member) => `${name}${member}`);
-    for (const member of members) {
-      if (names.has(member)) throw new Error(`${name}: case ${member} would share a contract type's name`);
-      names.add(member);
-    }
+    members.forEach(declare);
     return [
       `[JsonConverter(typeof(${name}Converter))]`,
       `public abstract partial record ${name};`,
@@ -164,7 +159,7 @@ export function csharpBindings(schemas, adjacent, actionIds) {
   const calls = methods.map(({ method, action, turn, deadlineMs, docs, params, result }) => ({
     method, action, turn, deadlineMs, docs, member: pascal(method), params: root(method, params), result: root(method, result),
   }));
-  unique("EngineMethods", calls.map(({ method }) => method));
+  unique("EngineMethods", ["Names", ...calls.map(({ method }) => method)]);
   // Refusals decode with the same context as replies.
   const serializable = [...new Set([
     ...calls.flatMap(({ params, result }) => [params, result]),
