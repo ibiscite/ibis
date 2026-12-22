@@ -80,7 +80,8 @@ export function bundle(out, version, archives) {
     const binaries = archives.map((archive, index) => {
       const into = join(work, `cli-${index}`);
       mkdirSync(into, { recursive: true });
-      execFileSync("tar", ["-xzf", resolve(archive), "-C", into]);
+      // Git Bash tar interprets a drive letter in the archive argument as a remote host.
+      execFileSync("tar", ["-xzf", basename(archive), "-C", into], { cwd: dirname(resolve(archive)) });
       return into;
     });
     mkdirSync(content, { recursive: true });
