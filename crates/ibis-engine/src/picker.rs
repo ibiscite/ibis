@@ -508,7 +508,7 @@ impl PickerOpening {
 }
 
 /// A refresh failed and the last read stays. A file gone since it was read
-/// asks to be found, as its references can no longer be cited; Zotero closed
+/// asks to be found, and its references can still be cited; Zotero closed
 /// says so by name; every other refresh tries again from the same button.
 fn refresh_failed(language: Language, reason: Option<ErrorReason>) -> PickerStatus {
     let (cause, message, fix) = match reason {

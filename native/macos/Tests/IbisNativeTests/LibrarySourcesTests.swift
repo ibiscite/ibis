@@ -33,13 +33,13 @@ final class LibrarySourcesTests: XCTestCase {
         XCTAssertEqual(state.library?.summary, fixture.library.lastPathComponent)
         XCTAssertEqual(state.library?.actions.first?.command, .open)
 
-        // A fresh picker has no last good copy to fall back to.
+        // A fresh picker falls back to the references saved in the Library.
         let cold = try await fixture.client().openWhenRead(request)
         state.opened(cold)
-        XCTAssertEqual(libraries.savedCondition, .unreadable)
+        XCTAssertEqual(libraries.savedCondition, .ready)
         XCTAssertNil(libraries.missingFile)
-        XCTAssertEqual(state.library?.actions.map(\.command), [.choose])
-        XCTAssertEqual(state.library?.summary, try XCTUnwrap(cold.status.first { $0.kind == .library }).text)
+        XCTAssertEqual(cold.state.screen.notice?.status?.cause, .libraryRefreshFailed)
+        XCTAssertEqual(cold.state.screen.notice?.status?.fix, .reloadLibrary)
     }
 
     @MainActor

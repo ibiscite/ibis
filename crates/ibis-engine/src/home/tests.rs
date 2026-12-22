@@ -44,12 +44,17 @@ impl Fixture {
     }
 
     fn run(&mut self, work: HomeWork) -> HomeJobState {
+        self.run_from(Some(self.library.to_str().unwrap().into()), work)
+    }
+
+    /// Without a file named, the window reads the saved library.
+    fn run_from(&mut self, library_file: Option<String>, work: HomeWork) -> HomeJobState {
         let job = self
             .jobs
             .start(
                 HomeStartRequest {
                     language: Language::default(),
-                    library_file: Some(self.library.to_str().unwrap().into()),
+                    library_file,
                     work,
                 },
                 Self::engine,
@@ -445,6 +450,41 @@ fn peek_shows_documents_from_successful_checks_and_replaces_rechecked_citations(
     fs::write(&path, "The invented archive has no citations.\n").unwrap();
     fixture.report(check);
     assert_eq!(note(&checked), "Existing detail");
+}
+
+#[test]
+fn a_file_saved_in_the_library_still_shares_every_reference_file() {
+    let mut fixture = Fixture::new();
+    let library = fixture.library.to_str().unwrap().to_owned();
+    fs::write(
+        &fixture.settings,
+        serde_json::json!({"online_actions": false, "library": {"bibtex": library}}).to_string(),
+    )
+    .unwrap();
+    // The picker saves the file's references in the Library.
+    let engine = Fixture::engine().unwrap();
+    let source = settings::LibrarySetting::Bibtex(fixture.library.clone());
+    crate::picker::open_library(&engine, &source, false, None, &Cancellation::default()).unwrap();
+    engine.accept_import(&fixture.settings).unwrap();
+    let path = fixture.path("invented.md");
+    fs::write(&path, "Read [@lantern2026] in the invented archive.\n").unwrap();
+    for file in [None, Some(library)] {
+        let job = fixture.run_from(
+            file.clone(),
+            HomeWork::Share {
+                source: HomePackSource::Document { path: path.clone() },
+                options: HomePackOptions {
+                    reference_files: true,
+                    ..HomePackOptions::default()
+                },
+            },
+        );
+        let Some(HomeResult::Pack { pack }) = job.result else {
+            panic!("{}", job.status)
+        };
+        assert!(pack.exclusions.is_empty(), "{file:?}: {:?}", pack.exclusions);
+        assert!(pack.files.iter().any(|name| name == "References.bib"), "{file:?}");
+    }
 }
 
 #[test]

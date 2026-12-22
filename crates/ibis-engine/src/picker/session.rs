@@ -2013,7 +2013,9 @@ impl PickerSession {
                     notice
                 })
         };
-        let reload = library_notice(PickerProblemKind::LibraryRefreshFailed);
+        // A Library that opened keeps its references when their file is gone.
+        let reload = library_notice(PickerProblemKind::LibraryRefreshFailed)
+            .or_else(|| library_notice(PickerProblemKind::LibraryMissing));
         let warnings = library_notice(PickerProblemKind::LibraryWarnings);
         // A setting offer waits for a calm moment: the empty picker before typing,
         // with no citation being built, so it never sits over results. A staged

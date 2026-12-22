@@ -445,9 +445,10 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled }
         _ = try await engine.chooseLibrary(replacement)
         store.useSavedLibrary()
-        try await eventually { store.settled && store.rows.count == 1 }
-        XCTAssertEqual(store.query, "invented", "A new library keeps the search")
-        XCTAssertTrue(store.added.isEmpty, "and starts a new citation.")
+        try await eventually { store.settled && store.rows.contains { $0.title == "Invented replacement" } }
+        XCTAssertEqual(store.query, "invented", "A new library file keeps the search")
+        XCTAssertEqual(store.rows.count, 3, "joins the references already in the Library")
+        XCTAssertEqual(store.added.count, 1, "and keeps the citation being built.")
         XCTAssertTrue(store.canRun(.deliver), store.state?.screen.notice?.text ?? "The new citation should be ready.")
     }
 
