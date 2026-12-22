@@ -4056,10 +4056,12 @@ impl Picker {
         }
         if completing
             && let Some(target) = picker.returning.take()
-            && target.press.is_some()
-            && target.press == opened.state.held_return
-            && opened.state.deliver
-            && picker.format.reference_query() == opened.state.query
+            && ibis_core::contract::picker::matches_held_return(
+                target.press.unwrap_or_default(),
+                opened.state.held_return.unwrap_or_default(),
+                opened.state.deliver,
+                picker.format.reference_query() == opened.state.query,
+            )
             && let Some(preview) = &opened.state.screen.preview
         {
             picker

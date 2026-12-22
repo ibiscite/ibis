@@ -351,6 +351,18 @@ def journey(app, env, step):
                     return (state.get("focus") == "Search" and state.get("query") == "lantern" and
                             state.get("selected") == [check.TITLES[1]] and state.get("preview") == citation)
                 wait(process, selected, "selected reference and preview")
+                before = sequence()
+                press(picker, check.CTRL, 0x41)
+                driver.text("zznosuchwork")
+                press(picker, check.ENTER)
+                wait(process, lambda: (state := read(picker)).get("query") == "zznosuchwork" and
+                     not state.get("selected") and state.get("preview") == "unavailable", "no stale result")
+                require(picker)
+                if sequence() != before or driver.message(editor.edit, 0xB8):
+                    raise AssertionError("Return on a miss touched the clipboard or Notepad")
+                press(picker, check.CTRL, 0x41)
+                driver.text("lantern")
+                wait(process, selected, "the correct citation after a miss")
             with step("cite"):
                 before = sequence()
                 if not act(picker, "KeepClipboard") or sequence() != before:
