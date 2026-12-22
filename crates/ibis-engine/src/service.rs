@@ -468,6 +468,7 @@ impl Engine {
     }
 
     pub fn new() -> Result<Self, EngineError> {
+        let _ = crate::home::pack_stage();
         Ok(Self::from_snapshot(Arc::new(
             Snapshot::new(vec![]).map_err(|_| error(ErrorCode::Internal))?,
         )))
