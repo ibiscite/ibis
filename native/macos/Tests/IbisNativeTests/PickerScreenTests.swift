@@ -135,9 +135,9 @@ final class PickerScreenTests: XCTestCase {
 
         XCTAssertFalse(store.keepOpen)
         XCTAssertTrue(store.run(.keepOpen))
-        XCTAssertTrue(store.keepOpen)
+        try await eventually { store.settled && store.keepOpen }
         XCTAssertTrue(store.run(.keepOpen))
-        XCTAssertFalse(store.keepOpen)
+        try await eventually { store.settled && !store.keepOpen }
     }
 
     @MainActor

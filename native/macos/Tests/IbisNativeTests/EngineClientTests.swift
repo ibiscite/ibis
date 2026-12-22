@@ -55,10 +55,15 @@ final class EngineClientTests: XCTestCase {
         #!/bin/sh
         export LC_ALL=C
         cd "$(dirname "$0")" || exit 1
-        send() { printf 'Content-Length: %s\r\n\r\n%s' "${#1}" "$1"; }
+        send() {
+          framed='{"channel":'"$channel"',"frame":'"$1"'}'
+          printf 'Content-Length: %s\r\n\r\n%s' "${#framed}" "$framed"
+        }
         while IFS= read -r header && IFS= read -r separator; do
           count=$(printf '%s' "$header" | tr -dc '0-9')
-          request=$(dd bs=1 count="$count" 2>/dev/null)
+          request=$(dd bs=1 count="$count" 2>/dev/null | sed 's#\\/#/#g')
+          case "$request" in *'"frame"'*) ;; *) continue ;; esac
+          channel=$(printf '%s' "$request" | sed -n 's/^{"channel":\([0-9][0-9]*\).*/\1/p')
           id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
           case "$request" in
             *'"changes/subscribe"'*)
@@ -116,9 +121,9 @@ final class EngineClientTests: XCTestCase {
         let fd = pipe.fileHandleForWriting.fileDescriptor
         XCTAssertEqual(fcntl(fd, F_SETFL, O_NONBLOCK), 0)
         let frames = Frames(input: pipe.fileHandleForReading.fileDescriptor, output: fd)
-        frames.deadline = .now + .milliseconds(50)
+        let deadline = ContinuousClock.now + .milliseconds(50)
         try withExtendedLifetime(pipe) {
-            XCTAssertThrowsError(try frames.send(Data(repeating: 1, count: 1024 * 1024))) {
+            XCTAssertThrowsError(try frames.send(Data(repeating: 1, count: 1024 * 1024), until: deadline)) {
                 XCTAssertEqual($0 as? LinkError, .timedOut)
             }
         }

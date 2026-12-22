@@ -10,7 +10,7 @@ final class PermissionGuide: NSObject, NSWindowDelegate {
     /// Where System Settings sits, seen from the guide: the arrow points that way.
     enum Side { case leading, trailing, above }
 
-    static let settingsBundle = "com.apple.systempreferences"
+    nonisolated static let settingsBundle = "com.apple.systempreferences"
 
     private var panel: NSPanel?
     private var side: Side?

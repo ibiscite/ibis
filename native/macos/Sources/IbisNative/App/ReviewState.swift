@@ -758,7 +758,7 @@ enum ReviewState: String, CaseIterable {
             }
             if self == .citationVerificationFixed {
                 guard let index = verification.review?.rows.firstIndex(where: { !$0.fix.isEmpty }) else { exit(1) }
-                verification.fix(index)
+                await verification.fix(index)
             }
         case .search, .copyReason, .refusedPaste: store.type("shore")
         case .noticeOffer:
