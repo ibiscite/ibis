@@ -255,7 +255,11 @@ function Field-Range($field) {
 # places still to visit do not move.
 function Convert-Notes($doc, $notes, $ids) {
   $moving = @{}
-  foreach ($id in $ids) { $moving[$id] = $true }
+  $movingNotes = @{}
+  foreach ($id in $ids) {
+    $moving[$id] = $true
+    if ($id -cmatch '^([ne][0-9]+)\.') { $movingNotes[$Matches[1]] = $true }
+  }
   if ($notes) {
     for ($i = $doc.Fields.Count; $i -ge 1; $i--) {
       if (!$moving["b$i"]) { continue }
@@ -286,7 +290,9 @@ function Convert-Notes($doc, $notes, $ids) {
       # "text.1" becomes "text (Vale, 2024)."; a note at the start of a paragraph,
       # or after a space, gets no space of its own before its citation.
       $before = if ($start -gt 0) { [string]$doc.Range($start - 1, $start).Text } else { '' }
-      $spaced = $before -and $before -notmatch '^[\s\x02-\x0e]$'
+      # Moving last to first, the preceding citation is still a note mark.
+      $joined = $j -gt 1 -and $movingNotes["$kind$($j - 1)"] -and $list.Item($j - 1).Reference.End -eq $start
+      $spaced = $joined -or ($before -and $before -notmatch '^[\s\x02-\x0e]$')
       for ($k = $cites.Count - 1; $k -ge 0; $k--) {
         $target = $doc.Range($start, $start)
         $target.FormattedText = (Field-Range $cites[$k]).FormattedText
