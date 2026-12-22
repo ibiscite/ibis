@@ -17,10 +17,13 @@ use std::{
     rc::Rc,
 };
 
+mod link;
+
 fn action_selection(action: Action, selection: Option<&Selection>) -> Option<u64> {
     match action {
         Action::Share | Action::Copy | Action::CopyWithCitation | Action::CiteSelection => selection.map(|s| s.id),
-        Action::Cite
+        Action::LinkReference
+        | Action::Cite
         | Action::Open
         | Action::Zotero
         | Action::ReadPage
@@ -128,6 +131,8 @@ struct Reader {
     retry_page: gtk::Button,
     page_error: Cell<Option<u32>>,
     cite: gtk::Button,
+    link: gtk::Button,
+    linking: Cell<bool>,
     print: gtk::Button,
     handoff: gtk::Button,
     zotero: gtk::Button,
@@ -571,6 +576,9 @@ pub fn open(
     cite.add_css_class("suggested-action");
     cite.set_sensitive(false);
     header.pack_end(&cite);
+    let link = gtk::Button::new();
+    link.set_visible(false);
+    header.pack_end(&link);
     let zotero = gtk::Button::with_label(&word("preview-open-zotero"));
     zotero.set_visible(false);
     header.pack_end(&zotero);
@@ -693,6 +701,8 @@ pub fn open(
         retry_page: retry_page.clone(),
         page_error: Cell::new(None),
         cite,
+        link,
+        linking: Cell::new(false),
         print: print.clone(),
         handoff: handoff.clone(),
         zotero,
@@ -750,6 +760,7 @@ pub fn open(
     });
     reader.connect(reader.back.clone(), |reader| reader.history(true));
     reader.connect(reader.forward.clone(), |reader| reader.history(false));
+    reader.connect(reader.link.clone(), |reader| reader.act(Action::LinkReference));
     reader.connect(reader.cite.clone(), |reader| reader.act(Action::Cite));
     reader.connect(reader.zotero.clone(), |reader| reader.act(Action::Zotero));
     let tools = column();
@@ -874,6 +885,11 @@ impl Reader {
         self.window.set(Some(window));
         let alive = self.clone();
         let handler = window.connect_close_request(move |_| {
+            if alive.linking.get()
+                && let Some(dialog) = alive.window.upgrade().and_then(|w| w.visible_dialog())
+            {
+                dialog.force_close();
+            }
             alive.open.set(false);
             if let Some(doc) = alive.doc.take() {
                 let client = alive.client.clone();
@@ -995,22 +1011,20 @@ impl Reader {
             reader.doc.set(Some(opened.doc));
             reader.find_button.set_sensitive(true);
             reader.page_count.set(opened.pages);
-            reader.title.set_title(&opened.title);
-            candidate.set_title(Some(&opened.title));
+            reader.show_reference(
+                &opened.title,
+                opened.authors,
+                opened.year,
+                opened.cite_enabled,
+                opened.zotero,
+            );
+            reader.link.set_visible(opened.link_label.is_some());
+            if let Some(label) = opened.link_label {
+                reader.link.set_label(&label);
+            }
             candidate.present();
-            let subtitle = [opened.authors, opened.year]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(" · ");
-            reader.title.set_subtitle(&subtitle);
-            reader
-                .scroll
-                .update_property(&[gtk::accessible::Property::Label(&opened.title)]);
-            reader.cite.set_sensitive(opened.reference.is_some());
             reader.print.set_sensitive(true);
             reader.handoff.set_sensitive(true);
-            reader.zotero.set_visible(opened.zotero);
             reader.populate_pages();
             reader.scroll.set_child(Some(&reader.strip));
             reader.reset_flow(opened.anchor.place);
@@ -2054,6 +2068,13 @@ impl Reader {
 
     fn send_action(self: &Rc<Self>, params: PreviewActRequest, quiet: bool) {
         let Some(doc) = self.doc.get() else { return };
+        let proposing = matches!(
+            params.action,
+            Action::LinkReference | Action::Cite | Action::CiteSelection | Action::CopyWithCitation
+        ) && self.link.is_visible();
+        if proposing && self.linking.replace(true) {
+            return;
+        }
         let shared = if matches!(params.action, Action::Share) && params.selection.is_some() {
             self.selection.borrow().as_ref().map(|selection| selection.text.clone())
         } else {
@@ -2066,10 +2087,26 @@ impl Reader {
             let Some(window) = reader.window.upgrade().filter(|_| current()) else {
                 return;
             };
+            if proposing {
+                reader.linking.set(false);
+            }
             let action = params.action;
             let page = params.page.unwrap_or_default();
             let effect = match result {
+                Ok(Reply::Link { value }) if value.doc == doc => {
+                    reader.linking.set(true);
+                    link::present(reader.clone(), &window, *value).await;
+                    reader.linking.set(false);
+                    return;
+                }
                 Ok(Reply::Effect { value }) => value,
+                Err(error)
+                    if error
+                        .get_ref()
+                        .is_some_and(|cause| cause.is::<crate::engine::Refusal>()) =>
+                {
+                    return reader.say(&error.to_string());
+                }
                 Ok(Reply::Failure { error, .. }) => return reader.say(&word(&error)),
                 _ => return reader.say(&word("picker-native-request-failed")),
             };

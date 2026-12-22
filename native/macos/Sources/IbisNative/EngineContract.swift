@@ -5654,6 +5654,8 @@ struct PreviewWireJobRequest: Codable, Hashable, Sendable {
 enum PreviewWireLinkCommand: Codable, Hashable, Sendable {
     case search(query: String)
     case choose(row: UInt64)
+    case previous
+    case next
     case create
     case confirm
     case cancel
@@ -5669,6 +5671,8 @@ enum PreviewWireLinkCommand: Codable, Hashable, Sendable {
         switch try container.decode(String.self, forKey: .kind) {
         case "search": self = .search(query: try container.decode(String.self, forKey: .query))
         case "choose": self = .choose(row: try container.decode(UInt64.self, forKey: .row))
+        case "previous": self = .previous
+        case "next": self = .next
         case "create": self = .create
         case "confirm": self = .confirm
         case "cancel": self = .cancel
@@ -5685,6 +5689,10 @@ enum PreviewWireLinkCommand: Codable, Hashable, Sendable {
         case let .choose(row):
             try container.encode("choose", forKey: .kind)
             try container.encode(row, forKey: .row)
+        case .previous:
+            try container.encode("previous", forKey: .kind)
+        case .next:
+            try container.encode("next", forKey: .kind)
         case .create:
             try container.encode("create", forKey: .kind)
         case .confirm:
@@ -5700,6 +5708,7 @@ struct PreviewWireLinkDialog: Codable, Hashable, Sendable {
     let chosen: UInt64?
     let confirmEnabled: Bool
     let confirmLabel: String
+    let countLabel: String
     let createEnabled: Bool
     let createLabel: String
     let createSelected: Bool
@@ -5717,6 +5726,7 @@ struct PreviewWireLinkDialog: Codable, Hashable, Sendable {
         case chosen = "chosen"
         case confirmEnabled = "confirm_enabled"
         case confirmLabel = "confirm_label"
+        case countLabel = "count_label"
         case createEnabled = "create_enabled"
         case createLabel = "create_label"
         case createSelected = "create_selected"

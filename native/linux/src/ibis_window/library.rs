@@ -225,44 +225,7 @@ impl Home {
                 h.library_bar();
             }
         });
-        let factory = gtk::SignalListItemFactory::new();
-        factory.connect_setup(|_, obj| {
-            let lines = gtk::Box::builder()
-                .orientation(gtk::Orientation::Vertical)
-                .margin_top(design::GAP_RELATED)
-                .margin_bottom(design::GAP_RELATED)
-                .margin_start(design::GAP_RELATED)
-                .margin_end(design::GAP_RELATED)
-                .build();
-            for classes in [vec![], vec!["dim-label", "caption"]] {
-                lines.append(
-                    &gtk::Label::builder()
-                        .xalign(0.0)
-                        .ellipsize(gtk::pango::EllipsizeMode::End)
-                        .css_classes(classes)
-                        .build(),
-                );
-            }
-            if let Some(item) = obj.downcast_ref::<gtk::ListItem>() {
-                item.set_child(Some(&lines));
-            }
-        });
-        factory.connect_bind(|_, obj| {
-            if let Some(item) = obj.downcast_ref::<gtk::ListItem>()
-                && let Some(value) = item.item().and_downcast::<gtk::StringObject>()
-                && let Some(title) = item
-                    .child()
-                    .and_then(|lines| lines.first_child())
-                    .and_downcast::<gtk::Label>()
-                && let Some(detail) = title.next_sibling().and_downcast::<gtk::Label>()
-            {
-                let text = value.string();
-                let (first, second) = text.split_once('\n').unwrap_or((&text, ""));
-                title.set_label(first);
-                detail.set_label(second);
-                item.set_accessible_label(&text);
-            }
-        });
+        let factory = reference_rows(false);
         let list = gtk::ListView::new(Some(selection.clone()), Some(factory));
         list.add_css_class("navigation-sidebar");
         let weak = Rc::downgrade(self);
@@ -1121,4 +1084,52 @@ fn responses(dialog: &adw::AlertDialog, save: &str, cancel: &str) {
     dialog.add_response("save", save);
     dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some("save"));
+}
+
+pub(crate) fn reference_rows(wrap: bool) -> gtk::SignalListItemFactory {
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup(move |_, obj| {
+        let lines = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .margin_top(design::GAP_RELATED)
+            .margin_bottom(design::GAP_RELATED)
+            .margin_start(design::GAP_RELATED)
+            .margin_end(design::GAP_RELATED)
+            .build();
+        for classes in [vec![], vec!["dim-label", "caption"]] {
+            lines.append(
+                &gtk::Label::builder()
+                    .xalign(0.0)
+                    .wrap(wrap)
+                    .wrap_mode(gtk::pango::WrapMode::WordChar)
+                    .ellipsize(if wrap {
+                        gtk::pango::EllipsizeMode::None
+                    } else {
+                        gtk::pango::EllipsizeMode::End
+                    })
+                    .css_classes(classes)
+                    .build(),
+            );
+        }
+        if let Some(item) = obj.downcast_ref::<gtk::ListItem>() {
+            item.set_child(Some(&lines));
+        }
+    });
+    factory.connect_bind(|_, obj| {
+        if let Some(item) = obj.downcast_ref::<gtk::ListItem>()
+            && let Some(value) = item.item().and_downcast::<gtk::StringObject>()
+            && let Some(title) = item
+                .child()
+                .and_then(|lines| lines.first_child())
+                .and_downcast::<gtk::Label>()
+            && let Some(detail) = title.next_sibling().and_downcast::<gtk::Label>()
+        {
+            let text = value.string();
+            let (first, second) = text.split_once('\n').unwrap_or((&text, ""));
+            title.set_label(first);
+            detail.set_label(second);
+            item.set_accessible_label(&text);
+        }
+    });
+    factory
 }

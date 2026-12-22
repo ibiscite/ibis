@@ -154,6 +154,9 @@ fn identifier_precedes_title_and_search_can_choose_another_row() {
     assert_eq!(proposal.rows[0].title, "Other Edition");
     assert_eq!(proposal.chosen, Some(0));
     assert!(proposal.confirm_enabled);
+    assert!(!proposal.count_label.is_empty());
+    assert_eq!(dialog(f.send(&mut view, Command::Next {}).unwrap()).chosen, Some(1));
+    assert_eq!(dialog(f.send(&mut view, Command::Previous {}).unwrap()).chosen, Some(0));
     let second = dialog(f.send(&mut view, Command::Choose { row: 1 }).unwrap());
     assert_eq!(second.chosen, Some(1));
     assert!(

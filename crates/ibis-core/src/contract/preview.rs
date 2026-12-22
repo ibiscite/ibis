@@ -248,6 +248,7 @@ pub struct PreviewLinkDialog {
     pub title: String,
     pub search_label: String,
     pub query: String,
+    pub count_label: String,
     pub rows: Vec<PreviewLinkRow>,
     pub chosen: Option<u32>,
     pub empty: Option<String>,

@@ -49,6 +49,7 @@ final class PreviewReader: ObservableObject {
     private var outlineTask: Task<Void, Never>?
     private var placeTask: Task<Void, Never>?
     private var selectTask: Task<Void, Never>?
+    @Published var linking: PreviewLinkState?
     private var actTask: Task<Void, Never>?
     private var retryAction: (PreviewAction, Bool, Int?)?
     private var keys: [PreviewClient.Shortcut] = []
@@ -82,7 +83,7 @@ final class PreviewReader: ObservableObject {
     }
 
     var isReady: Bool { document != nil }
-    var canCite: Bool { document?.reference != nil }
+    var canCite: Bool { document?.citeEnabled == true }
     var canRetry: Bool { openFailure?.retry == true }
     var marks: [Int: [CGRect]] {
         var result = Dictionary(grouping: matches, by: { Int($0.place.page) }).mapValues { $0.flatMap { $0.rects.map(\.canvas) } }
@@ -150,6 +151,8 @@ final class PreviewReader: ObservableObject {
         placeTask?.cancel()
         selectTask?.cancel()
         actTask?.cancel()
+        linking?.cancel()
+        linking = nil
         if let document {
             let place = current
             let remember = rememberPlace && !compactOpening
@@ -361,15 +364,29 @@ final class PreviewReader: ObservableObject {
 
     func act(_ action: PreviewAction, withSelection: Bool = false, fromPage: Int? = nil,
              mark: UInt64? = nil, note: String? = nil, review: PreviewWireReview? = nil, quiet: Bool = false) {
-        guard let document, actTask == nil else { return }
+        guard let document, actTask == nil, linking == nil else { return }
         let selected = withSelection ? selection?.id : mark
         let page = current.page
         actTask = Task { [weak self, client] in
             do {
-                let effect = try await client.act(action, page: page, fromPage: fromPage,
+                let reply = try await client.act(action, page: page, fromPage: fromPage,
                                                   selection: selected, note: note, review: review, in: document.doc)
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 self.actTask = nil
+                if case .link(let dialog) = reply, dialog.doc == document.doc.id {
+                    self.linking = PreviewLinkState(dialog, request: { params in
+                        try await client.requestPreviewLink(params, document: document.doc)
+                    }, finish: { [weak self] update in
+                        guard let self, var current = self.document, current.doc == document.doc else { return }
+                        if let update {
+                            update(&current)
+                            self.document = current
+                        }
+                        self.linking = nil
+                    })
+                    return
+                }
+                guard case .effect(let effect) = reply else { throw CocoaError(.fileReadCorruptFile) }
                 if case .none = effect, action == .zotero {
                     self.document?.zotero = false
                     self.status = self.word("error-unavailable")
@@ -694,6 +711,9 @@ private struct PreviewRoot: View {
             .navigationTitle(reader.title)
             .navigationSubtitle([reader.document?.authors, reader.document?.year].compactMap { $0 }.joined(separator: " · "))
         }
+        .sheet(item: $reader.linking) { state in
+            PreviewLinkSheet(state: state)
+        }
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
                 Button(reader.word("back"), systemImage: "chevron.backward") { reader.history(next: false) }
@@ -874,6 +894,9 @@ private struct PreviewRoot: View {
             }
             if let status = reader.status { Text(status).foregroundStyle(.secondary).lineLimit(2) }
             Spacer()
+            if let label = reader.document?.linkLabel {
+                Button(label) { reader.act(.linkReference) }
+            }
             Button(reader.word("cite")) { reader.act(.cite) }.disabled(!reader.canCite)
         }
         .padding(DesignTokens.gapRelated)

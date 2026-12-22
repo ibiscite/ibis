@@ -5517,6 +5517,8 @@ public sealed partial record PreviewWireJobRequest(
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(PreviewWireLinkCommandSearch), "search")]
 [JsonDerivedType(typeof(PreviewWireLinkCommandChoose), "choose")]
+[JsonDerivedType(typeof(PreviewWireLinkCommandPrevious), "previous")]
+[JsonDerivedType(typeof(PreviewWireLinkCommandNext), "next")]
 [JsonDerivedType(typeof(PreviewWireLinkCommandCreate), "create")]
 [JsonDerivedType(typeof(PreviewWireLinkCommandConfirm), "confirm")]
 [JsonDerivedType(typeof(PreviewWireLinkCommandCancel), "cancel")]
@@ -5525,6 +5527,8 @@ public sealed partial record PreviewWireLinkCommandSearch(
     [property: JsonPropertyName("query"), JsonRequired] string Query) : PreviewWireLinkCommand;
 public sealed partial record PreviewWireLinkCommandChoose(
     [property: JsonPropertyName("row"), JsonRequired] ulong Row) : PreviewWireLinkCommand;
+public sealed partial record PreviewWireLinkCommandPrevious : PreviewWireLinkCommand;
+public sealed partial record PreviewWireLinkCommandNext : PreviewWireLinkCommand;
 public sealed partial record PreviewWireLinkCommandCreate : PreviewWireLinkCommand;
 public sealed partial record PreviewWireLinkCommandConfirm : PreviewWireLinkCommand;
 public sealed partial record PreviewWireLinkCommandCancel : PreviewWireLinkCommand;
@@ -5533,6 +5537,7 @@ public sealed partial record PreviewWireLinkDialog(
     [property: JsonPropertyName("cancel_label"), JsonRequired] string CancelLabel,
     [property: JsonPropertyName("confirm_enabled"), JsonRequired] bool ConfirmEnabled,
     [property: JsonPropertyName("confirm_label"), JsonRequired] string ConfirmLabel,
+    [property: JsonPropertyName("count_label"), JsonRequired] string CountLabel,
     [property: JsonPropertyName("create_enabled"), JsonRequired] bool CreateEnabled,
     [property: JsonPropertyName("create_label"), JsonRequired] string CreateLabel,
     [property: JsonPropertyName("create_selected"), JsonRequired] bool CreateSelected,
@@ -5613,7 +5618,45 @@ public sealed partial record PreviewWireReleaseRequest(
 [JsonDerivedType(typeof(PreviewWireReplyEffect), "effect")]
 [JsonDerivedType(typeof(PreviewWireReplyKeys), "keys")]
 [JsonDerivedType(typeof(PreviewWireReplyWords), "words")]
-public abstract partial record PreviewWireReply;
+public abstract partial record PreviewWireReply
+{
+    public T Match<T>(
+        Func<PreviewWireReplyStarted, T> onStarted,
+        Func<PreviewWireReplyCancelled, T> onCancelled,
+        Func<PreviewWireReplyEmpty, T> onEmpty,
+        Func<PreviewWireReplyFailure, T> onFailure,
+        Func<PreviewWireReplyLink, T> onLink,
+        Func<PreviewWireReplyLinked, T> onLinked,
+        Func<PreviewWireReplyOpen, T> onOpen,
+        Func<PreviewWireReplyPage, T> onPage,
+        Func<PreviewWireReplyTile, T> onTile,
+        Func<PreviewWireReplyOutline, T> onOutline,
+        Func<PreviewWireReplyHits, T> onHits,
+        Func<PreviewWireReplyText, T> onText,
+        Func<PreviewWireReplySelection, T> onSelection,
+        Func<PreviewWireReplyEffect, T> onEffect,
+        Func<PreviewWireReplyKeys, T> onKeys,
+        Func<PreviewWireReplyWords, T> onWords) => this switch
+    {
+        PreviewWireReplyStarted value => onStarted(value),
+        PreviewWireReplyCancelled value => onCancelled(value),
+        PreviewWireReplyEmpty value => onEmpty(value),
+        PreviewWireReplyFailure value => onFailure(value),
+        PreviewWireReplyLink value => onLink(value),
+        PreviewWireReplyLinked value => onLinked(value),
+        PreviewWireReplyOpen value => onOpen(value),
+        PreviewWireReplyPage value => onPage(value),
+        PreviewWireReplyTile value => onTile(value),
+        PreviewWireReplyOutline value => onOutline(value),
+        PreviewWireReplyHits value => onHits(value),
+        PreviewWireReplyText value => onText(value),
+        PreviewWireReplySelection value => onSelection(value),
+        PreviewWireReplyEffect value => onEffect(value),
+        PreviewWireReplyKeys value => onKeys(value),
+        PreviewWireReplyWords value => onWords(value),
+        _ => throw new JsonException(),
+    };
+}
 public sealed partial record PreviewWireReplyStarted(
     [property: JsonPropertyName("job"), JsonRequired] ulong Job) : PreviewWireReply;
 public sealed partial record PreviewWireReplyCancelled : PreviewWireReply;

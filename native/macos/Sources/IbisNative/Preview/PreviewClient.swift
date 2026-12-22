@@ -24,10 +24,10 @@ struct PreviewDocumentHandle: Hashable, Sendable {
 struct PreviewDocumentInfo {
     let doc: PreviewDocumentHandle
     let identity: String
-    let title: String
-    let authors: String?
-    let year: String?
-    let reference: ItemRef?
+    var title: String
+    var authors: String?
+    var year: String?
+    var reference: ItemRef?
     let pages: Int
     let first: PreviewPageInfo?
     func matches(_ other: PreviewDocumentInfo) -> Bool {
@@ -38,6 +38,8 @@ struct PreviewDocumentInfo {
     let requestedMissing: String?
     var anchor: PreviewWireAnchor
     let peekOpenLabel: String?
+    var linkLabel: String?
+    var citeEnabled: Bool
     var zotero: Bool
 
     init(_ value: PreviewWireDocument, generation: UInt64) {
@@ -52,6 +54,8 @@ struct PreviewDocumentInfo {
         requestedMissing = value.requestedMissing
         anchor = value.anchor
         peekOpenLabel = value.peekOpenLabel
+        linkLabel = value.linkLabel
+        citeEnabled = value.citeEnabled
         zotero = value.zotero
     }
 
@@ -282,12 +286,10 @@ struct PreviewClient: Sendable {
     }
 
     func act(_ action: PreviewAction, page: Int, fromPage: Int? = nil, selection: UInt64?, note: String? = nil,
-             review: PreviewWireReview? = nil, in doc: PreviewDocumentHandle) async throws -> PreviewEffect {
+             review: PreviewWireReview? = nil, in doc: PreviewDocumentHandle) async throws -> PreviewWireReply {
         let params = PreviewWireActRequest(action: action, doc: doc.id, fromPage: fromPage.map(UInt64.init),
                                            note: note, page: UInt64(page), printPages: nil, review: review, selection: selection)
-        guard case .effect(let value) = try await requestPreviewAct(params, document: doc)
-        else { throw PreviewClientError.invalidReply }
-        return value
+        return try await requestPreviewAct(params, document: doc)
     }
 
     func remember(_ place: PreviewPlace, printed: String? = nil, in doc: PreviewDocumentHandle) async throws {

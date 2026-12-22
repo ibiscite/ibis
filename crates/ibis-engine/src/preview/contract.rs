@@ -168,6 +168,8 @@ pub struct PreviewLinkRequest {
 pub enum PreviewLinkCommand {
     Search { query: String },
     Choose { row: u32 },
+    Previous {},
+    Next {},
     Create {},
     Confirm {},
     Cancel {},

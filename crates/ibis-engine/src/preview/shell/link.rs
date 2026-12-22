@@ -157,6 +157,8 @@ impl View {
                 title: word("preview-link", &[]),
                 search_label: word("preview-link-search", &[]),
                 query: dialog.query.clone(),
+                count_label: catalogue::count_in(catalogue::language(), "picker-result-count", dialog.rows.len())
+                    .unwrap_or_default(),
                 rows: dialog.rows.iter().map(|c| c.row.clone()).collect(),
                 chosen: dialog.chosen,
                 notice: dialog.source_unavailable.then(|| word("preview-link-unavailable", &[])),
@@ -193,6 +195,17 @@ impl View {
             Command::Choose { row } if (row as usize) < dialog.rows.len() => {
                 dialog.chosen = Some(row);
                 dialog.create = false;
+            }
+            Command::Previous {} | Command::Next {} => {
+                if !dialog.rows.is_empty() {
+                    let last = dialog.rows.len() as u32 - 1;
+                    dialog.chosen = Some(match dialog.chosen {
+                        None => 0,
+                        Some(i) if matches!(command, Command::Next {}) => (i + 1).min(last),
+                        Some(i) => i.saturating_sub(1),
+                    });
+                    dialog.create = false;
+                }
             }
             Command::Create {} if !dialog.title.is_empty() => {
                 dialog.create = true;

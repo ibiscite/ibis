@@ -420,6 +420,23 @@ static void CheckPreviewReplies()
     if (reply is not PreviewWireReplyStarted { Job: 42 })
         throw new Exception("Expected the preview job from an unordered reply.");
 
+    const string proposal = """
+        {"value":{"doc":4,"turn":2,"title":"Link","search_label":"Search","query":"tide","count_label":"1 result",
+          "rows":[{"title":"Invented Tides","byline":"B. Reed","source":"Atlas","reason":"Matching title"}],
+          "chosen":0,"create_enabled":true,"create_selected":false,"create_label":"Create",
+          "confirm_label":"Link","confirm_enabled":true,"cancel_label":"Cancel"},"kind":"link"}
+        """;
+    if (JsonSerializer.Deserialize(proposal, EngineMethods.PreviewAct.Reply) is not PreviewWireReplyLink
+        { Value: { Doc: 4, Turn: 2, Chosen: 0, Rows: [{ Title: "Invented Tides" }], ConfirmEnabled: true } })
+        throw new Exception("Expected a selected Reader proposal.");
+    const string linked = """
+        {"kind":"linked","doc":4,"reference":{"key":"tides","library":"atlas"},
+         "title":"Invented Tides","authors":"B. Reed","year":"2026","zotero":false,"cite_enabled":true}
+        """;
+    if (JsonSerializer.Deserialize(linked, EngineMethods.PreviewLink.Reply) is not PreviewWireReplyLinked
+        { Doc: 4, Reference.Key: "tides", Authors: "B. Reed", Year: "2026", Zotero: false, CiteEnabled: true })
+        throw new Exception("Expected the linked reference on the same Reader document.");
+
     string[] malformedReplies =
     [
         """{"kind":"tile","value":{"path":"tile"}}""",

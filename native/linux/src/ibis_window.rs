@@ -25,6 +25,7 @@ use tokio::sync::oneshot;
 mod document_tools;
 mod findings;
 mod library;
+pub(crate) use library::reference_rows;
 mod share;
 
 /// What the window asks of the rest of Ibis.

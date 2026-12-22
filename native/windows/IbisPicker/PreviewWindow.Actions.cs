@@ -766,9 +766,16 @@ public sealed partial class PreviewWindow
             }
             uint physical = toPage ?? place.Page;
             ulong? selectionId = action is "copy" or "copy-with-citation" or "cite-selection" or "share" ? selection?.Id : null;
-            var answer = await engine.Act(opened.Doc, action, physical, fromPage, selectionId, lifetime.Token);
+            var reply = await engine.ActionReply(opened.Doc, action, physical, fromPage, selectionId, lifetime.Token);
             if (lifetime.IsCancellationRequested || !ReferenceEquals(document, opened))
                 return;
+            if (reply is PreviewWireReplyLink proposal && proposal.Value.Doc == opened.Doc)
+            {
+                await LinkToReference(opened, proposal.Value);
+                return;
+            }
+            if (reply is not PreviewWireReplyEffect { Value: { } answer })
+                throw new IOException(Word("invalidFrame"));
             var asked = new HashSet<uint>();
             while (answer is PreviewWireEffectAsk ask && ask.Page <= uint.MaxValue && asked.Add((uint)ask.Page))
             {

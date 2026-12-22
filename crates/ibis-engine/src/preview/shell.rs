@@ -848,7 +848,8 @@ impl Shell {
                         year: source.year.clone(),
                         reference: source.reference.clone(),
                         link_label: source.reference.is_none().then(|| word("preview-link", &[])),
-                        cite_enabled: source.reference.is_some(),
+                        // Cite starts the link proposal for a loose PDF.
+                        cite_enabled: true,
                         pages: info.pages,
                         first: info.first.as_ref().ok().map(|p| view.page(p, info.pages)),
                         anchor,

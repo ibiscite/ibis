@@ -29,7 +29,7 @@ public sealed partial class PreviewWindow : Window
     private readonly Action? stopWatchingContrast;
     private readonly List<WinPreviewPlace> back = [], forward = [];
     private readonly List<WinPreviewHit> hits = [];
-    private readonly AppBarButton backButton, forwardButton, indicator, findButton, cite, citeThrough, share, original, zotero;
+    private readonly AppBarButton backButton, forwardButton, indicator, findButton, linkReference, cite, citeThrough, share, original, zotero;
     private WinPreviewDoc? document;
     internal string? ActiveTitle => opening ? null : document?.Title;
     private WinPreviewPage? page;
@@ -77,6 +77,8 @@ public sealed partial class PreviewWindow : Window
         forwardButton = Button("preview-forward", Symbol.Forward, () => MoveHistory(forward, back));
         indicator = Button("preview-go-to-page", Symbol.Page, () => _ = GoToPage());
         findButton = Button("preview-find", Symbol.Find, () => ShowFind());
+        linkReference = Button(null, Symbol.Link, () => _ = RunAction("link-reference"));
+        AutomationProperties.SetAutomationId(linkReference, "PreviewLink");
         cite = Button("preview-cite", Symbol.Add, () => _ = RunAction("cite"));
         print = Button("preview-print", Symbol.Print, () => _ = Print(), secondary: true);
         share = Button("preview-share", Symbol.Share, () => _ = Share());
@@ -126,9 +128,9 @@ public sealed partial class PreviewWindow : Window
 
     private static string Word(string id) => SettingsDeclaration.Text(id);
 
-    private AppBarButton Button(string key, Symbol symbol, Action clicked, bool secondary = false)
+    private AppBarButton Button(string? key, Symbol symbol, Action clicked, bool secondary = false)
     {
-        var button = new AppBarButton { Label = Word(key), Icon = new SymbolIcon(symbol) };
+        var button = new AppBarButton { Label = key is null ? "" : Word(key), Icon = new SymbolIcon(symbol) };
         button.Click += (_, _) => clicked();
         (secondary ? Toolbar.SecondaryCommands : Toolbar.PrimaryCommands).Add(button);
         return button;
@@ -162,10 +164,7 @@ public sealed partial class PreviewWindow : Window
             }
             document = opened;
             savedMarks = [];
-            ReferenceTitle.Text = opened.Title;
-            ReferenceByline.Text = string.Join(" · ", new[] { opened.Authors, opened.Year }.Where(s => !string.IsNullOrWhiteSpace(s)));
-            ReferenceByline.Visibility = ReferenceByline.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            AutomationProperties.SetName(Viewport, opened.Title);
+            ShowReference(opened);
             AutomationProperties.SetLocalizedLandmarkType(Viewport, Word("preview-pages"));
             if (registerDocument?.Invoke(this, opened) == false)
                 return;
@@ -364,7 +363,16 @@ public sealed partial class PreviewWindow : Window
         }
     }
 
-    private bool CanCite => page is not null && document?.Reference is not null;
+    private void ShowReference(WinPreviewDoc opened)
+    {
+        ReferenceTitle.Text = opened.Title;
+        ReferenceByline.Text = string.Join(" · ", new[] { opened.Authors, opened.Year }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        ReferenceByline.Visibility = ReferenceByline.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetName(Viewport, opened.Title);
+        UpdateActions();
+    }
+
+    private bool CanCite => document?.CiteEnabled == true;
 
     private void UpdateActions()
     {
@@ -373,6 +381,12 @@ public sealed partial class PreviewWindow : Window
         backButton.IsEnabled = back.Count > 0;
         forwardButton.IsEnabled = forward.Count > 0;
         cite.IsEnabled = citeThrough.IsEnabled = CanCite;
+        linkReference.Visibility = document?.LinkLabel is null ? Visibility.Collapsed : Visibility.Visible;
+        if (document?.LinkLabel is { } label)
+        {
+            linkReference.Label = label;
+            AutomationProperties.SetName(linkReference, label);
+        }
         share.IsEnabled = page is not null;
         print.IsEnabled = document is { Pages: > 0 } && !printing;
         original.IsEnabled = page is not null;

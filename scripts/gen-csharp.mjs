@@ -98,7 +98,19 @@ export function csharpBindings(schemas, adjacent, actionIds) {
     return [
       `[JsonPolymorphic(TypeDiscriminatorPropertyName = ${quoted(tag)}, UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]`,
       ...variants.map(({ wire }, index) => `[JsonDerivedType(typeof(${members[index]}), ${quoted(wire)})]`),
-      `public abstract partial record ${name};`,
+      // C# cannot check exhaustiveness over a record hierarchy. Require a
+      // handler for each Reader reply when the shell dispatches a turn.
+      ...(name === "PreviewWireReply" ? [
+        `public abstract partial record ${name}`,
+        "{",
+        "    public T Match<T>(",
+        members.map(member => `        Func<${member}, T> on${member.slice(name.length)}`).join(",\n") + ") => this switch",
+        "    {",
+        ...members.map(member => `        ${member} value => on${member.slice(name.length)}(value),`),
+        "        _ => throw new JsonException(),",
+        "    };",
+        "}",
+      ] : [`public abstract partial record ${name};`]),
       ...variants.map(({ fields }, index) => record(members[index], fields, ` : ${name}`)),
     ].join("\n");
   }

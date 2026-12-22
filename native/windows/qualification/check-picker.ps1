@@ -67,6 +67,24 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $root.FindFirst($descendants, $condition)
         }
 
+        if ($Action -ceq 'OpenReaderLink') {
+            $link = Find-Id 'PreviewLink'
+            if ($link -and $link.Current.IsEnabled -and -not $link.Current.IsOffscreen) {
+                $link.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                return @{ ready = $true }
+            }
+            return @{ ready = $false }
+        }
+        if ($Action -ceq 'SearchReaderLink') {
+            $search = Find-PopupId 'PreviewLinkSearch'
+            if ($search -and $search.Current.HasKeyboardFocus) {
+                $value = $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+                if ($value.Current.Value -cne 'tidal') { $value.SetValue('tidal') }
+                elseif (Find-PopupItem '1 result' $null) { return @{ ready = $true } }
+            }
+            return @{ ready = $false }
+        }
+
         function Expand-Control($control) {
             if ($control -and $control.Current.IsEnabled) {
                 $menu = $control.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
