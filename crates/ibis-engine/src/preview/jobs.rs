@@ -196,8 +196,10 @@ impl PreviewSession {
                         };
                         library
                             .as_ref()
-                            .map_or(Ok(()), |library| {
-                                crate::picker::open_library(&engine, library, false, profile.as_deref(), &cancel)
+                            .map_or(Ok(()), |(path, source, view)| {
+                                engine
+                                    .open_chosen(path, Some(source), profile.as_deref(), *view, &cancel)
+                                    .map(|_| ())
                             })
                             .map_err(PreviewError::from)
                             .and_then(|()| {

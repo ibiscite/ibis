@@ -9,6 +9,7 @@ use crate::{Failure, human::cli};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use ibis_engine::request::{LibrariesRequest, ZoteroLibrary};
 use ibis_engine::settings::{self, LibrarySetting, PrimaryRead, SettingsError, WebLibrary};
+use ibis_engine::{Cancellation, Engine, LibraryView};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::ErrorKind;
@@ -19,12 +20,16 @@ use std::time::SystemTime;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct AppLibraries {
     pub app: &'static str,
-    pub selection: Selection,
+    pub source: LibrarySetting,
+    pub profile: Option<String>,
+    pub better_bibtex: bool,
 }
 
 /// Source choices from a single settings read, an explicit request, or both.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Selection {
+    pub chosen: Option<LibrarySetting>,
+    pub saved_only: bool,
     pub files: Vec<PathBuf>,
     pub adapters: Vec<String>,
     pub adapter_directory: Option<PathBuf>,
@@ -35,47 +40,27 @@ pub(crate) struct Selection {
 }
 
 impl Selection {
-    /// Explicit inputs come first. Extend them with the app's ordered choice.
-    pub fn with_app(mut self, app: Option<&AppLibraries>) -> Self {
-        if let Some(app) = app {
-            let chosen = &app.selection;
-            append(&mut self.files, &chosen.files);
-            append(&mut self.zotero, &chosen.zotero);
-            append(&mut self.zotero_web, &chosen.zotero_web);
-            self.zotero_profile = self.zotero_profile.or_else(|| chosen.zotero_profile.clone());
-            self.better_bibtex = chosen.better_bibtex;
+    pub fn open(
+        &self,
+        engine: &Engine,
+        granted: bool,
+        cancel: &Cancellation,
+    ) -> Result<Option<EngineError>, EngineError> {
+        if !self.saved_only && self.chosen.is_none() {
+            return Ok(None);
         }
-        self
-    }
-
-    pub fn configure(&self, engine: ibis_engine::Engine) -> ibis_engine::Engine {
-        match self.better_bibtex {
-            Some(enabled) => engine.with_zotero_better_bibtex(enabled),
-            None => engine,
-        }
-    }
-
-    pub fn zotero_request(&self) -> Option<LibrariesRequest> {
-        (!self.zotero.is_empty()).then(|| LibrariesRequest::OpenZotero {
-            libraries: Some(self.zotero.clone()),
-            profile: self.zotero_profile.clone(),
-            reload: false,
-        })
-    }
-
-    pub fn web_request(&self) -> Option<LibrariesRequest> {
-        (!self.zotero_web.is_empty()).then(|| LibrariesRequest::OpenZoteroWeb {
-            libraries: Some(self.zotero_web.clone()),
-            reload: false,
-        })
-    }
-}
-
-fn append<T: Clone + Eq>(selected: &mut Vec<T>, additional: &[T]) {
-    for entry in additional {
-        if !selected.contains(entry) {
-            selected.push(entry.clone());
-        }
+        let (_, path) = crate::settings_backup::settings_file().map_err(|e| EngineError::new(e.code()))?;
+        let view = LibraryView::command(granted);
+        let configured = engine
+            .clone()
+            .with_zotero_better_bibtex(self.better_bibtex.unwrap_or(true));
+        configured.open_chosen(
+            &path,
+            self.chosen.as_ref(),
+            self.zotero_profile.as_deref(),
+            view,
+            cancel,
+        )
     }
 }
 
@@ -158,6 +143,7 @@ pub(crate) struct Watch {
     file: Option<(&'static str, PathBuf)>,
     stamp: Option<(Option<Stamp>, Option<Stamp>)>,
     pub choice: Result<AppLibraries, Failure>,
+    saved: (Option<SystemTime>, Option<Stamp>),
 }
 
 impl Watch {
@@ -166,6 +152,7 @@ impl Watch {
             file: crate::settings_backup::settings_file().ok(),
             stamp: None,
             choice: Err(missing()),
+            saved: (None, None),
         };
         watch.refresh();
         watch
@@ -176,7 +163,14 @@ impl Watch {
             return false;
         };
         let before = self.stamp.clone();
+        let source = self.choice.as_ref().ok().map(|choice| choice.source.clone());
+        let previous = self.saved.clone();
         let update = crate::bounded(move || {
+            let file = |source| match source {
+                Some(LibrarySetting::Bibtex(path)) => stamp(&path).flatten(),
+                _ => None,
+            };
+            let saved = ibis_engine::library::store::LocalLibrary::last_save();
             let now = stamp(&path).and_then(|primary| {
                 // When there is no primary, the backup can affect the refusal.
                 let backup = if primary.is_none() {
@@ -186,22 +180,26 @@ impl Watch {
                 };
                 Some((primary, backup))
             });
-            if now.is_some() && now == before {
+            if now.is_some() && now == before && previous == (saved, file(source)) {
                 return None;
             }
-            Some((now, read(app, &path).and_then(|choice| choice.ok_or_else(missing))))
+            let choice = read(app, &path).and_then(|choice| choice.ok_or_else(missing));
+            let current = file(choice.as_ref().ok().map(|c| c.source.clone()));
+            Some((now, (saved, current), choice))
         });
-        let Some((now, choice)) = update.unwrap_or_else(|| Some((None, Err(timed_out())))) else {
+        let Some((now, saved, choice)) = update.unwrap_or_else(|| Some((None, (None, None), Err(timed_out())))) else {
             return false;
         };
         self.stamp = now;
+        let edited = self.saved != saved;
+        self.saved = saved;
         let changed = match (&self.choice, &choice) {
             (Ok(before), Ok(after)) => before != after,
             (Err(before), Err(after)) => before.engine_error() != after.engine_error(),
             _ => true,
         };
         self.choice = choice;
-        changed
+        edited || changed
     }
 }
 
@@ -257,38 +255,21 @@ fn read(app: &'static str, path: &Path) -> Result<Option<AppLibraries>, Failure>
             ),
         )
     })?;
-    let mut zotero_web = Vec::new();
-    let (files, zotero) = match settings.portable.library.clone() {
-        None => {
-            return Err(Failure::explained(
-                unchosen(),
-                cli("cli-app-library-unchosen", &[("app", app)]),
-            ));
-        }
-        // A relative path would mean a different file in every folder; ask again instead.
-        Some(LibrarySetting::Bibtex(file)) if !file.is_absolute() => {
-            return Err(Failure::new(
-                ErrorCode::BadInput,
-                cli("cli-app-library-relative", &[("app", app)]),
-            ));
-        }
-        Some(LibrarySetting::Bibtex(file)) => (vec![file], Vec::new()),
-        Some(LibrarySetting::Zotero(libraries)) => (Vec::new(), libraries.libraries().to_vec()),
-        Some(LibrarySetting::ZoteroWeb(libraries)) => {
-            zotero_web = libraries.libraries().to_vec();
-            (Vec::new(), Vec::new())
-        }
-    };
+    let source = settings
+        .chosen()
+        .cloned()
+        .ok_or_else(|| Failure::explained(unchosen(), cli("cli-app-library-unchosen", &[("app", app)])))?;
+    if matches!(&source, LibrarySetting::Bibtex(file) if !file.is_absolute()) {
+        return Err(Failure::new(
+            ErrorCode::BadInput,
+            cli("cli-app-library-relative", &[("app", app)]),
+        ));
+    }
     Ok(Some(AppLibraries {
         app,
-        selection: Selection {
-            files,
-            zotero,
-            zotero_profile: settings.device.zotero_profile.clone(),
-            zotero_web,
-            better_bibtex: Some(settings.device.zotero_better_bibtex.unwrap_or(true)),
-            ..Selection::default()
-        },
+        source,
+        profile: settings.device.zotero_profile.clone(),
+        better_bibtex: settings.device.zotero_better_bibtex.unwrap_or(true),
     }))
 }
 

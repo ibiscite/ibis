@@ -3914,6 +3914,7 @@ cli-search-narrow = 注意：仅显示前 { $count } 条匹配项，请使用更
 cli-file-name-invalid = 无法打开 { $path }：名称不是有效文本，请重命名。
 cli-app-settings-timeout = 读取 Ibis 设置超时。请重试或{ -cli-name-library }。
 cli-chosen-library-unopened = 无法打开在 { $app } 中选择的文献库：{ $reason } 请在其中重新选择，或{ -cli-name-library }。
+cli-chosen-library-saved = 在 { $app } 中选择的文献库需要处理，因此此结果可能不是最新的。{ $reason }
 cli-app-settings-missing = 未指定文献库，且此处没有 Ibis 应用设置。请{ -cli-name-library }。
 cli-app-formats-unreadable = 无法读取 { $app } 中所选的格式：{ $reason }。请打开 { $app } 修复设置。
 cli-app-libraries-unreadable = 无法读取 { $app } 中所选的文献库：{ $reason }。{ $fix }，或{ -cli-name-library }。

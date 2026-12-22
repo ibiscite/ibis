@@ -51,6 +51,18 @@ impl Home {
         self.settings(app, &value.to_string())
     }
 
+    fn edit(&self, file: &Path) {
+        // A process of its own uses the same profile and identity key as the CLI.
+        let output = self
+            .home
+            .command(std::env::current_exe().unwrap())
+            .args(["--exact", "app_libraries::save_library_edits"])
+            .env("IBIS_TEST_EDIT", file)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+    }
+
     fn command(&self, args: &[&str]) -> Command {
         let mut command = self.home.command(env!("CARGO_BIN_EXE_ibis"));
         command.args(args);
@@ -65,6 +77,28 @@ impl Home {
             String::from_utf8(output.stderr).unwrap(),
         )
     }
+}
+
+#[test]
+fn save_library_edits() {
+    let Some(file) = std::env::var_os("IBIS_TEST_EDIT") else {
+        return;
+    };
+    ibis_engine::identity::use_saved_key(true).unwrap();
+    let mut library = ibis_engine::library::store::LocalLibrary::open().unwrap();
+    let loaded = ibis_sources::load_file(Path::new(&file)).unwrap();
+    library.import(&loaded, &Default::default()).unwrap();
+    let snapshot = library.engine().snapshot().unwrap();
+    let row = &snapshot.objects()[0];
+    let mut fields = row.object.as_record().unwrap().csl.clone();
+    fields.insert("title".into(), json!("Invented Star Atlas"));
+    library
+        .edit(row.object.id(), &row.fingerprints.full, fields.clone(), None)
+        .unwrap()
+        .published
+        .unwrap();
+    fields.insert("title".into(), json!("Invented Private Meteor"));
+    library.add(fields, Some("meteor"), None).unwrap().published.unwrap();
 }
 
 fn code(stdout: &str) -> String {
@@ -87,6 +121,46 @@ fn the_library_chosen_in_the_app_is_read_when_none_is_named() {
         !stdout.contains("refs.bib"),
         "an app-chosen path is never shown: {stdout}"
     );
+    let search = |query: &str| {
+        let (status, out, err) = home.run(&["search", query, "--json"]);
+        assert_eq!(status, 0, "{err}{out}");
+        let mut reply: Value = serde_json::from_str(&out).unwrap();
+        (reply["data"]["hits"].take(), err)
+    };
+    let id = search("guide").0[0]["item"]["object"]["data"]["id"].clone();
+    assert_eq!(id["key"], "record:lee2024");
+    home.edit(&library);
+    assert_eq!(search("guide").0, json!([]));
+    assert_eq!(search("atlas").0[0]["item"]["object"]["data"]["id"], id);
+    assert_eq!(search("meteor").0.as_array().unwrap().len(), 1);
+    let (status, out, err) = home.run(&["cite", "lee2024", "--style", "apa", "--bibliography"]);
+    assert!(status == 0 && out.contains("Star Atlas"), "{out}{err}");
+    assert!(
+        home.run(&["search", "guide", "--file", library.to_str().unwrap()])
+            .1
+            .contains("Field Guide")
+    );
+    assert_eq!(std::fs::read_to_string(&library).unwrap(), BIB);
+    std::fs::write(&library, BIB.replace("2024}", "2031}")).unwrap();
+    assert!(search("atlas").0.to_string().contains("2031"));
+    std::fs::rename(&library, library.with_extension("moved")).unwrap();
+    let (saved, warning) = search("atlas");
+    assert!(
+        saved.to_string().contains("2024") && !saved.to_string().contains("2031"),
+        "{saved}"
+    );
+    assert!(warning.contains("library file was moved"), "{warning}");
+    let offline_id = &saved[0]["item"]["object"]["data"]["id"];
+    assert_ne!(offline_id["library"], id["library"]);
+    assert_eq!(offline_id["key"].as_str().unwrap().len(), 32);
+    let (status, out, err) = home.run(&["cite", "lee2024", "--style", "apa", "--bibliography"]);
+    assert!(
+        status == 0 && out.contains("Star Atlas") && err.contains("library file was moved"),
+        "{out}{err}"
+    );
+    assert_eq!(home.run(&["search", "atlas", "--file", library.to_str().unwrap()]).0, 5);
+    home.settings(PROFILE, r#"{"schema_version":2}"#);
+    assert_eq!(search("meteor").0.as_array().unwrap().len(), 1);
 }
 
 #[test]
@@ -98,6 +172,7 @@ fn the_platform_profile_supplies_the_mcp_library() {
     assert_eq!((status, code(&stdout).as_str()), (2, "usage"));
 
     home.choose(PROFILE, &library);
+    home.edit(&library);
     let mut child = home
         .command(&["mcp", "--app-libraries"])
         .stdin(Stdio::piped())
@@ -128,10 +203,15 @@ fn the_platform_profile_supplies_the_mcp_library() {
     let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
         reply.pointer("/result/structuredContent/hits/0/title"),
-        Some(&json!("An Invented Field Guide")),
+        Some(&json!("Invented Star Atlas")),
         "{reply}"
     );
 
+    assert_eq!(
+        reply["result"]["structuredContent"]["hits"].as_array().unwrap().len(),
+        1
+    );
+    assert!(!reply.to_string().contains("Meteor"));
     home.settings(PROFILE, "{not json");
     let (status, stdout, stderr) = home.run(&["search", "invented", "--json"]);
     assert_eq!((status, code(&stdout).as_str()), (3, "bad-input"));

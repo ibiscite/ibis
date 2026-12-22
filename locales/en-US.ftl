@@ -3317,6 +3317,7 @@ cli-file-name-invalid = can’t open { $path }: its name isn’t valid text; ren
 -cli-name-library = name one with --file PATH, --zotero or --zotero-group ID
 cli-app-settings-timeout = the Ibis app’s settings couldn’t be read in time; try again, or { -cli-name-library }.
 cli-chosen-library-unopened = can’t open the library chosen in { $app }: { $reason } Choose it again there, or { -cli-name-library }.
+cli-chosen-library-saved = the library chosen in { $app } needs attention, so this answer may be out of date. { $reason }
 cli-app-settings-missing = no library is named and the Ibis app has no settings here; { -cli-name-library }.
 cli-app-formats-unreadable = can’t read the formats chosen in { $app }: { $reason }. Open { $app } to repair its settings.
 cli-app-libraries-unreadable = can’t read the libraries chosen in { $app }: { $reason }. { $fix }, or { -cli-name-library }.

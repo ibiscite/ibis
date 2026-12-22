@@ -4231,6 +4231,7 @@ cli-search-narrow = Aviso: se muestran las primeras { $count } coincidencias. Us
 cli-file-name-invalid = No se puede abrir { $path }. El nombre no es texto válido. Cámbialo.
 cli-app-settings-timeout = Se agotó el tiempo para leer los ajustes de Ibis. Reintenta o { -cli-name-library }.
 cli-chosen-library-unopened = No se puede abrir la biblioteca elegida en { $app }. { $reason } Vuelve a elegirla allí o { -cli-name-library }.
+cli-chosen-library-saved = La biblioteca elegida en { $app } necesita atención, así que esta respuesta puede no estar al día. { $reason }
 cli-app-settings-missing = No se indicó ninguna biblioteca y aquí no hay ajustes de Ibis. { -cli-name-library }.
 cli-app-formats-unreadable = No se pueden leer los formatos elegidos en { $app }: { $reason }. Abre { $app } para reparar los ajustes.
 cli-app-libraries-unreadable = No se pueden leer las bibliotecas elegidas en { $app }: { $reason }. { $fix } o { -cli-name-library }.
