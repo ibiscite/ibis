@@ -145,6 +145,7 @@ case "$system:$command" in
     ibis=$(cygpath -u "$ibis")
     rust_bin=$(dirname "$ibis")
     dotnet build native/windows/IbisPicker -p:Platform=x64 --output "$bundle"
+    "$PYTHON" scripts/pdfium.py win-x64 --output "$bundle"
     exec cp "$rust_bin"/{ibis.exe,ibis_native_ffi.dll,IbisOCR.exe} "$bundle" ;;
   windows:run) IBIS_CONFIG_DIR="$bundle/profile" exec "$windows_app" ;;
   windows:shots) out=${1:-.local/shots/windows}; shift || true
