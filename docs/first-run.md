@@ -1,4 +1,11 @@
-# Opening Ibis for the first time on a Mac
+# Opening Ibis for the first time
+
+## Windows
+
+Before the first start, [Microsoft Defender SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation) may say **Windows protected your PC** because Ibis is unsigned.
+Select **More info** to check the file name. Choose **Run anyway** only if you downloaded Ibis-Windows-x64.exe from the [Ibis release page](https://github.com/ibiscite/ibis/releases).
+
+## Mac
 
 Ibis uses its own certificate when configured and an ad-hoc signature otherwise.
 It does not yet have an Apple Developer ID or notarisation
