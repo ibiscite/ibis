@@ -2375,11 +2375,10 @@ impl<'a> Connection<'a> {
         decision: PickerOutputDecision,
         file: Option<String>,
     ) -> Result<PickerState, EngineError> {
-        if self.session.shown_output.as_ref() != Some(&id) || decision == PickerOutputDecision::Reject && file.is_some()
-        {
+        if decision == PickerOutputDecision::Reject && file.is_some() {
             return Err(ErrorCode::BadInput.into());
         }
-        let approved = assistant::decide(&self.engine, &self.settings, &id, decision, |proposal| {
+        let decided = assistant::decide(&self.engine, &self.settings, &id, decision, |proposal| {
             if !self.session.can_review_output(proposal.kind) {
                 return Err(ErrorCode::BadInput.into());
             }
@@ -2414,7 +2413,15 @@ impl<'a> Connection<'a> {
                 }
                 _ => Err(ErrorCode::BadInput.into()),
             }
-        })?;
+        });
+        let approved = match decided {
+            Ok(approved) => approved,
+            // Show what the proposal holds now, so the next press answers that.
+            Err(error) => {
+                self.session.assistant_notice = self.assistant_notice();
+                return Err(error);
+            }
+        };
         let exported = matches!(approved, Some(None));
         match approved {
             Some(Some(rows)) => self.session.stage_output_insert(rows),
