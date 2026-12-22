@@ -114,12 +114,6 @@ pub struct HomeWords {
     pub add_reference: String,
     /// The history list's filter: everything, or what was cited since Ibis opened.
     pub history: String,
-    pub search_references: String,
-    pub year: String,
-    pub all_references: String,
-    pub previous: String,
-    pub next: String,
-    pub peek: String,
     pub history_all: String,
     pub history_since_opening: String,
     pub references_filename: String,
@@ -371,6 +365,7 @@ pub enum HomeResult {
         message: String,
     },
     LibraryChanged {
+        message: String,
         item: Option<ItemRef>,
     },
 }
@@ -378,6 +373,8 @@ pub enum HomeResult {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HomeBrowseRequest {
+    /// Return revision pairs for every match, up to 1,000.
+    pub select_all: Option<bool>,
     pub language: Language,
     pub query: HomeLibraryQuery,
 }
@@ -385,6 +382,9 @@ pub struct HomeBrowseRequest {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HomeLibraryQuery {
+    pub offset: usize,
+    pub source: Option<String>,
+    pub year: Option<String>,
     pub query: String,
     pub trash: bool,
     pub collection: Option<String>,
@@ -412,18 +412,41 @@ pub enum HomeLibraryPdf {
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
+pub struct HomeLibrarySource {
+    pub id: String,
+    pub name: String,
+    pub problem: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomeLibraryItem {
+    pub item: ItemRef,
+    pub revision: Fingerprint,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct HomeLibraryView {
+    pub years: Vec<String>,
+    pub sources: Vec<HomeLibrarySource>,
+    pub total: usize,
+    pub can_undo: bool,
+    pub selection: Vec<HomeLibraryItem>,
+    pub selection_limit: usize,
     pub query: HomeLibraryQuery,
     pub rows: Vec<HomeLibraryRow>,
     pub selected: Option<HomeLibraryRow>,
     pub collections: Vec<HomeLibraryChoice>,
     pub saved_searches: Vec<HomeLibraryChoice>,
-    pub summary: String,
+    pub matches: String,
     pub words: HomeLibraryWords,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomeLibraryRow {
+    pub key: String,
+    pub venue: String,
+    pub sources: Vec<String>,
     pub item: ItemRef,
     pub revision: Fingerprint,
     pub title: String,
@@ -436,12 +459,33 @@ pub struct HomeLibraryRow {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct HomeLibraryChoice {
+    pub revision: Option<Fingerprint>,
     pub id: String,
     pub title: String,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct HomeLibraryWords {
+    pub key: String,
+    pub venue: String,
+    pub source: String,
+    pub files: String,
+    pub undo: String,
+    pub merge: String,
+    pub keep: String,
+    pub preview: String,
+    pub open: String,
+    pub export: String,
+    pub share: String,
+    pub clear_filters: String,
+    pub select_all: String,
+    pub remove_from_collection: String,
+    pub rename_collection: String,
+    pub delete_collection: String,
+    pub delete_permanently: String,
+    pub confirm_delete: String,
+    pub apply_venue: String,
+
     pub search: String,
     pub add: String,
     pub save: String,
@@ -482,6 +526,8 @@ pub enum HomeLibraryChange {
         title: String,
         author: String,
         year: String,
+        key: String,
+        venue: String,
         notes: String,
     },
     Edit {
@@ -490,22 +536,47 @@ pub enum HomeLibraryChange {
         title: String,
         author: String,
         year: String,
+        key: String,
+        venue: String,
         notes: String,
     },
     Trash {
-        item: ItemRef,
-        revision: Fingerprint,
+        items: Vec<HomeLibraryItem>,
     },
     Restore {
-        item: ItemRef,
-        revision: Fingerprint,
+        items: Vec<HomeLibraryItem>,
     },
+    DeletePermanently {
+        items: Vec<HomeLibraryItem>,
+        confirmed: bool,
+    },
+    SetVenue {
+        items: Vec<HomeLibraryItem>,
+        venue: String,
+    },
+    Merge {
+        keep: HomeLibraryItem,
+        retire: HomeLibraryItem,
+    },
+    Undo {},
     CreateCollection {
         name: String,
     },
-    AddToCollection {
-        item: ItemRef,
+    RenameCollection {
+        collection: String,
         revision: Fingerprint,
+        name: String,
+    },
+    DeleteCollection {
+        collection: String,
+        revision: Fingerprint,
+    },
+    AddToCollection {
+        items: Vec<HomeLibraryItem>,
+        collection: String,
+    },
+    RemoveFromCollection {
+        items: Vec<HomeLibraryItem>,
         collection: String,
     },
     SaveSearch {
@@ -517,115 +588,17 @@ pub enum HomeLibraryChange {
     },
 }
 
-/// A turn in the local Library. Commands and field order belong to the
-/// last page issued on this connection.
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct HomeLibraryRequest {
-    pub language: Language,
-    pub revision: u64,
-    pub command: Option<LibraryCommand>,
-    pub values: Vec<String>,
-    pub selected: Vec<String>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum LibraryCommand {
-    Search,
-    New,
-    Edit,
-    Save,
-    Trash,
-    Restore,
-    CopyCitation,
-    Cancel,
-    SaveSearch,
-    OpenSearch,
-    Batch,
-    Preview,
-    Apply,
-    Undo,
-    Import,
-    Merge,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeLibraryPage {
-    pub revision: u64,
-    pub heading: String,
-    pub message: Option<String>,
-    pub fields: Vec<LibraryInput>,
-    pub buttons: Vec<LibraryButton>,
-    pub rows: Vec<LibraryRow>,
-    pub copy: Option<String>,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct LibraryInput {
-    pub label: String,
-    pub value: String,
-    pub choices: Vec<String>,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct LibraryButton {
-    pub label: String,
-    pub command: LibraryCommand,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct LibraryRow {
-    pub id: String,
-    pub title: String,
-    pub detail: String,
-    pub selected: bool,
-}
-
-/// Read one page of the selected library and its available tools.
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HomeOverviewRequest {
     pub language: Language,
     /// The library the window works on, when the shell chose one.
     pub library_file: Option<String>,
-    pub browse: Option<HomeSourceQuery>,
-}
-
-/// Send the returned query back unchanged to refresh. Paging supplies a
-/// new offset without a selection. Item identity takes priority over offset.
-#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct HomeSourceQuery {
-    pub text: String,
-    pub year: Option<String>,
-    pub offset: usize,
-    pub selected: Option<ItemRef>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct HomeBrowsePage {
-    pub query: HomeSourceQuery,
-    pub years: Vec<String>,
-    pub matches: String,
-    pub previous: Option<usize>,
-    pub next: Option<usize>,
-    pub rows: Vec<HomeSourceRow>,
-    pub peek: Option<String>,
-    pub actions: Vec<HomeAction>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct HomeSourceRow {
-    pub item: ItemRef,
-    pub title: String,
-    pub byline: String,
 }
 
 /// A source problem leaves the overview visible without actionable rows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HomeLibraryOverview {
-    pub page: Option<HomeBrowsePage>,
     /// The name people know it by, such as “Zotero” or a file's name.
     pub name: String,
     /// What kind of source it is, such as “Zotero library”.
@@ -797,12 +770,6 @@ pub struct HomeAction {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "command", rename_all = "kebab-case")]
 pub enum HomeTarget {
-    CopyCitation {
-        item: ItemRef,
-    },
-    OpenReference {
-        item: ItemRef,
-    },
     CheckDocument {
         path: String,
     },

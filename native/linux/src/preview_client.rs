@@ -25,15 +25,21 @@ thread_local! {
 }
 
 #[derive(Clone)]
-pub struct Client(Rc<Transport>);
+pub struct Client {
+    pub picker: Option<u64>,
+    send_turn: Rc<Transport>,
+}
 
 impl Client {
-    pub fn new(f: impl Fn(&'static str, Value) -> Turn + 'static) -> Self {
-        Self(Rc::new(f))
+    pub fn new(picker: Option<u64>, f: impl Fn(&'static str, Value) -> Turn + 'static) -> Self {
+        Self {
+            picker,
+            send_turn: Rc::new(f),
+        }
     }
 
     pub fn standalone() -> Self {
-        Self::new(move |method, params| {
+        Self::new(None, move |method, params| {
             let connection = STANDALONE.with(Arc::clone);
             Box::pin(async move {
                 gio::spawn_blocking(move || {
@@ -51,7 +57,7 @@ impl Client {
     }
 
     async fn send<M: ShellRow<Result = Reply>>(&self, params: &M::Params) -> Result {
-        (self.0)(M::METHOD.as_str(), serde_json::to_value(params)?).await
+        (self.send_turn)(M::METHOD.as_str(), serde_json::to_value(params)?).await
     }
 
     pub(crate) async fn request<M: ShellRow<Result = Reply>>(
@@ -200,7 +206,7 @@ mod tests {
                     ] {
                         let cancelled = Rc::new(Cell::new(false));
                         let sent = cancelled.clone();
-                        let client = Client::new(move |method, params| {
+                        let client = Client::new(None, move |method, params| {
                             let (send, recv) = broadcast::channel(4);
                             let reply = if method == "preview/cancel" {
                                 assert_eq!(params, serde_json::json!({"job":7}));

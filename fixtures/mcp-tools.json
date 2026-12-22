@@ -6205,7 +6205,7 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Propose a new reference by DOI, arXiv ID, ISBN, PubMed ID or CSL-JSON fields. Even a catalogue match waits for confirmation in Ibis. Existing references never change.",
+    "description": "Propose a new reference by DOI, arXiv ID, ISBN, PubMed ID or CSL-JSON fields. Even a catalog match waits for confirmation in Ibis. Existing references never change.",
     "inputSchema": {
       "additionalProperties": false,
       "anyOf": [

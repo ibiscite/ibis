@@ -101,7 +101,6 @@ export const deadlineMs = {
   "home/model": 10000,
   "home/browse": 10000,
   "home/overview": 10000,
-  "home/library": 20000,
   "home/start": 20000,
   "home/cancel": 20000
 };

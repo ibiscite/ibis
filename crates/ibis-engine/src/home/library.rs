@@ -8,18 +8,11 @@
 use super::{HomeResult, Work, document::report};
 use crate::method::methods::{CheckIdentifiers, OpenAccess, SuggestNames};
 use crate::online::{CheckOnlineRequest, CheckScope, OpenAccessStatus, SuggestedChange, Suggestions};
-use crate::picker::{
-    self, RowDetails,
-    session::{palette::Links, peek},
-};
 use crate::settings::{LibrarySetting, Settings};
-use ibis_core::contract::home::{HomeBrowsePage, HomeSourceQuery, HomeSourceRow};
-use ibis_core::contract::home::{HomeFinding, HomeFindingKind, HomeLibraryOverview, HomeTarget};
-use ibis_core::contract::picker::{PickerPeek, PickerRow};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryObject};
 use ibis_core::search::{SearchScope, SnapshotIndex, query::ParsedQuery};
 use std::collections::BTreeMap;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 /// When Check Library last finished, per library, beside the settings.
@@ -63,12 +56,7 @@ impl Work {
     /// The start page's account of the library: read now, so its count and
     /// any problem are current. A library that cannot be read is reported,
     /// not an error, so the page still offers its ways out.
-    pub(super) fn library_overview(
-        &self,
-        source: Option<&LibrarySetting>,
-        saved: &Settings,
-        query: HomeSourceQuery,
-    ) -> HomeLibraryOverview {
+    pub(super) fn library_overview(&self, source: Option<&LibrarySetting>, saved: &Settings) -> HomeLibraryOverview {
         let (name, kind, path, bib) = match source {
             None => (self.words.get("local-library"), String::new(), None, false),
             Some(LibrarySetting::Bibtex(path)) => (
@@ -99,23 +87,25 @@ impl Work {
                 &self.cancel,
             )
             .and_then(|()| self.engine.search_index())
-            .and_then(|index| self.browse(&index, query, saved))
-            .map(|(count, page)| (count, Some(page))),
+            .map(|index| {
+                index
+                    .snapshot()
+                    .objects()
+                    .iter()
+                    .filter(|o| o.object.as_record().is_some())
+                    .count()
+            }),
             None => self.engine.open_committed(&self.settings).and_then(|id| {
                 let snapshot = self.engine.snapshot()?;
-                Ok((
-                    crate::health::counts(&snapshot).get(&id).copied().unwrap_or_default(),
-                    None,
-                ))
+                Ok(crate::health::counts(&snapshot).get(&id).copied().unwrap_or_default())
             }),
         };
-        let (references, page, problem) = match read {
-            Ok((count, page)) => (
+        let (references, problem) = match read {
+            Ok(count) => (
                 Some(self.words.counted("home-library-references", &[("count", count)])),
-                page,
                 None,
             ),
-            Err(error) => (None, None, Some(self.words.error(error))),
+            Err(error) => (None, Some(self.words.error(error))),
         };
         let checked = match self.checks().get(&check_key(source)).copied() {
             None => self.words.get("home-library-checked-never"),
@@ -139,7 +129,6 @@ impl Work {
             }
         }
         HomeLibraryOverview {
-            page,
             name,
             kind,
             path,
@@ -148,133 +137,6 @@ impl Work {
             problem,
             actions,
         }
-    }
-
-    fn browse(
-        &self,
-        index: &SnapshotIndex,
-        mut query: HomeSourceQuery,
-        saved: &Settings,
-    ) -> Result<(usize, HomeBrowsePage), EngineError> {
-        const PAGE: usize = 20;
-        let mut years = BTreeSet::new();
-        let mut scope = HashSet::new();
-        let mut count = 0;
-        let year = query.year.as_deref().and_then(|s| s.parse::<i32>().ok());
-        for object in index.snapshot().objects() {
-            let Some(record) = object.object.as_record() else {
-                continue;
-            };
-            count += 1;
-            let issued = ibis_core::summary::issued_year(record.csl.get("issued"));
-            years.extend(issued);
-            if query.year.is_some() && issued.is_some() && issued == year {
-                scope.insert(&record.id);
-            }
-        }
-        // Keep a filter visible even if its last matching item disappeared.
-        years.extend(year);
-        let scope = SearchScope {
-            libraries: None,
-            items: query.year.as_ref().map(|_| &scope),
-        };
-        let text = query.text.trim();
-        let parsed = ParsedQuery::parse(if text.is_empty() { "sort:title" } else { text }, &|| false)
-            .ok_or(ErrorCode::BadInput)?;
-        let (mut hits, _) = index
-            .search_parsed(&parsed, count, scope, Default::default(), &|| false)
-            .ok_or(ErrorCode::BadInput)?;
-        hits.retain(|hit| !hit.partial);
-        let total = hits.len();
-        let selected = query.selected.as_ref().and_then(|id| {
-            hits.iter()
-                .position(|hit| hit.item.object.as_record().is_some_and(|record| &record.id == id))
-        });
-        if selected.is_none() {
-            query.selected = None;
-        }
-        let offset = selected.unwrap_or(query.offset).min(total.saturating_sub(1)) / PAGE * PAGE;
-        query.offset = offset;
-        let mut actions = Vec::new();
-        let mut peek = None;
-        let rows = hits
-            .into_iter()
-            .skip(offset)
-            .take(PAGE)
-            .filter_map(|hit| {
-                let row = picker::row(hit.item, self.words.0, RowDetails::default())?;
-                if query.selected.as_ref() == Some(&row.id) {
-                    peek = Some(self.library_peek(&row, saved));
-                    actions.push(
-                        self.words
-                            .action(self.revision, HomeTarget::CopyCitation { item: row.id.clone() }),
-                    );
-                    if Links::for_reference(&self.engine, Some(&row.id), None, &self.cancel)
-                        .open
-                        .is_some()
-                    {
-                        actions.push(
-                            self.words
-                                .action(self.revision, HomeTarget::OpenReference { item: row.id.clone() }),
-                        );
-                    }
-                }
-                Some(HomeSourceRow {
-                    item: row.id,
-                    title: row.title,
-                    byline: row.full_byline,
-                })
-            })
-            .collect();
-        Ok((
-            count,
-            HomeBrowsePage {
-                query,
-                rows,
-                peek,
-                actions,
-                years: years.into_iter().rev().map(|year| year.to_string()).collect(),
-                matches: if total == 0 {
-                    self.words.get("picker-filter-obstacle")
-                } else {
-                    self.words.counted("home-library-references", &[("count", total)])
-                },
-                previous: offset.checked_sub(PAGE),
-                next: (offset + PAGE < total).then_some(offset + PAGE),
-            },
-        ))
-    }
-
-    /// Reuse the picker's citation and entry rendering without requesting a PDF.
-    fn library_peek(&self, row: &PickerRow, saved: &Settings) -> String {
-        let output = crate::outputs::or_default(Some(&super::document::style(saved)));
-        let peek = peek::render(
-            &self.engine,
-            self.words.0,
-            PickerPeek {
-                pending: false,
-                heading: row.kind_label.clone(),
-                citation: None,
-                entry: None,
-                note: row.citation_key.clone(),
-                file_uri: None,
-                history: None,
-            },
-            row,
-            Some(&output),
-            saved.portable.citation_locale.as_deref(),
-            &self.cancel,
-        );
-        [
-            Some(peek.heading),
-            peek.citation.map(|v| v.text),
-            peek.entry.map(|v| v.text),
-            peek.note,
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join("\n")
     }
 
     pub(super) fn check_library(&self, bib: Option<&Path>) -> Result<HomeResult, String> {
@@ -438,202 +300,319 @@ use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-const SAVED_SEARCH_VERSION: i64 = 1;
+const SAVED_SEARCH_VERSION: i64 = 3;
+const SELECTION_LIMIT: usize = 1000;
 const PAGE_ROWS: usize = 300;
 
-pub(crate) fn browse(request: HomeBrowseRequest, settings: &Path) -> Result<HomeLibraryView, EngineError> {
-    let library = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
-    let read = library.db.unchecked_transaction().map_err(unavailable)?;
-    let objects = read_objects(&read, &library.id)?;
-    let review = merge::review(&read, &library.id)?;
-    let words = Words(request.language);
-    let settings = request.query;
-    let mut query = settings.clone();
-    text(&query.query, 4096)?;
-    if let Some(name) = &settings.saved_search {
-        let text: String = read
-            .query_row(
-                "SELECT query FROM saved_searches WHERE id=? AND version=?",
-                params![name, SAVED_SEARCH_VERSION],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(unavailable)?
-            .ok_or(ErrorCode::NotFound)?;
-        query = serde_json::from_str(&text).map_err(unavailable)?;
-        query.selected = settings.selected;
-        query.saved_search = settings.saved_search.clone();
-    }
-    let mut collections = Vec::new();
-    let mut membership: BTreeMap<ItemRef, Vec<String>> = BTreeMap::new();
-    let mut pdfs = BTreeSet::new();
-    for object in &objects {
-        match object {
-            LibraryObject::Collection(collection) if review.resolve(&collection.id) == Some(&collection.id) => {
-                collections.push(HomeLibraryChoice {
-                    id: collection.id.key.clone(),
-                    title: collection.name.clone(),
-                });
-                for item in &collection.items {
-                    membership
-                        .entry(item.clone())
-                        .or_default()
-                        .push(collection.id.key.clone());
-                }
-            }
-            LibraryObject::Attachment(attachment)
-                if attachment.media_type == "application/pdf"
-                    && review.resolve(&attachment.id) == Some(&attachment.id) =>
-            {
-                pdfs.extend(attachment.parent.iter().cloned());
-            }
-            _ => {}
+// A connection holds at most one library snapshot and one ordering. A page
+// or detail request only materializes the requested rows. No transaction
+// stays open between calls. SQLite invalidates the cache on other writers.
+#[derive(Default)]
+pub(crate) struct Browse {
+    pub(super) connected: BTreeMap<String, String>,
+    pub(super) problem: Option<String>,
+    local: Option<LocalLibrary>,
+    cache: Option<Cache>,
+}
+struct Cache {
+    version: i64,
+    objects: Vec<LibraryObject>,
+    review: merge::Review,
+    index: Option<SnapshotIndex>,
+    order: Option<(HomeLibraryQuery, Vec<usize>)>,
+}
+impl Browse {
+    pub(crate) fn read(&mut self, request: HomeBrowseRequest, settings: &Path) -> Result<HomeLibraryView, EngineError> {
+        if self.local.is_none() {
+            self.local = Some(LocalLibrary::connect(&crate::settings::library_root(settings)?)?);
         }
-    }
-    collections.sort_by(|a, b| {
-        a.title
-            .to_lowercase()
-            .cmp(&b.title.to_lowercase())
-            .then_with(|| a.id.cmp(&b.id))
-    });
-    let missing = query
-        .collection
-        .as_ref()
-        .is_some_and(|id| !collections.iter().any(|choice| &choice.id == id));
-    let matches = |record: &Record| {
-        let live = if query.trash {
-            review.trashed.contains(&record.id)
-        } else {
-            review.resolve(&record.id) == Some(&record.id)
+        let library = self.local.as_ref().ok_or(ErrorCode::SourceUnavailable)?;
+        let read = library.db.unchecked_transaction().map_err(unavailable)?;
+        let version = read
+            .query_row("PRAGMA data_version", [], |r| r.get(0))
+            .map_err(unavailable)?;
+        if self.cache.as_ref().is_none_or(|c| c.version != version) {
+            let objects = read_objects(&read, &library.id)?;
+            let review = merge::review_objects(&read, &library.id, &objects)?;
+            self.cache = Some(Cache {
+                version,
+                objects,
+                review,
+                index: None,
+                order: None,
+            });
+        }
+        let cache = self.cache.as_mut().ok_or(ErrorCode::SourceUnavailable)?;
+        let objects = &cache.objects;
+        let review = &cache.review;
+        let words = Words(request.language);
+        let mut query = request.query;
+        text(&query.query, 4096)?;
+        if let Some(name) = query.saved_search.take() {
+            let text: String = read
+                .query_row(
+                    "SELECT query FROM saved_searches WHERE id=? AND version=?",
+                    params![name, SAVED_SEARCH_VERSION],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(unavailable)?
+                .ok_or(ErrorCode::NotFound)?;
+            query = HomeLibraryQuery {
+                offset: query.offset,
+                selected: query.selected,
+                saved_search: Some(name),
+                ..serde_json::from_str(&text).map_err(unavailable)?
+            };
+        }
+        let mut collections = Vec::new();
+        let mut membership: BTreeMap<ItemRef, Vec<String>> = BTreeMap::new();
+        let mut pdfs = BTreeSet::new();
+        for object in objects {
+            match object {
+                LibraryObject::Collection(collection) if review.resolve(&collection.id) == Some(&collection.id) => {
+                    collections.push(HomeLibraryChoice {
+                        revision: review.revision(&collection.id).cloned(),
+                        id: collection.id.key.clone(),
+                        title: collection.name.clone(),
+                    });
+                    for item in &collection.items {
+                        membership
+                            .entry(item.clone())
+                            .or_default()
+                            .push(collection.id.key.clone());
+                    }
+                }
+                LibraryObject::Attachment(attachment)
+                    if attachment.media_type == "application/pdf"
+                        && review.resolve(&attachment.id) == Some(&attachment.id) =>
+                {
+                    pdfs.extend(attachment.parent.iter().cloned());
+                }
+                _ => {}
+            }
+        }
+        collections.sort_by(|a, b| {
+            a.title
+                .to_lowercase()
+                .cmp(&b.title.to_lowercase())
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        let missing = query
+            .collection
+            .as_ref()
+            .is_some_and(|id| !collections.iter().any(|choice| &choice.id == id));
+        let mut years = BTreeSet::new();
+        years.extend(query.year.clone());
+        let (links, sources) = sources(
+            &read,
+            settings,
+            words,
+            review,
+            query.source.as_deref(),
+            &self.connected,
+            self.problem.as_deref(),
+        )?;
+        let revisions = Revisions::new(&read, review, objects)?;
+        let problem = query
+            .source
+            .as_ref()
+            .and_then(|id| sources.iter().find(|s| &s.id == id).and_then(|s| s.problem.clone()));
+        let matches = |record: &Record| {
+            let live = if query.trash {
+                review.trashed.contains(&record.id)
+            } else {
+                review.resolve(&record.id) == Some(&record.id)
+            };
+            live && query
+                .source
+                .as_ref()
+                .is_none_or(|source| links.get(&record.id.key).is_some_and(|ids| ids.contains(source)))
+                && query.collection.as_ref().is_none_or(|collection| {
+                    membership
+                        .get(&record.id)
+                        .is_some_and(|items| items.contains(collection))
+                })
+                && query
+                    .pdf
+                    .is_none_or(|filter| pdfs.contains(&record.id) == (filter == HomeLibraryPdf::With))
         };
-        live && query.collection.as_ref().is_none_or(|collection| {
-            membership
-                .get(&record.id)
-                .is_some_and(|items| items.contains(collection))
-        }) && query
-            .pdf
-            .is_none_or(|filter| pdfs.contains(&record.id) == (filter == HomeLibraryPdf::With))
-    };
-    let mut records: Vec<_> = objects
-        .iter()
-        .filter_map(LibraryObject::as_record)
-        .filter(|record| matches(record))
-        .collect();
-    if !query.query.trim().is_empty() {
-        let snapshot = Snapshot::new(objects.clone()).map_err(unavailable)?;
-        let index = SnapshotIndex::new(Arc::new(snapshot));
-        let ids = records.iter().map(|record| &record.id).collect();
-        let parsed = ParsedQuery::parse(&query.query, &|| false).ok_or(ErrorCode::BadInput)?;
-        let (hits, _) = index
-            .search_parsed(
-                &parsed,
-                records.len(),
-                SearchScope {
-                    items: Some(&ids),
-                    libraries: None,
-                },
-                SearchOptions::default(),
-                &|| false,
-            )
-            .ok_or(ErrorCode::BadInput)?;
-        let by_id: BTreeMap<_, _> = records.into_iter().map(|record| (&record.id, record)).collect();
-        records = hits
-            .into_iter()
-            .filter_map(|hit| by_id.get(hit.item.object.id()).copied())
-            .collect();
-    }
-    let mut rows: Vec<_> = records
-        .iter()
-        .map(|record| {
-            let (title, author, year, _) = fields(record);
-            let row = HomeLibraryRow {
+        let mut key = query.clone();
+        key.offset = 0;
+        key.selected = None;
+        let records: Vec<_> = objects.iter().filter_map(LibraryObject::as_record).collect();
+        let record = |i: usize| records[i];
+        for r in &records {
+            if let Some(year) = ibis_core::summary::issued_year(r.csl.get("issued")) {
+                years.insert(year.to_string());
+            }
+        }
+        if cache.order.as_ref().is_none_or(|(last, _)| last != &key) {
+            let mut order: Vec<usize> = records
+                .iter()
+                .enumerate()
+                .filter_map(|(i, r)| {
+                    (matches(r)
+                        && query.year.as_ref().is_none_or(|year| {
+                            ibis_core::summary::issued_year(r.csl.get("issued")).is_some_and(|y| y.to_string() == *year)
+                        }))
+                    .then_some(i)
+                })
+                .collect();
+            let searching = !query.query.trim().is_empty();
+            if searching {
+                if cache.index.is_none() {
+                    cache.index = Some(SnapshotIndex::new(Arc::new(
+                        Snapshot::new(objects.clone()).map_err(unavailable)?,
+                    )));
+                }
+                let index = cache.index.as_ref().ok_or(ErrorCode::SourceUnavailable)?;
+                let ids = order.iter().map(|&i| &record(i).id).collect();
+                let parsed = ParsedQuery::parse(&query.query, &|| false).ok_or(ErrorCode::BadInput)?;
+                let (hits, _) = index
+                    .search_parsed(
+                        &parsed,
+                        order.len(),
+                        SearchScope {
+                            items: Some(&ids),
+                            libraries: None,
+                        },
+                        SearchOptions::default(),
+                        &|| false,
+                    )
+                    .ok_or(ErrorCode::BadInput)?;
+                let by_id: BTreeMap<_, _> = order.into_iter().map(|i| (&record(i).id, i)).collect();
+                order = hits
+                    .into_iter()
+                    .filter_map(|hit| by_id.get(hit.item.object.id()).copied())
+                    .collect();
+            } else {
+                order.sort_unstable_by_key(|&i| &record(i).id);
+            }
+            match query.sort.unwrap_or(if searching {
+                HomeLibrarySort::Relevance
+            } else {
+                HomeLibrarySort::DateAdded
+            }) {
+                // One import gives many references the same date.
+                HomeLibrarySort::DateAdded => order.sort_by_cached_key(|&i| {
+                    (
+                        std::cmp::Reverse(&record(i).added_at),
+                        field(record(i), "title").to_lowercase(),
+                    )
+                }),
+                HomeLibrarySort::Title => order.sort_by_cached_key(|&i| field(record(i), "title").to_lowercase()),
+                HomeLibrarySort::Author => order.sort_by_cached_key(|&i| fields(record(i)).1.to_lowercase()),
+                HomeLibrarySort::Year => order.sort_by_cached_key(|&i| {
+                    std::cmp::Reverse(ibis_core::summary::issued_year(record(i).csl.get("issued")))
+                }),
+                HomeLibrarySort::Relevance => {}
+            }
+            cache.order = Some((key, order));
+        }
+        let order = &cache.order.as_ref().ok_or(ErrorCode::SourceUnavailable)?.1;
+        let count = order.len();
+        let pair = |r: &Record| {
+            Ok::<_, EngineError>(HomeLibraryItem {
+                item: r.id.clone(),
+                revision: revisions.get(&r.id)?,
+            })
+        };
+        let selection = if request.select_all == Some(true) {
+            if count > SELECTION_LIMIT {
+                return Err(ErrorCode::BadInput.into());
+            }
+            order.iter().map(|&i| pair(record(i))).collect::<Result<_, _>>()?
+        } else {
+            vec![]
+        };
+        let row = |record: &Record, full: bool| {
+            let (title, author, year, notes) = fields(record);
+            Ok::<_, EngineError>(HomeLibraryRow {
                 item: record.id.clone(),
-                revision: review
-                    .revision(&record.id)
-                    .cloned()
-                    .ok_or(ErrorCode::SourceUnavailable)?,
-                title: if title.is_empty() {
+                revision: pair(record)?.revision,
+                title: if full {
+                    title
+                } else if title.is_empty() {
                     words.get("picker-native-untitled")
                 } else {
                     capped(&title, 300)
                 },
-                author: capped(&author, 240),
+                author: if full { author } else { capped(&author, 240) },
                 year,
-                notes: String::new(),
+                notes: if full { notes } else { String::new() },
+                key: record.citation_key().ok().flatten().unwrap_or_default().to_owned(),
+                venue: field(record, "container-title").to_owned(),
+                sources: links.get(&record.id.key).cloned().unwrap_or_default(),
                 has_pdf: pdfs.contains(&record.id),
                 collections: membership.get(&record.id).cloned().unwrap_or_default(),
-            };
-            Ok((row, record))
-        })
-        .collect::<Result<_, EngineError>>()?;
-    match query.sort.unwrap_or(if query.query.trim().is_empty() {
-        HomeLibrarySort::DateAdded
-    } else {
-        HomeLibrarySort::Relevance
-    }) {
-        HomeLibrarySort::DateAdded => {
-            rows.sort_by(|(_, a), (_, b)| b.added_at.cmp(&a.added_at).then_with(|| a.id.cmp(&b.id)))
-        }
-        HomeLibrarySort::Title => rows.sort_by_cached_key(|(row, _)| row.title.to_lowercase()),
-        HomeLibrarySort::Author => rows.sort_by_cached_key(|(row, _)| row.author.to_lowercase()),
-        HomeLibrarySort::Year => rows.sort_by(|(a, _), (b, _)| b.year.cmp(&a.year)),
-        HomeLibrarySort::Relevance => {}
-    }
-    let count = rows.len();
-    let selected = rows
-        .iter()
-        .find(|(row, _)| query.selected.as_ref() == Some(&row.item))
-        .map(|(row, record)| {
-            let (title, author, year, notes) = fields(record);
-            HomeLibraryRow {
-                title,
-                author,
-                year,
-                notes,
-                ..row.clone()
-            }
-        });
-    let summary = if missing {
-        words.get("home-local-unavailable-filter")
-    } else if count == 0 {
-        words.get(
-            if !query.query.is_empty() || query.collection.is_some() || query.pdf.is_some() {
-                "home-local-no-matches"
-            } else if query.trash {
-                "home-local-trash-empty"
-            } else {
-                "home-local-ready"
-            },
-        )
-    } else if count > PAGE_ROWS {
-        words.counted("home-local-limited", &[("shown", PAGE_ROWS), ("count", count)])
-    } else {
-        words.counted("home-library-references", &[("count", count)])
-    };
-    let mut statement = read
-        .prepare("SELECT id,name FROM saved_searches WHERE version=? ORDER BY name COLLATE NOCASE,id")
-        .map_err(unavailable)?;
-    let saved_searches = statement
-        .query_map([SAVED_SEARCH_VERSION], |row| {
-            Ok(HomeLibraryChoice {
-                id: row.get(0)?,
-                title: row.get(1)?,
             })
+        };
+        let selected = query
+            .selected
+            .as_ref()
+            .and_then(|id| order.iter().map(|&i| record(i)).find(|r| &r.id == id))
+            .map(|r| row(r, true))
+            .transpose()?;
+        let rows = order
+            .iter()
+            .skip(query.offset)
+            .take(PAGE_ROWS)
+            .map(|&i| row(record(i), false))
+            .collect::<Result<_, _>>()?;
+        let matches = if let Some(problem) = problem {
+            problem
+        } else if missing {
+            words.get("home-local-unavailable-filter")
+        } else if count == 0 {
+            words.get(
+                if !query.query.is_empty()
+                    || query.source.is_some()
+                    || query.year.is_some()
+                    || query.collection.is_some()
+                    || query.pdf.is_some()
+                {
+                    "home-local-no-matches"
+                } else if query.trash {
+                    "home-local-trash-empty"
+                } else {
+                    "home-local-ready"
+                },
+            )
+        } else {
+            words.counted("home-library-references", &[("count", count)])
+        };
+        let mut statement = read
+            .prepare("SELECT id,name FROM saved_searches WHERE version=? ORDER BY name COLLATE NOCASE,id")
+            .map_err(unavailable)?;
+        let saved_searches = statement
+            .query_map([SAVED_SEARCH_VERSION], |row| {
+                Ok(HomeLibraryChoice {
+                    revision: None,
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                })
+            })
+            .map_err(unavailable)?
+            .collect::<Result<_, _>>()
+            .map_err(unavailable)?;
+        Ok(HomeLibraryView {
+            query,
+            rows,
+            years: years.into_iter().rev().collect(),
+            sources,
+            selection,
+            selection_limit: SELECTION_LIMIT,
+            total: count,
+            can_undo: undo(&read, &revisions)?.is_some(),
+            selected,
+            collections,
+            saved_searches,
+            matches,
+            words: library_words(words),
         })
-        .map_err(unavailable)?
-        .collect::<Result<_, _>>()
-        .map_err(unavailable)?;
-    Ok(HomeLibraryView {
-        query,
-        rows: rows.into_iter().take(PAGE_ROWS).map(|(row, _)| row).collect(),
-        selected,
-        collections,
-        saved_searches,
-        summary,
-        words: library_words(words),
-    })
+    }
 }
-
 fn fields(record: &Record) -> (String, String, String, String) {
     let summary = RecordSummary::of(|key| record.csl.get(key));
     (
@@ -657,6 +636,25 @@ fn fields(record: &Record) -> (String, String, String, String) {
 fn library_words(words: Words) -> HomeLibraryWords {
     let get = |id: &str| words.get(id);
     HomeLibraryWords {
+        key: get("local-key"),
+        venue: get("local-venue"),
+        source: get("local-origin"),
+        files: get("picker-row-files"),
+        undo: get("picker-undo"),
+        merge: get("local-merge"),
+        keep: get("local-keep"),
+        preview: get("local-preview"),
+        open: get("home-open-reference"),
+        export: get("home-export-references"),
+        share: get("home-share-action"),
+        clear_filters: get("home-local-clear-filters"),
+        select_all: get("home-local-select-all"),
+        remove_from_collection: get("home-local-remove-from-collection"),
+        rename_collection: get("home-local-rename-collection"),
+        delete_collection: get("home-local-delete-collection"),
+        delete_permanently: get("home-local-delete-permanently"),
+        confirm_delete: get("home-local-confirm-delete"),
+        apply_venue: get("home-local-apply-venue"),
         search: get("picker-search-label"),
         add: get("home-add-reference"),
         save: get("home-local-save"),
@@ -723,19 +721,19 @@ fn edited_fields(
             "author",
             author == previous.1,
             (!author.is_empty()).then(|| {
-                json!(
-                    author
-                        .split(';')
-                        .map(str::trim)
-                        .filter(|name| !name.is_empty())
-                        .map(|name| {
-                            match name.split_once(',') {
-                                Some((family, given)) => json!({"family":family.trim(), "given":given.trim()}),
-                                None => json!({"literal":name}),
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                )
+                let kept = prior.and_then(|record| record.csl.get("author")?.as_array());
+                author
+                    .split(';')
+                    .filter_map(|name| {
+                        // The form shows "Avery Vale". A name left as it was keeps its parts.
+                        let same = kept.into_iter().flatten().find(|value| {
+                            let one = json!([value]);
+                            let shown = RecordSummary::of(|key| (key == "author").then_some(&one));
+                            shown.authors.first().is_some_and(|author| author.name == name.trim())
+                        });
+                        same.cloned().or_else(|| crate::online::typed_person(name))
+                    })
+                    .collect()
             }),
         ),
         (
@@ -797,147 +795,12 @@ impl Work {
         }
         Ok(None)
     }
-
-    pub(super) fn change_library(&self, change: HomeLibraryChange) -> Result<Option<ItemRef>, EngineError> {
-        use HomeLibraryChange::*;
-        let mut local = LocalLibrary::connect(&crate::settings::library_root(&self.settings)?)?;
-        let trashing = matches!(change, Trash { .. });
-        let selected = match change {
-            Add {
-                title,
-                author,
-                year,
-                notes,
-            } => Some(
-                local
-                    .add(edited_fields(None, &title, &author, &year, &notes)?, None, None)?
-                    .item,
-            ),
-            Edit {
-                item,
-                revision,
-                title,
-                author,
-                year,
-                notes,
-            } => {
-                let object = read_objects(&local.db, &local.id)?
-                    .into_iter()
-                    .find(|object| object.id() == &item)
-                    .ok_or(ErrorCode::NotFound)?;
-                let original = SnapshotObject::new(object).map_err(unavailable)?;
-                let fields = edited_fields(original.object.as_record(), &title, &author, &year, &notes)?;
-                Some(
-                    local
-                        .edit_reviewed(&item, &original.fingerprints.full, &revision, fields)?
-                        .item,
-                )
-            }
-            Trash { item, revision } | Restore { item, revision } => {
-                let trash = trashing;
-                let review = local.review()?;
-                if review.revision(&item) != Some(&revision)
-                    || if trash {
-                        review.resolve(&item) != Some(&item)
-                    } else {
-                        !review.trashed.contains(&item)
-                    }
-                    || !read_objects(&local.db, &local.id)?
-                        .iter()
-                        .any(|object| object.id() == &item && object.as_record().is_some())
-                {
-                    return Err(stale_edit());
-                }
-                local.decide(&review, &item, Decision::Trash(trash))?;
-                (!trash).then_some(item)
-            }
-            CreateCollection { name } => {
-                let name = text(&name, 256)?;
-                if name.is_empty() {
-                    return Err(ErrorCode::BadInput.into());
-                }
-                let collection = LibraryObject::Collection(Collection {
-                    id: ItemRef {
-                        key: random_id()?,
-                        library: local.id.clone(),
-                    },
-                    name: name.into(),
-                    parent: None,
-                    items: Vec::new(),
-                });
-                local
-                    .db
-                    .transaction_with_behavior(TransactionBehavior::Immediate)
-                    .map_err(unavailable)
-                    .and_then(|tx| {
-                        merge::save(&tx, &collection)?;
-                        tx.commit().map_err(unavailable)
-                    })?;
-                None
-            }
-            AddToCollection {
-                item,
-                revision,
-                collection,
-            } => {
-                let tx = local
-                    .db
-                    .transaction_with_behavior(TransactionBehavior::Immediate)
-                    .map_err(unavailable)?;
-                let review = merge::review(&tx, &local.id)?;
-                if review.revision(&item) != Some(&revision) || review.resolve(&item) != Some(&item) {
-                    return Err(stale_edit());
-                }
-                let mut objects = read_objects(&tx, &local.id)?;
-                if !objects
-                    .iter()
-                    .any(|object| object.id() == &item && object.as_record().is_some())
-                {
-                    return Err(ErrorCode::NotFound.into());
-                }
-                let object = objects
-                    .iter_mut()
-                    .find(|object| object.id().key == collection)
-                    .ok_or(ErrorCode::NotFound)?;
-                let LibraryObject::Collection(group) = object else {
-                    return Err(ErrorCode::BadInput.into());
-                };
-                if review.resolve(&group.id) != Some(&group.id) {
-                    return Err(stale_edit());
-                }
-                if !group.items.contains(&item) {
-                    group.items.push(item.clone());
-                    merge::save(&tx, object)?;
-                }
-                tx.commit().map_err(unavailable)?;
-                Some(item)
-            }
-            SaveSearch { name, mut query } => {
-                let name = text(&name, 256)?;
-                if name.is_empty() || query.saved_search.is_some() {
-                    return Err(ErrorCode::BadInput.into());
-                }
-                text(&query.query, 4096)?;
-                query.selected = None;
-                local
-                    .db
-                    .execute(
-                        "INSERT INTO saved_searches(id,name,version,query) VALUES(?,?,?,?)",
-                        params![
-                            random_id()?,
-                            name,
-                            SAVED_SEARCH_VERSION,
-                            serde_json::to_string(&query).map_err(unavailable)?
-                        ],
-                    )
-                    .map_err(unavailable)?;
-                None
-            }
-            ImportFiles { paths } => import_files(&mut local, paths, &self.cancel)?,
-        };
-        Ok(selected)
-    }
 }
+
+mod changes;
+use changes::*;
+#[cfg(test)]
+mod tests;
 
 fn import_files(
     local: &mut LocalLibrary,
@@ -990,6 +853,3 @@ fn import_files(
     }
     Ok(selected)
 }
-
-mod browser;
-pub(crate) use browser::Browser;

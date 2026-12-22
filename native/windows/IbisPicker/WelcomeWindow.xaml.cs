@@ -19,19 +19,22 @@ public sealed partial class WelcomeWindow : Window
     private readonly TextBlock launcher = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Action openLibrary;
     private readonly Action startCiting;
+    private readonly Action enableShortcut;
     private int index;
     private string? landed;
     internal SettingsRows Rows { get; }
     internal bool WaitingForShortcut => Words.Steps[index].Id == OnboardingStepId.Practice;
 
     internal WelcomeWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
-        Action reloadLibrary, OpeningShortcutHost opening, Action tryPractice, Action connect, Action openLibrary, Action startCiting)
+        Action reloadLibrary, OpeningShortcutHost opening, Action enableShortcut, Action tryPractice,
+        Action connect, Action openLibrary, Action startCiting)
     {
         InitializeComponent();
         SettingsDeclaration.Mirror(this);
         WindowChrome.Extend(this, WindowTitleBar, Text(Words.Title));
         this.openLibrary = openLibrary;
         this.startCiting = startCiting;
+        this.enableShortcut = enableShortcut;
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening);
         Closed += (_, _) => Rows.Close();
         Back.Content = Text("onboarding-back");
@@ -130,11 +133,14 @@ public sealed partial class WelcomeWindow : Window
 
     private void Show(int page)
     {
+        bool changedStep = page != index;
         index = page;
         var step = Words.Steps[index];
         Heading.Text = Text(step.Title);
         Line.Text = Text(step.Line);
         StepRows.Content = pages[step.Id];
+        if (changedStep && WaitingForShortcut)
+            DispatcherQueue.TryEnqueue(enableShortcut.Invoke);
         Progress.Text = SettingsDeclaration.Text("onboarding-progress", (index + 1).ToString())
             .Replace("{IBIS_COUNT}", Words.Steps.Length.ToString());
         Back.IsEnabled = index > 0;

@@ -1,265 +1,374 @@
 use super::*;
-use LibraryCommand::*;
+use HomeLibraryChange::*;
 use ibis_core::contract::Language;
 
-struct Window {
-    path: std::path::PathBuf,
-    browser: Browser,
-    page: HomeLibraryPage,
+fn window(dir: &Path) -> Work {
+    Work::local(
+        &dir.join("settings.json"),
+        Words(Language::English),
+        crate::Engine::new().unwrap().without_file_watches(),
+    )
 }
-
-impl Window {
-    fn open(dir: &Path) -> Self {
-        let mut browser = Browser::default();
-        let path = dir.join("settings.json");
-        let page = browser
-            .turn(
-                &path,
-                HomeLibraryRequest {
-                    language: Language::English,
-                    command: None,
-                    revision: 0,
-                    selected: vec![],
-                    values: vec![],
-                },
-            )
-            .unwrap();
-        Self { path, browser, page }
-    }
-    fn run(&mut self, command: LibraryCommand) {
-        self.page = self
-            .browser
-            .turn(
-                &self.path,
-                HomeLibraryRequest {
-                    language: Language::English,
-                    command: Some(command),
-                    revision: self.page.revision,
-                    values: self.page.fields.iter().map(|f| f.value.clone()).collect(),
-                    selected: self
-                        .page
-                        .rows
-                        .iter()
-                        .filter(|r| r.selected)
-                        .map(|r| r.id.clone())
-                        .collect(),
-                },
-            )
-            .unwrap();
-    }
-    fn set(&mut self, index: usize, value: &str) {
-        self.page.fields[index].value = value.into();
-    }
-    fn add(&mut self, title: &str) {
-        self.run(New);
-        self.set(0, title);
-        self.set(1, "Vale");
-        self.set(2, "2026");
-        self.run(Save);
-    }
-    fn batch(&mut self) {
-        for r in &mut self.page.rows {
-            r.selected = true;
-        }
-        self.run(Batch);
-        self.set(1, "North");
-        self.run(Preview);
-        assert!(self.page.message.as_ref().unwrap().contains("North"));
-    }
+fn read(work: &Work, query: HomeLibraryQuery) -> HomeLibraryView {
+    Browse::default()
+        .read(
+            HomeBrowseRequest {
+                query,
+                select_all: Some(true),
+                language: Language::English,
+            },
+            &work.settings,
+        )
+        .unwrap()
 }
-
+fn add(work: &Work, key: &str) {
+    work.change_library(Add {
+        key: key.into(),
+        title: format!("Invented {key}"),
+        venue: "Harbour".into(),
+        author: "Ash".into(),
+        year: "2024".into(),
+        notes: String::new(),
+    })
+    .unwrap();
+}
 #[test]
-fn a_reference_survives_reopen_rename_trash_and_restore() {
-    let dir = crate::test_support::scratch().unwrap();
-    let mut w = Window::open(dir.path());
-    w.add("Lanterns");
-    let id = w.page.rows[0].id.clone();
-    w.run(CopyCitation);
-    assert!(w.page.copy.as_ref().unwrap().contains("Vale"));
-    w.run(Edit);
-    w.set(3, "newkey");
-    w.set(4, "A collection");
-    w.run(Save);
-    w.run(Trash);
-    assert!(w.page.rows.is_empty());
-    let mut w = Window::open(dir.path());
-    w.set(2, "Trash");
-    w.run(Search);
-    assert_eq!(w.page.rows[0].id, id);
-    w.page.rows[0].selected = true;
-    w.run(Restore);
-    let library = read(&LocalLibrary::connect(dir.path()).unwrap()).unwrap();
-    let item = &library.items[&id];
-    assert!(!item.trash);
-    assert_eq!(item.collection, "A collection");
-    assert!(item.record.answers_to("newkey"));
-    assert_eq!(item.record.aliases.len(), 1);
+fn stale_batches_do_nothing_and_undo_guards_both_sides_of_a_merge() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    add(&w, "moon");
+    add(&w, "sun");
+    let query = HomeLibraryQuery::default();
+    let mut items = read(&w, query.clone()).selection;
+    w.change_library(SetVenue {
+        items: vec![items[1].clone()],
+        venue: "Atlas".into(),
+    })
+    .unwrap();
+    assert!(w.change_library(Trash { items: items.clone() }).is_err());
+    assert_eq!(read(&w, query.clone()).total, 2);
+    w.change_library(Undo {}).unwrap();
+    let view = read(&w, query.clone());
+    assert!(view.rows.iter().all(|r| r.venue == "Harbour"));
+    items = view.selection;
+    w.change_library(Merge {
+        keep: items[0].clone(),
+        retire: items[1].clone(),
+    })
+    .unwrap();
+    let view = read(&w, query.clone());
+    assert!(view.can_undo);
+    assert_eq!(view.total, 1);
+    w.change_library(Undo {}).unwrap();
+    let view = read(&w, query.clone());
+    assert_eq!(view.total, 2);
+    w.change_library(SetVenue {
+        items: view.selection,
+        venue: "Atlas".into(),
+    })
+    .unwrap();
+    let mut local = LocalLibrary::connect(dir.path()).unwrap();
+    let snap = merge::committed(&local.db, &local.id).unwrap();
+    let row = &snap.objects()[0];
+    let mut fields = row.object.as_record().unwrap().csl.clone();
+    fields.insert("title".into(), json!("Another window"));
+    let _ = local
+        .edit(row.object.id(), &row.fingerprints.full, fields, None)
+        .unwrap();
+    assert!(!read(&w, query.clone()).can_undo);
+    assert!(w.change_library(Undo {}).is_err());
+    assert!(read(&w, query).rows.iter().all(|r| r.venue == "Atlas"));
 }
-
 #[test]
-fn preview_and_undo_are_atomic_when_another_window_edits_a_row() {
-    let dir = crate::test_support::scratch().unwrap();
-    let mut w = Window::open(dir.path());
-    w.add("North sky");
-    w.add("South sky");
-    w.batch();
-    let edit_other = |title: &str| {
-        let mut peer = Window::open(dir.path());
-        peer.page.rows[1].selected = true;
-        peer.run(Edit);
-        peer.set(0, title);
-        peer.run(Save);
+fn collection_deletion_keeps_works_and_only_confirmed_trash_can_be_purged() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    add(&w, "stone");
+    add(&w, "leaf");
+    w.change_library(CreateCollection { name: "Field".into() }).unwrap();
+    let all = || read(&w, Default::default());
+    let group = || all().collections.remove(0);
+    w.change_library(AddToCollection {
+        items: all().selection,
+        collection: group().id,
+    })
+    .unwrap();
+    assert!(all().rows.iter().all(|r| r.collections.len() == 1));
+    w.change_library(Undo {}).unwrap();
+    assert!(all().rows.iter().all(|r| r.collections.is_empty()));
+    w.change_library(AddToCollection {
+        items: all().selection,
+        collection: group().id,
+    })
+    .unwrap();
+    w.change_library(DeleteCollection {
+        collection: group().id,
+        revision: group().revision.unwrap(),
+    })
+    .unwrap();
+    assert!(all().collections.is_empty());
+    assert_eq!(all().total, 2);
+    assert!(
+        w.change_library(DeletePermanently {
+            items: all().selection,
+            confirmed: true
+        })
+        .is_err()
+    );
+    w.change_library(Trash { items: all().selection }).unwrap();
+    let trash = || {
+        read(
+            &w,
+            HomeLibraryQuery {
+                trash: true,
+                ..Default::default()
+            },
+        )
     };
-    edit_other("New sky");
-    w.run(Apply);
     assert!(
-        read(&LocalLibrary::connect(dir.path()).unwrap())
-            .unwrap()
-            .items
-            .values()
-            .all(|i| i.collection.is_empty())
+        w.change_library(DeletePermanently {
+            items: trash().selection,
+            confirmed: false
+        })
+        .is_err()
     );
-    let mut w = Window::open(dir.path());
-    w.batch();
-    w.run(Apply);
-    w.run(Undo);
-    assert!(
-        read(&LocalLibrary::connect(dir.path()).unwrap())
-            .unwrap()
-            .items
-            .values()
-            .all(|i| i.collection.is_empty())
-    );
-    w.batch();
-    w.run(Apply);
-    edit_other("Another sky");
-    w.run(Undo);
-    let library = read(&LocalLibrary::connect(dir.path()).unwrap()).unwrap();
-    assert!(library.items.values().all(|i| i.collection == "North"));
-    assert!(
-        library
-            .items
-            .values()
-            .any(|i| text(&i.record, "title") == "Another sky")
-    );
+    assert_eq!(trash().total, 2);
+    w.change_library(DeletePermanently {
+        items: trash().selection,
+        confirmed: true,
+    })
+    .unwrap();
+    assert_eq!(trash().total, 0);
 }
-
 #[test]
-fn saved_source_search_rechecks_new_imports_and_reports_disconnection() {
-    let dir = crate::test_support::scratch().unwrap();
-    let file = dir.path().canonicalize().unwrap().join("invented.bib");
-    let settings = dir.path().join("settings.json");
-    let mut saved = crate::settings::Settings::default();
-    saved.portable.library = Some(LibrarySetting::Bibtex(file.clone()));
-    std::fs::write(&settings, serde_json::to_vec(&saved).unwrap()).unwrap();
-    let first = "@book{b,title={Boreal lanterns}}";
-    std::fs::write(&file, first).unwrap();
-    let mut w = Window::open(dir.path());
-    w.run(Import);
-    w.set(0, "lanterns");
-    w.set(3, "Title");
-    w.set(4, "Connected file");
-    w.run(SaveSearch);
-    w.set(0, "Lights");
-    w.run(Save);
-    assert_eq!(w.page.rows.len(), 1);
+fn source_and_year_share_the_local_key_and_disconnection_is_visible() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let file = dir.path().join("invented.bib");
+    std::fs::write(&w.settings, json!({"library":{"bibtex":file}}).to_string()).unwrap();
     std::fs::write(
         &file,
-        format!("{first}\n@book{{a,title={{Amber lanterns}}}}\n@book{{c,title={{Clouds}}}}"),
+        "@book{lantern,title={Invented lamp},year={2024}}\n@book{drift,title={Invented cloud},year={2023}}",
     )
     .unwrap();
-    let mut w = Window::open(dir.path());
-    w.run(Import);
-    w.run(OpenSearch);
-    assert_eq!(
-        w.page.rows.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(),
-        ["Amber lanterns", "Boreal lanterns"]
-    );
-    std::fs::remove_file(file).unwrap();
-    let mut w = Window::open(dir.path());
-    assert_eq!(w.page.rows.len(), 3);
-    w.run(OpenSearch);
-    assert!(w.page.rows.is_empty());
-    assert!(w.page.message.unwrap().contains("unavailable"));
-}
-
-#[test]
-fn the_editor_and_picker_share_one_library_and_one_merge_history() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut window = Window::open(dir.path());
-    let settings = crate::settings::Settings::default();
-    assert!(crate::settings::first_run(&window.path, &settings));
-    window.add("Invented currents");
-    assert!(!crate::settings::first_run(&window.path, &settings));
-    window.add("Invented estuaries");
-    let mut local = LocalLibrary::open_in(dir.path()).unwrap();
-    let before = read(&local).unwrap();
-    assert_eq!(before.items.len(), 2);
-    let ids: Vec<_> = window
-        .page
-        .rows
-        .iter_mut()
-        .map(|row| {
-            row.selected = true;
-            before.items[&row.id].record.id.clone()
-        })
-        .collect();
-    window.run(Merge);
-    window.run(Preview);
-    window.run(Apply);
-    local.refresh().unwrap();
-    let snapshot = local.engine().snapshot().unwrap();
-    assert_eq!(snapshot.objects().len(), 1);
-    assert_eq!(local.review().unwrap().resolve(&ids[1]), Some(&ids[0]));
-    for item in before.items.values() {
-        assert_eq!(snapshot.unique_key_owner(&key(&item.record)), Some(&ids[0]));
-    }
-    let page = super::super::browse(
-        HomeBrowseRequest {
-            language: Language::English,
-            query: HomeLibraryQuery::default(),
-        },
-        &window.path,
-    )
-    .unwrap();
-    assert_eq!(page.rows.len(), 1);
-    assert_eq!(page.rows[0].item, ids[0]);
-    let file = dir.path().join("invented.bib");
-    let mut chosen = settings;
-    chosen.portable.library = Some(LibrarySetting::Bibtex(file));
-    assert!(!crate::settings::first_run(&window.path, &chosen));
-}
-
-#[test]
-fn batch_undo_preserves_other_collection_memberships() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut window = Window::open(dir.path());
-    window.add("Amber hills");
-    let local = LocalLibrary::open_in(dir.path()).unwrap();
-    let id = read(&local).unwrap().items.into_values().next().unwrap().record.id;
-    for name in ["East", "West"] {
-        merge::save(
-            &local.db,
-            &LibraryObject::Collection(Collection {
-                id: ItemRef {
-                    library: local.id.clone(),
-                    key: random_id().unwrap(),
-                },
-                name: name.into(),
-                parent: None,
-                items: vec![id.clone()],
-            }),
+    let mut session = crate::home::Session::default();
+    let overview = session
+        .overview(
+            HomeOverviewRequest {
+                language: Language::English,
+                library_file: None,
+            },
+            w.engine.clone(),
+            w.settings.clone(),
         )
         .unwrap();
-    }
-    let before = read(&local).unwrap().items[&id.key].memberships.clone();
-    assert_eq!(before.len(), 2);
-    let mut window = Window::open(dir.path());
-    window.batch();
-    window.run(Apply);
-    let after = read(&local).unwrap().items[&id.key].memberships.clone();
-    assert!(after.iter().any(|(_, name)| name == "North"));
-    assert!(after.contains(&before[1]));
-    window.run(Undo);
-    assert_eq!(read(&local).unwrap().items[&id.key].memberships, before);
+    assert!(overview.problem.is_none());
+    add(&w, "river");
+    let all = read(
+        &w,
+        HomeLibraryQuery {
+            query: "lantern".into(),
+            ..Default::default()
+        },
+    );
+    assert_eq!(all.total, 1);
+    let query = HomeLibraryQuery {
+        source: Some(all.sources[0].id.clone()),
+        year: Some("2024".into()),
+        ..Default::default()
+    };
+    let view = read(&w, query.clone());
+    assert_eq!(view.total, 1);
+    assert_eq!(view.rows[0].item, all.rows[0].item);
+    assert_eq!(view.rows[0].key, "lantern");
+    assert!(view.sources[0].problem.is_none());
+    std::fs::remove_file(file).unwrap();
+    let view = read(&w, query);
+    assert_eq!(view.sources[0].problem.as_ref(), Some(&view.matches));
+}
+#[test]
+fn hundred_thousand_works_sort_before_paging() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    add(&w, "seed");
+    let local = LocalLibrary::connect(dir.path()).unwrap();
+    // Seed ordinary rows in one operation so the budget measures only browsing.
+    local.db.execute_batch("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<99999)
+        INSERT INTO objects SELECT printf('%032x',i),json_set(data,'$.data.id.key',printf('%032x',i),'$.data.csl.title',printf('A%05d',100000-i),'$.data.citation_keys[0].value',printf('k%d',i)),history,0 FROM n CROSS JOIN objects;").unwrap();
+    let start = std::time::Instant::now();
+    let mut reader = Browse::default();
+    let view = reader
+        .read(
+            HomeBrowseRequest {
+                language: Language::English,
+                select_all: None,
+                query: HomeLibraryQuery {
+                    offset: 99000,
+                    sort: Some(HomeLibrarySort::Title),
+                    ..Default::default()
+                },
+            },
+            &w.settings,
+        )
+        .unwrap();
+    assert_eq!(view.total, 100000);
+    assert_eq!(view.rows.len(), PAGE_ROWS);
+    assert_eq!(view.rows[0].title, "A99001");
+    let selected = view.rows[0].item.clone();
+    let next = reader
+        .read(
+            HomeBrowseRequest {
+                language: Language::English,
+                select_all: None,
+                query: HomeLibraryQuery {
+                    offset: 99300,
+                    selected: Some(selected.clone()),
+                    ..view.query
+                },
+            },
+            &w.settings,
+        )
+        .unwrap();
+    assert_eq!(next.selected.unwrap().item, selected);
+    assert_eq!(next.rows[0].title, "A99301");
+    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_key_rename_keeps_the_alias_and_invalidates_the_other_windows_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    add(&w, "sun");
+    add(&w, "moon");
+    let mut reader = Browse::default();
+    let mut refresh = || {
+        reader
+            .read(
+                HomeBrowseRequest {
+                    language: Language::English,
+                    query: Default::default(),
+                    select_all: Some(true),
+                },
+                &w.settings,
+            )
+            .unwrap()
+    };
+    let mut selected = refresh().selection;
+    let keep = selected.pop().unwrap();
+    let retire = selected.pop().unwrap();
+    w.change_library(Merge { keep, retire }).unwrap();
+    let view = refresh();
+    assert_eq!(view.total, 1);
+    assert!(view.can_undo);
+    let r = &view.rows[0];
+    w.change_library(Edit {
+        item: r.item.clone(),
+        revision: r.revision.clone(),
+        key: "orbit".into(),
+        venue: "Atlas".into(),
+        title: r.title.clone(),
+        author: r.author.clone(),
+        year: r.year.clone(),
+        notes: String::new(),
+    })
+    .unwrap();
+    let after = refresh();
+    assert!(!after.can_undo);
+    assert!(w.change_library(Undo {}).is_err());
+    assert_eq!(after.rows[0].key, "orbit");
+    assert_eq!(after.rows[0].venue, "Atlas");
+    let alias = read(
+        &w,
+        HomeLibraryQuery {
+            query: r.key.clone(),
+            ..Default::default()
+        },
+    );
+    assert_eq!(alias.rows[0].item, r.item);
+}
+
+#[test]
+fn select_all_crosses_page_boundaries_and_never_silently_truncates() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let file = dir.path().join("sky.bib");
+    let bib = (0..=SELECTION_LIMIT)
+        .map(|i| {
+            let year = if i <= PAGE_ROWS { 2020 } else { 2021 };
+            format!("@book{{sky{i},title={{Sky {i}}},year={{{year}}}}}\n")
+        })
+        .collect::<String>();
+    std::fs::write(&file, bib).unwrap();
+    w.change_library(ImportFiles {
+        paths: vec![file.to_str().unwrap().into()],
+    })
+    .unwrap();
+    let view = read(
+        &w,
+        HomeLibraryQuery {
+            offset: PAGE_ROWS,
+            year: Some("2020".into()),
+            ..Default::default()
+        },
+    );
+    assert_eq!(view.rows.len(), 1);
+    assert_eq!(view.selection.len(), PAGE_ROWS + 1);
+    assert_eq!(view.selection.last().unwrap().item, view.rows[0].item);
+    assert!(
+        Browse::default()
+            .read(
+                HomeBrowseRequest {
+                    language: Language::English,
+                    query: Default::default(),
+                    select_all: Some(true)
+                },
+                &w.settings
+            )
+            .is_err()
+    );
+}
+
+#[test]
+fn a_typed_author_is_cited_by_family_name_and_a_new_co_author_leaves_the_others_as_they_were() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let named = |author: &str| Add {
+        key: "log".into(),
+        title: "Invented Log".into(),
+        venue: String::new(),
+        author: author.into(),
+        year: "2025".into(),
+        notes: String::new(),
+    };
+    w.change_library(named("Rowan Quill; de Vale, Avery Ann; World Harbour Union"))
+        .unwrap();
+    let authors = || {
+        let local = LocalLibrary::open_in(dir.path()).unwrap();
+        let shown = local.engine().snapshot().unwrap();
+        shown.objects()[0].object.as_record().unwrap().csl["author"].clone()
+    };
+    let first = json!([
+        {"family":"Quill", "given":"Rowan"},
+        {"family":"de Vale", "given":"Avery Ann"},
+        {"literal":"World Harbour Union"}
+    ]);
+    assert_eq!(authors(), first);
+    let row = read(&w, HomeLibraryQuery::default()).rows.remove(0);
+    w.change_library(Edit {
+        item: row.item,
+        revision: row.revision,
+        title: row.title,
+        author: format!("{}; Mina Hart", row.author),
+        year: row.year,
+        key: row.key,
+        venue: row.venue,
+        notes: row.notes,
+    })
+    .unwrap();
+    let mut second = first;
+    second
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"family":"Hart", "given":"Mina"}));
+    assert_eq!(authors(), second);
 }

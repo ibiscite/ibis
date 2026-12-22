@@ -74,6 +74,7 @@ impl Welcome {
             .label(text("shortcuts-configure"))
             .valign(gtk::Align::Center)
             .action_name("app.welcome-shortcut")
+            .action_target(&true.to_variant())
             .visible(Compositor::current() != Compositor::Hyprland)
             .build();
         if Compositor::current() != Compositor::Hyprland {
@@ -314,6 +315,19 @@ impl Welcome {
             move |_| update(&pages, pages.position().round() as u32)
         ));
         pages.connect_page_changed(update);
+        pages.connect_page_changed(glib::clone!(
+            #[weak]
+            practice,
+            #[weak]
+            parent,
+            move |pages, index| {
+                if pages.nth_page(index) == practice
+                    && let Some(app) = parent.application()
+                {
+                    app.activate_action("welcome-shortcut", Some(&false.to_variant()));
+                }
+            }
+        ));
 
         let header = adw::HeaderBar::builder()
             .title_widget(&progress)

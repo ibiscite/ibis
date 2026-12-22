@@ -200,7 +200,7 @@ impl Content {
                     ..
                 } => {
                     if label == row.label {
-                        card.add_suffix(&gtk::Image::from_icon_name("external-link-symbolic"));
+                        card.add_suffix(&gtk::Image::from_icon_name("adw-external-link-symbolic"));
                         card.set_activatable(true);
                         card.connect_activated(move |_| launch(&url));
                     } else {
