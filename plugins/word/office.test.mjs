@@ -63,6 +63,7 @@ class Result {
     // Each paragraph's [left, first line] indent. A paragraph break copies
     // the format of the paragraph it splits, as in Word.
     this.indents = [[0, 0]];
+    this.font = { set: (font) => { for (const run of this.runs) Object.assign(run.font, font); } };
   }
   get text() {
     return this.runs.map((run) => run.text).join("").replaceAll("\n", "\r");
@@ -154,6 +155,7 @@ function upTo(story, index) {
   return {
     load() {},
     text,
+    font: here(story.word.font).font,
     search(pattern) {
       assert.equal(pattern, " ");
       const trailing = previous instanceof TextRange && previous.text.endsWith(" ");
@@ -170,12 +172,21 @@ function made(story, xml) {
   const kinds = [...xml.matchAll(/w:fldCharType="(\w+)"/g)].map((match) => match[1]);
   assert.deepEqual(kinds, ["begin", "separate", "end"]);
   assert.match(xml, /> ADDIN </);
-  return new Field(story);
+  const field = new Field(story);
+  field.runs = [...xml.matchAll(/<w:r>(?:<w:rPr>(.*?)<\/w:rPr>)?<w:/g)].map((match) => match[1] ?? "");
+  return field;
 }
 const inserted = (field) => ({ fields: { getFirst: () => field } });
 
+const NORMAL = { name: "Aptos", size: 12, color: "#000000" };
+const here = (font = NORMAL) => ({
+  font: { load() {}, ...font },
+  paragraphs: { getFirst: () => ({ load() {}, style: "Normal" }) },
+});
+
 class TextRange {
   constructor(story, text, makeNote) {
+    Object.assign(this, here(story.word?.font));
     this.story = story;
     this.owner = this;
     this.text = text;
@@ -242,6 +253,7 @@ class Word {
         isReadOnly: false,
         protectionType: "NoProtection",
         load() {},
+        getStyles: () => ({ getByNameOrNullObject: () => ({ load() {}, isNullObject: false, font: { load() {}, ...NORMAL } }) }),
         properties: {
           customProperties: {
             load() {},
@@ -272,9 +284,10 @@ class Word {
         getSelection: () => {
           const caret = this.caret;
           const selection = {
+          font: here().font,
           owner: { caret: caret - 0.5 },
           compareLocationWith(other) { return relation(word.main, this.owner, other.owner); },
-          paragraphs: { getFirst: () => ({ load() {}, text: "", styleBuiltIn: "Normal", getRange: (where) => {
+          paragraphs: { getFirst: () => ({ load() {}, text: "", style: "Normal", styleBuiltIn: "Normal", getRange: (where) => {
             assert.equal(where, "Start");
             return { ...selection, expandTo: () => upTo(this.main, caret) };
           },
@@ -711,6 +724,122 @@ test("a pane insertion renumbers existing fields and keeps the document style", 
   assert.deepEqual(fields.slice(0, 2).map(({ text }) => text), ["[1]", "[2]"]);
   assert.match(fields[2].text, /Vale.*Fen/s);
   assert.equal((await run("refresh", {}, doc, ibis)).written, 0);
+});
+
+test("a citation takes the font around it only where that differs from the paragraph's style", async () => {
+  const word = new Word();
+  await apa(word, "insert", { key: "vale2024" });
+  assert.deepEqual(word.main[0].runs, ["", "", "", ""]);
+  assert.ok(word.main[0].result.runs.every((run) => !("name" in run.font) && !("size" in run.font)));
+
+  word.font = { name: "A & B Sans", size: 10.5, color: "#1F3864" };
+  word.caret = word.main.length;
+  await apa(word, "insert", { key: "fen2023" });
+  const field = word.main.findLast((item) => item instanceof Field);
+  const properties = '<w:rFonts w:ascii="A &#38; B Sans" w:hAnsi="A &#38; B Sans" w:cs="A &#38; B Sans"/><w:color w:val="1F3864"/><w:sz w:val="21"/>';
+  assert.deepEqual(field.runs, Array(4).fill(properties));
+  for (const run of field.result.runs) {
+    assert.deepEqual([run.font.name, run.font.size, run.font.color], ["A & B Sans", 10.5, "#1F3864"]);
+  }
+});
+
+// Undo in Word restores the citations and leaves the properties.
+test("undoing a style change in Word brings its style back for the next edit, and redo the new one", async () => {
+  const word = new Word();
+  const state = () => word.main.filter((item) => item instanceof Field).map((field) => [field.code, field.result.text]);
+  const restore = (saved) => word.main.filter((item) => item instanceof Field).forEach((field, at) => {
+    field.code = saved[at][0];
+    field.result.insertText(saved[at][1], "Replace");
+  });
+  const styleOf = async () => /<style id="([^"]*)"/.exec((await document(word.context).read()).prefs)[1];
+  await apa(word, "insert", { key: "vale2024" });
+  word.caret = word.main.length;
+  await apa(word, "insert", { key: "fen2023" });
+  const before = state();
+  const old = await styleOf();
+  await run("refresh", { style: "ieee" }, document(word.context), ibis);
+  const after = state();
+  const stored = JSON.stringify(word.properties);
+  assert.notDeepEqual(after, before);
+  assert.notEqual(await styleOf(), old);
+
+  restore(before);
+  assert.equal(JSON.stringify(word.properties), stored);
+  assert.equal(await styleOf(), old);
+  restore(after);
+  assert.match(await styleOf(), /ieee/);
+
+  // A hand edit after Undo, or a new bibliography, keeps the style that came back.
+  restore(before);
+  assert.equal(await styleOf(), old);
+  word.main.at(-1).result.insertText("(Fen, by hand)", "Replace");
+  assert.equal(await styleOf(), old);
+  word.caret = word.main.length;
+  await run("bibliography", {}, document(word.context), ibis);
+  assert.notEqual(JSON.stringify(word.properties), stored);
+  assert.equal(await styleOf(), old);
+
+  // What Zotero stores itself is taken as it is, whatever Ibis remembers.
+  await run("refresh", { style: "ieee" }, document(word.context), ibis);
+  const written = state();
+  await run("refresh", { style: "apa" }, document(word.context), ibis);
+  restore(written);
+  assert.match(await styleOf(), /ieee/);
+  const whole = word.properties.map(({ value }) => value).join("").replace(/<style id="[^"]*"/, '<style id="http://www.zotero.org/styles/nature"');
+  word.properties.splice(1);
+  word.properties[0].value = whole;
+  assert.match(await styleOf(), /nature/);
+});
+
+test("two undone style changes give the first style, and a citation kept by hand never brings one back", async () => {
+  const word = new Word();
+  const prefs = async () => (await document(word.context).read()).prefs;
+  await apa(word, "insert", { key: "vale2024" });
+  const { code, result: { text } } = word.main[0];
+  await run("refresh", { style: "ieee" }, document(word.context), ibis);
+  await run("refresh", { style: "nature" }, document(word.context), ibis);
+  word.main[0].code = code;
+  word.main[0].result.insertText(text, "Replace");
+  assert.match(await prefs(), /styles\/apa/);
+
+  word.main[0].result.insertText("(Vale, by hand)", "Replace");
+  await run("refresh", { style: "apa" }, document(word.context), ibis);
+  await run("refresh", { style: "ieee" }, document(word.context), ibis);
+  word.caret = word.main.length;
+  await run("insert", { key: "fen2023" }, document(word.context), ibis);
+  await run("refresh", { style: "nature" }, document(word.context), ibis);
+  word.main.splice(1);
+  assert.match(await prefs(), /styles\/nature/);
+});
+
+test("a style change stays written when the read after it fails or finds Zotero's preferences", async () => {
+  for (const zotero of [false, true]) {
+    const word = new Word();
+    await apa(word, "insert", { key: "vale2024" });
+    let after = false;
+    word.context.sync = async () => {
+      if (after) {
+        after = false;
+        if (!zotero) throw new Error("Word is busy");
+        word.properties.splice(1);
+        word.properties[0].value = '<data><style id="http://www.zotero.org/styles/nature"/></data>';
+      } else if (word.properties.some(({ value }) => value.includes("styles/ieee"))) after = !word.read;
+      word.read ||= after;
+    };
+    await run("refresh", { style: "ieee" }, document(word.context), ibis);
+    assert.ok(word.read);
+    word.context.sync = async () => {};
+    assert.match((await document(word.context).read()).prefs, zotero ? /styles\/nature/ : /styles\/ieee/);
+  }
+});
+
+test("deleting the citations keeps the style chosen last", async () => {
+  const word = new Word();
+  await apa(word, "insert", { key: "vale2024" });
+  await run("refresh", { style: "ieee" }, document(word.context), ibis);
+  word.main.splice(0);
+  word.caret = 0;
+  assert.match((await document(word.context).read()).prefs, /styles\/ieee/);
 });
 
 test("an inactive or protected Word window leaves the citation untouched", async () => {
