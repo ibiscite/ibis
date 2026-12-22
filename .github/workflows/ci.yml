@@ -3,19 +3,41 @@ name: CI
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Ibis looks references up online by default; checks never reach a real server.
 env:
   IBIS_TEST_PROFILE: "1"
 
 jobs:
+  # GitHub's Macs can take long to start. A pull request waits for one only when
+  # it changes the Mac app, its generated contract included. Main always builds it.
+  scope:
+    name: Scope
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    outputs:
+      mac: ${{ steps.changed.outputs.mac }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: changed
+        run: |
+          files=$(git diff --name-only HEAD^1 HEAD)
+          grep -qE '^(native/macos/|scripts/native-macos\.sh$)' <<< "$files" && mac=true || mac=false
+          [ "$GITHUB_EVENT_NAME" = push ] && mac=true
+          echo "mac=$mac" >> "$GITHUB_OUTPUT"
+
   # Two halves in parallel: Rust checks and tests, then generated files and
   # script tests. Each starts from the dependencies warm-cache.yml built on main.
   quick:
@@ -69,6 +91,8 @@ jobs:
 
   mac:
     name: Build Mac
+    needs: scope
+    if: needs.scope.outputs.mac == 'true'
     runs-on: xcode-27
     timeout-minutes: 30
     env:
@@ -149,12 +173,15 @@ jobs:
 
   checks:
     name: Checks
-    needs: [quick, mac, windows, linux]
+    needs: [scope, quick, windows, linux, mac]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 2
     steps:
       - name: Require every job to pass
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: '[[ "$RESULTS" == "success success success success" ]] || { echo "$RESULTS"; exit 1; }'
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -e '(.scope.outputs.mac == "false") as $no_mac
+            | to_entries | all(.value.result == "success" or ($no_mac and .key == "mac" and .value.result == "skipped"))' <<< "$NEEDS" \
+            || { jq 'map_values(.result)' <<< "$NEEDS"; exit 1; }
