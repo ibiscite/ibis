@@ -241,17 +241,21 @@ impl PickerSession {
 
     fn local_match(&self, engine: &Engine, source: PickerSuggestionKind, text: &str) -> Option<PickerRow> {
         use ibis_core::identifier;
-        if text.len() > 2048 {
+        if text.len() > 2048 || text.trim().chars().any(char::is_control) {
             return None;
         }
         let mut query = text.trim().trim_start_matches('@');
-        if source == PickerSuggestionKind::Pdf {
+        if source == PickerSuggestionKind::Pdf
+            || source == PickerSuggestionKind::Clipboard
+                && query.to_ascii_lowercase().ends_with(".pdf")
+                && identifier::parse_query(query).is_none()
+        {
             query = query.rsplit(['/', '\\']).next()?;
             if query.to_ascii_lowercase().ends_with(".pdf") {
                 query = &query[..query.len() - 4];
             }
         }
-        if query.is_empty() || query.chars().any(char::is_control) {
+        if query.is_empty() {
             return None;
         }
         let id = identifier::parse_lookup(query).or_else(|| identifier::parse_query(query));
