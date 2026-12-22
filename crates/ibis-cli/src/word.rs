@@ -495,9 +495,9 @@ fn settings_stamp() -> Option<SystemTime> {
         .ok()
 }
 
-/// The person's library with what its source says now. A source that cannot
-/// answer in time leaves the details Ibis last had from it. The panes give up
-/// on a request after 20 seconds, so half of that is left for the document.
+/// The person's library with what its source says now, or nothing when the
+/// source cannot answer in time. The panes give up on a request after 20
+/// seconds, so half of that is left for the document.
 fn current_library() -> Option<ibis_engine::library::store::LocalLibrary> {
     let settings = settings_file()?;
     let cancel = Cancellation::default();
@@ -640,10 +640,17 @@ impl<'a> Libraries<'a> {
                     || args.get_flag("app-libraries")
             });
         own.then(|| {
-            current_library()
-                .map_or_else(ibis_engine::library::store::LocalLibrary::open, Ok)?
-                .engine()
-                .document_fields(request, &Cancellation::default())
+            if let Some(library) = current_library() {
+                return library.engine().document_fields(request, &Cancellation::default());
+            }
+            // Ibis's saved copy can be older than the document, which keeps its own details.
+            let mut kept = request.clone();
+            kept.current_library = false;
+            let mut answer = self.engine.document_fields(&kept, &Cancellation::default())?;
+            if let ibis_engine::FieldsResult::Refreshed(answer) = &mut answer {
+                answer.outdated = true;
+            }
+            Ok(answer)
         })
     }
 
@@ -931,11 +938,13 @@ fn send(output: &mut impl Write, status: &str, kind: &str, body: &[u8]) -> io::R
         ("no-store", "same-origin")
     };
     // Show Page puts a drawn PDF page in the pane as a data: image.
+    // With no-referrer, a browser sends the pane's own requests as
+    // `Origin: null`, which this server refuses.
     write!(
         output,
         "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\
         Connection: close\r\nCache-Control: {cache}\r\nX-Content-Type-Options: nosniff\r\n\
-        Cross-Origin-Resource-Policy: {resource}\r\nReferrer-Policy: no-referrer\r\n\
+        Cross-Origin-Resource-Policy: {resource}\r\nReferrer-Policy: same-origin\r\n\
         Content-Security-Policy: default-src 'self'; script-src 'self' https://appsforoffice.microsoft.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'\r\n\r\n",
         body.len()
     )?;

@@ -7,7 +7,6 @@ use std::{cell::Cell, fs, path::PathBuf};
 const THEME: &str = "/org/ibiscite/Ibis/icons";
 pub const SYMBOLIC_NAME: &str = concat!(env!("IBIS_GTK_APPLICATION_ID"), "-symbolic");
 const MARK: &[u8] = include_bytes!("../../../brand/exports/png/ibis-mark-512.png");
-const MARK_ON_DARK: &[u8] = include_bytes!("../../../brand/exports/png/ibis-mark-on-dark-512.png");
 
 pub fn register() {
     gio::resources_register_include!("icons.gresource").expect("register Ibis icon resource");
@@ -144,35 +143,6 @@ fn apply_accent() {
             gtk::style_context_add_provider_for_display(&display, provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         }
     });
-}
-
-/// The bird at a size of its own, redrawn when the style turns dark or light.
-pub fn mark_image(size: i32) -> gtk::Image {
-    // An image draws its paintable at icon size unless told the mark's own size.
-    let image = gtk::Image::builder()
-        .accessible_role(gtk::AccessibleRole::Presentation)
-        .pixel_size(size)
-        .build();
-    let style = adw::StyleManager::default();
-    let update = move |image: &gtk::Image, dark| {
-        let artwork = if dark { MARK_ON_DARK } else { MARK };
-        let mark = scale_mark(artwork, size);
-        let texture = gdk::MemoryTexture::new(
-            mark.width(),
-            mark.height(),
-            gdk::MemoryFormat::R8g8b8a8,
-            &mark.read_pixel_bytes(),
-            mark.rowstride() as usize,
-        );
-        image.set_paintable(Some(&texture));
-    };
-    update(&image, style.is_dark());
-    style.connect_dark_notify(glib::clone!(
-        #[weak]
-        image,
-        move |style| update(&image, style.is_dark())
-    ));
-    image
 }
 
 fn scale_mark(artwork: &'static [u8], size: i32) -> Pixbuf {

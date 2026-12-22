@@ -212,6 +212,7 @@ fn a_citation_joins_a_document_that_keeps_them_in_its_own_style() {
             kept: 0,
             changed: 0,
             unresolved: 0,
+            outdated: false,
         }
     );
     assert_eq!(paper.fields.len(), 2);
@@ -294,6 +295,7 @@ fn a_bibliography_lists_what_the_document_cites() {
             kept: 0,
             changed: 0,
             unresolved: 0,
+            outdated: false,
         }
     );
 }

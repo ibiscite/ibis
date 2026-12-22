@@ -2,6 +2,7 @@
 //! of where a shortcut appears in Settings. Buttons have no bindable shortcut.
 use super::actions::{Refusal, ScreenInput};
 use crate::method::{Row, methods};
+use crate::outputs;
 use PickerActionId::*;
 use PickerIntent as I;
 use Refusal::*;

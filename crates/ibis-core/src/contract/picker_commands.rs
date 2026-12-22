@@ -32,7 +32,7 @@ macro_rules! picker_commands {
         |c| c.can_format, LibraryRequired,
         keys: desktop(&["Shift+Command+f"], &["Control+Shift+f"]) }
     WhyFormat [KeyWhyFormat, Citing, 2] => { "picker-why-format", symbol("questionmark.circle", "\u{E9CE}", "help-about-symbolic"), "palette-citation", 7,
-        |c| c.can_format && c.input.format.and_then(crate::outputs::find).is_some(), LibraryRequired }
+        |c| c.can_format && c.input.format.and_then(outputs::find).is_some(), LibraryRequired }
     KeepOrder [KeyKeepOrder, Citing, 3] => { "picker-keep-my-order", symbol("arrow.up.arrow.down", "\u{E8CB}", "view-sort-ascending-symbolic"), "palette-citation", 8,
         |c| c.input.can_keep_order && c.input.entries.iter().filter(|e| e.added).count() > 1, Order,
         citation_menu: true, run: Run::Session(|| I::ToggleKeepOrder {}), checked: Some(|c| c.input.keep_order) }

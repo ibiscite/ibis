@@ -31249,6 +31249,10 @@
                 "description": "The style writes notes: put a new citation in the text into a new\nfootnote. A citation on the wrong side after a restyle is moved by the\nclient (into a footnote at its place, or out to its note's reference),\nthen the document is asked again.",
                 "type": "boolean"
               },
+              "outdated": {
+                "description": "The current library could not be read, so the document's own details were used.",
+                "type": "boolean"
+              },
               "prefs": {
                 "description": "The preferences to store; in Word, in 255-character pieces\n`ZOTERO_PREF_1`, `ZOTERO_PREF_2`, …, with any later pieces removed.",
                 "type": "string"
@@ -35703,6 +35707,10 @@
               },
               "notes": {
                 "description": "The style writes notes: put a new citation in the text into a new\nfootnote. A citation on the wrong side after a restyle is moved by the\nclient (into a footnote at its place, or out to its note's reference),\nthen the document is asked again.",
+                "type": "boolean"
+              },
+              "outdated": {
+                "description": "The current library could not be read, so the document's own details were used.",
                 "type": "boolean"
               },
               "prefs": {
