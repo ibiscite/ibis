@@ -120,10 +120,16 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    func updates(_ request: UpdatesRequest) async throws -> UpdatesResult {
+    func sendRead<M: ReconnectableRPC>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply
+        where M.Parameters: Sendable {
+        try await onQueue { try self.read(M.self, request, restoring: false) }
+    }
+
+    func sendChange<M: PickerRPC>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply
+        where M.Parameters: Sendable {
         try await onQueue {
             let link = try self.connect(restoring: false)
-            return try self.homeTurn(AppUpdatesMethod.self, request, on: link)
+            return try self.homeTurn(M.self, request, on: link)
         }
     }
 

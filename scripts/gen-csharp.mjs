@@ -198,6 +198,13 @@ export function csharpBindings(schemas, adjacent, actionIds) {
     `    internal static IReadOnlyList<string> Names { get; } = [${calls.map(({ method }) => quoted(method)).join(", ")}];`,
     "}",
     "",
+    "internal static class EngineRequests",
+    "{",
+    ...calls.filter(({ turn }) => turn !== "held").map(({ member, params, result }) =>
+      `    internal static Task<${result}> ${member}Async(this PickerEngine client, ${params} request, CancellationToken cancellation) =>\n` +
+      `        client.CallAsync(EngineMethods.${member}, request, cancellation);`),
+    "}",
+    "",
     "// Computed members that shells add in partial records never reach the wire.",
     "[JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, IgnoreReadOnlyProperties = true)]",
     ...serializable.map((name) => `[JsonSerializable(typeof(${name}))]`),
