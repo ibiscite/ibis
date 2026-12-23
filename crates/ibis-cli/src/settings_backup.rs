@@ -150,7 +150,7 @@ fn import(args: &ArgMatches, backend: &crate::headless::Backend<'_>) -> Result<D
     let (backup, plan) = backup::prepare(path.clone(), chosen).map_err(|error| backup_failure(&error))?;
     let dry_run = args.get_flag("dry-run");
     let restored = !dry_run && !plan.is_empty();
-    // Through the one settings owner, in turn with any other change (decision 0040).
+    // Through the one settings owner, in turn with any other change.
     let backed_up = restored && backend.restore(path, &plan)?;
     let changes: Vec<_> = plan.changes.iter().map(backup::shown).collect();
     let data = json!({

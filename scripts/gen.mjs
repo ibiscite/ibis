@@ -331,7 +331,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
 
 /**
  * Invisible direction marks as escapes, so a reader of generated source sees
- * them: the isolates around arguments (U+2068 and U+2069, decision 0080) and
+ * them: the isolates around arguments (U+2068 and U+2069) and
  * the marks a translation puts before a Latin word, such as U+200E.
  */
 export function escapeDirectionMarks(path, text) {

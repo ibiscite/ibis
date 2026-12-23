@@ -179,7 +179,7 @@ macro_rules! declared_choice {
 }
 
 /// An online service Ibis can reach while Online actions is on. Each has its
-/// own switch, off until the person turns it on (decision 0008).
+/// own switch, off until the person turns it on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum OnlineService {

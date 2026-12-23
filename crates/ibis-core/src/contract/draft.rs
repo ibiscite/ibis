@@ -74,12 +74,9 @@ pub enum FormUnavailable {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct FormDetails {
     pub forms: Vec<FormOption>,
-    pub current_form: Option<CitationForm>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Preview {
-    /// The effective output after an editor request overrides the picker.
-    pub effective_output: Option<String>,
     pub ticket: String,
     pub content_hash: String,
     pub text: String,
@@ -89,10 +86,6 @@ pub struct Preview {
     pub problem: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure: Option<crate::contract::Problem>,
-    /// Why this key citation is refused: a key in the project bibliography
-    /// names a different work.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub project_refusal: Option<String>,
     /// What the engine says about this citation that is no warning, such as a
     /// full first note; the web view words each from the catalogue.
     #[serde(skip_serializing_if = "Vec::is_empty")]

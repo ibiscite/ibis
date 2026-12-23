@@ -1,5 +1,5 @@
 //! A website as Ibis keeps it: its listed site name, such as `overleaf.com`,
-//! and nothing else (decision 0031). Unlisted hosts have no site identity.
+//! and nothing else. Unlisted hosts have no site identity.
 //! The platform layer reads the front tab's address and passes it straight
 //! to [`site`], so a path, query, fragment,
 //! sign-in name or port never leaves the read that found it.

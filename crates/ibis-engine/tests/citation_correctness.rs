@@ -105,7 +105,7 @@ fn bibtex_url_and_doi_dashes_remain_verbatim_but_pages_use_en_dashes() {
     for (field, value, ending) in [
         ("url", "https://example.org/a--b", "https://example.org/a--b"),
         ("url", r"https\://example.org/a--b", "https://example.org/a--b"),
-        // Decision 0051: BibTeX identifiers are verbatim; braces belong to
+        // BibTeX identifiers are verbatim; braces belong to
         // this URL, rather than protecting prose from TeX typography.
         ("url", "https://example.org/{a--b}", "https://example.org/{a--b}"),
         (

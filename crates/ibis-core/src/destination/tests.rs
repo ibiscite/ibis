@@ -252,7 +252,7 @@ fn elevated_apps_copy() {
 
 #[test]
 fn a_destination_says_what_the_app_gets_and_how() -> Result<(), serde_json::Error> {
-    // The engine chooses the format (decision 0042); the destination carries it.
+    // The engine chooses the format; the destination carries it.
     let chosen = FormatChoice {
         output: OutputSpec::Csl { style: "ieee".into() },
         id: Some("ieee".into()),

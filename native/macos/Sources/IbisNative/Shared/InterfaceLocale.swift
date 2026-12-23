@@ -3,7 +3,7 @@ import Foundation
 extension PickerWords {
     /// The locale for the dates and numbers Ibis shows: the interface
     /// language, with the person's own region for order and the clock, and
-    /// Latin digits, as citations, keys and pages use (decision 0080). Not
+    /// Latin digits, as citations, keys and pages use. Not
     /// `Locale.current`, which may name a language Ibis does not speak.
     static let locale = interfaceLocale(language, region: Locale.current.region)
 

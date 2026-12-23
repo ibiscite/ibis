@@ -1,5 +1,4 @@
-//! What each app may receive: the per-app paste choices (decision 0031,
-//! docs/decisions/0031-what-ibis-remembers-per-app.md), shared by every Ibis
+//! What each app may receive: the per-app paste choices, shared by every Ibis
 //! process that delivers.
 //!
 //! `apps.json`, beside `settings.json`, holds at most [`MAX_APPS`] app IDs,

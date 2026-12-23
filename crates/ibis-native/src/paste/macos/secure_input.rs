@@ -1,4 +1,4 @@
-//! The only raw macOS paste call (ADR 0029): a local Carbon flag query.
+//! The only raw macOS paste call: a local Carbon flag query.
 //! No AX access, focused-element attributes or additional permission.
 
 use objc2_foundation::NSThread;

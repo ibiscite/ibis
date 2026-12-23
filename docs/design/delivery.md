@@ -2,56 +2,73 @@
 
 ## Copying and pasting
 
-- Cancelled work is not a failure and never reaches the person: a preview stopped by a newer choice or a reload says nothing. A preview that fails belongs to the opening that saw it: reopening or choosing the citation again prepares it afresh, and the failure is gone from the first frame.
-- Enter does what the bar's action says. Pressed while results or the preview load, it waits and runs once. Repeated activations on the same citation never copy twice; a changed query, reference, page or format, arrows, Esc or hiding cancel a waiting Enter. A stale reply never replaces a newer citation or feedback.
-- A copy waiting for formatting belongs to its picker presentation and clipboard. Hiding or reopening the picker, or a newer clipboard write, cancels it before it can write or create a delivery.
-- The native picker checks a file library before giving its preview permission to copy or paste. If the file changed, the existing clipboard and document stay intact. Reload the library or restart Ibis to read the edited file, then choose the reference again.
-- **One format rule**: a project explicitly selected for this app wins, then the app's remembered format, then your format for this kind of app, then its suggestion. Key-based apps and documents have separate usual formats, keys first: an app Ibis does not list takes keys, while Word, LibreOffice and other listed document apps take a style. The engine returns the format and its source; the interface shows that answer. A way to share references (BibTeX, DOI links, CSL-JSON; the engine's record exports is not a citation format: picked in the palette, under its own **Share references** group, it holds for this copy only ("BibTeX · This paste") and is never remembered for an app, a project or as your format.
-- **The format control names the format; its palette keeps its context:** the pop-up reads “MLA” whether the format is Word's, a project's or this paste's, and the bar's action says where it goes (“Paste into Word”, or “Copy” when Keep Window Open or warnings turn a paste into a copy). Its palette's heading and the pop-up's spoken status say whose remembered format it is (“Remembered for overleaf.com”), and its reset names and removes that same app or site's setting; project selection and paste choices still name the browser. Saving a site override updates that owner even when the format stays the same. Unlisted hosts use the browser's scope. It offers “Use APA in Word again” or “Stop using Thesis in Word”. A person who never changes anything sees only the suggested format: **New project…** appears once a project exists or this app has a second format saved, its own beside the usual one (the engine decides, `format::offers_projects`). First run asks nothing; the first successful suggested paste per kind says “Pasted in APA · Change” once.
-- **Projects** are optional plain objects in `settings.json`: a name, format and optional read-only `.bib`. New project starts from the current format. Selecting, editing or removing one saves before changing the active context. Failed saves preserve the old project, format and bibliography. Switching keeps the search and references, retires earlier Enter and delivery work, and prepares the citation afresh. Explicit editor or CLI context may select one; window titles, URLs, document names and nearby files never do. A browser's front-tab site name is not project selection: it chooses only a format, remembered per site, and a project chosen in a browser stays with the browser.
-- The format chooser previews the current citation in the highlighted format, using the highlighted reference when the draft is empty. The preview can abbreviate long output. The **Share references** group offers copy-only outputs including DOI links, Reading list and BibTeX. The chooser says whose choice changes. The Projects sheet uses the shared frame and rows, with a check on the selected project and actions for its bibliography, name and removal.
-- **Why this format?** in the chooser explains the active choice and compares two renderings of the same citation. An override is compared with the format it replaces. With one usual format, Ibis shows another of the same kind. **Use Once** affects this citation. **Make Default** remembers the format for the app or site, or sets the usual format for this kind of citation when Ibis has no destination. A project offers a one-time choice.
-- The engine supplies the button’s copy or paste plan and rechecks it at Return. Refused apps and unproved targets copy with the reason. Returning from a permission detour keeps the citation and requires a fresh Enter. A newer permission can take effect after reopening. The receipt describes what the system did, including when it sent the paste keys and when to check the document or paste by hand.
-- **Selected text as the search** (macOS): short text on one line, selected in the target app, opens as the search, all selected, so typing replaces it; Enter pastes over it. It lasts one opening: it never returns as a recent search unless edited. Long or multi-line selections, secure typing, password fields, copy-only, refused or unapproved apps and failed reads open an empty search and change nothing. **Ibis replaces only text the person saw**: with a long selection the bar offers Copy, and any selection that changed, or was never read, stays as it is, with the reason. Enter still pastes at the caret when nothing is selected.
-- **Change Last Citation** (More, ⌘E): reopens the last citation for this app in the bar, with its pages and options; the bar's action says "Change Citation". Enter replaces text only when the old citation is selected in the document, proved just before the paste; otherwise it copies the changed citation and says so. After such a copy the person may paste it by hand or not, so the next change replaces whichever of the two is selected, and nothing else. Ibis never deletes text it cannot see. The last citation lives in memory only, for this run of Ibis and at most eight apps. Forget Recent Citations clears it, and the shortcut that opens Ibis never reopens it: hiding Ibis abandons the change. A failed Forget stays visible until cleanup succeeds, including after a failed retry.
-- **With Zotero in front** (maintainer, 2026-11-05): the same picker opens, and Enter opens the PDF or shows the item in Zotero instead of pasting; the bar's action says which ("Open PDF, or show item in Zotero").
-  **One suggestion row** (maintainer, 2026-12-11): when Zotero gives a clue, one row above the results offers it, and typing hides it. A PDF highlight from the last ten minutes in the picker’s library offers **Cite This Page**; otherwise the references selected in Zotero’s window offer **Cite Selection**, read through Better BibTeX’s picker endpoint (`/better-bibtex/cayw?selected=1`) when it is installed, at most 50, in Zotero’s order. Plain Zotero has no endpoint for its selection, so without Better BibTeX the shell reads the selected rows’ titles through the platform’s accessibility and sends them as `zotero-rows`; a title names a reference only when exactly one reference Ibis reads from Zotero has it. Both use the last destination app’s format for Copy. Later kinds (an identifier on the clipboard, a PDF page, a paper in the browser) use the same row.
-- **First paste** (maintainer, 2026-11-18): on the first screen with the person's own library, before any paste, one Enter pastes what the bar's citation shows (the newest reference, highlighted first under Recently added) into a practice line inside Ibis, the notice line and the bar's action agreeing ("Try a paste here first: press Enter." over "Paste Here to Try ↵", then "(Aster, 2026) pasted here. Next, Enter pastes in your app."). It asks no question and needs no permission, since nothing leaves Ibis; the next Enter delivers as usual, and only a real paste can open the macOS permission guide. The engine offers it once on a computer (`Delights::practice_offered`, claimed with the picker's first view), whatever Small surprises says.
-- **Clipboard managers skip a paste** (Mac): a pasted citation stays on the clipboard marked transient (`org.nspasteboard.TransientType`), so clipboard managers leave it out of their history. Copy, and a paste that turns into a copy, leave an ordinary copy that they record.
-- **Your clipboard comes back** (Mac, a setting off by default): **Restore the clipboard after pasting** in Settings › General › Pasting puts back every item and type you had copied a second after the paste keys. No signal says when the app has read the paste, so an app slower than that could paste the old contents; that is why it is off by default. A copy made in that second stays. A password, or anything else the app that copied it marked not to keep, is never read or put back, and neither is something copied inside Ibis; the citation stays. When macOS would ask before Ibis reads the clipboard, nothing is read. Ibis gives the earlier clipboard back whole or not at all: if reading it takes over 50 ms, passes 64 MB, or any type cannot be read, the paste goes ahead and the citation stays. So does Copy, and a paste that turns into a copy.
-- A successful copy on macOS hides Ibis, returns focus to the previous window and shows the notice. Pinned, Ibis stays. Windows and Linux show the receipt for Copy in the picker.
+- **Return does what the main button says**: "Paste into Word", "Copy Citation", "Copy References", "Send to Editor" or "Insert Editable Citation". The engine supplies that plan and checks it again at Return. Pressed while results or the citation load, it waits and runs once. A changed search, reference, page or format, Escape or hiding Ibis cancels a waiting Return.
+- **A stale reply never wins.** A cancelled copy never writes later, and a newer clipboard write is never replaced. Cancelled work is not a failure and says nothing.
+- **A changed file blocks delivery.** If a library file changed since it was read, the clipboard and document stay as they are until the library is reloaded.
+- **Ibis replaces only text the person saw.** With a long selection the main button offers Copy. A selection that changed, or was never read, stays as it is, with the reason.
+- **Selected text as the search** (Mac): short text on one line, selected in the target app, opens as the search, and Return pastes over it. It lasts one opening. Long selections, password fields, apps Ibis only copies into, and failed reads open an empty search and change nothing.
+- **Change Last Citation** (⌘E, Ctrl+E) reopens the last citation with its pages and options. Return replaces text only when the old citation is selected in the document, checked just before the paste; otherwise it copies and says so. Ibis never deletes text it cannot see. **Forget Recent Citations** clears it.
+- **Zotero in front.** The same picker opens, and Return copies, because there is nowhere in Zotero to paste.
+- **One suggestion row** above the results offers a clue from what the person was just doing, and typing hides it. A highlight made in Zotero's PDF reader in the last ten minutes offers **Cite This Page**. The references selected in Zotero offer **Cite Selection**, at most 50, in Zotero's order: read through Better BibTeX when it is installed, else by the selected rows' titles, where a title counts only when exactly one reference has it. The clipboard (read only when asked), a PDF or a browser page can offer one too. A clue expires after a minute.
+- **Clipboard managers skip a paste** on the Mac and Windows: a pasted citation is marked as temporary. A copy, and a paste that turns into a copy, are ordinary copies that they record.
+- **Your clipboard comes back** (Mac): **Restore the clipboard after pasting** in Settings › Citing, on by default, puts back what the person had copied a second after the paste. No signal says when the app has read the paste, so a slower app could paste the old contents; turn it off for such an app. A copy made in that second stays. Content the source app marked private is never read or put back. Ibis restores all of it or nothing.
+- **After a delivery** Ibis hides and returns focus, unless the window is kept open. A copy says how to paste.
+
+## Formats
+
+**One format rule.** The first of these wins:
+
+1. the project chosen for this app;
+2. the website's own remembered format, in a browser;
+3. the app's remembered format;
+4. your format for this kind of app: citation keys or a citation style;
+5. Ibis's suggestion.
+
+An app Ibis does not know takes keys. Word, LibreOffice and other document apps,
+unknown websites and Linux apps take a style.
+
+- The format button names only the format. The list says whose format it is ("Remembered for overleaf.com") and removes that same setting. Each website keeps its own format, and Ibis stores only the host.
+- **Use Once** affects this citation. **Remember** saves the format for the app or site.
+- **Share references** (BibTeX, DOI links, CSL-JSON, a reading list) are ways to hand references on, not citation formats. They hold for one copy and are never remembered.
+- **Why This Format?** explains the choice and compares it with one useful alternative, with **Use Once** and **Make Default**.
+
+**Projects** are optional: a name, a format and perhaps one read-only `.bib`
+([bibliography checks](sources-and-sheets.md#bibliography-checks)). They are
+offered once one exists, or once an app has a second format of its own. A project
+is chosen by a person, an editor or the command line, never guessed from a window
+title, address, document name or website. Switching project keeps the search and
+references and makes the citation again. A failed save keeps the old one.
 
 ## Editable citations in Word (planned)
 
-When Zotero's integration can reliably insert an editable citation in the
-current Word document, Return defaults to that action. An explicit format
-choice takes precedence. The footer names the action before Return.
-Qualification includes changing a page locator after transfer to Google Docs
-and verifying the citations and bibliography after transfer back to Word.
-[Document handoff trial](https://github.com/ibiscite/ibis/issues/2114#issuecomment-7247573715).
+Built: with Word's editable citations on, or the Writer add-on ready, the main
+button reads **Insert Editable Citation**, so the citation can be updated later. A
+format chosen for this citation takes precedence.
+
+Planned: the handoff between Word and Google Docs. Qualify it by changing a page
+in Google Docs, then checking the citations and bibliography back in Word
+([handoff trial](https://github.com/ibiscite/ibis/issues/2114#issuecomment-7247573715)).
+
+## Why Ibis copied
+
+Every copy says why, then ends with its fix in full sentences; never a bare
+"Copied." The reasons are the `picker-paste-refusal` and `picker-delivery-copied`
+messages in [`locales/en-US.ftl`](../../locales/en-US.ftl).
+
+- Ibis copies instead of pasting into terminals, remote desktops, virtual machines, apps run as administrator, password fields, and while Secure Keyboard Entry is on.
+- Never call the destination a password field unless the system says it is one.
+- Show the right paste key for the system.
+- Say "Paste sent to Word" when Ibis knows only that it sent the keys. Say "Cited in Word" only when the app confirmed it.
+- Pasting on Linux starts off and is one choice for the whole desktop ([Linux paste](windows-and-linux.md#linux-paste-packages-and-shortcut-help)).
 
 ## Notices
 
-A remark's eight seconds count only while visible. Hiding it keeps
-the remaining time for that notice identity; a different remark starts fresh.
-Remarks and Undo use the same pauseable timeout in `ui/timers`.
+The kinds of message, their order, words and rules are in
+[Messages](../patterns.md#messages). The picker's own timings, in
+`picker/session/notice.rs`:
 
-From the fourth picker opening, a mouse action can teach its current key.
-Clicking the search field can teach author and year filters, commands, or page
-shorthand. The engine chooses at most one tip per opening, retires a tip after
-two showings or when the person uses its key or syntax, and clears it on typing.
-Library and citation milestones use the same notice line when Small surprises is on.
-
-- On Mac, transient receipts use a regular Liquid Glass capsule near the top centre without taking focus. The beak and a system status symbol accompany the outcome and any paste instructions. Long reasons wrap. The beak keeps its shelf orientation. With Small surprises on, the check moves briefly on copy. Reduce Motion shows the final state immediately.
-- **Plugin note**: the first paste into a word processor (Word, LibreOffice, Pages) adds a line under the citation and stays nine seconds: if this document uses a reference manager's plugin, insert with the plugin. Once per app, remembered in the per-app file, reset by Clear. It depends only on the app ID; Ibis cannot see the document, and browsers are skipped because the note is kept per app and a browser holds every site.
-- A suggested format supplements a copy-only receipt in that same card ("Suggested APA · Change"). The heading always keeps "Copied", the reason and the paste instruction. Copying alone does not accept the suggestion or spend the first-paste explanation.
-- No notice carries a side bar or a one-sided border. Errors are one sentence beside their cause, never a modal.
-- **One notice line per window** [C24]: notices never float or insert themselves. In the picker the frame (`ui/Frame`) owns every notice and shows it where there is already room: over the list's heading line ("Best matches … 14 results"), which it replaces at the same height until the notice passes, or, with no list, in the room above the empty state; in Settings one line at the foot of the content area. Either place is in the layout, so it never covers content, never moves anything and opens no layer: it can sit behind any open menu or panel. One notice shows: first what passes (`ui/NoticeSlot`: the newest Undo offer, which is also what ⌘Z acts on, then a remark, then a running update), then a failed action, the settings notice and the project check; any other waits off screen and is still announced. A refusal to format is the citation's, beside it with Details, and a refused citation's reason is the bar's own line; neither is a notice. A notice's time runs only while it shows, so one that waits returns with the rest of its time and none passes unseen, including a failed update.
-- A notice's words start on the label column, as row titles do: its line is a band (`ui/Band`); an update's ring sits in the icon column. In Settings they start on `--heading-offset`.
-- A notice is one line, written to fit it at the narrowest window; words that do not fit wrap onto a second line, never cut. Its action is a small bordered button; its key lives in the help tag and the Actions menu. Names are short ("Removed Vale 2021", first author and year as on the tile). An Undo offer has an **Undo** button right beside its words; it lasts 8 s, pauses on hover and focus, and ⌘Z does the same while it shows. A remark needing nothing (tip, milestone, the size after ⌘+, why Enter did nothing) is words alone, and leaves when you type. Screen readers hear both through the status role.
-
-`copied-notice-reason` in [`locales/en-US.ftl`](../../locales/en-US.ftl) is the source of truth for copy-reason codes and their exact messages.
-
-Every copy says why, then ends with its fix in full sentences; never a bare "Copied."
-
-Never call the destination a password field. A field that hides typing is named only when its subrole says so (a web password field included); secure typing alone says "possibly in another app". The right paste key is shown per system.
+- One notice shows at a time. Its time runs only while it can be seen, and it pauses on hover, focus or press.
+- A receipt lasts 3 seconds, Undo after a removal 6, and a remark 8. Resetting all settings can be undone for 8 seconds.
+- An offer, such as opening at login or restarting to update, shows at most once per opening and never in two openings in a row.
+- A mouse action can teach its key, one tip per opening. A daily "Did you know?" tip shows in the empty picker. A tip retires after three showings, once used, or when dismissed.
+- Milestones, such as the 100th citation, use the same line when **Small surprises** is on.

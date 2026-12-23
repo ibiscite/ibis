@@ -152,7 +152,7 @@ private struct HomeRoot: View {
                         let actions = document.actions.filter { $0 != document.checkAction }
                         if !actions.isEmpty {
                             Divider()
-                            HomeActionList(store: store, actions: actions, compact: false)
+                            HomeActionList(store: store, actions: actions)
                         }
                     } label: {
                         Label(PickerWords.text(.actionsTitle), systemImage: "ellipsis.circle")

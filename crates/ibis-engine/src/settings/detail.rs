@@ -575,14 +575,14 @@ fn library(saved: &SettingsResult, better_bibtex: &BetterBibtex) -> Page {
     Page::new("settings-library-details", rows)
 }
 
-/// Whether Better BibTeX rewrites the library file at `file` (0079).
+/// Whether Better BibTeX rewrites the library file at `file`.
 #[allow(clippy::disallowed_methods)]
 fn kept(better_bibtex: &BetterBibtex, file: &Path) -> bool {
     std::fs::canonicalize(file).is_ok_and(|file| better_bibtex.keeps(&file))
 }
 
 /// How a Zotero user keeps a `.bib` current: with Better BibTeX's automatic
-/// export, which Ibis explains and never sets up (0079).
+/// export, which Ibis explains and never sets up.
 fn auto_export(better_bibtex: &BetterBibtex) -> Row {
     let row = Row::new(
         "auto-export",
@@ -979,7 +979,7 @@ fn remembered(saved: &SettingsResult, target: Option<AppId>) -> Result<Page, Eng
             );
         }
         rows.push(
-            Row::new("forget", crate::catalogue::say(None, "format-forget", &[])).button(
+            Row::new("forget", crate::catalogue::say(None, "settings-app-forget", &[])).button(
                 "settings-app-delivery-forget",
                 Effect::Change {
                     request: Change::ForgetApp { app },

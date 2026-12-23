@@ -204,7 +204,7 @@ public sealed partial class PreviewWindow
                 rendering = null;
         }
 
-        bool Current() => turn == renderTurn && !token.IsCancellationRequested && document == opened;
+        bool Current() => turn == renderTurn && !token.IsCancellationRequested && opened.SameHandle(document);
     }
 
     private async Task DrawVisibleTiles(WinPreviewPage info, DisplayedPage view, double logicalViewportHeight,

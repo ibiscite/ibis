@@ -1,4 +1,4 @@
-//! The engine side of source adapters (decision 0056, step 4), proved with a
+//! The engine side of source adapters, proved with a
 //! fake adapter and no reference manager: what the engine accepts, keeps,
 //! drops and refuses, and what survives a bad read.
 //!

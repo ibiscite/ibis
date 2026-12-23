@@ -1,5 +1,5 @@
 //! The picker session: one per picker connection, owning everything a shell
-//! would otherwise keep a copy of (decision 0066). A shell sends intents and
+//! would otherwise keep a copy of. A shell sends intents and
 //! draws the state each reply carries; it keeps only windows, focus and keys.
 use super::{DRAFT_KEPT_FOR, PickerDraft, PickerResume, PickerSearchResult, preview, problem_status, search};
 use crate::catalogue;
@@ -2513,11 +2513,14 @@ fn bound_format_preview(line: &mut PickerPeekText) {
 }
 
 fn moved(rows: &[ItemRef], highlight: Option<&ItemRef>, step: i32) -> Option<ItemRef> {
-    let last = rows.len().checked_sub(1)? as i64;
-    let current = highlight
-        .and_then(|id| rows.iter().position(|row| row == id))
-        .map_or(if step > 0 { -1 } else { 0 }, |index| index as i64);
-    rows.get((current + i64::from(step)).clamp(0, last) as usize).cloned()
+    let current = highlight.and_then(|id| rows.iter().position(|row| row == id));
+    moved_index(rows.len(), current, step).map(|i| rows[i].clone())
+}
+
+pub(crate) fn moved_index(count: usize, current: Option<usize>, step: i32) -> Option<usize> {
+    let last = count.checked_sub(1)? as i64;
+    let current = current.map_or(if step > 0 { -1 } else { 0 }, |index| index as i64);
+    Some((current + i64::from(step)).clamp(0, last) as usize)
 }
 
 pub(super) const QUERY_LIMIT: usize = 64 * 1024;

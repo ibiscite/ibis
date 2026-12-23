@@ -1,5 +1,5 @@
 //! `format` end to end through the engine and the real `ibis __document`
-//! child (decision 0060). Every document and reference is invented here.
+//! child. Every document and reference is invented here.
 #![cfg(test)]
 use crate::zotero_support as zotero;
 use ibis_engine::test_support::TestHome;

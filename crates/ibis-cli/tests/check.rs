@@ -1,5 +1,5 @@
 //! `ibis check` through the real `ibis` executable: the manuscript is read by
-//! its document child and the attachments by its PDF child (decision 0060).
+//! its document child and the attachments by its PDF child.
 //! Every manuscript, record and PDF here is invented.
 #![cfg(test)]
 

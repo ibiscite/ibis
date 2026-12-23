@@ -1,4 +1,4 @@
-//! A folder of PDFs as a library (decision 0061). Its records are the
+//! A folder of PDFs as a library. Its records are the
 //! folder's own `ibis-references.bib`, read like any `.bib`; this module
 //! names that file, lists the folder's PDFs, finds those no entry's `file`
 //! names yet and writes the entry Ibis keeps for one. It never writes:

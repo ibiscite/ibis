@@ -107,6 +107,9 @@ pub struct PreviewPoint {
 #[schemars(rename = "PreviewWireSelectionMode")]
 pub enum PreviewSelectionMode {
     Text,
+    /// Whole words, or whole lines, at both ends. A click names one point twice.
+    Word,
+    Line,
     Region,
 }
 
@@ -118,24 +121,6 @@ pub struct PreviewSelectRequest {
     pub from: PreviewPoint,
     pub to: PreviewPoint,
     pub mode: PreviewSelectionMode,
-}
-
-#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-#[schemars(rename = "PreviewWireAction")]
-pub enum PreviewAction {
-    Cite,
-    Copy,
-    CopyWithCitation,
-    CiteSelection,
-    Share,
-    Print,
-    ReadPage,
-    Highlight,
-    Passages,
-    ExportPassages,
-    Open,
-    Zotero,
 }
 
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
@@ -150,6 +135,28 @@ pub struct PreviewActRequest {
     pub selection: Option<u64>,
     pub note: Option<String>,
     pub review: Option<PreviewReview>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireLinkRequest")]
+pub struct PreviewLinkRequest {
+    pub doc: u64,
+    pub turn: u64,
+    pub command: PreviewLinkCommand,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+#[schemars(rename = "PreviewWireLinkCommand")]
+pub enum PreviewLinkCommand {
+    Search { query: String },
+    Choose { row: u32 },
+    Previous {},
+    Next {},
+    Create {},
+    Confirm {},
+    Cancel {},
 }
 
 impl PreviewActRequest {

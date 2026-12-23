@@ -1,7 +1,7 @@
 # Engine golden cases
 
 These synthetic seeds define the shared contract for the engine rebuild
-(#1192, ADR 0028). Each JSON file has `name`, `library` (an immutable `Snapshot`),
+(#1192). Each JSON file has `name`, `library` (an immutable `Snapshot`),
 `request` (`CitationRequest`) and `expected` (`Envelope<CitationResult>`).
 Everything in them is invented; opaque library IDs contain no file locations.
 

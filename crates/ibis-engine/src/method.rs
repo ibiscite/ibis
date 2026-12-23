@@ -78,7 +78,7 @@ impl Method {
 
 /// What an open library must offer for a method to have anything to work on.
 /// This is what the library can do, never whether the person allowed it:
-/// a front end adds that (decision 0055) before it offers the method.
+/// a front end adds that before it offers the method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Needs {
@@ -105,7 +105,7 @@ impl Needs {
     }
 }
 
-/// Whether answering a method may reach the network, and where (decision 0008).
+/// Whether answering a method may reach the network, and where.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Network {
@@ -143,7 +143,7 @@ pub enum Selection {
     Attachment,
 }
 
-/// One public method, declared once in the `rows!` table (decision 0057): its wire
+/// One public method, declared once in the `rows!` table: its wire
 /// name, typed parameters and result, one catalogue line, and the engine
 /// function that answers it. Routing and schemas are derived from the row;
 /// the handler stays hand-written.
@@ -960,6 +960,8 @@ rows! {
         PreviewSelect "preview/select": PreviewSelectRequest => PreviewReply { action: PreviewSelect Direct, turn: Change, deadline: Read }
         /// Cite, copy or open the current page or selection.
         PreviewAct "preview/act": PreviewActRequest => PreviewReply { action: PreviewAct Direct, turn: Change, deadline: Read }
+        /// Review or confirm the reference for a loose PDF.
+        PreviewLink "preview/link": PreviewLinkRequest => PreviewReply { turn: Change, deadline: Read }
         /// Remember the current place or confirm a printed label.
         PreviewPlace "preview/place": PreviewPlaceRequest => PreviewReply { action: PreviewPlace Direct, turn: Change, deadline: Read }
         /// Close a preview and cancel its work.
@@ -1180,7 +1182,7 @@ mod tests {
             let delegates = method == Method::Call;
             assert_eq!(method.network() == Network::AsCalled, delegates, "{}", method.as_str());
             assert_eq!(method.needs() == Needs::AsCalled, delegates, "{}", method.as_str());
-            // Every row that can go online is recorded in PRIVACY.md (decision 0008).
+            // Every row that can go online is recorded in PRIVACY.md.
             use Method::*;
             assert_eq!(
                 method.network() == Network::OptIn,

@@ -1539,7 +1539,7 @@ function word(name, values = {}) {
   return text.replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole));
 }
 
-/** A word written into a note, without the marks that isolate its values on screen (decision 0080). */
+/** A word written into a note, without the marks that isolate its values on screen. */
 function noteWord(name, values = {}) {
   return word(name, values).replace(/[\u2068\u2069]/g, "");
 }

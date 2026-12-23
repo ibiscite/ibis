@@ -1,4 +1,4 @@
-//! The interface languages Ibis speaks: the one list (decision 0080).
+//! The interface languages Ibis speaks: the one list.
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

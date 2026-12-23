@@ -6,7 +6,7 @@ import Foundation
 /// report since it first ran, and the picker offers to copy it, so the person can
 /// paste it into an issue. The engine remembers which report was answered, so each
 /// is offered until it is copied or dismissed. Nothing is read beyond its name and
-/// date until the person asks, and nothing is ever sent (decision 0008).
+/// date until the person asks, and nothing is ever sent.
 struct CrashReport: Equatable {
     let url: URL
     let date: Date

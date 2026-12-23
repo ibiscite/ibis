@@ -95,6 +95,51 @@ pub struct PreviewShortcut {
     pub label: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(rename = "PreviewWireAction")]
+pub enum PreviewAction {
+    RestoreLink,
+    LinkReference,
+    Cite,
+    Copy,
+    CopyWithCitation,
+    CiteSelection,
+    Share,
+    Print,
+    ReadPage,
+    Highlight,
+    Passages,
+    ExportPassages,
+    Open,
+    Zotero,
+}
+
+/// One row of the Reader's command menu, in the order every system shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[schemars(rename = "PreviewWireCommand")]
+pub struct PreviewCommand {
+    pub action: PreviewAction,
+    pub title: String,
+    pub needs: PreviewCommandNeeds,
+    /// Only for a PDF that belongs to a reference.
+    pub cites: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(rename = "PreviewWireCommandNeeds")]
+pub enum PreviewCommandNeeds {
+    /// Always there.
+    Page,
+    /// Words or an area.
+    Selection,
+    /// Selected words.
+    Text,
+    /// A reference that came from Zotero.
+    Zotero,
+}
+
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[schemars(rename = "PreviewWirePageReply")]
 pub struct PreviewPageReply {
@@ -144,6 +189,8 @@ pub struct PreviewDocument {
     pub authors: Option<String>,
     pub year: Option<String>,
     pub reference: Option<ItemRef>,
+    pub link_label: Option<String>,
+    pub cite_enabled: bool,
     pub pages: u32,
     pub first: Option<PreviewPageReply>,
     pub requested_missing: Option<String>,
@@ -230,6 +277,38 @@ pub enum PreviewEffect {
 }
 
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireLinkRow")]
+pub struct PreviewLinkRow {
+    pub title: String,
+    pub byline: String,
+    pub source: String,
+    pub reason: Option<String>,
+}
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireLinkDialog")]
+pub struct PreviewLinkDialog {
+    pub doc: u64,
+    pub turn: u64,
+    pub title: String,
+    pub search_label: String,
+    pub query: String,
+    pub count_label: String,
+    pub rows: Vec<PreviewLinkRow>,
+    pub chosen: Option<u32>,
+    pub empty: Option<String>,
+    pub notice: Option<String>,
+    pub create_label: String,
+    pub create_enabled: bool,
+    pub create_selected: bool,
+    pub confirm_label: String,
+    pub confirm_enabled: bool,
+    pub cancel_label: String,
+}
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 #[schemars(rename = "PreviewWireReply")]
 pub enum PreviewReply {
@@ -243,6 +322,18 @@ pub enum PreviewReply {
         title: String,
         recovery_uri: Option<String>,
         retry: bool,
+    },
+    Link {
+        value: Box<PreviewLinkDialog>,
+    },
+    Linked {
+        doc: u64,
+        reference: ItemRef,
+        title: String,
+        authors: Option<String>,
+        year: Option<String>,
+        zotero: bool,
+        cite_enabled: bool,
     },
     Open {
         value: Box<PreviewDocument>,
@@ -270,6 +361,7 @@ pub enum PreviewReply {
     },
     Keys {
         shortcuts: Vec<PreviewShortcut>,
+        commands: Vec<PreviewCommand>,
     },
     Words {
         words: Vec<PreviewCatalogueWord>,
