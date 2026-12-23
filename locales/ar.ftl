@@ -3668,11 +3668,11 @@ preview-inferred = مستنتج
 preview-choose-file = اختر ملف PDF…
 preview-copied = تم النسخ
 preview-no-printed-page = لا توجد صفحة تحمل الرقم المطبوع { $page } في ملف PDF هذا
+preview-several-printed-pages = تحمل عدة صفحات الرقم المطبوع { $page }
 preview-go-to-pdf-page = انتقل إلى الصفحة { $page } من ملف PDF
 preview-shortcuts = في المعاينة
 preview-zoom = التكبير والتصغير
 preview-pdf-page = صفحة PDF رقم { $page }
-preview-printed-not-found = لا توجد صفحة تحمل الرقم المطبوع { $page } في ملف PDF هذا
 
 home-my-library = مكتبتي
 home-local-save = حفظ

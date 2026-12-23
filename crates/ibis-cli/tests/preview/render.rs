@@ -86,6 +86,10 @@ fn persistent_document_and_reopened_export() {
     for (index, label) in LABELS.iter().enumerate() {
         assert_eq!(page(&mut child, index as u32 + 1).label.as_deref(), *label);
     }
+    let Reply::Labels(labels) = call(&mut child, Request::Labels).reply else {
+        panic!()
+    };
+    assert_eq!(labels.iter().map(Option::as_deref).collect::<Vec<_>>(), LABELS);
     assert_eq!(child.call(Request::Page(0), &|| false).err(), Some(RenderError::Page));
     let Reply::Outline(entries) = call(&mut child, Request::Outline).reply else {
         panic!()

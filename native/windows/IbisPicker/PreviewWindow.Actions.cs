@@ -394,18 +394,12 @@ public sealed partial class PreviewWindow
     private async Task GoToPage()
     {
         if (document is { } opened && cancelPageField is null &&
-            await ChoosePrintedPage(opened, "preview-go-to-page", allowPhysical: true) is { } destination)
+            await AskPageField(Word("preview-go-to-page"), Word("preview-go-to-page")) is { } printed &&
+            await ResolvePrintedPage(opened, printed) is { } destination)
             NavigateTo(destination);
     }
 
-    private async Task<WinPreviewPlace?> ChoosePrintedPage(WinPreviewDoc opened, string title, bool allowPhysical)
-    {
-        return await AskPageField(Word(title), Word(title)) is { } printed
-            ? await ResolvePrintedPage(opened, title, printed, allowPhysical)
-            : null;
-    }
-
-    private async Task<WinPreviewPlace?> ResolvePrintedPage(WinPreviewDoc opened, string title, string printed, bool allowPhysical)
+    private async Task<WinPreviewPlace?> ResolvePrintedPage(WinPreviewDoc opened, string printed)
     {
         using var lookup = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         var cancel = new Button { Content = Word("cancel") };
@@ -415,12 +409,12 @@ public sealed partial class PreviewWindow
             lookup.Cancel();
         };
         cancel.Click += (_, _) => cancelLookup();
-        SetPageField(Word(title), cancelLookup, new ProgressRing { IsActive = true, Width = 20, Height = 20 }, cancel);
+        SetPageField(Word("preview-go-to-page"), cancelLookup, new ProgressRing { IsActive = true, Width = 20, Height = 20 }, cancel);
         cancel.Focus(FocusState.Programmatic);
-        List<WinPreviewPlace> choices;
+        PreviewWireGoTo found;
         try
         {
-            choices = await FindPrintedPages(opened.Doc, printed, lookup.Token);
+            found = await engine.GoTo(opened.Doc, printed, lookup.Token);
         }
         catch (OperationCanceledException) { return null; }
         catch (Exception error) when (PickerWindow.IsEngineError(error))
@@ -437,41 +431,32 @@ public sealed partial class PreviewWindow
 
         if (lifetime.IsCancellationRequested || lookup.IsCancellationRequested)
             return null;
-        if (choices.Count == 1)
-            return choices[0];
-        if (choices.Count > 1)
-            return await OfferPages(Word(title), choices, "preview-pdf-page");
-
-        if (allowPhysical && uint.TryParse(printed, out uint physical) && physical > 0 && physical <= opened.Pages)
-            return await OfferPages(Phrase("preview-no-printed-page", ("page", printed)), [new(physical)], "preview-go-to-pdf-page");
-
-        SetNotice(Phrase("preview-no-printed-page", ("page", printed)));
-        return null;
-    }
-
-    private async Task<List<WinPreviewPlace>> FindPrintedPages(ulong doc, string printed, CancellationToken token)
-    {
-        List<WinPreviewPlace> choices = [];
-        uint searched = 0;
-        do
+        return found switch
         {
-            var answer = await engine.Find(doc, printed, searched, token, PreviewWireFindMode.PrintedPage);
-            choices.AddRange(answer.Hits.Select(hit => hit.Place));
-            if (answer.Done || answer.SearchedPages <= searched)
-                break;
-            searched = answer.SearchedPages;
-        } while (!token.IsCancellationRequested);
-        token.ThrowIfCancellationRequested();
-        return choices;
+            PreviewWireGoToPage { Page: var page } => new(checked((uint)page)),
+            PreviewWireGoToChoose { Value: { } choose } => await OfferPages(choose),
+            _ => null,
+        };
     }
 
-    private Task<WinPreviewPlace?> OfferPages(string message, IReadOnlyList<WinPreviewPlace> choices, string choiceLabel)
+    private async Task GoToChoice(PreviewWirePageChoices found)
     {
+        if (await OfferPages(found) is { } destination)
+            NavigateTo(destination);
+    }
+
+    private Task<WinPreviewPlace?> OfferPages(PreviewWirePageChoices found)
+    {
+        if (found.Choices.Length == 0)
+        {
+            SetNotice(found.Message);
+            return Task.FromResult<WinPreviewPlace?>(null);
+        }
         var result = new TaskCompletionSource<WinPreviewPlace?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var answer = new ListView
         {
             MaxHeight = 230,
-            ItemsSource = choices.Select(choice => Phrase(choiceLabel, ("page", Number(choice.Page)))).ToArray(),
+            ItemsSource = found.Choices.Select(choice => choice.Label).ToArray(),
             SelectionMode = ListViewSelectionMode.Single,
             IsItemClickEnabled = true,
             SelectedIndex = 0,
@@ -482,17 +467,17 @@ public sealed partial class PreviewWindow
         {
             int index = answer.Items.IndexOf(args.ClickedItem);
             if (index >= 0)
-                Finish(choices[index]);
+                Finish(new(checked((uint)found.Choices[index].Page)));
         };
         answer.KeyDown += (_, args) =>
         {
             if (args.Key == VirtualKey.Enter && answer.SelectedIndex >= 0)
             {
-                Finish(choices[answer.SelectedIndex]);
+                Finish(new(checked((uint)found.Choices[answer.SelectedIndex].Page)));
                 args.Handled = true;
             }
         };
-        SetPageField(message, () => Finish(null), answer, cancel);
+        SetPageField(found.Message, () => Finish(null), answer, cancel);
         answer.Focus(FocusState.Programmatic);
         return result.Task;
 

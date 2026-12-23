@@ -14,9 +14,10 @@ use ibis_core::contract::preview::{
 };
 use ibis_engine::preview::PageInfo;
 use ibis_engine::preview::contract::{
-    PreviewActRequest, PreviewAction as Action, PreviewCatalogueRequest, PreviewDocRequest, PreviewFindMode,
-    PreviewFindRequest, PreviewOpenRequest, PreviewPageRequest, PreviewPlaceRequest, PreviewPoint,
-    PreviewReleaseRequest, PreviewReview, PreviewSelectRequest, PreviewSelectionMode, PreviewTargetRequest,
+    PreviewActRequest, PreviewAction as Action, PreviewCatalogueRequest, PreviewDocRequest, PreviewFindRequest,
+    PreviewGoTo, PreviewGoToRequest, PreviewOpenRequest, PreviewPageChoices, PreviewPageRequest, PreviewPlaceRequest,
+    PreviewPoint, PreviewReleaseRequest, PreviewReview, PreviewSelectRequest, PreviewSelectionMode,
+    PreviewTargetRequest,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -1043,8 +1044,8 @@ impl Reader {
                     candidate.destroy();
                     window.present();
                     if location.anchor.is_some() || location.printed.is_some() {
-                        if let Some(missing) = opened.requested_missing {
-                            existing.say(&word_with("preview-no-printed-page", &[("page", &missing)]));
+                        if let Some(found) = opened.choose {
+                            existing.choose_page(found);
                         } else {
                             existing.navigate(opened.anchor.place, true);
                         }
@@ -1081,25 +1082,8 @@ impl Reader {
                 reader.link.set_label(&label);
                 reader.send_action(PreviewActRequest::new(opened.doc, Action::RestoreLink), true);
             }
-            if let Some(missing) = opened.requested_missing {
-                reader.say(&word_with("preview-no-printed-page", &[("page", &missing)]));
-                if let Ok(page) = missing.parse::<u32>()
-                    && (1..=reader.page_count.get()).contains(&page)
-                    && let Some(content) = reader.split.content().and_downcast::<gtk::Box>()
-                {
-                    let jump = gtk::Button::builder()
-                        .halign(gtk::Align::Center)
-                        .label(word_with("preview-go-to-pdf-page", &[("page", &missing)]))
-                        .build();
-                    let button = jump.downgrade();
-                    reader.connect(jump.clone(), move |reader| {
-                        if let Some(button) = button.upgrade() {
-                            button.set_visible(false);
-                        }
-                        reader.navigate(PreviewPlace { page, y: 0 }, true);
-                    });
-                    content.append(&jump);
-                }
+            if let Some(found) = opened.choose {
+                reader.choose_page(found);
             }
             reader.focus_request(location, opened.anchor);
         });
@@ -1129,38 +1113,6 @@ impl Reader {
         }
         if let Some(request) = citation {
             self.send_action(request, false);
-        }
-    }
-
-    async fn printed_pages(
-        &self,
-        doc: u64,
-        label: &str,
-        current: impl Fn() -> bool + Copy,
-    ) -> std::io::Result<Vec<PreviewPlace>> {
-        let mut places = Vec::new();
-        let mut from = 0;
-        loop {
-            let reply = self
-                .client
-                .request_preview_find(
-                    &PreviewFindRequest {
-                        doc,
-                        query: label.to_owned(),
-                        mode: PreviewFindMode::PrintedPage,
-                        from: Some(from),
-                    },
-                    current,
-                )
-                .await?;
-            let Reply::Hits { value: found } = reply else {
-                return Err(std::io::ErrorKind::InvalidData.into());
-            };
-            places.extend(found.hits.into_iter().map(|hit| hit.place));
-            if found.done || found.searched_pages <= from {
-                return Ok(places);
-            }
-            from = found.searched_pages;
         }
     }
 
@@ -1195,50 +1147,57 @@ impl Reader {
             let generation = reader.follow_generation.get() + 1;
             reader.follow_generation.set(generation);
             let current = || reader.open.get() && reader.follow_generation.get() == generation;
-            let result = reader.printed_pages(doc, &label, current).await;
+            let request = PreviewGoToRequest { doc, printed: label };
+            let result = reader.client.request_preview_go_to(&request, current).await;
             if !current() {
                 return;
             }
-            let Ok(mut places) = result else {
-                reader.say(&word("picker-native-request-failed"));
-                return;
-            };
-            if let [place] = places.as_slice() {
-                reader.navigate(*place, true);
-                return;
+            match result {
+                Ok(Reply::GoTo {
+                    value: PreviewGoTo::Page { page },
+                }) => reader.navigate(PreviewPlace { page, y: 0 }, true),
+                Ok(Reply::GoTo {
+                    value: PreviewGoTo::Choose { value },
+                }) => reader.choose_page(value),
+                _ => reader.say(&word("picker-native-request-failed")),
             }
-            let missing = places.is_empty();
-            let message = missing.then(|| word_with("preview-no-printed-page", &[("page", &label)]));
-            if missing
-                && let Ok(page) = label.parse::<u32>()
-                && (1..=reader.page_count.get()).contains(&page)
-            {
-                places.push(PreviewPlace { page, y: 0 });
-            }
-            let choices = adw::AlertDialog::new(Some(&title), message.as_deref());
-            choices.add_response("cancel", &word("home-cancel"));
-            choices.set_close_response("cancel");
-            let list = column();
-            for place in places {
-                let key = if missing {
-                    "preview-go-to-pdf-page"
-                } else {
-                    "preview-pdf-page"
-                };
-                let button = gtk::Button::with_label(&word_with(key, &[("page", &place.page.to_string())]));
-                let dialog = choices.downgrade();
-                reader.connect(button.clone(), move |reader| {
-                    if let Some(dialog) = dialog.upgrade() {
-                        dialog.close();
-                    }
-                    reader.navigate(place, true);
-                });
-                list.append(&button);
-            }
-            choices.set_extra_child(Some(&scroller(&list)));
-            reader.page_dialog.set(Some(&choices));
-            choices.present(Some(&window));
         });
+    }
+
+    /// The number asked for is on no page or on several.
+    fn choose_page(self: &Rc<Self>, found: PreviewPageChoices) {
+        if found.choices.is_empty() {
+            self.say(&found.message);
+            return;
+        }
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        let title = word("preview-go-to-page");
+        let choices = adw::AlertDialog::new(Some(&title), Some(&found.message));
+        choices.add_response("cancel", &word("home-cancel"));
+        choices.set_close_response("cancel");
+        let list = column();
+        for choice in found.choices {
+            let button = gtk::Button::with_label(&choice.label);
+            let dialog = choices.downgrade();
+            self.connect(button.clone(), move |reader| {
+                if let Some(dialog) = dialog.upgrade() {
+                    dialog.close();
+                }
+                reader.navigate(
+                    PreviewPlace {
+                        page: choice.page,
+                        y: 0,
+                    },
+                    true,
+                );
+            });
+            list.append(&button);
+        }
+        choices.set_extra_child(Some(&scroller(&list)));
+        self.page_dialog.set(Some(&choices));
+        choices.present(Some(&window));
     }
 
     fn start_query(self: &Rc<Self>, query: &str) {
@@ -2051,7 +2010,6 @@ impl Reader {
                         &PreviewFindRequest {
                             doc,
                             query: query.clone(),
-                            mode: PreviewFindMode::Text,
                             from: Some(from),
                         },
                         current,
