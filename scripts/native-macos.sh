@@ -187,10 +187,6 @@ if [[ "$mode" == test ]]; then
     cargo test --locked -p ibis --test daemon shell_replies
   fi
   hang_log="$(dirname "$app")/test-hang.txt"
-  # The native CI evidence step uploads this directory even on failure.
-  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
-    hang_log="$root/screenshots/native-macos-test-hang.txt"
-  fi
   test_snapshot=$(mktemp -d "${TMPDIR:-/tmp}/ibis-native-tests.XXXXXXXX")
   trap 'rm -rf "$test_snapshot"' EXIT
   if [[ "$replay_shell_replies" == false ]]; then
