@@ -268,7 +268,6 @@ enum PickerWord {
     case syncAlertTitle
     case system
     case timedOut
-    case tipTitle
     case token
     case tryAgain
     case undo
@@ -1304,7 +1303,6 @@ enum PickerWords {
             .syncAlertTitle: "تحتاج مزامنة المكتبة إلى مراجعة",
             .system: "النظام",
             .timedOut: "لم يردّ Ibis في الوقت المحدد.",
-            .tipTitle: "هل تعلم؟",
             .token: "الاستشهاد: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "حاول مجددًا",
             .undo: "تراجع",
@@ -2272,7 +2270,6 @@ enum PickerWords {
             .syncAlertTitle: "Library sync needs attention",
             .system: "System",
             .timedOut: "Ibis didn’t answer in time.",
-            .tipTitle: "Did you know?",
             .token: "Citation: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "Try Again",
             .undo: "Undo",
@@ -3240,7 +3237,6 @@ enum PickerWords {
             .syncAlertTitle: "La sincronización necesita atención",
             .system: "Sistema",
             .timedOut: "Ibis no respondió a tiempo.",
-            .tipTitle: "¿Sabías que…?",
             .token: "Cita: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "Volver a intentar",
             .undo: "Deshacer",
@@ -4208,7 +4204,6 @@ enum PickerWords {
             .syncAlertTitle: "ライブラリの同期を確認してください",
             .system: "システム",
             .timedOut: "Ibisから時間内に応答がありませんでした。",
-            .tipTitle: "ヒント",
             .token: "引用：\u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "再試行",
             .undo: "取り消す",
@@ -5176,7 +5171,6 @@ enum PickerWords {
             .syncAlertTitle: "文献库同步需要处理",
             .system: "跟随系统",
             .timedOut: "Ibis 未能及时响应。",
-            .tipTitle: "你知道吗？",
             .token: "引用：\u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "重试",
             .undo: "撤销",

@@ -1010,7 +1010,6 @@ picker-apply = Aplicar
 picker-tip-page = La próxima vez, pulsa { $key } para editar la página.
 picker-tip-add = La próxima vez, pulsa { $key } para añadir una referencia.
 picker-tip-actions = La próxima vez, pulsa { $key } para abrir { -commands-name }.
-picker-tip-card-title = ¿Sabías que…?
 picker-tip-card-commands = Escribe > en la búsqueda para ejecutar cualquier comando.
 picker-tip-card-peek = La vista rápida muestra los detalles de la referencia y el PDF junto al selector.
 picker-tip-card-details = Haz clic en la cita para añadir una página o texto antes o después.

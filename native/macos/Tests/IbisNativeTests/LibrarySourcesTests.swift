@@ -27,7 +27,7 @@ final class LibrarySourcesTests: XCTestCase {
         state.opened(reloaded)
         XCTAssertEqual(libraries.savedCondition, .ready, "A warm picker can keep using its last good library.")
         let refreshNotice = try XCTUnwrap(reloaded.state.screen.notice)
-        XCTAssertEqual(refreshNotice.placement, .banner)
+        XCTAssertEqual(refreshNotice.kind, .problem)
         XCTAssertEqual(refreshNotice.status?.cause, .libraryRefreshFailed)
         XCTAssertEqual(refreshNotice.status?.fix, .reloadLibrary)
         XCTAssertEqual(state.library?.summary, fixture.library.lastPathComponent)

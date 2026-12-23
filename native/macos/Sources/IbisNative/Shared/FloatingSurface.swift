@@ -6,11 +6,9 @@ import SwiftUI
 @MainActor
 final class FloatingSurface: NSVisualEffectView {
     private let content: NSView
-    private let layoutHeight: CGFloat?
 
-    init(content: NSView, layoutHeight: CGFloat? = nil) {
+    init(content: NSView) {
         self.content = content
-        self.layoutHeight = layoutHeight
         super.init(frame: .zero)
         material = .popover
         blendingMode = .behindWindow
@@ -74,12 +72,7 @@ final class FloatingSurface: NSVisualEffectView {
     }
 
     private func positionContent() {
-        // A fixed layout height lets a launcher reveal content without asking
-        // SwiftUI to lay out the AppKit field editor at each animation frame.
-        let height = layoutHeight ?? bounds.height
-        let frame = CGRect(x: bounds.minX, y: isFlipped ? bounds.minY : bounds.maxY - height,
-                           width: bounds.width, height: height)
-        if content.frame != frame { content.frame = frame }
+        if content.frame != bounds { content.frame = bounds }
     }
 }
 

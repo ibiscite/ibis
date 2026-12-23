@@ -1412,7 +1412,6 @@ picker-apply = Apply
 picker-tip-page = Next time, press { $key } to edit the page.
 picker-tip-add = Next time, press { $key } to add a reference.
 picker-tip-actions = Next time, press { $key } to open { -commands-name }.
-picker-tip-card-title = Did you know?
 picker-tip-card-commands = Type > in the search to run any command.
 picker-tip-card-peek = Peek shows a reference’s details and PDF beside the picker.
 picker-tip-card-details = Click the citation to add a page or words around it.

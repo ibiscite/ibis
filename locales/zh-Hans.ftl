@@ -247,7 +247,6 @@ picker-apply = 应用
 picker-tip-page = 下次可按 { $key } 编辑页码。
 picker-tip-add = 下次可按 { $key } 添加参考文献。
 picker-tip-actions = 下次可按 { $key } 打开“{ -commands-name }”。
-picker-tip-card-title = 你知道吗？
 picker-tip-card-commands = 在搜索框中输入 > 可运行任何命令。
 picker-tip-card-peek = “速览”会在选取器旁显示参考文献的详细信息和 PDF。
 picker-tip-card-details = 点按引用可添加页码或前后文字。

@@ -1036,7 +1036,7 @@ public sealed partial class PickerWindow : Window
                 applying = false;
             }
             ApplyPin(state.Screen.KeepOpen);
-            ApplyHeightStep(state.Screen);
+            ApplyFrame(state.Screen.Size);
             if (state.Screen.Addition?.Review is { } review)
                 _ = ReviewAddition(review, source, input);
 
@@ -1113,7 +1113,7 @@ public sealed partial class PickerWindow : Window
         FormatArea.Visibility = formatOpen ? Visibility.Visible : Visibility.Collapsed;
         CitationDetailsArea.Visibility = detailsOpen ? Visibility.Visible : Visibility.Collapsed;
         SuggestionArea.Visibility = mode == PickerMode.Results ? Visibility.Visible : Visibility.Collapsed;
-        Grid.SetRow(PreviewStrip, detailsOpen ? 0 : 2);
+        Grid.SetRow(PreviewStrip, detailsOpen ? 0 : FooterRow(PickerFooterBand.Citation));
         ShelfChevron.Glyph = detailsOpen ? "\uE70E" : "\uE70D";
         ShowResultsArea();
         ShowFooter();
