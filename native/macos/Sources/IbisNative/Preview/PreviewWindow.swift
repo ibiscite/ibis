@@ -229,7 +229,6 @@ final class PreviewReader: ObservableObject {
             self.find(find, moveToFirst: request.handoff == nil)
         } else if reopening, request.handoff == nil, let printed = request.printed {
             self.printed = printed
-            showGo = true
             goToPrinted()
         }
         if let page = request.pendingCitation {
@@ -375,7 +374,9 @@ final class PreviewReader: ObservableObject {
                       self.printed.trimmingCharacters(in: .whitespacesAndNewlines) == label else { return }
                 switch found {
                 case .page(let page): self.goTo(page)
-                case .choose(let choices): self.goChoices = choices
+                case .choose(let choices):
+                    self.goChoices = choices
+                    self.showGo = true
                 }
             } catch {
                 if !Task.isCancelled { self?.status = pickerError(error) }
