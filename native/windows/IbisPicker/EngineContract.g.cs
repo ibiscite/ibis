@@ -2760,6 +2760,7 @@ public sealed partial record HomeReport(
 [JsonDerivedType(typeof(HomeResultCopied), "copied")]
 [JsonDerivedType(typeof(HomeResultBibliography), "bibliography")]
 [JsonDerivedType(typeof(HomeResultOpen), "open")]
+[JsonDerivedType(typeof(HomeResultRead), "read")]
 [JsonDerivedType(typeof(HomeResultLibrary), "library")]
 [JsonDerivedType(typeof(HomeResultRecordProblems), "record-problems")]
 [JsonDerivedType(typeof(HomeResultLibraryChanged), "library-changed")]
@@ -2785,6 +2786,8 @@ public sealed partial record HomeResultBibliography(
     [property: JsonPropertyName("rtf")] string? Rtf = null) : HomeResult;
 public sealed partial record HomeResultOpen(
     [property: JsonPropertyName("uri"), JsonRequired] string Uri) : HomeResult;
+public sealed partial record HomeResultRead(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : HomeResult;
 public sealed partial record HomeResultLibrary(
     [property: JsonPropertyName("message"), JsonRequired] string Message,
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeResult;

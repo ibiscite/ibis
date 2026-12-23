@@ -1480,13 +1480,12 @@ impl Reader {
                 .client
                 .texture_bytes(doc, number, scale, None, true, current)
                 .await;
-            if current() {
-                if let Some(image) = image.upgrade()
-                    && let Ok((clip, bytes)) = tile
-                    && let Some(texture) = crate::preview_page::texture(clip, bytes)
-                {
-                    image.set_paintable(Some(&texture));
-                }
+            if current()
+                && let Some(image) = image.upgrade()
+                && let Ok((clip, bytes)) = tile
+                && let Some(texture) = crate::preview_page::texture(clip, bytes)
+            {
+                image.set_paintable(Some(&texture));
             }
         });
     }

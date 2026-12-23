@@ -464,11 +464,10 @@ public sealed partial class IbisWindow : Window
 
     private Task OpenReferenceAsync(ItemRef item) => RunAsync(async client =>
     {
-        if (await JobAsync(client, new HomeWorkOpenReference(item)) is HomeResultOpen reference)
+        switch (await JobAsync(client, new HomeWorkOpenReference(item)))
         {
-            var uri = new Uri(reference.Uri);
-            if (uri.IsFile) await OpenDocumentAsync(uri.LocalPath);
-            else await OpenLinkAsync(reference.Uri);
+            case HomeResultRead reading: OpenReferencePreview?.Invoke(reading.Item, null); break;
+            case HomeResultOpen reference: await OpenLinkAsync(reference.Uri); break;
         }
     });
 

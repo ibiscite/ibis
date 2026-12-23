@@ -603,7 +603,8 @@ fn offline_library(s: &mut Session<'_>, root: &Path, configured: &str) {
         },
     );
     assert_eq!(with_pdf["selected"]["has_pdf"], true);
+    // The Reader opens it by its reference, so no file path reaches the app.
     let opened = job(s, None, json!({"action":"open-reference","item":owned}));
-    assert!(opened["uri"].as_str().unwrap().starts_with("file:"));
-    assert!(!opened["uri"].as_str().unwrap().contains("Invented%20tidal%20notes"));
+    assert_eq!(opened["outcome"], "read");
+    assert_eq!(opened["item"], owned);
 }
