@@ -287,12 +287,12 @@ impl Keyboard {
         Ok((Self { portal, session }, token))
     }
 
-    pub async fn paste(&self, still_focused: impl Fn() -> bool) -> Paste {
+    pub async fn paste(&self, check: impl Fn() -> std::result::Result<(), CopyReason>) -> Paste {
         let Ok(Ok(proxy)) = glib::future_with_timeout(KEY_REPLY, self.portal.proxy(REMOTE)).await else {
             return Paste::Refused(CopyReason::PasteUnavailable);
         };
-        if !still_focused() {
-            return Paste::Refused(CopyReason::TargetChanged);
+        if let Err(reason) = check() {
+            return Paste::Refused(reason);
         }
         let key = |keysym, pressed: bool| {
             let body = (&self.session, Options::new(), keysym, u32::from(pressed));
@@ -310,10 +310,10 @@ impl Keyboard {
             key(control, false).await;
             return Paste::Refused(CopyReason::PasteUnavailable);
         }
-        // Focus that moves after Ctrl alone pastes nothing.
-        if !still_focused() {
+        // Awaiting the portal can let another window or clipboard owner take over.
+        if let Err(reason) = check() {
             key(control, false).await;
-            return Paste::Refused(CopyReason::TargetChanged);
+            return Paste::Refused(reason);
         }
         let pressed = key(v, true).await;
         let released = key(v, false).await;
@@ -523,14 +523,16 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(token.as_deref(), Some("replacement-token"));
-            let checks = RefCell::new([true, false].into_iter());
-            assert_eq!(
-                keyboard.paste(|| checks.borrow_mut().next().unwrap()).await,
-                Paste::Refused(CopyReason::TargetChanged)
-            );
-            assert_eq!(*keys.lock().unwrap(), [(0xffe3, 1), (0xffe3, 0)]);
-            keys.lock().unwrap().clear();
-            assert_eq!(keyboard.paste(|| true).await, Paste::Sent);
+            for reason in [CopyReason::TargetChanged, CopyReason::ClipboardChanged] {
+                let checks = RefCell::new([Ok(()), Err(reason)].into_iter());
+                assert_eq!(
+                    keyboard.paste(|| checks.borrow_mut().next().unwrap()).await,
+                    Paste::Refused(reason)
+                );
+                assert_eq!(*keys.lock().unwrap(), [(0xffe3, 1), (0xffe3, 0)]);
+                keys.lock().unwrap().clear();
+            }
+            assert_eq!(keyboard.paste(|| Ok(())).await, Paste::Sent);
             assert_eq!(*keys.lock().unwrap(), [(0xffe3, 1), (118, 1), (118, 0), (0xffe3, 0)]);
         });
     }
