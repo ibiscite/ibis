@@ -150,6 +150,7 @@ impl Session {
         let overview = work.library_overview(source.as_ref(), saved, explicit);
         self.browse.connected.clear();
         self.browse.zotero = None;
+        self.browse.listed.clear();
         self.browse.problem = overview.problem.clone();
         if !explicit && source.is_some() && overview.problem.is_none() {
             for info in work.engine.libraries()?.libraries {
@@ -165,6 +166,7 @@ impl Session {
                     .unwrap_or_else(|| overview.name.clone());
                 self.browse.connected.insert(info.id.as_str().to_owned(), name);
             }
+            self.browse.listed = work.engine.listed_attachments();
         }
         Ok(overview)
     }
@@ -706,10 +708,7 @@ impl Work {
             Cited {} | CitedSinceOpening {} => self.cited(),
             CopyCitation { items, app } => self.copy(items, app, saved),
             ReviewBibliography { items, style } => self.bibliography(items, style, saved),
-            OpenReference { item } => match self.library_pdf(&item).map_err(|error| self.words.error(error))? {
-                Some(uri) => Ok(HomeResult::Open { uri }),
-                None => self.open_reference(&item),
-            },
+            OpenReference { item } => self.open_reference(item),
             ExportReferences {
                 items,
                 format,
