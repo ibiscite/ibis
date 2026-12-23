@@ -10,6 +10,13 @@ struct PreviewOpenRequest {
     var handoff: PreviewWireAnchor? = nil
     var pendingCitation: Int? = nil
 
+    func withLibraryFallback(_ path: String?) -> Self {
+        if case .file = target { return self }
+        var request = self
+        request.libraryFile = libraryFile ?? path
+        return request
+    }
+
     var recent: Self { Self(target: target, libraryFile: libraryFile) }
 }
 
@@ -27,10 +34,10 @@ struct PreviewDocumentInfo {
     let doc: PreviewDocumentHandle
     let identity: String
     let handleKey: String
-    let title: String
-    let authors: String?
-    let year: String?
-    let reference: ItemRef?
+    var title: String
+    var authors: String?
+    var year: String?
+    var reference: ItemRef?
     let pages: Int
     let first: PreviewPageInfo?
     func matches(_ other: PreviewDocumentInfo) -> Bool {
@@ -41,6 +48,8 @@ struct PreviewDocumentInfo {
     let requestedMissing: String?
     var anchor: PreviewWireAnchor
     let peekOpenLabel: String?
+    var linkLabel: String?
+    var citeEnabled: Bool
     var zotero: Bool
 
     init(_ value: PreviewWireDocument, generation: UInt64) {
@@ -56,9 +65,23 @@ struct PreviewDocumentInfo {
         requestedMissing = value.requestedMissing
         anchor = value.anchor
         peekOpenLabel = value.peekOpenLabel
+        linkLabel = value.linkLabel
+        citeEnabled = value.citeEnabled
         zotero = value.zotero
     }
 
+    mutating func applyLink(_ reply: PreviewWireReply, in opened: PreviewDocumentHandle) {
+        guard doc == opened, self.reference == nil,
+              case .linked(let authors, let enabled, let id, let reference, let title, let year, let zotero) = reply,
+              id == doc.id else { return }
+        self.reference = reference
+        self.title = title
+        self.authors = authors
+        self.year = year
+        self.zotero = zotero
+        citeEnabled = enabled
+        linkLabel = nil
+    }
 }
 
 struct PreviewPageInfo {
@@ -295,12 +318,10 @@ struct PreviewClient: Sendable {
     }
 
     func act(_ action: PreviewAction, page: Int, fromPage: Int? = nil, selection: UInt64?, note: String? = nil,
-             review: PreviewWireReview? = nil, in doc: PreviewDocumentHandle) async throws -> PreviewEffect {
+             review: PreviewWireReview? = nil, in doc: PreviewDocumentHandle) async throws -> PreviewWireReply {
         let params = PreviewWireActRequest(action: action, doc: doc.id, fromPage: fromPage.map(UInt64.init),
                                            note: note, page: UInt64(page), printPages: nil, review: review, selection: selection)
-        guard case .effect(let value) = try await requestPreviewAct(params, document: doc)
-        else { throw PreviewClientError.invalidReply }
-        return value
+        return try await requestPreviewAct(params, document: doc)
     }
 
     func remember(_ place: PreviewPlace, printed: String? = nil, in doc: PreviewDocumentHandle) async throws {

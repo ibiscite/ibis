@@ -738,15 +738,9 @@ fn edited_source_conflicts_warn_even_on_repeat_reads() {
     let (w, source, _) = edited_source(dir.path());
     std::fs::write(dir.path().join("tide.bib"), SOURCE.replace("Invented", "Upstream")).unwrap();
     let reader = window(dir.path()).engine;
-    for _ in 0..2 {
+    for view in [LibraryView::Command, LibraryView::Command, LibraryView::Reader] {
         let warning = reader
-            .open_chosen(
-                &w.settings,
-                Some(&source),
-                None,
-                LibraryView::Command,
-                &Default::default(),
-            )
+            .open_chosen(&w.settings, Some(&source), None, view, &Default::default())
             .unwrap();
         assert_eq!(warning.and_then(|e| e.reason), Some(ErrorReason::AdditionChanged));
         let snapshot = reader.snapshot().unwrap();

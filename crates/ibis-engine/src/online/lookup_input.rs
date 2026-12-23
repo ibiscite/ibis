@@ -247,6 +247,40 @@ fn from_pdf(engine: &Engine, path: &Path, cancel: &Cancellation) -> Result<Value
     Ok(local.record)
 }
 
+pub(crate) fn pdf_identifier(details: &ibis_sources::pdf::PdfDetails) -> Option<Identifier> {
+    details
+        .doi
+        .as_ref()
+        .map(|doi| Identifier::new("doi", doi.clone()))
+        .or_else(|| details.arxiv.as_ref().map(|id| Identifier::new("arxiv", id.clone())))
+        .or_else(|| details.page_doi.as_ref().map(|doi| Identifier::new("doi", doi.clone())))
+}
+
+pub(crate) fn pdf_draft(
+    details: Option<&ibis_sources::pdf::PdfDetails>,
+    path: &Path,
+) -> serde_json::Map<String, Value> {
+    let mut fields = details
+        .map(crate::write::pdf_fields)
+        .unwrap_or_else(|| serde_json::Map::from_iter([("type".into(), json!("document"))]));
+    let title = path
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.trim().is_empty());
+    fields.entry("title").or_insert_with(|| {
+        json!(title.map(str::to_owned).unwrap_or_else(|| crate::catalogue::say(
+            crate::catalogue::language(),
+            "picker-native-untitled",
+            &[]
+        )))
+    });
+    if let Some(arxiv) = details.and_then(|d| d.arxiv.as_ref()) {
+        fields.insert("type".into(), json!("article"));
+        fields.insert("number".into(), json!(format!("arXiv:{arxiv}")));
+    }
+    fields
+}
+
 pub(crate) struct LocalPdfReference {
     pub record: Value,
     pub existing: Option<Record>,
@@ -264,12 +298,7 @@ pub(crate) fn local_pdf_reference(
     let details = reader.details(&path, Arc::new(move || stop.is_cancelled()));
     cancel.check()?;
     let details = details.map_err(|_| pdf_error())?;
-    let id = details
-        .doi
-        .as_ref()
-        .map(|doi| Identifier::new("doi", doi.clone()))
-        .or_else(|| details.arxiv.as_ref().map(|id| Identifier::new("arxiv", id.clone())))
-        .or_else(|| details.page_doi.as_ref().map(|doi| Identifier::new("doi", doi.clone())));
+    let id = pdf_identifier(&details);
     let held = engine.kept_pdf(&path, cancel)?;
     let snapshot = engine.snapshot()?;
     let mut matches = snapshot.objects().iter().filter_map(|object| {
@@ -294,18 +323,7 @@ pub(crate) fn local_pdf_reference(
         matches.next().is_none().then(|| found.clone())
     });
     let lookup = if existing.is_none() { id } else { None };
-    let mut fields = crate::write::pdf_fields(&details);
-    let title = path
-        .file_stem()
-        .and_then(|name| name.to_str())
-        .filter(|name| !name.trim().is_empty());
-    fields
-        .entry("title")
-        .or_insert_with(|| json!(title.unwrap_or("Untitled PDF")));
-    if let Some(arxiv) = &details.arxiv {
-        fields.insert("type".into(), json!("article"));
-        fields.insert("number".into(), json!(format!("arXiv:{arxiv}")));
-    }
+    let fields = pdf_draft(Some(&details), &path);
     let record = if let Some(found) = &existing
         && found
             .csl

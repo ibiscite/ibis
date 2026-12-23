@@ -919,6 +919,16 @@ enum PickerWord {
     case previewGoToPage
     case previewHighlight
     case previewInferred
+    case previewLink
+    case previewLinkCancel
+    case previewLinkConfirm
+    case previewLinkCreateConfirm
+    case previewLinkEmpty
+    case previewLinkId
+    case previewLinkLocal
+    case previewLinkSearch
+    case previewLinkTitle
+    case previewLinkUnavailable
     case previewLoading
     case previewMatches
     case previewNextMatch
@@ -1945,6 +1955,16 @@ enum PickerWords {
             .previewGoToPage: "انتقل إلى صفحة",
             .previewHighlight: "حفظ التمييز",
             .previewInferred: "مستنتج",
+            .previewLink: "ربط بمرجع",
+            .previewLinkCancel: "إلغاء",
+            .previewLinkConfirm: "ربط",
+            .previewLinkCreateConfirm: "إنشاء وربط",
+            .previewLinkEmpty: "لا توجد مراجع مطابقة",
+            .previewLinkId: "المعرّف مطابق",
+            .previewLinkLocal: "مكتبة Ibis",
+            .previewLinkSearch: "ابحث في المراجع",
+            .previewLinkTitle: "العنوان مطابق",
+            .previewLinkUnavailable: "المكتبة المحددة غير متاحة. لا يزال بإمكانك استخدام المراجع المحفوظة في Ibis.",
             .previewLoading: "جارٍ فتح ملف PDF…",
             .previewMatches: "النتائج",
             .previewNextMatch: "النتيجة التالية",
@@ -2903,6 +2923,16 @@ enum PickerWords {
             .previewGoToPage: "Go to Page",
             .previewHighlight: "Save Highlight",
             .previewInferred: "Inferred",
+            .previewLink: "Link to Reference",
+            .previewLinkCancel: "Cancel",
+            .previewLinkConfirm: "Link",
+            .previewLinkCreateConfirm: "Create and Link",
+            .previewLinkEmpty: "No matching references",
+            .previewLinkId: "Matching identifier",
+            .previewLinkLocal: "Ibis Library",
+            .previewLinkSearch: "Search references",
+            .previewLinkTitle: "Matching title",
+            .previewLinkUnavailable: "The selected library is unavailable. You can still use references saved in Ibis.",
             .previewLoading: "Opening PDF…",
             .previewMatches: "Matches",
             .previewNextMatch: "Next Match",
@@ -3861,6 +3891,16 @@ enum PickerWords {
             .previewGoToPage: "Ir a la página",
             .previewHighlight: "Guardar resaltado",
             .previewInferred: "Inferido",
+            .previewLink: "Vincular a una referencia",
+            .previewLinkCancel: "Cancelar",
+            .previewLinkConfirm: "Vincular",
+            .previewLinkCreateConfirm: "Crear y vincular",
+            .previewLinkEmpty: "No hay referencias que coincidan",
+            .previewLinkId: "Coincide el identificador",
+            .previewLinkLocal: "Biblioteca de Ibis",
+            .previewLinkSearch: "Buscar referencias",
+            .previewLinkTitle: "Coincide el título",
+            .previewLinkUnavailable: "La biblioteca seleccionada no está disponible. Puedes seguir usando las referencias guardadas en Ibis.",
             .previewLoading: "Abriendo PDF…",
             .previewMatches: "Coincidencias",
             .previewNextMatch: "Coincidencia siguiente",
@@ -4819,6 +4859,16 @@ enum PickerWords {
             .previewGoToPage: "ページに移動",
             .previewHighlight: "ハイライトを保存",
             .previewInferred: "推定",
+            .previewLink: "参考文献にリンク",
+            .previewLinkCancel: "キャンセル",
+            .previewLinkConfirm: "リンク",
+            .previewLinkCreateConfirm: "作成してリンク",
+            .previewLinkEmpty: "一致する参考文献はありません",
+            .previewLinkId: "識別子が一致",
+            .previewLinkLocal: "Ibis ライブラリ",
+            .previewLinkSearch: "参考文献を検索",
+            .previewLinkTitle: "タイトルが一致",
+            .previewLinkUnavailable: "選択したライブラリは利用できません。Ibis に保存した参考文献は引き続き使用できます。",
             .previewLoading: "PDFを開いています…",
             .previewMatches: "検索結果",
             .previewNextMatch: "次の検索結果",
@@ -5777,6 +5827,16 @@ enum PickerWords {
             .previewGoToPage: "前往页面",
             .previewHighlight: "保存高亮",
             .previewInferred: "推断值",
+            .previewLink: "关联参考文献",
+            .previewLinkCancel: "取消",
+            .previewLinkConfirm: "关联",
+            .previewLinkCreateConfirm: "新建并关联",
+            .previewLinkEmpty: "没有匹配的参考文献",
+            .previewLinkId: "标识符匹配",
+            .previewLinkLocal: "Ibis 文献库",
+            .previewLinkSearch: "搜索参考文献",
+            .previewLinkTitle: "标题匹配",
+            .previewLinkUnavailable: "所选文献库不可用。你仍可使用保存在 Ibis 中的参考文献。",
             .previewLoading: "正在打开 PDF…",
             .previewMatches: "匹配项",
             .previewNextMatch: "下一个匹配项",

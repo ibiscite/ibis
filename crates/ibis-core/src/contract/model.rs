@@ -576,6 +576,12 @@ impl Snapshot {
         self.retired == other.retired
     }
 
+    /// Follow reviewed merges in this publication.
+    pub fn resolve_record(&self, id: &ItemRef) -> Option<&SnapshotObject> {
+        self.get(id)
+            .or_else(|| self.get(self.retired.get(&id.opaque_reference())?))
+    }
+
     /// Resolve a manuscript identity against this publication only. Missing,
     /// disputed and trashed records leave the embedded snapshot in charge.
     pub fn cited_record(&self, uri: &str) -> Option<&Record> {
