@@ -2018,20 +2018,18 @@ impl Picker {
             .build();
         notice_line.append(&notice_fix);
         notice_line.append(&notice_dismiss);
-        use ibis_engine::picker::layout::{PICKER_BANDS, PickerBand};
+        use ibis_engine::picker::layout::{PICKER_FOOTER, PickerFooterBand};
         let shelf_home = gtk::Box::new(gtk::Orientation::Vertical, 0);
         shelf_home.append(&details_button);
-        for band in PICKER_BANDS {
+        content.append(&suggestion.row);
+        content.append(&divider(suggestion.row.upcast_ref()));
+        content.append(&hint);
+        content.append(&result_stack);
+        for band in PICKER_FOOTER {
             match band {
-                PickerBand::Search => {
-                    content.append(&suggestion.row);
-                    content.append(&divider(suggestion.row.upcast_ref()));
-                    content.append(&hint);
-                }
-                PickerBand::Results => content.append(&result_stack),
-                PickerBand::Shelf => content.append(&shelf_home),
-                PickerBand::Notice => content.append(&notice_line),
-                PickerBand::Actions => {
+                PickerFooterBand::Notice => content.append(&notice_line),
+                PickerFooterBand::Citation => content.append(&shelf_home),
+                PickerFooterBand::Actions => {
                     content.append(&divider(delivery.upcast_ref()));
                     content.append(&delivery);
                     content.append(&divider(format.footer.upcast_ref()));

@@ -49,8 +49,8 @@ extension PickerStore {
         // The engine can publish a notice before SwiftUI installs its buttons.
         let notices = shownNoticeCommands.filter { anchors[.noticeAction($0)] != nil }.map { PickerControl.notice($0) }
         let fixes = screenRecordingFixes.map { PickerControl.clientFix($0) }
-        let earlierControls = scope + filters + fixes + additionControls.map(PickerControl.addition)
-        let order = earlierControls + noMatches + [.citation] + notices + [.format, .actions, .delivery]
+        let earlierControls = scope + filters + additionControls.map(PickerControl.addition)
+        let order = earlierControls + noMatches + fixes + notices + [.citation, .format, .actions, .delivery]
         guard let next = order.first(where: { canHoldFocus($0, focused: nil) }) else { return false }
         moveKeyboardFocus(to: next)
         return true

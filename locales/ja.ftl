@@ -999,7 +999,6 @@ picker-apply = 適用
 picker-tip-page = 次回は { $key } でページを編集できます。
 picker-tip-add = 次回は { $key } で参考文献を追加できます。
 picker-tip-actions = 次回は { $key } で「{ -commands-name }」を開けます。
-picker-tip-card-title = ヒント
 picker-tip-card-commands = 検索フィールドに「>」を入力すると、コマンドを実行できます。
 picker-tip-card-peek = プレビューでは、ピッカーの横に参考文献の詳細とPDFが表示されます。
 picker-tip-card-details = 引用をクリックすると、ページや前後のテキストを追加できます。

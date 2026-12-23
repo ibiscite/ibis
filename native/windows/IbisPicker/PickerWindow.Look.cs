@@ -25,6 +25,9 @@ public sealed partial class PickerWindow
         role.CompareTo(CollapseRole.Sample) <= 0
         && SearchArea.ActualWidth <= LayoutTokens.PickerCompactDesktopWidth * TextFactor * appearance.TextScaleFactor;
 
+    // Below what Search leads with and the body, which takes the space left over.
+    private static int FooterRow(PickerFooterBand band) => 2 + (int)band;
+
     // Constrain the virtualized list inside the opening frame. On a short
     // display the outer scroller can still reveal a wrapped footer.
     private void FitBody(object sender, SizeChangedEventArgs args)
@@ -60,15 +63,11 @@ public sealed partial class PickerWindow
         ReferencesBadge.SizeChanged += (_, args) =>
             ReferencesBadge.CornerRadius = Themed.FullRadius(args.NewSize.Height);
         SearchArea.SizeChanged += (_, _) => ShowSearchTools();
-        Grid.SetRow(SuggestionArea, (int)PickerBand.Search);
-        Grid.SetRow(FormatError, (int)PickerBand.Search);
-        Grid.SetRow(Results, (int)PickerBand.Results);
-        Grid.SetRow(EmptyLibrary, (int)PickerBand.Results);
-        Grid.SetRow(CitationDetailsArea, (int)PickerBand.Results);
-        Grid.SetRow(FormatArea, (int)PickerBand.Results);
-        Grid.SetRow(PreviewStrip, (int)PickerBand.Shelf);
-        Grid.SetRow(NoticeBar, (int)PickerBand.Notice);
-        Grid.SetRow(CitationFooter, (int)PickerBand.Actions);
+        foreach (var body in new FrameworkElement[] { Results, EmptyLibrary, CitationDetailsArea, FormatArea })
+            Grid.SetRow(body, 1);
+        Grid.SetRow(NoticeBar, FooterRow(PickerFooterBand.Notice));
+        Grid.SetRow(PreviewStrip, FooterRow(PickerFooterBand.Citation));
+        Grid.SetRow(CitationFooter, FooterRow(PickerFooterBand.Actions));
         BodyViewport.SizeChanged += FitBody;
         foreach (var band in PickerBody.Children.OfType<FrameworkElement>())
             band.SizeChanged += FitBody;

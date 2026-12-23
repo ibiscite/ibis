@@ -29,7 +29,7 @@ space to the field and its error.
 
 | Surface | Size |
 | --- | --- |
-| Picker | 640 wide on the Mac, 680 on Windows and GNOME; results up to 432 high |
+| Picker | 640 wide on the Mac, 680 on Windows and GNOME; 432 high |
 | Compact and Large picker | 560 wide on the Mac and 600 elsewhere; 760 × 600 |
 | Settings | 760 × 540 (840 wide on Windows), minimum 320 × 240; the sidebar folds below 680 |
 | Welcome | 760 × 520 |
@@ -61,7 +61,7 @@ Place messages so that nothing is said twice. [Messages](../patterns.md#messages
 holds the kinds, order and words.
 
 - A blocked library (missing, unreadable or not chosen) owns the body with one fix. Search, the citation and the action row hide.
-- A tip, a failed refresh that still has usable references, a refused citation, or a copy where a paste was expected has one place: above the action row.
+- A tip, a failed refresh that still has usable references, a refused citation, or a copy where a paste was expected has one place: under the results, above the citation and the action row.
 - "No matches" keeps its heading, even when another message shows.
 - Standing state is never a message: the main button already says Copy when pasting is off, and Settings › Shortcuts says when the global shortcut is unavailable.
 - A resumed draft says nothing unless the destination app changed; then it offers Start Over.

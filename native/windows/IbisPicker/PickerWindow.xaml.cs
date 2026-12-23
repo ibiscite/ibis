@@ -1113,7 +1113,7 @@ public sealed partial class PickerWindow : Window
         FormatArea.Visibility = formatOpen ? Visibility.Visible : Visibility.Collapsed;
         CitationDetailsArea.Visibility = detailsOpen ? Visibility.Visible : Visibility.Collapsed;
         SuggestionArea.Visibility = mode == PickerMode.Results ? Visibility.Visible : Visibility.Collapsed;
-        Grid.SetRow(PreviewStrip, (int)(detailsOpen ? PickerBand.Search : PickerBand.Shelf));
+        Grid.SetRow(PreviewStrip, detailsOpen ? 0 : FooterRow(PickerFooterBand.Citation));
         ShelfChevron.Glyph = detailsOpen ? "\uE70E" : "\uE70D";
         ShowResultsArea();
         ShowFooter();

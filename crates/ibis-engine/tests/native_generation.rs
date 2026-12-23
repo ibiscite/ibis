@@ -139,6 +139,7 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
     fs::write(
         directory.join("layout.json"),
         serde_json::to_vec(&serde_json::json!({
+            "footer": picker::layout::PICKER_FOOTER,
             "frames": frames,
             "tokens": ibis_engine::picker::layout::TOKENS,
             "collapse": ibis_engine::picker::layout::COLLAPSE_ORDER,

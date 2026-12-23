@@ -276,7 +276,6 @@ picker-apply = طبّق
 picker-tip-page = في المرة القادمة، اضغط { $key } لتعديل الصفحة.
 picker-tip-add = في المرة القادمة، اضغط { $key } لإضافة مرجع.
 picker-tip-actions = في المرة القادمة، اضغط { $key } لفتح { -commands-name }.
-picker-tip-card-title = هل تعلم؟
 picker-tip-card-commands = اكتب > في البحث لتشغيل أي أمر.
 picker-tip-card-peek = تعرض «نظرة» تفاصيل المرجع وملف PDF بجانب المنتقي.
 picker-tip-card-details = انقر الاستشهاد لإضافة صفحة أو كلمات حوله.
