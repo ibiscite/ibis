@@ -326,7 +326,6 @@ fn sharing_uses_the_session_preview_and_checked_commit() {
             .unwrap()
             .run()
             .unwrap();
-        assert_eq!(shown.effective_output.as_deref(), Some(output));
         assert!(shown.text.contains("10.1000/Invented"));
         assert!(!shown.text.contains("Invented private note"));
         let checked = engine

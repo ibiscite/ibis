@@ -2171,8 +2171,7 @@ internal sealed class FindingCodeConverter : JsonConverter<FindingCode>
 }
 
 public sealed partial record FormDetails(
-    [property: JsonPropertyName("forms"), JsonRequired] FormOption[] Forms,
-    [property: JsonPropertyName("current_form")] CitationForm? CurrentForm = null);
+    [property: JsonPropertyName("forms"), JsonRequired] FormOption[] Forms);
 
 public sealed partial record FormOption(
     [property: JsonPropertyName("form"), JsonRequired] CitationForm Form,
@@ -2282,16 +2281,11 @@ public sealed partial record FreePdf(
     [property: JsonPropertyName("version")] string? Version = null);
 
 public sealed partial record HomeAction(
-    [property: JsonPropertyName("accessible_name"), JsonRequired] string AccessibleName,
-    [property: JsonPropertyName("accessible_name_id"), JsonRequired] string AccessibleNameId,
     [property: JsonPropertyName("consent"), JsonRequired] Confirmation Consent,
     [property: JsonPropertyName("help"), JsonRequired] string Help,
-    [property: JsonPropertyName("help_id"), JsonRequired] string HelpId,
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("label_id"), JsonRequired] string LabelId,
     [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
-    [property: JsonPropertyName("short_label"), JsonRequired] string ShortLabel,
-    [property: JsonPropertyName("short_label_id"), JsonRequired] string ShortLabelId,
     [property: JsonPropertyName("target"), JsonRequired] HomeTarget Target);
 
 public sealed partial record HomeAddition(
@@ -2938,7 +2932,6 @@ public sealed partial record HomeWords(
     [property: JsonPropertyName("pack_numbered"), JsonRequired] string PackNumbered,
     [property: JsonPropertyName("pack_zip"), JsonRequired] string PackZip,
     [property: JsonPropertyName("paste_to_add"), JsonRequired] string PasteToAdd,
-    [property: JsonPropertyName("reading_list"), JsonRequired] string ReadingList,
     [property: JsonPropertyName("recopy"), JsonRequired] string Recopy,
     [property: JsonPropertyName("reference_input"), JsonRequired] string ReferenceInput,
     [property: JsonPropertyName("references_filename"), JsonRequired] string ReferencesFilename,
