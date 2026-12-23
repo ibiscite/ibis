@@ -2,7 +2,7 @@
 //! PATH is a stand-in that records being run, which completion must never do.
 #![cfg(all(test, unix))]
 
-use ibis_engine::test_support::TestHome;
+use ibis_engine::test_support::{TestHome, has_program};
 use std::{os::unix::fs::PermissionsExt, path::Path};
 
 /// A line up to the cursor, one candidate it must offer and one it must not.
@@ -32,9 +32,10 @@ while read -l line
 end"#;
 
 // Zsh completes only inside its line editor, so a widget runs in a pseudoterminal.
+// `-d` leaves out the computer's own setup, which can stop to ask a question.
 const ZSH: &str = r#"zmodload zsh/zpty
 answer() { local n=0; while [[ ! -s done ]] && ((n++ < 200)); do sleep 0.05; zpty -r -t z x; done; rm -f done }
-zpty -b z zsh -i; answer
+zpty -b z zsh -d -i; answer
 while IFS= read -r line; do
   print -rn -- "$line" > line; zpty -n -w z $'\C-X'; answer
   print -r -- "${(j:|:)${(f)"$(<found)"}}"
@@ -47,13 +48,7 @@ zle -N probe; bindkey '^X' probe; print x > $root/done"#;
 fn completes(shell: &str, driver: &str) {
     let home = TestHome::new().unwrap();
     let root = home.path();
-    if !home
-        .command(shell)
-        .arg("--version")
-        .output()
-        .is_ok_and(|out| out.status.success())
-    {
-        eprintln!("{shell} not found; its completions are skipped");
+    if !has_program(shell) {
         return;
     }
     let write = |name: &str, text: &str| std::fs::write(root.join(name), text).unwrap();

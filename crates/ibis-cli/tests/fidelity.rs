@@ -2,20 +2,12 @@
 //! `.bib` file must match the one rendered from Ibis's CSL-JSON export, with
 //! exact expectations for the one title Pandoc recases during BibTeX import.
 //!
-//! Requires `pandoc` on PATH. Skipped when it is missing, unless
-//! `IBIS_REQUIRE_PANDOC=1` is set (as in CI), in which case it fails.
+//! Requires `pandoc` on PATH.
 #![cfg(test)]
 
-use ibis_engine::test_support::TestHome;
+use ibis_engine::test_support::{TestHome, has_program};
 use std::path::Path;
 use std::process::Command;
-
-fn pandoc_available() -> bool {
-    Command::new("pandoc")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success())
-}
 
 fn render(bibliography: &Path) -> String {
     let doc = Path::new(env!("CARGO_TARGET_TMPDIR")).join("fidelity-doc.md");
@@ -43,12 +35,7 @@ fn known_pandoc_quirks(text: &str) -> String {
 
 #[test]
 fn bibliography_from_csl_export_matches_original_bibtex() {
-    if !pandoc_available() {
-        assert!(
-            std::env::var("IBIS_REQUIRE_PANDOC").is_err(),
-            "pandoc is required but not installed"
-        );
-        eprintln!("pandoc not found; fidelity comparison skipped");
+    if !has_program("pandoc") {
         return;
     }
     let bib = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/bibtex/fidelity.bib");
@@ -145,11 +132,7 @@ fn pandoc_reads_back_keys_prefixes_and_suffixes_exactly() {
     use ibis_core::contract::*;
     use ibis_engine::{Cancellation, Engine};
     use std::sync::Arc;
-    if !pandoc_available() {
-        assert!(
-            std::env::var("IBIS_REQUIRE_PANDOC").is_err(),
-            "pandoc is required but not installed"
-        );
+    if !has_program("pandoc") {
         return;
     }
     let cases = [
@@ -232,12 +215,7 @@ fn pandoc_reads_back_keys_prefixes_and_suffixes_exactly() {
 /// libraries Ibis reads, and Pandoc renders it as it renders the `.bib`.
 #[test]
 fn pandoc_filter_renders_what_the_bib_renders() {
-    if !pandoc_available() {
-        assert!(
-            std::env::var("IBIS_REQUIRE_PANDOC").is_err(),
-            "pandoc is required but not installed"
-        );
-        eprintln!("pandoc not found; filter comparison skipped");
+    if !has_program("pandoc") {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

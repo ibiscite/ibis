@@ -8,6 +8,27 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use tempfile::TempDir;
 
+/// Whether a test can use an outside tool. On GitHub a missing tool fails the
+/// test, so a check never passes there without checking anything.
+pub fn usable(tool: &str, found: bool) -> bool {
+    assert!(found || std::env::var_os("CI").is_none(), "{tool} is missing on GitHub");
+    if !found {
+        eprintln!("{tool} is missing; this check is skipped");
+    }
+    found
+}
+
+/// Whether `program` runs here, by the rule of [`usable`].
+pub fn has_program(program: &str) -> bool {
+    let run = std::process::Command::new(program).arg("--version").output();
+    usable(program, run.is_ok_and(|output| output.status.success()))
+}
+
+/// The pinned PDFium library, by the rule of [`usable`].
+pub fn has_pdfium() -> bool {
+    usable("PDFium (IBIS_PDFIUM)", std::env::var_os("IBIS_PDFIUM").is_some())
+}
+
 /// A scratch folder under its real path: macOS links /var, and Ibis never
 /// follows a link to a library or an attachment.
 pub fn scratch() -> io::Result<TempDir> {

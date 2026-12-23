@@ -258,7 +258,7 @@ fn options(query: &str) -> Result<CaywRequest, Refusal> {
             "clipboard" => clipboard = truthy(&value)?,
             "probe" => probe = truthy(&value)?,
             // Window behaviour with no meaning for a picker that is already a
-            // window of its own; docs/parity.md lists them as excluded.
+            // window of its own.
             "minimize" | "texstudio" | "select" | "application" => {}
             // Asking for this and being given something else would be a lie.
             _ => return Err(Refusal::Option),
@@ -286,7 +286,7 @@ fn key(syntax: &str, command: Option<&str>) -> CaywOutput {
     })
 }
 
-/// One row per format in docs/parity.md. A command the syntax cannot write is
+/// One row per format. A command the syntax cannot write is
 /// refused rather than swapped for one it can.
 fn output(format: &str, command: Option<&str>, brackets: bool) -> Result<(CaywOutput, CitationForm), Refusal> {
     use CitationForm::{BibliographyOnly, Narrative, Normal};

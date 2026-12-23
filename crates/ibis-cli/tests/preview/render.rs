@@ -76,9 +76,8 @@ fn pdfium_extractor_parity() {
 
 #[test]
 fn persistent_document_and_reopened_export() {
-    if std::env::var_os("IBIS_PDFIUM").is_none() {
+    if !ibis_engine::test_support::has_pdfium() {
         assert_eq!(renderer(paper()).err(), Some(RenderError::Unavailable));
-        eprintln!("PDFium Unavailable");
         return;
     }
     assert_eq!(renderer(locked()).err(), Some(RenderError::Password));
@@ -165,7 +164,7 @@ fn persistent_document_and_reopened_export() {
 
 #[test]
 fn tiles_are_bgra_and_meet_exactly_even_on_a_rotated_crop() {
-    if std::env::var_os("IBIS_PDFIUM").is_none() {
+    if !ibis_engine::test_support::has_pdfium() {
         return;
     }
     let mut child = renderer(paper()).unwrap();
@@ -236,7 +235,7 @@ fn tiles_are_bgra_and_meet_exactly_even_on_a_rotated_crop() {
 #[test]
 fn nested_images_use_page_coordinates_and_respect_decode_limits() {
     use lopdf::{Document, Stream, dictionary};
-    if std::env::var_os("IBIS_PDFIUM").is_none() {
+    if !ibis_engine::test_support::has_pdfium() {
         return;
     }
     let nested = |width| {
