@@ -120,20 +120,20 @@ fn session_shares_a_revision_until_last_close_and_disconnect() {
     let PreviewResult::Print(staged) = finish(&mut window, print).unwrap() else {
         panic!("expected the open revision for Print");
     };
-    let staged_bytes = std::fs::read(staged.path()).unwrap();
+    let staged_bytes = std::fs::read(&staged).unwrap();
     assert_eq!(staged_bytes, paper());
     let staged_pdf = lopdf::Document::load_mem(&staged_bytes).unwrap();
     assert_eq!(staged_pdf.get_pages().len(), 5);
     let rotated = staged_pdf.get_dictionary(staged_pdf.get_pages()[&5]).unwrap();
     assert_eq!(rotated.get(b"Rotate").unwrap().as_i64().unwrap(), 90);
-    let staged_path = staged.path().to_owned();
+    let staged_path = staged.to_path_buf();
     drop(staged);
     assert!(!staged_path.exists());
     let range = window.start(b, 1, PreviewWork::Print(Some(vec![2, 5]))).unwrap();
     let PreviewResult::Print(range) = finish(&mut window, range).unwrap() else {
         panic!("expected physical pages 2 and 5");
     };
-    let range_pdf = lopdf::Document::load(range.path()).unwrap();
+    let range_pdf = lopdf::Document::load(&range).unwrap();
     let pages = range_pdf.get_pages();
     assert_eq!(pages.len(), 2);
     assert!(range_pdf.extract_text(&[1]).unwrap().contains("Left tide"));
