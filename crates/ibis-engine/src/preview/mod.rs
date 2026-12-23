@@ -138,7 +138,8 @@ pub enum PreviewWork {
     Link(Box<shell::link::Task>),
     Contents,
     ReadPage(u32),
-    Labels,
+    /// The printed page numbers of a PDF with this many pages.
+    Labels(u32),
     Inspect {
         start: u32,
         end: u32,
@@ -161,7 +162,6 @@ pub enum PreviewResult {
     Restored {
         doc: Arc<PreviewDocument>,
         binding: shell::link::Binding,
-        labels: Option<Vec<Option<String>>>,
     },
     Link(Box<shell::link::Dialog>),
     Cited(Box<contract::PreviewReply>),
@@ -340,19 +340,18 @@ impl Document {
         }
         if let PreviewWork::Link(job) = task {
             let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
-            let pages = job.doc.pages;
-            let need_labels = job.need_labels;
-            let mut result = job.run(engine, cancel, deadline, || {
+            let result = job.run(engine, cancel, deadline, || {
                 engine
                     .pdf_reader()?
                     .snapshot_details(self.snapshot.clone(), &stopped)
                     .ok()
             })?;
-            if need_labels && let PreviewResult::Restored { labels, .. } = &mut result {
-                *labels = Some(self.labels(engine, pages, &stopped));
-                cancel.check()?;
-            }
             return Ok(result);
+        }
+        if let PreviewWork::Labels(pages) = task {
+            let labels = self.labels(engine, pages, &|| cancel.is_cancelled() || Instant::now() >= deadline);
+            cancel.check()?;
+            return Ok(PreviewResult::Labels(labels));
         }
         let mut guard = self.renderer.recover_lock();
         let renderer = guard.as_mut().ok_or(PreviewError::Stale)?;
@@ -360,6 +359,7 @@ impl Document {
         let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
         let request = match task {
             PreviewWork::Link(_)
+            | PreviewWork::Labels(_)
             | PreviewWork::Open(_)
             | PreviewWork::OpenConfigured { .. }
             | PreviewWork::Print(None) => {
@@ -368,11 +368,6 @@ impl Document {
             PreviewWork::Print(Some(pages)) => {
                 let output = renderer.call(Request::Export(pages), &stopped)?;
                 return stage_print(&output.bytes, cancel);
-            }
-            PreviewWork::Labels => {
-                let labels = self.labels(engine, renderer.pages(), &stopped);
-                cancel.check()?;
-                return Ok(PreviewResult::Labels(labels));
             }
             PreviewWork::ReadPage(n) => {
                 let info = page(renderer, n, &stopped)?;

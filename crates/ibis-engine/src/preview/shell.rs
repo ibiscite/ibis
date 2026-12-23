@@ -552,7 +552,7 @@ impl Shell {
                         ReplyTo::ShareRegion,
                     )
                 } else if (citing || matches!(act.action, Action::Highlight)) && view.labels.is_none() {
-                    (PreviewWork::Labels, ReplyTo::Act(act))
+                    (PreviewWork::Labels(count), ReplyTo::Act(act))
                 } else {
                     let turn = view.action(act, &mut cx)?;
                     return self.dispatch(doc, turn, ReplyTo::Cite, None);
@@ -683,16 +683,25 @@ impl Shell {
     ) -> Result<Reply, EngineError> {
         match turn {
             link::Turn::Ready(reply) => Ok(reply),
-            link::Turn::Work(task) => {
-                let started = self.start(doc, PreviewWork::Link(task), reply)?;
-                if let (Some(id), Reply::Started { job }) = (continuation, &started) {
-                    let pending = self.pending.remove(job).ok_or_else(unavailable)?;
-                    self.pending.insert(id, pending);
-                    return Ok(Reply::Started { job: id });
-                }
-                Ok(started)
-            }
+            link::Turn::Work(task) => self.resume(doc, PreviewWork::Link(task), reply, continuation),
         }
+    }
+
+    /// Starts work that answers an earlier request under its own number.
+    fn resume(
+        &mut self,
+        doc: u64,
+        work: PreviewWork,
+        reply: ReplyTo,
+        continuation: Option<u64>,
+    ) -> Result<Reply, EngineError> {
+        let started = self.start(doc, work, reply)?;
+        if let (Some(id), Reply::Started { job }) = (continuation, &started) {
+            let pending = self.pending.remove(job).ok_or_else(unavailable)?;
+            self.pending.insert(id, pending);
+            return Ok(Reply::Started { job: id });
+        }
+        Ok(started)
     }
 
     fn start(&mut self, doc: u64, work: PreviewWork, reply: ReplyTo) -> Result<Reply, EngineError> {
@@ -1074,6 +1083,10 @@ impl Shell {
                         Action::Cite | Action::CiteSelection | Action::CopyWithCitation
                     )
                 {
+                    if view.labels.is_none() {
+                        let pages = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
+                        return self.resume(pending.doc, PreviewWork::Labels(pages), ReplyTo::Act(act), Some(id));
+                    }
                     let turn = view.action(act, cx)?;
                     return self.dispatch(pending.doc, turn, ReplyTo::Cite, Some(id));
                 }

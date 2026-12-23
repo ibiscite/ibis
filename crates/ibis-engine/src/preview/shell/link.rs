@@ -127,7 +127,6 @@ pub(super) enum Turn {
 
 pub struct Task {
     pub(in crate::preview) doc: Arc<PreviewDocument>,
-    pub(in crate::preview) need_labels: bool,
     settings: PathBuf,
     session: LibrarySession,
     operation: Operation,
@@ -174,11 +173,7 @@ impl Task {
                 provider: engine.manager_counterpart(item),
                 zotero: reveal(engine, ItemSelector::Id(item.clone())),
             };
-            Ok(PreviewResult::Restored {
-                doc,
-                binding,
-                labels: None,
-            })
+            Ok(PreviewResult::Restored { doc, binding })
         };
         let notice = match self.operation {
             Operation::Search(mut dialog, query) => {
@@ -207,7 +202,7 @@ impl Task {
                     Arc::make_mut(&mut doc),
                     expected.as_deref(),
                     choice,
-                    cancel,
+                    || cancel.is_cancelled() || Instant::now() >= deadline,
                 )?;
                 return linked(doc, saved);
             }
@@ -270,7 +265,6 @@ impl View {
     ) -> Box<Task> {
         Box::new(Task {
             doc: info.clone(),
-            need_labels: self.labels.is_none(),
             settings: settings.into(),
             session: self.links.clone(),
             operation,
@@ -307,18 +301,10 @@ impl View {
         result: PreviewResult,
     ) -> Result<Reply, EngineError> {
         let info = self.authorize(cx.engine)?;
-        if let PreviewResult::Restored {
-            doc: restored,
-            binding,
-            labels,
-        } = result
-        {
+        if let PreviewResult::Restored { doc: restored, binding } = result {
             self.info = Some(restored);
             self.linked = Some(binding);
             self.dialog = None;
-            if labels.is_some() {
-                self.labels = labels;
-            }
             return self.linked(doc);
         }
         if info.source.reference.is_some() {

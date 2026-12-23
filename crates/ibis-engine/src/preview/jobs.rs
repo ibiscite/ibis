@@ -139,7 +139,7 @@ impl PreviewSession {
             + if opening
                 || matches!(
                     work,
-                    PreviewWork::Link(_) | PreviewWork::Print(_) | PreviewWork::Labels | PreviewWork::ReadPage(_)
+                    PreviewWork::Link(_) | PreviewWork::Print(_) | PreviewWork::Labels(_) | PreviewWork::ReadPage(_)
                 )
             {
                 OPEN_TIME
@@ -231,7 +231,9 @@ impl PreviewSession {
                         .and_then(|doc| doc.run(work, &engine, &cancel, deadline))
                         .map(Completion::PageWork),
                 };
-                send(if Instant::now() >= deadline {
+                // A saved link is reported as saved, however late.
+                let saved = matches!(completion, Ok(Completion::PageWork(PreviewResult::Restored { .. })));
+                send(if Instant::now() >= deadline && !saved {
                     Err(RenderError::Timeout.into())
                 } else {
                     completion

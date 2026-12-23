@@ -36,8 +36,9 @@ fn lookup(db: &Connection, doc: &PreviewDocument) -> Result<Option<String>, Engi
 
 pub(super) fn prior(settings: &Path, doc: &PreviewDocument) -> Result<Option<String>, EngineError> {
     match LocalLibrary::existing(&crate::settings::library_root(settings)?)? {
-        Some(db) => lookup(&db, doc),
-        None => Ok(None),
+        // A library that no Reader has linked from yet may not have the table.
+        Some(db) if db.table_exists(None, "reader_links").map_err(unavailable)? => lookup(&db, doc),
+        _ => Ok(None),
     }
 }
 
@@ -85,7 +86,7 @@ pub(super) fn save(
     doc: &mut PreviewDocument,
     prior: Option<&str>,
     choice: Choice,
-    cancel: &Cancellation,
+    stopped: impl Fn() -> bool,
 ) -> Result<String, EngineError> {
     // Reject a stale search result before even creating the device store.
     let snapshot = publication.engine.snapshot()?;
@@ -138,7 +139,10 @@ pub(super) fn save(
         params![source.identity.as_str(), doc.revision.as_str(), saved],
     )
     .map_err(unavailable)?;
-    cancel.check()?;
+    // Past this point the link is saved, and the answer has to say so.
+    if stopped() {
+        return Err(ErrorCode::Cancelled.into());
+    }
     tx.commit().map_err(unavailable)?;
     doc.source = source;
     Ok(saved)

@@ -96,7 +96,8 @@ impl Sheet {
         let rows = gtk::StringList::new(&[]);
         let selection = gtk::SingleSelection::new(Some(rows.clone()));
         selection.set_autoselect(false);
-        selection.set_can_unselect(true);
+        // Only the engine clears the choice.
+        selection.set_can_unselect(false);
         let list = gtk::ListView::new(Some(selection.clone()), Some(crate::ibis_window::reference_rows(true)));
         let scroll = gtk::ScrolledWindow::builder()
             .vexpand(true)

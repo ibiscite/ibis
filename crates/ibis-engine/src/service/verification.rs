@@ -213,7 +213,12 @@ impl ConfirmedWork {
             .zip(data.author.as_ref())
             .is_some_and(|(a, b)| a != b);
         let year_changed = self.year.zip(data.year).is_some_and(|(a, b)| a != b);
-        !title.is_empty() && data.title.as_ref() == Some(&title) && !(author_changed && year_changed)
+        if title.is_empty() {
+            // Nothing in the title to compare, so everything else has to be the same.
+            let now = Self::read(record);
+            return (&self.title, &self.author, self.year) == (&now.title, &now.author, now.year);
+        }
+        data.title.as_ref() == Some(&title) && !(author_changed && year_changed)
     }
 }
 

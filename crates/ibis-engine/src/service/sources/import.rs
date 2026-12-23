@@ -305,7 +305,7 @@ impl LocalLibrary {
                     base = Some(serde_json::from_str(&previous).map_err(unavailable)?);
                 }
                 if let Some(base) = base {
-                    let saved = (read_only && view != LibraryView::Reader).then(|| record.clone());
+                    let saved = read_only.then(|| record.clone());
                     match (incoming.apply(&mut record, Some(&base)), saved) {
                         // One field awaiting review in the app costs a command
                         // only that record's news, never every other edit.

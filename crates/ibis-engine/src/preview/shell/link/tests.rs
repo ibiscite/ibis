@@ -835,10 +835,15 @@ fn cite_joins_restore_and_gets_its_own_reply() {
             continue;
         }
         assert!(matches!(restored, Reply::Linked { .. }));
-        assert!(matches!(reply, Reply::Started { job } if job == cite));
-        rx.recv_timeout(OPEN_TIME).unwrap();
-        assert_eq!(shell.ready(), [cite]);
-        let text = copied(shell.finish(cite, &mut f.context()).unwrap());
+        // The printed page numbers, then the citation.
+        let mut reply = reply;
+        for _ in 0..2 {
+            assert!(matches!(reply, Reply::Started { job } if job == cite));
+            rx.recv_timeout(OPEN_TIME).unwrap();
+            assert_eq!(shell.ready(), [cite]);
+            reply = shell.finish(cite, &mut f.context()).unwrap();
+        }
+        let text = copied(reply);
         assert!(text.contains("xiv") && text.contains("Vale"), "{text}");
         assert_eq!(text.contains("xiii"), matches!(action, Action::Cite), "{text}");
         assert_eq!(text.contains("East wind"), matches!(action, Action::CopyWithCitation));
@@ -1088,4 +1093,35 @@ fn stalled_search_is_cancellable_and_releases_the_link_worker() {
     }
     assert_eq!(dialog(shell.finish(job, &mut f.context()).unwrap()).rows.len(), 1);
     release.send(()).unwrap();
+}
+
+#[test]
+fn a_library_without_the_links_table_opens_as_unlinked() {
+    let f = Fixture::new("@book{a,title={Invented Tides}}");
+    LocalLibrary::connect(f.root.path())
+        .unwrap()
+        .db
+        .execute_batch("DROP TABLE reader_links")
+        .unwrap();
+    let mut view = f.view();
+    assert_eq!(f.begin(&mut view).rows.len(), 1);
+    f.confirm(&mut view);
+    assert!(f.restored().info.unwrap().source.reference.is_some());
+}
+
+#[test]
+fn a_reference_without_a_title_or_doi_keeps_its_link_until_it_changes() {
+    let f = Fixture::new("@book{a,author={Vale, Ada},year={2024}}");
+    let mut view = f.view();
+    f.begin(&mut view);
+    assert_eq!(f.search(&mut view, "Vale").rows.len(), 1);
+    f.send(&mut view, Command::Choose { row: 0 }).unwrap();
+    f.confirm(&mut view);
+    assert!(f.restored().info.unwrap().source.reference.is_some());
+    fs::write(
+        f.root.path().join("voyages.bib"),
+        "@book{a,author={Fen, Rue},year={2024}}",
+    )
+    .unwrap();
+    assert!(f.restored().info.unwrap().source.reference.is_none());
 }
