@@ -470,22 +470,15 @@ pub(crate) fn save_in(
     // the saved record. Keep aliases with the device-local projection.
     let projected = if let Some((item, _)) = edit {
         tx.query_row(
-            "SELECT projection FROM source_links WHERE item=? AND projection IS NOT NULL",
+            "SELECT EXISTS(SELECT 1 FROM source_links WHERE item=? AND projection IS NOT NULL)",
             [&item.key],
-            |row| row.get::<_, String>(0),
+            |row| row.get::<_, bool>(0),
         )
-        .optional()
         .map_err(unavailable)?
     } else {
-        None
+        false
     };
-    if let Some(data) = &projected {
-        let prior: LibraryObject = serde_json::from_str(data).map_err(unavailable)?;
-        if prior.as_record().is_none_or(|record| record.csl != fields) {
-            return Err(ErrorCode::BadInput.into());
-        }
-    }
-    let record = saved_record(library, objects, edit, fields, key)?;
+    let record = saved_record(library, objects, edit, fields, key, projected)?;
     let item = record.id.clone();
     let start = objects.len();
     objects.push(LibraryObject::Record(record));
@@ -503,18 +496,27 @@ pub(crate) fn save_in(
         }));
     }
     for object in &objects[start..] {
-        if projected.is_some() {
-            tx.execute(
-                "UPDATE source_links SET projection=?2 WHERE item=?1 AND projection IS NOT NULL",
-                params![object.id().key, serde_json::to_string(object).map_err(unavailable)?],
-            )
-            .map_err(unavailable)?;
-            merge::save(tx, &link_data(object)?)?;
+        if projected {
+            save_projection(tx, object)?;
         } else {
             merge::save(tx, object)?;
         }
     }
     Ok(item)
+}
+
+/// A key edit and its undo both keep provider fields out of local history.
+pub(crate) fn save_projection(tx: &Connection, object: &LibraryObject) -> Result<()> {
+    let projected = tx
+        .execute(
+            "UPDATE source_links SET projection=?2 WHERE item=?1 AND projection IS NOT NULL",
+            params![object.id().key, serde_json::to_string(object).map_err(unavailable)?],
+        )
+        .map_err(unavailable)?;
+    if projected == 0 {
+        return Err(ErrorCode::BadInput.into());
+    }
+    merge::save(tx, &link_data(object)?)
 }
 #[cfg(test)]
 #[path = "store_tests.rs"]

@@ -16,11 +16,28 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+/// Only valid settings can select My Library on its own. No app selection
+/// (for example, an explicit --file) doesn't open the saved library at all.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum AppChoice {
+    Saved,
+    Linked(LibrarySetting),
+}
+
+impl AppChoice {
+    pub fn source(&self) -> Option<&LibrarySetting> {
+        match self {
+            Self::Saved => None,
+            Self::Linked(source) => Some(source),
+        }
+    }
+}
+
 /// What the app chose, and where that choice was read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct AppLibraries {
     pub app: &'static str,
-    pub source: LibrarySetting,
+    pub choice: AppChoice,
     pub profile: Option<String>,
     pub better_bibtex: bool,
 }
@@ -28,8 +45,7 @@ pub(crate) struct AppLibraries {
 /// Source choices from a single settings read, an explicit request, or both.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Selection {
-    pub chosen: Option<LibrarySetting>,
-    pub saved_only: bool,
+    pub chosen: Option<AppChoice>,
     pub files: Vec<PathBuf>,
     pub adapters: Vec<String>,
     pub adapter_directory: Option<PathBuf>,
@@ -46,21 +62,15 @@ impl Selection {
         granted: bool,
         cancel: &Cancellation,
     ) -> Result<Option<EngineError>, EngineError> {
-        if !self.saved_only && self.chosen.is_none() {
+        let Some(choice) = &self.chosen else {
             return Ok(None);
-        }
+        };
         let (_, path) = crate::settings_backup::settings_file().map_err(|e| EngineError::new(e.code()))?;
         let view = LibraryView::command(granted);
         let configured = engine
             .clone()
             .with_zotero_better_bibtex(self.better_bibtex.unwrap_or(true));
-        configured.open_chosen(
-            &path,
-            self.chosen.as_ref(),
-            self.zotero_profile.as_deref(),
-            view,
-            cancel,
-        )
+        configured.open_chosen(&path, choice.source(), self.zotero_profile.as_deref(), view, cancel)
     }
 }
 
@@ -105,9 +115,9 @@ fn timed_out() -> Failure {
     )
 }
 
-pub(crate) fn load() -> Result<AppLibraries, Failure> {
+pub(crate) fn load(allow_saved: bool) -> Result<AppLibraries, Failure> {
     let (app, path) = crate::settings_backup::settings_file().map_err(|_| missing())?;
-    crate::bounded(move || read(app, &path)?.ok_or_else(missing)).unwrap_or_else(|| Err(timed_out()))
+    crate::bounded(move || read(app, &path, allow_saved)).unwrap_or_else(|| Err(timed_out()))
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -141,14 +151,16 @@ fn stamp(path: &Path) -> Option<Option<Stamp>> {
 /// races it will be noticed by the next request.
 pub(crate) struct Watch {
     file: Option<(&'static str, PathBuf)>,
+    allow_saved: bool,
     stamp: Option<(Option<Stamp>, Option<Stamp>)>,
     pub choice: Result<AppLibraries, Failure>,
     saved: (Option<SystemTime>, Option<Stamp>),
 }
 
 impl Watch {
-    pub fn new() -> Self {
+    pub fn new(allow_saved: bool) -> Self {
         let mut watch = Self {
+            allow_saved,
             file: crate::settings_backup::settings_file().ok(),
             stamp: None,
             choice: Err(missing()),
@@ -163,7 +175,8 @@ impl Watch {
             return false;
         };
         let before = self.stamp.clone();
-        let source = self.choice.as_ref().ok().map(|choice| choice.source.clone());
+        let allow_saved = self.allow_saved;
+        let source = self.choice.as_ref().ok().and_then(|app| app.choice.source()).cloned();
         let previous = self.saved.clone();
         let update = crate::bounded(move || {
             let file = |source| match source {
@@ -183,8 +196,8 @@ impl Watch {
             if now.is_some() && now == before && previous == (saved, file(source)) {
                 return None;
             }
-            let choice = read(app, &path).and_then(|choice| choice.ok_or_else(missing));
-            let current = file(choice.as_ref().ok().map(|c| c.source.clone()));
+            let choice = read(app, &path, allow_saved);
+            let current = file(choice.as_ref().ok().and_then(|app| app.choice.source()).cloned());
             Some((now, (saved, current), choice))
         });
         let Some((now, saved, choice)) = update.unwrap_or_else(|| Some((None, (None, None), Err(timed_out())))) else {
@@ -229,11 +242,10 @@ pub(crate) fn better_bibtex() -> bool {
         .unwrap_or(true)
 }
 
-/// `None` when this app has no settings file at all.
-fn read(app: &'static str, path: &Path) -> Result<Option<AppLibraries>, Failure> {
+fn read(app: &'static str, path: &Path, allow_saved: bool) -> Result<AppLibraries, Failure> {
     let loaded = settings::load(path);
     if loaded.primary_read == PrimaryRead::Missing && loaded.problem.is_none() && !loaded.from_backup {
-        return Ok(None);
+        return Err(missing());
     }
     let settings = loaded.cites().map_err(|problem| {
         let reason = if loaded.from_backup {
@@ -255,22 +267,28 @@ fn read(app: &'static str, path: &Path) -> Result<Option<AppLibraries>, Failure>
             ),
         )
     })?;
-    let source = settings
-        .chosen()
-        .cloned()
-        .ok_or_else(|| Failure::explained(unchosen(), cli("cli-app-library-unchosen", &[("app", app)])))?;
-    if matches!(&source, LibrarySetting::Bibtex(file) if !file.is_absolute()) {
-        return Err(Failure::new(
-            ErrorCode::BadInput,
-            cli("cli-app-library-relative", &[("app", app)]),
-        ));
-    }
-    Ok(Some(AppLibraries {
+    let choice = match settings.chosen() {
+        Some(LibrarySetting::Bibtex(file)) if !file.is_absolute() => {
+            return Err(Failure::new(
+                ErrorCode::BadInput,
+                cli("cli-app-library-relative", &[("app", app)]),
+            ));
+        }
+        Some(source) => AppChoice::Linked(source.clone()),
+        None if allow_saved && settings::has_saved_records(path)? => AppChoice::Saved,
+        None => {
+            return Err(Failure::explained(
+                unchosen(),
+                cli("cli-app-library-unchosen", &[("app", app)]),
+            ));
+        }
+    };
+    Ok(AppLibraries {
         app,
-        source,
+        choice,
         profile: settings.device.zotero_profile.clone(),
         better_bibtex: settings.device.zotero_better_bibtex.unwrap_or(true),
-    }))
+    })
 }
 
 /// A fixed description: never the settings' own text, which may hold private values.

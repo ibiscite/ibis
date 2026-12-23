@@ -364,6 +364,9 @@ pub enum HomeResult {
         path: String,
         message: String,
     },
+    RecordProblems {
+        form: Box<RecordForm>,
+    },
     LibraryChanged {
         message: String,
         item: Option<ItemRef>,
@@ -455,7 +458,7 @@ pub struct HomeLibraryRow {
     pub title: String,
     pub author: String,
     pub year: String,
-    pub notes: String,
+    pub details: Vec<RecordProperty>,
     pub has_pdf: bool,
     pub collections: Vec<String>,
 }
@@ -471,7 +474,6 @@ pub struct HomeLibraryChoice {
 pub struct HomeLibraryWords {
     pub filter: String,
     pub add_menu: String,
-    pub key: String,
     pub venue: String,
     pub source: String,
     pub files: String,
@@ -498,7 +500,6 @@ pub struct HomeLibraryWords {
     pub title: String,
     pub author: String,
     pub year: String,
-    pub notes: String,
     pub cite: String,
     pub trash: String,
     pub move_to_trash: String,
@@ -524,26 +525,137 @@ pub struct HomeLibraryWords {
     pub refresh: String,
 }
 
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomeRecordRequest {
+    pub language: Language,
+    pub item: Option<ItemRef>,
+    pub draft: Option<RecordDraft>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecordDraft {
+    pub original: Option<HomeLibraryItem>,
+    pub item_type: String,
+    pub people: Vec<RecordPerson>,
+    pub values: Vec<RecordValue>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecordValue {
+    pub id: String,
+    pub value: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RecordRole {
+    Author,
+    Editor,
+    Translator,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RecordPerson {
+    /// Index in the original list, independent of the current order and role.
+    pub origin: Option<usize>,
+    pub role: RecordRole,
+    pub name: RecordName,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum RecordName {
+    Person { family: String, given: String },
+    Organization { name: String },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RecordControl {
+    Line,
+    Multiline,
+    Date,
+    Web,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RecordField {
+    pub id: String,
+    pub label: String,
+    pub value: String,
+    pub control: RecordControl,
+    pub visible: bool,
+    pub problem: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RecordProperty {
+    pub label: String,
+    pub value: String,
+    pub link: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RecordTypeChoice {
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RecordRoleChoice {
+    pub role: RecordRole,
+    pub label: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RecordCreator {
+    pub person: RecordPerson,
+    pub problem: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RecordForm {
+    pub original: Option<HomeLibraryItem>,
+    pub item_type: String,
+    pub types: Vec<RecordTypeChoice>,
+    pub roles: Vec<RecordRoleChoice>,
+    pub people: Vec<RecordCreator>,
+    pub fields: Vec<RecordField>,
+    pub kept: Option<String>,
+    pub problem: Option<String>,
+    pub words: RecordWords,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RecordWords {
+    pub kind: String,
+    pub people: String,
+    pub details: String,
+    pub longer: String,
+    pub person: String,
+    pub organization: String,
+    pub role: String,
+    pub family: String,
+    pub given: String,
+    pub name: String,
+    pub add_person: String,
+    pub remove: String,
+    pub up: String,
+    pub down: String,
+    pub save: String,
+    pub cancel: String,
+    pub heading: String,
+}
+
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum HomeLibraryChange {
-    Add {
-        title: String,
-        author: String,
-        year: String,
-        key: String,
-        venue: String,
-        notes: String,
-    },
-    Edit {
-        item: ItemRef,
-        revision: Fingerprint,
-        title: String,
-        author: String,
-        year: String,
-        key: String,
-        venue: String,
-        notes: String,
+    Save {
+        draft: RecordDraft,
     },
     Trash {
         items: Vec<HomeLibraryItem>,
