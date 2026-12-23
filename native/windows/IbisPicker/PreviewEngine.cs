@@ -66,14 +66,13 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
             }
             finally { connection.ForgetPreview(started.Job); }
         }
-        static PreviewWireReply Keep(PreviewWireReply value) => value;
-        return (reply ?? throw InvalidReply()).Match<PreviewWireReply>(
-            onStarted: _ => throw InvalidReply(),
-            onCancelled: _ => throw new OperationCanceledException(),
-            onEmpty: Keep, onFailure: failure => throw new PreviewFailure(failure),
-            onLink: Keep, onLinked: Keep, onOpen: Keep, onPage: Keep, onTile: Keep,
-            onOutline: Keep, onHits: Keep, onText: Keep, onSelection: Keep,
-            onEffect: Keep, onKeys: Keep, onWords: Keep);
+        return (reply ?? throw InvalidReply()) switch
+        {
+            PreviewWireReplyStarted => throw InvalidReply(),
+            PreviewWireReplyCancelled => throw new OperationCanceledException(),
+            PreviewWireReplyFailure failure => throw new PreviewFailure(failure),
+            var kept => kept,
+        };
     }
 
     private static IOException InvalidReply() => new(SettingsDeclaration.Text("invalidFrame"));
