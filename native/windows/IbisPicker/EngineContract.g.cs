@@ -5389,7 +5389,7 @@ public sealed partial record PreviewWireActRequest(
     [property: JsonPropertyName("selection")] ulong? Selection = null);
 
 [JsonConverter(typeof(PreviewWireActionConverter))]
-public enum PreviewWireAction { RestoreLink, LinkReference, Cite, Copy, CopyWithCitation, CiteSelection, Share, Print, ReadPage, Highlight, Passages, ExportPassages, Open, Zotero, CiteThrough, AnswerPage, Resume }
+public enum PreviewWireAction { RestoreLink, LinkReference, Cite, Copy, CopyWithCitation, CiteSelection, Share, Print, ReadPage, Highlight, Passages, ExportPassages, Open, Zotero, CiteThrough, Resume }
 
 internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireAction>
 {
@@ -5410,7 +5410,6 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         "open" => PreviewWireAction.Open,
         "zotero" => PreviewWireAction.Zotero,
         "cite-through" => PreviewWireAction.CiteThrough,
-        "answer-page" => PreviewWireAction.AnswerPage,
         "resume" => PreviewWireAction.Resume,
         _ => null,
     };
@@ -5432,7 +5431,6 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         PreviewWireAction.Open => "open",
         PreviewWireAction.Zotero => "zotero",
         PreviewWireAction.CiteThrough => "cite-through",
-        PreviewWireAction.AnswerPage => "answer-page",
         PreviewWireAction.Resume => "resume",
         _ => throw new JsonException($"Unknown PreviewWireAction {value}"),
     };
@@ -5520,7 +5518,7 @@ public sealed partial record PreviewWireDocument(
 [JsonDerivedType(typeof(PreviewWireEffectPassages), "passages")]
 [JsonDerivedType(typeof(PreviewWireEffectFile), "file")]
 [JsonDerivedType(typeof(PreviewWireEffectUri), "uri")]
-[JsonDerivedType(typeof(PreviewWireEffectAsk), "ask")]
+[JsonDerivedType(typeof(PreviewWireEffectPage), "page")]
 [JsonDerivedType(typeof(PreviewWireEffectNone), "none")]
 public abstract partial record PreviewWireEffect;
 public sealed partial record PreviewWireEffectCopy(
@@ -5543,10 +5541,8 @@ public sealed partial record PreviewWireEffectFile(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : PreviewWireEffect;
 public sealed partial record PreviewWireEffectUri(
     [property: JsonPropertyName("uri"), JsonRequired] string Uri) : PreviewWireEffect;
-public sealed partial record PreviewWireEffectAsk(
-    [property: JsonPropertyName("page"), JsonRequired] ulong Page,
-    [property: JsonPropertyName("question"), JsonRequired] string Question,
-    [property: JsonPropertyName("problem")] string? Problem = null) : PreviewWireEffect;
+public sealed partial record PreviewWireEffectPage(
+    [property: JsonPropertyName("problem"), JsonRequired] string Problem) : PreviewWireEffect;
 public sealed partial record PreviewWireEffectNone : PreviewWireEffect;
 
 public sealed partial record PreviewWireFindRequest(
@@ -5654,7 +5650,8 @@ public sealed partial record PreviewWirePageReply(
     [property: JsonPropertyName("page"), JsonRequired] ulong Page,
     [property: JsonPropertyName("rotation"), JsonRequired] ulong Rotation,
     [property: JsonPropertyName("width"), JsonRequired] long Width,
-    [property: JsonPropertyName("label")] string? Label = null);
+    [property: JsonPropertyName("label")] string? Label = null,
+    [property: JsonPropertyName("through")] string? Through = null);
 
 public sealed partial record PreviewWirePageRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
@@ -5790,11 +5787,9 @@ public sealed partial record PreviewWireSelectRequest(
 
 public sealed partial record PreviewWireSelection(
     [property: JsonPropertyName("id"), JsonRequired] ulong Id,
+    [property: JsonPropertyName("pages"), JsonRequired] string Pages,
     [property: JsonPropertyName("rects_by_page"), JsonRequired] PreviewWireSelectionPage[] RectsByPage,
-    [property: JsonPropertyName("text"), JsonRequired] string Text,
-    [property: JsonPropertyName("from")] string? From = null,
-    [property: JsonPropertyName("to")] string? To = null,
-    [property: JsonPropertyName("unknown_page")] ulong? UnknownPage = null);
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
 
 [JsonConverter(typeof(PreviewWireSelectionModeConverter))]
 public enum PreviewWireSelectionMode { Text, Line, Region, Word }

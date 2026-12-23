@@ -182,14 +182,15 @@ impl PickerSession {
         &mut self,
         engine: &Engine,
         item: &ItemRef,
-        locator: Locator,
+        locator: Option<Locator>,
     ) -> Result<(), EngineError> {
         if !self.opening.ready() {
             return Err(ErrorCode::SourceUnavailable.into());
         }
         if let Some(index) = self.added_index(item, None) {
             self.save_undo();
-            self.added[index].details.locator = Some(locator);
+            let details = &mut self.added[index].details;
+            details.locator = locator.or(details.locator.take());
         } else {
             let row = self
                 .prepare_output_insert(engine, std::slice::from_ref(item))?
@@ -197,7 +198,7 @@ impl PickerSession {
                 .ok_or(ErrorCode::NotFound)?;
             self.save_undo();
             let mut details = self.typed_details(item);
-            details.locator = Some(locator);
+            details.locator = locator.or(details.locator);
             self.stage(row, details);
         }
         self.rendered = None;

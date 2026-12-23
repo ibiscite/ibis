@@ -104,8 +104,6 @@ pub enum PreviewAction {
     Cite,
     /// From the page cited last through this one.
     CiteThrough,
-    /// The printed page number the Reader asked for. What waited for it goes on.
-    AnswerPage,
     /// Goes on with the citation that waited for a linked reference.
     Resume,
     Copy,
@@ -164,6 +162,8 @@ pub struct PreviewPageReply {
     pub height: i32,
     pub rotation: u16,
     pub label: Option<String>,
+    /// From where the last citation began through this page.
+    pub through: Option<String>,
     pub indicator: String,
     pub description: String,
 }
@@ -279,9 +279,8 @@ pub struct PreviewSelection {
     pub id: u64,
     pub text: String,
     pub rects_by_page: Vec<PreviewSelectionPage>,
-    pub from: Option<String>,
-    pub to: Option<String>,
-    pub unknown_page: Option<u32>,
+    /// The printed pages it is on. Empty when one has no number.
+    pub pages: String,
 }
 
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
@@ -314,12 +313,9 @@ pub enum PreviewEffect {
     Uri {
         uri: String,
     },
-    /// The number printed on `page` is needed first. Its answer is `answer-page`.
-    Ask {
-        page: u32,
-        question: String,
-        /// Why the last answer was not used.
-        problem: Option<String>,
+    /// The page field needs another value before this can be cited.
+    Page {
+        problem: String,
     },
     None {},
 }

@@ -131,7 +131,8 @@ pub struct PreviewActRequest {
     pub action: PreviewAction,
     pub page: Option<u32>,
     pub print_pages: Option<Vec<u32>>,
-    /// The answer for `answer-page`.
+    /// What the page field says, for an action that cites. Empty cites no page.
+    /// Left out, it is the number the page has.
     pub printed: Option<String>,
     pub selection: Option<u64>,
     pub note: Option<String>,

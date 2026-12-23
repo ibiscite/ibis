@@ -17,10 +17,10 @@ use crate::{
     request::{ZoteroLinkRequest, ZoteroLinkTarget},
 };
 use ibis_core::contract::{
-    CitationForm, CitationItem, CitationRequest, DEFAULT_STYLE, ErrorCode, ErrorReason, Locator, LocatorTerm,
-    OutputSpec,
+    CitationForm, CitationItem, CitationRequest, DEFAULT_STYLE, ErrorCode, ErrorReason, LocatorTerm, OutputSpec,
     picker::{PickerPdfPlaceRequest, PickerPrintedPage},
 };
+use ibis_core::locator::read_field;
 use ibis_sources::pdf::citable_label;
 use serde_json::Value;
 use std::{
@@ -86,10 +86,6 @@ struct View {
     reading: Option<Reading>,
     /// Where the last citation began. Citing through a page starts here.
     cited_from: Option<u32>,
-    /// A citation that waits for the number printed on a page.
-    asking: Option<Asking>,
-    /// Where the citation whose question was just answered begins.
-    answered_from: Option<u32>,
     /// A citation that waits for the reference chosen in the link dialog.
     after_link: Option<Act>,
     /// Pages as the window last heard of them.
@@ -102,13 +98,6 @@ struct View {
     labels: Option<Vec<Option<String>>>,
     /// The number every page shows, once a printed page was asked for.
     shown: Option<Vec<Option<String>>>,
-}
-
-/// Citing another page meanwhile must not move where this citation begins.
-struct Asking {
-    act: Act,
-    page: u32,
-    start: u32,
 }
 
 struct Selection {
@@ -473,21 +462,7 @@ impl Shell {
             }
             ShellMethod::PreviewAct => {
                 let mut act: Act = decode(params)?;
-                if matches!(act.action, Action::AnswerPage) {
-                    // A newer citation can have replaced the question this answers.
-                    let page = act.page.ok_or(ErrorCode::BadInput)?;
-                    if view.asking.as_ref().is_none_or(|asked| asked.page != page) {
-                        return Err(ErrorCode::NotFound.into());
-                    }
-                    let printed = act.printed.as_deref().unwrap_or_default().trim();
-                    let Some(label) = citable_label(printed) else {
-                        return Ok(effect(ask(page, Some("preview-page-not-citable"))));
-                    };
-                    let asked = view.asking.take().ok_or(ErrorCode::NotFound)?;
-                    view.remember(page, Some(label), &mut cx);
-                    view.answered_from = Some(asked.start);
-                    act = asked.act;
-                } else if act.printed.is_some() {
+                if act.printed.is_some() && !act.action.cites() {
                     return Err(ErrorCode::BadInput.into());
                 } else if matches!(act.action, Action::Resume) {
                     act = info
@@ -1043,15 +1018,12 @@ impl Shell {
                     view.selection = None;
                     return Ok(Reply::Empty {});
                 }
-                let (from, to, unknown) = view.range(selection.first, selection.last);
                 let result = Reply::Selection {
                     value: PreviewSelection {
                         id,
                         text: selection.text.clone(),
                         rects_by_page: selection.rects.clone(),
-                        from,
-                        to,
-                        unknown_page: unknown,
+                        pages: view.range(selection.first, selection.last).unwrap_or_default(),
                     },
                 };
                 view.selection = Some(selection);
@@ -1075,7 +1047,7 @@ impl Shell {
                 Ok(effect(Effect::Print { path, lease: id }))
             }
             (ReplyTo::Cite, PreviewResult::Cited(reply, start)) => {
-                view.cited_from = start.or(view.cited_from);
+                view.cited(start);
                 Ok(view.relabel(*reply))
             }
             (ReplyTo::Change, result) => view.finish_link(pending.doc, cx, result),
@@ -1239,10 +1211,7 @@ impl View {
             };
             let first = pages.first().ok_or(ErrorCode::BadInput)?.page;
             let last = pages.last().ok_or(ErrorCode::BadInput)?.page;
-            let (from, to, unknown) = self.range(first, last);
-            let printed = from
-                .filter(|_| unknown.is_none())
-                .map(|from| to.map_or_else(|| from.clone(), |to| format!("{from}–{to}")));
+            let printed = self.range(first, last);
             Some(passages::Passage {
                 pages,
                 quote,
@@ -1423,6 +1392,10 @@ impl View {
             height: info.height,
             rotation: info.rotation,
             label,
+            through: self
+                .cited_from
+                .filter(|start| *start != info.page)
+                .and_then(|start| self.range(start, info.page)),
             indicator,
             description,
         }
@@ -1459,7 +1432,29 @@ impl View {
         }
     }
 
-    /// Sends every page the window shows with an old number, whatever changed it.
+    /// A number typed for a page without one is that page's, and counts from there.
+    fn learn(&mut self, act: &Act, page: u32, cx: &mut Context<'_>) {
+        let selected = self.selection.as_ref().filter(|s| act.selection == Some(s.id));
+        let (page, last) = selected.map_or((page, page), |s| (s.first, s.last));
+        let typed = act.printed.as_deref().map(|typed| read_field(LocatorTerm::Page, typed));
+        if let Some(Ok(locator)) = typed
+            && page == last
+            && locator.term == LocatorTerm::Page
+            && self.label(page).is_none()
+            && let Some(label) = citable_label(locator.value.trim())
+            && !spans(&label)
+        {
+            self.remember(page, Some(label), cx);
+        }
+    }
+
+    /// Only a citation that was made is one to cite through from.
+    fn cited(&mut self, start: Option<u32>) {
+        self.renumbered |= start.is_some();
+        self.cited_from = start.or(self.cited_from);
+    }
+
+    /// Sends every page the window shows with an old number or range, whatever changed it.
     fn relabel(&mut self, mut reply: Reply) -> Reply {
         if let Reply::Effect { relabeled, .. } = &mut reply
             && std::mem::take(&mut self.renumbered)
@@ -1475,17 +1470,13 @@ impl View {
         reply
     }
 
-    fn range(&self, first: u32, last: u32) -> (Option<String>, Option<String>, Option<u32>) {
-        let from = self.label(first);
-        let to = (last != first).then(|| self.label(last)).flatten();
-        let unknown = if from.is_none() {
-            Some(first)
-        } else if last != first && to.is_none() {
-            Some(last)
-        } else {
-            None
-        };
-        (from, to, unknown)
+    /// The printed pages from one page through another, in either order.
+    fn range(&self, one: u32, other: u32) -> Option<String> {
+        let first = self.label(one.min(other))?;
+        if one == other {
+            return Some(first);
+        }
+        Some(format!("{first}–{}", self.label(one.max(other))?))
     }
 
     fn export(
@@ -1519,11 +1510,11 @@ impl View {
     }
 
     fn action(&mut self, act: Act, cx: &mut Context<'_>) -> Result<link::Turn, EngineError> {
-        let answered_from = self.answered_from.take();
         let ready = |reply| Ok(link::Turn::Ready(reply));
+        let page = act.page.or_else(|| self.place.map(|p| p.page)).unwrap_or(1);
+        self.learn(&act, page, cx);
         let info = self.info.as_ref().ok_or(ErrorCode::NotFound)?;
         let engine = self.explicit.as_ref().unwrap_or(cx.engine);
-        let page = act.page.or_else(|| self.place.map(|p| p.page)).unwrap_or(1);
         if matches!(
             act.action,
             Action::Highlight | Action::Passages | Action::ExportPassages
@@ -1542,7 +1533,6 @@ impl View {
         match act.action {
             Action::RestoreLink
             | Action::LinkReference
-            | Action::AnswerPage
             | Action::Resume
             | Action::Print
             | Action::ReadPage
@@ -1602,40 +1592,37 @@ impl View {
             Action::Cite | Action::CiteThrough | Action::CiteSelection | Action::CopyWithCitation => {}
         }
         let item = info.source.reference.clone().ok_or(ErrorCode::BadInput)?;
+        let (first, last) = selection.map_or((page, page), |selection| (selection.first, selection.last));
+        let from = self.cited_from.unwrap_or(page);
+        let through = self.range(from, page);
+        let read = |pages: &str| read_field(LocatorTerm::Page, pages);
+        let typed = act.printed.as_deref().map(str::trim);
         // Each further "through" keeps the start, so 2 through 5 and then 8
         // is 2 through 8. With nothing cited yet, this page is the start.
-        let start = match (&act.action, selection) {
-            (Action::CiteThrough, _) => answered_from.or(self.cited_from).unwrap_or(page),
-            (_, Some(selection)) => selection.first,
-            _ => page,
+        let (start, locator) = match (&act.action, typed) {
+            (Action::CiteThrough, _) => match through {
+                Some(pages) => (from, Some(read(&pages))),
+                None => return ready(refused("reader-printed-tip")),
+            },
+            (_, Some("")) => (first, None),
+            (_, Some(typed)) => {
+                let through = through.is_some_and(|pages| pages.replace('–', "-") == typed.replace('–', "-"));
+                (if through { from } else { first }, Some(read(typed)))
+            }
+            (_, None) => (first, self.range(first, last).map(|pages| read(&pages))),
         };
-        let (first, last) = match (&act.action, selection) {
-            (Action::CiteThrough, _) | (_, None) => (page.min(start), page.max(start)),
-            (_, Some(selection)) => (selection.first, selection.last),
-        };
-        let (from, to, unknown) = self.range(first, last);
-        if let Some(page) = unknown {
-            self.asking = Some(Asking { act, page, start });
-            return ready(effect(ask(page, None)));
-        }
-        let Some(from) = from else {
-            return Err(ErrorCode::Internal.into());
-        };
-        let value = to.map_or_else(|| from.clone(), |to| format!("{from}–{to}"));
-        let locator = Locator {
-            term: LocatorTerm::Page,
-            value,
+        let Ok(locator) = locator.transpose() else {
+            return ready(refused("preview-page-not-citable"));
         };
         self.authorize(cx.engine)?;
-        // Only a citation that was made is one to cite through from.
         let start = (!matches!(act.action, Action::CopyWithCitation)).then_some(start);
         if self.explicit.is_none()
             && info.source.selected.is_some()
             && !matches!(act.action, Action::CopyWithCitation)
             && let Some(picker) = &mut cx.picker
         {
-            picker.stage_preview(cx.engine, &item, locator.clone())?;
-            self.cited_from = start;
+            picker.stage_preview(cx.engine, &item, locator)?;
+            self.cited(start);
             return ready(effect(Effect::Added {}));
         }
         let request = CitationRequest {
@@ -1645,7 +1632,7 @@ impl View {
             output: cx.output.clone().unwrap_or_else(default_output),
             items: vec![CitationItem {
                 item,
-                locator: Some(locator),
+                locator,
                 expected_cite: info.source.cite.clone(),
                 form: None,
                 prefix: Default::default(),
@@ -1669,7 +1656,7 @@ impl View {
             )));
         }
         let reply = copy_citation(engine, &request, quote, &Cancellation::default())?;
-        self.cited_from = start.or(self.cited_from);
+        self.cited(start);
         Ok(link::Turn::Ready(reply))
     }
 }
@@ -1694,12 +1681,19 @@ fn copy_citation(
     }))
 }
 
-fn ask(page: u32, problem: Option<&str>) -> Effect {
-    Effect::Ask {
-        page,
-        question: word("preview-print-page", &[("page", &page.to_string())]),
-        problem: problem.map(|id| word(id, &[])),
-    }
+/// Whether a typed number is several pages: `12-15` and `xii-xv`, not `A-3`.
+fn spans(label: &str) -> bool {
+    let kind = |side: &str| side.chars().next().map(char::is_numeric);
+    label
+        .split_once('-')
+        .is_some_and(|(from, to)| kind(from).is_some() && kind(from) == kind(to))
+}
+
+/// The page field needs another value.
+fn refused(problem: &str) -> Reply {
+    effect(Effect::Page {
+        problem: word(problem, &[]),
+    })
 }
 
 fn effect(value: Effect) -> Reply {
@@ -2288,9 +2282,9 @@ mod tests {
         };
         let act = |name, page| decode(serde_json::json!({"doc":1,"action":name,"page":page})).unwrap();
         assert!(matches!(
-            view.act(act("cite", 2), &mut cx).unwrap(),
+            view.act(act("cite-through", 2), &mut cx).unwrap(),
             Reply::Effect {
-                value: Effect::Ask { page: 2, .. },
+                value: Effect::Page { .. },
                 ..
             }
         ));
