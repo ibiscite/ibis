@@ -10,8 +10,8 @@ use ibis_core::contract::home::{
     HomeOverviewRequest, HomeReadRequest, HomeStartRequest, HomeWork,
 };
 use ibis_core::contract::picker::{
-    DeliveryAck, DeliveryId, DeliveryIntent, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction,
-    PickerActionId, PickerChangeFormatRequest, PickerDeliverRequest, PickerDeliveryReceiptRequest, PickerFormatMenu,
+    DeliveryAck, DeliveryId, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId,
+    PickerChangeFormatRequest, PickerDeliverRequest, PickerDelivery, PickerDeliveryReceiptRequest, PickerFormatMenu,
     PickerFormatMenuRequest, PickerFormatPreviewRequest, PickerFormatPreviewResult, PickerFormsRequest, PickerIntent,
     PickerOpenRequest, PickerOpenResult, PickerPeek, PickerPeekRequest, PickerPracticeOpenRequest,
     PickerPracticeRequest, PickerPracticeResult, PickerPresentation, PickerRow, PickerScreen, PickerState,
@@ -159,12 +159,14 @@ pub enum Turn {
     Peek(PickerPeekRequest),
     Diagnostics(ShellFacts),
     ChangeFormat(PickerChangeFormatRequest),
-    RunPalette(Option<ItemRef>),
-    Copy(Preview, String, DeliveryIntent),
+    /// Read back what the engine kept after refusing an input, with its words for it.
+    Recover(String),
+    Deliver(Box<PickerDelivery>, String, Option<CopyReason>),
 }
 
 pub enum Reply {
     Opened(Box<PickerOpenResult>, Option<Box<SettingsResult>>),
+    Recovered(Box<PickerState>, String),
     Settings(Box<SettingsResult>),
     ChangesResynced,
     /// The settings file is there for its editor, even when it cannot be read.
@@ -319,7 +321,9 @@ impl Stream {
             Turn::Search(query) => self.act(&PickerIntent::Type { query }),
             Turn::Move(step) => self.act(&PickerIntent::Move { step }),
             Turn::Highlight(item) => self.act(&PickerIntent::Highlight { item }),
-            Turn::RunPalette(item) => self.act(&PickerIntent::RunPalette { item }),
+            Turn::Recover(words) => self
+                .request_picker_format(&PickerFormatRequest {})
+                .map(|state| Reply::Recovered(Box::new(state), words)),
             Turn::UseFormat(id) => self.act(&PickerIntent::UseFormat { id: Some(id) }),
             Turn::FormatMenu(generation, request) => self
                 .request_picker_format_menu(&request)
@@ -340,12 +344,13 @@ impl Stream {
                 .request_picker_change_format(&request)
                 .map(Box::new)
                 .map(Reply::State),
-            Turn::Copy(preview, delivery, intent) => {
+            Turn::Deliver(press, delivery, refusal) => {
                 let delivery = DeliveryId::try_from(delivery).map_err(|_| io::ErrorKind::InvalidData)?;
                 let grant = self.call::<shell_methods::Deliver>(&PickerDeliverRequest {
-                    ticket: preview.ticket,
-                    content_hash: preview.content_hash,
-                    intent,
+                    ticket: press.ticket,
+                    content_hash: press.content_hash,
+                    intent: press.intent,
+                    refusal,
                     delivery: delivery.clone(),
                 })?;
                 Ok(Reply::Copy(grant, delivery))

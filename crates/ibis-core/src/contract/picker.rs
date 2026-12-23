@@ -564,6 +564,9 @@ pub struct PickerDeliverRequest {
     pub ticket: String,
     pub content_hash: String,
     pub intent: DeliveryIntent,
+    /// Why the shell itself cannot paste, found after the engine answered.
+    #[serde(default)]
+    pub refusal: Option<CopyReason>,
     /// New for each Return and kept when the shell asks again after a lost
     /// reply: only its first claim may paste ([`crate::delivered`]).
     pub delivery: DeliveryId,
@@ -577,6 +580,10 @@ pub struct PickerDeliverResult {
     pub plan: DeliveryPlan,
     /// A paste puts back what the clipboard held before, once the paste lands.
     pub give_back: bool,
+    /// The picker closes once the write lands. Bring it back afterwards, without
+    /// the keyboard: it is pinned, and this did not answer an editor.
+    #[serde(default)]
+    pub reopen: bool,
     /// Writer or LyX may have received the citation before the clipboard write.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub destination_send: Option<DestinationSend>,
@@ -661,7 +668,7 @@ pub enum DeliveryAction {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+#[serde(tag = "action", rename_all = "kebab-case")]
 pub enum DeliveryIntent {
     /// Explicit Copy Citation, including Option+Return.
     Copy {},
@@ -672,13 +679,11 @@ pub enum DeliveryIntent {
     Return {
         shown: DeliveryAction,
         shown_reason: Option<CopyReason>,
-        refusal: Option<CopyReason>,
     },
     /// Deliver the bibliography entry using the same destination checks as Return.
     ReturnBibliography {
         shown: DeliveryAction,
         shown_reason: Option<CopyReason>,
-        refusal: Option<CopyReason>,
     },
 }
 
@@ -686,6 +691,30 @@ impl DeliveryIntent {
     pub const fn bibliography(self) -> bool {
         matches!(self, Self::CopyBibliography {} | Self::ReturnBibliography { .. })
     }
+}
+
+/// What a key, button or row asks to deliver. The engine turns it into a [`DeliveryIntent`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DeliveryVariant {
+    /// What the main button says.
+    #[default]
+    Primary,
+    Copy,
+    Bibliography,
+    CopyBibliography,
+    /// Everything cited in this app since Ibis opened.
+    ReferenceList,
+}
+
+/// One delivery the shell runs now, only while `press` is still its latest input.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerDelivery {
+    /// The press this answers, or 0 when it carried no number.
+    pub press: u64,
+    pub ticket: String,
+    pub content_hash: String,
+    pub intent: DeliveryIntent,
 }
 
 /// The action before Return, and the action granted with the checked citation.
@@ -1128,6 +1157,9 @@ pub struct PickerAction {
     /// The bound engine edit, when the command does not need native handling.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub intent: Option<Box<PickerIntent>>,
+    /// What the command delivers: the shell sends `enter` with it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deliver: Option<DeliveryVariant>,
     /// The same bound edit as the corresponding citation row.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edit_target: Option<PickerEditTarget>,
@@ -1270,13 +1302,25 @@ pub enum PickerIntent {
     /// the settled results stay up for the person to choose. Shells send it in
     /// order with their other intents, so it acts on the query it was pressed on.
     Enter {
-        /// The highlight on screen when Return was pressed, if the rows shown
-        /// were for the current query. Return delivers a citation the engine
-        /// only guessed only when it cites this row.
+        /// How many inputs the shell had seen when this was pressed. `deliver` returns it.
+        #[serde(default)]
+        press: Option<u64>,
+        /// The revision on screen when Return was pressed. A citation the
+        /// engine only guessed is delivered only when that screen showed it,
+        /// and a Copy it showed never turns into Paste.
+        #[serde(default)]
+        shown: Option<u64>,
+        #[serde(default)]
+        variant: DeliveryVariant,
+        /// For a pane without revisions: the highlight on screen when Return
+        /// was pressed, if the rows shown were for the current query.
+        #[serde(default)]
         seen: Option<ItemRef>,
-        /// A clicked row delivers only while it is still the highlight.
+        /// A clicked row delivers, and a clicked command runs, only while it is there.
+        #[serde(default)]
         clicked: Option<ItemRef>,
         /// A Peek page delivers only while its reference carries this locator.
+        #[serde(default)]
         page: Option<PickerEnterPage>,
         /// True for Return, which follows `PickerScreen.enter_action`. Explicit
         /// delivery requests such as clicking a row leave this false.
@@ -1364,12 +1408,6 @@ pub enum PickerIntent {
     NoticeInteraction {
         id: u64,
         paused: bool,
-    },
-    /// Prepare the captured app’s references for the usual checked delivery.
-    ReferenceList,
-    /// Run the activated row, or the highlighted command on Return.
-    RunPalette {
-        item: Option<ItemRef>,
     },
     /// Notice offers and delivery history supplied by the shell.
     NoticeContext {
@@ -1526,13 +1564,6 @@ pub struct PickerResultAnnouncement {
     pub delay_ms: u32,
 }
 
-/// A shell consumes its pending press once, when loading ends. Zero means
-/// the press or answer has no revision. A newer edit can be visible before
-/// the engine receives it, so also require the live field to match.
-pub fn matches_held_return(press: u64, answer: u64, deliver: bool, same_query: bool) -> bool {
-    press != 0 && press == answer && deliver && same_query
-}
-
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerState {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1562,13 +1593,10 @@ pub struct PickerState {
     /// cites no highlighted row the engine only guessed (a closest or typo
     /// match, or one tied with the next) that the person did not choose.
     pub citation_decided: bool,
-    /// The revision of an Enter held during a library read. Appears on
-    /// acceptance and once on the matching completion. Only that press's
-    /// live native target may use the completion, never a replayed snapshot.
+    /// The answer to `enter`: deliver this now. A press made while the library
+    /// was still opening is answered when it has.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub held_return: Option<u64>,
-    /// The answer to `enter`: deliver this reply's citation now.
-    pub deliver: bool,
+    pub deliver: Option<PickerDelivery>,
     pub keep_order: bool,
     pub can_keep_order: bool,
     pub can_undo: bool,

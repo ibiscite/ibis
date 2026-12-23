@@ -286,7 +286,12 @@ pub fn rebindable(id: PickerActionId, system: System) -> bool {
 }
 
 pub fn engine_command(id: PickerActionId) -> bool {
-    !matches!(command(id).run, Run::Native | Run::Link(_))
+    !matches!(command(id).run, Run::Native | Run::Link(_) | Run::Deliver(_))
+}
+
+/// A press the engine answers with a delivery.
+pub fn delivery_command(id: PickerActionId) -> bool {
+    matches!(command(id).run, Run::Deliver(_))
 }
 
 /// Why the engine refuses a custom key.

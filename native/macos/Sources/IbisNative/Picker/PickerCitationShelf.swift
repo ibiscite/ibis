@@ -93,8 +93,8 @@ struct PickerCitationShelf: View {
                 Divider()
             }
             if store.canOpenCitationDetails, let preview {
-                Button(PickerWords.text(.copyCitation)) { store.deliver(copyOnly: true) }
-                if preview.entry != nil { Button(PickerWords.text(.copyEntry), action: store.copyBibliography) }
+                Button(PickerWords.text(.copyCitation)) { store.deliver(.copy) }
+                if preview.entry != nil { Button(PickerWords.text(.copyEntry)) { store.deliver(.copyBibliography) } }
             }
         }
     }
@@ -295,7 +295,7 @@ struct PickerCitationDetailsFooter: View {
             .anchor(.recoveryAction("Details Back"), if: ReviewState.requested != nil)
             Spacer(minLength: 0)
             if !delivers || !copies {
-                Button(PickerWords.text(.editCopy)) { store.deliver(copyOnly: true) }
+                Button(PickerWords.text(.editCopy)) { store.deliver(.copy) }
                     .disabled(!store.canRun(.copy))
                     .anchor(.recoveryAction("Details Copy"), if: ReviewState.requested != nil)
             }

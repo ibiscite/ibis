@@ -926,7 +926,7 @@ enum ReviewState: String, CaseIterable {
         guard let preview = state.screen.preview else { throw CocoaError(.fileReadCorruptFile) }
         _ = try await engine.deliver(PickerDeliverRequest(contentHash: preview.contentHash,
             delivery: UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased(), intent: .copy,
-            ticket: preview.ticket)) { _ in 42 }
+            refusal: nil, ticket: preview.ticket)) { _ in 42 }
     }
 
     /// An invented shoreline behind the picker, so a shot shows the glass over
@@ -1464,7 +1464,7 @@ enum ReviewState: String, CaseIterable {
                 }
             }
             let before = session.tour.done
-            if entry { store.deliverBibliography() } else { store.deliver() }
+            store.deliver(entry ? .bibliography : .primary)
             await waitFor("the citation in the document") { session.tour.done != before && !store.isDelivering }
         }
         switch self {

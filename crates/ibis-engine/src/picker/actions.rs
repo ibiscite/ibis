@@ -216,11 +216,21 @@ impl ScreenInput<'_> {
                     intent: if !enabled {
                         None
                     } else if self.palette && cmd.via_palette {
-                        Some(Box::new(PickerIntent::RunPalette {
-                            item: Some(super::session::palette::command_id(id)),
+                        Some(Box::new(PickerIntent::Enter {
+                            press: None,
+                            shown: None,
+                            variant: DeliveryVariant::Primary,
+                            seen: None,
+                            clicked: Some(super::session::palette::command_id(id)),
+                            page: None,
+                            run_action: true,
                         }))
                     } else {
                         cmd.intent(selected, edit_target).map(Box::new)
+                    },
+                    deliver: match cmd.run {
+                        Run::Deliver(variant) if enabled => Some(variant),
+                        _ => None,
                     },
                     edit_target: edit_target.filter(|_| cmd.target == Target::Occurrence).cloned(),
                     short_label: match id {

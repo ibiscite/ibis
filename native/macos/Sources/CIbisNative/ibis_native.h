@@ -28,7 +28,6 @@ typedef enum {
     IbisCitationNotSelected = 18,
 } IbisDelivery;
 
-bool ibis_native_matches_held_return(uint64_t press, uint64_t answer, bool deliver, bool same_query);
 uint64_t ibis_native_picker_draft_retention_seconds(void);
 // The diagnostics report when no engine answers, from ShellFacts as JSON,
 // copied into out as UTF-8. Returns its length, or 0 when unread or too long.

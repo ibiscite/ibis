@@ -1066,6 +1066,8 @@ impl<'a> Connection<'a> {
             ShellMethod::Act => answer::<shell_methods::Act>(params, |intent| self.act_announced(intent)),
             ShellMethod::Format => answer::<shell_methods::Format>(params, |_| {
                 let mut state = self.read_format()?;
+                // The shell now shows what is really there, so the next key means that.
+                self.session.refused = None;
                 self.session
                     .announcements
                     .update(&mut state, Change::Refresh, self.language);
@@ -2015,8 +2017,7 @@ impl<'a> Connection<'a> {
         self.session.assistant_notice = self.assistant_notice();
         if self.session.has_remark() || self.session.assistant_notice.is_some() {
             let mut refreshed = self.session.state(&self.engine);
-            refreshed.held_return = result.state.held_return;
-            refreshed.deliver = result.state.deliver;
+            refreshed.deliver = result.state.deliver.take();
             result.state = refreshed;
         }
         // Over Zotero, or in the Word pane, the picker offers what was just
@@ -2130,8 +2131,14 @@ impl<'a> Connection<'a> {
     }
 
     fn act_announced(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
+        self.session.after_refusal(&intent)?;
         let change = Change::from(&intent);
-        let mut state = self.act(intent)?;
+        let chooses = PickerSession::chooses_rows(&intent);
+        let answer = self.act(intent);
+        if chooses {
+            self.session.refused = answer.as_ref().err().copied();
+        }
+        let mut state = answer?;
         self.session.announcements.update(&mut state, change, self.language);
         Ok(state)
     }
@@ -2679,6 +2686,7 @@ impl<'a> Connection<'a> {
                 bibliography: session.bibliography(),
                 project: session.scope().and_then(|scope| scope.project.as_deref()),
                 word_pane: session.word_pane(),
+                keep_open: session.keep_open(),
             },
             |saved| match editor {
                 Some(request) => session.answers_editor(request),

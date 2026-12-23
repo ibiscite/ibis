@@ -35,6 +35,7 @@ pub(super) struct Context<'a> {
     pub bibliography: Option<&'a Bibliography>,
     pub project: Option<&'a str>,
     pub word_pane: bool,
+    pub keep_open: bool,
 }
 
 #[cfg(test)]
@@ -53,6 +54,7 @@ impl Default for Context<'_> {
             bibliography: None,
             project: None,
             word_pane: false,
+            keep_open: false,
         }
     }
 }
@@ -659,26 +661,20 @@ pub(super) fn deliver(
             _ if context.editor.is_some() || context.word_pane => (true, None),
             DeliveryIntent::Copy {} | DeliveryIntent::CopyBibliography {} => (true, None),
             _ if context.shares_references => (true, None),
-            DeliveryIntent::Return {
-                shown,
-                shown_reason,
-                refusal,
-            }
-            | DeliveryIntent::ReturnBibliography {
-                shown,
-                shown_reason,
-                refusal,
-            } if shown != DeliveryAction::Paste => {
+            DeliveryIntent::Return { shown, shown_reason }
+            | DeliveryIntent::ReturnBibliography { shown, shown_reason }
+                if shown != DeliveryAction::Paste =>
+            {
                 // Return honours Copy as shown, but the saved preference decides
                 // whether the old Paste Off reason still describes that choice.
-                let reason = [shown_reason, refusal, context.refusal]
+                let reason = [shown_reason, request.refusal, context.refusal]
                     .into_iter()
                     .flatten()
                     .find(|reason| !enabled || *reason != CopyReason::PasteOff);
                 (true, reason)
             }
-            DeliveryIntent::Return { refusal, .. } | DeliveryIntent::ReturnBibliography { refusal, .. } => {
-                let reason = refusal.or(context.refusal).or_else(|| {
+            DeliveryIntent::Return { .. } | DeliveryIntent::ReturnBibliography { .. } => {
+                let reason = request.refusal.or(context.refusal).or_else(|| {
                     policy(
                         context.system,
                         context.destination.map(|(app, _)| app),
@@ -809,6 +805,7 @@ pub(super) fn deliver(
             rtf: content.rtf.filter(|_| !plain_bibliography).map(str::to_owned),
             plan,
             give_back,
+            reopen: context.keep_open && context.editor.is_none(),
             editor: context.editor,
             destination_send,
             word,

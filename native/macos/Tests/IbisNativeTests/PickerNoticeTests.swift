@@ -128,7 +128,7 @@ final class PickerNoticeTests: XCTestCase {
 
         store.setOptionHeld(true)
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
-        store.deliver(copyOnly: store.optionHeld)
+        store.deliver()
         XCTAssertTrue(store.isDelivering)
         XCTAssertFalse(store.returnPending)
 

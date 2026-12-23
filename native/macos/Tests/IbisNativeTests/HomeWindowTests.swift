@@ -400,7 +400,7 @@ final class HomeWindowTests: XCTestCase {
         let preview = try XCTUnwrap(picked.screen.preview)
         let delivery = PickerDeliverRequest(contentHash: preview.contentHash,
                                             delivery: "0123456789abcdef0123456789abcdef",
-                                            intent: .copy, ticket: preview.ticket)
+                                            intent: .copy, refusal: nil, ticket: preview.ticket)
         // Acknowledge an invented copy without using the system pasteboard.
         _ = try await picker.deliver(delivery) { _ in 42 }
         let history = try await completed(.cited, on: home, fixture: fixture)

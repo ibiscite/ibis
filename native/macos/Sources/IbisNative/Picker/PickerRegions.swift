@@ -172,7 +172,7 @@ struct PickerShelfRegion: View {
 
     private func deliver() {
         guard enabled else { return }
-        store.deliver(copyOnly: store.optionHeld)
+        store.deliver()
     }
 
     @ViewBuilder private func deliveryButton(_ title: String) -> some View {

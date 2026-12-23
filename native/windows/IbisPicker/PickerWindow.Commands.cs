@@ -102,7 +102,7 @@ public sealed partial class PickerWindow
             ActionsButton.Content = actions.Label.TrimEnd('…', '.');
         if (Action(PickerActionId.Deliver) is { } deliver)
         {
-            // The primary names what Enter does; Alt with a click, or the Copy key, copies instead.
+            // The primary names what Enter does; the Copy key, or its modifiers with a click, copies instead.
             string? key = PickerKeys.Shown(deliver);
             string tip = key is null ? deliver.Label : $"{deliver.Label} ({key})";
             if (Action(PickerActionId.Copy) is { } copy && copy.Label != deliver.Label)
@@ -191,6 +191,11 @@ public sealed partial class PickerWindow
                 Search.Focus(FocusState.Programmatic);
             return;
         }
+        if (Action(id)?.Deliver is { } variant)
+        {
+            Press(variant);
+            return;
+        }
         switch (id)
         {
             case PickerActionId.Settings:
@@ -235,21 +240,6 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.SearchFromScreen:
                 SearchFromScreen(Handle);
-                break;
-            case PickerActionId.Deliver:
-                SubmitCopy();
-                break;
-            case PickerActionId.Copy:
-                SubmitCopy(copyOnly: true);
-                break;
-            case PickerActionId.DeliverBibliography:
-                if (CanRun(id) && preview is { } entryPreview)
-                {
-                    long source = libraryRevision;
-                    long input = inputRevision;
-                    var shownPlan = screen?.DeliveryPlan;
-                    Enqueue(engine => DeliverPreview(engine, source, input, entryPreview, shownPlan, id));
-                }
                 break;
             case PickerActionId.Format:
                 // The same key closes the chooser again, as its button does.
@@ -463,18 +453,10 @@ public sealed partial class PickerWindow
             return args.KeyStatus.WasKeyDown || QuickPick(pressed[^1] - '0');
         if (pressed == "Backspace" && inSearch && RemoveLastReference(args))
             return true;
-        // Return makes the practice citation; the practice has no other citation commands.
-        if (Practicing && pressed == "Return")
-        {
-            if (!args.KeyStatus.WasKeyDown)
-                CompletePractice();
-            return true;
-        }
-
         if (pressed == "Return" && (screen is not null || Search.IsEnabled))
         {
             if (!args.KeyStatus.WasKeyDown)
-                SubmitReturn(origin);
+                Press(runAction: true, origin: origin);
             return true;
         }
 
@@ -497,7 +479,7 @@ public sealed partial class PickerWindow
             if (action.Id == PickerActionId.Copy && Search.IsEnabled && InputPending)
             {
                 if (!args.KeyStatus.WasKeyDown)
-                    SubmitCopy(copyOnly: true);
+                    Press(DeliveryVariant.Copy);
                 return true;
             }
             if (action.Id == PickerActionId.FocusFooter && (!inSearch || FooterTarget() is null))
@@ -626,59 +608,6 @@ public sealed partial class PickerWindow
         if (!args.KeyStatus.WasKeyDown)
             SubmitAct(new PickerIntentRemove(last.Row.Id, Occurrence: last.EditTarget.Occurrence));
         return true;
-    }
-
-    private void SubmitReturn(Control? origin)
-    {
-        // Return can arrive after the text changes but before TextChanged.
-        QueryChanged(Search, null);
-        long input = inputRevision;
-        long source = libraryRevision;
-        var seen = InputPending ? null : shownState?.Highlight;
-        var shownPlan = shownState?.Screen.DeliveryPlan;
-        string query = inputQuery;
-        var intent = new PickerIntentEnter(RunAction: true, Seen: seen);
-        long? started = PickerEngine.TimingStart();
-        Enqueue(engine => ResolveEnter(engine, source, input, query, origin, intent, shownPlan, started));
-    }
-
-    private void SubmitCommand(ItemRef item)
-    {
-        // A tap can arrive before the selection reply. Run the command the person tapped.
-        long input = BeginInput();
-        long source = libraryRevision;
-        string query = inputQuery;
-        var shownPlan = shownState?.Screen.DeliveryPlan;
-        var intent = new PickerIntentRunPalette(item);
-        long? started = PickerEngine.TimingStart();
-        Enqueue(engine => ResolveEnter(engine, source, input, query, Search, intent, shownPlan, started));
-    }
-
-    private async Task ResolveEnter(PickerEngine engine, long source, long input, string query, Control? origin,
-        PickerIntent intent, DeliveryPlan? shownPlan, long? started)
-    {
-        if (!await ValidateDeliveryInput(engine, source, input, query))
-            return;
-
-        var state = await engine.PickerActAsync(intent, closing.Token);
-        ApplyReply(state, source, input);
-        if (!IsCurrent(source, input) || !AppWindow.IsVisible ||
-            (state.HeldReturn is null && shownState?.Revision != state.Revision))
-            return;
-
-        if (state.Deliver || state.HeldReturn is not null)
-            await DeliverEnter(engine, state, source, input, shownPlan, PickerActionId.Deliver, started);
-        else if (state.Effect is PickerEffectRun { Action: var action })
-        {
-            if (action is PickerActionId.Copy or PickerActionId.Deliver)
-                await Copy(engine, source, input, state.Query, action == PickerActionId.Copy, state.Highlight, shownPlan, started: started);
-            else if (action == PickerActionId.DeliverBibliography && CanRun(action) && preview is { } entryPreview)
-                await DeliverPreview(engine, source, input, entryPreview, shownPlan, action, started);
-            else
-                Run(action, origin);
-        }
-        else if (state.Effect is { } effect)
-            await PerformEffect(effect);
     }
 
     private MenuFlyoutItem CommandItem(PickerAction action, ItemRef? reference = null, ulong revision = 0)

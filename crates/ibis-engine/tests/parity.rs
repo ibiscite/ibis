@@ -495,6 +495,9 @@ fn missing_windows_runners(source: &str) -> Vec<PickerActionId> {
         if keys::engine_command(command) {
             return execute.contains("SubmitAct(intent,");
         }
+        if keys::delivery_command(command) {
+            return execute.contains("?.Deliver is { } variant") && execute.contains("Press(variant);");
+        }
         let variant = format!("{command:?}");
         runners.contains(variant.as_str())
     })
@@ -538,6 +541,9 @@ fn gnome_runs_every_available_picker_command() {
         if keys::engine_command(command) {
             return commands.contains("Input::Command(command)") && GNOME_PICKER.contains("action.intent.as_deref()");
         }
+        if keys::delivery_command(command) {
+            return commands.contains("action.deliver") && commands.contains("self.submit(None, variant)");
+        }
         runners.contains(&format!("{command:?}"))
     });
     assert!(missing.is_empty(), "GNOME needs picker runners for {missing:?}");
@@ -556,6 +562,9 @@ fn mac_runs_every_available_picker_command() {
     let missing = missing_runners(System::Macos, |command| {
         if keys::engine_command(command) {
             return run.contains("action(command)?.intent") && run.contains("send(intent)");
+        }
+        if keys::delivery_command(command) {
+            return run.contains("action(command)?.deliver { deliver(variant)");
         }
         if command == PickerActionId::RespondToNotice {
             return run.contains("notice.command == command {\n            actOnNotice(notice)");

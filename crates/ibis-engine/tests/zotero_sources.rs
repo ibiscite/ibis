@@ -1318,7 +1318,8 @@ fn palette_opens_the_selected_zotero_reference_or_pdf_page() {
             let state = picker.act(PickerIntent::Type { query: query.into() });
             let palette = state.palette.unwrap();
             assert_eq!(palette.action, Some(action), "{query}");
-            let state = picker.act(PickerIntent::RunPalette { item: None });
+            let state =
+                picker.act(serde_json::from_value(serde_json::json!({"intent":"enter","run_action":true})).unwrap());
             assert_eq!(state.query, "atlas 42");
             let Some(ibis_core::contract::picker::PickerEffect::Open { uri: opened, .. }) = state.effect else {
                 panic!("{query} opens no link");
