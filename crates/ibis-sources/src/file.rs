@@ -174,7 +174,7 @@ impl Format {
                 OriginalEntries,
             ],
             Self::CslJson => &[BibliographicRecords, NativeCitationKeys, AttachmentText],
-            // Decision 0043: no citation keys and no attachments.
+            // No citation keys and no attachments.
             Self::Ris | Self::Csv | Self::Endnote => &[BibliographicRecords],
         }
     }

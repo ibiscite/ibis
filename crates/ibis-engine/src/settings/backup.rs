@@ -16,7 +16,7 @@
 //! change, refuses if the settings changed since that preview and saves through
 //! the same atomic write as every other change, so the settings it replaces
 //! become `settings.json.bak`. Paste approvals live in `apps.json` and are never
-//! read or written here, so a backup cannot grant paste (decision 0031).
+//! read or written here, so a backup cannot grant paste.
 
 use std::collections::BTreeMap;
 use std::fs;

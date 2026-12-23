@@ -14,7 +14,7 @@
             "type": "string"
           },
           "ZoteroLibrary": {
-            "description": "Which Zotero library items belong to. Identity is the library plus the\nitem key, never a citation key (ADR 0006).",
+            "description": "Which Zotero library items belong to. Identity is the library plus the\nitem key, never a citation key.",
             "oneOf": [
               {
                 "const": "user",
@@ -848,7 +848,7 @@
               },
               {
                 "const": "folder",
-                "description": "A folder of PDFs, whose records Ibis keeps in the folder's\n`ibis-references.bib` (decision 0061).",
+                "description": "A folder of PDFs, whose records Ibis keeps in the folder's\n`ibis-references.bib`.",
                 "type": "string"
               },
               {
@@ -1325,12 +1325,12 @@
               },
               {
                 "const": "attachment-text",
-                "description": "Attachments whose text an AI app may read once the person allows it\nfor this library (decision 0055).",
+                "description": "Attachments whose text an AI app may read once the person allows it\nfor this library.",
                 "type": "string"
               },
               {
                 "const": "proposals",
-                "description": "Changes an AI app proposes and the person confirms in Ibis (decision 0055).",
+                "description": "Changes an AI app proposes and the person confirms in Ibis.",
                 "type": "string"
               },
               {
@@ -1645,7 +1645,7 @@
               },
               {
                 "const": "pdfs-not-kept",
-                "description": "A folder library's folder holds PDFs no entry names yet (decision 0061).",
+                "description": "A folder library's folder holds PDFs no entry names yet.",
                 "type": "string"
               }
             ]
@@ -1675,7 +1675,7 @@
             "type": "object"
           },
           "ZoteroLibrary": {
-            "description": "Which Zotero library items belong to. Identity is the library plus the\nitem key, never a citation key (ADR 0006).",
+            "description": "Which Zotero library items belong to. Identity is the library plus the\nitem key, never a citation key.",
             "oneOf": [
               {
                 "const": "user",
@@ -7695,7 +7695,7 @@
             "type": "string"
           },
           "FormatFrom": {
-            "description": "Which level chose a citation's format (decision 0042); the engine decides.",
+            "description": "Which level chose a citation's format; the engine decides.",
             "oneOf": [
               {
                 "const": "editor",
@@ -8831,7 +8831,7 @@
             "type": "object"
           },
           "OnlineService": {
-            "description": "An online service Ibis can reach while Online actions is on. Each has its\nown switch, off until the person turns it on (decision 0008).",
+            "description": "An online service Ibis can reach while Online actions is on. Each has its\nown switch, off until the person turns it on.",
             "oneOf": [
               {
                 "enum": [
@@ -12147,7 +12147,7 @@
             "type": "string"
           },
           "FormatFrom": {
-            "description": "Which level chose a citation's format (decision 0042); the engine decides.",
+            "description": "Which level chose a citation's format; the engine decides.",
             "oneOf": [
               {
                 "const": "editor",
@@ -21554,7 +21554,7 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "A reference's attachments: what each is and whether its text can be read\n(decision 0055).",
+        "description": "A reference's attachments: what each is and whether its text can be read.",
         "properties": {
           "item": {
             "$ref": "#/$defs/ItemSelector"
@@ -24866,7 +24866,7 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "A reference's attachments: what each is and whether its text can be read\n(decision 0055).",
+        "description": "A reference's attachments: what each is and whether its text can be read.",
         "properties": {
           "item": {
             "$ref": "#/$defs/ItemSelector"
@@ -32453,7 +32453,7 @@
             "type": "object"
           },
           "Needs": {
-            "description": "What an open library must offer for a method to have anything to work on.\nThis is what the library can do, never whether the person allowed it:\na front end adds that (decision 0055) before it offers the method.",
+            "description": "What an open library must offer for a method to have anything to work on.\nThis is what the library can do, never whether the person allowed it:\na front end adds that before it offers the method.",
             "oneOf": [
               {
                 "const": "nothing",
@@ -32483,7 +32483,7 @@
             ]
           },
           "Network": {
-            "description": "Whether answering a method may reach the network, and where (decision 0008).",
+            "description": "Whether answering a method may reach the network, and where.",
             "oneOf": [
               {
                 "const": "offline",
@@ -36169,7 +36169,7 @@
             "type": "string"
           },
           "FormatFrom": {
-            "description": "Which level chose a citation's format (decision 0042); the engine decides.",
+            "description": "Which level chose a citation's format; the engine decides.",
             "oneOf": [
               {
                 "const": "editor",
@@ -37228,7 +37228,7 @@
               },
               {
                 "const": "folder",
-                "description": "A folder of PDFs, whose records Ibis keeps in the folder's\n`ibis-references.bib` (decision 0061).",
+                "description": "A folder of PDFs, whose records Ibis keeps in the folder's\n`ibis-references.bib`.",
                 "type": "string"
               },
               {
@@ -37858,7 +37858,7 @@
             "type": "object"
           },
           "Needs": {
-            "description": "What an open library must offer for a method to have anything to work on.\nThis is what the library can do, never whether the person allowed it:\na front end adds that (decision 0055) before it offers the method.",
+            "description": "What an open library must offer for a method to have anything to work on.\nThis is what the library can do, never whether the person allowed it:\na front end adds that before it offers the method.",
             "oneOf": [
               {
                 "const": "nothing",
@@ -37888,7 +37888,7 @@
             ]
           },
           "Network": {
-            "description": "Whether answering a method may reach the network, and where (decision 0008).",
+            "description": "Whether answering a method may reach the network, and where.",
             "oneOf": [
               {
                 "const": "offline",
@@ -38019,7 +38019,7 @@
             "type": "object"
           },
           "OnlineService": {
-            "description": "An online service Ibis can reach while Online actions is on. Each has its\nown switch, off until the person turns it on (decision 0008).",
+            "description": "An online service Ibis can reach while Online actions is on. Each has its\nown switch, off until the person turns it on.",
             "oneOf": [
               {
                 "enum": [
@@ -40001,12 +40001,12 @@
               },
               {
                 "const": "attachment-text",
-                "description": "Attachments whose text an AI app may read once the person allows it\nfor this library (decision 0055).",
+                "description": "Attachments whose text an AI app may read once the person allows it\nfor this library.",
                 "type": "string"
               },
               {
                 "const": "proposals",
-                "description": "Changes an AI app proposes and the person confirms in Ibis (decision 0055).",
+                "description": "Changes an AI app proposes and the person confirms in Ibis.",
                 "type": "string"
               },
               {
@@ -40946,7 +40946,7 @@
               },
               {
                 "const": "pdfs-not-kept",
-                "description": "A folder library's folder holds PDFs no entry names yet (decision 0061).",
+                "description": "A folder library's folder holds PDFs no entry names yet.",
                 "type": "string"
               }
             ]
@@ -41161,7 +41161,7 @@
             "type": "object"
           },
           "ZoteroLibrary": {
-            "description": "Which Zotero library items belong to. Identity is the library plus the\nitem key, never a citation key (ADR 0006).",
+            "description": "Which Zotero library items belong to. Identity is the library plus the\nitem key, never a citation key.",
             "oneOf": [
               {
                 "const": "user",

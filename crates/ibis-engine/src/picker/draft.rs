@@ -1,6 +1,6 @@
 //! The citation being built, saved beside the picker's settings so that an
 //! engine that restarts, or the private one a shell starts when the daemon is
-//! out of reach, picks it up where it was (decision 0065).
+//! out of reach, picks it up where it was.
 //!
 //! `picker-draft.json` holds the references added, their page, prefix,
 //! suffix and form, the kept order and a format used once. Never the typed

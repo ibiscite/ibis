@@ -28,7 +28,7 @@ CATALOGUE = {
 
 
 def plain(name):
-    # Interface text isolates names in U+2068 and U+2069 (decision 0080).
+    # Interface text isolates names in U+2068 and U+2069.
     return name.replace("\u2068", "").replace("\u2069", "")
 
 

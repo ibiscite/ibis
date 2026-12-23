@@ -1,4 +1,4 @@
-//! A translation follows English message for message (decision 0080).
+//! A translation follows English message for message.
 //!
 //! A translation may lack a message, which English then says. What it has
 //! must fit English: the same ids, variables, references and attributes, no

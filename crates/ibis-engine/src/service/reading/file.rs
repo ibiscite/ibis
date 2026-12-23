@@ -1,5 +1,5 @@
 //! An attachment's whole file, for an AI app the person let read the library
-//! (decision 0055, extended 2026-12: text, page images and the file itself,
+//! (extended 2026-12: text, page images and the file itself,
 //! under one per-library choice). The file is found as `read` finds it and
 //! read as a regular local file; no path or location leaves the engine.
 use super::*;

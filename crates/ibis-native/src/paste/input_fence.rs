@@ -80,7 +80,7 @@ pub(super) enum InputPress {
 }
 
 /// These calls run in one main-thread task. The AX queries are the bounded,
-/// identity-only focused-window proof and the selection read (ADR 0029); never
+/// identity-only focused-window proof and the selection read; never
 /// clipboard contents.
 #[cfg(any(target_os = "macos", test))]
 pub(super) trait PostDesk {

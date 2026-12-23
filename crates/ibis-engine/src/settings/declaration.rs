@@ -1137,8 +1137,8 @@ fn shortcut_groups(platform: Platform) -> Vec<Group> {
     groups
 }
 
-/// The Mac takes Ibis's language from System Settings, as it does every app's
-/// (decision 0080), so its row opens that page; elsewhere the row chooses.
+/// The Mac takes Ibis's language from System Settings, as it does every app's,
+/// so its row opens that page; elsewhere the row chooses.
 fn language_row(platform: Platform) -> Row {
     match platform {
         Platform::MacOS => action(

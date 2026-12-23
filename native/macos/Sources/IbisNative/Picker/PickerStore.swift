@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 /// The picker's one store. The engine's session owns the citation: the
 /// results, the highlighted row, the references added and what Return
-/// delivers arrive in `state` (decision 0066). The store keeps only what is
+/// delivers arrive in `state`. The store keeps only what is
 /// the shell's own: the field's text, the window, Peek, the details popover,
 /// focus and the keys.
 @MainActor

@@ -572,7 +572,7 @@ impl Engine {
         self
     }
     /// Read PDF attachments with `program`, an `ibis` executable started as
-    /// a short-lived child for each file (decision 0055). The desktop app
+    /// a short-lived child for each file. The desktop app
     /// never parses a PDF itself.
     pub fn with_pdf_reader(mut self, program: std::path::PathBuf) -> Self {
         self.pdf = Some(ibis_sources::pdf::PdfReader::new(program));
@@ -587,8 +587,8 @@ impl Engine {
         self.pdf.as_ref()
     }
     /// Read documents (manuscripts for `check` and `export`) with `program`,
-    /// an `ibis` executable started as `ibis __document` for each file
-    /// (decision 0060). The engine never parses a document itself.
+    /// an `ibis` executable started as `ibis __document` for each file.
+    /// The engine never parses a document itself.
     pub fn with_document_reader(mut self, program: std::path::PathBuf) -> Self {
         self.documents = Some(ibis_sources::document::DocumentReader::new(program));
         self
@@ -600,7 +600,7 @@ impl Engine {
         self
     }
     /// Serve built-in source adapters with `program`, an `ibis` executable
-    /// started as `ibis __source NAME` for each read (decision 0056).
+    /// started as `ibis __source NAME` for each read.
     pub fn with_built_in_sources(mut self, program: std::path::PathBuf) -> Self {
         self.built_in_sources = Some(program);
         self
@@ -735,11 +735,6 @@ impl Engine {
         Ok(())
     }
 
-    /// Whether Zotero's references here came from its closed database, the
-    /// only read a profile choice affects.
-    pub fn zotero_read_closed(&self) -> bool {
-        self.resources.read_closed()
-    }
     /// The libraries, by name, whose references answer to this key.
     pub fn key_sources(&self, key: &str) -> Result<Vec<String>, EngineError> {
         let state = self.state()?;

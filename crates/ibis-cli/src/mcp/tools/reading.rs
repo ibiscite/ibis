@@ -1,4 +1,4 @@
-//! The tools that read a reference's attachments (decision 0055). They are
+//! The tools that read a reference's attachments. They are
 //! listed, and answer, only while the person lets AI apps read attachment
 //! text from an open library; each answer comes from one such library. Text
 //! is held for one call and never written anywhere.

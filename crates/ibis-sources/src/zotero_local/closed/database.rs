@@ -625,7 +625,7 @@ pub(super) fn newest_highlight(
     .map_err(failure)
 }
 
-/// Attachments and Zotero's record of what it indexed (decision 0055). They
+/// Attachments and Zotero's record of what it indexed. They
 /// are optional: a layout Ibis cannot read gives `None`, never a failed read.
 fn attachments(
     db: &Connection,

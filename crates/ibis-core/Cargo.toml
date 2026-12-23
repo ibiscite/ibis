@@ -10,7 +10,7 @@ publish = false
 autotests = false
 
 [features]
-# The manuscript and marker readers, run only in the CLI's document child (decision 0060).
+# The manuscript and marker readers, run only in the CLI's document child.
 documents = []
 
 [dependencies]
@@ -23,8 +23,8 @@ serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 thiserror = "2.0.21"
 unicode-normalization = "0.1.26"
 memchr = "2.8.3"
-# Full-tag language matching with likely subtags, so zh-TW finds zh-Hant
-# (decision 0080). Shells call it through the FFI before the engine starts.
+# Full-tag language matching with likely subtags, so zh-TW finds zh-Hant.
+# Shells call it through the FFI before the engine starts.
 fluent-langneg = { version = "0.13.1", features = ["cldr"] }
 unic-langid = "0.9.6"
 jiff = { version = "1.0.3", default-features = false, features = ["std"] }

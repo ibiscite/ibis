@@ -1,7 +1,7 @@
 //! `check`: a manuscript's citations against the user's library and,
 //! when sent, a reference set's records (docs/reference-set.md). The agent
 //! sends the text, or the path of a saved manuscript, which is read under the
-//! local-file rules and parsed only in the document child (decision 0060).
+//! local-file rules and parsed only in the document child.
 //! The answer names keys and places, never the manuscript's text.
 use super::*;
 use ibis_core::contract::TextKind;

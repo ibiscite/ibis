@@ -34,7 +34,7 @@ allow = [
     "BSL-1.0",
     "CC0-1.0",
     # Mozilla's root certificate data (webpki-root-certs), used to check
-    # GitHub's certificate for update checks (ADR 0019).
+    # GitHub's certificate for update checks.
     "CDLA-Permissive-2.0",
     "ISC",
     "MIT",

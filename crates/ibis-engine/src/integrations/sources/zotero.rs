@@ -27,14 +27,9 @@ impl Source for Module {
     }
 }
 
-pub(crate) enum LocalRead {
-    Refresh(bool),
-    SavedProfile,
-}
-
 pub(crate) struct Local<'a> {
     pub source: &'a mut ZoteroSource,
-    pub read: LocalRead,
+    pub reload: bool,
     pub port: Option<u16>,
     pub on_full: &'a mut dyn FnMut() -> Result<(), LiveError>,
     #[cfg(test)]
@@ -48,14 +43,7 @@ impl Local<'_> {
         if cancelled() {
             return Err(LiveError::Cancelled.into());
         }
-        let LocalRead::Refresh(reload) = self.read else {
-            (self.on_full)()?;
-            #[cfg(test)]
-            if let Some((found, cache)) = self.discovery {
-                return self.source.refresh_saved_discovered(found, cache, Arc::new(cancelled));
-            }
-            return self.source.refresh_saved_profile(Arc::new(cancelled));
-        };
+        let reload = self.reload;
         #[cfg(test)]
         if let Some((found, cache)) = self.discovery {
             let port = self.port.unwrap_or(zotero_source::DEFAULT_PORT);

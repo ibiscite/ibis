@@ -342,7 +342,7 @@ pub fn decide(target: &Target, permission: PastePermission) -> Decision {
     Decision::Copy(reason)
 }
 
-/// Which level chose a citation's format (decision 0042); the engine decides.
+/// Which level chose a citation's format; the engine decides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum FormatFrom {

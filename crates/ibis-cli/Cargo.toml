@@ -66,7 +66,7 @@ zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2
 # Word certificate tests also run on Linux.
 x509-parser = { version = "=0.18.1", default-features = false }
 
-# Decision 0029 scopes Win32 calls to daemon/windows.rs.
+# Win32 calls stay in daemon/windows.rs.
 [lints.rust]
 unsafe_code = "deny"
 

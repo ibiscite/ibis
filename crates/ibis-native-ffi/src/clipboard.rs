@@ -51,7 +51,7 @@ const PROMISED_FILE_URL: &str = "com.apple.pasteboard.promised-file-url";
 const SAVED_LIMIT: usize = 64 * 1024 * 1024;
 
 /// How long a paste waits to read the clipboard it replaces: one native
-/// query's 50 ms (decision 0029). Past it the paste goes ahead and the
+/// query's 50 ms. Past it the paste goes ahead and the
 /// citation stays.
 const SAVE_BUDGET: Duration = Duration::from_millis(50);
 
@@ -144,8 +144,8 @@ pub(crate) fn readable_without_asking(board: &NSPasteboard) -> bool {
 struct Saved(Vec<Vec<(String, Vec<u8>)>>);
 
 /// Reads the clipboard a paste replaces, on its own thread, so a source app
-/// that supplies a type slowly, or never, cannot hold up the paste
-/// (decision 0029). One read runs at a time: while a read outlives its
+/// that supplies a type slowly, or never, cannot hold up the paste.
+/// One read runs at a time: while a read outlives its
 /// paste, later pastes read nothing.
 ///
 /// A clipboard Ibis itself wrote is never read or given back. macOS names no

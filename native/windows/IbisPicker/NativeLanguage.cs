@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace IbisPicker;
 
-// The interface language as the engine chooses it (decision 0080). The choice
+// The interface language as the engine chooses it. The choice
 // lives in Rust (crates/ibis-native-ffi/src/language.rs), shared with the Mac,
 // so a Windows region such as zh-TW never gets Simplified Chinese and the
 // words shown before the engine starts agree with it.
@@ -36,7 +36,7 @@ internal static class NativeLanguage
     }
 
     /// <summary>The culture for the dates and numbers Ibis shows: the interface language with the
-    /// person's own region, so the words agree with the rest of Ibis (decision 0080). .NET writes
+    /// person's own region, so the words agree with the rest of Ibis. .NET writes
     /// Latin digits for every culture.</summary>
     internal static CultureInfo Culture(Language language)
     {
@@ -119,7 +119,7 @@ internal static class NativeLanguage
 internal static partial class SettingsDeclaration
 {
     /// The language chosen in Settings, else the engine's choice for the user's Windows
-    /// languages (decision 0080).
+    /// languages.
     public static Language Language => NativeLanguage.Selected;
 
     internal static string Text(string id) => Text(id, Language);

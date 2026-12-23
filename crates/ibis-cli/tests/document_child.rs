@@ -1,5 +1,5 @@
-//! The engine reads a manuscript through the real `ibis __document` child
-//! (decision 0060), never in its own process.
+//! The engine reads a manuscript through the real `ibis __document` child,
+//! never in its own process.
 use ibis_engine::{Cancellation, CheckRequest, CheckResult, Engine};
 use ibis_sources::document::{CHILD_ARGUMENT, Refusal};
 use std::io::Write;

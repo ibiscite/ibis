@@ -10,7 +10,7 @@ the way the [Windows design guide](design/windows-and-linux.md) describes.
 2. [native/windows/README.md](../native/windows/README.md): what the Windows picker does today, how to build and run it.
 3. [fixtures/parity-gaps.txt](../fixtures/parity-gaps.txt): what each system still lacks.
 4. [Design](design.md) and the [Windows and Linux design guide](design/windows-and-linux.md); [layout](design/layout.md) holds the shared numbers.
-5. (one warm engine, thin shells), 0066 (system parts) and 0076 (lanes).
+5. [One product by construction](patterns.md#one-product-by-construction): what the engine decides and what a shell draws.
 
 ## How Ibis is split
 
