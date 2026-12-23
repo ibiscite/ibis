@@ -6905,6 +6905,38 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
+    fn a_message_comes_and_goes_without_moving_the_search_or_the_citation() {
+        adw::init().unwrap();
+        let app = adw::Application::builder()
+            .application_id("org.ibiscite.Test.PickerFrame")
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let PickerWindow { window, picker } = Picker::new_window(&app, None);
+        picker.preview.set_text("(Vale 2025)");
+        picker.details_button.set_visible(true);
+        window.present();
+        let places = || {
+            let until = Instant::now() + Duration::from_millis(500);
+            while Instant::now() < until {
+                glib::MainContext::default().iteration(false);
+            }
+            [picker.search.upcast_ref::<gtk::Widget>(), picker.shelf_home.upcast_ref()].map(|part| {
+                let bounds = part.compute_bounds(&window).expect("a part of the window");
+                (bounds.y(), bounds.height())
+            })
+        };
+        let quiet = places();
+        assert!(quiet[1].0 > quiet[0].0, "the citation is under the search");
+        picker.set_status("One invented message");
+        assert_eq!(places(), quiet);
+        picker.set_status("");
+        assert_eq!(places(), quiet);
+        window.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
     fn picker_routes_commands_and_resets_its_surface_without_losing_search() {
         adw::init().unwrap();
         let app = adw::Application::builder()
