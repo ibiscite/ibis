@@ -231,6 +231,8 @@ with My Library. A file edit made in My Library wins until the file changes
 the same field, which needs review. Ibis never rewrites the source. Zotero
 supplies its fields and Ibis supplies the citation key. Only the app saves
 source changes. If the source is unavailable, saved records can still answer.
+A reference its source no longer has is kept for the documents that cite it and
+offered nowhere, unless a person made it, merged it or took it out of the Trash.
 AI apps and desktop search see edits only on records linked to the granted
 source, under its original IDs and attachment permissions.
 

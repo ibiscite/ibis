@@ -76,6 +76,9 @@ pub(super) struct Registry {
     slots: BTreeMap<u64, Slot>,
     binding: Option<import::Binding>,
     watch: LibraryWatch,
+    /// The Library's last save shown here. Counted by `watch`, so it means
+    /// nothing to another engine and stays with this one.
+    refreshed: Option<u64>,
     observed: Option<import::Observation>,
 }
 

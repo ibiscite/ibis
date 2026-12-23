@@ -356,6 +356,11 @@ impl Work {
             Trash { .. } | Restore { .. } => {
                 for id in ids {
                     merge::decide_in(&tx, &review, &id, Decision::Trash(trash))?;
+                    // Taken out of the Trash after its source lost it: now it is the person's.
+                    if !trash {
+                        tx.execute("DELETE FROM source_items WHERE item=?1 AND gone", [&id.key])
+                            .map_err(unavailable)?;
+                    }
                     reverse.push(Reverse::Trash(id, !trash));
                 }
             }
@@ -385,6 +390,9 @@ impl Work {
             }
             Merge { keep, retire } => {
                 merge::decide_in(&tx, &review, &retire.item, Decision::Redirect(Some(keep.item.clone())))?;
+                // The person joined these, so neither source can take the result away.
+                tx.execute("DELETE FROM source_items WHERE item=?1", [&keep.item.key])
+                    .map_err(unavailable)?;
                 reverse.push(Reverse::Split(retire.item));
                 selected = Some(keep.item);
             }
