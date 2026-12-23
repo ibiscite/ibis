@@ -39,7 +39,7 @@ final class PreviewReader: ObservableObject {
     @Published var zoom: PreviewCanvasZoom = .fitWidth
     @Published var query = ""
     @Published var showFind = false
-    @Published private(set) var findRequests = 0
+    weak var findField: NSTextField?
     @Published var showGo = false
     @Published var printed = ""
     @Published private(set) var missedGo: String?
@@ -635,7 +635,7 @@ final class PreviewReader: ObservableObject {
         switch key.id {
         case "find" where isReady:
             showFind = true
-            findRequests += 1
+            findField?.selectText(nil)
         case "find":
             if let window {
                 let message = error.map { word($0) } ?? word("loading")
@@ -744,7 +744,6 @@ final class PreviewWindow: NSWindowController, NSWindowDelegate {
 
 private struct PreviewRoot: View {
     @ObservedObject var reader: PreviewReader
-    @FocusState private var finding: Bool
 
     var body: some View {
         NavigationSplitView(columnVisibility: $reader.columns) {
@@ -795,10 +794,7 @@ private struct PreviewRoot: View {
             }
         }
         .onChange(of: reader.showFind) { _, showing in
-            if !showing {
-                finding = false
-                reader.find("")
-            }
+            if !showing { reader.find("") }
         }
         .alert(reader.word("print-page", [("page", String(reader.askedPage ?? reader.current.page))]), isPresented: Binding(
             // Both buttons dismiss the alert. Only the cancel button discards the request.
@@ -905,12 +901,9 @@ private struct PreviewRoot: View {
 
     private var findBar: some View {
         HStack {
-            TextField(reader.word("find"), text: $reader.query)
-                .focused($finding)
-                // Focus asked for before the field is in the window is lost.
-                .onAppear { finding = true }
-                .onChange(of: reader.findRequests) { finding = true }
-                .onSubmit { reader.stepMatch(1) }
+            NativeTextField(text: reader.query, focusOnAttach: true, placeholder: reader.word("find"),
+                            label: reader.word("find"), style: .search, register: { reader.findField = $0 },
+                            change: { reader.query = $0 })
                 .onChange(of: reader.query) { _, query in reader.find(query) }
             if reader.searching { ProgressView().controlSize(.small) }
             Text(count).monospacedDigit()
