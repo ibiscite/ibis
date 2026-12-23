@@ -357,6 +357,7 @@ pub(super) async fn present(reader: Rc<Reader>, window: &adw::ApplicationWindow,
                 .announce(&message, gtk::AccessibleAnnouncementPriority::Medium);
         }
     }
+    false
 }
 
 #[cfg(test)]

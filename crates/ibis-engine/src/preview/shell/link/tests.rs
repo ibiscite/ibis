@@ -434,6 +434,7 @@ fn an_answer_sends_every_page_whose_number_it_changed() {
     // A PDF that numbers some of its pages is not counted, so a page shows
     // no number exactly when citing it asks for one.
     view.labels = Some(vec![Some("i".into()), None, None]);
+    view.renumbered = true;
     assert_eq!(changed(&mut view), [number(1, "i"), (3, None)]);
     assert_eq!(view.range(3, 3).2, Some(3));
 }
@@ -1230,6 +1231,11 @@ fn citing_through_keeps_the_start_and_resumes_after_each_printed_number() {
     assert_eq!(asked(call(Action::CiteThrough, 8, None).unwrap()), (8, false));
     let text = copied(call(Action::AnswerPage, 8, Some("viii")).unwrap());
     assert!(text.contains("pp. ii–viii"), "{text}");
+    // Citing another page before answering does not move the start.
+    assert_eq!(asked(call(Action::CiteThrough, 7, None).unwrap()), (7, false));
+    assert!(copied(call(Action::Cite, 5, None).unwrap()).contains("p. v"));
+    let text = copied(call(Action::AnswerPage, 7, Some("vii")).unwrap());
+    assert!(text.contains("pp. ii–vii"), "{text}");
     // A citation that failed is not one to cite through from.
     let away = f.file.with_extension("away");
     fs::rename(&f.file, &away).unwrap();

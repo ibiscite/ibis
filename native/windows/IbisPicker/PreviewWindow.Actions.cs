@@ -76,10 +76,11 @@ public sealed partial class PreviewWindow
             {
                 uint number = row.Place.Page;
                 var info = await engine.Page(opened.Doc, number, token);
+                row.Update(info.Indicator, row.Thumbnail);
                 uint scale = ThumbnailScale(info, 140, 150, rasterScale ?? 1);
                 var thumbnail = await engine.Tile(opened.Doc, number, scale, null, token, prefetch: true);
                 if (!token.IsCancellationRequested)
-                    row.Update(info.Indicator, thumbnail);
+                    row.Update(row.Title, thumbnail); // The number may have changed while this drew.
             }
             finally { thumbnailQueue.Release(); }
         }
@@ -792,7 +793,9 @@ public sealed partial class PreviewWindow
         foreach (var refreshed in pages.Select(PreviewEngine.Page))
         {
             uint number = refreshed.Page;
-            pageInfo[number] = refreshed;
+            // A page only the sidebar has read is laid out once the document reaches it.
+            if (pageInfo.ContainsKey(number))
+                pageInfo[number] = refreshed;
             if (page?.Page == number)
             {
                 page = refreshed;
@@ -962,11 +965,15 @@ public sealed partial class PreviewWindow
             return;
         PreviewWireReview? range = field is null ? null : new(Start: (ulong)field.SelectionStart,
             End: (ulong)(field.SelectionStart + field.SelectionLength), Correction: review!.Scanned ? field.Text : null);
-        if (await engine.Act(opened.Doc, "highlight", null, null, id, lifetime.Token, note.Text, range)
-            is PreviewWireEffectPassages result && opened.SameHandle(document))
+        if (await engine.ActionReply(opened.Doc, "highlight", null, null, id, lifetime.Token, note.Text, range)
+            is PreviewWireReplyEffect result && opened.SameHandle(document))
         {
-            savedMarks = result.Pages;
-            DrawMarks();
+            Relabel(result.Relabeled);
+            if (result.Value is PreviewWireEffectPassages passages)
+            {
+                savedMarks = passages.Pages;
+                DrawMarks();
+            }
         }
     }
 

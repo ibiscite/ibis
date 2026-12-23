@@ -22,7 +22,11 @@ use ibis_core::contract::{
 };
 use ibis_sources::pdf::citable_label;
 use serde_json::Value;
-use std::{collections::BTreeMap, io::Write, sync::OnceLock};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::Write,
+    sync::OnceLock,
+};
 use unicode_segmentation::UnicodeSegmentation as _;
 
 const SEARCH_PAGES: u32 = 2;
@@ -83,13 +87,26 @@ struct View {
     /// Where the last citation began. Citing through a page starts here.
     cited_from: Option<u32>,
     /// A citation that waits for the number printed on a page.
-    asking: Option<(Act, u32)>,
+    asking: Option<Asking>,
+    /// Where the citation whose question was just answered begins.
+    answered_from: Option<u32>,
     /// A citation that waits for the reference chosen in the link dialog.
     after_link: Option<Act>,
     /// Pages as the window last heard of them.
     served: BTreeMap<u32, PreviewPageReply>,
+    /// Whether a page may show another number than the window last heard.
+    renumbered: bool,
+    /// The pages each of the PDF's own labels is on.
+    labeled: BTreeMap<String, BTreeSet<u32>>,
     print: Option<(u64, tempfile::TempPath)>,
     labels: Option<Vec<Option<String>>>,
+}
+
+/// Citing another page meanwhile must not move where this citation begins.
+struct Asking {
+    act: Act,
+    page: u32,
+    start: u32,
 }
 
 struct Selection {
@@ -453,16 +470,17 @@ impl Shell {
                 if matches!(act.action, Action::AnswerPage) {
                     // A newer citation can have replaced the question this answers.
                     let page = act.page.ok_or(ErrorCode::BadInput)?;
-                    if view.asking.as_ref().is_none_or(|(_, asked)| *asked != page) {
+                    if view.asking.as_ref().is_none_or(|asked| asked.page != page) {
                         return Err(ErrorCode::NotFound.into());
                     }
                     let printed = act.printed.as_deref().unwrap_or_default().trim();
                     let Some(label) = citable_label(printed) else {
                         return Ok(effect(ask(page, Some("preview-page-not-citable"))));
                     };
-                    let (asked, _) = view.asking.take().ok_or(ErrorCode::NotFound)?;
+                    let asked = view.asking.take().ok_or(ErrorCode::NotFound)?;
                     view.remember(page, Some(label), &mut cx);
-                    act = asked;
+                    view.answered_from = Some(asked.start);
+                    act = asked.act;
                 } else if act.printed.is_some() {
                     return Err(ErrorCode::BadInput.into());
                 } else if matches!(act.action, Action::Resume) {
@@ -926,7 +944,7 @@ impl Shell {
                 }
                 view.place = Some(anchor.place);
                 if let Ok(first) = &info.first {
-                    view.pages.insert(first.page, first.clone());
+                    view.keep(first.clone());
                 }
                 let zotero = source
                     .reference
@@ -964,7 +982,7 @@ impl Shell {
             (ReplyTo::Page, PreviewResult::Page(info)) => {
                 let count = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
                 let page = info.page;
-                view.pages.insert(page, info);
+                view.keep(info);
                 view.serve(page, count).map(|value| Reply::Page { value })
             }
             (ReplyTo::Text, PreviewResult::Text(text)) => Ok(Reply::Text { value: text }),
@@ -995,7 +1013,7 @@ impl Shell {
                 let count = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
                 let mut hits = Vec::new();
                 for (info, text) in pages {
-                    view.pages.insert(info.page, info.clone());
+                    view.keep(info.clone());
                     match mode {
                         FindMode::Text => {
                             if let Some(text) = text.as_ref() {
@@ -1046,7 +1064,7 @@ impl Shell {
                 view.authorize(cx.engine)?;
                 let scanned = words.is_none();
                 let text = words.as_ref().map(|w| w.text.clone()).unwrap_or(scan);
-                view.pages.insert(page.page, page.clone());
+                view.keep(page.clone());
                 view.reading = Some(Reading { id, page, words });
                 Ok(effect(Effect::Review { id, text, scanned }))
             }
@@ -1095,6 +1113,7 @@ impl Shell {
             }
             (ReplyTo::Act(act), PreviewResult::Labels(labels)) => {
                 view.labels = Some(labels);
+                view.renumbered = true;
                 let turn = view.action(act, cx)?;
                 self.dispatch(pending.doc, turn, ReplyTo::Cite, Some(id))
             }
@@ -1303,6 +1322,15 @@ impl View {
         })
     }
 
+    /// Keeps a page that was read. A label it shares changes how those pages show.
+    fn keep(&mut self, info: PageInfo) {
+        if let Some(label) = &info.label {
+            let pages = self.labeled.entry(label.clone()).or_default();
+            self.renumbered |= pages.insert(info.page) && pages.len() > 1;
+        }
+        self.pages.insert(info.page, info);
+    }
+
     /// Answers with a page, and keeps what the window now shows for it.
     fn serve(&mut self, page: u32, count: u32) -> Result<PreviewPageReply, EngineError> {
         let info = self.pages.get(&page).ok_or(ErrorCode::NotFound)?;
@@ -1323,12 +1351,9 @@ impl View {
         } else {
             word("preview-page-unknown", &args)
         };
-        if let Some(other) = info.label.as_ref().and_then(|label| {
-            self.pages
-                .values()
-                .find(|p| p.page != info.page && p.label.as_ref() == Some(label))
-        }) {
-            indicator.push_str(&word("preview-page-duplicate", &[("page", &other.page.to_string())]));
+        let also = info.label.as_ref().and_then(|label| self.labeled.get(label));
+        if let Some(other) = also.and_then(|pages| pages.iter().find(|other| **other != info.page)) {
+            indicator.push_str(&word("preview-page-duplicate", &[("page", &other.to_string())]));
         }
         let description = match &label {
             None => String::new(),
@@ -1353,6 +1378,7 @@ impl View {
         if let Some(label) = &printed {
             self.offset = crate::picker::pdf_places::learned_offset(page, label).or(self.offset);
             self.confirmed.insert(page, label.clone());
+            self.renumbered = true;
         }
         let (Some(info), Some(places)) = (&self.info, &cx.places) else {
             return;
@@ -1381,6 +1407,7 @@ impl View {
     /// Sends every page the window shows with an old number, whatever changed it.
     fn relabel(&mut self, mut reply: Reply) -> Reply {
         if let Reply::Effect { relabeled, .. } = &mut reply
+            && std::mem::take(&mut self.renumbered)
             && let Some(count) = self.info.as_ref().map(|info| info.pages)
         {
             for (page, then) in &self.served {
@@ -1437,6 +1464,7 @@ impl View {
     }
 
     fn action(&mut self, act: Act, cx: &mut Context<'_>) -> Result<link::Turn, EngineError> {
+        let answered_from = self.answered_from.take();
         let ready = |reply| Ok(link::Turn::Ready(reply));
         let info = self.info.as_ref().ok_or(ErrorCode::NotFound)?;
         let engine = self.explicit.as_ref().unwrap_or(cx.engine);
@@ -1522,7 +1550,7 @@ impl View {
         // Each further "through" keeps the start, so 2 through 5 and then 8
         // is 2 through 8. With nothing cited yet, this page is the start.
         let start = match (&act.action, selection) {
-            (Action::CiteThrough, _) => self.cited_from.unwrap_or(page),
+            (Action::CiteThrough, _) => answered_from.or(self.cited_from).unwrap_or(page),
             (_, Some(selection)) => selection.first,
             _ => page,
         };
@@ -1532,7 +1560,7 @@ impl View {
         };
         let (from, to, unknown) = self.range(first, last);
         if let Some(page) = unknown {
-            self.asking = Some((act, page));
+            self.asking = Some(Asking { act, page, start });
             return ready(effect(ask(page, None)));
         }
         let Some(from) = from else {
