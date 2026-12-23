@@ -18,65 +18,57 @@ use ibis_sources::reading::{Body, DocumentText, SourceAttachment, TextState};
 use unicode_normalization::UnicodeNormalization;
 
 impl Engine {
-    /// A kept folder reference whose attachment is the exact dropped file.
-    pub(crate) fn kept_pdf(
+    /// The one reference that has the PDF at `path` attached: in a library
+    /// file or folder, or in Zotero's storage.
+    pub(crate) fn pdf_owner(
         &self,
         pdf: &std::path::Path,
         cancel: &Cancellation,
     ) -> Result<Option<ibis_core::contract::Record>, EngineError> {
         let state = self.state()?;
-        let snapshot = state.index.snapshot();
-        let mut matched = None;
-        for library in state
-            .libraries
-            .values()
-            .filter(|library| library.kind == LibraryKind::Folder)
-        {
+        let mut owners = std::collections::BTreeMap::new();
+        let mut zotero = None;
+        for library in state.libraries.values() {
             cancel.check()?;
-            let Some(path) = self.file_path(&library.id)? else {
-                continue;
-            };
-            let parent = path.parent().map(std::path::Path::to_path_buf);
-            if !ibis_sources::inspect_io(move || parent.and_then(|parent| parent.canonicalize().ok()))
-                .flatten()
-                .is_some_and(|parent| pdf.starts_with(parent))
-            {
-                continue;
-            }
-            let records: Vec<_> = snapshot
-                .objects()
-                .iter()
-                .filter_map(|object| match &object.object {
-                    LibraryObject::Record(record) => {
-                        let original = self.file_parent(object);
-                        (original.object.id().library == library.id).then_some((record, original))
+            match library.kind {
+                LibraryKind::File | LibraryKind::Folder => {
+                    if let Some(path) = self.file_path(&library.id)?
+                        && let Ok(found) = ibis_sources::attachment_parents(&path, pdf, self.outside_library(), &|| {
+                            cancel.is_cancelled()
+                        })
+                    {
+                        owners.extend(found.into_iter().map(|(parent, full)| (parent, Some(full))));
                     }
-                    _ => None,
-                })
-                .collect();
-            let parents: Vec<_> = records
-                .iter()
-                .map(|(_, row)| (row.object.id(), &row.fingerprints.full))
-                .collect();
-            let Ok(attachments) =
-                ibis_sources::attachment_files(&path, &parents, self.outside_library(), &|| cancel.is_cancelled())
-            else {
-                continue;
-            };
-            for ((record, _), attachments) in records.into_iter().zip(attachments) {
-                if attachments
-                    .into_iter()
-                    .any(|(_, path)| path.is_ok_and(|path| path.as_deref() == Some(pdf)))
-                {
-                    if matched.is_some() {
-                        return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::AmbiguousKey));
-                    }
-                    matched = Some(record.clone());
                 }
+                // One reading holds every chosen Zotero library.
+                LibraryKind::Zotero if zotero.is_none() => zotero = Some(self.zotero_reading()?),
+                _ => {}
             }
         }
+        if let Some((reading, port)) = zotero {
+            let transport = &mut ibis_sources::zotero_source::LocalZotero::on_port(port);
+            let parent = reading.stored_parent(transport, pdf, &|| cancel.is_cancelled());
+            owners.extend(parent.map(|parent| (parent, None)));
+        }
         cancel.check()?;
-        Ok(matched)
+        if owners.is_empty() {
+            return Ok(None);
+        }
+        let mut found = state.index.snapshot().objects().iter().filter_map(|object| {
+            let record = object.object.as_record()?;
+            let listed = self.file_parent(object);
+            // A file edited since it was loaded can have another work under the same key.
+            let held = owners.get(state.counterpart(&record.id)).is_some_and(Option::is_none)
+                || owners
+                    .get(listed.object.id())
+                    .is_some_and(|full| full.as_ref().is_none_or(|full| *full == listed.fingerprints.full));
+            held.then_some(record)
+        });
+        let owner = found.next().cloned();
+        if found.next().is_some() {
+            return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::AmbiguousKey));
+        }
+        Ok(owner)
     }
 }
 
