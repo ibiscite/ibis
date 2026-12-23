@@ -1370,10 +1370,9 @@ fn a_reference_from_the_chosen_file_opens_the_pdf_beside_it_even_after_a_key_rep
             panic!("{}", state.status)
         };
         let item = report.tools.unwrap().items[0].clone();
-        let opened = fixture.run_from(None, HomeWork::OpenReference { item });
-        let uri = String::from(url::Url::from_file_path(&pdf).unwrap());
+        let opened = fixture.run_from(None, HomeWork::OpenReference { item: item.clone() });
         assert!(
-            matches!(opened.result, Some(HomeResult::Open { uri: found }) if found == uri),
+            matches!(opened.result, Some(HomeResult::Read { item: found }) if found == item),
             "{}",
             opened.status
         );

@@ -333,13 +333,7 @@ public sealed partial class IbisWindow
         Command("LibraryCite", w.Cite, Symbol.Copy,
             () => RunAsync(client => CopyCitationAsync(client, ids, null, LibraryStatus)), true);
         if (rows is [{ CanOpen: true } single])
-            Command("LibraryOpen", w.Open, Symbol.OpenFile, () =>
-            {
-                if (!single.HasPdf) return OpenReferenceAsync(single.Item);
-                // A saved attachment belongs to the Library, not its original bibliography.
-                OpenReferencePreview?.Invoke(single.Item, null);
-                return Task.CompletedTask;
-            }, true);
+            Command("LibraryOpen", w.Open, Symbol.OpenFile, () => OpenReferenceAsync(single.Item), true);
         var exports = new MenuFlyout();
         AddExports(exports, loaded.Exports, ids);
         bar.SecondaryCommands.Add(new AppBarButton { Label = w.Export, Flyout = exports });

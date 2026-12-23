@@ -2747,6 +2747,7 @@ enum HomeResult: Codable, Hashable, Sendable {
     case copied(html: String?, message: String, rtf: String?, text: String)
     case bibliography(html: String?, rtf: String?, text: String)
     case open(uri: String)
+    case read(item: ItemRef)
     case library(message: String, path: String)
     case recordProblems(form: RecordForm)
     case libraryChanged(item: ItemRef?, message: String)
@@ -2763,9 +2764,9 @@ enum HomeResult: Codable, Hashable, Sendable {
         case rtf = "rtf"
         case text = "text"
         case uri = "uri"
+        case item = "item"
         case path = "path"
         case form = "form"
-        case item = "item"
     }
 
     init(from decoder: Decoder) throws {
@@ -2778,6 +2779,7 @@ enum HomeResult: Codable, Hashable, Sendable {
         case "copied": self = .copied(html: try container.decodeIfPresent(String.self, forKey: .html), message: try container.decode(String.self, forKey: .message), rtf: try container.decodeIfPresent(String.self, forKey: .rtf), text: try container.decode(String.self, forKey: .text))
         case "bibliography": self = .bibliography(html: try container.decodeIfPresent(String.self, forKey: .html), rtf: try container.decodeIfPresent(String.self, forKey: .rtf), text: try container.decode(String.self, forKey: .text))
         case "open": self = .open(uri: try container.decode(String.self, forKey: .uri))
+        case "read": self = .read(item: try container.decode(ItemRef.self, forKey: .item))
         case "library": self = .library(message: try container.decode(String.self, forKey: .message), path: try container.decode(String.self, forKey: .path))
         case "record-problems": self = .recordProblems(form: try container.decode(RecordForm.self, forKey: .form))
         case "library-changed": self = .libraryChanged(item: try container.decodeIfPresent(ItemRef.self, forKey: .item), message: try container.decode(String.self, forKey: .message))
@@ -2816,6 +2818,9 @@ enum HomeResult: Codable, Hashable, Sendable {
         case let .open(uri):
             try container.encode("open", forKey: .outcome)
             try container.encode(uri, forKey: .uri)
+        case let .read(item):
+            try container.encode("read", forKey: .outcome)
+            try container.encode(item, forKey: .item)
         case let .library(message, path):
             try container.encode("library", forKey: .outcome)
             try container.encode(message, forKey: .message)
