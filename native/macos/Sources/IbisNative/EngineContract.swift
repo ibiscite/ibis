@@ -5916,7 +5916,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
     case goTo(value: PreviewWireGoTo)
     case text(value: PdfRenderPageText)
     case selection(value: PreviewWireSelection)
-    case effect(relabeled: [PreviewWirePageReply], value: PreviewWireEffect)
+    case effect(relabeled: [PreviewWirePageReply], selected: String?, value: PreviewWireEffect)
     case keys(commands: [PreviewWireCommand], shortcuts: [PreviewWireShortcut])
     case words(words: [PreviewWireCatalogueWord])
 
@@ -5935,6 +5935,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
         case year = "year"
         case zotero = "zotero"
         case relabeled = "relabeled"
+        case selected = "selected"
         case commands = "commands"
         case shortcuts = "shortcuts"
         case words = "words"
@@ -5957,7 +5958,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
         case "go-to": self = .goTo(value: try container.decode(PreviewWireGoTo.self, forKey: .value))
         case "text": self = .text(value: try container.decode(PdfRenderPageText.self, forKey: .value))
         case "selection": self = .selection(value: try container.decode(PreviewWireSelection.self, forKey: .value))
-        case "effect": self = .effect(relabeled: try container.decode([PreviewWirePageReply].self, forKey: .relabeled), value: try container.decode(PreviewWireEffect.self, forKey: .value))
+        case "effect": self = .effect(relabeled: try container.decode([PreviewWirePageReply].self, forKey: .relabeled), selected: try container.decodeIfPresent(String.self, forKey: .selected), value: try container.decode(PreviewWireEffect.self, forKey: .value))
         case "keys": self = .keys(commands: try container.decode([PreviewWireCommand].self, forKey: .commands), shortcuts: try container.decode([PreviewWireShortcut].self, forKey: .shortcuts))
         case "words": self = .words(words: try container.decode([PreviewWireCatalogueWord].self, forKey: .words))
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown PreviewWireReply")
@@ -6016,9 +6017,10 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
         case let .selection(value):
             try container.encode("selection", forKey: .kind)
             try container.encode(value, forKey: .value)
-        case let .effect(relabeled, value):
+        case let .effect(relabeled, selected, value):
             try container.encode("effect", forKey: .kind)
             try container.encode(relabeled, forKey: .relabeled)
+            try container.encodeIfPresent(selected, forKey: .selected)
             try container.encode(value, forKey: .value)
         case let .keys(commands, shortcuts):
             try container.encode("keys", forKey: .kind)

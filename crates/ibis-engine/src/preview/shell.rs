@@ -112,6 +112,8 @@ struct Selection {
     text: String,
     first: u32,
     last: u32,
+    /// The printed pages it is on, as the window last heard of them.
+    pages: String,
     rects: Vec<PreviewSelectionPage>,
     region: Option<PreviewRect>,
 }
@@ -1014,7 +1016,7 @@ impl Shell {
                 })
             }
             (ReplyTo::Select(select), PreviewResult::Inspected(pages)) => {
-                let selection = select_pages(id, &select, &pages);
+                let mut selection = select_pages(id, &select, &pages);
                 for (page, _) in pages {
                     view.keep(page);
                 }
@@ -1022,12 +1024,13 @@ impl Shell {
                     view.selection = None;
                     return Ok(Reply::Empty {});
                 }
+                selection.pages = view.range(selection.first, selection.last).unwrap_or_default();
                 let result = Reply::Selection {
                     value: PreviewSelection {
                         id,
                         text: selection.text.clone(),
                         rects_by_page: selection.rects.clone(),
-                        pages: view.range(selection.first, selection.last).unwrap_or_default(),
+                        pages: selection.pages.clone(),
                     },
                 };
                 view.selection = Some(selection);
@@ -1452,12 +1455,25 @@ impl View {
         if let Some((page, label)) = made.learned {
             self.remember(page, Some(label), cx);
         }
-        self.renumbered |= made.start.is_some();
-        self.cited_from = made.start.or(self.cited_from);
+        // Nothing continues from a page without a number.
+        if let Some(start) = made.start {
+            self.renumbered = true;
+            self.cited_from = self.label(start).is_some().then_some(start);
+        }
     }
 
     /// Sends every page the window shows with an old number or range, whatever changed it.
     fn relabel(&mut self, mut reply: Reply) -> Reply {
+        let pages = self
+            .selection
+            .as_ref()
+            .map(|s| self.range(s.first, s.last).unwrap_or_default());
+        if let (Reply::Effect { selected, .. }, Some(selection), Some(pages)) = (&mut reply, &mut self.selection, pages)
+            && selection.pages != pages
+        {
+            selection.pages.clone_from(&pages);
+            *selected = Some(pages);
+        }
         if let Reply::Effect { relabeled, .. } = &mut reply
             && std::mem::take(&mut self.renumbered)
             && let Some(count) = self.info.as_ref().map(|info| info.pages)
@@ -1607,8 +1623,9 @@ impl View {
         let typed = match typed.filter(|typed| !typed.is_empty()) {
             None => typed.map(|_| None),
             Some(typed) => match read_field(LocatorTerm::Page, typed) {
-                Ok(pages) => Some(Some(pages)),
-                Err(_) => return ready(refused("preview-page-not-citable")),
+                // A quotation is found again by its page, not by a chapter.
+                Ok(pages) if !quotes || pages.term == LocatorTerm::Page => Some(Some(pages)),
+                _ => return ready(refused("preview-page-not-citable")),
             },
         };
         let learned = typed
@@ -1721,6 +1738,7 @@ fn effect(value: Effect) -> Reply {
     Reply::Effect {
         value,
         relabeled: Vec::new(),
+        selected: None,
     }
 }
 
@@ -1970,6 +1988,7 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
         text: text.join("\n"),
         first: select.from.page,
         last: select.to.page,
+        pages: String::new(),
         rects,
         region,
     }
@@ -2278,6 +2297,7 @@ mod tests {
                 first: 3,
                 last: 3,
                 region: None,
+                pages: String::new(),
                 rects: vec![PreviewSelectionPage {
                     page: 3,
                     rects: vec![PreviewRect {

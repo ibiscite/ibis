@@ -20,7 +20,7 @@ public sealed partial class PreviewWindow
         AutomationProperties.SetAutomationId(pages, "PreviewPages");
         ToolTipService.SetToolTip(since, Word("preview-since-cited"));
         AutomationProperties.SetHelpText(since, Word("preview-since-cited"));
-        since.Click += (_, _) => _ = RunAction("cite-through");
+        since.Click += (_, _) => _ = RunAction("cite-through", asShown: true);
         Toolbar.PrimaryCommands.Add(new AppBarElementContainer
         {
             VerticalContentAlignment = VerticalAlignment.Center,
@@ -31,6 +31,7 @@ public sealed partial class PreviewWindow
         });
     }
 
+    /// `again` when the page or the selection changed.
     private void FillPages(bool again)
     {
         string? known = selection?.Pages ?? (page?.Page == place.Page ? page.Label ?? "" : null);

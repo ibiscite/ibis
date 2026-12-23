@@ -101,6 +101,7 @@ impl Fixture {
                 first: 2,
                 last: 2,
                 region: None,
+                pages: String::new(),
                 rects: vec![PreviewSelectionPage {
                     page: 2,
                     rects: vec![PreviewRect {
@@ -1299,6 +1300,9 @@ fn citing_through_keeps_the_start_and_a_typed_number_is_the_pages() {
     assert!(refused(call(Action::Cite, 2, Some("chap.")).unwrap()));
     // An empty field cites the work alone.
     assert!(!copied(call(Action::Cite, 2, Some(" ")).unwrap()).contains("p."));
+    // Nothing continues from there, so the next range starts at its own page.
+    let text = copied(call(Action::CiteThrough, 3, Some("iii")).unwrap());
+    assert!(text.contains("p. iii") && !text.contains('–'), "{text}");
     assert!(copied(call(Action::Cite, 2, Some(" ii ")).unwrap()).contains("p. ii"));
     // The number counts for that page from now on.
     assert!(copied(call(Action::Cite, 2, None).unwrap()).contains("p. ii"));
@@ -1311,6 +1315,7 @@ fn citing_through_keeps_the_start_and_a_typed_number_is_the_pages() {
     assert!(text.contains("pp. ii–viii"), "{text}");
     // A quotation needs a page, and a number that was refused teaches nothing.
     assert!(refused(call(Action::CopyWithCitation, 9, Some("")).unwrap()));
+    assert!(refused(call(Action::CopyWithCitation, 9, Some("chap. 3")).unwrap()));
     assert!(refused(call(Action::Cite, 9, None).unwrap()));
     // A number read off the page can be corrected.
     assert!(copied(call(Action::Cite, 8, Some("ix")).unwrap()).contains("p. ix"));
@@ -1351,6 +1356,32 @@ fn the_pdfs_own_number_is_cited_as_printed_and_never_changed() {
         assert!(copied(view.act(act, &mut f.context()).unwrap()).contains("p. 40"));
         assert_eq!(view.label(page).as_deref(), Some(label));
     }
+}
+
+#[test]
+fn an_answer_sends_the_selections_new_number_once() {
+    let f = Fixture::new("");
+    let (mut view, _) = f.create();
+    let selected = |view: &mut View| {
+        let Reply::Effect { selected, .. } = view.relabel(effect(Effect::None {})) else {
+            panic!()
+        };
+        selected
+    };
+    view.selection = None;
+    assert_eq!(selected(&mut view), None);
+    view.labels = Some(vec![Some("7".into()), Some("8".into())]);
+    view.selection = Some(Selection {
+        id: 9,
+        text: "East wind".into(),
+        first: 1,
+        last: 2,
+        pages: "7".into(),
+        rects: vec![],
+        region: None,
+    });
+    assert_eq!(selected(&mut view).as_deref(), Some("7–8"));
+    assert_eq!(selected(&mut view), None);
 }
 
 #[test]

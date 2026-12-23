@@ -5769,7 +5769,8 @@ public sealed partial record PreviewWireReplySelection(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireSelection Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplyEffect(
     [property: JsonPropertyName("relabeled"), JsonRequired] PreviewWirePageReply[] Relabeled,
-    [property: JsonPropertyName("value"), JsonRequired] PreviewWireEffect Value) : PreviewWireReply;
+    [property: JsonPropertyName("value"), JsonRequired] PreviewWireEffect Value,
+    [property: JsonPropertyName("selected")] string? Selected = null) : PreviewWireReply;
 public sealed partial record PreviewWireReplyKeys(
     [property: JsonPropertyName("commands"), JsonRequired] PreviewWireCommand[] Commands,
     [property: JsonPropertyName("shortcuts"), JsonRequired] PreviewWireShortcut[] Shortcuts) : PreviewWireReply;

@@ -405,6 +405,8 @@ pub enum PreviewReply {
         value: PreviewEffect,
         /// Every page already sent whose printed number an answer changed.
         relabeled: Vec<PreviewPageReply>,
+        /// The printed pages of the selection, when they changed.
+        selected: Option<String>,
     },
     Keys {
         shortcuts: Vec<PreviewShortcut>,

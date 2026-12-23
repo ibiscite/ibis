@@ -497,13 +497,14 @@ final class PreviewReader: ObservableObject {
 
     func cite() { act(.cite, withSelection: true) }
 
-    func act(_ action: PreviewAction, withSelection: Bool = false,
+    /// `asShown` cites the pages on a button, whatever the field says.
+    func act(_ action: PreviewAction, withSelection: Bool = false, asShown: Bool = false,
              mark: UInt64? = nil, note: String? = nil, review: PreviewWireReview? = nil) {
         guard let document, actTask == nil, linking == nil else { return }
         let selected = withSelection ? selection?.id : mark
         let page = current.page
         // Quick Look has no page field.
-        let field = compactOpening ? nil : PreviewWirePageField(filled: filledPages, text: pages)
+        let field = compactOpening || asShown ? nil : PreviewWirePageField(filled: filledPages, text: pages)
         actTask = Task { [weak self, client] in
             do {
                 let reply = try await client.act(action, page: page, field: field,
@@ -511,8 +512,9 @@ final class PreviewReader: ObservableObject {
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 self.actTask = nil
                 if self.handleLink(reply, in: document.doc) { return }
-                guard case .effect(let relabeled, let effect) = reply else { throw CocoaError(.fileReadCorruptFile) }
+                guard case .effect(let relabeled, let selected, let effect) = reply else { throw CocoaError(.fileReadCorruptFile) }
                 for page in relabeled.map(PreviewPageInfo.init) { self.pageInfo[page.page] = page }
+                if let selected { self.selection?.pages = selected }
                 if case .none = effect, action == .zotero {
                     self.document?.zotero = false
                     self.status = self.word("error-unavailable")
@@ -982,7 +984,7 @@ private struct PreviewCitePages: View {
     var body: some View {
         HStack(spacing: DesignTokens.gapTight) {
             if let through = reader.throughPages {
-                Button(through) { reader.act(.citeThrough) }
+                Button(through) { reader.act(.citeThrough, asShown: true) }
                     .buttonStyle(.link)
                     .help(reader.word("since-cited"))
                     .accessibilityHint(reader.word("since-cited"))

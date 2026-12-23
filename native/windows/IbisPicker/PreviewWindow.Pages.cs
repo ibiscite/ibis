@@ -40,6 +40,7 @@ public sealed partial class PreviewWindow
     {
         place = new(1);
         page = null;
+        FillPages(true);
         pageInfo.Clear();
         visiblePages.Clear();
         Strip.Children.Clear();

@@ -779,8 +779,10 @@ public sealed partial class PreviewWindow
     private Task Share() => RunAction("share");
 
     /// Shows the page numbers an answer changed, in the page, footer and sidebar.
-    private void Relabel(PreviewWirePageReply[] pages)
+    private void Relabel(PreviewWirePageReply[] pages, string? selected)
     {
+        if (selected is not null && selection is { } current)
+            selection = current with { Pages = selected };
         var rows = SidebarMode.SelectedIndex == 1 ? SidebarItems.ItemsSource as PreviewNavigationRow[] : null;
         foreach (var refreshed in pages.Select(PreviewEngine.Page))
         {
@@ -803,7 +805,8 @@ public sealed partial class PreviewWindow
         }
     }
 
-    private async Task RunAction(string action, bool quiet = false)
+    /// `asShown` cites the pages on a button, whatever the field says.
+    private async Task RunAction(string action, bool quiet = false, bool asShown = false)
     {
         if (document is not { Doc: > 0 } opened || cancelPageField is not null)
             return;
@@ -816,7 +819,7 @@ public sealed partial class PreviewWindow
             }
             uint physical = place.Page;
             ulong? selectionId = action is "copy" or "copy-with-citation" or "cite" or "share" ? selection?.Id : null;
-            var reply = await engine.ActionReply(opened.Doc, action, physical, new(pages.Text, filledPages), selectionId, lifetime.Token);
+            var reply = await engine.ActionReply(opened.Doc, action, physical, asShown ? null : new(pages.Text, filledPages), selectionId, lifetime.Token);
             if (lifetime.IsCancellationRequested || !opened.SameHandle(document))
                 return;
             if (reply is PreviewWireReplyLinked linked && linked.Doc == opened.Doc)
@@ -831,7 +834,7 @@ public sealed partial class PreviewWindow
             }
             if (reply is not PreviewWireReplyEffect { Value: { } answer } first)
                 throw new IOException(Word("invalidFrame"));
-            Relabel(first.Relabeled);
+            Relabel(first.Relabeled, first.Selected);
             switch (answer)
             {
                 case PreviewWireEffectCopy shared when action == "share":
@@ -940,7 +943,7 @@ public sealed partial class PreviewWindow
         if (await engine.ActionReply(opened.Doc, "highlight", null, null, id, lifetime.Token, note.Text, range)
             is PreviewWireReplyEffect result && opened.SameHandle(document))
         {
-            Relabel(result.Relabeled);
+            Relabel(result.Relabeled, result.Selected);
             if (result.Value is PreviewWireEffectPassages passages)
             {
                 savedMarks = passages.Pages;

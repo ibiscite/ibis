@@ -2167,8 +2167,12 @@ impl Reader {
                     return;
                 }
                 _ if matches!(action, Action::RestoreLink) => return,
-                Ok(Reply::Effect { value, relabeled }) => {
-                    reader.relabel(relabeled);
+                Ok(Reply::Effect {
+                    value,
+                    relabeled,
+                    selected,
+                }) => {
+                    reader.relabel(relabeled, selected);
                     value
                 }
                 Err(error)
@@ -2295,7 +2299,10 @@ impl Reader {
     }
 
     /// Shows the page numbers an answer changed, in the page, footer and sidebar.
-    fn relabel(&self, pages: Vec<PageMeta>) {
+    fn relabel(&self, pages: Vec<PageMeta>, selected: Option<String>) {
+        if let (Some(pages), Some(selection)) = (selected, self.selection.value.borrow_mut().as_mut()) {
+            selection.pages = pages;
+        }
         for value in pages {
             if let Some(slot) = self.flow.borrow().loaded.get(&value.page) {
                 slot.meta.replace(value.clone());

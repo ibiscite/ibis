@@ -40,13 +40,22 @@ public sealed partial class PreviewWindow : Window
         get => shownPage;
         set
         {
-            bool turned = shownPage?.Page != value?.Page;
             shownPage = value;
-            FillPages(turned);
+            FillPages(false);
         }
     }
     private WinPreviewOutline? outline;
-    private WinPreviewPlace place = new(1);
+    private WinPreviewPlace shownPlace = new(1);
+    private WinPreviewPlace place
+    {
+        get => shownPlace;
+        set
+        {
+            bool turned = shownPlace.Page != value.Page;
+            shownPlace = value;
+            FillPages(turned);
+        }
+    }
     private WinPreviewSelection? marked;
     private WinPreviewSelection? selection
     {
