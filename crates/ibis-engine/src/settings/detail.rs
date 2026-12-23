@@ -979,7 +979,7 @@ fn remembered(saved: &SettingsResult, target: Option<AppId>) -> Result<Page, Eng
             );
         }
         rows.push(
-            Row::new("forget", crate::catalogue::say(None, "format-forget", &[])).button(
+            Row::new("forget", crate::catalogue::say(None, "settings-app-forget", &[])).button(
                 "settings-app-delivery-forget",
                 Effect::Change {
                     request: Change::ForgetApp { app },

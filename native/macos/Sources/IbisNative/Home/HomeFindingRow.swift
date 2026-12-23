@@ -12,7 +12,7 @@ struct HomeFindingRow: View {
         LabeledContent {
             if let action = finding.action, store.inlineReview(at: index) == nil {
                 if primary {
-                    HomeActionButton(store: store, action: action, finding: index, compact: false)
+                    HomeActionButton(store: store, action: action, finding: index)
                         .buttonStyle(.borderedProminent)
                 } else {
                     HomeActionButton(store: store, action: action, finding: index)

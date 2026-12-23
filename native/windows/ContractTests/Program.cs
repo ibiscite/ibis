@@ -401,9 +401,7 @@ static void CheckTaggedReplies()
           "cancellable":false,"id":1,"running":false,"status":"Done","result":{
           "report":{"files":[],"message":"Check","findings":[
             {"kind":"citation","text":"Rename","action":{
-              "revision":1,"consent":"review","label":"Use new","label_id":"home-fix-rename",
-              "short_label":"Use new","short_label_id":"home-fix-rename","help":"Use new","help_id":"home-fix-rename",
-              "accessible_name":"Use new","accessible_name_id":"home-fix-rename",
+              "revision":1,"consent":"review","label":"Use new","label_id":"home-fix-rename","help":"Use new",
               "target":{"after":"new","before":"old","from":"old","line":1,"path":"draft.tex","to":"new","command":"{{{fix}}}"}
             }}
           ]},"outcome":"{{{outcome}}}"}},"kind":"job"}}
