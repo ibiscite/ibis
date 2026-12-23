@@ -1021,7 +1021,10 @@ impl Shell {
                             }
                         }
                         FindMode::PrintedPage => {
-                            if let Some(label) = view.label(info.page).filter(|label| label.to_lowercase() == query) {
+                            // A label on several pages is not citable, but each can be gone to.
+                            let own = || info.label.as_deref().and_then(citable_label);
+                            let label = view.label(info.page).or_else(own);
+                            if let Some(label) = label.filter(|label| label.to_lowercase() == query) {
                                 hits.push(PreviewHit {
                                     place: PreviewPlace { page: info.page, y: 0 },
                                     rects: vec![],
@@ -1041,7 +1044,9 @@ impl Shell {
             }
             (ReplyTo::Select(select), PreviewResult::Inspected(pages)) => {
                 let selection = select_pages(id, &select, &pages);
-                view.pages.extend(pages.into_iter().map(|(page, _)| (page.page, page)));
+                for (page, _) in pages {
+                    view.keep(page);
+                }
                 if matches!(select.mode, Mode::Word | Mode::Line) && selection.rects.is_empty() {
                     view.selection = None;
                     return Ok(Reply::Empty {});
