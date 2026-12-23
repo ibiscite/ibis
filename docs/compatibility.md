@@ -11,8 +11,7 @@ Settings › General › Pasting restores what was copied before.
 
 The Nightly and the next release speak English only until the interface
 wording is frozen for the first numbered release; German and Arabic, which
-0.3.13 still has, return then
-. Citations keep their
+0.3.13 still has, return then. Citations keep their
 style’s language, and text in any script or direction displays as written.
 
 ## Platforms: tested and targeted
@@ -162,8 +161,7 @@ export, export again to the same file.
 
 ### A folder of PDFs
 
-With no reference manager, a folder of PDFs is a library
-. Keep it once with
+With no reference manager, a folder of PDFs is a library. Keep it once with
 `ibis sources keep --file FOLDER`: Ibis reads each PDF's own details (its
 title, authors, journal, date and DOI as the file states them, in a separate
 process) and appends one entry per PDF to `ibis-references.bib` in the folder,

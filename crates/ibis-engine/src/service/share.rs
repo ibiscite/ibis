@@ -1,4 +1,4 @@
-//! A pack of references to hand to someone (#1953, decision 0051): a reading
+//! A pack of references to hand to someone (#1953): a reading
 //! list in HTML, Markdown and plain text, BibTeX, RIS and Ibis's CSV template, and, only when asked, the
 //! references' PDFs, zipped by default.
 //!

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// What English each translation follows (decision 0080).
+// What English each translation follows.
 //
 //   node scripts/translations.mjs stale [TAG]
 //     List each message whose English changed since it was translated, as

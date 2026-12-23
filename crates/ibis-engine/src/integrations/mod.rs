@@ -16,7 +16,7 @@ include!(concat!(env!("OUT_DIR"), "/sources.rs"));
 
 pub(crate) use sources_file::Module as FILE;
 pub(crate) use sources_zotero::Module as ZOTERO;
-pub(crate) use sources_zotero::{Local, LocalRead, Web, groups, zotero_error};
+pub(crate) use sources_zotero::{Local, Web, groups, zotero_error};
 pub use sources_zotero::{find_zotero, zotero_profile_choices};
 
 pub(crate) struct Context<'a> {

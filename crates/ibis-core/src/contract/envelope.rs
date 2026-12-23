@@ -5,8 +5,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 /// The wire contract this engine speaks, the envelope's `ibis` field. It is
-/// separate from the package version and from what a citation means; the rules
-/// for changing it are in decision 0028.
+/// separate from the package version and from what a citation means.
 pub const CONTRACT_VERSION: u8 = 1;
 
 /// Literal wire constants keep contradictory envelopes unrepresentable.
@@ -387,7 +386,7 @@ pub enum StrictCause {
     SourceWarning,
 }
 
-/// Like every result, an error accepts fields it does not know (decision 0028).
+/// Like every result, an error accepts fields it does not know.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(into = "PresentedError")]
 pub struct EngineError {

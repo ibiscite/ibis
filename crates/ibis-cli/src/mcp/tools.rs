@@ -1049,7 +1049,7 @@ fn cite(
                 .as_str()
                 .filter(|app| !app.is_empty())
                 .ok_or_else(|| Refusal::bad(ToolProblem::App, &[]))?;
-            // The app's own settings decide, as in the picker (decision 0042);
+            // The app's own settings decide, as in the picker;
             // a format or style named here stands in for your usual one.
             let settings = match formats {
                 Formats::File(path) => {

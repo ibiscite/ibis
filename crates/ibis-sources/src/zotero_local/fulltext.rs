@@ -1,4 +1,4 @@
-//! The text Zotero indexed for an attachment (decision 0055).
+//! The text Zotero indexed for an attachment.
 //!
 //! Zotero keeps it in `.zotero-ft-cache` in the attachment's storage folder and
 //! records how many pages it indexed. While Zotero runs, its local API answers

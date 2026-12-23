@@ -398,28 +398,6 @@ impl ZoteroSource {
         self.publish_closed(&acquired, Some(&data), &|| cancelled())
     }
 
-    /// Open the saved profile named by an explicit choice.
-    pub fn refresh_saved_profile(
-        &mut self,
-        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-    ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
-        let cache = crate::identity::cache_dir().ok_or(LiveError::NotAllowed)?;
-        self.refresh_saved_discovered(&here()?, &cache, cancelled)
-    }
-
-    /// Open the saved profile against caller-supplied discovery.
-    pub fn refresh_saved_discovered(
-        &mut self,
-        found: &discovery::Discovery,
-        cache: &Path,
-        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-    ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
-        let profile = self.profile_name.as_deref().ok_or(ZoteroError::ProfileNeeded)?;
-        let data = chosen_directory(found, Some(profile))?;
-        self.use_discovery(found);
-        self.publish_committed(&data, closed::ClosedReader::new(cache), cancelled)
-    }
-
     fn publish_committed(
         &mut self,
         data: &Path,
@@ -1022,8 +1000,8 @@ impl ZoteroSource {
     }
 }
 
-/// The attachments of the published Zotero libraries and their text (decision
-/// 0055): Zotero's local API while it runs, the last closed read and Zotero's
+/// The attachments of the published Zotero libraries and their text:
+/// Zotero's local API while it runs, the last closed read and Zotero's
 /// text cache while it is closed, and the PDF itself through the extractor's
 /// child process when Zotero's index is missing or partial. Nothing is written.
 #[derive(Clone)]

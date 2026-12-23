@@ -1,5 +1,5 @@
 //! Word (`.docx`) and OpenDocument (`.odt`) text, read and written only in
-//! the document child (decision 0060). The zip archive and its XML are read
+//! the document child. The zip archive and its XML are read
 //! with pure-Rust parsers (`zip`, `quick-xml`) within fixed bounds; the
 //! citation markers in the body's paragraphs are read here too, so nothing
 //! but places, keys and short excerpts leaves the child.

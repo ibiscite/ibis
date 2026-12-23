@@ -1,8 +1,7 @@
 # Source adapters
 
 A source adapter reads a reference manager Ibis has no reader of its own for,
-and hands Ibis its library (0056,
-step 4). It is a separate program, so it can be written in any language and
+and hands Ibis its library. It is a separate program, so it can be written in any language and
 carry its own licence.
 Ibis includes adapters for EndNote and browser bookmarks HTML exports.
 

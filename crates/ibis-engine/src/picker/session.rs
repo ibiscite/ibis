@@ -1,5 +1,5 @@
 //! The picker session: one per picker connection, owning everything a shell
-//! would otherwise keep a copy of (decision 0066). A shell sends intents and
+//! would otherwise keep a copy of. A shell sends intents and
 //! draws the state each reply carries; it keeps only windows, focus and keys.
 use super::{DRAFT_KEPT_FOR, PickerDraft, PickerResume, PickerSearchResult, preview, problem_status, search};
 use crate::catalogue;

@@ -215,7 +215,7 @@ fn main() -> ExitCode {
         picker,
         move |app| {
             // GTK took its direction from the system's locale when it started;
-            // lay out in the interface language's (decision 0080).
+            // lay out in the interface language's.
             gtk::Widget::set_default_direction(match catalogue::direction() {
                 Direction::LeftToRight => gtk::TextDirection::Ltr,
                 Direction::RightToLeft => gtk::TextDirection::Rtl,

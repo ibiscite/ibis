@@ -1,5 +1,5 @@
 //! Requests to the editor endpoint, a Better BibTeX Cite as You Write
-//! compatible address on `127.0.0.1` (decision 0008).
+//! compatible address on `127.0.0.1`.
 //!
 //! This is the security boundary, and it is pure: bytes that any program on
 //! the computer can send come in, and a typed request or a fixed refusal comes

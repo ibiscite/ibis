@@ -412,7 +412,7 @@ pub struct DisplayTree {
 }
 
 /// Results, unlike requests, accept fields they do not know, so a client keeps
-/// working when a newer engine adds one (decision 0028).
+/// working when a newer engine adds one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CitationResult {
     pub text: String,

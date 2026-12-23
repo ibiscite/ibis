@@ -1,4 +1,4 @@
-//! What a plain-text manuscript cites (decision 0060): Markdown and Quarto,
+//! What a plain-text manuscript cites: Markdown and Quarto,
 //! LaTeX and Typst, read in place by the same bounded readers as pasted text.
 //!
 //! Each reader first blanks what is not prose (front matter, code, comments,

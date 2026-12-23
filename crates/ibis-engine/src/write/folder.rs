@@ -1,4 +1,4 @@
-//! Keeping a folder's PDFs (decision 0061): the one automatic write Ibis
+//! Keeping a folder's PDFs: the one automatic write Ibis
 //! makes outside a proposal, and only when the person keeps the folder. Each
 //! PDF no entry names yet gets one appended entry in the folder's
 //! `ibis-references.bib`, holding only what the PDF said about itself. No

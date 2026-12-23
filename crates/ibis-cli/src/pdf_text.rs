@@ -1,4 +1,4 @@
-//! The PDF extractor's child process (decision 0055): `ibis __extract-pdf`.
+//! The PDF extractor's child process: `ibis __extract-pdf`.
 //!
 //! The parent hands over an opened PDF as standard input and nothing else: no
 //! path, no environment, no other handle. This process lowers its own limits,

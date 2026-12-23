@@ -1,4 +1,4 @@
-//! `ibis format` (decision 0060): a finished copy of a Word or OpenDocument
+//! `ibis format`: a finished copy of a Word or OpenDocument
 //! file whose citation markers (`[@key, p. 12]`) become citations in one
 //! style, with its reference list. Every key is resolved in the open
 //! libraries and every problem named before anything is written; one

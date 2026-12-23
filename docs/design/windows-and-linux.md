@@ -1,82 +1,38 @@
 # Windows and Linux design guide
 
 The Windows (WinUI 3) and Linux (GTK 4 with libadwaita) apps are the same Ibis
-as the [native Mac app](macos.md), built from each system's own parts
-. This page records
-how each part of Ibis maps onto Windows 11 and GNOME. The maintainer chose
-these from A/B mock-ups on 2026-11-29.
+as the [Mac app](macos.md), built from each system's own parts. This page records
+the choices that are special to them. The controls for each job are in
+[the native control tables](../patterns.md#native-control-tables).
 
-## The ten choices
+## Choices
 
-1. **Windows picker:** a borderless popup on Acrylic with the system's 8 px
-   corners, centred in the upper third, closed by clicking away or Escape, out
-   of Alt+Tab while hidden. Not a titled window. [#2277](https://github.com/ibiscite/ibis/issues/2277)
-2. **GNOME picker:** the search entry is the header bar's title widget, with
-   the bird at its start and the menu and close at its end; no window title.
-   [#2278](https://github.com/ibiscite/ibis/issues/2278)
-3. **When Ibis is closed:** each system's own place. Windows has a
-   notification-area icon whose menu matches the Mac's menu bar menu. GNOME
-   lists Ibis under Background Apps through the Background portal, with no
-   extension. Plasma shows a StatusNotifierItem with the same menu. [#2279](https://github.com/ibiscite/ibis/issues/2279)
-4. **One Linux app:** the GTK and libadwaita app runs on every desktop and uses
-   portals for the shortcut, background running, accent, appearance and file
-   choosing. No second toolkit for Plasma.
-5. **Settings:** a sidebar that grows into Libraries and Apps groups (one page
-   per library and per app, [#2110](https://github.com/ibiscite/ibis/issues/2110)),
-   with search over every option: `NavigationView` with settings cards on
-   Windows, `AdwNavigationSplitView` with `AdwSidebar` on GNOME. Until then,
-   General, Appearance and Library ([#2216](https://github.com/ibiscite/ibis/issues/2216)).
-   The options, their words, groups and search words are declared once in
-   the engine, and each app draws them with its own controls
-   ([#2303](https://github.com/ibiscite/ibis/issues/2303)).
-6. **Actions:** each system's own menu (`MenuFlyout`, `PopoverMenu`), opened
-   with Ctrl+K and built from the engine's command table, so a new command
-   reaches all three apps at once. No palette drawn by Ibis.
-7. **Materials:** each system's own rule. Glass on the Mac, following the
-   system's transparency setting; Acrylic for the Windows popup and Mica for
-   its long-lived windows; a solid background on GNOME.
-8. **When Ibis can only copy:** the main button reads Copy and one line says
-   why before Enter; after copying, a line in the picker (an `InfoBar`, an
-   `AdwToast`) says how to paste. No system notification. [#2280](https://github.com/ibiscite/ibis/issues/2280)
-9. **Library window:** designed for all three now, with the Mac's job lists
-   (This document, Reading now, Needs a fix, Suggestions) in each system's
-   split view; built on Windows and Linux after picker parity.
-10. **System search:** “Cite” is one engine command that each system's search
-    calls: App Intents and Spotlight on the Mac, App Actions and Windows search
-    once the Store package ships, the GNOME Shell search provider (D-Bus starts
-    Ibis as a windowless service when it is not running) and KRunner later.
-    Launcher plugins come after.
+1. **Windows picker:** a borderless popup on Acrylic with the system's corners, a quarter of the way down the screen, closed by clicking away or Escape, out of Alt+Tab while hidden. Not a titled window.
+2. **GNOME picker:** the search entry is the header bar's title widget, with the bird at its start and the menu and close at its end. No window title.
+3. **When Ibis is closed:** each system's own place. Windows has a notification-area icon. Linux shows the same menu through a StatusNotifierItem where the desktop hosts one (Plasma, Waybar, Ubuntu's extension). Stock GNOME has no tray, so the icon is never the only way in; Ibis asks the Background portal to keep running.
+4. **One Linux app:** the GTK app runs on every desktop and uses portals for the shortcut, background running, login, accent, appearance, screenshots and file choosing. No second toolkit for Plasma. ([Linux desktops](../linux-desktops.md))
+5. **Settings:** `NavigationView` with settings cards on Windows, `AdwNavigationSplitView` with preference groups on GNOME. The [pages](settings.md#native-settings) are the Mac's.
+6. **Commands:** one searchable list in the picker, as on the Mac, opened with Ctrl+K. The reference's own actions use the system's menu.
+7. **Materials:** Acrylic for the Windows popup and Mica for its long-lived windows; a solid background on GNOME. Glass is the Mac's.
+8. **When Ibis can only copy:** the main button reads Copy. After copying, a line in the picker says how to paste.
+9. **Peek** is a popup beside the picker on Windows and a pane in the results area on GNOME.
+10. **System search:** Windows Search, the GNOME Shell search provider and KRunner find references when the person turns it on for a library, as Spotlight does on the Mac.
 
 ## Linux paste, packages and shortcut help
 
-Chosen on 2026-11-29 with the rows ([picker](picker.md#rows-by-reference-type)),
-first run ([choice screens](choice-screens.md)) and updates
-, which hold on all three systems.
-
-- **Paste on Linux** starts off. With paste enabled, GTK checks focus on X11
-  or requests keyboard permission through the desktop’s Remote Desktop portal
-  on Wayland. When a paste is unavailable, Ibis copies and explains why.
-  The Linux setting applies to the desktop.
-  [#2284](https://github.com/ibiscite/ibis/issues/2284)
-- **Linux packages:** Flathub once the GTK app pastes. It updates with the
-  system, and the Zotero and `.bib` folders are granted through the file
-  chooser portal. [#47](https://github.com/ibiscite/ibis/issues/47)
-- **Shortcut help:** each system's own way. Keys in every menu on the Mac, the
-  shortcuts dialog on GNOME (Ctrl+?, `AdwShortcutsDialog`), accelerators in
-  menus and tooltips on Windows. No Ibis cheat sheet; one tip at a time
-  ([#1496](https://github.com/ibiscite/ibis/issues/1496)) teaches the rest.
+- **Paste on Linux** starts off. The setting applies to the whole desktop. With paste on, Ibis checks focus on X11 or asks for keyboard permission through the Remote Desktop portal on Wayland. When it cannot paste, it copies and explains why.
+- **Flathub** (planned, [#47](https://github.com/ibiscite/ibis/issues/47)): updates come with the system, and folders are granted through the file chooser portal.
+- **Shortcut help** is each system's own: `AdwShortcutsDialog` on GNOME (Ctrl+?), Settings › Shortcuts on Windows, and keys in menus and tooltips. No cheat sheet drawn by Ibis.
 
 ## Parts by surface
 
 | Surface | Windows 11 | GNOME |
 | --- | --- | --- |
-| Opening shortcut | `RegisterHotKey`, recorder in Settings; Alt+Space is taken by the system | GlobalShortcuts portal; the desktop shows and stores the binding |
-| Results | `ListView` with the Fluent selection indicator | `GtkListView`, flat, accent-tinted selection |
-| Citation details | `Flyout` from the footer | `GtkPopover` from the footer |
-| Peek | `Flyout` beside the popup | `GtkPopover`, or a bottom sheet when narrow |
-| Status | `InfoBar` in the picker | Status row or `AdwBanner`, `AdwToast` after a copy |
+| Opening shortcut | `RegisterHotKey`, with a recorder in Settings; Alt+Space is taken by the system | GlobalShortcuts portal; the desktop shows and stores the binding |
+| Results | `ListView` with the Fluent selection indicator | `GtkListBox`, flat, accent-tinted selection |
+| Citation details | In the picker, from the citation card | In the picker, from the citation card |
+| Messages | `InfoBar` in the picker | A line in the action row; `AdwToast` in normal windows |
 
 Review each app against its platform's guidelines and against the Mac with the
 same invented library, in light and dark, with larger text, high contrast and
-the screen reader (0066
-point 7).
+the screen reader.

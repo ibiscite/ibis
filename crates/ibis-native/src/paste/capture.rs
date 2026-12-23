@@ -2,7 +2,7 @@
 //!
 //! Only app identity, its name for feedback, an opaque window token and a
 //! digest of a selection are kept in memory. Window titles are never read, and
-//! document text only as the selection decision 0029 allows, once per opening.
+//! document text only as the selection, once per opening.
 
 use ibis_core::contract::Fingerprint;
 use ibis_core::destination::{AppId, AppPaste, CopyReason, System, Target};

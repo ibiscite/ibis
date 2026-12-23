@@ -933,8 +933,7 @@ What other programs may rely on, and what may change:
 | Error codes, reasons, recoveries and exit codes | Option help text and the order of options |
 | Library ids, record ids and `revision` values, as opaque strings | How ids and revisions are computed |
 
-Build on the left column. Terminal output is for people
-.
+Build on the left column. Terminal output is for people.
 
 `--json` writes one envelope and newline to stdout, including help and
 argument errors. Human explanations and warnings go to stderr. `serve` and
@@ -1666,8 +1665,7 @@ anyone with its link can read it. It also needs Online actions on.
 
 ### Projects
 
-A project saves a name, format and optional `.bib` in `settings.json` (under `writings`)
-. CLI citations use
+A project saves a name, format and optional `.bib` in `settings.json` (under `writings`). CLI citations use
 only an explicitly named project or supplied document context; `--for-app ID`
 explicitly uses that app's project and bibliography.
 

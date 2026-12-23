@@ -1,5 +1,5 @@
-//! A folder of PDFs as a library, through the real `ibis` executable
-//! (decision 0061): nothing to read until the folder is kept, then one entry
+//! A folder of PDFs as a library, through the real `ibis` executable:
+//! nothing to read until the folder is kept, then one entry
 //! per PDF in its `ibis-references.bib`, holding only what each PDF said.
 #![cfg(test)]
 

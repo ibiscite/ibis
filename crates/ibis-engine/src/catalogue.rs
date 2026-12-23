@@ -137,7 +137,7 @@ pub const GROUPS: [&str; 10] = [
 
 /// Whether arguments are set apart with Unicode's first-strong isolate
 /// marks, U+2068 and U+2069, so a right-to-left title in a left-to-right
-/// sentence, or the other way round, keeps its own order (decision 0080).
+/// sentence, or the other way round, keeps its own order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Marks {
     /// Terminals, agents, files and anything copied read plain text.
@@ -202,7 +202,7 @@ fn new_bundle(source: &str, language: Language) -> FluentBundle<FluentResource> 
 }
 
 /// The bundle that says `id` in this language: its own when it has the
-/// message, else English's, with English plural rules (decision 0080). A
+/// message, else English's, with English plural rules. A
 /// message falls back whole, so a translated sentence never carries an
 /// English fix. `.cli` and `.agent` are English's alone.
 fn bundle_for(language: Language, id: &str, attribute: Option<&str>) -> &'static FluentBundle<FluentResource> {
@@ -888,7 +888,7 @@ mod tests {
     }
 
     /// Every message a translation has records the English it was made
-    /// from, so a later change of English can be found (decision 0080).
+    /// from, so a later change of English can be found.
     #[test]
     fn every_translation_records_the_english_it_follows() {
         for (tag, translation) in translations_on_disk() {

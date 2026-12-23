@@ -2,8 +2,7 @@
 
 A reference set is the records a document cites, written as one file that
 co-authors, build tools and agents can share. It serves as the document's lock
-file, its snapshot of the references, and the manifest of a share pack
-. This page is its contract:
+file, its snapshot of the references, and the manifest of a share pack. This page is its contract:
 what the file holds, how Ibis writes and reads it, and how a check compares a
 library with it. Any tool may write or read a set by following it.
 
