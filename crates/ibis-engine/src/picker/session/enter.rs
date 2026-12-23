@@ -181,7 +181,7 @@ impl PickerSession {
         let rows = list
             .items
             .iter()
-            .filter_map(|id| super::row(list.snapshot.get(id)?, language, row_details))
+            .filter_map(|id| crate::picker::row(list.snapshot.get(id)?, language, row_details))
             .map(|row| {
                 (
                     row,
