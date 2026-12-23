@@ -690,14 +690,8 @@ fn result(
     };
     // The shell puts the time of the last check where Checked says.
     let value = version.clone().unwrap_or_else(|| TIME.to_owned());
-    let id = match state {
-        UpdatesState::Never => "settings-updates-never",
-        UpdatesState::Checked => "settings-updates-checked",
-        UpdatesState::Available => "settings-updates-available",
-        UpdatesState::Failed => "settings-updates-failed",
-        UpdatesState::Ready => "settings-updates-ready",
-    };
-    let text = problem.map_or_else(|| say(id, &value), |problem| problem.text());
+    let declared = crate::settings::declaration::update_state(state.id());
+    let text = problem.map_or_else(|| say(declared.text, &value), |problem| problem.text());
     let menu_label = version
         .as_deref()
         .filter(|_| matches!(state, UpdatesState::Available | UpdatesState::Ready))
@@ -892,6 +886,23 @@ mod tests {
             Some("Update to Ibis 0.4.1…")
         );
         assert_eq!(offered(&memory(None, None)), None);
+        // Each state is declared under its name on the wire, with the button every app shows.
+        use crate::settings::declaration::{StatusEffect, update_state};
+        for (state, effect) in [
+            (UpdatesState::Never, StatusEffect::CheckForUpdates),
+            (UpdatesState::Checked, StatusEffect::CheckForUpdates),
+            (UpdatesState::Available, StatusEffect::InstallUpdate),
+            (UpdatesState::Failed, StatusEffect::CheckForUpdates),
+            (UpdatesState::Ready, StatusEffect::RestartToUpdate),
+        ] {
+            assert_eq!(serde_json::json!(state), state.id());
+            let declared = update_state(state.id());
+            assert_eq!(declared.id, state.id());
+            assert_eq!(declared.action.as_ref().unwrap().id, effect);
+        }
+        for id in ["checking", "downloading"] {
+            assert_eq!(update_state(id).id, id);
+        }
         let folder = tempfile::tempdir().unwrap();
         remember(folder.path(), &memory(Some(found), None)).unwrap();
         assert_eq!(remembered(folder.path()).release.unwrap().version, "0.4.1");
