@@ -38,10 +38,11 @@ final class PreviewReader: ObservableObject {
     @Published var showFind = false
     weak var findField: NSTextField?
     @Published var showGo = false
-    @Published var printed = ""
-    @Published private(set) var missedGo: String?
-    @Published private(set) var goChoices: [PreviewPlace] = []
-    private(set) var goLabel: String?
+    @Published var printed = "" {
+        didSet { if printed != oldValue { goChoices = nil } }
+    }
+    /// Which pages the number in the page field could mean, when it is not one page.
+    @Published private(set) var goChoices: PreviewWirePageChoices?
 
     let client: PreviewClient
     private(set) var request: PreviewOpenRequest
@@ -128,8 +129,14 @@ final class PreviewReader: ObservableObject {
                 self.setDocument(document, compact: compact)
                 self.didOpen?(document)
                 guard self.document != nil else { return }
-                if let missing = document.requestedMissing {
-                    self.status = self.word("no-printed-page", [("page", missing)])
+                if let choose = document.choose {
+                    if compact {
+                        self.status = choose.message
+                    } else {
+                        self.printed = self.request.printed ?? ""
+                        self.goChoices = choose
+                        self.showGo = true
+                    }
                 }
                 if !compact {
                     self.loadOutline()
@@ -360,34 +367,25 @@ final class PreviewReader: ObservableObject {
         let label = printed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let document, !label.isEmpty else { return }
         pageLookupTask?.cancel()
-        missedGo = nil
-        goChoices = []
-        goLabel = label
+        goChoices = nil
         pageLookupTask = Task { [weak self, client] in
             do {
-                var choices: [PreviewPlace] = []
-                var from = 0
-                while true {
-                    let result = try await client.find(label, from: from, in: document.doc, mode: .printedPage)
-                    try Task.checkCancellation()
-                    choices.append(contentsOf: result.hits.map { PreviewPlace($0.place) })
-                    if result.done || result.searchedPages <= from { break }
-                    from = result.searchedPages
-                }
-                guard let self, self.document?.doc == document.doc,
+                let found = try await client.goTo(label, in: document.doc)
+                guard !Task.isCancelled, let self, self.document?.doc == document.doc,
                       self.printed.trimmingCharacters(in: .whitespacesAndNewlines) == label else { return }
-                if choices.count == 1 {
-                    self.move(to: choices[0])
-                    self.showGo = false
-                } else if choices.isEmpty {
-                    self.missedGo = label
-                } else {
-                    self.goChoices = choices
+                switch found {
+                case .page(let page): self.goTo(page)
+                case .choose(let choices): self.goChoices = choices
                 }
             } catch {
                 if !Task.isCancelled { self?.status = pickerError(error) }
             }
         }
+    }
+
+    func goTo(_ page: UInt64) {
+        move(to: PreviewPlace(page: Int(page)))
+        showGo = false
     }
 
     func chooseMatch(_ index: Int) {
@@ -865,21 +863,10 @@ private struct PreviewRoot: View {
             VStack(alignment: .leading) {
                 TextField(reader.word("go-to-page"), text: $reader.printed).onSubmit(reader.goToPrinted)
                 Button(reader.word("go-to-page"), action: reader.goToPrinted)
-                if !reader.goChoices.isEmpty, reader.goLabel == reader.printed.trimmingCharacters(in: .whitespacesAndNewlines) {
-                    ForEach(reader.goChoices, id: \.page) { place in
-                        Button(reader.word("go-to-pdf-page", [("page", String(place.page))])) {
-                            reader.move(to: place)
-                            reader.showGo = false
-                        }
-                    }
-                }
-                if let missed = reader.missedGo, missed == reader.printed.trimmingCharacters(in: .whitespacesAndNewlines) {
-                    Text(reader.word("no-printed-page", [("page", missed)])).foregroundStyle(.secondary)
-                    if let page = Int(missed), let document = reader.document, (1...max(1, document.pages)).contains(page) {
-                        Button(reader.word("go-to-pdf-page", [("page", String(page))])) {
-                            reader.move(to: PreviewPlace(page: page))
-                            reader.showGo = false
-                        }
+                if let found = reader.goChoices {
+                    Text(found.message).foregroundStyle(.secondary)
+                    ForEach(found.choices, id: \.page) { choice in
+                        Button(choice.label) { reader.goTo(choice.page) }
                     }
                 }
             }

@@ -3526,11 +3526,11 @@ preview-inferred = 推定
 preview-choose-file = PDFを選択…
 preview-copied = コピーしました
 preview-no-printed-page = このPDFに印刷ページ番号が{ $page }のページはありません
+preview-several-printed-pages = 印刷ページ番号が{ $page }のページが複数あります
 preview-go-to-pdf-page = PDFの{ $page }ページ目に移動
 preview-shortcuts = プレビュー内
 preview-zoom = ズーム
 preview-pdf-page = PDFの{ $page }ページ目
-preview-printed-not-found = このPDFに印刷ページ番号が{ $page }のページはありません
 
 home-my-library = マイライブラリ
 home-local-save = 保存

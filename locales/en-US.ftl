@@ -3764,11 +3764,11 @@ preview-inferred = Inferred
 preview-choose-file = Choose PDF…
 preview-copied = Copied
 preview-no-printed-page = No page printed { $page } in this PDF
+preview-several-printed-pages = Several pages are printed { $page }
 preview-go-to-pdf-page = Go to PDF Page { $page }
 preview-shortcuts = In Preview
 preview-zoom = Zoom
 preview-pdf-page = PDF page { $page }
-preview-printed-not-found = No page printed { $page } in this PDF
 
 # Local Library workspace
 home-my-library = My Library
