@@ -91,10 +91,10 @@ impl Fixture {
                 first: Err(RenderError::Page),
                 at: None,
                 hit: None,
-                labels: None,
+                shown: None,
             })),
             place: Some(PreviewPlace { page: 2, y: 317 }),
-            labels: Some(vec![None, Some("xiv".into())].into()),
+            labels: Some(vec![None, Some("xiv".into())]),
             selection: Some(Selection {
                 id: 9,
                 text: "East wind".into(),
@@ -434,12 +434,10 @@ fn a_printed_page_leads_to_one_page_or_asks_which() {
         };
         value.choices.into_iter().map(|choice| choice.page).collect::<Vec<_>>()
     };
-    // No page was opened. "3" is on two pages, so a citation cannot carry it.
-    let all = ["xiv", "3", "3", "Plate 2"].map(|label| Some(label.to_owned()));
-    view.number(PageLabels {
-        citable: vec![all[0].clone(), None, None, None],
-        all: all.to_vec(),
-    });
+    // Neither "3" nor "Plate 2" can be cited, and both can be gone to.
+    let shown = ["xiv", "3", "3", "Plate 2"].map(|label| Some(label.to_owned()));
+    view.labels = Some(vec![shown[0].clone(), None, None, None]);
+    view.shown = Some(shown.to_vec());
     assert_eq!(view.go_to(" XIV ", 4), PreviewGoTo::Page { page: 1 });
     assert_eq!(view.go_to("plate 2", 4), PreviewGoTo::Page { page: 4 });
     assert_eq!(choices(view.go_to("3", 4)), [2, 3]);
@@ -447,7 +445,8 @@ fn a_printed_page_leads_to_one_page_or_asks_which() {
     assert_eq!(choices(view.go_to("4", 4)), [4]);
     assert!(choices(view.go_to("9", 4)).is_empty());
     // Without labels the number a person read counts for the pages after it.
-    view.number(PageLabels::default());
+    view.shown = Some(vec![None; 4]);
+    view.labels = Some(vec![]);
     view.remember(2, Some("52".into()), &mut f.context());
     assert_eq!(view.go_to("53", 4), PreviewGoTo::Page { page: 3 });
 }
@@ -456,7 +455,7 @@ fn a_printed_page_leads_to_one_page_or_asks_which() {
 fn an_answer_sends_every_page_whose_number_it_changed() {
     let f = Fixture::new("");
     let (mut view, _) = f.create();
-    view.labels = Some(PageLabels::default());
+    view.labels = Some(vec![]);
     view.pages = (1..=3)
         .map(|page| {
             let info = PageInfo {
@@ -485,7 +484,7 @@ fn an_answer_sends_every_page_whose_number_it_changed() {
     assert_eq!(changed(&mut view), []);
     // A PDF that numbers some of its pages is not counted, so a page shows
     // no number exactly when citing it asks for one.
-    view.labels = Some(vec![Some("i".into()), None, None].into());
+    view.labels = Some(vec![Some("i".into()), None, None]);
     view.renumbered = true;
     assert_eq!(changed(&mut view), [number(1, "i"), (3, None)]);
     assert_eq!(view.range(3, 3).2, Some(3));
@@ -1239,7 +1238,7 @@ fn citing_through_keeps_the_start_and_resumes_after_each_printed_number() {
     let (mut view, _) = f.create();
     let info = Arc::make_mut(view.info.as_mut().unwrap());
     info.pages = 9;
-    view.labels = Some(PageLabels::default());
+    view.labels = Some(vec![]);
     let pool = PreviewPool::new(PathBuf::new()).unwrap();
     let mut session = pool.session(&f.engine);
     let handle = session.view().unwrap();

@@ -89,36 +89,17 @@ pub struct PreviewDocument {
     pub first: Result<PageInfo, RenderError>,
     pub at: Option<u32>,
     pub hit: Option<contract::PreviewHit>,
-    /// Read already when a printed page was asked for.
-    pub labels: Option<PageLabels>,
+    /// The number each page shows, read when a printed page was asked for.
+    pub shown: Option<Vec<Option<String>>>,
 }
 
-/// The page labels of the whole PDF, one entry for each page or none at all.
-#[derive(Clone, Default)]
-pub struct PageLabels {
-    /// Those a citation can carry: each names one page.
-    pub citable: Vec<Option<String>>,
-    /// As the file has them.
-    pub all: Vec<Option<String>>,
-}
-
-#[cfg(test)]
-impl From<Vec<Option<String>>> for PageLabels {
-    fn from(labels: Vec<Option<String>>) -> Self {
-        Self {
-            citable: labels.clone(),
-            all: labels,
-        }
-    }
-}
-
-impl From<ibis_sources::pdf::PdfDocument> for PageLabels {
-    fn from(pdf: ibis_sources::pdf::PdfDocument) -> Self {
-        Self {
-            citable: pdf.labels.unwrap_or_default(),
-            all: pdf.all_labels.unwrap_or_default(),
-        }
-    }
+/// The pages that show the number `printed`, whether or not a citation can carry it.
+pub(super) fn pages_shown<'a>(shown: &'a [Option<String>], printed: &str) -> impl Iterator<Item = u32> + 'a {
+    let printed = printed.trim().to_lowercase();
+    (1..)
+        .zip(shown)
+        .filter(move |(_, label)| label.as_ref().is_some_and(|label| label.to_lowercase() == printed))
+        .map(|(page, _)| page)
 }
 
 impl PreviewDocument {
@@ -208,7 +189,7 @@ pub enum PreviewResult {
     Print(tempfile::TempPath),
     Tile(TileLease),
     Reading(PageInfo, Option<PageText>, String),
-    Labels(PageLabels),
+    Labels(Vec<Option<String>>),
     Inspected(Vec<(PageInfo, Option<PageText>)>),
 }
 
@@ -298,27 +279,14 @@ impl Shared {
         let renderer = guard.as_mut().ok_or(PreviewError::Stale)?;
         let pages = renderer.pages();
         let first = page(renderer, 1, &stopped);
-        // The bounded labels-only child checks the entire number tree,
-        // including duplicates beyond the pages the user has seen.
-        let labels = printed.and_then(|_| {
-            ibis_sources::pdf::PdfReader::new(self.program.clone())
-                .snapshot_labels(document.snapshot.clone(), &stopped)
-                .ok()
-                .filter(|pdf| pdf.pages == pages)
-                .map(PageLabels::from)
+        let shown = printed.map(|_| {
+            let mut label = |n| page(renderer, n, &stopped).ok()?.label;
+            (1..=pages).map(&mut label).collect::<Vec<_>>()
         });
-        let at = printed.zip(labels.as_ref()).and_then(|(printed, labels)| {
-            let mut matches = labels
-                .citable
-                .iter()
-                .enumerate()
-                .filter(|(_, v)| v.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(printed)));
-            let n = matches.next()?.0 as u32 + 1;
-            if matches.next().is_some() {
-                return None;
-            }
-            let display = page(renderer, n, &stopped).ok()?.label?;
-            display.eq_ignore_ascii_case(printed).then_some(n)
+        cancel.check()?;
+        let at = printed.zip(shown.as_ref()).and_then(|(printed, shown)| {
+            let mut pages = pages_shown(shown, printed);
+            pages.next().filter(|_| pages.next().is_none())
         });
         let hit = quote.zip(at).and_then(|(quote, n)| {
             let Reply::Text(text) = renderer.call(Request::Text(n), &stopped).ok()?.reply else {
@@ -337,7 +305,7 @@ impl Shared {
                 first,
                 at,
                 hit,
-                labels,
+                shown,
             },
         ))
     }
@@ -351,12 +319,12 @@ fn page(renderer: &mut Renderer, n: u32, stopped: &dyn Fn() -> bool) -> Result<P
 }
 
 impl Document {
-    fn labels(&self, engine: &Engine, pages: u32, stopped: &dyn Fn() -> bool) -> PageLabels {
+    fn labels(&self, engine: &Engine, pages: u32, stopped: &dyn Fn() -> bool) -> Vec<Option<String>> {
         engine
             .pdf_reader()
             .and_then(|reader| reader.snapshot_labels(self.snapshot.clone(), stopped).ok())
             .filter(|pdf| pdf.pages == pages)
-            .map(PageLabels::from)
+            .and_then(|pdf| pdf.labels)
             .unwrap_or_default()
     }
 

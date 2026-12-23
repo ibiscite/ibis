@@ -99,7 +99,9 @@ struct View {
     /// The pages each of the PDF's own labels is on.
     labeled: BTreeMap<String, BTreeSet<u32>>,
     print: Option<(u64, tempfile::TempPath)>,
-    labels: Option<PageLabels>,
+    labels: Option<Vec<Option<String>>>,
+    /// The number every page shows, once a printed page was asked for.
+    shown: Option<Vec<Option<String>>>,
 }
 
 /// Citing another page meanwhile must not move where this citation begins.
@@ -433,12 +435,17 @@ impl Shell {
                 if printed.is_empty() || printed.len() > 512 {
                     return Err(ErrorCode::BadInput.into());
                 }
-                if view.labels.is_some() {
+                if view.shown.is_some() {
                     return Ok(Reply::GoTo {
                         value: view.go_to(printed, count),
                     });
                 }
-                (PreviewWork::Labels(count), ReplyTo::GoTo(printed.to_owned()))
+                let work = PreviewWork::Inspect {
+                    start: 1,
+                    end: count,
+                    text: false,
+                };
+                (work, ReplyTo::GoTo(printed.to_owned()))
             }
             ShellMethod::PreviewSelect => {
                 let mut select: Select = decode(params)?;
@@ -915,9 +922,7 @@ impl Shell {
                     .as_ref()
                     .and_then(|places| places.reader_place(&source.place_key(), &info.revision));
                 view.offset = remembered.and_then(|(_, offset)| offset);
-                if let Some(labels) = info.labels.clone() {
-                    view.number(labels);
-                }
+                view.shown = info.shown.clone();
                 let (named, choose) = match requested.filter(|_| info.at.is_none()) {
                     Some(printed) => match view.go_to(&printed, info.pages) {
                         PreviewGoTo::Page { page } => (Some(page), None),
@@ -1106,15 +1111,20 @@ impl Shell {
                 }
                 Ok(reply)
             }
-            (ReplyTo::GoTo(printed), PreviewResult::Labels(labels)) => {
+            (ReplyTo::GoTo(printed), PreviewResult::Inspected(pages)) => {
                 let count = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
-                view.number(labels);
+                let mut shown = vec![None; count as usize];
+                for (page, _) in pages {
+                    shown[page.page as usize - 1] = page.label;
+                }
+                view.shown = Some(shown);
                 Ok(Reply::GoTo {
                     value: view.go_to(&printed, count),
                 })
             }
             (ReplyTo::Act(act), PreviewResult::Labels(labels)) => {
-                view.number(labels);
+                view.labels = Some(labels);
+                view.renumbered = true;
                 let turn = view.action(act, cx)?;
                 self.dispatch(pending.doc, turn, ReplyTo::Cite, Some(id))
             }
@@ -1308,12 +1318,12 @@ impl View {
     fn label(&self, page: u32) -> Option<String> {
         let own = self.own_label(page);
         let listed = match &self.labels {
-            Some(labels) => labels.citable.get((page - 1) as usize).cloned().flatten(),
+            Some(labels) => labels.get((page - 1) as usize).cloned().flatten(),
             None => own.and_then(citable_label),
         };
         listed.or_else(|| self.confirmed.get(&page).cloned()).or_else(|| {
             // Counting would guess in a PDF that numbers its own pages.
-            if own.is_some() || self.labels.as_ref().is_some_and(|labels| !labels.citable.is_empty()) {
+            if own.is_some() || self.labels.as_ref().is_some_and(|labels| !labels.is_empty()) {
                 return None;
             }
             self.offset
@@ -1325,17 +1335,11 @@ impl View {
 
     /// The label the PDF itself gives `page`, whether or not a citation can carry it.
     fn own_label(&self, page: u32) -> Option<&str> {
-        let listed = || self.labels.as_ref()?.all.get((page - 1) as usize)?.as_deref();
+        let listed = || self.shown.as_ref()?.get((page - 1) as usize)?.as_deref();
         self.pages
             .get(&page)
             .and_then(|info| info.label.as_deref())
             .or_else(listed)
-    }
-
-    /// Learns every page label the PDF has.
-    fn number(&mut self, labels: PageLabels) {
-        self.labels = Some(labels);
-        self.renumbered = true;
     }
 
     /// Where a printed page number leads. A label on several pages names none
@@ -1343,10 +1347,10 @@ impl View {
     fn go_to(&self, printed: &str, count: u32) -> PreviewGoTo {
         let printed = printed.trim();
         let wanted = printed.to_lowercase();
-        let named = |label: &str| label.to_lowercase() == wanted;
-        let mut pages: Vec<u32> = (1..=count)
-            .filter(|page| self.label(*page).as_deref().is_some_and(named) || self.own_label(*page).is_some_and(named))
-            .collect();
+        // What the pages show, and the numbers a person gave or that count from them.
+        let mut pages: BTreeSet<u32> = pages_shown(self.shown.as_deref().unwrap_or_default(), printed).collect();
+        pages.extend((1..=count).filter(|page| self.label(*page).is_some_and(|label| label.to_lowercase() == wanted)));
+        let mut pages: Vec<u32> = pages.into_iter().collect();
         let message = match pages[..] {
             [page] => return PreviewGoTo::Page { page },
             [] => {
@@ -2112,7 +2116,7 @@ mod tests {
                     first: Err(RenderError::Page),
                     at: None,
                     hit: None,
-                    labels: None,
+                    shown: None,
                 })),
                 ..View::default()
             }
@@ -2145,7 +2149,7 @@ mod tests {
         });
         let mut labels = vec![None; 10000];
         labels[9999] = last.label.clone();
-        view.labels = Some(labels.into());
+        view.labels = Some(labels);
         let highlight = |id, end, correction: Option<&str>| {
             decode(serde_json::json!({"doc":1,"action":"highlight","selection":id,"note":"[local](file:///bad)","review":{"start":1,"end":end,"correction":correction}})).unwrap()
         };
@@ -2243,9 +2247,9 @@ mod tests {
                 first: Err(RenderError::Page),
                 at: None,
                 hit: None,
-                labels: None,
+                shown: None,
             })),
-            labels: Some(vec![None, None, Some("xiv".into())].into()),
+            labels: Some(vec![None, None, Some("xiv".into())]),
             selection: Some(Selection {
                 id: 4,
                 text: "North wind".into(),
