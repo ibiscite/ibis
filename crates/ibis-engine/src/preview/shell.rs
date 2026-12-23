@@ -102,7 +102,7 @@ struct View {
 }
 
 /// What a citation changes once it is made.
-pub(crate) struct Made {
+pub struct Made {
     start: Option<u32>,
     learned: Option<(u32, String)>,
 }
