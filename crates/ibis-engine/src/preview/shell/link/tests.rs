@@ -1004,6 +1004,42 @@ fn explicit_key_never_searches_or_installs_into_the_visible_picker() {
 }
 
 #[test]
+fn a_row_of_the_picker_opens_in_the_library_the_picker_shows() {
+    let f = Fixture::new("@book{shared,title={Picker Book}}");
+    let other = f.root.path().join("other.bib");
+    fs::write(&other, "@book{shared,title={Reader Book}}").unwrap();
+    let row = f
+        .engine
+        .snapshot()
+        .unwrap()
+        .objects()
+        .first()
+        .unwrap()
+        .object
+        .as_record()
+        .unwrap()
+        .id
+        .clone();
+    let mut picker = crate::picker::PickerSession::default();
+    let mut shell = Shell::default();
+    shell.subscribe(Arc::new(|| ()));
+    // The shells name the library file with every request.
+    for (target, separate) in [
+        (
+            serde_json::json!({"kind":"item","item":{"by":"id","value":row},"attachment":null}),
+            false,
+        ),
+        (serde_json::json!({"kind":"key","key":"shared"}), true),
+    ] {
+        let mut cx = f.context();
+        cx.picker = Some(&mut picker);
+        let open = serde_json::json!({"target":target,"library_file":other});
+        shell.call(ShellMethod::PreviewOpen, open, cx).unwrap();
+        assert_eq!(shell.views[&shell.next].1.explicit.is_some(), separate);
+    }
+}
+
+#[test]
 fn stalled_search_is_cancellable_and_releases_the_link_worker() {
     use std::sync::mpsc;
     let f = Fixture::new("@book{a,title={Invented Tides}}");

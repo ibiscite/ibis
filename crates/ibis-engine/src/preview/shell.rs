@@ -580,6 +580,14 @@ impl Shell {
             printed = None;
             quote = None;
         }
+        // The picker's own rows stay in the library it shows, whichever file
+        // that was read from. Only another library is opened for the Reader.
+        let from_picker = cx.picker.is_some()
+            && match &item {
+                Some(ItemSelector::Id(id)) => cx.engine.snapshot()?.resolve_record(id).is_some(),
+                _ => false,
+            };
+        let picker_file = from_picker.then(|| open.library_file.take()).flatten();
         let mut view = View::default();
         if item.is_none() {
             view.links = std::mem::take(&mut cx.links);
@@ -603,7 +611,7 @@ impl Shell {
         let load_saved = open.peek.is_none() && cx.picker.is_none() && matches!(item, Some(ItemSelector::Id(_)));
         let library_file = match &library {
             Some(crate::settings::LibrarySetting::Bibtex(path)) => Some(path.clone()),
-            _ => None,
+            _ => picker_file.map(PathBuf::from),
         };
         let session = self.session.get_or_insert_with(|| pool.session(cx.engine));
         session.use_engine(view.explicit.as_ref().unwrap_or(cx.engine));
