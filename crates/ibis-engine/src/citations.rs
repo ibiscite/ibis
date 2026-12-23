@@ -737,7 +737,6 @@ impl Worker {
             .map_err(SessionError::from)?;
         let result = citation.result();
         let preview = Preview {
-            effective_output: crate::outputs::named(citation.request_output()).map(|output| output.id.to_owned()),
             ticket: reservation.to_string(),
             content_hash: result.content_hash.as_str().to_owned(),
             text: result.text.clone(),
@@ -745,7 +744,6 @@ impl Worker {
             display: result.display.clone(),
             problem: None,
             failure: None,
-            project_refusal: None,
             notices: result.notices.clone(),
         };
         *slot = Some((preview.ticket.clone(), Arc::new(citation), original_output));
@@ -850,15 +848,6 @@ impl Worker {
             } if syntax == "keys"
         );
         let textcite = matches!(&original_output, OutputSpec::Key { syntax, command } if syntax == "biblatex" && command.as_deref() == Some("textcite"));
-        let current_form = if entry || bare_keys {
-            None
-        } else {
-            match citation.item_form(item) {
-                Some(CitationForm::Normal) if textcite => Some(CitationForm::Narrative),
-                Some(form) => Some(form),
-                None => None,
-            }
-        };
         let mut forms = Vec::new();
         for (wire, form) in CitationForm::ALL.into_iter().map(|form| (form, form)) {
             cancel.check().map_err(SessionError::from)?;
@@ -921,7 +910,7 @@ impl Worker {
             .check()
             .map_err(SessionError::from)?;
         cancel.check().map_err(SessionError::from)?;
-        Ok(FormDetails { forms, current_form })
+        Ok(FormDetails { forms })
     }
     fn invalidate(&self) {
         self.reserve_preview();

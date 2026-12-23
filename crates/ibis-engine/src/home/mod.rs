@@ -56,7 +56,6 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
             drop_document: words.get("home-drop-document"),
             finish_document: words.get("home-finish-document"),
             export_references: words.get("home-export-references"),
-            reading_list: words.get("app-share-page-title"),
             export_text: words.get("home-export-text"),
             export_rich_text: words.get("home-export-rich-text"),
             save_bibliography: words.get("home-save-bibliography"),

@@ -2031,13 +2031,7 @@ enum FindingCode: String, Codable, Hashable, Sendable {
 typealias Fingerprint = String
 
 struct FormDetails: Codable, Hashable, Sendable {
-    let currentForm: CitationForm?
     let forms: [FormOption]
-
-    enum CodingKeys: String, CodingKey {
-        case currentForm = "current_form"
-        case forms = "forms"
-    }
 }
 
 struct FormOption: Codable, Hashable, Sendable {
@@ -2088,29 +2082,19 @@ struct FreePdf: Codable, Hashable, Sendable {
 }
 
 struct HomeAction: Codable, Hashable, Sendable {
-    let accessibleName: String
-    let accessibleNameId: String
     let consent: Confirmation
     let help: String
-    let helpId: String
     let label: String
     let labelId: String
     let revision: UInt64
-    let shortLabel: String
-    let shortLabelId: String
     let target: HomeTarget
 
     enum CodingKeys: String, CodingKey {
-        case accessibleName = "accessible_name"
-        case accessibleNameId = "accessible_name_id"
         case consent = "consent"
         case help = "help"
-        case helpId = "help_id"
         case label = "label"
         case labelId = "label_id"
         case revision = "revision"
-        case shortLabel = "short_label"
-        case shortLabelId = "short_label_id"
         case target = "target"
     }
 }
@@ -3036,7 +3020,6 @@ struct HomeWords: Codable, Hashable, Sendable {
     let packNumbered: String
     let packZip: String
     let pasteToAdd: String
-    let readingList: String
     let recopy: String
     let referenceInput: String
     let referencesFilename: String
@@ -3104,7 +3087,6 @@ struct HomeWords: Codable, Hashable, Sendable {
         case packNumbered = "pack_numbered"
         case packZip = "pack_zip"
         case pasteToAdd = "paste_to_add"
-        case readingList = "reading_list"
         case recopy = "recopy"
         case referenceInput = "reference_input"
         case referencesFilename = "references_filename"

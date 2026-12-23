@@ -69,7 +69,6 @@ pub struct HomeWords {
     pub drop_document: String,
     pub finish_document: String,
     pub export_references: String,
-    pub reading_list: String,
     pub export_text: String,
     pub export_rich_text: String,
     pub save_bibliography: String,
@@ -763,13 +762,8 @@ pub struct HomeAction {
     pub revision: u64,
     pub consent: super::actions::Confirmation,
     pub label_id: String,
-    pub short_label_id: String,
-    pub help_id: String,
-    pub accessible_name_id: String,
     pub label: String,
-    pub short_label: String,
     pub help: String,
-    pub accessible_name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
