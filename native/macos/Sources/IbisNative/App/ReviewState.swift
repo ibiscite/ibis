@@ -751,9 +751,8 @@ enum ReviewState: String, CaseIterable {
             let priorFrame = panel.frame
             store.type(queries[1])
             await settle(store)
-            await waitFor("a compact no matches view at the same top edge") {
-                store.screen?.empty?.kind == .noMatches && panel.frame.height < priorFrame.height
-                    && abs(panel.frame.maxY - priorFrame.maxY) <= 1 && store.anchors[.delivery] == nil
+            await waitFor("no matches in the same frame") {
+                store.screen?.empty?.kind == .noMatches && panel.frame == priorFrame && store.anchors[.delivery] == nil
             }
         case .practice:
             store.startReviewPractice()
@@ -851,7 +850,7 @@ enum ReviewState: String, CaseIterable {
         await settle(store)
         await waitFor("picker layout") { resultsFit(panel) }
         if scenario != nil {
-            await waitFor("the picker fitting its content") { expectedFrame(panel) }
+            await waitFor("the opening picker frame") { expectedFrame(panel) }
         }
         if self == .reloading {
             await waitFor("focused footer") {
@@ -886,7 +885,7 @@ enum ReviewState: String, CaseIterable {
             if self == .keyHelp, store.anchors[.emptyBody] == nil { return [] }
             if self == .details || self == .citationDetails {
                 guard store.citationDetailsOpen, store.anchors[.citation] != nil, expectedFrame(panel) else { return [] }
-                // The detail fields settle their heights a moment after opening; take the shot once the panel stops growing.
+                // Wait for the detail fields to finish laying out.
                 let polls = Self.detailsFrame?.frame == panel.frame ? (Self.detailsFrame?.polls ?? 0) + 1 : 0
                 Self.detailsFrame = (panel.frame, polls)
                 if polls < 10 { return [] }
@@ -1277,9 +1276,8 @@ enum ReviewState: String, CaseIterable {
 
     private func expectedFrame(_ panel: PickerPanel) -> Bool {
         let store = panel.store
-        let height = max(MacLayout.initialHeight, ceil(store.contentHeight))
-        return abs(panel.frame.width - CGFloat(LayoutTokens.pickerMacWidth)) <= 1
-            && abs(panel.frame.height - height) <= 1 && panel.frame.height <= store.heightLimit + 1
+        let preferred = LayoutTokens.pickerFrame(store.effectiveSize)
+        return abs(panel.frame.width - preferred.width) <= 1 && abs(panel.frame.height - store.heightLimit) <= 1
     }
 
     private func checkContentSizing(_ panel: PickerPanel, search: String) async {
@@ -1292,7 +1290,7 @@ enum ReviewState: String, CaseIterable {
         func searchStayedInPlace() -> Bool {
             guard let queryOrigin, let origin = store.anchors[.query]?.origin else { return false }
             return abs(origin.x - queryOrigin.x) <= 0.5 && abs(origin.y - queryOrigin.y) <= 0.5
-                && abs(panel.frame.maxY - openingFrame.maxY) <= 1
+                && panel.frame == openingFrame
         }
         reportGeometry("opening", panel: panel)
         for (query, count) in [("clockmaker", 1), (search, 3), ("the", 9), ("zzqxv", 0)] {
@@ -1353,10 +1351,9 @@ enum ReviewState: String, CaseIterable {
               controls.allSatisfy({ anchors[$0].map { bounds.contains($0) } == true }) else {
             return false
         }
-        if let notice = store.engineNotice {
-            guard let status = anchors[.status] else { return false }
-            if notice.placement == .banner && status.maxY > results.minY + 0.5 { return false }
-            if notice.placement == .preview && results.maxY > status.minY + 0.5 { return false }
+        if store.engineNotice != nil {
+            guard let status = anchors[.status], results.maxY <= status.minY + 0.5 else { return false }
+            if let actions = anchors[.actions], status.maxY > actions.minY + 0.5 { return false }
         }
         return true
     }

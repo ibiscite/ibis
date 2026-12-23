@@ -15,7 +15,6 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private let quickLook = QuickLookPDF()
     private let fileSharing = FileSharingPicker()
     private weak var quickLookPanel: QLPreviewPanel?
-    private var fittedFrame: CGRect?
     private let surface: FloatingSurface
     private let chooser: (URL?) -> Void
     private let opener: (URL) -> Void
@@ -79,9 +78,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         peek = PeekPanel()
         host.safeAreaRegions = []
         host.sizingOptions = []
-        surface = FloatingSurface(content: host, layoutHeight: CGFloat(LayoutTokens.pickerLargeHeight))
-        super.init(contentRect: NSRect(x: 0, y: 0, width: CGFloat(LayoutTokens.pickerMacWidth),
-                                         height: MacLayout.initialHeight),
+        surface = FloatingSurface(content: host)
+        super.init(contentRect: NSRect(origin: .zero, size: LayoutTokens.pickerFrame(store.effectiveSize)),
                    styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         store.panel = self
@@ -145,18 +143,11 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         store.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { self?.followStore() }
         }.store(in: &preferences)
-        store.$measurements.dropFirst().sink { [weak self] _ in
-            DispatchQueue.main.async { self?.fitHeight() }
-        }.store(in: &preferences)
         store.$pickerSize.removeDuplicates().dropFirst().sink { [weak self] _ in
-            DispatchQueue.main.async { self?.fitHeight() }
+            DispatchQueue.main.async { self?.fitFrame() }
         }.store(in: &preferences)
         store.$state.map { $0?.screen.size }.removeDuplicates().dropFirst().sink { [weak self] _ in
-            DispatchQueue.main.async { self?.fitHeight() }
-        }.store(in: &preferences)
-        // The shortcut guide raises the height cap; closing it lowers the cap again.
-        store.$keyboardHelpOpen.removeDuplicates().dropFirst().sink { [weak self] _ in
-            DispatchQueue.main.async { self?.fitHeight() }
+            DispatchQueue.main.async { self?.fitFrame() }
         }.store(in: &preferences)
     }
 
@@ -381,7 +372,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         host.displayIfNeeded()
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         shown = true
-        fitHeight()
+        fitFrame()
         alphaValue = reduceMotion ? 1 : 0
         if takeFocus {
             makeKeyAndOrderFront(nil)
@@ -504,62 +495,40 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         .init(screen, visible: visibleFrame(screen))
     }
 
-    private var preset: PickerSize { store.effectiveSize }
-
-    private func size(on display: PickerPlacement.Display, height: CGFloat) -> CGSize {
+    private func openingSize(on display: PickerPlacement.Display) -> CGSize {
         let available = PickerPlacement.openingLimit(in: display.visible, inset: CGFloat(LayoutTokens.pickerInset))
-        let width = switch preset {
-        case .compact: LayoutTokens.pickerCompactMacWidth
-        case .standard: LayoutTokens.pickerMacWidth
-        case .large: LayoutTokens.pickerLargeWidth
-        }
-        return CGSize(width: min(CGFloat(width), available.width), height: min(height, available.height))
-    }
-
-    /// The height results grow to before they scroll.
-    private var resultsCap: CGFloat {
-        CGFloat(preset == .large ? LayoutTokens.pickerLargeHeight : LayoutTokens.pickerResultsHeight)
+        let preferred = LayoutTokens.pickerFrame(store.effectiveSize)
+        return CGSize(width: min(preferred.width, available.width), height: min(preferred.height, available.height))
     }
 
     private func place(on screen: NSScreen?, size: CGSize? = nil, restore: Bool = true) {
         guard let screen else { return }
         let display = placementDisplay(screen)
-        let next = placement.open(on: display,
-                                  size: size ?? self.size(on: display, height: MacLayout.initialHeight),
-                                  header: MacLayout.initialHeight, restore: restore, inset: CGFloat(LayoutTokens.pickerInset),
-                                  placement: store.pickerPlacement,
-                                  tallest: self.size(on: display, height: resultsCap).height)
-        fittedFrame = nil
+        let opening = size ?? openingSize(on: display)
+        let next = placement.open(on: display, size: opening, header: MacLayout.initialHeight,
+                                  restore: restore, inset: CGFloat(LayoutTokens.pickerInset),
+                                  placement: store.pickerPlacement, tallest: opening.height)
+        store.limitHeight(to: next.height)
         setFrame(next, display: true)
     }
 
-    func fitHeight() {
+    /// Refit only for an explicit size change or a change of display.
+    func fitFrame() {
         guard shown, let display = placement.display else { return }
-        // The shortcut guide may grow to the large height, so every shortcut shows without scrolling.
-        let cap = store.keyboardHelpOpen ? CGFloat(LayoutTokens.pickerLargeHeight) : resultsCap
-        let tallest = size(on: display, height: cap)
-        placement.allow(tallest: tallest.height, width: tallest.width, inset: CGFloat(LayoutTokens.pickerInset))
-        guard let room = placement.fit(frame, size: size(on: display, height: cap), inset: CGFloat(LayoutTokens.pickerInset)) else { return }
-        store.limitHeight(to: room.height)
-        let height = min(room.height, max(ceil(store.contentHeight), MacLayout.initialHeight))
-        guard let next = placement.fit(frame, size: size(on: display, height: height), inset: CGFloat(LayoutTokens.pickerInset)),
-              fittedFrame != next else { return }
-        fittedFrame = next
-        guard frame != next else { return }
-        // The host stays pinned to the top. Present the new frame once its
-        // content is laid out, so the field editor never reflows mid-resize.
-        setFrame(next, display: false)
-        surface.layoutSubtreeIfNeeded()
-        displayIfNeeded()
+        let size = openingSize(on: display)
+        let inset = CGFloat(LayoutTokens.pickerInset)
+        placement.allow(tallest: size.height, width: size.width, inset: inset)
+        guard let next = placement.fit(frame, size: size, inset: inset) else { return }
+        store.limitHeight(to: next.height)
+        if frame != next { setFrame(next, display: true) }
     }
 
     func rememberPosition() {
         guard shown, let screen else { return }
-        fittedFrame = nil
         let display = placementDisplay(screen)
         let next = placement.remember(frame, on: display, size: frame.size, inset: CGFloat(LayoutTokens.pickerInset))
         if frame != next { setFrame(next, display: true) }
-        fitHeight()
+        fitFrame()
     }
 
     func windowDidResize(_ notification: Notification) { placePeek() }
@@ -570,7 +539,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         placement.reset(on: placementDisplay(target))
         if shown {
             place(on: target, size: frame.size, restore: false)
-            fitHeight()
+            fitFrame()
         }
     }
 
@@ -579,9 +548,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let displays = NSScreen.screens.map(placementDisplay)
         if let next = placement.screensChanged(displays, size: frame.size, header: MacLayout.initialHeight,
                                                inset: CGFloat(LayoutTokens.pickerInset)) {
-            fittedFrame = nil
             setFrame(next, display: true)
-            fitHeight()
+            fitFrame()
         }
     }
 

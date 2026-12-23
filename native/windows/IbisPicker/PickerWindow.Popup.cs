@@ -160,8 +160,6 @@ public sealed partial class PickerWindow
         // NativePaste retains the previous capture when the picker itself is in front.
         if (foreground != Handle)
             targetWindow = foreground;
-        // A fresh open starts at the empty height, or the full one when a draft is still waiting.
-        expanded = shownState?.Citation.Any(entry => entry.Added) == true;
         Resize();
         PlacePopup(foreground);
         AppWindow.IsShownInSwitchers = true;
@@ -470,7 +468,7 @@ public sealed partial class PickerWindow
                 if (source == libraryRevision && !AppWindow.IsVisible)
                 {
                     ApplyPin(state.Screen.KeepOpen);
-                    ApplyHeightStep(state.Screen);
+                    ApplyFrame(state.Screen.Size);
                 }
             });
         }

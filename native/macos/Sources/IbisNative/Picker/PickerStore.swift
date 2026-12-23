@@ -141,7 +141,7 @@ final class PickerStore: ObservableObject {
 
     private(set) var anchors: [Anchor: CGRect] = [:]
     @Published private(set) var measurements = PickerMeasurements()
-    @Published private(set) var heightLimit = CGFloat(LayoutTokens.pickerResultsHeight)
+    @Published private(set) var heightLimit = LayoutTokens.pickerFrame(.standard).height
 
     func limitHeight(to height: CGFloat) {
         if heightLimit != height { heightLimit = height }
@@ -561,11 +561,6 @@ final class PickerStore: ObservableObject {
         guard !query.isEmpty, !inPalette, !practicing, let highlight else { return nil }
         return rows.first { $0.id == highlight && $0.flag != nil }
     }
-    /// The day's tip, before anything is typed.
-    var tipNotice: PickerNotice? {
-        guard let notice = engineNotice, notice.placement == .card, query.isEmpty, !inPalette, !practicing else { return nil }
-        return notice
-    }
     var showsCitationShelf: Bool {
         showsFooter && !inPalette && !practicing
             && (screen?.preview != nil || screen?.previewPending == true || !added.isEmpty)
@@ -581,11 +576,7 @@ final class PickerStore: ObservableObject {
     var resultsHeight: CGFloat {
         // The enclosing scroll view can reveal the footer below the first result.
         let first = rows.first.flatMap { measurements.rows[$0.id] }?.maxY ?? 1
-        return min(max(1, measurements.bodyHeight), max(first, heightLimit - measurements.chromeHeight))
-    }
-
-    var contentHeight: CGFloat {
-        min(heightLimit, max(1, measurements.chromeHeight + measurements.bodyHeight))
+        return max(first, heightLimit - measurements.chromeHeight)
     }
 
     var resultsLayout: PickerResultsLayout { currentLayout() }
@@ -1204,7 +1195,7 @@ final class PickerStore: ObservableObject {
                         defer {
                             if !Task.isCancelled {
                                 screenSnip = nil
-                                panel.fitHeight()
+                                panel.fitFrame()
                                 panel.focusSearch()
                             }
                         }

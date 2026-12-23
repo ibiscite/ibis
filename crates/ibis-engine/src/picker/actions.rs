@@ -508,7 +508,6 @@ impl ScreenInput<'_> {
             typed_add: None,
             pending_typed_add: None,
             show_action_row: ready && !self.palette,
-            expanded: false,
             keys,
             format_context,
             format_owner,

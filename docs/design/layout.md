@@ -28,15 +28,16 @@ page, choosing space to the list and editing space to the field and error.
 ## Picker
 
 Open over the editor with Search focused. Start near 640 points on Mac or
-680 logical units on Windows and GNOME. Allow about 432 units for results.
-Keep the first result and delivery steady and aim for three complete rows
-when space permits. Row heights are minima. The OS places windows and
+680 logical units on Windows and GNOME. The standard frame opens 432 units
+high. Search stays at the top and delivery at the bottom across results,
+no matches, the draft and citation details. Results scroll inside the frame.
+Aim for three complete rows when space permits. Row heights are minima. The OS places windows and
 restores focus after dismissal. Respect the work area and the editor's
 display. Never infer an editor identity or invent a Wayland position.
 
 | Part | Structure, all three | Windows (WinUI 3) | Linux (GTK 4, libadwaita) |
 |---|---|---|---|
-| Search | Bird, search text, then the small tools (screen search, library) while empty, Clear while typing | Native TextBox with its focus indicator | Header bar entry; the window close stays in the header |
+| Search | Bird, search text, then the small tools (screen search, library) while empty, Clear while typing | Native TextBox with its focus indicator | Header bar entry with Close as the only window control |
 | Section headings | Only when there is more than one section; a lone "Best matches" is not shown | Caption, secondary ink | caption-heading, dim |
 | Result rows | Icon, title, then one byline: people · venue · date, match reason in italics after it. No date column. Trailing: chosen check, then Add and Peek on hover or selection | ListView item, selection pill | ListBox row, accent tint |
 | Citation card (shelf) | Rests above the footer: beak, the styled citation, a count when several are chosen, chevron. No chips at rest | Card with the brand quote | Card with ibis-quote-symbolic |
@@ -50,8 +51,7 @@ display. Never infer an editor identity or invent a Wayland position.
 
 Notices (one at a time, never duplicated)
 - A blocked library (missing, unreadable or unchosen) owns the body and gets one fix. Hide the search field, preview and action row, and show no notice bar.
-- A failed refresh that still has usable references gets one wrapping banner under search.
-- A citation refusal or an unexpected copy fallback sits by the preview, on its own line on Mac.
+- A tip, failed refresh with usable references, citation refusal or unexpected copy fallback appears below the citation shelf and above the action row.
 - "No matches" always keeps its heading in the body, even when another notice shows.
 - Never show standing state as a notice:
   - "Pasting is off": the button label already says Copy.

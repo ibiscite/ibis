@@ -1,6 +1,7 @@
 //! Inputs for the shell bindings, produced by `node scripts/gen.mjs`.
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::PickerIntent;
+use ibis_core::contract::settings::PickerSize;
 use ibis_core::destination::{OBSIDIAN_FLATPAK, OBSIDIAN_LINUX, OBSIDIAN_MACOS, OBSIDIAN_WINDOWS};
 use ibis_engine::actions::ActionId;
 use ibis_engine::settings::declaration::Platform;
@@ -127,9 +128,18 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
             ("win32", OBSIDIAN_WINDOWS.id),
         ]))?,
     )?;
+    let frames: BTreeMap<_, _> = Platform::ALL
+        .into_iter()
+        .map(|platform| {
+            let sizes = [PickerSize::Compact, PickerSize::Standard, PickerSize::Large]
+                .map(|size| (size, picker::layout::picker_frame(platform, size)));
+            (platform.id(), sizes)
+        })
+        .collect();
     fs::write(
         directory.join("layout.json"),
         serde_json::to_vec(&serde_json::json!({
+            "frames": frames,
             "tokens": ibis_engine::picker::layout::TOKENS,
             "collapse": ibis_engine::picker::layout::COLLAPSE_ORDER,
         }))?,

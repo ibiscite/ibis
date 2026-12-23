@@ -127,6 +127,7 @@ struct PickerFormatChooser: View {
         .anchor(.results)
         .anchor(.emptyBody)
 
+        Spacer(minLength: 0)
         footer
             .padding(.horizontal, scale.inset)
             .padding(.vertical, scale.rowInset)

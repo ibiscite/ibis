@@ -43,6 +43,7 @@ struct PickerView: View {
                 .anchor(.results)
         } else if store.citationDetailsOpen {
             PickerCitationDetails(store: store, focus: $focusedControl)
+            Spacer(minLength: 0)
             PickerCitationDetailsFooter(store: store)
                 .anchor(.footerChrome)
         } else {
@@ -57,6 +58,7 @@ struct PickerView: View {
                     .frame(height: store.resultsHeight)
                     .anchor(.results)
             }
+            Spacer(minLength: 0)
             VStack(spacing: 0) {
                 // Outside the list, so a long list never scrolls the card away from its row.
                 if store.showsList, let row = store.flaggedRow, let flag = row.flag {
@@ -72,12 +74,15 @@ struct PickerView: View {
         VStack(spacing: 0) {
             header
                 .anchor(.searchChrome)
-            ScrollView {
-                VStack(spacing: 0) { pickerBody }
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .fixedSize(horizontal: false, vertical: true)
+            // Fill the opening even with no results. Only an exceptionally
+            // tall card or wrapped footer should need this outer scroller.
+            GeometryReader { room in
+                ScrollView {
+                    VStack(spacing: 0) { pickerBody }
+                        .frame(maxWidth: .infinity, minHeight: room.size.height, alignment: .topLeading)
+                }
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .scrollBounceBehavior(.basedOnSize)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -130,9 +135,6 @@ struct PickerView: View {
             }
             if let problem = store.clientProblem {
                 problemLine(problem)
-            } else if let notice = store.engineNotice, notice.placement == .banner {
-                PickerNoticeLine(notice: notice, store: store, focus: $focusedControl)
-                    .padding(.horizontal, scale.inset)
             }
             if let readsAs = store.readsAs, store.scopeSuggestions.isEmpty {
                 Text(readsAs).macTextStyle(.subheadline).foregroundStyle(.secondary).lineLimit(1)
@@ -382,9 +384,6 @@ private struct ResultsList: View {
                     ForEach(section.rows, id: \.id) { row in
                         resultRow(row).anchor(.referenceRow(row.id))
                     }
-                }
-                if let tip = store.tipNotice {
-                    PickerTipCard(notice: tip, store: store).padding(.vertical, scale.spacing)
                 }
                 if let detail = store.screen?.referenceList?.detail {
                     ReferenceListRow(store: store, detail: detail)
@@ -820,10 +819,7 @@ private struct EmptyStateView: View {
 
     var body: some View {
         Group {
-            if state.kind == .newLibrary, state.primary == nil, state.secondary == nil {
-                // An empty search says nothing; the day's tip may sit here.
-                if let tip = store.tipNotice { PickerTipCard(notice: tip, store: store) }
-            } else {
+            if state.kind != .newLibrary || state.primary != nil || state.secondary != nil {
                 PickerStateCard(symbol: symbol, title: state.title, line: state.detail,
                                 primary: state.primary.map(action), link: link,
                                 prominent: store.screen?.enterAction == .recovery, showsKeys: store.numbers,
