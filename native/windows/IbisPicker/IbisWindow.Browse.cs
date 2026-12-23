@@ -260,7 +260,7 @@ public sealed partial class IbisWindow
         LibraryAdd.Flyout = add;
         if (view.CanAdd)
         {
-            add.Items.Add(MenuItem(w.Add, () => EditLibraryAsync(w, null)));
+            add.Items.Add(MenuItem(w.Add, () => EditLibraryAsync(null)));
             add.Items.Add(MenuItem(w.ImportFiles, () => ImportLibraryAsync(w)));
         }
         add.Items.Add(MenuItem(w.NewCollection, () => NameLibraryAsync(w, false)));
@@ -405,23 +405,21 @@ public sealed partial class IbisWindow
         detail.Children.Clear();
         if (row is not null)
         {
-            var heading = ReviewText(row.Title);
-            heading.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
-            AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
-            detail.Children.Add(heading);
-            foreach (var value in new[] { row.Author, row.Year, row.Key, row.Venue }.Where(value => value.Length > 0))
-                detail.Children.Add(ReviewText(value));
-            if (row.Notes.Length > 0)
+            foreach (var property in row.Details)
             {
-                var notes = ReviewText(row.Notes);
-                AutomationProperties.SetAutomationId(notes, "LibraryNotes");
-                detail.Children.Add(notes);
+                var label = ReviewText(property.Label);
+                label.Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"];
+                detail.Children.Add(label);
+                if (property.Link is { } link && Uri.TryCreate(link, UriKind.Absolute, out var uri))
+                    detail.Children.Add(new HyperlinkButton { Content = property.Value, NavigateUri = uri });
+                else
+                    detail.Children.Add(ReviewText(property.Value));
             }
             var actions = new PickerFooter();
             detail.Children.Add(actions);
             if (!libraryQuery.Trash)
             {
-                var edit = AddLibraryButton(actions, words.Edit, () => EditLibraryAsync(words, row));
+                var edit = AddLibraryButton(actions, words.Edit, () => EditLibraryAsync(row.Item));
                 AutomationProperties.SetAutomationId(edit, "LibraryEdit");
                 edit.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
             }
@@ -435,40 +433,6 @@ public sealed partial class IbisWindow
         button.Click += async (_, _) => await action();
         panel.Children.Add(button);
         return button;
-    }
-
-    private async Task EditLibraryAsync(HomeLibraryWords words, HomeLibraryRow? row)
-    {
-        var fields = new StackPanel { Spacing = DesignTokens.GapRelated };
-        var title = AddField(words.Title, row?.Title);
-        AutomationProperties.SetAutomationId(title, "LibraryEditTitle");
-        var author = AddField(words.Author, row?.Author);
-        var year = AddField(words.Year, row?.Year);
-        var key = AddField(words.Key, row?.Key);
-        var venue = AddField(words.Venue, row?.Venue);
-        var notes = AddField(words.Notes, row?.Notes);
-        AutomationProperties.SetAutomationId(notes, "LibraryEditNotes");
-        notes.AcceptsReturn = true;
-        notes.IsSpellCheckEnabled = true;
-        notes.TextWrapping = TextWrapping.Wrap;
-        var dialog = ReferenceDialog(row is null ? words.Add : words.Edit, fields);
-        dialog.PrimaryButtonText = words.Save;
-        dialog.CloseButtonText = words.Cancel;
-        dialog.DefaultButton = ContentDialogButton.Primary;
-        dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(title.Text);
-        title.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(title.Text);
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-            await ChangeLibraryAsync(row is null
-                ? new HomeLibraryChangeAdd(Author: author.Text, Key: key.Text, Venue: venue.Text, Notes: notes.Text, Title: title.Text, Year: year.Text)
-                : new HomeLibraryChangeEdit(Author: author.Text, Key: key.Text, Venue: venue.Text, Item: row.Item, Notes: notes.Text,
-                    Revision: row.Revision, Title: title.Text, Year: year.Text));
-
-        TextBox AddField(string label, string? value)
-        {
-            var field = new TextBox { Header = label, Text = value ?? "", IsSpellCheckEnabled = false };
-            fields.Children.Add(field);
-            return field;
-        }
     }
 
     private async Task NameLibraryAsync(HomeLibraryWords words, bool savedSearch)
@@ -518,6 +482,11 @@ public sealed partial class IbisWindow
     {
         if (await JobAsync(client, new HomeWorkLibraryChange(change)) is not HomeResultLibraryChanged changed)
             return;
+        await LibraryChangedAsync(client, changed);
+    }
+
+    private async Task LibraryChangedAsync(PickerEngine client, HomeResultLibraryChanged changed)
+    {
         LibraryStatus.Text = changed.Message;
         await ReadLibraryBrowseAsync(client, libraryQuery with { Selected = changed.Item }, retain: false);
         await ReadOverviewAsync(client);

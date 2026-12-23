@@ -689,12 +689,13 @@ pub(crate) fn library_root(settings: &Path) -> Result<PathBuf, ibis_core::contra
         .to_owned())
 }
 
+pub fn has_saved_records(file: &Path) -> Result<bool, ibis_core::contract::EngineError> {
+    crate::library::store::LocalLibrary::has_records(&library_root(file)?)
+}
+
 /// An unreadable store is not evidence of an empty profile.
 pub(crate) fn first_run(file: &Path, settings: &Settings) -> bool {
-    settings.portable.library.is_none()
-        && library_root(file)
-            .and_then(|root| crate::library::store::LocalLibrary::has_records(&root))
-            .is_ok_and(|has_records| !has_records)
+    settings.portable.library.is_none() && has_saved_records(file).is_ok_and(|has_records| !has_records)
 }
 
 fn online_default() -> bool {

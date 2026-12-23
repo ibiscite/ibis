@@ -120,13 +120,13 @@ def exercise(app, environment, document, unreadable, module, driver, pictures, *
                          f"reference from file {n} in one import")
 
                 library_menu(home, "LibraryAdd", "Add Reference")
-                save_field(home, "LibraryEditTitle", title)
+                save_field(home, "LibraryEdit-title", title)
                 wait(process, lambda: row().get("found"), "the added offline reference")
 
                 notes = LIBRARY_NOTES
                 library_focus(home, "LibraryEdit")
                 press(home, check.ENTER)
-                save_field(home, "LibraryEditNotes", notes)
+                save_field(home, "LibraryEdit-note", notes)
                 wait(process, lambda: read(home, action="HomeLibraryNotes", reviewQuery={"text": notes}).get("found"),
                      "the saved prose in the reference details")
 

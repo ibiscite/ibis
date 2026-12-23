@@ -13,7 +13,7 @@ struct HomeLibraryBrowser: View {
     @State private var preview: [HomeLibraryItem] = []
 
     private enum Editor: Identifiable {
-        case reference(HomeLibraryRow?)
+        case reference(ItemRef?)
         case collection
         case rename(HomeLibraryChoice)
         case venue
@@ -282,22 +282,23 @@ struct HomeLibraryBrowser: View {
                 }
                 Form {
                     Section {
-                        Text(row.title).font(.title2)
-                        if !row.author.isEmpty { LabeledContent(words.author, value: row.author) }
-                        if !row.year.isEmpty { LabeledContent(words.year, value: row.year) }
-                        LabeledContent(words.key, value: row.key)
-                        if !row.venue.isEmpty { LabeledContent(words.venue, value: row.venue) }
-                        if row.hasPdf { Label(words.pdf, systemImage: "doc") }
-                    }
-                    if !row.notes.isEmpty {
-                        Section(words.notes) {
-                            Text(row.notes).textSelection(.enabled)
+                        ForEach(Array(row.details.enumerated()), id: \.offset) { _, property in
+                            LabeledContent(property.label) {
+                                if let link = property.link, let url = URL(string: link) {
+                                    Link(property.value, destination: url)
+                                } else {
+                                    Text(property.value).textSelection(.enabled)
+                                }
+                            }
                         }
                     }
                     Section {
                         if !library.query.trash {
-                            if store.chosen.isEmpty { Button(words.open) { store.openReference(row.item) } }
-                            Button(words.edit) { editor = .reference(row) }
+                            if store.chosen.isEmpty {
+                                Button(words.cite) { store.copy([row.item], app: nil) }
+                                Button(words.open) { store.openReference(row.item) }
+                            }
+                            Button(words.edit) { editor = .reference(row.item) }
                         }
                         actions(library)
                     }
@@ -312,15 +313,8 @@ struct HomeLibraryBrowser: View {
 
     @ViewBuilder private func editorSheet(_ editor: Editor, words: HomeLibraryWords) -> some View {
         switch editor {
-        case let .reference(row):
-            HomeLibraryEditor(words: words, row: row) { title, author, year, notes, key, venue in
-                if let row {
-                    store.changeLibrary(.edit(author: author, item: row.item, key: key, notes: notes,
-                                              revision: row.revision, title: title, venue: venue, year: year))
-                } else {
-                    store.changeLibrary(.add(author: author, key: key, notes: notes, title: title, venue: venue, year: year))
-                }
-            }
+        case let .reference(item):
+            RecordFields(store: store, item: item, cancel: words.cancel)
         case .collection:
             HomeLibraryName(title: words.newCollection, words: words) {
                 store.changeLibrary(.createCollection(name: $0))
@@ -343,61 +337,6 @@ struct HomeLibraryBrowser: View {
                 store.changeLibrary(.saveSearch(name: $0, query: query))
             }
         }
-    }
-}
-
-private struct HomeLibraryEditor: View {
-    @Environment(\.dismiss) private var dismiss
-    let words: HomeLibraryWords
-    let row: HomeLibraryRow?
-    let save: (String, String, String, String, String, String) -> Void
-    @State private var title: String
-    @State private var author: String
-    @State private var year: String
-    @State private var key: String
-    @State private var venue: String
-    @State private var notes: String
-
-    init(words: HomeLibraryWords, row: HomeLibraryRow?, save: @escaping (String, String, String, String, String, String) -> Void) {
-        self.words = words
-        self.row = row
-        self.save = save
-        _title = State(initialValue: row?.title ?? "")
-        _author = State(initialValue: row?.author ?? "")
-        _year = State(initialValue: row?.year ?? "")
-        _key = State(initialValue: row?.key ?? "")
-        _venue = State(initialValue: row?.venue ?? "")
-        _notes = State(initialValue: row?.notes ?? "")
-    }
-
-    var body: some View {
-        VStack(alignment: .leading) {
-            Text(row == nil ? words.add : words.edit).font(.headline)
-            Form {
-                TextField(words.title, text: $title)
-                TextField(words.author, text: $author)
-                TextField(words.year, text: $year)
-                TextField(words.key, text: $key)
-                TextField(words.venue, text: $venue)
-                LabeledContent(words.notes) {
-                    TextEditor(text: $notes)
-                        .frame(minHeight: 120)
-                        .accessibilityLabel(words.notes)
-                }
-            }
-            HStack {
-                Spacer()
-                Button(words.cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(words.save) {
-                    save(title, author, year, notes, key, venue)
-                    dismiss()
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-        .padding()
-        .frame(minWidth: 420)
     }
 }
 

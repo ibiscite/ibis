@@ -2183,7 +2183,8 @@ impl<'a> ServedLibraries<'a> {
             matches,
             name,
             defaults,
-            app: (defaults == Defaults::App && matches.get_flag("app-libraries")).then(app_libraries::Watch::new),
+            app: (defaults == Defaults::App && matches.get_flag("app-libraries"))
+                .then(|| app_libraries::Watch::new(name != "mcp")),
             retry_open: false,
         }
     }
@@ -2199,7 +2200,7 @@ impl<'a> ServedLibraries<'a> {
         let failure = open_libraries_using(backend, self.matches, self.name, self.defaults, || {
             self.app
                 .as_ref()
-                .map_or_else(app_libraries::load, |app| app.choice.clone())
+                .map_or_else(|| app_libraries::load(self.name != "mcp"), |app| app.choice.clone())
         })
         .err();
         self.retry_open = failure.is_some() && self.app.as_ref().is_some_and(|app| app.choice.is_ok());
@@ -2226,7 +2227,7 @@ fn open_libraries(
     name: &str,
     defaults: Defaults,
 ) -> Result<OpenedLibraries, Failure> {
-    open_libraries_using(engine, matches, name, defaults, app_libraries::load)
+    open_libraries_using(engine, matches, name, defaults, || app_libraries::load(name != "mcp"))
 }
 
 fn union<T: Clone + Eq>(named: &mut Vec<T>, chosen: &[T]) -> Vec<T> {
@@ -2305,18 +2306,9 @@ fn open_libraries_using(
     let online_only = matches
         .subcommand_matches("verify")
         .is_some_and(|verify| verify.get_flag("online"));
-    let mut saved_only = false;
     let app = if asked || (defaults == Defaults::App && !named && reads_app) {
         match load_app() {
             Ok(app) => Some(app),
-            Err(failure)
-                if name != "mcp"
-                    && failure.engine_error().reason == Some(ErrorReason::NoLibraryChosen)
-                    && ibis_engine::library::store::LocalLibrary::last_save().is_some() =>
-            {
-                saved_only = true;
-                None
-            }
             Err(failure)
                 if online_only && !asked && failure.engine_error().reason == Some(ErrorReason::NoLibraryChosen) =>
             {
@@ -2327,10 +2319,10 @@ fn open_libraries_using(
     } else {
         None
     };
+    use app_libraries::AppChoice::Linked;
     use ibis_engine::settings::LibrarySetting::*;
     let mut selection = app_libraries::Selection {
-        chosen: app.as_ref().map(|app| app.source.clone()),
-        saved_only,
+        chosen: app.as_ref().map(|app| app.choice.clone()),
         files,
         adapter_directory: (!sources.is_empty() || transient)
             .then(|| std::env::current_dir().ok())
@@ -2353,12 +2345,12 @@ fn open_libraries_using(
     // Explicit inputs take precedence. Each manager replaces its whole
     // selection on open, so request the union in a single read.
     match &mut selection.chosen {
-        Some(Bibtex(file)) if selection.files.contains(file) => selection.chosen = None,
-        Some(Zotero(groups)) if !selection.zotero.is_empty() => {
+        Some(Linked(Bibtex(file))) if selection.files.contains(file) => selection.chosen = None,
+        Some(Linked(Zotero(groups))) if !selection.zotero.is_empty() => {
             let all = union(&mut selection.zotero, groups.libraries());
             *groups = ibis_engine::settings::ZoteroLibraries::new(all).ok_or(EngineError::new(ErrorCode::BadInput))?;
         }
-        Some(ZoteroWeb(groups)) if !selection.zotero_web.is_empty() => {
+        Some(Linked(ZoteroWeb(groups))) if !selection.zotero_web.is_empty() => {
             let all = union(&mut selection.zotero_web, groups.libraries());
             *groups = ibis_engine::settings::WebLibraries::new(all).ok_or(EngineError::new(ErrorCode::BadInput))?;
         }
@@ -2381,7 +2373,7 @@ fn open_libraries_using(
         };
         zotero_open_failure(error, &profiles)
     };
-    let explain = |error, id| match &selection.chosen {
+    let explain = |error, id| match selection.chosen.as_ref().and_then(app_libraries::AppChoice::source) {
         Some(Bibtex(path)) => Failure::explained(
             error,
             cli(
@@ -2408,7 +2400,7 @@ fn open_libraries_using(
         .map_err(|error| explain(error, "cli-chosen-library-unopened"))?
         .map(|error| explain(error, "cli-chosen-library-saved"));
     if let Some(app) = &app
-        && selection.chosen.is_some()
+        && matches!(selection.chosen, Some(Linked(_)))
     {
         for library in engine.libraries()?.libraries {
             let shown = match library.zotero {
