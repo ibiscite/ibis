@@ -62,11 +62,10 @@ fn session_shares_a_revision_until_last_close_and_disconnect() {
             },
         )
         .unwrap();
-    if std::env::var_os("IBIS_PDFIUM").is_none() {
+    if !ibis_engine::test_support::has_pdfium() {
         for result in [finish(&mut peek, pa), finish(&mut window, pb)] {
             assert_eq!(result.err(), Some(PreviewError::Renderer(RenderError::Unavailable)));
         }
-        eprintln!("PDFium Unavailable");
         return;
     }
     let PreviewResult::Opened(first) = finish(&mut peek, pa).unwrap() else {

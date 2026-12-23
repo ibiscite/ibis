@@ -359,6 +359,10 @@ pub enum HomeResult {
     Open {
         uri: String,
     },
+    /// The reference has a PDF on this computer: the Reader opens it.
+    Read {
+        item: ItemRef,
+    },
     Library {
         path: String,
         message: String,

@@ -3328,6 +3328,7 @@ preview-use-printed-page = 用于相邻页面
 preview-use-page = 用于相邻页面
 preview-page-indicator = 第 { $label } 页 · PDF 第 { $page } 页，共 { $count } 页
 preview-page-unknown = PDF 第 { $page } 页，共 { $count } 页 · 无印刷页码
+preview-page-not-citable = 页码最多可包含 16 个字母、数字、连字符或句点，例如 12、xii 或 A-3。
 preview-page-uncitable = PDF 第 { $page } 页，共 { $count } 页 · “{ $label }” · 无印刷页码
 preview-page-duplicate = { " · " }也在 PDF 第 { $page } 页
 preview-page-pdf-label = 来自 PDF 页码标签

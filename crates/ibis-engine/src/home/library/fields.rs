@@ -211,6 +211,7 @@ pub(super) fn details(
     review: &merge::Review,
     sources: &[HomeLibrarySource],
     links: &[String],
+    listed: &[Attachment],
 ) -> Vec<RecordProperty> {
     let mut rows = vec![];
     let mut push = |label: String, value: String, link: Option<String>| {
@@ -243,19 +244,24 @@ pub(super) fn details(
     for source in sources.iter().filter(|s| links.contains(&s.id)) {
         push(words.get("local-origin"), source.name.clone(), None);
     }
+    let file = |a: &Attachment| {
+        if !a.title.is_empty() {
+            a.title.clone()
+        } else if a.media_type == "application/pdf" {
+            words.get("home-local-pdf")
+        } else {
+            a.media_type.clone()
+        }
+    };
+    for attachment in listed {
+        push(words.get("picker-row-files"), file(attachment), None);
+    }
     for object in objects {
         match object {
             LibraryObject::Attachment(a)
                 if a.parent.as_ref() == Some(&record.id) && review.resolve(&a.id) == Some(&a.id) =>
             {
-                let title = if !a.title.is_empty() {
-                    a.title.clone()
-                } else if a.media_type == "application/pdf" {
-                    words.get("home-local-pdf")
-                } else {
-                    a.media_type.clone()
-                };
-                push(words.get("picker-row-files"), title, None);
+                push(words.get("picker-row-files"), file(a), None);
             }
             LibraryObject::Note(n) if n.parent.as_ref() == Some(&record.id) && review.resolve(&n.id) == Some(&n.id) => {
                 push(words.get("home-local-notes"), n.text.clone(), None);

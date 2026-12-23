@@ -1012,6 +1012,19 @@ pub enum UpdatesState {
     Ready,
 }
 
+impl UpdatesState {
+    /// The state's id in the Settings declaration, as on the wire.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Never => "never",
+            Self::Checked => "checked",
+            Self::Available => "available",
+            Self::Failed => "failed",
+            Self::Ready => "ready",
+        }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct UpdatesResult {
     /// False where this app does not update itself here, such as a local build.

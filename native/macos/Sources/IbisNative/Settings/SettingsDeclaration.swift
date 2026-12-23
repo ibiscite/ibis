@@ -3724,6 +3724,7 @@ enum SettingsDeclaration {
         "preview-page-confirmed-label": .previewPageConfirmedLabel,
         "preview-page-failed": .previewPageFailed,
         "preview-page-loading": .previewPageLoading,
+        "preview-page-not-citable": .previewPageNotCitable,
         "preview-page-pdf-label": .previewPagePdfLabel,
         "preview-page-text": .previewPageText,
         "preview-page-thumbnail": .previewPageThumbnail,

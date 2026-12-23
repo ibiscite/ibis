@@ -475,10 +475,10 @@ static void CheckPreviewReplies()
         throw new Exception("Expected a selected Reader proposal.");
     const string linked = """
         {"kind":"linked","doc":4,"reference":{"key":"tides","library":"atlas"},
-         "title":"Invented Tides","authors":"B. Reed","year":"2026","zotero":false,"cite_enabled":true}
+         "title":"Invented Tides","authors":"B. Reed","year":"2026","zotero":false,"resume":true}
         """;
     if (JsonSerializer.Deserialize(linked, EngineMethods.PreviewLink.Reply) is not PreviewWireReplyLinked
-        { Doc: 4, Reference.Key: "tides", Authors: "B. Reed", Year: "2026", Zotero: false, CiteEnabled: true } binding)
+        { Doc: 4, Reference.Key: "tides", Authors: "B. Reed", Year: "2026", Zotero: false, Resume: true } binding)
         throw new Exception("Expected the linked reference on the same Reader document.");
 
     var rows = shown.Value;
