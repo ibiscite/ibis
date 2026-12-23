@@ -41,7 +41,7 @@ enum PreviewCanvasZoom: Equatable {
 }
 
 struct PreviewCanvasDrag {
-    enum Mode { case text, region }
+    enum Mode { case text, word, line, region }
     let from: PreviewCanvasPoint
     let to: PreviewCanvasPoint
     let mode: Mode
@@ -90,6 +90,7 @@ struct PreviewCanvas: NSViewRepresentable {
     let onSelection: (PreviewCanvasDrag?) -> Void
     var onFit: (CGFloat) -> Void = { _ in }
     var onZoom: (PreviewCanvasZoom) -> Void = { _ in }
+    var menu: () -> NSMenu? = { nil }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = PreviewScrollView()
@@ -659,7 +660,8 @@ private final class PreviewDocumentView: NSView {
         start = location(event, withinPaper: true)
         regionEnd = nil
         dragEvent = false
-        dragMode = event.modifierFlags.contains(.option) ? .region : .text
+        dragMode = event.modifierFlags.contains(.option) ? .region
+            : event.clickCount == 2 ? .word : event.clickCount > 2 ? .line : .text
         model?.onSelection(nil)
     }
 
@@ -679,9 +681,13 @@ private final class PreviewDocumentView: NSView {
             regionEnd = nil
             scheduleRefresh()
         }
-        guard dragEvent, let start, let end = location(event, withinPaper: false), start != end else { return }
+        guard let start, let end = location(event, withinPaper: false) else { return }
+        let clicked = dragMode == .word || dragMode == .line
+        guard clicked || (dragEvent && start != end) else { return }
         model?.onSelection(PreviewCanvasDrag(from: start, to: end, mode: dragMode))
     }
+
+    override func menu(for event: NSEvent) -> NSMenu? { model?.menu() }
 
     private func regionRects(page: Int) -> [CGRect] {
         guard let start, let end = regionEnd, page >= min(start.page, end.page),

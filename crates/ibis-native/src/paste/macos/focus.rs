@@ -1,4 +1,4 @@
-//! The identity-only AX exception in ADR 0029. No role, title or value reads,
+//! The identity-only Accessibility exception. No role, title or value reads,
 //! but for the one selection read beside it: password subrole, selected range
 //! and selected text of the focused control, with its own closed call set.
 
@@ -342,7 +342,7 @@ fn capture_reason<P: Provider>(provider: &P, pid: i32, eligible: bool) -> Result
 /// A paste already refused as unprovable or for secure typing says why: the
 /// target's focused control hides typing, or secure typing is on. It runs only
 /// after the refusal, so it changes the words and never the outcome; it reads
-/// the focused control's subrole and nothing of its text (decision 0029).
+/// the focused control's subrole and nothing of its text.
 fn refused_because<P: Provider>(provider: &P, pid: i32, refused: CopyReason, deadline: Instant) -> CopyReason {
     if !matches!(refused, CopyReason::PasteUnavailable | CopyReason::SecureInput) || !provider.trusted() {
         return refused;

@@ -103,7 +103,7 @@ if [[ -z "${DEVELOPER_DIR:-}" ]] && ! swift --version 2>/dev/null | grep -Eq 'Sw
     exit 1
   fi
 fi
-# The oldest macOS the app runs on (decision 0074).
+# The oldest macOS the app runs on.
 deployment=27.0
 export MACOSX_DEPLOYMENT_TARGET=$deployment
 # SwiftPM records the deployment target as the SDK version. Record the SDK the
@@ -187,10 +187,6 @@ if [[ "$mode" == test ]]; then
     cargo test --locked -p ibis --test daemon shell_replies
   fi
   hang_log="$(dirname "$app")/test-hang.txt"
-  # The native CI evidence step uploads this directory even on failure.
-  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
-    hang_log="$root/screenshots/native-macos-test-hang.txt"
-  fi
   test_snapshot=$(mktemp -d "${TMPDIR:-/tmp}/ibis-native-tests.XXXXXXXX")
   trap 'rm -rf "$test_snapshot"' EXIT
   if [[ "$replay_shell_replies" == false ]]; then
@@ -248,8 +244,8 @@ cp "$root/brand/exports/png/"ibis-mark{,-on-dark}-512.png "$app/Contents/Resourc
 cp -R "$root/brand/exports/macos-picker" "$app/Contents/Resources/"
 
 # What macOS shows for Ibis outside its windows (Shortcuts, Spotlight, Siri,
-# the control), as a strings file per localization the app lists
-# (decision 0080). The generated SystemWords.json holds every language.
+# the control), as a strings file per localization the app lists.
+# The generated SystemWords.json holds every language.
 system_words() {
   local resources=$1 count index localization table
   count=$(plutil -extract CFBundleLocalizations raw -o - "$package/Info.plist")

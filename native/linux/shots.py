@@ -28,6 +28,7 @@ spec.loader.exec_module(check)
 pyatspi = check.pyatspi
 REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text())
 PREVIEW = {"id": "preview"}
+PREVIEW_LINK = {"id": "preview-link"}
 HOME = {"id": "home"}
 HOME_CITED = {"id": "home-cited"}
 HOME_TIDY = {"id": "home-tidy"}
@@ -608,6 +609,15 @@ def capture(binary, scenario, appearance, out):
             "missing": [Path(profile) / "Moved library.csljson"],
             "none": [],
         }[scenario.get("library", "ready")]
+        if scenario == PREVIEW_LINK:
+            folder = check.ROOT / "fixtures/native-macos"
+            params = {"operation": "choose-file", "file": str(folder / "Tidal Notebook.bib")}
+            body = json.dumps(dict(jsonrpc="2.0", id=1, method="settings/change", params=params)).encode()
+            result = subprocess.run([binary.with_name("ibis"), "__picker_stdio"], env=environment,
+                                    input=f"Content-Length: {len(body)}\r\n\r\n".encode() + body,
+                                    capture_output=True, check=True, timeout=20)
+            assert json.loads(result.stdout.partition(b"\r\n\r\n")[2])["result"]["libraries"]
+            library = ["--preview", folder / "tidal-notebook.pdf"]
         if scenario == PREVIEW:
             library = ["--preview", check.ROOT / "fixtures/native-macos/tidal-notebook.pdf", "--find", "lighthouse"]
         if scenario == HOME:
@@ -656,6 +666,16 @@ def capture(binary, scenario, appearance, out):
                                     "no Ibis window opened").splitlines()[0]
                 check.output("xdotool", "windowactivate", "--sync", window)
                 desktop = pyatspi.Registry.getDesktop(0)
+                if scenario == PREVIEW_LINK:
+                    check.click(desktop, check.say("preview-link"))
+                    check.wait(lambda: any(node.getState().contains(pyatspi.STATE_FOCUSED)
+                                           and node.getState().contains(pyatspi.STATE_EDITABLE)
+                                           for node in check.walk(desktop)), "Reader search did not take focus")
+                    check.type_text("tidal")
+                    check.wait(lambda: check.named(desktop, "The Tidal Notebook"), "missing Tidal Notebook proposal")
+                    picture(window, out, appearance, "preview-link")
+                    check.key("Escape")
+                    return
                 if scenario == PREVIEW:
                     count = check.say("preview-match-count", index="1", count="1")
                     check.wait(lambda: check.named(desktop, count) and check.named(desktop, check.say("preview-page-text")),
@@ -798,7 +818,7 @@ if __name__ == "__main__":
              SETTINGS_UPDATES, SETTINGS_APPEARANCE, SETTINGS_OBSIDIAN, SETTINGS_LIBREOFFICE]
     # A build can use a packaged or explicitly configured PDFium.
     if args.only or os.environ.get("IBIS_PDFIUM") or args.binary.resolve().with_name("libpdfium.so").is_file():
-        extra.append(PREVIEW)
+        extra.extend([PREVIEW, PREVIEW_LINK])
     else:
         print("Skipping Preview because the build has no PDFium. Set IBIS_PDFIUM or run with --only preview.", file=sys.stderr)
     included = {scenario["id"] for scenario in scenarios}

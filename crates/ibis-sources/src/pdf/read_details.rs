@@ -1,5 +1,5 @@
-//! What a PDF says about itself, for `ibis __extract-pdf --details`
-//! (decision 0061): the Info dictionary, the XMP packet and the text of the
+//! What a PDF says about itself, for `ibis __extract-pdf --details`:
+//! the Info dictionary, the XMP packet and the text of the
 //! first pages, reported as the file states them. The parent bounds, checks
 //! and chooses (`super::checked_details`); this side only reads.
 //!

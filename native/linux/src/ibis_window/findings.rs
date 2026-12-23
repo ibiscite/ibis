@@ -9,7 +9,7 @@ impl Home {
         control.set_valign(gtk::Align::Center);
         control.set_tooltip_text(Some(&action.help));
         control.update_property(&[
-            gtk::accessible::Property::Label(&action.accessible_name),
+            gtk::accessible::Property::Label(&action.label),
             gtk::accessible::Property::Description(&action.help),
         ]);
         let action = action.clone();

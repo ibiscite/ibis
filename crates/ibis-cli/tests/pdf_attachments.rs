@@ -1,5 +1,5 @@
 //! A BibTeX library's PDF attachments, read through the real `ibis`
-//! executable: the extractor runs as its child process (decision 0055).
+//! executable: the extractor runs as its child process.
 #![cfg(test)]
 
 use ibis_engine::test_support::TestHome;

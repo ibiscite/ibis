@@ -1,46 +1,59 @@
-# Source checks, passages and cited references
-
-Use the platform’s sheet or dialog for a scoped choice.
-
-Back is a 32 px square (44 px with a coarse pointer, scaled with text), with the shared control-size chevron centred on the search bird and the rows' tile column, vertically centred on the search field. It is transparent at rest, with neutral hover and a keyboard-only focus ring, and has an accessible label without a native tooltip. The search placeholder names a palette visually; its title only names the dialog for accessibility. A sheet without search keeps its title on the label column. The footer's Back and Esc keep one baseline without wrapping. Back or Esc restores the parent's query, selection, scroll and focus; reveal the parent before returning focus, without scrolling it.
+# Source checks and cited references
 
 ## Bibliography checks
 
-**Check the bibliography.** Does the exact key occur in one chosen read-only `.bib`? Name that file, never "the whole document". Kept separate from loaded search libraries; an unknown result is never "missing", and Ibis never silently swaps a key.
+A project can name one read-only `.bib` file, chosen in Settings › Citing ›
+Projects. Ibis then checks a key before it delivers it: does this exact key occur
+in that file? Name the file, never "the whole document". An unknown result is
+never "missing", and Ibis never silently swaps a key. A project without a
+bibliography never borrows another project's file. A formatted citation has no
+key to check.
 
-With a project selected, choosing or removing this bibliography changes that project. With none selected the check lasts only for this session. A project with no bibliography never borrows an earlier project's file.
-
-| Checked-file state | What the person sees |
+| What Ibis finds | What it means |
 | --- | --- |
-| One exact occurrence | In thesis.bib; inspect the bibliography entry |
-| No occurrence after a complete scan | Missing from thesis.bib; copy an available entry or re-export |
-| Unreadable, incomplete or uncertain | Couldn't check thesis.bib; retry or find the file |
-| Several occurrences | Key appears more than once; inspect its locations |
-| Conflicting fields | Key may name another reference; compare the entries |
-| Key is known to identify a different work | Refuse this key citation until the conflict is resolved |
+| One exact entry | The key is in the file |
+| No entry after a complete read | Missing from the file |
+| Unreadable, incomplete or uncertain | Ibis could not check the file |
+| Several entries | The key is repeated in the file |
+| Conflicting fields | The key may name another reference |
+| A different work | Ibis refuses this key until the conflict is resolved |
 
-Built for key outputs: **More › Check Against a .bib File…** chooses the file, and each result row then says its state in words, naming the file ("In thesis.bib"), with the lines to look at for a repeated or doubtful key. The file is read when chosen, at launch and when the picker opens; nothing polls. More names the file, what is wrong with it if anything, and offers **Stop Checking thesis.bib**. A key known to identify a different work is refused: Enter neither copies nor pastes that key, keeps the selection and explains the conflict. Other states outside "In" join the citation's warnings, in the preview and in the copy's own result, so Enter copies, says why and stays open, an unreadable file included. Copy Entry says the entry comes as the file has it, `file` and `note` fields included. Formatted citations show no marks: a style has no key to check.
+A refusal keeps the selection and explains the conflict by the citation. The
+document checks in the [Ibis window](../design.md#the-ibis-window) and
+`ibis check` find the same problems in a whole manuscript.
 
-- **Copy bibliography entry** (More, on a missing row) keeps the key, never edits a source, and supplies a self-contained entry or explains how to export one.
-## Passage reuse (planned)
+## Check Citations
 
-Agents need per-library permission for notes and annotations,
-and never receive private links.
+**Check Citations** reads the citations on the clipboard and lists them in the
+picker: in the library, different from the record, found online, or not found.
+**Fix** applies the supported correction. **Add** saves a verified online match.
+**Copy Corrected Text** keeps the surrounding prose.
 
-- **Find a passage**: search Zotero highlights, notes and comments, labelled Highlight, Comment or Note; a note is never treated as a quotation from a guessed reference; image-only annotations show "No text quotation".
-- **Open passage** opens a verified Zotero annotation, or says it is page-only. Physical and printed pages show apart ("PDF page 8 · cite p. 417"); an unknown printed page shows "Citation page unknown".
-- **Copy quote with reference**: the stored text, printed page, reference and link as plain text or escaped Markdown; comments stay separate; nothing summarised or truncated.
-- **Export evidence brief**: chosen passages in order, an optional question, one new Markdown file; local Zotero links labelled apart; no private paths.
-- **Changed copied key**: "You copied firstKey; this reference now uses currentKey", only for sources whose identity survives a rename (Zotero, CSL-JSON with a stable `id`).
+## Passages
+
+In [Preview](inspector-and-reader.md#preview) a person can save a highlighted
+passage with a note, copy it with its citation, and export a PDF's passages.
+
+Planned, for passages across the library:
+
+- Agents need per-library permission for notes and annotations, and never receive private links.
+- **Find a passage** in Zotero highlights, notes and comments, labelled as what it is. A note is never treated as a quotation from a guessed reference.
+- **Open passage** opens a verified Zotero annotation, or says it only knows the page. Physical and printed pages show apart.
+- **Copy quote with reference**: the stored text, printed page, reference and link. Comments stay separate, and nothing is summarised or shortened.
+- **Export evidence brief**: chosen passages in order, an optional question, one new Markdown file, no private paths.
+- **Changed copied key**: say when a key you copied has since been renamed, only for sources whose identity survives a rename.
 
 ## Cited since opening
 
-Copying captures the list's revision before formatting and checks it again at the clipboard write. An edit, including Reset followed by Undo, retires that copy. The sheet keeps the current list and says it changed; an obsolete copy or save response cannot replace newer feedback.
+**Cited Since Opening** in Commands opens **Cited** in the Ibis window, narrowed
+to this run of Ibis. It is named for what Ibis knows: what it delivered, never
+the document's own bibliography.
 
-**More › Cited Since Opening…** opens a sheet, named for what Ibis knows: what it copied since it opened or since a reset, never the document's bibliography. Its lead says it covers **every writing since Ibis opened**; choosing a writing neither partitions nor clears the list. It lists each reference once, in the order first cited, with Remove; **Undo** names its action ("Undo Remove Okafor & Lima, 2018"), and undoing keeps anything copied since. **Reset List** is undoable too. Under the list is the bibliography in the output's style (APA when the output is keys), exactly what **Copy Bibliography** writes as rich and plain text together. **Save…** writes it as rich text, a web page or plain text. A reference from a library that isn't open is left out and counted, never guessed. The list holds record identities, in memory only, and leaves it only through explicit Copy or Save.
-
-In the native Mac picker, **Paste Reference List** delivers the entries cited in the app Ibis came from during this run ([picker](picker.md#results)). The Cited Since Opening sheet's list controls apply to the corresponding reference list on surfaces that offer the sheet.
-
-Closing the sheet or replacing its list or style cancels unfinished bibliography
-formatting, including Copy and Save. A cancelled action that has not yet written
-the clipboard or file does not deliver later or delay the next citation.
+**Reference List** in Commands, and a row at the end of an empty search, deliver
+the references cited in the app the person came from during this run, in the
+style's bibliography order. The row says how many and where. The button reads
+**Paste Reference List** or **Copy Reference List**. With a key format it offers
+the BibTeX of those references instead, for the project's `.bib`. A reference
+counts once per app, after a delivery succeeded. Hiding the picker keeps the
+list; quitting Ibis, **Forget Recent Citations** or turning recent citations off
+clears it. The command is absent when the app is unknown or nothing was cited.

@@ -37,7 +37,7 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventManager", "NSAppleEventDescriptor", "NSData", "NSString", "NSValue", "NSThread", "NSArray", "NSBundle", "NSURL", "objc2-core-services", "NSNotification", "NSDistributedNotificationCenter", "NSOperation", "block2"] }
 block2 = "0.6.2"
 
-# Safe Win32 bindings for the native delivery path (decision 0029).
+# Safe Win32 bindings for the native delivery path.
 [target.'cfg(target_os = "windows")'.dependencies]
 clipboard-win = "5.4.3"
 winsafe = { version = "0.0.29", features = ["user", "advapi", "version", "comctl"] }
@@ -54,7 +54,7 @@ windows = { version = "0.62.2", default-features = false, features = ["Win32_Sys
 
 # `forbid` cannot be narrowed by a module allowance. Match the workspace
 # policy, with unsafe allowed only in paste/macos/secure_input.rs, safety.rs,
-# focus/native.rs, site/macos.rs and the Windows BSTR test (decision 0029).
+# focus/native.rs, site/macos.rs and the Windows BSTR test.
 [lints.rust]
 unsafe_code = "deny"
 

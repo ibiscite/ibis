@@ -2,43 +2,73 @@
 
 ## Native Settings
 
-The engine declares the sidebar, pages, fields, choices and search words. The same declaration describes live detail pages, including each assistant and remembered app or site. Native controls use it to navigate, send Settings changes, or perform a system action such as copying text or choosing a file. The Mac uses a split view with sidebar search and system text styles. Windows uses Settings cards in a NavigationView. GTK uses a navigation split view and preference groups.
+The engine declares the sidebar, pages, groups, rows, choices, help and search
+words in [`settings/declaration.rs`](../../crates/ibis-engine/src/settings/declaration.rs),
+and each app draws them with its own controls. [Settings parts](../patterns.md#settings)
+lists those controls. Every system has the same pages in the same order. A row a
+system cannot use is left out.
 
-The 1.0 destination order is shared. Open General unless a link names a
-specific control. Fold the sidebar to Back when needed. Restore the selected
-row on return. Apply valid changes immediately and restore the previous
-value on a failed save.
-
-| Destination | Groups |
+| Page | Groups |
 | --- | --- |
-| General | Startup, shortcut, interface language, appearance, accent, text size, density, picker size, one live sample, placement where supported, privacy, updates and More Options |
-| Libraries | My Library, connected sources, search participation, import, backup, restore and Online Actions |
-| Citing | Delivery, paste access, remembered apps and sites, formats, projects, result details and picker behaviour |
-| Editors | Word, Writer, Google Docs, Obsidian and local editor setup and status |
-| Sync | Setup, device health, last successful exchange, retries and conflict review |
-| Shortcuts | Effective opening shortcut and picker keys grouped by task |
-| AI Apps | Access, connected clients, grants, proposals, activity and manual setup |
-| About | Version, build, channel, licence, searchable notices, diagnostics and links |
+| General | Startup (shortcut, login, language, where the picker opens on the Mac), Appearance, Updates, Privacy, More Options |
+| Libraries | Library sources and their details, library sync, zotero.org, system search, Online Actions, More Options |
+| Citing | Paste access, formats, remembered apps and sites, projects, Result Details, picker behaviour, More Options |
+| Editors | Word, Obsidian, Writer, Google Docs and the local editor connection |
+| Sync | Backup folder, settings import and export |
+| Shortcuts | The opening shortcut and the picker's keys, grouped by task |
+| AI Apps | Pause, connected apps and their permissions |
+| About | Version, licences, links and diagnostics |
 
-Common choices come first. **More Options** and **Result Details** start closed. Search reveals matching rows. A changed setting exposes Changed to assistive tools and **Reset This Page** returns that page's settings to their defaults. Each picker key has its own reset. The engine refuses conflicts and names the binding already in use. **Reset All** in Shortcuts returns the picker keys to their defaults for this system.
+- Settings opens on General unless a link names a page or row.
+- Changes apply at once. A failed save restores the previous value.
+- **More Options** and **Result Details** start closed. Common choices come first.
+- A changed setting says so to assistive tools. **Reset This Page** returns that page to its defaults.
+- **Reset All Settings** asks first, because it changes many preferences at once. It keeps a backup and offers Undo for eight seconds.
 
-Search by label, help, related words or settings-file key. Use the arrow keys to choose a match. Return opens the page and focuses the row. Detail pages also offer search where they contain a catalogue, remembered choices or assistant controls and activity. Help ends with the settings-file key where one exists. The context menu copies the key, for example `row_year`. Use the same key in `ibis settings get row_year` and `ibis settings set row_year false`. Structured settings also take JSON, for example `ibis settings set pinned_styles '["apa","ieee"]'` and `ibis settings set library.zotero '["user",{"group":42}]'`.
+## Search
 
-A remembered app or site has one row and one detail page. **Forget** removes its saved format and any remembered delivery rule. Pasting requires the main Paste switch, verified access and a verified destination. If Ibis copies, the picker gives the paste shortcut. **Restore the clipboard after pasting** puts back what was on the clipboard before delivery. [Delivery](delivery.md) describes the permission and recovery flow.
+Search finds rows by label, help, related words or settings-file key, ranked by
+the engine: an exact label or key first, then the start of a label, then the
+rest, with single picker keys last. Arrows choose a match. Return opens the page
+and focuses the row.
 
-**Load Style** imports an independent CSL file into this computer's style catalogue. Its name appears in the format choices and it can be pinned. Zotero groups can be added to or removed from a selection while at least one library is selected. Reload the library after changing whether it uses Better BibTeX keys.
+A row's help ends with its settings-file key where it has one, and the context
+menu copies it. Use the same key on the command line:
+`ibis settings set row_year false`. Structured settings take JSON, such as
+`ibis settings set pinned_styles '["apa","ieee"]'` or
+`ibis settings set library.zotero '["user",{"group":42}]'`.
 
-**Pause All AI Access** is available in AI Apps and the Mac menu bar. A managed assistant's detail page shows its connection, permissions and recent requests. File-text access can follow the default for a library or use the assistant's own **Off**, **Allow Once** or **Remember** choice. A text request consumes Allow Once. Grants made through Settings or the CLI show their source and time when recorded. Activity is local and holds up to 100 entries per managed assistant. Query text is off by default.
+## Shortcuts
 
-**AI Apps** lists detected apps with their connection
-status and latest request. Pause is available from this list. Each app has
-an **Add references** switch, on by default. A project must allow additions to
-its own BibTeX file. **Added by AI** lists additions to review, with Keep,
-Remove and Keep All; the menu bar shows the same count.
+Every command can be given a key. Each key has its own reset, and **Reset All**
+returns them to this system's defaults. The engine refuses a conflict and names
+the command that already uses the key.
 
-**Check Import File** under Libraries previews accepted and rejected entries
-from a BibTeX, RIS or EndNote XML file before any import.
+## Apps and sites
 
-**Open Settings File** opens the versioned JSON file and its local schema. **Export Settings** saves a portable backup. **Import Settings** applies its choices through the settings owner. Device grants stay local. **Reset All Settings** keeps a backup and offers Undo for eight seconds. **Install Command Line Tool** links the bundled command into a directory you choose on the Mac and into `~/.local/bin` on Linux. On Windows it adds the packaged engine's directory to your user PATH.
+A remembered app or site has one row and one detail page. **Forget** removes its
+saved format and any delivery rule. Pasting needs the main Paste switch, the
+system's permission and a checked destination ([delivery](delivery.md)).
 
-About serves the bundled project licence and the Rust licence inventory generated from the build's local, locked Cargo dependency graph. Packaged builds add their native notices. macOS includes the Sparkle licence in builds with Sparkle. The Swift package uses only project targets and system frameworks. Windows includes restored NuGet and runtime notices. Linux Debian packages include the GTK and libadwaita runtime copyright files. Search by package name, version or licence.
+**Load Style** imports an independent CSL file into this computer's styles. It
+then appears in the format choices and can be pinned.
+
+## AI Apps
+
+**Pause All AI Access** is on this page and in the menu bar or tray. An app's
+page shows its connection, permissions and recent requests. Reading file text
+can follow the library's default or the app's own **Off**, **Allow Once** or
+**Remember**; one request uses up Allow Once. Activity stays on this computer,
+and query text is not kept by default.
+
+Each app has an **Add references** switch, on by default. A project must allow
+additions to its own BibTeX file. Additions wait for review in the Ibis
+window under **Added by AI**, with Keep, Remove and Keep All. The menu shows the
+same count.
+
+## Files and tools
+
+- **Check Import File** (Libraries) shows accepted and rejected entries from a BibTeX, RIS or EndNote XML file before any import.
+- **Open Settings File** opens the versioned JSON file and its local schema. **Export Settings** saves a portable copy; **Import Settings** applies one. Permissions granted on this computer are never exported.
+- **Install Command Line Tool** links the bundled command into a folder you choose on the Mac and into `~/.local/bin` on Linux. On Windows it adds the app's folder to your user PATH.
+- About shows the project licence and the licences of everything in the build, searchable by package, version or licence.

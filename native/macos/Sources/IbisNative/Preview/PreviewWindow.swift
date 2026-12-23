@@ -39,6 +39,7 @@ final class PreviewReader: ObservableObject {
     @Published var zoom: PreviewCanvasZoom = .fitWidth
     @Published var query = ""
     @Published var showFind = false
+    weak var findField: NSTextField?
     @Published var showGo = false
     @Published var printed = ""
     @Published private(set) var missedGo: String?
@@ -58,8 +59,11 @@ final class PreviewReader: ObservableObject {
     private var outlineTask: Task<Void, Never>?
     private var placeTask: Task<Void, Never>?
     private var selectTask: Task<Void, Never>?
+    @Published var linking: PreviewLinkState?
+    private var restoreTask: Task<Void, Never>?
     private var actTask: Task<Void, Never>?
     private var keys: [PreviewClient.Shortcut] = []
+    @Published private var catalogue: [PreviewWireCommand] = []
     private var nextJump = 0
     private var citeAnchor: Int?
     private var compactOpening = false
@@ -90,7 +94,7 @@ final class PreviewReader: ObservableObject {
     }
 
     var isReady: Bool { document != nil }
-    var canCite: Bool { document?.reference != nil }
+    var canCite: Bool { document?.citeEnabled == true }
     var canRetry: Bool { openFailure?.retry == true }
     var marks: [Int: [CGRect]] {
         var result = Dictionary(grouping: matches, by: { Int($0.place.page) }).mapValues { $0.flatMap { $0.rects.map(\.canvas) } }
@@ -134,6 +138,14 @@ final class PreviewReader: ObservableObject {
                     self.act(.passages, quiet: true)
                 }
                 self.applyOpen(self.takeOpenRequest(), find: self.initialQuery, reopening: false)
+                if document.linkLabel != nil {
+                    self.restoreTask = Task { [weak self] in
+                        guard let reply = try? await client.act(.restoreLink, page: document.openAt.page,
+                                                               selection: nil, in: document.doc),
+                              !Task.isCancelled else { return }
+                        _ = self?.handleLink(reply, in: document.doc)
+                    }
+                }
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 self.openTask = nil
@@ -146,7 +158,11 @@ final class PreviewReader: ObservableObject {
                 }
             }
         }
-        Task { [weak self, client] in self?.keys = (try? await client.shortcuts()) ?? [] }
+        Task { [weak self, client] in
+            guard let known = try? await client.keys(), let self else { return }
+            self.keys = known.shortcuts
+            self.catalogue = known.commands
+        }
     }
 
     func close(rememberPlace: Bool = true) {
@@ -158,6 +174,9 @@ final class PreviewReader: ObservableObject {
         placeTask?.cancel()
         selectTask?.cancel()
         actTask?.cancel()
+        restoreTask?.cancel()
+        linking?.cancel()
+        linking = nil
         cancelPage()
         if let document {
             let place = current
@@ -376,18 +395,79 @@ final class PreviewReader: ObservableObject {
         }
     }
 
+    private func handleLink(_ reply: PreviewWireReply, in doc: PreviewDocumentHandle) -> Bool {
+        guard document?.doc == doc else { return false }
+        if case .linked = reply {
+            document?.applyLink(reply, in: doc)
+            return true
+        }
+        guard case .link(let dialog) = reply, dialog.doc == doc.id else { return false }
+        if linking == nil {
+            linking = PreviewLinkState(dialog, request: { [client] params in
+                try await client.requestPreviewLink(params, document: doc)
+            }, finish: { [weak self] reply in
+                guard let self, self.document?.doc == doc else { return }
+                if let reply { self.document?.applyLink(reply, in: doc) }
+                self.linking = nil
+            })
+        }
+        return true
+    }
+
+    /// The core's command list for this PDF, in two groups: the selection, then the document.
+    var commands: [[PreviewWireCommand]] {
+        let shown = catalogue.filter { $0.needs != .zotero || document?.zotero == true }
+        return [shown.filter { $0.needs == .selection || $0.needs == .text },
+                shown.filter { $0.needs == .page || $0.needs == .zotero }]
+    }
+
+    func allows(_ command: PreviewWireCommand) -> Bool {
+        guard isReady, !command.cites || canCite else { return false }
+        return switch command.needs {
+        case .page, .zotero: true
+        case .selection: selection != nil
+        case .text: selection?.text.isEmpty == false
+        }
+    }
+
+    func run(_ command: PreviewWireCommand) {
+        guard allows(command) else { return }
+        if command.action == .highlight {
+            if let selection { saveHighlight(id: selection.id) }
+        } else {
+            let takesSelection = command.needs == .text || command.needs == .selection || command.action == .share
+            act(command.action, withSelection: takesSelection)
+        }
+    }
+
+    func menu() -> NSMenu? {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for group in commands where !group.isEmpty {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            for command in group {
+                let item = PickerMenuItem(command.title) { [weak self] in self?.run(command) }
+                item.isEnabled = allows(command)
+                menu.addItem(item)
+            }
+        }
+        return menu.items.isEmpty ? nil : menu
+    }
+
     func act(_ action: PreviewAction, withSelection: Bool = false, fromPage: Int? = nil,
              mark: UInt64? = nil, note: String? = nil, review: PreviewWireReview? = nil, quiet: Bool = false,
              at destination: Int? = nil) {
-        guard let document, actTask == nil else { return }
+        guard let document, actTask == nil, linking == nil else { return }
         let selected = withSelection ? selection?.id : mark
         let page = destination ?? current.page
         actTask = Task { [weak self, client] in
             do {
-                let effect = try await client.act(action, page: page, fromPage: fromPage,
+                let reply = try await client.act(action, page: page, fromPage: fromPage,
                                                   selection: selected, note: note, review: review, in: document.doc)
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 self.actTask = nil
+                if self.handleLink(reply, in: document.doc) { return }
+                guard case .effect(let effect) = reply else { throw CocoaError(.fileReadCorruptFile) }
                 if case .none = effect, action == .zotero {
                     self.document?.zotero = false
                     self.status = self.word("error-unavailable")
@@ -587,7 +667,9 @@ final class PreviewReader: ObservableObject {
             $0.id != "open-preview" && PickerActionKey($0.key)?.matches(character, modifiers: modifiers) == true
         }) else { return false }
         switch key.id {
-        case "find" where isReady: showFind = true
+        case "find" where isReady:
+            showFind = true
+            findField?.selectText(nil)
         case "find":
             if let window {
                 let message = error.map { word($0) } ?? word("loading")
@@ -603,6 +685,7 @@ final class PreviewReader: ObservableObject {
         case "cite-page" where canCite: act(.cite)
         case "cite-through-page" where canCite: act(.cite, fromPage: citeAnchor)
         case "sidebar": columns = columns == .detailOnly ? .all : .detailOnly
+        case "print" where isReady: act(.print)
         case "back": history(next: false)
         case "forward": history(next: true)
         case "open-preview": return false
@@ -695,7 +778,6 @@ final class PreviewWindow: NSWindowController, NSWindowDelegate {
 
 private struct PreviewRoot: View {
     @ObservedObject var reader: PreviewReader
-    @FocusState private var finding: Bool
 
     var body: some View {
         NavigationSplitView(columnVisibility: $reader.columns) {
@@ -712,6 +794,9 @@ private struct PreviewRoot: View {
             }
             .navigationTitle(reader.title)
             .navigationSubtitle([reader.document?.authors, reader.document?.year].compactMap { $0 }.joined(separator: " · "))
+        }
+        .sheet(item: $reader.linking) { state in
+            PreviewLinkSheet(state: state)
         }
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
@@ -733,22 +818,12 @@ private struct PreviewRoot: View {
                         Label(reader.word("zoom"), systemImage: "plus.magnifyingglass")
                     }
                     Menu {
-                        Button(reader.word("copy")) { reader.act(.copy, withSelection: true) }
-                            .disabled(reader.selection?.text.isEmpty != false)
-                        Button(reader.word("copy-with-citation")) { reader.act(.copyWithCitation, withSelection: true) }
-                            .disabled(reader.selection?.text.isEmpty != false || !reader.canCite)
-                        Button(reader.word("cite-selection")) { reader.act(.citeSelection, withSelection: true) }
-                            .disabled(reader.selection == nil || !reader.canCite)
-                        Button(reader.word("page-text")) { reader.act(.readPage) }
-                        Button(reader.word("highlight")) {
-                            if let selection = reader.selection { reader.saveHighlight(id: selection.id) }
-                        }.disabled(reader.selection == nil)
-                        Button(reader.word("passages")) { reader.act(.passages) }
-                        Button(reader.word("print")) { reader.act(.print) }
-                        Button(reader.word("share")) { reader.act(.share, withSelection: reader.selection != nil) }
-                        Divider()
-                        Button(reader.word("open-in")) { reader.act(.open) }
-                        if reader.document?.zotero == true { Button(reader.word("open-zotero")) { reader.act(.zotero) } }
+                        ForEach(Array(reader.commands.enumerated()), id: \.offset) { index, group in
+                            if index > 0 { Divider() }
+                            ForEach(group, id: \.action) { command in
+                                Button(command.title) { reader.run(command) }.disabled(!reader.allows(command))
+                            }
+                        }
                     } label: {
                         Label(PickerWords.text(.actionsTitle), systemImage: "ellipsis.circle")
                     }
@@ -756,7 +831,6 @@ private struct PreviewRoot: View {
             }
         }
         .onChange(of: reader.showFind) { _, showing in
-            finding = showing
             if !showing { reader.find("") }
         }
         .alert(reader.word("print-page", [("page", String(reader.askedPage ?? reader.current.page))]), isPresented: Binding(
@@ -852,7 +926,7 @@ private struct PreviewRoot: View {
                 loadTile: { try await reader.client.tile($0, in: document.doc) },
                 loadText: { try await reader.client.text($0, in: document.doc) },
                 onPlace: reader.remember, onSelection: reader.setSelection,
-                onFit: { reader.fittedScale = $0 }, onZoom: { reader.zoom = $0 })
+                onFit: { reader.fittedScale = $0 }, onZoom: { reader.zoom = $0 }, menu: reader.menu)
                 .id(document.doc)
         } else if reader.error != nil {
             PreviewOpenFailureView(reader: reader, compact: false)
@@ -864,9 +938,9 @@ private struct PreviewRoot: View {
 
     private var findBar: some View {
         HStack {
-            TextField(reader.word("find"), text: $reader.query)
-                .focused($finding)
-                .onSubmit { reader.stepMatch(1) }
+            NativeTextField(text: reader.query, focusOnAttach: true, placeholder: reader.word("find"),
+                            label: reader.word("find"), style: .search, register: { reader.findField = $0 },
+                            change: { reader.query = $0 })
                 .onChange(of: reader.query) { _, query in reader.find(query) }
             if reader.searching { ProgressView().controlSize(.small) }
             Text(count).monospacedDigit()
@@ -874,7 +948,7 @@ private struct PreviewRoot: View {
                 .labelStyle(.iconOnly)
             Button(reader.word("next-match"), systemImage: "chevron.down") { reader.stepMatch(1) }
                 .labelStyle(.iconOnly)
-            Button(PickerWords.text(.closeWindow), systemImage: "xmark") { reader.showFind = false }
+            Button(PickerWords.text(.readerCloseFind), systemImage: "xmark") { reader.showFind = false }
                 .labelStyle(.iconOnly)
         }
         .padding(DesignTokens.gapRelated)
@@ -896,6 +970,9 @@ private struct PreviewRoot: View {
             }
             if let status = reader.status { Text(status).foregroundStyle(.secondary).lineLimit(2) }
             Spacer()
+            if let label = reader.document?.linkLabel {
+                Button(label) { reader.act(.linkReference) }
+            }
             Button(reader.word("cite")) { reader.act(.cite) }.disabled(!reader.canCite)
         }
         .padding(DesignTokens.gapRelated)

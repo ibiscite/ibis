@@ -1,4 +1,4 @@
-//! What the native picker and the engine say to each other (decision 0066).
+//! What the native picker and the engine say to each other.
 //! Shells decode these replies and send these requests; the engine answers
 //! them. Each type reads back what it writes.
 use super::settings::{Appearance, Density, OpeningPlacement, PickerSize, SearchIcon, TextSize, ZoteroPresence};

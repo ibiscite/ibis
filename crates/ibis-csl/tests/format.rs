@@ -1377,7 +1377,7 @@ fn sparse_members_never_become_copyable_cluster_placeholders_or_omissions() {
         let result = formatter.format(&snapshot, &request).unwrap();
         assert!(result.copy_content(2).is_none());
         assert_eq!(result.text, "(Taylor)");
-        // The sparse record is refused before CSL formatting (decision 0061).
+        // The sparse record is refused before CSL formatting.
         // The complete record can be previewed, but the selection cannot be copied.
         assert_eq!(result.outcomes.len(), 2);
         assert_eq!(

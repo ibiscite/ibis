@@ -1,74 +1,60 @@
-# Inspector and Reader
+# Citation details, Peek and Preview
 
-The regions that unfold beside the list ([the model](../design.md#the-model)
+What opens beside the list ([the model](../design.md#the-model)).
 
 ## Citation details
 
-[C23] One reference's citation details open from its token, as Zotero's bubbles open theirs: they belong to this citation and are forgotten after the paste.
+Details belong to this citation and are forgotten after delivery: the locator,
+text before, text after and **Show as** (parenthetical, in the sentence, author
+only, year only and so on).
 
-### Native macOS app
+The citation card opens in place. The citation stays on top, its references sit
+below as rows, and the open one has its editor beneath it. One reference opens
+with its fields visible. Arrows reach each reference, Return opens it, Delete
+removes it, and moving one changes the order (⌥← and ⌥→ on the Mac). **Page**
+(⌘L or Ctrl+L) goes straight to the locator. Undo stays available. A reference
+shows only its own warnings.
 
-The citation's page, text before, text after and Show as open in one popover from the footer (⌘L or a click on the citation); [Picker › Native macOS app](picker.md#native-macos-app) is the spec.
+## Peek
+
+Peek shows the highlighted reference in full: title, authors, venue, year and
+key, the citation and bibliography entry, and a PDF page when there is one. On the
+Mac, with citation history on, it also says where the reference was last cited. It follows the highlight
+and leaves typing with Search. It sits beside the picker on the Mac and Windows
+and inside the frame on GNOME. It hides while the format list or citation details
+are open. Settings › Citing can keep it open with the picker on the Mac and
+Windows.
 
 ### PDF in Mac Peek
 
-Peek embeds the first local PDF approved by the same resolver as Quick Look. When there is no local PDF, it shows publication details and rendered output. Click the PDF or invoke Peek with ⌘Y to give the reader the keyboard. Arrows and Page Up or Down move through the pages, Return cites the selected page, and Escape returns the keyboard to search. Quick Look opens the full document. ⌘F finds text through PDFKit, and the search controls offer previous and next matches. With citation history enabled, Peek lists the recent documents or apps that cited this reference.
+Peek opened with ⌘Y, or by a click on the page, gives the PDF the keyboard once it
+is ready. Return then cites that page and Escape goes back to Search. **Open Preview** opens the full window
+at the same place.
 
-PDFKit displays the pages and thumbnails. The engine binds printed labels and quotation evidence to the resolved attachment. A physical page number alone is never a citation locator. If the label is unknown, enter the printed page. Changing to a known page in the active reader or typing a label updates the shelf and keeps the search in place. Copying selected text with its citation uses the engine's quote command, including its citation fingerprint and physical-page checks.
+## Preview
 
-## Native Mac Library
+Preview is Ibis's own PDF window on all three systems, for looking at a source
+and choosing its page. Each PDF has its own window. A separate process draws the
+pages, never the picker or the library. Ibis never edits a PDF that belongs to
+the library or Zotero: saved highlights and notes are kept by Ibis, for that exact
+file. **Open in Zotero** and **Open in…** stay one click away.
 
-In the native picker, highlight a reference in a file-backed library and
-choose **Actions › Library**. Search a PDF attachment. Matches appear beneath
-their source. Select any passage and choose **Read Page Text** to see its PDF
-page's text or **Copy Quote with Citation** to copy the matched words with an
-APA citation. If the PDF has no verified printed page, check the page and
-enter it before copying. The sidebar keeps listed PDFs visible and says why
-their text is unavailable.
+- **The page to cite.** Preview shows printed and PDF pages apart: "p. 417 · PDF page 8 of 312", or "PDF page 8 of 312 · no printed page". A PDF page number is never used as the citation page. Where the number comes from is named: the PDF's own labels, or a page the person confirmed.
+- **An unknown page asks once**: "What number is printed on PDF page 8?" **Use for Nearby Pages** applies the answer to the unlabelled pages around it. Ibis remembers it, and the page last read, on this computer.
+- **Choosing is explicit**, never by scrolling. **Cite This Page** (⌘↩) cites the page in view, and with ⇧ cites through it. Selected text can be cited, copied, copied with its citation, or saved as a highlight with a note.
+- **Go to a page** (⌥⌘G, Ctrl+G) reads a printed number. With no such page it says so and offers the PDF page with that number as a named choice. It never jumps silently.
+- **Find** (⌘F, Ctrl+F) shows a count and moves with F3 and Shift+F3. A page without text says it is an image, never "no matches". Recognised text from a scan is reviewed before it is saved.
+- **Zoom** has Fit Width and Actual Size; ⌘+, ⌘− and ⌘0 (Ctrl elsewhere). The sidebar shows contents and thumbnails with their printed numbers.
+- Share, Print and Save As use the system's own dialogs.
+- The paper keeps its own colours in dark mode, and pages never mirror in right-to-left languages.
 
-## Native Library window (planned)
+When a PDF cannot open, the window says why in one sentence and offers one fix:
+no PDF, a file that is missing or not on this computer, a password, damage, a file
+too large, or one that took too long. A single page that fails says so and the
+rest stay.
 
-The window opens to search for evidence. Results show the passage, its source
-and the page Ibis can cite. The writer can open it in the reader or cite the
-passage directly. Project history, collections and tags are available in the
-window's navigation. [Library window](https://github.com/ibiscite/ibis/issues/2116).
+## Planned
 
-## Reader (planned, #1252)
-
-Amended by on 2026-11-25: the reader opens in its own read-only
-window, and page text, find and page labels come from the engine (`find_in`),
-not the PDF.js worker. **Where**, **Find in the PDF** and **Status** below are
-redesigned to match before #1252 starts.
-
-[C20] A read-only view of a reference's PDF that is already in Zotero or a `.bib` `file` field, for looking at a source and choosing its page without opening Zotero. Ibis never imports, downloads, edits or annotates a PDF; **Open in Zotero** stays beside it.
-
-- **Where**: in the list's place, beside the Inspector column. **Show PDF** (⌘D, Ctrl+D elsewhere) is a row in the column under the fields, and reads **Hide PDF** while open. Opening gives the window a reading shape once, from its top edge and within the screen: as wide as thumbnails, one page at Fit Width and the column, and as tall as the screen allows up to 1.6 times the steady height. It is the one planned exception to [C10], with no animated resize. The list folds away and keeps its selection; search, shelf and footer stay where they were. Typing in Search, Esc or Hide PDF returns the list and the steady size; the details stay open.
-- **Anatomy** [C20], as Preview: thumbnails in a sidebar at the reader's leading edge with its own full-height divider (⌥⌘2 hides and shows them); the pages on one `--surface-grouped` canvas edge to edge between the dividers, each a sheet with one `--separator` edge and `--inset` between them; and the page in view in a small floating bar centred over the bottom of the pages, in the overlay material, holding the page indicator and **Cite This Page ⌘↵** (and, for a page without a printed number, its one question). No toolbar row takes height from the page; zoom is ⌘+ ⌘− ⌘0 and find is ⌘F, as in Preview. With several PDFs a pop-up names each by its title, never a path, and the reader asks before showing one.
-- **Status**: the reader needs a page source (printed labels in PDF order, and a cancellable `draw`), with an invented book in the canvas's `reader` scenario and the tests; `pages.ts` is the one model of cited pages for the thumbnails, Page and the shelf. No source exists in the running app, so Show PDF does not appear there. Before it does, #1252 settles: the PDF.js adapter implementing `PageSource` behind the bytes command, with `/PageLabels` read through `citableLabel`; the worker CSP and no-live-worker tests in WKWebView and WebView2; the native resize to the reading shape and back; the reader's keys in `KEY_TABLE` with their handlers (⌘D, ⌘↵, ⇧⌘↵, ⌥⌘2, ⌥↑ ⌥↓) and an "In the reader" group in the keys sheet; keeping a confirmed offset by the file's content hash (today it lasts one opening); and the maintainer's answer on Liberation Sans.
-- **Thumbnails** show each page small with its printed label under it ("417", "xii"); a page without a citable label shows "PDF 8" in secondary text, while printed numbers read in the text colour. The cited pages are the selected thumbnails, filled as selected rows are; the page in view has a quiet ring of `--separator`, never the accent.
-- **Page indicator**: "p. 417 · PDF page 8 of 312", `tabular-nums`. An unknown label reads "PDF page 8 of 312 · no printed page"; a label printed on two pages adds "also PDF page 3". The tooltip and accessible description say where the printed page came from: the PDF's page labels, a Zotero annotation, or an offset you confirmed. It never shows the physical number as the citation page. A label that is not a citable page shows in quotes with "no printed page"; one outside the record's pages shows both ("p. 12 · record pp. 413–440").
-- **Choosing the page**: explicit, never by scrolling. A click on a thumbnail cites that page; ⇧-click extends to a range; ⌘-click adds or removes one page, as Preview selects pages. In the pages, **Cite This Page** (⌘↵) cites the page in view and **Cite Through This Page** (⇧⌘↵) extends the range to it. The Page field, the thumbnails and the citation token always show the same pages, and typing in Page selects the matching thumbnails. A page with no citable label asks once, in the column, "What number is printed on PDF page 8?", with the field and **Use for Nearby Pages**; the answer is an offset you confirmed and applies only to unlabelled pages next to it. A page outside the record's range is cited only after **Cite Anyway**. Choosing a page never copies or pastes; Enter still does what the footer says.
-- **Several references**: the reader shows the PDF of the token whose details are open; ← → on the shelf move to the next reference's PDF, each keeping its place for this opening.
-- **Go to a page** (⌥⌘G, Ctrl+G elsewhere): a field in the toolbar. "417" goes to the page printed 417; with none it says "No page printed 417 in this PDF" and offers **Go to PDF Page 417** as a named choice; with several it lists them. It never jumps silently.
-- **Zoom**: Fit Width by default, then Actual Size and 50 to 400 %. With focus in the pages ⌘+, ⌘− and ⌘0 (Ctrl elsewhere) zoom as in Preview; elsewhere they keep changing text size. Pages redraw sharp at the screen's scale; zoom lasts the session only and is never a setting.
-- **Find in the PDF** (⌘F, Ctrl+F elsewhere, with focus in the reader): the toolbar becomes a search field with "3 of 12" and previous and next; ↵ and ⌘G (F3) go forward, ⇧↵ and ⇧⌘G (Shift+F3) back, Esc closes it. Matches are a quiet fill, the current one `--selected`; the count, not colour, says where you are. It searches the PDF's own text, page by page in the worker, stops when closed and never runs while hidden. A page without text says so ("This page is an image without text"), never "no matches".
-- **Keys**: all by key, Tab in order (thumbnails, pages, toolbar, column). In the thumbnails ↑ ↓ move and Space or Enter cites, with ⇧ and ⌘ as for clicks. In the pages: ↑ ↓ scroll, Space and ⇧Space or Page Down and Page Up by a screen, ⌥↑ ⌥↓ by a page, Home and End to the first and last page; typing there never goes to search. On Windows and Linux no reader key uses Ctrl+Alt, which is AltGr. Esc steps back: find, Go to page, the reader (focus returns to Show PDF), then the panel. The keys sheet lists the reader's keys under their own heading.
-- **Screen readers**: the pages are one region named by the reference's title, never the PDF's own /Title; each page is a group named by its indicator words, holding its text in reading order; the drawn page is hidden from them. Moving page by key announces the indicator once, politely; scrolling announces only where it settles.
-- **Light, dark and contrast**: the paper is drawn as the PDF draws it, white in dark mode as in Preview; only the surround follows the theme. Increase Contrast adds `--stroke-field` to each sheet. Forced colours draw the page in `Canvas` and `CanvasText`, and text selection uses `Highlight`.
-- **Motion**: page jumps and zoom are instant; nothing scrolls or zooms by animation, so Reduce Motion changes nothing here.
-- **Right to left**: the panel and toolbar mirror; the pages, their text and the numbers in the indicator never do (each number is isolated).
-- **Hidden and reopened**: hiding the picker closes the PDF and frees it. Reopening within a minute returns to the same page from memory; the place is never saved to disk.
-- **Where it is unavailable**: on Linux until the web view sandbox is on, and where the web view's engine is too old, Show PDF stays, dimmed, with the reason in one quiet line; **Open in Zotero** still works.
-- **When it cannot open**: the document area shows one sentence and one fix, centred, never a dialog; the column stays usable, so a page can still be typed. Nothing passes through the notice slot.
-
-| State | Words | Fix |
-| --- | --- | --- |
-| No PDF | Show PDF is dimmed: "No PDF for this reference" | — |
-| Missing file | Can't find this PDF | Show in Zotero, or Open thesis.bib |
-| Not downloaded or in the cloud | This PDF isn't on this computer | Open in Zotero |
-| Password-protected | This PDF is password-protected | Open in Zotero |
-| Damaged | This PDF is damaged | Open in Zotero |
-| Over 256 MiB | This PDF is too large to open in Ibis (412 MB) | Open in Zotero |
-| Over 15 s | This PDF took too long to open | Try Again, or Open in Zotero |
-| One page fails | That page shows "Couldn't draw this page"; the rest stay | — |
-| An image over the limits | That page shows "Part of this page is too large to draw", never a blank page as its content | Open in Zotero |
+- **A window for evidence** ([#2116](https://github.com/ibiscite/ibis/issues/2116)): search for a passage in the Ibis window, see its source and the page Ibis can cite, then open or cite it.
+- **Choosing pages by thumbnail**: a click cites that page, ⇧-click a range, ⌘-click adds or removes one.
+- **A page outside the reference's own pages** is cited only after the person says so.

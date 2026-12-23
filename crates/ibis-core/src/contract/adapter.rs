@@ -1,4 +1,4 @@
-//! The source adapter protocol (decision 0056, step 4): how Ibis asks a
+//! The source adapter protocol: how Ibis asks a
 //! built-in or explicitly configured program for one library.
 //!
 //! Ibis clears the environment, preserving Windows’ SystemRoot, writes one

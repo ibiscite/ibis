@@ -53,7 +53,7 @@ pub(super) enum Kept {
 
 /// Every table in the library. Nothing else creates one, so a new table has to
 /// say here whether a backup keeps it.
-pub(super) const TABLES: [(&str, Kept, &str); 12] = [
+pub(super) const TABLES: [(&str, Kept, &str); 13] = [
     (
         "library",
         Kept::History,
@@ -109,6 +109,12 @@ pub(super) const TABLES: [(&str, Kept, &str); 12] = [
         Kept::Here,
         "target TEXT NOT NULL, name_hash TEXT NOT NULL, receipt TEXT NOT NULL, pending INTEGER NOT NULL,
          PRIMARY KEY(target,name_hash)",
+    ),
+    (
+        "reader_links",
+        Kept::Here,
+        "attachment TEXT NOT NULL, revision TEXT NOT NULL, item TEXT NOT NULL,
+         PRIMARY KEY(attachment,revision)",
     ),
     (
         "sync_state",

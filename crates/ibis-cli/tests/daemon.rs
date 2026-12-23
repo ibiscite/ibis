@@ -2839,6 +2839,11 @@ fn shell_replies_are_captured_for_the_shells() {
             "preview/act",
             json!({"doc":doc,"action":"cite","page":1}),
         ),
+        (
+            "preview-link",
+            "preview/link",
+            json!({"doc":doc,"turn":1,"command":{"kind":"confirm"}}),
+        ),
         ("preview-place", "preview/place", json!({"doc":doc,"page":1})),
     ] {
         transcripts.push((name, shell_turn(engine, method, params)));

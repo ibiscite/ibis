@@ -1,4 +1,4 @@
-//! Per-app writing, bibliography and format ownership (decisions 0052 and 0054).
+//! Per-app writing, bibliography and format ownership.
 pub mod output;
 pub mod project;
 use crate::settings::writings::{self as definitions, Writing, WritingError};

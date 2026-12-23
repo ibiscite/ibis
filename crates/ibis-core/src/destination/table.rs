@@ -17,7 +17,7 @@ pub struct App {
     /// A desktop endpoint for citations. Plain clipboard apps have none.
     pub citation_host: Option<CitationHost>,
     /// A web browser: the site in its front tab chooses the format, when
-    /// Ibis can read it (decision 0031).
+    /// Ibis can read it.
     pub browser: bool,
 }
 
@@ -134,7 +134,7 @@ pub const APPS: &[App] = &[
     host(Macos, "com.microsoft.word", CitationHost::Word),
     host(Windows, "winword.exe", CitationHost::Word),
     // Listed so Enter pastes into Notepad, as the native paste qualification
-    // does; its kind is unknown, so it counts as documents (decision 0042).
+    // does; its kind is unknown, so it counts as documents.
     app(Windows, "notepad.exe", "Notepad", None, Normal),
     app(Macos, "com.apple.iwork.pages", "Pages", FORMATTED, Normal),
     app(Macos, "com.apple.iwork.keynote", "Keynote", FORMATTED, Normal),
@@ -150,7 +150,7 @@ pub const APPS: &[App] = &[
     host(Windows, "soffice.bin", CitationHost::Writer),
     host(Windows, "soffice.exe", CitationHost::Writer),
     // IDs already used by Zotero discovery and native launching. Delivery is
-    // always Copy only; Enter finds and opens instead (decision 0042).
+    // always Copy only; Enter finds and opens instead.
     app(Macos, "org.zotero.zotero", "Zotero", FORMATTED, Normal),
     app(Windows, "zotero.exe", "Zotero", FORMATTED, Normal),
     app(Macos, "com.apple.textedit", "TextEdit", FORMATTED, Normal),
@@ -164,7 +164,7 @@ pub const APPS: &[App] = &[
         FORMATTED,
         Normal,
     ),
-    // App metadata and on-device reports; provenance is in decision 0031 (docs/decisions/).
+    // App metadata and on-device reports.
     app(Macos, "com.anthropic.claudefordesktop", "Claude", None, Normal),
     app(Macos, "com.openai.codex", "ChatGPT", None, Normal),
     app(Macos, "com.openai.chat", "ChatGPT Classic", None, Normal),

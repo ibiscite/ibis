@@ -1,6 +1,6 @@
 //! Public SDK AX/CF signatures only. The closed attribute enum prevents content
 //! reads; none of these objects is formatted, serialized, logged or sent. The
-//! selection calls are the one exception, decision 0029: three fixed attributes
+//! selection calls are the one exception: three fixed attributes
 //! of the focused control, whose text goes only to the picker's search.
 
 use std::cell::RefCell;

@@ -1,4 +1,4 @@
-//! The PDF reader's side of the child process (decision 0055): parsing an
+//! The PDF reader's side of the child process: parsing an
 //! opened PDF's bytes with `lopdf`, a pure-Rust parser without unsafe code,
 //! into each page's text and the printed labels of the document's
 //! `/PageLabels`. Only the `pdf-reader` feature builds it, which only the

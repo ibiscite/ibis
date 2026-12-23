@@ -70,7 +70,7 @@ final class EngineClientTests: XCTestCase {
               case "$request" in *'"job":7'*) touch cancelled ;; *) exit 2 ;; esac
               result='{"kind":"empty"}' ;;
             *atlas.pdf*)
-              result='{"kind":"open","value":{"doc":1,"identity":"atlas","handle_key":"first","pages":9,"title":"Atlas","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
+              result='{"kind":"open","value":{"doc":1,"identity":"atlas","handle_key":"first","cite_enabled":true,"pages":9,"title":"Atlas","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
             *'"preview/place"'*)
               case "$request" in *'"printed":"xiv"'*) touch remembered ;; *) exit 4 ;; esac
               result='{"kind":"empty"}' ;;

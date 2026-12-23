@@ -1,4 +1,4 @@
-//! A person's document for the document pipeline (decision 0060). The parent
+//! A person's document for the document pipeline. The parent
 //! reads the file once under the local-file rules (a regular local file,
 //! never a link, network or placeholder file, within a size bound) and hands
 //! its bytes to `ibis __document`, a short-lived child started through the
@@ -360,7 +360,7 @@ fn checked_office(scan: OfficeScan) -> Result<OfficeScan, Refusal> {
     Ok(scan)
 }
 
-/// Reads documents through `ibis __document` (decisions 0055, 0056, 0060).
+/// Reads documents through `ibis __document`.
 #[derive(Clone)]
 pub struct DocumentReader {
     how: How,

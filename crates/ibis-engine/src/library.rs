@@ -36,6 +36,11 @@ impl Default for Reads {
 }
 
 impl Reads {
+    /// A shorter-lived request shares the same worker limits.
+    pub(crate) fn limit_to(&mut self, remaining: Duration) {
+        self.deadline = self.deadline.min(remaining);
+    }
+
     /// A blocked driver keeps its slot until it returns. Background checks
     /// leave room for an opening, and a stalled access mode cannot fill
     /// the worker slots of another one.

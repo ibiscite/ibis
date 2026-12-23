@@ -152,12 +152,6 @@ impl PreparedCitation {
                 _ => None,
             })
     }
-    pub fn item_form(&self, item: usize) -> Option<CitationForm> {
-        self.request
-            .items
-            .get(item)
-            .map(|pick| pick.form.unwrap_or(self.request.form))
-    }
     /// A short diagnostic name from this receipt's immutable source, never a
     /// later library snapshot. It is presentation text, not citation markup.
     pub fn item_label(&self, item: usize) -> Option<String> {

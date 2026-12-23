@@ -372,9 +372,7 @@ final class HomeWindowTests: XCTestCase {
         let reply = Data("""
             {"outcome":"report","report":{"files":[],"findings":[
               {"kind":"free-copy","text":"A free copy of Invented Bridges",
-               "action":{"accessible_name":"Open","accessible_name_id":"open","consent":"direct",
-                         "help":"Open copy","help_id":"open","label":"Open","label_id":"open",
-                         "revision":1,"short_label":"Open","short_label_id":"open",
+               "action":{"consent":"direct","help":"Open copy","label":"Open","label_id":"open","revision":1,
                          "target":{"command":"open-link","url":"https://example.org/invented-bridges.pdf"}}}
             ],"message":"1 finding"}}
             """.utf8)

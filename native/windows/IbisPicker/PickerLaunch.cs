@@ -6,7 +6,7 @@ namespace IbisPicker;
 internal enum LaunchKind { Preview, Reference, PickerLink, File }
 
 internal sealed record PickerLaunch(string Target, string? Page = null, string? Find = null,
-    LaunchKind Kind = LaunchKind.Preview)
+    LaunchKind Kind = LaunchKind.Preview, string? LibraryFile = null)
 {
     private const int MaxRequest = 64 * 1024;
 
@@ -30,19 +30,21 @@ internal sealed record PickerLaunch(string Target, string? Page = null, string? 
             return new PickerLaunch(id, Kind: LaunchKind.Reference);
         if (arguments.Length < 2 || arguments[0] != "--preview" || string.IsNullOrWhiteSpace(arguments[1]))
             return null;
-        string? page = null, find = null;
+        string? page = null, find = null, library = null;
         for (int index = 2; index + 1 < arguments.Length; index += 2)
         {
             if (arguments[index] == "--page")
                 page = arguments[index + 1];
             else if (arguments[index] == "--find")
                 find = arguments[index + 1];
+            else if (arguments[index] == "--file")
+                library = arguments[index + 1];
         }
 
         string target = arguments[1];
         if (!Path.IsPathFullyQualified(target) && File.Exists(target))
             target = Path.GetFullPath(target);
-        return new PickerLaunch(target, page, find);
+        return new PickerLaunch(target, page, find, LibraryFile: library);
     }
 
     internal bool IsDocument(string[] extensions) => Kind == LaunchKind.File &&
