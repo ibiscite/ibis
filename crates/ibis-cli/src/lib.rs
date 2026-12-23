@@ -424,7 +424,7 @@ pub fn command() -> Command {
                 Arg::new("shell")
                     .value_name("SHELL")
                     .required(true)
-                    .value_parser(["bash", "zsh", "fish", "powershell"])
+                    .value_parser(clap::value_parser!(clap_complete::Shell))
                     .help("The shell to generate completions for"),
             ),
         );
@@ -1223,12 +1223,12 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
     }
     if name == "completions" {
         let shell = args
-            .get_one::<String>("shell")
+            .get_one::<clap_complete::Shell>("shell")
             .ok_or(EngineError::new(ErrorCode::Usage))?;
-        let script = completions::generate(command(), shell);
+        let script = completions::generate(command(), *shell);
         return Ok(Execution::Result(
             DispatchResult {
-                data: Response::Local(json!({"shell":shell, "script":script})),
+                data: Response::Local(json!({"shell":shell.to_string(), "script":script})),
                 text: Some(script),
                 source_findings: false,
                 exit_code: ibis_core::contract::ExitCode::Ok,
