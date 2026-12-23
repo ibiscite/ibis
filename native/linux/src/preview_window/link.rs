@@ -11,12 +11,11 @@ impl Reader {
             authors,
             year,
             zotero,
-            cite_enabled,
             ..
         } = reply
             && self.doc.get() == Some(doc)
         {
-            self.show_reference(&title, authors, year, cite_enabled, zotero);
+            self.show_reference(&title, authors, year, true, zotero);
             self.link.set_visible(false);
         }
     }
@@ -270,7 +269,8 @@ impl Sheet {
     }
 }
 
-pub(super) async fn present(reader: Rc<Reader>, window: &adw::ApplicationWindow, mut value: Proposal) {
+/// Whether a citation waited for the link that was made.
+pub(super) async fn present(reader: Rc<Reader>, window: &adw::ApplicationWindow, mut value: Proposal) -> bool {
     let sheet = Sheet::new(&value);
     let mut events = sheet.events();
     sheet.dialog.present(Some(window));
@@ -309,12 +309,12 @@ pub(super) async fn present(reader: Rc<Reader>, window: &adw::ApplicationWindow,
                 }
                 continue;
             }
-            Ok(linked @ Reply::Linked { doc: id, .. }) if id == doc => {
+            Ok(linked @ Reply::Linked { doc: id, resume, .. }) if id == doc => {
                 reader.apply_link(linked);
                 sheet.dialog.close();
-                return;
+                return resume;
             }
-            Ok(Reply::Empty {}) if cancel => return,
+            Ok(Reply::Empty {}) if cancel => return false,
             Ok(Reply::Failure { error, .. }) => word(&error),
             Err(error)
                 if error
@@ -343,7 +343,7 @@ pub(super) async fn present(reader: Rc<Reader>, window: &adw::ApplicationWindow,
             ) => word("picker-native-request-failed"),
         };
         if cancel {
-            return;
+            return false;
         }
         if revision == sheet.revision.get() {
             sheet.revision.set(revision + 1);
@@ -357,6 +357,7 @@ pub(super) async fn present(reader: Rc<Reader>, window: &adw::ApplicationWindow,
                 .announce(&message, gtk::AccessibleAnnouncementPriority::Medium);
         }
     }
+    false
 }
 
 #[cfg(test)]

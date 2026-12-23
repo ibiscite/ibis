@@ -79,7 +79,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
     private static IOException InvalidReply() => new(SettingsDeclaration.Text("invalidFrame"));
 
     internal static WinPreviewPlace Place(PdfRenderPreviewPlace place) => WinPreviewPlace.From(place);
-    private static WinPreviewPage Page(PreviewWirePageReply page) => new(checked((uint)page.Page),
+    internal static WinPreviewPage Page(PreviewWirePageReply page) => new(checked((uint)page.Page),
         checked((int)page.Width), checked((int)page.Height), checked((int)page.Rotation), page.Label, page.Indicator, page.Description);
     internal static WinPreviewRect Rect(PdfRenderPreviewRect rect) => new(checked((int)rect.Left),
         checked((int)rect.Top), checked((int)rect.Right), checked((int)rect.Bottom));
@@ -159,15 +159,15 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
             _ => throw InvalidReply(),
         };
 
-    internal async Task<PreviewWireEffect> Act(ulong doc, string action, uint? page, uint? fromPage, ulong? selection,
+    internal async Task<PreviewWireEffect> Act(ulong doc, string action, uint? page, string? printed, ulong? selection,
         CancellationToken token, string? note = null, PreviewWireReview? review = null) =>
-        await ActionReply(doc, action, page, fromPage, selection, token, note, review) is PreviewWireReplyEffect result
+        await ActionReply(doc, action, page, printed, selection, token, note, review) is PreviewWireReplyEffect result
             ? result.Value : throw InvalidReply();
 
-    internal Task<PreviewWireReply> ActionReply(ulong doc, string action, uint? page, uint? fromPage, ulong? selection,
+    internal Task<PreviewWireReply> ActionReply(ulong doc, string action, uint? page, string? printed, ulong? selection,
         CancellationToken token, string? note = null, PreviewWireReview? review = null) =>
         PreviewActAsync(new(PreviewWireActionConverter.Parse(action) ?? throw InvalidReply(),
-            doc, FromPage: fromPage, Page: page, Selection: selection, Note: note, Review: review), token);
+            doc, Page: page, Printed: printed, Selection: selection, Note: note, Review: review), token);
 
     internal Task<PreviewWireReply> Link(PreviewWireLinkRequest request) =>
         PreviewLinkAsync(request, CancellationToken.None);
@@ -178,8 +178,8 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
             throw InvalidReply();
     }
 
-    internal Task Place(ulong doc, WinPreviewPlace place, string? printed, CancellationToken token) =>
-        Empty(PreviewPlaceAsync(new(doc, place.Page, printed, place.Y), token));
+    internal Task Place(ulong doc, WinPreviewPlace place, CancellationToken token) =>
+        Empty(PreviewPlaceAsync(new(doc, place.Page, place.Y), token));
 
     internal Task Release(ulong doc, ulong lease) =>
         Empty(PreviewReleaseAsync(new(doc, lease), CancellationToken.None));

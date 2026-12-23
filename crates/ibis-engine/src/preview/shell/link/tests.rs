@@ -138,15 +138,10 @@ impl Fixture {
 
     fn confirm(&self, view: &mut View) -> ItemRef {
         let reply = self.send(view, Command::Confirm {}).unwrap();
-        let Reply::Linked {
-            reference,
-            cite_enabled,
-            ..
-        } = reply
-        else {
+        let Reply::Linked { reference, resume, .. } = reply else {
             panic!()
         };
-        assert!(cite_enabled);
+        assert!(!resume);
         reference
     }
 
@@ -190,6 +185,7 @@ fn copied(reply: Reply) -> String {
     match reply {
         Reply::Effect {
             value: Effect::Copy { text, .. },
+            ..
         } => text,
         _ => panic!("expected copied citation"),
     }
@@ -262,6 +258,7 @@ fn one_title_match_keeps_place_selection_marks_and_printed_citation() {
     for mut current in [view, f.restored()] {
         let Reply::Effect {
             value: Effect::Passages { pages, text },
+            ..
         } = current.act(Act::new(1, Action::Passages), &mut cx).unwrap()
         else {
             panic!()
@@ -356,7 +353,7 @@ fn a_read_only_source_stays_external() {
 }
 
 #[test]
-fn the_same_reader_handle_accepts_link_commands_and_then_cite() {
+fn the_citation_that_asked_for_a_link_goes_on_once_it_is_made() {
     use serde_json::json;
     let f = Fixture::new("@book{a,title={Invented Tides},author={Vale, Ada},year={2026}}");
     let mut view = f.view();
@@ -388,11 +385,69 @@ fn the_same_reader_handle_accepts_link_commands_and_then_cite() {
     let confirm = json!({"doc":1,"turn":proposal.turn,"command":{"kind":"confirm"}});
     assert!(matches!(
         call(ShellMethod::PreviewLink, confirm.clone()).unwrap(),
-        Reply::Linked { doc: 1, .. }
+        Reply::Linked {
+            doc: 1,
+            resume: true,
+            ..
+        }
     ));
     assert!(call(ShellMethod::PreviewLink, confirm).is_err());
+    let resume = json!({"action":"resume","doc":1});
+    let text = copied(call(ShellMethod::PreviewAct, resume.clone()).unwrap());
+    assert!(text.contains("xiv"));
+    assert!(call(ShellMethod::PreviewAct, resume).is_err());
     let text = copied(call(ShellMethod::PreviewAct, cite).unwrap());
     assert!(text.contains("xiv"));
+}
+
+#[test]
+fn an_answer_sends_every_page_whose_number_it_changed() {
+    let f = Fixture::new("");
+    let (mut view, _) = f.create();
+    view.labels = Some(vec![]);
+    view.pages = (1..=3)
+        .map(|page| {
+            let info = PageInfo {
+                page,
+                width: 600,
+                height: 800,
+                rotation: 0,
+                label: None,
+            };
+            (page, info)
+        })
+        .collect();
+    let changed = |view: &mut View| {
+        view.remember(2, Some("52".into()), &mut f.context());
+        let Reply::Effect { relabeled, .. } = view.relabel(effect(Effect::None {})) else {
+            panic!()
+        };
+        relabeled.into_iter().map(|p| (p.page, p.label)).collect::<Vec<_>>()
+    };
+    for page in 1..=3 {
+        assert_eq!(view.serve(page, 9).unwrap().label, None);
+    }
+    let number = |page, label: &str| (page, Some(label.to_owned()));
+    assert_eq!(changed(&mut view), [number(1, "51"), number(2, "52"), number(3, "53")]);
+    // The same answer changes nothing, and nothing is sent twice.
+    assert_eq!(changed(&mut view), []);
+    // A PDF that numbers some of its pages is not counted, so a page shows
+    // no number exactly when citing it asks for one.
+    view.labels = Some(vec![Some("i".into()), None, None]);
+    view.renumbered = true;
+    assert_eq!(changed(&mut view), [number(1, "i"), (3, None)]);
+    assert_eq!(view.range(3, 3).2, Some(3));
+}
+
+#[test]
+fn cancelling_the_link_forgets_the_citation_that_asked_for_it() {
+    let f = Fixture::new("@book{a,title={Invented Tides}}");
+    let mut view = f.view();
+    f.begin(&mut view);
+    view.after_link = Some(Act::new(1, Action::Cite));
+    f.send(&mut view, Command::Cancel {}).unwrap();
+    f.begin(&mut view);
+    f.confirm(&mut view);
 }
 
 #[test]
@@ -431,6 +486,7 @@ fn sharing_a_linked_file_checks_the_original_bytes_even_after_restore() {
     for current in [&mut view, &mut f.restored()] {
         let Reply::Effect {
             value: Effect::File { path, name },
+            ..
         } = share(current).unwrap()
         else {
             panic!()
@@ -785,13 +841,14 @@ fn cite_joins_restore_and_gets_its_own_reply() {
     let f = Fixture::new("");
     for action in [
         Action::LinkReference,
-        Action::Cite,
+        Action::CiteThrough,
         Action::CiteSelection,
         Action::CopyWithCitation,
     ] {
         let mut view = f.view();
         view.labels = None;
         view.confirmed = BTreeMap::from([(1, "xiii".into()), (2, "xiv".into())]);
+        view.cited_from = Some(2);
         let pool = PreviewPool::new(PathBuf::new()).unwrap();
         let mut session = pool.session(&f.engine);
         let handle = session.view().unwrap();
@@ -812,9 +869,7 @@ fn cite_joins_restore_and_gets_its_own_reply() {
         let restore = start(Act::new(1, Action::RestoreLink));
         let mut act = Act::new(1, action);
         act.page = Some(1);
-        if matches!(action, Action::Cite) {
-            act.from_page = Some(2);
-        } else {
+        if !matches!(action, Action::CiteThrough) {
             act.selection = Some(9);
         }
         let cite = start(act);
@@ -845,7 +900,7 @@ fn cite_joins_restore_and_gets_its_own_reply() {
         }
         let text = copied(reply);
         assert!(text.contains("xiv") && text.contains("Vale"), "{text}");
-        assert_eq!(text.contains("xiii"), matches!(action, Action::Cite), "{text}");
+        assert_eq!(text.contains("xiii"), matches!(action, Action::CiteThrough), "{text}");
         assert_eq!(text.contains("East wind"), matches!(action, Action::CopyWithCitation));
     }
 }
@@ -974,7 +1029,7 @@ fn restored_zotero_projection_reveals_the_verified_provider() {
     assert_eq!(reference.library, LocalLibrary::connect(f.root.path()).unwrap().id);
     let reply = view.act(Act::new(1, Action::Zotero), &mut f.context()).unwrap();
     assert!(
-        matches!(reply, Reply::Effect { value: Effect::Uri { uri } } if uri == "zotero://select/library/items/SYNTH234")
+        matches!(reply, Reply::Effect { value: Effect::Uri { uri }, .. } if uri == "zotero://select/library/items/SYNTH234")
     );
     *title.recover_lock() = "";
     assert!(view.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
@@ -1124,4 +1179,72 @@ fn a_reference_without_a_title_or_doi_keeps_its_link_until_it_changes() {
     )
     .unwrap();
     assert!(f.restored().info.unwrap().source.reference.is_none());
+}
+
+#[test]
+fn citing_through_keeps_the_start_and_resumes_after_each_printed_number() {
+    let f = Fixture::new("");
+    let (mut view, _) = f.create();
+    let info = Arc::make_mut(view.info.as_mut().unwrap());
+    info.pages = 9;
+    view.labels = Some(vec![]);
+    let pool = PreviewPool::new(PathBuf::new()).unwrap();
+    let mut session = pool.session(&f.engine);
+    let handle = session.view().unwrap();
+    session.install_test_document(handle, 1, view.info.clone().unwrap(), fs::read(&f.file).unwrap());
+    let mut shell = Shell::default();
+    let (tx, rx) = std::sync::mpsc::channel();
+    shell.subscribe(Arc::new(move || tx.send(()).unwrap()));
+    shell.session = Some(session);
+    shell.views.insert(1, (handle, view));
+    let mut call = |action, page, printed: Option<&str>| {
+        let mut act = Act::new(1, action);
+        act.page = Some(page);
+        act.printed = printed.map(Into::into);
+        let params = serde_json::to_value(act).unwrap();
+        match shell.call(ShellMethod::PreviewAct, params, f.context())? {
+            Reply::Started { job } => {
+                rx.recv_timeout(OPEN_TIME).unwrap();
+                assert_eq!(shell.ready(), [job]);
+                shell.finish(job, &mut f.context())
+            }
+            reply => Ok(reply),
+        }
+    };
+    let asked = |reply| match reply {
+        Reply::Effect {
+            value: Effect::Ask { page, problem, .. },
+            ..
+        } => (page, problem.is_some()),
+        _ => panic!(),
+    };
+    // Nothing is cited yet, so this page is the start.
+    assert_eq!(asked(call(Action::CiteThrough, 2, None).unwrap()), (2, false));
+    assert_eq!(asked(call(Action::AnswerPage, 2, Some("page 2!")).unwrap()), (2, true));
+    assert_eq!(asked(call(Action::AnswerPage, 2, Some(" ")).unwrap()), (2, true));
+    assert!(copied(call(Action::AnswerPage, 2, Some(" ii ")).unwrap()).contains("p. ii"));
+    assert_eq!(asked(call(Action::CiteThrough, 5, None).unwrap()), (5, false));
+    // The number of another page answers nothing.
+    assert!(call(Action::AnswerPage, 2, Some("ii")).is_err());
+    let text = copied(call(Action::AnswerPage, 5, Some("v")).unwrap());
+    assert!(text.contains("pp. ii–v"), "{text}");
+    assert_eq!(asked(call(Action::CiteThrough, 8, None).unwrap()), (8, false));
+    let text = copied(call(Action::AnswerPage, 8, Some("viii")).unwrap());
+    assert!(text.contains("pp. ii–viii"), "{text}");
+    // Citing another page before answering does not move the start.
+    assert_eq!(asked(call(Action::CiteThrough, 7, None).unwrap()), (7, false));
+    assert!(copied(call(Action::Cite, 5, None).unwrap()).contains("p. v"));
+    let text = copied(call(Action::AnswerPage, 7, Some("vii")).unwrap());
+    assert!(text.contains("pp. ii–vii"), "{text}");
+    // A citation that failed is not one to cite through from.
+    let away = f.file.with_extension("away");
+    fs::rename(&f.file, &away).unwrap();
+    assert!(call(Action::Cite, 5, None).is_err());
+    fs::rename(away, &f.file).unwrap();
+    let text = copied(call(Action::CiteThrough, 8, None).unwrap());
+    assert!(text.contains("pp. ii–viii"), "{text}");
+    // Citing one page starts over, and an earlier page can end the range.
+    assert!(copied(call(Action::Cite, 5, None).unwrap()).contains("p. v"));
+    let text = copied(call(Action::CiteThrough, 2, None).unwrap());
+    assert!(text.contains("pp. ii–v"), "{text}");
 }

@@ -22,7 +22,7 @@ internal sealed record WinPreviewDoc(object Connection, ulong Doc, string Identi
     {
         Title = result.Title, Authors = result.Authors, Year = result.Year,
         Reference = result.Reference, Zotero = result.Zotero,
-        CiteEnabled = result.CiteEnabled, LinkLabel = null,
+        LinkLabel = null,
     };
 }
 

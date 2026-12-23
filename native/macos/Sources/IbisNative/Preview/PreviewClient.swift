@@ -72,14 +72,13 @@ struct PreviewDocumentInfo {
 
     mutating func applyLink(_ reply: PreviewWireReply, in opened: PreviewDocumentHandle) {
         guard doc == opened, self.reference == nil,
-              case .linked(let authors, let enabled, let id, let reference, let title, let year, let zotero) = reply,
+              case .linked(let authors, let id, let reference, _, let title, let year, let zotero) = reply,
               id == doc.id else { return }
         self.reference = reference
         self.title = title
         self.authors = authors
         self.year = year
         self.zotero = zotero
-        citeEnabled = enabled
         linkLabel = nil
     }
 }
@@ -317,15 +316,15 @@ struct PreviewClient: Sendable {
         }
     }
 
-    func act(_ action: PreviewAction, page: Int, fromPage: Int? = nil, selection: UInt64?, note: String? = nil,
+    func act(_ action: PreviewAction, page: Int, printed: String? = nil, selection: UInt64?, note: String? = nil,
              review: PreviewWireReview? = nil, in doc: PreviewDocumentHandle) async throws -> PreviewWireReply {
-        let params = PreviewWireActRequest(action: action, doc: doc.id, fromPage: fromPage.map(UInt64.init),
-                                           note: note, page: UInt64(page), printPages: nil, review: review, selection: selection)
+        let params = PreviewWireActRequest(action: action, doc: doc.id, note: note,
+                                           page: UInt64(page), printPages: nil, printed: printed, review: review, selection: selection)
         return try await requestPreviewAct(params, document: doc)
     }
 
-    func remember(_ place: PreviewPlace, printed: String? = nil, in doc: PreviewDocumentHandle) async throws {
-        let params = PreviewWirePlaceRequest(doc: doc.id, page: UInt64(place.page), printed: printed, y: Int64(place.y))
+    func remember(_ place: PreviewPlace, in doc: PreviewDocumentHandle) async throws {
+        let params = PreviewWirePlaceRequest(doc: doc.id, page: UInt64(place.page), y: Int64(place.y))
         guard case .empty = try await requestPreviewPlace(params, document: doc)
         else { throw PreviewClientError.invalidReply }
     }

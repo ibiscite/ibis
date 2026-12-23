@@ -810,7 +810,8 @@ impl<'a> Connection<'a> {
         if matches!(
             result,
             Ok(PreviewReply::Effect {
-                value: PreviewEffect::Added {}
+                value: PreviewEffect::Added {},
+                ..
             })
         ) {
             self.keep();
