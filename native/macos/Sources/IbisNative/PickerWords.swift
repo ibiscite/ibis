@@ -269,7 +269,6 @@ enum PickerWord {
     case syncAlertTitle
     case system
     case timedOut
-    case tipTitle
     case token
     case tryAgain
     case undo
@@ -944,6 +943,7 @@ enum PickerWord {
     case previewPageConfirmedLabel
     case previewPageFailed
     case previewPageLoading
+    case previewPageNotCitable
     case previewPagePdfLabel
     case previewPageText
     case previewPageThumbnail
@@ -1305,7 +1305,6 @@ enum PickerWords {
             .syncAlertTitle: "تحتاج مزامنة المكتبة إلى مراجعة",
             .system: "النظام",
             .timedOut: "لم يردّ Ibis في الوقت المحدد.",
-            .tipTitle: "هل تعلم؟",
             .token: "الاستشهاد: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "حاول مجددًا",
             .undo: "تراجع",
@@ -1980,6 +1979,7 @@ enum PickerWords {
             .previewPageConfirmedLabel: "من رقم صفحة مطبوع أكّدته",
             .previewPageFailed: "تعذّر رسم هذه الصفحة",
             .previewPageLoading: "جارٍ رسم الصفحة…",
+            .previewPageNotCitable: "يتكوّن رقم الصفحة من 16 حرفًا أو رقمًا أو شرطة أو نقطة على الأكثر، مثل 12 أو xii أو A-3.",
             .previewPagePdfLabel: "من تسميات صفحات PDF",
             .previewPageText: "نص الصفحة",
             .previewPageThumbnail: "صورة مصغّرة للصفحة",
@@ -2273,7 +2273,6 @@ enum PickerWords {
             .syncAlertTitle: "Library sync needs attention",
             .system: "System",
             .timedOut: "Ibis didn’t answer in time.",
-            .tipTitle: "Did you know?",
             .token: "Citation: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "Try Again",
             .undo: "Undo",
@@ -2948,8 +2947,9 @@ enum PickerWords {
             .previewPageConfirmedLabel: "From a printed page you confirmed",
             .previewPageFailed: "Couldn’t draw this page",
             .previewPageLoading: "Drawing page…",
+            .previewPageNotCitable: "A page number has up to 16 letters, digits, hyphens or periods, such as 12, xii or A-3.",
             .previewPagePdfLabel: "From the PDF’s page labels",
-            .previewPageText: "Page text",
+            .previewPageText: "Page Text",
             .previewPageThumbnail: "Page thumbnail",
             .previewPages: "Pages",
             .previewPassages: "Passages",
@@ -3241,7 +3241,6 @@ enum PickerWords {
             .syncAlertTitle: "La sincronización necesita atención",
             .system: "Sistema",
             .timedOut: "Ibis no respondió a tiempo.",
-            .tipTitle: "¿Sabías que…?",
             .token: "Cita: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "Volver a intentar",
             .undo: "Deshacer",
@@ -3916,6 +3915,7 @@ enum PickerWords {
             .previewPageConfirmedLabel: "De un número de página impreso que confirmaste",
             .previewPageFailed: "No se pudo dibujar esta página",
             .previewPageLoading: "Dibujando página…",
+            .previewPageNotCitable: "Un número de página tiene hasta 16 letras, cifras, guiones o puntos, como 12, xii o A-3.",
             .previewPagePdfLabel: "De las etiquetas de página del PDF",
             .previewPageText: "Texto de la página",
             .previewPageThumbnail: "Miniatura de página",
@@ -4209,7 +4209,6 @@ enum PickerWords {
             .syncAlertTitle: "ライブラリの同期を確認してください",
             .system: "システム",
             .timedOut: "Ibisから時間内に応答がありませんでした。",
-            .tipTitle: "ヒント",
             .token: "引用：\u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "再試行",
             .undo: "取り消す",
@@ -4884,6 +4883,7 @@ enum PickerWords {
             .previewPageConfirmedLabel: "確認した印刷ページ番号に基づく",
             .previewPageFailed: "このページを描画できませんでした",
             .previewPageLoading: "ページを描画しています…",
+            .previewPageNotCitable: "ページ番号には、12、xii、A-3 のように、文字、数字、ハイフン、ピリオドを16文字まで使えます。",
             .previewPagePdfLabel: "PDFのページラベルに基づく",
             .previewPageText: "ページのテキスト",
             .previewPageThumbnail: "ページのサムネイル",
@@ -5177,7 +5177,6 @@ enum PickerWords {
             .syncAlertTitle: "文献库同步需要处理",
             .system: "跟随系统",
             .timedOut: "Ibis 未能及时响应。",
-            .tipTitle: "你知道吗？",
             .token: "引用：\u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "重试",
             .undo: "撤销",
@@ -5852,6 +5851,7 @@ enum PickerWords {
             .previewPageConfirmedLabel: "来自你确认的印刷页码",
             .previewPageFailed: "无法绘制此页",
             .previewPageLoading: "正在绘制页面…",
+            .previewPageNotCitable: "页码最多可包含 16 个字母、数字、连字符或句点，例如 12、xii 或 A-3。",
             .previewPagePdfLabel: "来自 PDF 页码标签",
             .previewPageText: "页面文本",
             .previewPageThumbnail: "页面缩略图",

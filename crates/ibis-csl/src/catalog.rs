@@ -497,7 +497,7 @@ pub fn styles(query: &str, limit: usize, offset: usize) -> Result<StylePage, For
     })
 }
 
-/// Every file with its manifest path, for the verification test and the sweep.
+/// Every file with its manifest path, for the verification test.
 pub fn files() -> Result<Vec<(String, String)>, FormatError> {
     let mut cache: Option<(usize, Vec<u8>)> = None;
     let mut files = Vec::new();

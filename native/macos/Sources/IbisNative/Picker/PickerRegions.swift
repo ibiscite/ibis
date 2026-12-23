@@ -56,23 +56,19 @@ struct PickerShelfRegion: View {
     let compact: Bool
 
     var body: some View {
-        if store.practicing || store.showsFooter || store.engineNotice != nil {
+        if store.practicing || store.showsFooter || store.hasNotice {
             VStack(spacing: scale.spacing) {
-                ForEach(PickerBand.allCases, id: \.self) { band in
+                ForEach(PickerFooterBand.allCases, id: \.self) { band in
                     switch band {
-                    case .search, .results:
-                        // The pinned field and scrolling list are outside this footer.
-                        EmptyView()
-                    case .shelf:
-                        if store.showsCitationShelf { PickerCitationShelf(store: store, focus: focus) }
                     case .notice:
-                        if let notice = store.engineNotice, !store.practicing {
-                            if notice.kind == .tip {
-                                PickerTipCard(notice: notice, store: store).anchor(.status)
-                            } else {
-                                PickerNoticeLine(notice: notice, store: store, focus: focus).pickerSurface()
-                            }
+                        // One message at a time: a failure here first, then the engine's again.
+                        if let problem = store.clientProblem {
+                            PickerProblemLine(problem: problem, store: store, focus: focus).pickerSurface()
+                        } else if let notice = store.engineNotice, !store.practicing {
+                            PickerNoticeLine(notice: notice, store: store, focus: focus).pickerSurface()
                         }
+                    case .citation:
+                        if store.showsCitationShelf { PickerCitationShelf(store: store, focus: focus) }
                     case .actions:
                         if store.practicing {
                             PickerPracticeLine(store: store).pickerSurface()

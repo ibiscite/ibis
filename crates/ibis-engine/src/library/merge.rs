@@ -349,6 +349,9 @@ pub struct Review {
     pub redirects: BTreeMap<ItemRef, ItemRef>,
     pub versions: BTreeSet<(ItemRef, ItemRef)>,
     pub trashed: BTreeSet<ItemRef>,
+    /// Gone from the source they came from. Ibis keeps them for the documents
+    /// that cite them, and offers them nowhere.
+    pub(crate) gone: BTreeSet<ItemRef>,
     blocked: BTreeSet<ItemRef>,
     revisions: BTreeMap<ItemRef, Fingerprint>,
 }
@@ -362,11 +365,24 @@ impl Review {
         self.redirects
             .get(item)
             .or_else(|| self.revisions.get_key_value(item).map(|(id, _)| id))
-            .filter(|id| !self.blocked.contains(*id) && !self.trashed.contains(*id))
+            .filter(|id| !self.blocked.contains(*id) && !self.trashed.contains(*id) && !self.gone.contains(*id))
     }
 
-    fn collect(db: &Connection, objects: &[LibraryObject]) -> Result<Self> {
+    pub(crate) fn collect(db: &Connection, objects: &[LibraryObject]) -> Result<Self> {
         let mut review = Self::default();
+        let mut gone = db
+            .prepare("SELECT item FROM source_items WHERE gone")
+            .map_err(unavailable)?;
+        let gone: BTreeSet<String> = gone
+            .query_map([], |row| row.get(0))
+            .and_then(Iterator::collect)
+            .map_err(unavailable)?;
+        review.gone = objects
+            .iter()
+            .map(LibraryObject::id)
+            .filter(|id| gone.contains(&id.key))
+            .cloned()
+            .collect();
         let mut edges = BTreeMap::new();
         let mut statement = db
             .prepare("SELECT history FROM objects WHERE unusual ORDER BY id")
@@ -478,8 +494,12 @@ pub(crate) fn committed(db: &Connection, id: &LibraryId) -> Result<Snapshot> {
     snapshot(&tx, read_objects(&tx, id)?)
 }
 
-pub(crate) fn snapshot(db: &Connection, mut objects: Vec<LibraryObject>) -> Result<Snapshot> {
-    let review = Review::collect(db, &objects)?;
+pub(crate) fn snapshot(db: &Connection, objects: Vec<LibraryObject>) -> Result<Snapshot> {
+    offered(Review::collect(db, &objects)?, objects)
+}
+
+/// What the picker, the Library window, commands and AI apps may offer.
+pub(crate) fn offered(review: Review, mut objects: Vec<LibraryObject>) -> Result<Snapshot> {
     let mut aliases: BTreeMap<&ItemRef, BTreeSet<String>> = BTreeMap::new();
     let mut disputed = BTreeSet::new();
     for issue in &review.conflicts {
@@ -496,7 +516,11 @@ pub(crate) fn snapshot(db: &Connection, mut objects: Vec<LibraryObject>) -> Resu
         }
     }
     objects.retain(|o| {
-        !review.blocked.contains(o.id()) && !review.trashed.contains(o.id()) && !review.redirects.contains_key(o.id())
+        let id = o.id();
+        !review.blocked.contains(id)
+            && !review.trashed.contains(id)
+            && !review.gone.contains(id)
+            && !review.redirects.contains_key(id)
     });
     for object in &mut objects {
         if let LibraryObject::Record(r) = object {

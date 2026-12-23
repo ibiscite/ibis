@@ -3,7 +3,7 @@ import CoreGraphics
 
 enum CollapseRole: Int { case tools, sample, sidebar, content }
 
-enum PickerBand: Int, CaseIterable { case search, results, shelf, notice, actions }
+enum PickerFooterBand: Int, CaseIterable { case notice, citation, actions }
 
 enum LayoutTokens {
     static let pickerMacWidth = 640

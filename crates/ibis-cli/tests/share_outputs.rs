@@ -1,7 +1,7 @@
 //! A shared BibTeX file is an ordinary library, with the same records and keys.
 #![cfg(test)]
 use ibis_engine::Engine;
-use ibis_engine::test_support::TestHome;
+use ibis_engine::test_support::{TestHome, has_program};
 use serde_json::{Value, json};
 use std::{io::Cursor, path::Path};
 
@@ -258,7 +258,10 @@ fn a_checked_quarto_paper_builds_with_only_its_shared_bibliography() {
     std::fs::create_dir(&build).unwrap();
     std::fs::write(build.join("lanterns.qmd"), paper).unwrap();
     std::fs::write(build.join("References.bib"), bib).unwrap();
-    let rendered = match home
+    if !has_program("pandoc") {
+        return;
+    }
+    let rendered = home
         .command("pandoc")
         .current_dir(&build)
         .args([
@@ -270,14 +273,7 @@ fn a_checked_quarto_paper_builds_with_only_its_shared_bibliography() {
             "lanterns.qmd",
         ])
         .output()
-    {
-        Ok(rendered) => rendered,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            eprintln!("pandoc not found; skipped rendering the shared bibliography");
-            return;
-        }
-        Err(error) => panic!("couldn’t run pandoc: {error}"),
-    };
+        .unwrap();
     assert!(
         rendered.status.success(),
         "{}",

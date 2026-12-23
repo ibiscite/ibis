@@ -97,3 +97,40 @@ struct PickerNoticeLine: View {
         }
     }
 }
+
+/// A failure only this app knows of, such as a missing permission. It takes the notice's place.
+struct PickerProblemLine: View {
+    @Environment(\.pickerLayout) private var scale
+    let problem: String
+    @ObservedObject var store: PickerStore
+    let focus: FocusState<PickerControl?>.Binding
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: scale.spacing) {
+            PickerIconLine(symbol: "exclamationmark.circle", name: "problem") {
+                VStack(alignment: .leading, spacing: scale.tightSpacing) {
+                    Text(problem)
+                    HStack {
+                        ForEach(store.screenRecordingFixes, id: \.self) { fix in
+                            let perform = { store.runFix(fix) }
+                            Button(PickerWords.text(fix == .useCopiedScreenshot ? .useCopiedScreenshot : .allowScreenRecording),
+                                   action: perform)
+                                .buttonStyle(.bordered)
+                                .pickerKeyboardFocus(activate: perform)
+                                .focused(focus, equals: .clientFix(fix))
+                        }
+                    }
+                    .controlSize(scale.cardControlSize)
+                }
+                if let recovery = store.clientRecovery {
+                    Button(PickerWords.text(recovery.word), action: recovery.perform).buttonStyle(.bordered)
+                }
+            }
+            RowButton(symbol: "xmark", label: .dismissNotice, ink: .secondary, animatesSymbol: false,
+                      perform: store.dismissClientProblem)
+        }
+        .macTextStyle(.subheadline)
+        .padding(.vertical, scale.tightSpacing)
+        .anchor(.status)
+    }
+}

@@ -55,7 +55,7 @@ public sealed partial class PreviewWindow
         bool composing = false;
         string requested = initial.Query;
         int revision = 0, composition = 0;
-        bool drawing = false, closed = false, running = false, linked = false;
+        bool drawing = false, closed = false, running = false, linked = false, resume = false;
         var pending = new Queue<PreviewWireLinkCommand>();
 
         static TextBlock Line(string? text = null) => new() { Text = text ?? "", TextWrapping = TextWrapping.Wrap };
@@ -140,6 +140,7 @@ public sealed partial class PreviewWindow
                                 break;
                             case PreviewWireReplyLinked result when result.Doc == opened.Doc:
                                 linked = true;
+                                resume = result.Resume;
                                 ApplyLink(opened, result);
                                 if (!closed) dialog.Hide();
                                 return;
@@ -240,5 +241,8 @@ public sealed partial class PreviewWindow
         using var registration = lifetime.Token.Register(() => { Cancel(); dialog.Hide(); });
         try { await ShowDialog(dialog); }
         finally { Cancel(); }
+        // The citation that asked for the link goes on once the dialog is gone.
+        if (resume)
+            await RunAction("resume");
     }
 }

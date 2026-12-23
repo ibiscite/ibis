@@ -125,7 +125,7 @@ type with, such as Ctrl+Alt on Windows and Linux.
 
 ## Window behaviour
 
-- **Opening**: on the display of the window being written in, centred, with the search row a quarter of the way down, growing downward. Its top edge holds as content grows and shrinks. On Wayland the compositor decides.
+- **Opening**: on the display of the window being written in, centred, with the search row a quarter of the way down. Its size and place hold until it closes, unless the person asks for another size. On Wayland the compositor decides.
 - **Moving** (Mac): drag the header to remember a position for that display. **Reset Picker Position** in Commands forgets it. If the saved place no longer fits, or its display is gone, the picker centres. Settings › General can open it in a corner instead.
 - **Clicking away** hides Ibis and keeps the draft for ten minutes: the references, their details and order, and a one-time format. A delivery or Start Over clears it. The stay-open cases are in [the shared rules](../patterns.md#rules).
 - **Keep Window Open** in Commands keeps the picker beside the document. It returns after a delivery without taking the keyboard, and a pin shows in the action row.
@@ -136,9 +136,9 @@ type with, such as Ctrl+Alt on Windows and Linux.
 ## Native macOS app
 
 - Search, titles, card words and hints share one text column. The search mark, row and card symbols and the citation's beak share one icon column. Clear, row actions and dismiss buttons share a trailing column. Text Size scales all of them together.
-- The beak leads the citation in a Liquid Glass card above the action row. Click it, press ⌘I, or Tab to it and press Return, to open the [citation details](inspector-and-reader.md#citation-details) in place.
+- The beak leads the citation in a Liquid Glass card right above the action row, so a message that leaves never moves it. Click it, press ⌘I, or Tab to it and press Return, to open the [citation details](inspector-and-reader.md#citation-details) in place.
 - The format list sits beside its sample at the same picker width, one line per format, ending on a whole line.
-- The keyboard guide has two columns, cut only between groups. The picker may grow to the Large height while it is open.
+- The keyboard guide has two columns, cut only between groups. It scrolls within the picker.
 - Standard opens 640 by 432 pt, whatever it shows, and keeps a 16 pt margin on the display. A short display takes room from the list first. **Larger Picker** in Commands lasts until the picker hides.
 - Peek follows the highlighted result, or the reference just added.
 

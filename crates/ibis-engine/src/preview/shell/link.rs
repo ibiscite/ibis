@@ -136,7 +136,7 @@ pub(super) enum Operation {
     Prepare { restore_only: bool },
     Search(Box<Dialog>, String),
     Save(Option<String>, links::Choice),
-    Cite(Box<CitationRequest>, Option<String>, Binding),
+    Cite(Box<CitationRequest>, Option<String>, Binding, Option<u32>),
 }
 
 impl Task {
@@ -181,14 +181,14 @@ impl Task {
                 dialog.search(engine, query, cancel)?;
                 return Ok(PreviewResult::Link(dialog));
             }
-            Operation::Cite(request, quote, binding) => {
+            Operation::Cite(request, quote, binding, start) => {
                 let reply = copy_citation(engine, &request, quote, cancel)?;
                 let _guard = delivery(engine, &request.items[0].item, &binding.provider)?;
                 check_snapshot(&doc.source)?;
                 if links::prior(&self.settings, &doc)?.as_ref() != Some(&binding.saved) {
                     return Err(links::changed());
                 }
-                return Ok(PreviewResult::Cited(Box::new(reply)));
+                return Ok(PreviewResult::Cited(Box::new(reply), start));
             }
             Operation::Save(expected, choice) => {
                 let _guard = match &choice {
@@ -290,7 +290,7 @@ impl View {
             authors: source.authors.clone(),
             year: source.year.clone(),
             zotero: self.linked.as_ref().is_some_and(|binding| binding.zotero.is_some()),
-            cite_enabled: true,
+            resume: self.after_link.is_some(),
         })
     }
 
@@ -365,6 +365,7 @@ impl View {
         match command {
             Command::Cancel {} => {
                 self.dialog = None;
+                self.after_link = None;
                 return Ok(Turn::Ready(Reply::Empty {}));
             }
             Command::Search { query } => {

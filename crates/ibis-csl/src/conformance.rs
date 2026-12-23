@@ -335,7 +335,7 @@ fn report(manifest: &Value, rows: &[Row<'_>], reasons: &BTreeMap<&str, &str>) ->
     out
 }
 
-/// Run by hand and by the weekly styles workflow, with the suite fetched.
+/// Run by hand, with the suite fetched.
 #[test]
 #[ignore = "needs the CSL test suite: node scripts/csl-suite.mjs"]
 fn csl_test_suite_failures_are_exactly_the_known_ones() {

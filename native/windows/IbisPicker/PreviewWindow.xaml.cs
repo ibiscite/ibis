@@ -90,7 +90,7 @@ public sealed partial class PreviewWindow : Window
         Button("preview-page-text", Symbol.Page, () => _ = RunAction("read-page"), secondary: true);
         Button("preview-passages", Symbol.Library, () => _ = RunAction("passages"), secondary: true);
         Button("preview-shortcuts", Symbol.Keyboard, () => _ = ShowShortcuts(), secondary: true);
-        citeThrough = Button("preview-cite-through-page", Symbol.Add, () => _ = CiteThrough(), secondary: true);
+        citeThrough = Button("preview-cite-through-page", Symbol.Add, () => _ = RunAction("cite-through"), secondary: true);
         Button("preview-previous-page", Symbol.Previous, () => StepPage(-1), secondary: true);
         Button("preview-next-page", Symbol.Next, () => StepPage(1), secondary: true);
         Button("preview-zoom-in", Symbol.ZoomIn, () => ZoomTo(Viewport.ZoomFactor * 1.25), secondary: true);
@@ -529,7 +529,7 @@ public sealed partial class PreviewWindow : Window
         var where = place;
         try
         {
-            await engine.Place(opened.Doc, where, null, lifetime.Token);
+            await engine.Place(opened.Doc, where, lifetime.Token);
             if (place == where && !lifetime.IsCancellationRequested)
                 settled?.Invoke(opened);
         }
@@ -613,7 +613,7 @@ public sealed partial class PreviewWindow : Window
         try
         {
             if (document is { Doc: > 0 } opened && page is not null)
-                await engine.Place(opened.Doc, place, null, CancellationToken.None);
+                await engine.Place(opened.Doc, place, CancellationToken.None);
         }
         catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
         finally { await Release(engine, ownConnection, document); }

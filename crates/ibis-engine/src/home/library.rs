@@ -285,7 +285,7 @@ use crate::library::{
     store::{LocalLibrary, read_objects, unavailable},
 };
 use ibis_core::{
-    contract::{Collection, Csl, ItemRef, Record, Snapshot, SnapshotObject, home::*},
+    contract::{Attachment, Availability, Collection, Csl, ItemRef, Record, Snapshot, SnapshotObject, home::*},
     search::SearchOptions,
     summary::{RecordSummary, capped},
 };
@@ -305,6 +305,8 @@ pub(crate) struct Browse {
     pub(super) connected: BTreeMap<String, String>,
     pub(super) problem: Option<String>,
     pub(super) zotero: Option<crate::Engine>,
+    /// What the connected references file lists for each reference.
+    pub(super) listed: BTreeMap<ItemRef, Vec<Attachment>>,
     local: Option<LocalLibrary>,
     watch: crate::service::sources::LibraryWatch,
     cache: Option<Cache>,
@@ -316,6 +318,12 @@ struct Cache {
     index: Option<SnapshotIndex>,
     order: Option<(HomeLibraryQuery, Vec<usize>)>,
 }
+
+/// A PDF listed as a web address has nothing here to open.
+fn is_local_pdf(file: &Attachment) -> bool {
+    file.media_type == "application/pdf" && file.availability != Availability::Online
+}
+
 impl Browse {
     fn snapshot(&mut self, settings: &Path) -> Result<(rusqlite::Transaction<'_>, &mut Cache), EngineError> {
         if self.local.is_none() {
@@ -343,6 +351,7 @@ impl Browse {
         let connected = self.connected.clone();
         let problem = self.problem.clone();
         let zotero = self.zotero.clone();
+        let listed = self.listed.clone();
         let (read, cache) = self.snapshot(settings)?;
         let objects = &cache.objects;
         let review = &cache.review;
@@ -368,7 +377,11 @@ impl Browse {
         }
         let mut collections = Vec::new();
         let mut membership: BTreeMap<ItemRef, Vec<String>> = BTreeMap::new();
-        let mut pdfs = BTreeSet::new();
+        let mut pdfs: BTreeSet<_> = listed
+            .iter()
+            .filter(|(_, files)| files.iter().any(is_local_pdf))
+            .map(|(item, _)| item.clone())
+            .collect();
         for object in objects {
             match object {
                 LibraryObject::Collection(collection) if review.resolve(&collection.id) == Some(&collection.id) => {
@@ -385,8 +398,7 @@ impl Browse {
                     }
                 }
                 LibraryObject::Attachment(attachment)
-                    if attachment.media_type == "application/pdf"
-                        && review.resolve(&attachment.id) == Some(&attachment.id) =>
+                    if is_local_pdf(attachment) && review.resolve(&attachment.id) == Some(&attachment.id) =>
                 {
                     pdfs.extend(attachment.parent.iter().cloned());
                 }
@@ -548,7 +560,15 @@ impl Browse {
                 author: if full { author } else { capped(&author, 240) },
                 year,
                 details: if full {
-                    fields::details(record, words, objects, review, &sources, &origins)
+                    fields::details(
+                        record,
+                        words,
+                        objects,
+                        review,
+                        &sources,
+                        &origins,
+                        listed.get(&record.id).map_or(&[], Vec::as_slice),
+                    )
                 } else {
                     vec![]
                 },
@@ -708,18 +728,6 @@ mod fields;
 
 fn stale_edit() -> EngineError {
     EngineError::because(ErrorCode::BadInput, ErrorReason::AdditionChanged)
-}
-
-impl Work {
-    /// Only a live committed reference can open the copy owned by this profile.
-    pub(super) fn library_pdf(&self, item: &ItemRef) -> Result<Option<String>, EngineError> {
-        let Some((path, _)) = LocalLibrary::saved_pdf(&self.settings, item, None, &self.cancel)? else {
-            return Ok(None);
-        };
-        url::Url::from_file_path(path)
-            .map(|uri| Some(uri.into()))
-            .map_err(|()| ErrorCode::BadInput.into())
-    }
 }
 
 mod changes;

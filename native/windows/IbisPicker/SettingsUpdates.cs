@@ -15,6 +15,7 @@ internal sealed class SettingsUpdates
     private sealed record StatusRow(SettingsCard Card, TextBlock State, Button Press, HyperlinkButton Notes);
 
     private readonly List<StatusRow> statuses = [];
+    private SettingsStatusState[] states = [];
     private ToggleSwitch? checks;
     private Action<string>? showChannel;
     private readonly List<SettingsCard> choiceCards = [];
@@ -37,8 +38,9 @@ internal sealed class SettingsUpdates
     private static string Text(string id, string value) => SettingsDeclaration.Text(id, value);
 
     /// <summary>The status card: what the last check found, with the one action due.</summary>
-    internal Button Status(SettingsCard card, string label, string helpLine)
+    internal Button Status(SettingsCard card, string label, string helpLine, SettingsStatusState[] declared)
     {
+        states = declared;
         var help = new TextBlock { Text = helpLine, TextWrapping = TextWrapping.Wrap };
         var state = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var press = new Button();
@@ -126,13 +128,21 @@ internal sealed class SettingsUpdates
     {
         if (managed || busy)
             return;
-        if (shown is { Restart: true })
-            Relaunch();
-        else if (shown?.State is UpdatesState.Available or UpdatesState.Ready)
-            _ = Ask(new UpdatesRequestInstall());
-        else
-            _ = Ask(new UpdatesRequestCheck(true));
+        switch (shown is null ? null : Declared(states, UpdatesStateConverter.Wire(shown.State)).Action?.Id)
+        {
+            case SettingsAction.InstallUpdate:
+                _ = Ask(new UpdatesRequestInstall());
+                break;
+            case SettingsAction.RestartToUpdate:
+                Relaunch();
+                break;
+            default:
+                _ = Ask(new UpdatesRequestCheck(true));
+                break;
+        }
     }
+
+    internal static SettingsStatusState Declared(SettingsStatusState[] states, string id) => states.Single(state => state.Id == id);
 
     private async Task Ask(UpdatesRequest request)
     {
@@ -144,8 +154,8 @@ internal sealed class SettingsUpdates
             card.IsEnabled = false;
         string waiting = request switch
         {
-            UpdatesRequestInstall when shown?.Version is { } version => Text("settings-updates-downloading", version),
-            UpdatesRequestCheck or UpdatesRequestSetChannel => Text("settings-updates-checking"),
+            UpdatesRequestInstall when shown?.Version is { } version => Text(Declared(states, "downloading").Text, version),
+            UpdatesRequestCheck or UpdatesRequestSetChannel => Text(Declared(states, "checking").Text),
             _ => "",
         };
         foreach (var status in statuses)
@@ -225,20 +235,14 @@ internal sealed class SettingsUpdates
         string when = result.CheckedAt is { } at
             ? DateTimeOffset.FromUnixTimeSeconds((long)at).ToLocalTime().ToString("g", SettingsDeclaration.Culture)
             : "";
-        string label = Text(result.State switch
-        {
-            UpdatesState.Available => "settings-updates-install",
-            UpdatesState.Ready when result.Restart => "settings-updates-restart",
-            UpdatesState.Ready => "settings-updates-install",
-            _ => "settings-updates-check-now",
-        });
+        var action = states.Length == 0 ? null : Declared(states, UpdatesStateConverter.Wire(result.State)).Action;
         foreach (var status in statuses)
         {
             status.Card.Visibility = result.Available || result.ManagedBy != null ? Visibility.Visible : Visibility.Collapsed;
-            status.Press.Visibility = result.Available ? Visibility.Visible : Visibility.Collapsed;
+            status.Press.Visibility = result.Available && action is not null ? Visibility.Visible : Visibility.Collapsed;
             status.State.Text = problem ?? result.Text.Replace("{IBIS_VALUE}", when);
-            status.Press.Content = label;
-            status.Press.Style = result.State is UpdatesState.Available or UpdatesState.Ready
+            status.Press.Content = action is null ? null : Text(action.Label);
+            status.Press.Style = action is { Id: not SettingsAction.CheckForUpdates }
                 ? (Style)Application.Current.Resources["AccentButtonStyle"]
                 : null;
             status.Notes.Visibility = result.Notes is null ? Visibility.Collapsed : Visibility.Visible;

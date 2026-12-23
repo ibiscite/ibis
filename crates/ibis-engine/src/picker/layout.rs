@@ -51,14 +51,13 @@ layout! {
     SHEET_HEIGHT = 440 => Mac,
 }
 
-/// Search stays at the top. Results take the space left over by the footer.
-/// A tip and a problem use the same notice line, above the final action.
+/// What stays below the results, top to bottom. Each app pins Search above and gives
+/// the results the space left over. The one message comes first: when it leaves, the
+/// results take its room and the citation and buttons stay where they are.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-pub enum PickerBand {
-    Search,
-    Results,
-    Shelf,
+pub enum PickerFooterBand {
     Notice,
+    Citation,
     Actions,
 }
 
@@ -66,15 +65,12 @@ pub enum PickerBand {
 pub struct PickerFrame {
     pub width: u32,
     pub height: u32,
-    pub bands: [PickerBand; 5],
 }
 
-pub const PICKER_BANDS: [PickerBand; 5] = [
-    PickerBand::Search,
-    PickerBand::Results,
-    PickerBand::Shelf,
-    PickerBand::Notice,
-    PickerBand::Actions,
+pub const PICKER_FOOTER: [PickerFooterBand; 3] = [
+    PickerFooterBand::Notice,
+    PickerFooterBand::Citation,
+    PickerFooterBand::Actions,
 ];
 
 /// The engine's size choice is the only input apart from platform. The shell
@@ -88,11 +84,7 @@ pub const fn picker_frame(platform: Platform, size: PickerSize) -> PickerFrame {
         (_, PickerSize::Compact) => (PICKER_COMPACT_DESKTOP_WIDTH, STANDARD_HEIGHT),
         (_, PickerSize::Standard) => (680, STANDARD_HEIGHT),
     };
-    PickerFrame {
-        width,
-        height,
-        bands: PICKER_BANDS,
-    }
+    PickerFrame { width, height }
 }
 
 /// First to yield through last to yield. Only the shell knows actual text

@@ -131,7 +131,8 @@ pub struct PreviewActRequest {
     pub action: PreviewAction,
     pub page: Option<u32>,
     pub print_pages: Option<Vec<u32>>,
-    pub from_page: Option<u32>,
+    /// The answer for `answer-page`.
+    pub printed: Option<String>,
     pub selection: Option<u64>,
     pub note: Option<String>,
     pub review: Option<PreviewReview>,
@@ -165,7 +166,7 @@ impl PreviewActRequest {
             doc,
             action,
             page: None,
-            from_page: None,
+            printed: None,
             print_pages: None,
             selection: None,
             note: None,
@@ -191,7 +192,6 @@ pub struct PreviewPlaceRequest {
     pub doc: u64,
     pub page: u32,
     pub y: Option<i32>,
-    pub printed: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
