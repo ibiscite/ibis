@@ -202,11 +202,13 @@ pub(crate) fn preview_shortcuts() -> Vec<crate::preview::contract::PreviewShortc
 
 pub(crate) fn preview_shortcuts_for(system: System) -> Vec<crate::preview::contract::PreviewShortcut> {
     let main = if system == System::Macos { "Command" } else { "Control" };
+    // A Mac keeps F3 for Mission Control.
+    let next = if system == System::Macos { "Command+g" } else { "F3" };
     let rows = [
         ("open-preview", "preview-open", format!("{main}+Return")),
         ("find", "preview-find", format!("{main}+f")),
-        ("next-match", "preview-next-match", "F3".to_owned()),
-        ("previous-match", "preview-previous-match", "Shift+F3".to_owned()),
+        ("next-match", "preview-next-match", next.to_owned()),
+        ("previous-match", "preview-previous-match", format!("Shift+{next}")),
         (
             "go-to-page",
             "preview-go-to-page",
