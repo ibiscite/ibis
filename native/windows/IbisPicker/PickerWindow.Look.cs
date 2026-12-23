@@ -1,6 +1,5 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 using Windows.Graphics;
 
@@ -12,10 +11,6 @@ public sealed partial class PickerWindow
     private Density density = Density.Compact;
     private PickerSize pickerSize = PickerSize.Standard;
     private int sizeStep;
-    // Results or a draft have shown since the fresh open.
-    private bool expanded;
-    private ItemsPresenter? resultsPresenter;
-    private double fittedHeight;
 
     private double TextFactor => ScaleFor(textSize);
 
@@ -30,80 +25,24 @@ public sealed partial class PickerWindow
         role.CompareTo(CollapseRole.Sample) <= 0
         && SearchArea.ActualWidth <= LayoutTokens.PickerCompactDesktopWidth * TextFactor * appearance.TextScaleFactor;
 
-    /// <summary>Preferred frame. Its bands grow as WinUI measures their text.</summary>
-    private (double Width, double Height) FrameSize()
+    // Constrain the virtualized list inside the opening frame. On a short
+    // display the outer scroller can still reveal a wrapped footer.
+    private void FitBody(object sender, SizeChangedEventArgs args)
     {
-        if (pickerDialog is not null)
-            return (LayoutTokens.PickerLargeWidth, LayoutTokens.PickerLargeHeight);
-
-        // Auto rows report their desired height even if the scrolling body has run out of space.
-        double bands = Layout.BorderThickness.Top + Layout.BorderThickness.Bottom
-            + SearchArea.DesiredSize.Height + SuggestionArea.DesiredSize.Height + FormatError.DesiredSize.Height
+        double bands = SuggestionArea.DesiredSize.Height + FormatError.DesiredSize.Height
             + PreviewStrip.DesiredSize.Height + CitationFooter.DesiredSize.Height + NoticeBar.DesiredSize.Height;
-        double body = 0;
-        double bodyMinimum = 0;
-        if (EmptyLibrary.Visibility == Visibility.Visible)
-            bodyMinimum = body = EmptyCard.DesiredSize.Height;
-        else if (Results.Visibility == Visibility.Visible && (resultsPresenter ??= Presenter(Results)) is { } presenter)
-        {
-            double padding = Results.Padding.Top + Results.Padding.Bottom;
-            body = presenter.DesiredSize.Height + padding;
-            var row = Results.ItemsPanelRoot?.Children.OfType<ListViewItem>().FirstOrDefault();
-            bodyMinimum = Math.Min(body, (row?.DesiredSize.Height ?? LayoutTokens.PickerCompactRow) + padding);
-        }
-
-        // Bound the virtualized list to the viewport. The outer ScrollViewer
-        // can reveal the footer even if it wraps beyond the available height.
-        double minimum = bands - SearchArea.DesiredSize.Height
-            + (formatOpen || detailsOpen ? LayoutTokens.PickerRow : bodyMinimum);
-        double bodyHeight = Math.Max(BodyViewport.ActualHeight, minimum);
-        if (double.IsNaN(PickerBody.Height) || Math.Abs(PickerBody.Height - bodyHeight) >= 1)
-            PickerBody.Height = bodyHeight;
-
-        bool large = pickerSize == PickerSize.Large;
-        int width = large ? LayoutTokens.PickerLargeWidth
-            : pickerSize == PickerSize.Compact ? LayoutTokens.PickerCompactDesktopWidth : LayoutTokens.PickerDesktopWidth;
-        double least = Math.Max(LayoutTokens.PickerEmptyHeight, bands + bodyMinimum);
-        double limit = Math.Max(least, large ? LayoutTokens.PickerLargeHeight : LayoutTokens.PickerResultsHeight);
-        if (formatOpen || detailsOpen || (expanded && body == 0))
-            return (width, limit);
-        return (width, Math.Clamp(bands + body, least, limit));
+        double minimum = bands + LayoutTokens.PickerRow;
+        double height = Math.Max(BodyViewport.ActualHeight, minimum);
+        if (double.IsNaN(PickerBody.Height) || Math.Abs(PickerBody.Height - height) >= 1)
+            PickerBody.Height = height;
     }
 
-    private static ItemsPresenter? Presenter(DependencyObject parent)
+    private void ApplyFrame(PickerSize size)
     {
-        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
-        {
-            var child = VisualTreeHelper.GetChild(parent, i);
-            if (child is ItemsPresenter presenter)
-                return presenter;
-            if (Presenter(child) is { } found)
-                return found;
-        }
-        return null;
-    }
-
-    /// <summary>Rows, notices and the preview strip change the content's height: follow it.</summary>
-    private void FollowContent()
-    {
-        // A final LayoutUpdated can arrive after WinUI has released the window.
-        if (closing.IsCancellationRequested || AppWindow is not { IsVisible: true })
+        if (size == pickerSize)
             return;
-        double height = FrameSize().Height;
-        if (Math.Abs(height - fittedHeight) < 1)
-            return;
-        fittedHeight = height;
+        pickerSize = size;
         Resize();
-    }
-
-    /// <summary>Refit the frame when the engine changes the size or expansion state.</summary>
-    private void ApplyHeightStep(PickerScreen next)
-    {
-        bool resize = expanded != next.Expanded || pickerSize != next.Size;
-        expanded = next.Expanded;
-        pickerSize = next.Size;
-        if (resize)
-            Resize();
     }
 
     private void ConfigureLook()
@@ -121,7 +60,18 @@ public sealed partial class PickerWindow
         ReferencesBadge.SizeChanged += (_, args) =>
             ReferencesBadge.CornerRadius = Themed.FullRadius(args.NewSize.Height);
         SearchArea.SizeChanged += (_, _) => ShowSearchTools();
-        Layout.LayoutUpdated += (_, _) => FollowContent();
+        Grid.SetRow(SuggestionArea, (int)PickerBand.Search);
+        Grid.SetRow(FormatError, (int)PickerBand.Search);
+        Grid.SetRow(Results, (int)PickerBand.Results);
+        Grid.SetRow(EmptyLibrary, (int)PickerBand.Results);
+        Grid.SetRow(CitationDetailsArea, (int)PickerBand.Results);
+        Grid.SetRow(FormatArea, (int)PickerBand.Results);
+        Grid.SetRow(PreviewStrip, (int)PickerBand.Shelf);
+        Grid.SetRow(NoticeBar, (int)PickerBand.Notice);
+        Grid.SetRow(CitationFooter, (int)PickerBand.Actions);
+        BodyViewport.SizeChanged += FitBody;
+        foreach (var band in PickerBody.Children.OfType<FrameworkElement>())
+            band.SizeChanged += FitBody;
         Results.ContainerContentChanging += (_, args) =>
         {
             if (args.ItemContainer is ListViewItem container)
@@ -205,14 +155,13 @@ public sealed partial class PickerWindow
     private double DisplayScale => Math.Max(1, GetDpiForWindow(Handle) / 96.0);
 
     /// <summary>
-    /// The frame for this step, text size and display, fitted to the usable display less its margin; the list
+    /// The opening frame fitted to the usable display less its margin. The list
     /// gives way first. It keeps its top and horizontal centre, so it never drifts or re-centres vertically.
     /// </summary>
     private void Resize()
     {
         double scale = DisplayScale;
-        var (width, height) = FrameSize();
-        fittedHeight = height;
+        var (width, height) = LayoutTokens.PickerFrame(pickerDialog is null ? pickerSize : PickerSize.Large);
         var work = WorkArea();
         int margin = Pixels(LayoutTokens.PickerInset, scale);
         var size = new SizeInt32(

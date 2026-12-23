@@ -1,4 +1,7 @@
-//! Starting bounds and control minima in native units. Text determines the final size.
+//! Opening bounds and control minima in native units. Text wraps inside the frame.
+
+use crate::settings::declaration::Platform;
+use ibis_core::contract::settings::PickerSize;
 
 use serde::Serialize;
 
@@ -22,14 +25,10 @@ macro_rules! layout {
 
 layout! {
     PICKER_MAC_WIDTH = 640 => Mac,
-    PICKER_DESKTOP_WIDTH = 680 => WindowsAndLinux,
     PICKER_MIN_WIDTH = 320 => Linux,
-    PICKER_EMPTY_HEIGHT = 232 => WindowsAndLinux,
-    PICKER_RESULTS_HEIGHT = 432 => All,
+    PICKER_MIN_HEIGHT = 232 => Linux,
     PICKER_COMPACT_MAC_WIDTH = 560 => Mac,
     PICKER_COMPACT_DESKTOP_WIDTH = 600 => WindowsAndLinux,
-    PICKER_LARGE_WIDTH = 760 => All,
-    PICKER_LARGE_HEIGHT = 600 => All,
     PICKER_HEADER = 56 => WindowsAndLinux,
     PICKER_ROW = 52 => WindowsAndLinux,
     PICKER_COMPACT_ROW = 44 => WindowsAndLinux,
@@ -50,6 +49,50 @@ layout! {
     WELCOME_WIDTH = 760 => All,
     WELCOME_HEIGHT = 520 => All,
     SHEET_HEIGHT = 440 => Mac,
+}
+
+/// Search stays at the top. Results take the space left over by the footer.
+/// A tip and a problem use the same notice line, above the final action.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub enum PickerBand {
+    Search,
+    Results,
+    Shelf,
+    Notice,
+    Actions,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct PickerFrame {
+    pub width: u32,
+    pub height: u32,
+    pub bands: [PickerBand; 5],
+}
+
+pub const PICKER_BANDS: [PickerBand; 5] = [
+    PickerBand::Search,
+    PickerBand::Results,
+    PickerBand::Shelf,
+    PickerBand::Notice,
+    PickerBand::Actions,
+];
+
+/// The engine's size choice is the only input apart from platform. The shell
+/// constrains this opening frame to the work area and text can scroll within it.
+pub const fn picker_frame(platform: Platform, size: PickerSize) -> PickerFrame {
+    const STANDARD_HEIGHT: u32 = 432;
+    let (width, height) = match (platform, size) {
+        (_, PickerSize::Large) => (760, 600),
+        (Platform::MacOS, PickerSize::Compact) => (PICKER_COMPACT_MAC_WIDTH, STANDARD_HEIGHT),
+        (Platform::MacOS, PickerSize::Standard) => (PICKER_MAC_WIDTH, STANDARD_HEIGHT),
+        (_, PickerSize::Compact) => (PICKER_COMPACT_DESKTOP_WIDTH, STANDARD_HEIGHT),
+        (_, PickerSize::Standard) => (680, STANDARD_HEIGHT),
+    };
+    PickerFrame {
+        width,
+        height,
+        bands: PICKER_BANDS,
+    }
 }
 
 /// First to yield through last to yield. Only the shell knows actual text

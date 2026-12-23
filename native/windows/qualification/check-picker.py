@@ -564,7 +564,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         send(lambda: press(ESCAPE), settings)
         wait(lambda: settings not in driver.windows(), "Settings to close")
         wait(lambda: focused(snapshot(), "invented"), "Settings to return to the picker's search")
-        print("UIA verified Settings showed the opening shortcut, Replace Library, and the paste setting, "
+        print("UIA verified Settings showed the opening shortcut, the library, and the paste setting, "
               "and returned focus to the picker search", flush=True)
 
         choose_format("Pandoc")

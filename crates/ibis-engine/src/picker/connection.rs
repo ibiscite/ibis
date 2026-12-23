@@ -2401,7 +2401,6 @@ impl<'a> Connection<'a> {
             remaining_ms: None,
             text,
             kind: PickerNoticeKind::Offer,
-            placement: PickerNoticePlacement::Banner,
             action: Some(PickerNoticeAction::Respond),
             action_label: Some(action_label),
             command: Some(PickerActionId::RespondToNotice),

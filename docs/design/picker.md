@@ -139,13 +139,13 @@ type with, such as Ctrl+Alt on Windows and Linux.
 - The beak leads the citation in a Liquid Glass card above the action row. Click it, press ⌘I, or Tab to it and press Return, to open the [citation details](inspector-and-reader.md#citation-details) in place.
 - The format list sits beside its sample at the same picker width, one line per format, ending on a whole line.
 - The keyboard guide has two columns, cut only between groups. The picker may grow to the Large height while it is open.
-- Standard is fitted to its content up to 432 pt and keeps a 16 pt margin on the display. A short display takes room from the list first. **Larger Picker** in Commands lasts until the picker hides.
+- Standard opens 640 by 432 pt, whatever it shows, and keeps a 16 pt margin on the display. A short display takes room from the list first. **Larger Picker** in Commands lasts until the picker hides.
 - Peek follows the highlighted result, or the reference just added.
 
 ## Native Linux app
 
-The results list uses the height of its rows up to a limit, so the citation and
-the main action sit just below a short list. The window can be resized while the
+The results list takes the room between Search and the action row, so neither
+moves while the person types. The window can be resized while the
 arrow keys move the selection.
 
 ## Review scenarios

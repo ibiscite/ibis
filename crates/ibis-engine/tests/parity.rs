@@ -18,6 +18,20 @@ const SYSTEMS: [(System, Platform, &str); 3] = [
     (System::Linux, Platform::Linux, "gnome"),
 ];
 
+#[test]
+fn picker_frame_keeps_the_search_and_actions_at_opposite_edges() {
+    use ibis_core::contract::settings::PickerSize;
+    use ibis_engine::picker::layout::{PickerBand::*, picker_frame};
+    for size in [PickerSize::Compact, PickerSize::Standard, PickerSize::Large] {
+        let frames = SYSTEMS.map(|(_, platform, _)| picker_frame(platform, size));
+        for frame in frames {
+            assert_eq!(frame.bands, [Search, Results, Shelf, Notice, Actions]);
+            assert_eq!(frame.height, frames[0].height);
+            assert!(frame.width >= frame.height);
+        }
+    }
+}
+
 fn name<T: serde::Serialize>(value: T) -> String {
     serde_json::to_value(value).unwrap().as_str().unwrap().to_owned()
 }

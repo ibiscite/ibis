@@ -36,15 +36,16 @@ space to the field and its error.
 
 ## Picker
 
-Open over the editor with Search focused. Keep the first result and the action
-row steady, and aim for three complete rows when space permits. Row heights are
+Open over the editor with Search focused, at one size that stays the same while
+the person types: Search at the top, the action row at the bottom, and results
+scrolling between them. Aim for three complete rows when space permits. Row heights are
 minimums. The system restores focus after dismissal. Respect the work area and
 the editor's display. Never guess which editor is in front or invent a position
 on Wayland.
 
 | Part | Structure on all three | Windows (WinUI 3) | GNOME (GTK 4, libadwaita) |
 |---|---|---|---|
-| Search | Bird, search text, then small tools while empty and Clear while typing | Native TextBox with its focus indicator | Header bar entry; the window close stays in the header |
+| Search | Bird, search text, then small tools while empty and Clear while typing | Native TextBox with its focus indicator | Header bar entry, with Close on the side the desktop chose |
 | Section headings | Only when they tell groups apart; a lone "Best matches" is not shown | Caption, secondary ink | caption-heading, dim |
 | Result rows | Icon, title, then one byline with the match reason. Trailing: Add or Remove, and Peek, on hover or selection | ListView item, selection pill | ListBox row, accent tint |
 | Citation card | Above the action row: the bird's beak or quote mark, the styled citation, a count when several are chosen, a disclosure. No chips | Card with the brand quote | Card with ibis-quote-symbolic |
@@ -60,8 +61,7 @@ Place messages so that nothing is said twice. [Messages](../patterns.md#messages
 holds the kinds, order and words.
 
 - A blocked library (missing, unreadable or not chosen) owns the body with one fix. Search, the citation and the action row hide.
-- A failed refresh that still has usable references gets one banner under Search.
-- A refused citation, or a copy where a paste was expected, is explained by the citation.
+- A tip, a failed refresh that still has usable references, a refused citation, or a copy where a paste was expected has one place: above the action row.
 - "No matches" keeps its heading, even when another message shows.
 - Standing state is never a message: the main button already says Copy when pasting is off, and Settings › Shortcuts says when the global shortcut is unavailable.
 - A resumed draft says nothing unless the destination app changed; then it offers Start Over.

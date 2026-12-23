@@ -4672,7 +4672,6 @@ struct PickerNotice: Codable, Hashable, Sendable {
     let id: UInt64
     let kind: PickerNoticeKind
     let opening: UInt64
-    let placement: PickerNoticePlacement
     let prompt: NoticePrompt?
     let remainingMs: UInt64?
     let status: PickerStatus?
@@ -4687,7 +4686,6 @@ struct PickerNotice: Codable, Hashable, Sendable {
         case id = "id"
         case kind = "kind"
         case opening = "opening"
-        case placement = "placement"
         case prompt = "prompt"
         case remainingMs = "remaining_ms"
         case status = "status"
@@ -4710,12 +4708,6 @@ enum PickerNoticeKind: String, Codable, Hashable, Sendable {
     case offer = "offer"
     case tip = "tip"
     case remark = "remark"
-}
-
-enum PickerNoticePlacement: String, Codable, Hashable, Sendable {
-    case banner = "banner"
-    case preview = "preview"
-    case card = "card"
 }
 
 struct PickerOpenRequest: Codable, Hashable, Sendable {
@@ -5109,7 +5101,6 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let emptySearchHint: String?
     let enterAction: PickerEnterAction?
     let escapeSteps: [PickerEscapeStep]
-    let expanded: Bool
     let filters: [PickerFilter]
     let formatAccessibilityLabel: String
     let formatContext: String?
@@ -5151,7 +5142,6 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case emptySearchHint = "empty_search_hint"
         case enterAction = "enter_action"
         case escapeSteps = "escape_steps"
-        case expanded = "expanded"
         case filters = "filters"
         case formatAccessibilityLabel = "format_accessibility_label"
         case formatContext = "format_context"

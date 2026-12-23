@@ -2902,7 +2902,7 @@ fn shell_replies_are_captured_for_the_shells() {
     // The day's catalogue tip takes the first opening; dismissed, it leaves
     // later openings free to teach a shortcut.
     let daily = tips.call("library/open", open.clone())["state"]["screen"]["notice"].clone();
-    assert_eq!(daily["placement"], "card");
+    assert_eq!(daily["kind"], "tip");
     let dismissed =
         json!({"intent":"notice-feedback","feedback":"dismissed","opening":daily["opening"],"prompt":daily["prompt"]});
     tips.call("picker/act", dismissed);
@@ -5168,7 +5168,7 @@ fn a_private_picker_refuses_a_citation_from_an_edited_file() {
             assert_eq!(degraded["libraries"][0]["condition"], "ready");
             let no_matches = engine.call("picker/act", json!({"intent":"type","query":"zzqxv"}));
             assert_eq!(no_matches["screen"]["empty"]["kind"], "no-matches");
-            assert_eq!(no_matches["screen"]["notice"]["placement"], "banner");
+            assert_eq!(no_matches["screen"]["notice"]["kind"], "problem");
             assert_eq!(
                 no_matches["screen"]["notice"]["status"]["cause"],
                 "library-refresh-failed"

@@ -200,7 +200,7 @@ final class PickerTests: XCTestCase {
             }
             XCTAssertEqual(store.screen?.deliveryPlan.reason, reason)
             if decision == IbisCopyOnly {
-                XCTAssertEqual(store.engineNotice?.placement, .banner)
+                XCTAssertEqual(store.engineNotice?.kind, .problem)
             } else {
                 XCTAssertEqual(store.engineNotice?.text, store.screen?.deliveryPlan.recovery)
             }
@@ -710,7 +710,7 @@ final class PickerTests: XCTestCase {
             panel.isVisible && panel.searchField?.hasFocus == true
         }
         try await eventually {
-            store.settled && abs(panel.frame.height - ceil(store.contentHeight)) <= 1
+            store.settled && abs(panel.frame.height - store.heightLimit) <= 1
         }
         let openingFrame = panel.frame
         let resultsHeight = store.heightLimit
@@ -763,11 +763,11 @@ final class PickerTests: XCTestCase {
         try send("\u{7f}", key: 51, to: panel)
         try await eventually { store.settled && store.added.isEmpty }
         XCTAssertEqual(store.engineNotice?.kind, .removal, "The notice says what left and how to undo it.")
-        try await eventually { panel.frame.height < resultsHeight - 1 }
+        try await eventually { store.anchors[.status] != nil }
         sampler.cancel()
-        XCTAssertTrue(frames.contains { $0.0.height > openingFrame.height + 1 })
+        XCTAssertFalse(frames.isEmpty)
         for (frame, position) in frames {
-            XCTAssertEqual(frame.maxY, openingFrame.maxY, accuracy: 0.5)
+            XCTAssertEqual(frame, openingFrame)
             XCTAssertEqual(position.x, openingSearch.x, accuracy: 0.5)
             XCTAssertEqual(position.y, openingSearch.y, accuracy: 0.5)
         }
@@ -1110,13 +1110,13 @@ final class PickerTests: XCTestCase {
                                            kind: .library, occurrence: nil, subject: nil, text: "The library could not be refreshed.")
                 store.actOnNotice(PickerNotice(action: .fix, actionLabel: PickerWords.text(.reload), assistantOutput: nil,
                                                command: .reload, dismissible: false, id: 1, kind: .problem,
-                                               opening: 0, placement: .banner, prompt: nil, remainingMs: nil,
+                                               opening: 0, prompt: nil, remainingMs: nil,
                                                status: problem, text: problem.text))
             }),
         ]
         for (control, start) in reload {
             try await panel.focus(control)
-            try await eventually { abs(panel.frame.height - ceil(store.contentHeight)) < 1 }
+            try await eventually { abs(panel.frame.height - store.heightLimit) < 1 }
             let prior = panel.frame
             let delivery = store.deliveryTitle
             let query = try XCTUnwrap(store.anchors[.query])
@@ -1129,7 +1129,7 @@ final class PickerTests: XCTestCase {
             XCTAssertFalse(store.canRun(.format))
             XCTAssertFalse(store.canRun(.deliver))
             try await eventually {
-                store.settled && store.canRun(.deliver) && abs(panel.frame.height - ceil(store.contentHeight)) < 1
+                store.settled && store.canRun(.deliver) && abs(panel.frame.height - store.heightLimit) < 1
             }
             XCTAssertEqual(panel.frame.maxY, prior.maxY, accuracy: 1)
             XCTAssertEqual(try XCTUnwrap(store.anchors[.query]).minY, query.minY, accuracy: 0.5)

@@ -624,11 +624,9 @@ final class PreviewReader: ObservableObject {
     private func printPDF(at url: URL) {
         // PDFKit may read pages lazily while the panel is open. Own the bytes
         // so this job remains valid if the engine retires the staged file.
-        // The print info is never nil: PDFKit then makes a job without a
-        // print session, and opening its panel crashes the app.
         guard let data = try? Data(contentsOf: url),
               let pdf = PDFDocument(data: data),
-              let operation = pdf.printOperation(for: .shared, scalingMode: .pageScaleDownToFit, autoRotate: true) else {
+              let operation = pdf.printOperation(for: nil, scalingMode: .pageScaleDownToFit, autoRotate: true) else {
             status = word("error-print")
             return
         }

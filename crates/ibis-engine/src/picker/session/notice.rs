@@ -2,7 +2,7 @@ use super::PickerStatus;
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::{
     DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerActionId, PickerFix, PickerNotice, PickerNoticeAction,
-    PickerNoticeKind, PickerNoticePlacement, PickerProblemKind,
+    PickerNoticeKind, PickerProblemKind,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -333,7 +333,6 @@ pub(super) fn problem(status: PickerStatus) -> PickerNotice {
         status: Some(status),
         dismissible: false,
         prompt: None,
-        placement: PickerNoticePlacement::Preview,
         opening: 0,
         assistant_output: None,
     }
@@ -352,7 +351,6 @@ pub(super) fn removal(text: String) -> PickerNotice {
         status: None,
         dismissible: false,
         prompt: None,
-        placement: PickerNoticePlacement::Preview,
         opening: 0,
         assistant_output: None,
     }
@@ -375,16 +373,14 @@ pub(super) fn prompt(text: String, prompt: NoticePrompt) -> PickerNotice {
         status: None,
         dismissible: true,
         prompt: Some(prompt),
-        placement: PickerNoticePlacement::Preview,
         opening: 0,
         assistant_output: None,
     }
 }
 
-/// The day's tip, as a card in the picker before anything is typed.
-pub(super) fn card(text: String, prompt: NoticePrompt, command: Option<PickerActionId>) -> PickerNotice {
+/// The day's tip before anything is typed.
+pub(super) fn tip(text: String, prompt: NoticePrompt, command: Option<PickerActionId>) -> PickerNotice {
     PickerNotice {
-        placement: PickerNoticePlacement::Card,
         command,
         ..self::prompt(text, prompt)
     }
@@ -402,7 +398,6 @@ pub(super) fn remark(text: String) -> PickerNotice {
         status: None,
         dismissible: false,
         prompt: None,
-        placement: PickerNoticePlacement::Preview,
         opening: 0,
         assistant_output: None,
     }
@@ -420,7 +415,6 @@ pub(super) fn resumed(text: String) -> PickerNotice {
         status: None,
         dismissible: false,
         prompt: None,
-        placement: PickerNoticePlacement::Preview,
         opening: 0,
         assistant_output: None,
     }
@@ -447,7 +441,6 @@ pub(super) fn copy_notice(text: String, fix: Option<PickerFix>) -> PickerNotice 
         status,
         dismissible: false,
         prompt: None,
-        placement: PickerNoticePlacement::Preview,
         opening: 0,
         assistant_output: None,
     }
