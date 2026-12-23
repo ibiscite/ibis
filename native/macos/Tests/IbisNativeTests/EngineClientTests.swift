@@ -76,16 +76,14 @@ final class EngineClientTests: XCTestCase {
               result='{"kind":"page","value":{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","indicator":"xiv","description":"Page xiv"}}' ;;
             *loose.pdf*)
               result='{"kind":"open","value":{"doc":2,"identity":"loose","handle_key":"loose","cite_enabled":true,"link_label":"Link","pages":9,"title":"loose.pdf","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
-            *'"preview/act"'*'"action":"resume"'*)
-              result='{"kind":"effect","relabeled":[],"value":{"kind":"added"}}' ;;
-            *'"preview/act"'*'"doc":2'*)
-              result='{"kind":"link","value":{"cancel_label":"Cancel","confirm_enabled":true,"confirm_label":"Link","count_label":"","create_enabled":true,"create_label":"Create","create_selected":true,"doc":2,"empty":"","query":"","rows":[],"search_label":"Find","title":"Link","turn":1}}' ;;
             *'"preview/link"'*)
               result='{"kind":"linked","doc":2,"reference":{"library":"atlas","key":"tides"},"resume":true,"title":"Tides","zotero":false}' ;;
             *'"preview/act"'*)
               case "$request" in *'"page":7'*) ;; *) exit 7 ;; esac
               ask='{"kind":"ask","page":7,"question":"What number is printed?"'
               case "$request" in
+                *'"action":"resume"'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"added"}}' ;;
+                *'"doc":2'*) result='{"kind":"link","value":{"cancel_label":"Cancel","confirm_enabled":true,"confirm_label":"Link","count_label":"","create_enabled":true,"create_label":"Create","create_selected":true,"doc":2,"empty":"","query":"","rows":[],"search_label":"Find","title":"Link","turn":1}}' ;;
                 *'"action":"cite"'*) result='{"kind":"effect","relabeled":[],"value":'"$ask"'}}' ;;
                 *'"printed":"xiv"'*)
                   touch remembered
