@@ -1,11 +1,11 @@
 //! Connection-scoped handles for the native preview window and Peek.
 use super::contract::{
-    PreviewActRequest as Act, PreviewAction as Action, PreviewAnchor, PreviewCatalogueWord, PreviewDocument as Opened,
-    PreviewEffect as Effect, PreviewFindMode as FindMode, PreviewFindRequest as Find, PreviewHit, PreviewHits,
-    PreviewOpenRequest as Open, PreviewOutline, PreviewPageReply, PreviewPageRequest as PageRequest,
-    PreviewPlaceRequest as Place, PreviewPoint as Point, PreviewReply as Reply, PreviewSelectRequest as Select,
-    PreviewSelection, PreviewSelectionMode as Mode, PreviewSelectionPage, PreviewTargetRequest as Target, PreviewTile,
-    PreviewTileRequest as TileRequest,
+    PreviewActRequest as Act, PreviewAction as Action, PreviewAnchor, PreviewCatalogueWord, PreviewCommand,
+    PreviewCommandNeeds, PreviewDocument as Opened, PreviewEffect as Effect, PreviewFindMode as FindMode,
+    PreviewFindRequest as Find, PreviewHit, PreviewHits, PreviewOpenRequest as Open, PreviewOutline, PreviewPageReply,
+    PreviewPageRequest as PageRequest, PreviewPlaceRequest as Place, PreviewPoint as Point, PreviewReply as Reply,
+    PreviewSelectRequest as Select, PreviewSelection, PreviewSelectionMode as Mode, PreviewSelectionPage,
+    PreviewTargetRequest as Target, PreviewTile, PreviewTileRequest as TileRequest,
 };
 use super::*;
 use crate::{
@@ -20,6 +20,7 @@ use ibis_core::contract::{
 use ibis_sources::pdf::citable_label;
 use serde_json::Value;
 use std::{collections::BTreeMap, io::Write, sync::OnceLock};
+use unicode_segmentation::UnicodeSegmentation as _;
 
 const SEARCH_PAGES: u32 = 2;
 const LABEL_SEARCH_PAGES: u32 = 64;
@@ -138,6 +139,36 @@ fn number(params: &Value, key: &str) -> Result<u64, EngineError> {
 
 fn word(id: &str, args: &[(&str, &str)]) -> String {
     catalogue::text(id, None, args).unwrap_or_else(|| id.to_owned())
+}
+
+/// What the Reader's menu offers, wherever it opens. The shells draw it.
+fn commands() -> Vec<PreviewCommand> {
+    use PreviewCommandNeeds as Needs;
+    [
+        (Action::Copy, "preview-copy", Needs::Text, false),
+        (
+            Action::CopyWithCitation,
+            "preview-copy-with-citation",
+            Needs::Text,
+            true,
+        ),
+        (Action::CiteSelection, "preview-cite-selection", Needs::Selection, true),
+        (Action::Highlight, "preview-highlight", Needs::Selection, false),
+        (Action::ReadPage, "preview-page-text", Needs::Page, false),
+        (Action::Passages, "preview-passages", Needs::Page, false),
+        (Action::Print, "preview-print", Needs::Page, false),
+        (Action::Share, "preview-share", Needs::Page, false),
+        (Action::Open, "preview-open-in", Needs::Page, false),
+        (Action::Zotero, "preview-open-zotero", Needs::Zotero, false),
+    ]
+    .into_iter()
+    .map(|(action, title, needs, cites)| PreviewCommand {
+        action,
+        title: crate::catalogue::text(title, None, &[]).unwrap_or_default(),
+        needs,
+        cites,
+    })
+    .collect()
 }
 
 fn words() -> Vec<PreviewCatalogueWord> {
@@ -281,6 +312,7 @@ impl Shell {
             ShellMethod::PreviewKeys => {
                 return Ok(Reply::Keys {
                     shortcuts: crate::keys::preview_shortcuts(),
+                    commands: commands(),
                 });
             }
             ShellMethod::PreviewWords => return Ok(Reply::Words { words: words() }),
@@ -413,7 +445,7 @@ impl Shell {
                     PreviewWork::Inspect {
                         start,
                         end,
-                        text: matches!(select.mode, Mode::Text),
+                        text: !matches!(select.mode, Mode::Region),
                     },
                     ReplyTo::Select(select),
                 )
@@ -899,6 +931,10 @@ impl Shell {
             (ReplyTo::Select(select), PreviewResult::Inspected(pages)) => {
                 let selection = select_pages(id, &select, &pages);
                 view.pages.extend(pages.into_iter().map(|(page, _)| (page.page, page)));
+                if matches!(select.mode, Mode::Word | Mode::Line) && selection.rects.is_empty() {
+                    view.selection = None;
+                    return Ok(Reply::Empty {});
+                }
                 let (from, to, unknown) = view.range(selection.first, selection.last);
                 let result = Reply::Selection {
                     value: PreviewSelection {
@@ -1474,6 +1510,33 @@ fn find_page(query: &str, page: u32, words: &PageText, hits: &mut Vec<PreviewHit
     }
 }
 
+/// Whether a click at this point means this character, not the blank paper around it.
+fn beside(rect: PreviewRect, point: Point) -> bool {
+    let reach = (rect.bottom - rect.top) / 2;
+    (rect.left - reach..=rect.right + reach).contains(&point.x)
+        && (rect.top - reach..=rect.bottom + reach).contains(&point.y)
+}
+
+/// The character, word or line around one character, as a half-open range of characters.
+fn unit(text: &str, mode: Mode, index: usize) -> (usize, usize) {
+    let around = |pieces: &mut dyn Iterator<Item = &str>| {
+        let mut start = 0;
+        for piece in pieces {
+            let end = start + piece.chars().count();
+            if index < end {
+                return (start, end);
+            }
+            start = end;
+        }
+        (index, index + 1)
+    };
+    match mode {
+        Mode::Word => around(&mut text.split_word_bounds()),
+        Mode::Line => around(&mut text.split_inclusive('\n')),
+        Mode::Text | Mode::Region => (index, index + 1),
+    }
+}
+
 fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]) -> Selection {
     let mut text = Vec::new();
     let mut rects = Vec::new();
@@ -1489,17 +1552,22 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
                 right: select.from.x.max(select.to.x).clamp(0, page.width),
                 bottom: end.map_or(page.height, |p| p.y).clamp(0, page.height),
             }],
-            Mode::Text => {
+            Mode::Text | Mode::Word | Mode::Line => {
                 let Some(words) = words else {
                     continue;
                 };
+                let clicked = !matches!(select.mode, Mode::Text);
                 let near = |point: Point| {
                     words
                         .chars
                         .iter()
+                        .zip(words.text.chars())
                         .enumerate()
-                        .filter_map(|(index, c)| {
-                            c.rect.map(|r| {
+                        .filter_map(|(index, (c, character))| {
+                            let rect = c
+                                .rect
+                                .filter(|r| !clicked || (!character.is_whitespace() && beside(*r, point)));
+                            rect.map(|r| {
                                 let dx = i64::from(point.x) - i64::from(r.left + (r.right - r.left) / 2);
                                 let dy = i64::from(point.y) - i64::from(r.top + (r.bottom - r.top) / 2);
                                 (index, dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy)))
@@ -1508,9 +1576,19 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
                         .min_by_key(|(_, distance)| *distance)
                         .map(|(index, _)| index)
                 };
-                let first = start.and_then(near).unwrap_or(0);
-                let last = end.and_then(near).unwrap_or(words.chars.len().saturating_sub(1));
-                let (lo, hi) = (first.min(last), first.max(last) + 1);
+                let index = |point: Option<Point>, edge: usize| match point {
+                    Some(point) => near(point).or((!clicked).then_some(edge)),
+                    None => Some(edge),
+                };
+                let (Some(first), Some(last)) = (index(start, 0), index(end, words.chars.len().saturating_sub(1)))
+                else {
+                    continue;
+                };
+                let (lo, hi) = (first.min(last), first.max(last));
+                let (lo, hi) = (
+                    unit(&words.text, select.mode, lo).0,
+                    unit(&words.text, select.mode, hi).1,
+                );
                 text.push(
                     words
                         .text
@@ -2021,6 +2099,76 @@ mod tests {
         assert_eq!(selected.text, "αβ");
         assert_eq!(selected.rects[0].rects, [a, b]);
         assert_eq!(hit.rects, [a, b]);
+    }
+
+    #[test]
+    fn a_click_selects_the_word_or_line_under_it_and_nothing_on_blank_paper() {
+        let page = PageInfo {
+            page: 1,
+            width: 600_000,
+            height: 800_000,
+            rotation: 0,
+            label: None,
+        };
+        // Ten points a character, one line under the other.
+        let content = "It isn't pier 35.\nÉté clair";
+        let (mut left, mut top) = (0, 0);
+        let chars = content
+            .chars()
+            .map(|c| {
+                if c == '\n' {
+                    (left, top) = (0, 20_000);
+                    return PreviewChar {
+                        rect: None,
+                        font_size: 12000,
+                    };
+                }
+                left += 10_000;
+                PreviewChar {
+                    rect: Some(PreviewRect {
+                        left: left - 10_000,
+                        top,
+                        right: left,
+                        bottom: top + 12_000,
+                    }),
+                    font_size: 12000,
+                }
+            })
+            .collect();
+        let pages = [(
+            page,
+            Some(PageText {
+                text: content.into(),
+                chars,
+                runs: vec![],
+            }),
+        )];
+        let select = |mode, (x1, y1), (x2, y2)| {
+            let select = Select {
+                doc: 1,
+                from: Point { page: 1, x: x1, y: y1 },
+                to: Point { page: 1, x: x2, y: y2 },
+                mode,
+            };
+            select_pages(1, &select, &pages)
+        };
+        let click = |mode, at| select(mode, at, at).text;
+        assert_eq!(click(Mode::Word, (55_000, 6_000)), "isn't");
+        assert_eq!(click(Mode::Word, (105_000, 6_000)), "pier");
+        assert_eq!(click(Mode::Word, (5_000, 26_000)), "Été");
+        assert_eq!(click(Mode::Line, (105_000, 6_000)), "It isn't pier 35.");
+        assert_eq!(
+            select(Mode::Word, (105_000, 6_000), (55_000, 26_000)).text,
+            "pier 35.\nÉté clair"
+        );
+        // A click on the space means the nearest word, and the margin means none.
+        assert_eq!(click(Mode::Word, (24_000, 6_000)), "It");
+        assert!(select(Mode::Word, (400_000, 6_000), (400_000, 6_000)).rects.is_empty());
+        assert!(
+            select(Mode::Line, (400_000, 400_000), (400_000, 400_000))
+                .rects
+                .is_empty()
+        );
     }
 
     #[test]

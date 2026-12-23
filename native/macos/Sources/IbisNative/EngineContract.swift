@@ -5513,6 +5513,20 @@ struct PreviewWireCatalogueWord: Codable, Hashable, Sendable {
     let text: String
 }
 
+struct PreviewWireCommand: Codable, Hashable, Sendable {
+    let action: PreviewWireAction
+    let cites: Bool
+    let needs: PreviewWireCommandNeeds
+    let title: String
+}
+
+enum PreviewWireCommandNeeds: String, Codable, Hashable, Sendable {
+    case page = "page"
+    case selection = "selection"
+    case text = "text"
+    case zotero = "zotero"
+}
+
 struct PreviewWireDocRequest: Codable, Hashable, Sendable {
     let doc: UInt64
 }
@@ -5731,7 +5745,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
     case text(value: PdfRenderPageText)
     case selection(value: PreviewWireSelection)
     case effect(value: PreviewWireEffect)
-    case keys(shortcuts: [PreviewWireShortcut])
+    case keys(commands: [PreviewWireCommand], shortcuts: [PreviewWireShortcut])
     case words(words: [PreviewWireCatalogueWord])
 
     private enum CodingKeys: String, CodingKey {
@@ -5742,6 +5756,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
         case retry = "retry"
         case title = "title"
         case value = "value"
+        case commands = "commands"
         case shortcuts = "shortcuts"
         case words = "words"
     }
@@ -5761,7 +5776,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
         case "text": self = .text(value: try container.decode(PdfRenderPageText.self, forKey: .value))
         case "selection": self = .selection(value: try container.decode(PreviewWireSelection.self, forKey: .value))
         case "effect": self = .effect(value: try container.decode(PreviewWireEffect.self, forKey: .value))
-        case "keys": self = .keys(shortcuts: try container.decode([PreviewWireShortcut].self, forKey: .shortcuts))
+        case "keys": self = .keys(commands: try container.decode([PreviewWireCommand].self, forKey: .commands), shortcuts: try container.decode([PreviewWireShortcut].self, forKey: .shortcuts))
         case "words": self = .words(words: try container.decode([PreviewWireCatalogueWord].self, forKey: .words))
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown PreviewWireReply")
         }
@@ -5807,8 +5822,9 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
         case let .effect(value):
             try container.encode("effect", forKey: .kind)
             try container.encode(value, forKey: .value)
-        case let .keys(shortcuts):
+        case let .keys(commands, shortcuts):
             try container.encode("keys", forKey: .kind)
+            try container.encode(commands, forKey: .commands)
             try container.encode(shortcuts, forKey: .shortcuts)
         case let .words(words):
             try container.encode("words", forKey: .kind)
@@ -5850,7 +5866,9 @@ struct PreviewWireSelection: Codable, Hashable, Sendable {
 
 enum PreviewWireSelectionMode: String, Codable, Hashable, Sendable {
     case text = "text"
+    case line = "line"
     case region = "region"
+    case word = "word"
 }
 
 struct PreviewWireSelectionPage: Codable, Hashable, Sendable {

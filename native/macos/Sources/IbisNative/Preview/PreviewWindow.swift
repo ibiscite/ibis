@@ -60,6 +60,7 @@ final class PreviewReader: ObservableObject {
     private var selectTask: Task<Void, Never>?
     private var actTask: Task<Void, Never>?
     private var keys: [PreviewClient.Shortcut] = []
+    @Published private var catalogue: [PreviewWireCommand] = []
     private var nextJump = 0
     private var citeAnchor: Int?
     private var compactOpening = false
@@ -146,7 +147,11 @@ final class PreviewReader: ObservableObject {
                 }
             }
         }
-        Task { [weak self, client] in self?.keys = (try? await client.shortcuts()) ?? [] }
+        Task { [weak self, client] in
+            guard let known = try? await client.keys(), let self else { return }
+            self.keys = known.shortcuts
+            self.catalogue = known.commands
+        }
     }
 
     func close(rememberPlace: Bool = true) {
@@ -374,6 +379,46 @@ final class PreviewReader: ObservableObject {
             guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
             self.selection = reply
         }
+    }
+
+    /// The core's command list for this PDF, in two groups: the selection, then the document.
+    var commands: [[PreviewWireCommand]] {
+        let shown = catalogue.filter { $0.needs != .zotero || document?.zotero == true }
+        return [shown.filter { $0.needs == .selection || $0.needs == .text },
+                shown.filter { $0.needs == .page || $0.needs == .zotero }]
+    }
+
+    func allows(_ command: PreviewWireCommand) -> Bool {
+        guard isReady, !command.cites || canCite else { return false }
+        return switch command.needs {
+        case .page, .zotero: true
+        case .selection: selection != nil
+        case .text: selection?.text.isEmpty == false
+        }
+    }
+
+    func run(_ command: PreviewWireCommand) {
+        guard allows(command) else { return }
+        if command.action == .highlight {
+            if let selection { saveHighlight(id: selection.id) }
+        } else {
+            let takesSelection = command.needs == .text || command.needs == .selection || command.action == .share
+            act(command.action, withSelection: takesSelection)
+        }
+    }
+
+    func menu() -> NSMenu? {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for group in commands where !group.isEmpty {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            for command in group {
+                let item = PickerMenuItem(command.title) { [weak self] in self?.run(command) }
+                item.isEnabled = allows(command)
+                menu.addItem(item)
+            }
+        }
+        return menu.items.isEmpty ? nil : menu
     }
 
     func act(_ action: PreviewAction, withSelection: Bool = false, fromPage: Int? = nil,
@@ -733,22 +778,12 @@ private struct PreviewRoot: View {
                         Label(reader.word("zoom"), systemImage: "plus.magnifyingglass")
                     }
                     Menu {
-                        Button(reader.word("copy")) { reader.act(.copy, withSelection: true) }
-                            .disabled(reader.selection?.text.isEmpty != false)
-                        Button(reader.word("copy-with-citation")) { reader.act(.copyWithCitation, withSelection: true) }
-                            .disabled(reader.selection?.text.isEmpty != false || !reader.canCite)
-                        Button(reader.word("cite-selection")) { reader.act(.citeSelection, withSelection: true) }
-                            .disabled(reader.selection == nil || !reader.canCite)
-                        Button(reader.word("page-text")) { reader.act(.readPage) }
-                        Button(reader.word("highlight")) {
-                            if let selection = reader.selection { reader.saveHighlight(id: selection.id) }
-                        }.disabled(reader.selection == nil)
-                        Button(reader.word("passages")) { reader.act(.passages) }
-                        Button(reader.word("print")) { reader.act(.print) }
-                        Button(reader.word("share")) { reader.act(.share, withSelection: reader.selection != nil) }
-                        Divider()
-                        Button(reader.word("open-in")) { reader.act(.open) }
-                        if reader.document?.zotero == true { Button(reader.word("open-zotero")) { reader.act(.zotero) } }
+                        ForEach(Array(reader.commands.enumerated()), id: \.offset) { index, group in
+                            if index > 0 { Divider() }
+                            ForEach(group, id: \.action) { command in
+                                Button(command.title) { reader.run(command) }.disabled(!reader.allows(command))
+                            }
+                        }
                     } label: {
                         Label(PickerWords.text(.actionsTitle), systemImage: "ellipsis.circle")
                     }
@@ -852,7 +887,7 @@ private struct PreviewRoot: View {
                 loadTile: { try await reader.client.tile($0, in: document.doc) },
                 loadText: { try await reader.client.text($0, in: document.doc) },
                 onPlace: reader.remember, onSelection: reader.setSelection,
-                onFit: { reader.fittedScale = $0 }, onZoom: { reader.zoom = $0 })
+                onFit: { reader.fittedScale = $0 }, onZoom: { reader.zoom = $0 }, menu: reader.menu)
                 .id(document.doc)
         } else if reader.error != nil {
             PreviewOpenFailureView(reader: reader, compact: false)
@@ -874,7 +909,7 @@ private struct PreviewRoot: View {
                 .labelStyle(.iconOnly)
             Button(reader.word("next-match"), systemImage: "chevron.down") { reader.stepMatch(1) }
                 .labelStyle(.iconOnly)
-            Button(PickerWords.text(.closeWindow), systemImage: "xmark") { reader.showFind = false }
+            Button(PickerWords.text(.readerCloseFind), systemImage: "xmark") { reader.showFind = false }
                 .labelStyle(.iconOnly)
         }
         .padding(DesignTokens.gapRelated)
