@@ -3348,11 +3348,11 @@ preview-inferred = 推断值
 preview-choose-file = 选择 PDF…
 preview-copied = 已复制
 preview-no-printed-page = 此 PDF 中没有印刷页码为 { $page } 的页面
+preview-several-printed-pages = 有多个页面的印刷页码为 { $page }
 preview-go-to-pdf-page = 前往 PDF 第 { $page } 页
 preview-shortcuts = 在预览中
 preview-zoom = 缩放
 preview-pdf-page = PDF 第 { $page } 页
-preview-printed-not-found = 此 PDF 中没有印刷页码为 { $page } 的页面
 
 home-my-library = 我的文献库
 home-local-save = 保存

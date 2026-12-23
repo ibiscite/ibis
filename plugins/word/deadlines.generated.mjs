@@ -62,6 +62,7 @@ export const deadlineMs = {
   "preview/release": 10000,
   "preview/text": 10000,
   "preview/find": 10000,
+  "preview/go-to": 10000,
   "preview/select": 10000,
   "preview/act": 10000,
   "preview/link": 10000,

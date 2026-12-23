@@ -28,11 +28,13 @@ impl PageInfo {
         (1..=100_000_000).contains(&self.width)
             && (1..=100_000_000).contains(&self.height)
             && matches!(self.rotation, 0 | 90 | 180 | 270)
-            && self
-                .label
-                .as_ref()
-                .is_none_or(|s| !s.is_empty() && s.len() <= 1024 && !s.contains(char::is_control))
+            && self.label.as_deref().is_none_or(valid_label)
     }
+}
+
+/// An empty label says nothing.
+pub fn valid_label(label: &str) -> bool {
+    !label.is_empty() && label.len() <= 1024 && !label.contains(char::is_control)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

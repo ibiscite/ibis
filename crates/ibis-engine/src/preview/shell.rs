@@ -4,11 +4,12 @@ use crate::picker::connection::{LibrarySession, Selection as LibrarySelection};
 
 use super::contract::{
     PreviewActRequest as Act, PreviewAction as Action, PreviewAnchor, PreviewCatalogueWord, PreviewCommand,
-    PreviewCommandNeeds, PreviewDocument as Opened, PreviewEffect as Effect, PreviewFindMode as FindMode,
-    PreviewFindRequest as Find, PreviewHit, PreviewHits, PreviewOpenRequest as Open, PreviewOutline, PreviewPageReply,
-    PreviewPageRequest as PageRequest, PreviewPlaceRequest as Place, PreviewPoint as Point, PreviewReply as Reply,
-    PreviewSelectRequest as Select, PreviewSelection, PreviewSelectionMode as Mode, PreviewSelectionPage,
-    PreviewTargetRequest as Target, PreviewTile, PreviewTileRequest as TileRequest,
+    PreviewCommandNeeds, PreviewDocument as Opened, PreviewEffect as Effect, PreviewFindRequest as Find, PreviewGoTo,
+    PreviewGoToRequest as GoToRequest, PreviewHit, PreviewHits, PreviewOpenRequest as Open, PreviewOutline,
+    PreviewPageChoice, PreviewPageChoices, PreviewPageReply, PreviewPageRequest as PageRequest,
+    PreviewPlaceRequest as Place, PreviewPoint as Point, PreviewReply as Reply, PreviewSelectRequest as Select,
+    PreviewSelection, PreviewSelectionMode as Mode, PreviewSelectionPage, PreviewTargetRequest as Target, PreviewTile,
+    PreviewTileRequest as TileRequest,
 };
 use super::*;
 use crate::{
@@ -30,7 +31,6 @@ use std::{
 use unicode_segmentation::UnicodeSegmentation as _;
 
 const SEARCH_PAGES: u32 = 2;
-const LABEL_SEARCH_PAGES: u32 = 64;
 const MAX_SELECTION_PAGES: u32 = 16;
 
 enum ReplyTo {
@@ -49,9 +49,9 @@ enum ReplyTo {
     Outline,
     Find {
         query: String,
-        mode: FindMode,
         end: u32,
     },
+    GoTo(String),
     Select(Select),
     Act(Act),
     Link(Act),
@@ -100,6 +100,8 @@ struct View {
     labeled: BTreeMap<String, BTreeSet<u32>>,
     print: Option<(u64, tempfile::TempPath)>,
     labels: Option<Vec<Option<String>>>,
+    /// The number every page shows, once a printed page was asked for.
+    shown: Option<Vec<Option<String>>>,
 }
 
 /// Citing another page meanwhile must not move where this citation begins.
@@ -283,12 +285,9 @@ fn words() -> Vec<PreviewCatalogueWord> {
         "preview-inferred",
         "preview-choose-file",
         "preview-copied",
-        "preview-no-printed-page",
-        "preview-go-to-pdf-page",
         "preview-shortcuts",
         "preview-zoom",
         "preview-pdf-page",
-        "preview-printed-not-found",
         "reader-region",
     ];
     let args = [
@@ -420,21 +419,28 @@ impl Shell {
                     return Err(ErrorCode::BadInput.into());
                 }
                 let query = find.query.trim().to_lowercase();
-                let text = matches!(find.mode, FindMode::Text);
-                let batch = if text { SEARCH_PAGES } else { LABEL_SEARCH_PAGES };
-                let end = count.min(from + batch);
+                let end = count.min(from + SEARCH_PAGES);
                 (
                     PreviewWork::Inspect {
                         start: from + 1,
                         end,
-                        text,
+                        text: true,
                     },
-                    ReplyTo::Find {
-                        query,
-                        mode: find.mode,
-                        end,
-                    },
+                    ReplyTo::Find { query, end },
                 )
+            }
+            ShellMethod::PreviewGoTo => {
+                let GoToRequest { printed, .. } = decode(params)?;
+                let printed = printed.trim();
+                if printed.is_empty() || printed.len() > 512 {
+                    return Err(ErrorCode::BadInput.into());
+                }
+                if view.shown.is_some() {
+                    return Ok(Reply::GoTo {
+                        value: view.go_to(printed, count),
+                    });
+                }
+                (PreviewWork::Shown, ReplyTo::GoTo(printed.to_owned()))
             }
             ShellMethod::PreviewSelect => {
                 let mut select: Select = decode(params)?;
@@ -911,18 +917,20 @@ impl Shell {
                     .as_ref()
                     .and_then(|places| places.reader_place(&source.place_key(), &info.revision));
                 view.offset = remembered.and_then(|(_, offset)| offset);
-                let inferred = requested
-                    .as_deref()
-                    .and_then(|label| label.parse::<i32>().ok())
-                    .zip(view.offset)
-                    .and_then(|(label, offset)| u32::try_from(i64::from(label) - i64::from(offset)).ok())
-                    .filter(|page| (1..=info.pages).contains(page));
+                if let Some(labels) = info.shown.clone() {
+                    view.show(labels);
+                }
+                let (named, choose) = match requested.filter(|_| info.at.is_none()) {
+                    Some(printed) => match view.go_to(&printed, info.pages) {
+                        PreviewGoTo::Page { page } => (Some(page), None),
+                        PreviewGoTo::Choose { value } => (None, Some(value)),
+                    },
+                    None => (info.at, None),
+                };
                 let remembered_place = remembered
                     .map(|(place, _)| place)
                     .filter(|place| (1..=info.pages).contains(&place.page));
-                let at = info
-                    .at
-                    .or(inferred)
+                let at = named
                     .map(|page| PreviewPlace { page, y: 0 })
                     .or(remembered_place)
                     .unwrap_or(PreviewPlace { page: 1, y: 0 });
@@ -972,7 +980,7 @@ impl Shell {
                         anchor,
                         peek_open_label: peek.map(|_| word("preview-open-window", &[])),
                         zotero,
-                        requested_missing: requested.filter(|_| info.at.or(inferred).is_none()),
+                        choose,
                     }),
                 };
                 view.opening = id;
@@ -1009,30 +1017,14 @@ impl Shell {
             (ReplyTo::Outline, PreviewResult::Contents { entries, inferred }) => Ok(Reply::Outline {
                 value: PreviewOutline { entries, inferred },
             }),
-            (ReplyTo::Find { query, mode, end }, PreviewResult::Inspected(pages)) => {
+            (ReplyTo::Find { query, end }, PreviewResult::Inspected(pages)) => {
                 let count = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
                 let mut hits = Vec::new();
                 for (info, text) in pages {
-                    view.keep(info.clone());
-                    match mode {
-                        FindMode::Text => {
-                            if let Some(text) = text.as_ref() {
-                                find_page(&query, info.page, text, &mut hits);
-                            }
-                        }
-                        FindMode::PrintedPage => {
-                            // A label on several pages is not citable, but each can be gone to.
-                            let own = || info.label.as_deref().and_then(citable_label);
-                            let label = view.label(info.page).or_else(own);
-                            if let Some(label) = label.filter(|label| label.to_lowercase() == query) {
-                                hits.push(PreviewHit {
-                                    place: PreviewPlace { page: info.page, y: 0 },
-                                    rects: vec![],
-                                    snippet: label,
-                                });
-                            }
-                        }
+                    if let Some(text) = text.as_ref() {
+                        find_page(&query, info.page, text, &mut hits);
                     }
+                    view.keep(info);
                 }
                 Ok(Reply::Hits {
                     value: PreviewHits {
@@ -1115,6 +1107,13 @@ impl Shell {
                     return self.dispatch(pending.doc, turn, ReplyTo::Cite, Some(id));
                 }
                 Ok(reply)
+            }
+            (ReplyTo::GoTo(printed), PreviewResult::Shown(labels)) => {
+                let count = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
+                view.show(labels);
+                Ok(Reply::GoTo {
+                    value: view.go_to(&printed, count),
+                })
             }
             (ReplyTo::Act(act), PreviewResult::Labels(labels)) => {
                 view.labels = Some(labels);
@@ -1310,7 +1309,7 @@ impl View {
     /// The number printed on `page`: from the PDF, else as a person read it,
     /// else counted from a page a person read. What a page shows is what citing it writes.
     fn label(&self, page: u32) -> Option<String> {
-        let own = self.pages.get(&page).and_then(|info| info.label.as_deref());
+        let own = self.own_label(page);
         let listed = match &self.labels {
             Some(labels) => labels.get((page - 1) as usize).cloned().flatten(),
             None => own.and_then(citable_label),
@@ -1327,13 +1326,64 @@ impl View {
         })
     }
 
+    /// The label the PDF itself gives `page`, whether or not a citation can carry it.
+    fn own_label(&self, page: u32) -> Option<&str> {
+        let listed = || self.shown.as_ref()?.get((page - 1) as usize)?.as_deref();
+        self.pages
+            .get(&page)
+            .and_then(|info| info.label.as_deref())
+            .or_else(listed)
+    }
+
+    /// Where a printed page number leads. A label on several pages names none
+    /// for a citation, but a person can still choose among them.
+    fn go_to(&self, printed: &str, count: u32) -> PreviewGoTo {
+        let printed = printed.trim();
+        let wanted = printed.to_lowercase();
+        // What the pages show, and the numbers a person gave or that count from them.
+        let mut pages: BTreeSet<u32> = pages_shown(self.shown.as_deref().unwrap_or_default(), printed).collect();
+        pages.extend((1..=count).filter(|page| self.label(*page).is_some_and(|label| label.to_lowercase() == wanted)));
+        let mut pages: Vec<u32> = pages.into_iter().collect();
+        let message = match pages[..] {
+            [page] => return PreviewGoTo::Page { page },
+            [] => {
+                pages.extend(printed.parse().ok().filter(|page| (1..=count).contains(page)));
+                word("preview-no-printed-page", &[("page", printed)])
+            }
+            _ => word("preview-several-printed-pages", &[("page", printed)]),
+        };
+        let choices = pages.into_iter().map(|page| PreviewPageChoice {
+            page,
+            label: word("preview-go-to-pdf-page", &[("page", &page.to_string())]),
+        });
+        let value = PreviewPageChoices {
+            message,
+            choices: choices.collect(),
+        };
+        PreviewGoTo::Choose { value }
+    }
+
     /// Keeps a page that was read. A label it shares changes how those pages show.
     fn keep(&mut self, info: PageInfo) {
         if let Some(label) = &info.label {
-            let pages = self.labeled.entry(label.clone()).or_default();
-            self.renumbered |= pages.insert(info.page) && pages.len() > 1;
+            self.share(info.page, label);
         }
         self.pages.insert(info.page, info);
+    }
+
+    fn share(&mut self, page: u32, label: &str) {
+        let pages = self.labeled.entry(label.to_owned()).or_default();
+        self.renumbered |= pages.insert(page) && pages.len() > 1;
+    }
+
+    /// Keeps the number every page shows.
+    fn show(&mut self, labels: Vec<Option<String>>) {
+        for (page, label) in (1..).zip(&labels) {
+            if let Some(label) = label {
+                self.share(page, label);
+            }
+        }
+        self.shown = Some(labels);
     }
 
     /// Answers with a page, and keeps what the window now shows for it.
@@ -2073,6 +2123,7 @@ mod tests {
                     first: Err(RenderError::Page),
                     at: None,
                     hit: None,
+                    shown: None,
                 })),
                 ..View::default()
             }
@@ -2203,6 +2254,7 @@ mod tests {
                 first: Err(RenderError::Page),
                 at: None,
                 hit: None,
+                shown: None,
             })),
             labels: Some(vec![None, None, Some("xiv".into())]),
             selection: Some(Selection {

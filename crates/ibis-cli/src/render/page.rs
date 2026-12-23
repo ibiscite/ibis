@@ -6,6 +6,11 @@ pub(super) struct Page<'a> {
     crop: PdfRect,
 }
 
+/// The label the PDF gives a page.
+pub(super) fn label(page: &PdfPage) -> Option<String> {
+    page.label().filter(|label| valid_label(label)).map(String::from)
+}
+
 fn fixed(value: f32) -> i32 {
     (value * 1000.).round() as i32
 }
@@ -22,10 +27,7 @@ impl<'a> Page<'a> {
             width: fixed(page.width().value),
             height: fixed(page.height().value),
             rotation: page.rotation().map_err(|_| RenderError::Page)?.as_degrees() as u16,
-            label: page
-                .label()
-                .filter(|s| !s.is_empty() && s.len() <= 1024 && !s.contains(char::is_control))
-                .map(String::from),
+            label: label(&page),
         };
         if !info.valid() {
             return Err(RenderError::Page);

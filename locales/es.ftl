@@ -3619,11 +3619,11 @@ preview-inferred = Inferido
 preview-choose-file = Elegir PDF…
 preview-copied = Copiado
 preview-no-printed-page = Ninguna página de este PDF lleva impreso el número { $page }
+preview-several-printed-pages = Varias páginas llevan impreso el número { $page }
 preview-go-to-pdf-page = Ir a la página { $page } del PDF
 preview-shortcuts = En la vista previa
 preview-zoom = Zoom
 preview-pdf-page = Página { $page } del PDF
-preview-printed-not-found = Ninguna página de este PDF lleva impreso el número { $page }
 
 home-my-library = Mi biblioteca
 home-local-save = Guardar

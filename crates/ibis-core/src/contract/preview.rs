@@ -209,10 +209,38 @@ pub struct PreviewDocument {
     pub cite_enabled: bool,
     pub pages: u32,
     pub first: Option<PreviewPageReply>,
-    pub requested_missing: Option<String>,
+    /// What to show when the requested printed page is not one page.
+    pub choose: Option<PreviewPageChoices>,
     pub anchor: PreviewAnchor,
     pub peek_open_label: Option<String>,
     pub zotero: bool,
+}
+
+/// Where the number printed on a page leads.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+#[schemars(rename = "PreviewWireGoTo")]
+pub enum PreviewGoTo {
+    Page { page: u32 },
+    Choose { value: PreviewPageChoices },
+}
+
+/// No page or several pages have the number asked for. A window shows the
+/// message and one button for each choice, if there are any.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWirePageChoices")]
+pub struct PreviewPageChoices {
+    pub message: String,
+    pub choices: Vec<PreviewPageChoice>,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWirePageChoice")]
+pub struct PreviewPageChoice {
+    pub page: u32,
+    pub label: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -370,6 +398,9 @@ pub enum PreviewReply {
     },
     Hits {
         value: PreviewHits,
+    },
+    GoTo {
+        value: PreviewGoTo,
     },
     Text {
         value: PageText,

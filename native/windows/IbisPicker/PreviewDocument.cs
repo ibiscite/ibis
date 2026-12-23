@@ -9,7 +9,7 @@ internal sealed record WinPreviewPlace(uint Page, int Y = 0)
 internal sealed record WinPreviewPage(uint Page, int Width, int Height, int Rotation, string? Label, string Indicator, string Description);
 internal sealed record WinPreviewDoc(object Connection, ulong Doc, string Identity, string HandleKey, string Title, string? Authors, string? Year,
     uint Pages, WinPreviewPage? First,
-    string? RequestedMissing, ItemRef? Reference, PreviewWireAnchor Anchor, string? PeekOpenLabel, bool Zotero,
+    PreviewWirePageChoices? Choose, ItemRef? Reference, PreviewWireAnchor Anchor, string? PeekOpenLabel, bool Zotero,
     string? LinkLabel, bool CiteEnabled)
 {
     internal WinPreviewPlace OpenAt => WinPreviewPlace.From(Anchor.Place);
