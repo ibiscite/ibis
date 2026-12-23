@@ -472,6 +472,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     private func showPicker(for request: PickerOpening) {
         guard request.shouldShow, !updates.restarting, !panel.pickerIsOpen else { return }
+        shortcuts.enableRegistration()
         summonPicker()
     }
 

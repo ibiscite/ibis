@@ -138,7 +138,13 @@ public sealed partial class PickerWindow
             () => OpenIbisWindow(), () => ShowPopup(forceForeground: true));
         welcomeWindow = window;
         ApplyAppearance(window);
-        window.Closed += (_, _) => welcomeWindow = null;
+        window.Closed += (_, _) =>
+        {
+            welcomeWindow = null;
+            // Skipping the practice page must not leave the shortcut off.
+            if (!closing.IsCancellationRequested)
+                EnableWelcomeShortcut();
+        };
         UpdateSettingsRows(discovered: libraryDiscovery is not null);
         BringForward(window, fromShortcut);
     }
@@ -478,7 +484,7 @@ public sealed partial class PickerWindow
             peekOverride = null;
             UpdatePeek();
         }
-        if (!state.FirstRun || openingTried || ShortcutRegistered)
+        if (!state.FirstRun || openingTried || ShortcutRegistered || (AppWindow.IsVisible && welcomeWindow is null))
             UseOpeningShortcut(state.Shortcut ?? OpeningShortcut.Default);
         if (settingsReadProblem is not null)
         {
