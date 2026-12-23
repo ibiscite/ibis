@@ -1165,6 +1165,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "pdfium-render",
+ "proptest",
  "rcgen",
  "rustls",
  "semver",

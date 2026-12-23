@@ -139,7 +139,6 @@ enum PickerWord {
     case noFormats
     case noLibrarySelected
     case noticeRestartAction
-    case ocrIdentity
     case ocrLanguage
     case ocrUnavailable
     case open
@@ -1176,7 +1175,6 @@ enum PickerWords {
             .noFormats: "لا تنسيقات مطابقة",
             .noLibrarySelected: "مكتبة Ibis",
             .noticeRestartAction: "أعد التشغيل للتحديث",
-            .ocrIdentity: "يحتاج Windows إلى إصدار Ibis المُحزّم لقراءة الصور. اكتب ما تريد البحث عنه.",
             .ocrLanguage: "ثبّت التعرّف على النصوص للغتك في إعدادات Windows أو اكتب ما تريد البحث عنه.",
             .ocrUnavailable: "تعذّرت على Windows قراءة هذه الصورة. اكتب ما تريد البحث عنه.",
             .open: "افتح Ibis",
@@ -2145,7 +2143,6 @@ enum PickerWords {
             .noFormats: "No matching formats",
             .noLibrarySelected: "Ibis Library",
             .noticeRestartAction: "Restart to Update",
-            .ocrIdentity: "Windows needs the packaged version of Ibis to read images. Type your search instead.",
             .ocrLanguage: "Install text recognition for your language in Windows Settings, or type your search.",
             .ocrUnavailable: "Windows couldn’t read this image. Type your search instead.",
             .open: "Open Ibis",
@@ -3114,7 +3111,6 @@ enum PickerWords {
             .noFormats: "No hay formatos coincidentes",
             .noLibrarySelected: "Biblioteca de Ibis",
             .noticeRestartAction: "Reiniciar para actualizar",
-            .ocrIdentity: "Para leer imágenes, Windows necesita la versión empaquetada de Ibis. Escribe tu búsqueda.",
             .ocrLanguage: "Instala el reconocimiento de texto para tu idioma en Configuración de Windows o escribe tu búsqueda.",
             .ocrUnavailable: "Windows no pudo leer esta imagen. Escribe tu búsqueda.",
             .open: "Abrir Ibis",
@@ -4083,7 +4079,6 @@ enum PickerWords {
             .noFormats: "該当する形式はありません。",
             .noLibrarySelected: "Ibis ライブラリ",
             .noticeRestartAction: "再起動してアップデート",
-            .ocrIdentity: "画像を読み取るにはパッケージ版の Ibis が必要です。検索語を入力してください。",
             .ocrLanguage: "Windows の設定で言語に対応する文字認識をインストールするか、検索語を入力してください。",
             .ocrUnavailable: "Windows で画像を読み取れませんでした。検索語を入力してください。",
             .open: "Ibisを開く",
@@ -5052,7 +5047,6 @@ enum PickerWords {
             .noFormats: "没有匹配的格式",
             .noLibrarySelected: "Ibis 文献库",
             .noticeRestartAction: "重新启动以更新",
-            .ocrIdentity: "Windows 需要打包版 Ibis 才能识别图片。请手动输入搜索词。",
             .ocrLanguage: "请在 Windows 设置中安装适用于你的语言的文字识别功能，或手动输入搜索词。",
             .ocrUnavailable: "Windows 无法识别此图片。请手动输入搜索词。",
             .open: "打开 Ibis",
