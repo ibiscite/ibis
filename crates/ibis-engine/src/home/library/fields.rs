@@ -323,7 +323,7 @@ pub(super) fn form(
     original: Option<HomeLibraryItem>,
     key_only: bool,
 ) -> RecordForm {
-    let get = |id: &str| words.get(id);
+    let word = |id: &str| words.get(id);
     let saved = prior
         .map(|r| field(r, "type"))
         .filter(|t| !t.is_empty())
@@ -367,7 +367,7 @@ pub(super) fn form(
                 || !TYPES.contains(&item_type.as_str());
             RecordField {
                 id: id.into(),
-                label: get(label),
+                label: word(label),
                 value,
                 control,
                 visible,
@@ -379,7 +379,7 @@ pub(super) fn form(
         .map(|r| {
             let mut keys = extra(r);
             if !r.aliases.is_empty() {
-                keys.insert(format!("{} ({})", get("record-aliases"), r.aliases.join(", ")));
+                keys.insert(format!("{} ({})", word("record-aliases"), r.aliases.join(", ")));
             }
             keys.extend(r.identifiers.iter().map(|id| id.kind.to_uppercase()));
             keys
@@ -403,7 +403,7 @@ pub(super) fn form(
             .iter()
             .map(|&(role, _, label)| RecordRoleChoice {
                 role,
-                label: get(label),
+                label: word(label),
             })
             .collect(),
         people: people
@@ -411,27 +411,27 @@ pub(super) fn form(
             .map(|person| RecordCreator { person, problem: None })
             .collect(),
         words: RecordWords {
-            kind: get("peek-type"),
-            people: get("record-people"),
-            details: get("picker-details"),
-            longer: get("record-longer"),
-            person: get("record-person"),
-            organization: get("record-organization"),
-            role: get("record-role"),
-            family: get("record-family"),
-            given: get("record-given"),
-            name: get("home-local-name"),
-            add_person: get("record-add-person"),
-            remove: get("session-remove"),
-            up: get("record-up"),
-            down: get("record-down"),
-            save: get(if editing {
+            kind: word("peek-type"),
+            people: word("record-people"),
+            details: word("picker-details"),
+            longer: word("record-longer"),
+            person: word("record-person"),
+            organization: word("record-organization"),
+            role: word("record-role"),
+            family: word("record-family"),
+            given: word("record-given"),
+            name: word("home-local-name"),
+            add_person: word("record-add-person"),
+            remove: word("session-remove"),
+            up: word("record-up"),
+            down: word("record-down"),
+            save: word(if editing {
                 "record-save"
             } else {
                 "picker-online-confirm-save"
             }),
-            cancel: get("home-cancel"),
-            heading: get(if editing {
+            cancel: word("home-cancel"),
+            heading: word(if editing {
                 "home-local-edit"
             } else {
                 "home-add-reference"

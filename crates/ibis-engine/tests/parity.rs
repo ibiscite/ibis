@@ -505,7 +505,7 @@ fn every_message_asked_for_by_name_exists() {
         .filter_map(|line| line.split_once(" =").map(|(id, _)| id))
         .collect();
     let ask = regex::Regex::new(
-        r#"(?:\b(?:say|word|word_with|counted|count_in|pack_word|cli|Word|Text)|words?\.get|[^.\w](?:get|w)|\.button|Page::new)\(\s*(?:[\w.&]+,\s*)?"([a-z][a-z0-9]*(?:-[a-z0-9]+)+)""#,
+        r#"(?:\b(?:say|word|word_with|counted|count_in|pack_word|cli|Word|Text)|words?\.get|[^.\w]w|\.button|Page::new)\(\s*(?:[\w.&]+,\s*)?"([a-z][a-z0-9]*(?:-[a-z0-9]+)+)""#,
     )
     .unwrap();
     let mut asked = 0;
