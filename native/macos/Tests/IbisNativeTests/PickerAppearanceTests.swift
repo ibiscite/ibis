@@ -107,7 +107,7 @@ final class PickerAppearanceTests: XCTestCase {
 
         func resultsLaidOut(_ count: Int) -> Bool {
             store.rows.count == count && Set(store.measurements.rows.keys) == Set(store.rows.map(\.id))
-                && abs(store.measurements.list.height - store.resultsHeight) < 0.5
+                && abs(store.measurements.chromeHeight + store.measurements.list.height - store.heightLimit) < 1
         }
 
         try await eventually { store.settled && store.libraryReady && fitted() && store.anchors[.query] != nil }

@@ -53,12 +53,16 @@ struct PickerView: View {
                         .anchor(.emptyBody)
                         .anchor(.results)
                 }
+                Spacer(minLength: 0)
             } else if store.showsList {
+                // The layout gives the list what search and footer leave. A height worked out
+                // from their measured sizes could feed back into those sizes.
                 ResultsList(store: store)
-                    .frame(height: store.resultsHeight)
+                    .frame(minHeight: store.firstRowHeight, maxHeight: .infinity)
                     .anchor(.results)
+            } else {
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
             VStack(spacing: 0) {
                 // Outside the list, so a long list never scrolls the card away from its row.
                 if store.showsList, let row = store.flaggedRow, let flag = row.flag {

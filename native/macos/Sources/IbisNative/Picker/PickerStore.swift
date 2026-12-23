@@ -573,11 +573,8 @@ final class PickerStore: ObservableObject {
         showsCitationShelf && screen?.shelf != nil && !citationShelfPending && !isOpening && !isDelivering
     }
 
-    var resultsHeight: CGFloat {
-        // The enclosing scroll view can reveal the footer below the first result.
-        let first = rows.first.flatMap { measurements.rows[$0.id] }?.maxY ?? 1
-        return max(first, heightLimit - measurements.chromeHeight)
-    }
+    /// The least the list shows. Past that, the enclosing scroll view reveals the footer.
+    var firstRowHeight: CGFloat { rows.first.flatMap { measurements.rows[$0.id] }?.maxY ?? 1 }
 
     var resultsLayout: PickerResultsLayout { currentLayout() }
 
