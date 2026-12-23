@@ -351,8 +351,7 @@ pub struct EntryRequest {
     pub item: ItemSelector,
 }
 
-/// A reference's attachments: what each is and whether its text can be read
-/// (decision 0055).
+/// A reference's attachments: what each is and whether its text can be read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OutlineRequest {

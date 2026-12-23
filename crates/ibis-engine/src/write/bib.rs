@@ -76,7 +76,7 @@ pub(crate) fn target(path: &Path) -> Result<Target, WriteError> {
         return Err(WriteProblem::Invalid.into());
     }
     let resolved = std::fs::canonicalize(path).map_err(|_| WriteProblem::Unreadable)?;
-    // One writer for each file (0079): Better BibTeX would replace the change.
+    // One writer for each file: Better BibTeX would replace the change.
     if ibis_sources::zotero_source::kept_by_better_bibtex(&resolved) {
         return Err(WriteProblem::KeptByBetterBibtex.into());
     }

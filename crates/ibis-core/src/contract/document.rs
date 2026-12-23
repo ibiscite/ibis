@@ -1,4 +1,4 @@
-//! What reading a manuscript returns (decision 0060). The readers run only
+//! What reading a manuscript returns. The readers run only
 //! in the document child; these are the answers the engine checks and uses.
 
 use super::Locator;

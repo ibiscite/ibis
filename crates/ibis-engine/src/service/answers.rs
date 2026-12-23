@@ -1,4 +1,4 @@
-//! The engine function behind each row of the method table (decision 0057):
+//! The engine function behind each row of the method table:
 //! written by hand, routed by the table.
 use super::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,

@@ -1,5 +1,5 @@
-//! Which format a citation uses, decided once for every front end
-//! (decision 0042): the writing chosen for this app, then this app's format,
+//! Which format a citation uses, decided once for every front end:
+//! the writing chosen for this app, then this app's format,
 //! then your format for this kind of app, then a suggestion for the kind.
 //!
 //! Your format is two values: a key syntax for LaTeX, Markdown, Obsidian and
@@ -11,7 +11,7 @@
 //! level won, for the picker's header ("MLA · for Word", "Thesis").
 //!
 //! In a browser the website in front stands in for the app when Ibis could
-//! read it (decision 0031): its own format, then what the destination table
+//! read it: its own format, then what the destination table
 //! says it is, so Overleaf gets LaTeX keys while Google Docs keeps your
 //! style. A site Ibis does not list falls back to the browser. Projects stay
 //! with the app: an address never selects one.

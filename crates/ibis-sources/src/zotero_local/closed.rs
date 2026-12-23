@@ -170,7 +170,7 @@ pub struct ClosedNote {
 }
 
 /// One attachment of an item, with the page counts Zotero recorded when it
-/// indexed the file (decision 0055). Its title is library text.
+/// indexed the file. Its title is library text.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ClosedAttachment {
     /// Check of Zotero's item revision and full-text index metadata.
@@ -386,7 +386,7 @@ pub fn resident_folder(path: &Path) -> Result<PathBuf, ClosedError> {
 
 /// The text Zotero cached for attachment `key` of the data directory `data`,
 /// or `None` when Zotero cached none. Only a regular local file is read, in
-/// at most ten seconds, and the text stays in memory (decision 0036).
+/// at most ten seconds, and the text stays in memory.
 pub fn read_text_cache(
     data: &Path,
     key: &str,

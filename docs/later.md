@@ -40,7 +40,7 @@ On Mac, check packaged locales and App Intents with
 - Have two independent models per language review meaning, variables,
   register, terminology and button length. Record disagreements and outcomes
   in the glossaries and follow up with fluent speakers.
-- Check the picker, Settings, all seven Welcome pages, menu bar or tray,
+- Check the picker, Settings, every Welcome step, menu bar or tray,
   a toast and a change comparison at 200% text on all three systems.
   Check the preview label in the active language, in Word's Document
   Preferences and in Writer's menu. Reinstall the Writer add-on after

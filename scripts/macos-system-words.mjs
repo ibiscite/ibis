@@ -2,7 +2,7 @@
 // Checks a built Ibis.app against native/macos/SystemWords.json: every string
 // the App Intents metadata names has English words under that key, with the
 // same English the Swift source gives as its default, and every word is
-// used by the metadata or the Swift source (decision 0080).
+// used by the metadata or the Swift source.
 //
 //   node scripts/macos-system-words.mjs path/to/Ibis.app
 import { execFileSync } from "node:child_process";

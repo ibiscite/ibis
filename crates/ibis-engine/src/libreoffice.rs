@@ -278,11 +278,11 @@ fn extension() -> Vec<u8> {
     } else {
         "Ibis".to_owned()
     };
-    let say = |key: &str| crate::catalogue::say(language, &format!("libreoffice-addon-{key}"), &[("kind", "{kind}")]);
+    let addon = |key: &str| crate::catalogue::say(language, &format!("libreoffice-addon-{key}"), &[("kind", "{kind}")]);
     // XML text: the menu file keeps its markup.
     let xml = |text: String| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let mut words: serde_json::Map<String, serde_json::Value> =
-        WORDS.iter().map(|key| ((*key).to_owned(), say(key).into())).collect();
+        WORDS.iter().map(|key| ((*key).to_owned(), addon(key).into())).collect();
     let word = |id: &str| crate::catalogue::say(language, id, &[]);
     for (key, id) in [
         ("step-restyle", "picker-word-restyle"),
@@ -340,11 +340,11 @@ fn extension() -> Vec<u8> {
             let text = text
                 .replace("@VERSION@", &version)
                 .replace("@TITLE@", &xml(title.clone()))
-                .replace("@ADD_CITATION@", &xml(say("add-citation")))
-                .replace("@ADD_BIBLIOGRAPHY@", &xml(say("add-bibliography")))
-                .replace("@RESTYLE@", &xml(say("restyle")))
-                .replace("@LOCATOR@", &xml(say("locator")))
-                .replace("@REFRESH@", &xml(say("refresh")))
+                .replace("@ADD_CITATION@", &xml(addon("add-citation")))
+                .replace("@ADD_BIBLIOGRAPHY@", &xml(addon("add-bibliography")))
+                .replace("@RESTYLE@", &xml(addon("restyle")))
+                .replace("@LOCATOR@", &xml(addon("locator")))
+                .replace("@REFRESH@", &xml(addon("refresh")))
                 .replace("@REFRESH_LIBRARY@", &xml(word("word-pane-refresh-library")));
             (*name, text)
         })

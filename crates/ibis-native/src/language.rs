@@ -1,4 +1,4 @@
-//! The language a shell speaks before its engine starts (decision 0080).
+//! The language a shell speaks before its engine starts.
 use ibis_core::contract::Language;
 use std::path::Path;
 

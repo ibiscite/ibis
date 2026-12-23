@@ -11,7 +11,7 @@ public sealed partial class IbisWindow
     private static void Describe(ButtonBase button, HomeAction action)
     {
         AutomationProperties.SetAutomationId(button, action.LabelId);
-        AutomationProperties.SetName(button, action.AccessibleName);
+        AutomationProperties.SetName(button, action.Label);
         AutomationProperties.SetHelpText(button, action.Help);
         ToolTipService.SetToolTip(button, action.Help);
     }
@@ -144,7 +144,7 @@ public sealed class FindingRow(HomeFinding finding, bool primary = false) : INot
 
     public string? FixLabel => Finding.Action?.Label;
     public string ActionId => Finding.Action?.LabelId ?? "";
-    public string ActionName => Finding.Action?.AccessibleName ?? "";
+    public string ActionName => Finding.Action?.Label ?? "";
     public string ActionHelp => Finding.Action?.Help ?? "";
     public Visibility FixVisibility => Finding.Action is null || Preview is not null ? Visibility.Collapsed : Visibility.Visible;
     public string? RenamePreview => Finding.Action?.Target is HomeTargetRename rename ? $"\u2212 {rename.Before}\n+ {rename.After}" : null;

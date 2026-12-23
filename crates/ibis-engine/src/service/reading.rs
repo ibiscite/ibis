@@ -1,4 +1,4 @@
-//! Reading a reference's attachments (decision 0055): what they are, a few of
+//! Reading a reference's attachments: what they are, a few of
 //! their pages, and short passages that hold some words.
 //!
 //! Text comes from the source, held in memory for one call; nothing is written.
@@ -824,7 +824,7 @@ fn restrict_printed_pages(parent: &SnapshotObject, text: &mut DocumentText) {
         && !pages.as_str().is_some_and(|pages| pages.trim().is_empty())
     {
         // All three methods see the same filtered labels. Unconfirmed or
-        // unrecognized ranges cannot authorize a citation (0036).
+        // unrecognized ranges cannot authorize a citation.
         text.cite_pages = text.cite_pages.take().and_then(|mut labels| {
             for label in &mut labels {
                 if label

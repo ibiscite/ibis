@@ -33,20 +33,13 @@ impl Words {
             Rename { to, .. } => self.with(key, &[("key", to)]),
             _ => self.get(key),
         };
-        let label = text(id);
-        let description = text(help);
         HomeAction {
-            target,
             revision,
             consent,
             label_id: id.into(),
-            short_label_id: id.into(),
-            accessible_name_id: id.into(),
-            help_id: help.into(),
-            short_label: label.clone(),
-            accessible_name: label.clone(),
-            label,
-            help: description,
+            label: text(id),
+            help: text(help),
+            target,
         }
     }
 }

@@ -15,8 +15,7 @@ scripts/native-macos.sh run --file crates/ibis-engine/resources/samples.csljson 
 ```
 
 The interface is SwiftUI over the system's own parts, with AppKit for the
-panel, its glass, native menus, the hot key and focused text fields
-,
+panel, its glass, native menus, the hot key and focused text fields,
 [the native recipe](../../docs/design/macos.md#the-native-recipe)).
 The engine owns the picker session: the query, results, highlight, the
 references added with their details, the format and the preview. Sources are
@@ -24,8 +23,8 @@ grouped by job: `App/` (launch, hot key, review states), `Engine/` (the daemon
 client), `Picker/` (`PickerStore` sends intents and keeps the latest state,
 `PickerCommands` the commands and native menus, `PickerPanel` the window and
 keys, `PeekPanel` the Quick Look-style preview, `PickerView` draws),
-`Settings/`, `Setup/` (the paste permission alert and its guide) and `Shared/` (`SystemGlass`, the
-text field).
+`Settings/`, `Setup/` (the paste permission alert and its guide) and `Shared/` (what the
+windows share, such as panel placement, notices and the text field).
 
 Open `target/native-macos/shots/gallery.html` to review the picker, Settings
 and first run in light and dark. Each capture runs in an isolated profile
@@ -210,8 +209,7 @@ both signatures, run this block from the checkout root with generated notices.
   scripts/dev.sh package "$notices" "$out"
   python3 scripts/verify-packages.py "$out" "${IBIS_MACOS_TARGET:-aarch64-apple-darwin}" "$notices" \
     --version "$IBIS_RELEASE_VERSION" --build "$IBIS_RELEASE_VERSION+$(git rev-parse HEAD | cut -c1-7)" \
-    --product Ibis --identifier com.ibiscite.ibis.native --native-updater
-)
+    --product Ibis --identifier com.ibiscite.ibis.native --native-updater)
 ```
 
 To check that the build number increased, pass the preceding bundle's

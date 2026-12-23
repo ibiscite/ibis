@@ -257,7 +257,10 @@ static async Task<PickerLaunch> CheckActivation()
     var launch = PickerLaunch.Parse(["--reference", reference]);
     if (launch != new PickerLaunch(reference, Kind: LaunchKind.Reference))
         throw new Exception("Expected a reference activation.");
-    PickerLaunch?[] requests = [null, reader, document, cold, launch];
+    var preview = PickerLaunch.Parse(["--preview", pdf, "--page", "3", "--file", "atlas.bib"]);
+    if (preview != new PickerLaunch(pdf, "3", LibraryFile: "atlas.bib"))
+        throw new Exception("Lost the Reader's explicit library.");
+    PickerLaunch?[] requests = [null, reader, document, cold, launch, preview];
     foreach (bool accept in new[] { false, true })
     {
         string pipe = "ibis-invented-" + Guid.NewGuid().ToString("N");
@@ -398,9 +401,7 @@ static void CheckTaggedReplies()
           "cancellable":false,"id":1,"running":false,"status":"Done","result":{
           "report":{"files":[],"message":"Check","findings":[
             {"kind":"citation","text":"Rename","action":{
-              "revision":1,"consent":"review","label":"Use new","label_id":"home-fix-rename",
-              "short_label":"Use new","short_label_id":"home-fix-rename","help":"Use new","help_id":"home-fix-rename",
-              "accessible_name":"Use new","accessible_name_id":"home-fix-rename",
+              "revision":1,"consent":"review","label":"Use new","label_id":"home-fix-rename","help":"Use new",
               "target":{"after":"new","before":"old","from":"old","line":1,"path":"draft.tex","to":"new","command":"{{{fix}}}"}
             }}
           ]},"outcome":"{{{outcome}}}"}},"kind":"job"}}
@@ -462,6 +463,39 @@ static void CheckPreviewReplies()
     var reply = PickerEngine.ReplyResult(opened.RootElement, 7).Deserialize(EngineMethods.PreviewOpen.Reply);
     if (reply is not PreviewWireReplyStarted { Job: 42 })
         throw new Exception("Expected the preview job from an unordered reply.");
+
+    const string proposal = """
+        {"value":{"doc":4,"turn":2,"title":"Link","search_label":"Search","query":"tide","count_label":"1 result",
+          "rows":[{"title":"Invented Tides","byline":"B. Reed","source":"Atlas","reason":"Matching title"}],
+          "chosen":0,"create_enabled":true,"create_selected":false,"create_label":"Create",
+          "confirm_label":"Link","confirm_enabled":true,"cancel_label":"Cancel"},"kind":"link"}
+        """;
+    if (JsonSerializer.Deserialize(proposal, EngineMethods.PreviewAct.Reply) is not PreviewWireReplyLink
+        { Value: { Doc: 4, Turn: 2, Chosen: 0, Rows: [{ Title: "Invented Tides" }], ConfirmEnabled: true } } shown)
+        throw new Exception("Expected a selected Reader proposal.");
+    const string linked = """
+        {"kind":"linked","doc":4,"reference":{"key":"tides","library":"atlas"},
+         "title":"Invented Tides","authors":"B. Reed","year":"2026","zotero":false,"cite_enabled":true}
+        """;
+    if (JsonSerializer.Deserialize(linked, EngineMethods.PreviewLink.Reply) is not PreviewWireReplyLinked
+        { Doc: 4, Reference.Key: "tides", Authors: "B. Reed", Year: "2026", Zotero: false, CiteEnabled: true } binding)
+        throw new Exception("Expected the linked reference on the same Reader document.");
+
+    var rows = shown.Value;
+    if (rows.Confirmation("tide", 2, running: true, composing: false) is not null ||
+        rows.Confirmation("tide", 2, running: false, composing: true) is not null ||
+        rows.Confirmation("tides", 2, false, false) is not null ||
+        rows.Confirmation("tide", 3, false, false) is not null ||
+        rows.Confirmation("tide", 2, false, false) is not { Doc: 4, Turn: 2, Command: PreviewWireLinkCommandConfirm })
+        throw new Exception("Only idle, displayed results may be confirmed.");
+
+    var rendering = new WinPreviewDoc(new object(), 4, "pdf", "loose", "tides.pdf", null, null, 1, null,
+        null, null, new(new(1, 0), "revision"), null, false, "Link", true);
+    var updated = rendering.Linked(binding);
+    if (updated.Identity != rendering.Identity || updated.HandleKey != rendering.HandleKey ||
+        updated.LinkLabel is not null || updated.Title != "Invented Tides" || !rendering.SameHandle(updated) ||
+        rendering.SameHandle(updated with { Doc = 5 }) || rendering.SameHandle(updated with { Connection = new object() }))
+        throw new Exception("An in-flight tile belongs to the open handle across reference changes.");
 
     string[] malformedReplies =
     [

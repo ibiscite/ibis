@@ -1,5 +1,4 @@
-//! EndNote libraries for Ibis: the first source adapter (decision 0056,
-//! step 4). It speaks only the adapter protocol and is served by
+//! EndNote libraries for Ibis: the first source adapter. It speaks only the adapter protocol and is served by
 //! `ibis __source endnote`, so it ships wherever `ibis` does.
 //!
 //! Two routes share one reader and one field mapping, both of EndNote's own

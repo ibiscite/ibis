@@ -22,12 +22,12 @@
 //! assert!(loaded.damaged_keys.contains_key("Broken"));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
-/// Libraries an outside program reads for Ibis (decision 0056, step 4).
+/// Libraries an outside program reads for Ibis.
 pub mod adapter;
 pub mod attachments;
 mod bibdesk;
 mod bibtex;
-/// Edits to a `.bib` file that keep every byte they do not change (decision 0055).
+/// Edits to a `.bib` file that keep every byte they do not change.
 pub use bibtex::edit as bibtex_edit;
 pub use bibtex::tools as bibtex_tools;
 pub mod bookmarks;
@@ -100,7 +100,7 @@ pub enum WarningCode {
     Field,
     WorkLimit,
     InvalidAttachment,
-    /// A folder library's folder holds PDFs no entry names yet (decision 0061).
+    /// A folder library's folder holds PDFs no entry names yet.
     PdfsNotKept,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -236,9 +236,9 @@ pub enum SourceCapability {
     KeyAliases,
     KeyConflicts,
     /// Attachments whose text an AI app may read once the person allows it
-    /// for this library (decision 0055).
+    /// for this library.
     AttachmentText,
-    /// Changes an AI app proposes and the person confirms in Ibis (decision 0055).
+    /// Changes an AI app proposes and the person confirms in Ibis.
     Proposals,
     /// Each record's original entry as the file wrote it, which `entry` copies.
     OriginalEntries,

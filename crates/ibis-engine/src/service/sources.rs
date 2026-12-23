@@ -5,7 +5,7 @@ pub(crate) use import::LibraryWatch;
 pub(crate) mod picker;
 use super::*;
 pub(super) use crate::integrations::zotero_error;
-use crate::integrations::{self, Choice, Context, FILE, Local, LocalRead, Read, Reader, WatchResult, ZOTERO};
+use crate::integrations::{self, Choice, Context, FILE, Local, Read, Reader, WatchResult, ZOTERO};
 use ibis_os::sync::MutexExt;
 use ibis_sources::adapter::{AdapterError, SourceAdapter};
 use ibis_sources::zotero_source::{Library, LiveError, ZoteroReading, ZoteroSource};
@@ -68,9 +68,6 @@ impl Owners {
             zotero_port: Some(port),
             ..Self::default()
         }
-    }
-    pub(super) fn read_closed(&self) -> bool {
-        self.closed_groups.recover_lock().is_some()
     }
 }
 #[derive(Default)]
@@ -292,7 +289,7 @@ impl Engine {
         };
         let mut expected = base;
         let mut retirement_error = None;
-        let outcome = candidate.read_zotero_observed(LocalRead::Refresh(reload), libraries, profile, cancel, || {
+        let outcome = candidate.read_zotero_observed(reload, libraries, profile, cancel, || {
             let Some(guard) = guard.as_mut() else { return Ok(()) };
             let retirement = (|| {
                 let mut retired = None;
@@ -409,7 +406,7 @@ impl Engine {
         cancel.check()?;
         let operation = self.resources.operation.recover_lock();
         let path = std::path::absolute(path).map_err(|_| error(ErrorCode::BadInput))?;
-        // A folder of PDFs is read as the `.bib` Ibis keeps in it (decision 0061).
+        // A folder of PDFs is read as the `.bib` Ibis keeps in it.
         let asked = path.clone();
         let path = ibis_sources::inspect_io(move || ibis_sources::folder::library_file(&asked))
             .ok_or_else(|| error(ErrorCode::SourceUnavailable))?;
@@ -983,20 +980,9 @@ impl Engine {
         profile: Option<&str>,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
-        self.read_zotero_observed(LocalRead::Refresh(reload), libraries, profile, cancel, || Ok(()))?;
+        self.read_zotero_observed(reload, libraries, profile, cancel, || Ok(()))?;
         self.shared.schedule_zotero_children();
         Ok(())
-    }
-
-    /// Open the committed copy of an explicitly chosen personal Zotero profile.
-    pub fn read_saved_zotero_profile(&self, profile: &str, cancel: &Cancellation) -> Result<(), EngineError> {
-        self.read_zotero_observed(
-            LocalRead::SavedProfile,
-            Some(&[Library::User]),
-            Some(profile),
-            cancel,
-            || Ok(()),
-        )
     }
 
     fn better_bibtex(&self) -> bool {
@@ -1011,7 +997,7 @@ impl Engine {
 
     fn read_zotero_observed(
         &self,
-        read: LocalRead,
+        reload: bool,
         libraries: Option<&[ZoteroLibrary]>,
         profile: Option<&str>,
         cancel: &Cancellation,
@@ -1037,10 +1023,7 @@ impl Engine {
             })
             .transpose()?;
         let state = self.state()?;
-        let read = match read {
-            LocalRead::Refresh(reload) => LocalRead::Refresh(reload || !state.zotero_ready || state.zotero_reread),
-            LocalRead::SavedProfile => LocalRead::SavedProfile,
-        };
+        let reload = reload || !state.zotero_ready || state.zotero_reread;
         let mut guard_error = None;
         let mut began = false;
         let mut on_full = || {
@@ -1058,7 +1041,7 @@ impl Engine {
             Context { cancel, loads: None },
             Local {
                 source: target,
-                read,
+                reload,
                 port: self.resources.zotero_port,
                 #[cfg(test)]
                 discovery: self.resources.zotero_discovery.as_ref(),
@@ -1447,7 +1430,7 @@ mod tests {
     }
 
     #[test]
-    fn closed_profiles_require_a_choice_and_preserve_the_personal_id_in_the_saved_copy() {
+    fn closed_profiles_require_a_choice() {
         let home = crate::test_support::scratch().unwrap();
         // Port zero exercises the unreachable path without contacting a running app.
         let new = invented_profiles(home.path(), 0);
@@ -1460,15 +1443,7 @@ mod tests {
         open(Some("Invented library")).unwrap();
         let listed = engine.libraries().unwrap().libraries;
         assert_eq!(listed.len(), 2);
-        let personal = listed.iter().find(|entry| entry.zotero == Some(Library::User)).unwrap();
         assert_eq!(engine.zotero_groups().unwrap()[0].id, 4321);
-        let saved = new().unwrap();
-        assert!(saved.read_saved_zotero_profile("Other library", &cancel).is_err());
-        saved.read_saved_zotero_profile("Invented library", &cancel).unwrap();
-        let copy = saved.libraries().unwrap().libraries.remove(0);
-        assert_eq!(copy.id, personal.id);
-        assert_eq!(copy.revision, personal.revision);
-        assert_eq!(copy.refresh_reason, Some(ErrorReason::ZoteroSharingOff));
     }
 
     #[test]

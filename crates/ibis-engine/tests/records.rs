@@ -206,7 +206,7 @@ fn bibliographic_fields_survive_rendering_and_notes_stay_private() {
 #[test]
 fn strict_records_refuse_losses_refusals_and_item_source_warnings() {
     let engine = Engine::new().unwrap();
-    // A record needs a title, author or editor to be cited at all (decision 0061).
+    // A record needs a title, author or editor to be cited at all.
     let mut clean = pandoc(json!([{"id":"r1","type":"book","title":"Invented","citation-key":"one"}]));
     clean["strict"] = json!(true);
     let result = records(&engine, clean).unwrap();

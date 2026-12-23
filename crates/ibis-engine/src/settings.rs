@@ -4,8 +4,8 @@
 //! before the old file is replaced, and keeps the previous file as a backup,
 //! so a crash, a power cut or a bad edit never loses the last working
 //! settings. Fields this build does not know are kept on save, so builds
-//! that add fields within one format do not erase each other's (ADR 0022).
-//! Other format versions are refused, without migration (ADR 0016).
+//! that add fields within one format do not erase each other's.
+//! Other format versions are refused, without migration.
 //!
 //! The file is meant to work on another computer too (#1561): bibliography
 //! files in the home folder are written as `~/…`, and the opening shortcut is
@@ -360,8 +360,6 @@ pub const fn paste_default(linux: bool) -> bool {
     DEFAULTS.paste && !linux
 }
 
-pub const SHOW_ITEM_TYPE_DEFAULT: bool = DEFAULTS.show_item_type;
-
 /// A choice as the file stores it: nothing when it is the default.
 pub fn unless_default<T: PartialEq>(value: T, default: T) -> Option<T> {
     (value != default).then_some(value)
@@ -420,10 +418,6 @@ pub struct Delights {
     pub citation_milestone: Option<u32>,
     #[serde(skip_serializing_if = "is_default")]
     pub library_milestone: usize,
-    /// The first screen with the person's own library offered its one
-    /// practice paste (maintainer, 2026-11-18); it is never offered again.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub practice_offered: bool,
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
@@ -478,8 +472,8 @@ macro_rules! portable {
             /// anything but text reads as no choice, so the rest of the file is kept.
             #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "text_or_none")]
             pub output: Option<String>,
-            /// Your format in Markdown, LaTeX and Typst apps: a key output's id
-            /// (decision 0042). `output` is your format everywhere else.
+            /// Your format in Markdown, LaTeX and Typst apps: a key output's id.
+            /// `output` is your format everywhere else.
             #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "text_or_none")]
             pub key_output: Option<String>,
             #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -565,7 +559,7 @@ pub struct Device {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub writing_apps: BTreeMap<String, String>,
     /// The format chosen for each app, the most recently chosen last, at most
-    /// [`MAX_APP_OUTPUTS`]. It stays on this computer (decision 0040).
+    /// [`MAX_APP_OUTPUTS`]. It stays on this computer.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "site_names_only")]
     pub app_outputs: Vec<AppOutput>,
     /// The Zotero profile read while Zotero is closed, by its safe name;
@@ -578,10 +572,10 @@ pub struct Device {
     /// read one file (`crate::kept`); absent means none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kept_bib: Option<std::path::PathBuf>,
-    /// The editor endpoint; absent means off (decision 0008).
+    /// The editor endpoint; absent means off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor_endpoint: Option<EditorEndpoint>,
-    /// Whether Ibis checks GitHub for updates (ADR 0019). On the Mac `None`
+    /// Whether Ibis checks GitHub for updates. On the Mac `None`
     /// means Sparkle has not asked yet. Windows and Linux follow the row's
     /// default, on: Ibis says when a new version is out and installs nothing
     /// until the person presses Install.
@@ -596,8 +590,8 @@ pub struct Device {
     pub picker_windows: BTreeMap<String, PickerWindow>,
     /// Libraries whose attachment text AI apps may read through `ibis mcp`,
     /// stored as the complete opaque library ids from `ibis libraries --json`.
-    /// A library not listed stays closed to them (decision 0055). It is a
-    /// grant, so it stays on this computer, as paste approvals do (decision 0031).
+    /// A library not listed stays closed to them. It is a
+    /// grant, so it stays on this computer, as paste approvals do.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachment_text: Vec<ibis_core::contract::LibraryId>,
     /// Allow attachment text tools (CLI and MCP) to read files outside the
