@@ -37,7 +37,8 @@ final class PreviewReader: ObservableObject {
     @Published var query = ""
     @Published var showFind = false
     weak var findField: NSTextField?
-    @Published var showGo = false
+    /// Closing Go to Page also ends the search for a page.
+    @Published var showGo = false { didSet { if oldValue, !showGo { pageLookupTask?.cancel() } } }
     @Published var printed = "" {
         didSet { if printed != oldValue { goChoices = nil } }
     }

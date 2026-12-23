@@ -151,6 +151,8 @@ pub enum PreviewWork {
     ReadPage(u32),
     /// The printed page numbers of a PDF with this many pages.
     Labels(u32),
+    /// The label of every page, whether or not a citation can carry it.
+    Shown,
     Inspect {
         start: u32,
         end: u32,
@@ -190,6 +192,7 @@ pub enum PreviewResult {
     Tile(TileLease),
     Reading(PageInfo, Option<PageText>, String),
     Labels(Vec<Option<String>>),
+    Shown(Vec<Option<String>>),
     Inspected(Vec<(PageInfo, Option<PageText>)>),
 }
 
@@ -279,9 +282,9 @@ impl Shared {
         let renderer = guard.as_mut().ok_or(PreviewError::Stale)?;
         let pages = renderer.pages();
         let first = page(renderer, 1, &stopped);
-        let shown = printed.map(|_| {
-            let mut label = |n| page(renderer, n, &stopped).ok()?.label;
-            (1..=pages).map(&mut label).collect::<Vec<_>>()
+        let shown = printed.and_then(|_| match renderer.call(Request::Labels, &stopped).ok()?.reply {
+            Reply::Labels(labels) => Some(labels),
+            _ => None,
         });
         cancel.check()?;
         let at = printed.zip(shown.as_ref()).and_then(|(printed, shown)| {
@@ -440,6 +443,7 @@ impl Document {
                 return Ok(PreviewResult::Inspected(pages));
             }
             PreviewWork::Page(n) => Request::Page(n),
+            PreviewWork::Shown => Request::Labels,
             PreviewWork::Outline => Request::Outline,
             PreviewWork::Text(n) => Request::Text(n),
             PreviewWork::Objects(n) => Request::Objects(n),
@@ -466,6 +470,7 @@ impl Document {
         };
         Ok(match renderer.call(request, &stopped)?.reply {
             Reply::Page(info) => PreviewResult::Page(info),
+            Reply::Labels(labels) => PreviewResult::Shown(labels),
             Reply::Outline(outline) => PreviewResult::Outline(outline),
             Reply::Text(text) => PreviewResult::Text(text),
             Reply::Objects(objects) => PreviewResult::Objects(objects),

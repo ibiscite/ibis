@@ -197,6 +197,9 @@ fn receive(input: &mut impl Read, id: u64, request: &Request, pages: u32) -> io:
         (_, Reply::Failed(_)) => header.bytes == 0,
         (Request::Open, Reply::Opened { pages }) => (1..=super::super::MAX_PAGES).contains(pages),
         (Request::Page(n), Reply::Page(info)) => n == &info.page && info.valid(),
+        (Request::Labels, Reply::Labels(labels)) => {
+            labels.len() == pages as usize && labels.iter().flatten().all(|label| valid_label(label))
+        }
         (Request::Outline, Reply::Outline(entries)) => {
             entries.len() <= MAX_OUTLINE
                 && entries.iter().all(|b| {
@@ -289,7 +292,7 @@ impl Renderer {
         if !request.valid(self.pages) {
             return Err(RenderError::Page);
         }
-        let limit = if matches!(request, Request::Open | Request::Export(_)) {
+        let limit = if matches!(request, Request::Open | Request::Export(_) | Request::Labels) {
             OPEN_TIME
         } else {
             PAGE_TIME
