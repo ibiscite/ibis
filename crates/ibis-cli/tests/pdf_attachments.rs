@@ -469,3 +469,24 @@ fn page_images_need_the_platform_helper_and_a_current_attachment() {
         assert!(stderr.contains("Page images are unavailable here"), "{stderr}");
     }
 }
+
+/// Windows documents its text recognition for packaged apps only, but it reads
+/// for the setup file's copy too, so scans must not depend on the package.
+#[cfg(windows)]
+#[test]
+fn a_page_is_read_without_a_windows_package() {
+    use std::io::Write;
+    let mut helper = std::process::Command::new(env!("CARGO_BIN_EXE_IbisOCR"))
+        .arg("1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pdf = ibis_sources::pdf::read::invented_pdf(&["An invented brass lantern"], None);
+    helper.stdin.take().unwrap().write_all(&pdf).unwrap();
+    let output = helper.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let text = answer["read"]["text"][0].as_str().unwrap_or_default();
+    assert!(text.contains("brass lantern"), "{answer}");
+}

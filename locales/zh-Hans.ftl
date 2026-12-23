@@ -600,7 +600,6 @@ picker-native-text-reset = 默认文字大小
 picker-native-density = 行密度
 picker-native-search-from-screen = 从屏幕搜索
 picker-native-snip-no-text = 该区域中没有找到文本。
-picker-native-ocr-identity = Windows 需要打包版 Ibis 才能识别图片。请手动输入搜索词。
 picker-native-ocr-language = 请在 Windows 设置中安装适用于你的语言的文字识别功能，或手动输入搜索词。
 picker-native-ocr-unavailable = Windows 无法识别此图片。请手动输入搜索词。
 picker-native-suggest-clipboard = 从剪贴板查找文献

@@ -219,7 +219,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("moveLater", "picker-native-move-later"),
         ("searchFromScreen", "picker-native-search-from-screen"),
         ("snipNoText", "picker-native-snip-no-text"),
-        ("ocrIdentity", "picker-native-ocr-identity"),
         ("ocrLanguage", "picker-native-ocr-language"),
         ("ocrUnavailable", "picker-native-ocr-unavailable"),
         ("suggestClipboard", "picker-native-suggest-clipboard"),
