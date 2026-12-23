@@ -348,7 +348,7 @@ impl Engine {
             _ => return Err(WriteProblem::Invalid.into()),
         }
         let undone = store.decide(id, Status::Undone)?;
-        let _ = self.reload_files(Some(proposal.target.library()), &Cancellation::default());
+        let _ = self.reload_libraries(Some(proposal.target.library()), &Cancellation::default());
         Ok(undone)
     }
 }

@@ -164,7 +164,7 @@ impl Engine {
         };
         publish_library(store, &path, before.as_deref(), &after, check)?;
         // The file watch would see it too; reading now shows the entries at once.
-        let _ = self.reload_files(None, &Cancellation::default());
+        let _ = self.reload_libraries(None, &Cancellation::default());
         Ok(report)
     }
 }

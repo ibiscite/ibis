@@ -1869,6 +1869,10 @@ reflects the current choice. A call to a disabled attachment tool points to
 the permission in Ibis settings. The `ibis attachments`,
 `ibis read`, `ibis find` and `ibis quote` commands do not need this choice.
 
+Turning off search for an app also turns off every tool that takes a `ref`,
+and online checks of a library, a manuscript or a `.bib` file, because their
+answers would tell which references exist.
+
 Two prompts start the common jobs from a client's prompt list or slash menu:
 `cite` (a `reference`, by key or words, and an optional `style`) and
 `check-manuscript` (the manuscript's `kind`). `completion/complete` offers

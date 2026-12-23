@@ -797,17 +797,17 @@ fn a_source_citation_follows_the_active_library_link_without_changing_its_identi
     let original = code_json(&request.fields[0].code)["citationItems"][0]["uris"].clone();
     let path = folder.path().canonicalize().unwrap().join("refs.bib");
     std::fs::write(&path, LIBRARY.replace("Lanterns of the North", "Revised Lanterns")).unwrap();
-    let linked = Engine::new().unwrap().without_file_watches();
     let stop = Cancellation::default();
-    linked.open_file(&path, &stop).unwrap();
-    linked
-        .finish_chosen(
-            &folder.path().join("settings.json"),
-            crate::LibraryView::Document,
-            Some(Ok(())),
-            &stop,
-        )
-        .unwrap();
+    let open_linked = || {
+        let engine = Engine::new().unwrap().without_file_watches();
+        engine.open_file(&path, &stop).unwrap();
+        let settings = folder.path().join("settings.json");
+        engine
+            .finish_chosen(&settings, crate::LibraryView::Document, Some(Ok(())), &stop)
+            .unwrap();
+        engine
+    };
+    let linked = open_linked();
     request.current_library = true;
     let updated = answer(&linked, &request);
     assert!(updated.unresolved.is_empty());
@@ -815,6 +815,15 @@ fn a_source_citation_follows_the_active_library_link_without_changing_its_identi
     apply(&mut request, &updated);
     assert_eq!(code_json(&request.fields[0].code)["citationItems"][0]["uris"], original);
     assert!(answer(&linked, &request).edits.is_empty());
+
+    // An old copy whose source just failed is no correction of the document.
+    std::fs::write(&path, LIBRARY).unwrap();
+    let stale = open_linked();
+    assert!(!answer(&stale, &request).edits.is_empty());
+    let source = ibis_sources::library_id(&path);
+    stale.shared.failed(&source, ErrorCode::SourceUnavailable).unwrap();
+    let kept = answer(&stale, &request);
+    assert!(kept.outdated && kept.edits.is_empty());
     let (other, _other) = open(Some(LIBRARY));
     assert_eq!(answer(&other, &request).unresolved.len(), 1);
 }

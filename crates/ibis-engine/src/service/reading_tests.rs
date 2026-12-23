@@ -314,7 +314,7 @@ fn a_files_pdf_is_read_by_the_child_and_only_while_the_file_holds_the_reference(
     std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\n").unwrap();
     // The file's presence is library content. Reload now, so a watch that
     // notices it later republishes equal content and keeps the id.
-    engine.reload_files(None, &Cancellation::default()).unwrap();
+    engine.reload_libraries(None, &Cancellation::default()).unwrap();
     let found = outline(&engine, "atlas").unwrap();
     let pdf = &found.attachments[0];
     assert_eq!(pdf.text, TextAvailability::Available);
@@ -361,7 +361,7 @@ fn rereading_an_unchanged_library_keeps_attachment_ids_and_a_failed_read_says_so
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
     // The file's presence is library content: take the id once it is read.
     std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\n").unwrap();
-    engine.reload_files(None, &Cancellation::default()).unwrap();
+    engine.reload_libraries(None, &Cancellation::default()).unwrap();
     let engine = engine.with_pdf_reader(program.clone());
     let id = outline(&engine, "atlas").unwrap().attachments[0].id.clone();
     let read = |id: &str| {
@@ -374,7 +374,7 @@ fn rereading_an_unchanged_library_keeps_attachment_ids_and_a_failed_read_says_so
         )
     };
     // Reloading and reopening publish the library again with the same content.
-    engine.reload_files(None, &Cancellation::default()).unwrap();
+    engine.reload_libraries(None, &Cancellation::default()).unwrap();
     engine.open_file(&path, &Cancellation::default()).unwrap();
     assert_eq!(outline(&engine, "atlas").unwrap().attachments[0].id, id);
     assert_eq!(read(&id).unwrap().value.pages[0].text, "Invented lantern.");
@@ -410,7 +410,7 @@ fn quoting(labels: &str, pages: &[&str]) -> (Engine, tempfile::TempDir, String) 
     std::fs::write(&program, format!("#!/bin/sh\ncat >/dev/null\nprintf '%s' '{read}'\n")).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\n").unwrap();
-    engine.reload_files(None, &Cancellation::default()).unwrap();
+    engine.reload_libraries(None, &Cancellation::default()).unwrap();
     let engine = engine.with_pdf_reader(program);
     let id = outline(&engine, "atlas").unwrap().attachments[0].id.clone();
     (engine, directory, id)
@@ -590,7 +590,7 @@ fn a_file_outside_the_library_folder_is_listed_beside_the_others() {
         outside.display()
     ));
     std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\n").unwrap();
-    engine.reload_files(None, &Cancellation::default()).unwrap();
+    engine.reload_libraries(None, &Cancellation::default()).unwrap();
     let program = directory.path().join("invented-ibis");
     std::fs::write(
         &program,
@@ -610,7 +610,7 @@ fn a_printed_page_opens_on_the_file_page_its_label_or_a_learned_offset_names() {
     use std::os::unix::fs::PermissionsExt;
     let (engine, directory, _) = engine_with("@book{atlas,title={Invented atlas},file={atlas.pdf}}\n");
     std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\n").unwrap();
-    engine.reload_files(None, &Cancellation::default()).unwrap();
+    engine.reload_libraries(None, &Cancellation::default()).unwrap();
     let item = engine
         .snapshot()
         .unwrap()
@@ -690,7 +690,7 @@ fn a_bib_librarys_web_page_and_text_notes_are_read_and_searchable() {
     .unwrap();
     std::fs::write(directory.path().join("notes.txt"), "Invented field notes.").unwrap();
     std::fs::write(directory.path().join("deck.key"), "not read").unwrap();
-    engine.reload_files(None, &Cancellation::default()).unwrap();
+    engine.reload_libraries(None, &Cancellation::default()).unwrap();
     let engine = engine.with_documents_in_process();
     let found = outline(&engine, "atlas").unwrap();
     let texts: Vec<_> = found.attachments.iter().map(|attachment| attachment.text).collect();

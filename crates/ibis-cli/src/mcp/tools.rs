@@ -341,6 +341,16 @@ fn permissions<'a>(
     let output = LazyCell::new(move || session.can_propose_output());
     let online = LazyCell::new(move || engine.check_online_actions(cancel));
     move |tool| {
+        // Resolving a ref tells whether the reference exists, so every tool
+        // that takes one needs search besides its own grant.
+        let resolves = || {
+            let input = (tool.input)();
+            ["ref", "refs"].iter().any(|name| !input["properties"][*name].is_null())
+        };
+        let searching = || match *search {
+            false if resolves() => Err(Refusal::bad(ToolProblem::SearchDisabled, &[])),
+            _ => Ok(true),
+        };
         let access = match tool.answer {
             Answer::Action(method, _) => {
                 let Some(id) = method.action() else { return Ok(false) };
@@ -353,7 +363,10 @@ fn permissions<'a>(
                 access
             }
             Answer::AttachmentFile => AgentAccess::Attachments,
-            Answer::ProposesOutput(_) => return Ok(*output),
+            Answer::ProposesOutput(_) => {
+                searching()?;
+                return Ok(*output);
+            }
             Answer::Adds(_) | Answer::Lists(_) if session.access_path().is_none() => {
                 return Err(Refusal::bad(ToolProblem::Writes, &[]));
             }
@@ -362,10 +375,7 @@ fn permissions<'a>(
                     ibis_engine::write::WriteError::from(ibis_engine::write::WriteProblem::AddingDisabled).into(),
                 );
             }
-            // Appending resolves a library ref before the engine can
-            // recheck the chosen project. Even a missing key is private.
-            Answer::Adds(_) if tool.name == "project_append" => AgentAccess::Search,
-            Answer::Adds(_) | Answer::Lists(_) => return Ok(true),
+            Answer::Adds(_) | Answer::Lists(_) => return searching(),
         };
         match access {
             AgentAccess::Search if !*search => return Err(Refusal::bad(ToolProblem::SearchDisabled, &[])),
@@ -373,7 +383,7 @@ fn permissions<'a>(
             AgentAccess::Online => (*online)?,
             AgentAccess::Search | AgentAccess::Attachments | AgentAccess::IndexStatus => {}
         }
-        Ok(true)
+        searching()
     }
 }
 
@@ -520,6 +530,14 @@ fn answer(
     let data = match tool.answer {
         Answer::Action(method, None) => {
             let id = method.action().ok_or(EngineError::new(ErrorCode::Usage))?;
+            // Checking online more than one given value reads the person's references.
+            if arguments["target"]["scope"]
+                .as_str()
+                .is_some_and(|scope| scope != "one")
+                && !session.search_enabled()
+            {
+                return Err(Refusal::bad(ToolProblem::SearchDisabled, &[]));
+            }
             // The libraries adapter only lists. It never accepts a source operation.
             let params = if method == Method::Libraries {
                 &Value::Null

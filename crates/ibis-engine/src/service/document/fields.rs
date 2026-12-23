@@ -330,10 +330,32 @@ impl Engine {
         if request.fields.len() > MAX_FIELDS {
             return Err(error(ErrorCode::ResourceLimit));
         }
+        // One stale library is enough: which record it would have changed is unknown.
+        if request.current_library
+            && self
+                .state()?
+                .libraries
+                .values()
+                .any(|info| info.refresh_error.is_some())
+        {
+            return self.embedded_fields(request, cancel);
+        }
         match refresh(self, request, cancel)? {
             Ok(answer) => Ok(FieldsResult::Refreshed(answer)),
             Err(refusal) => Ok(FieldsResult::Refused(refusal)),
         }
+    }
+
+    /// Answer a refresh from a library that could not be read now. A saved copy
+    /// can be older than the document, so the document keeps its own details.
+    pub fn embedded_fields(&self, request: &FieldsRequest, cancel: &Cancellation) -> Result<FieldsResult, EngineError> {
+        let mut request = request.clone();
+        request.current_library = false;
+        let mut result = self.document_fields(&request, cancel)?;
+        if let FieldsResult::Refreshed(answer) = &mut result {
+            answer.outdated = true;
+        }
+        Ok(result)
     }
 }
 

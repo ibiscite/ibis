@@ -108,6 +108,11 @@ pub fn outputs_enabled(settings: &Settings, app: &str) -> bool {
             .is_some_and(|grants| grants.outputs_denied)
 }
 
+/// Proposing an output names library references, so it needs search too.
+pub fn proposing_enabled(settings: &Settings, app: &str) -> bool {
+    search_enabled(settings, app) && outputs_enabled(settings, app)
+}
+
 pub const MANUAL: &str = "manual";
 
 pub fn adding_app(app: &str) -> bool {

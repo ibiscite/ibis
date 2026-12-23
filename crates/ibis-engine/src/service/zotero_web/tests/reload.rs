@@ -12,6 +12,7 @@ struct Groups {
     requests: Vec<String>,
     missing_second: bool,
     emptied_first: bool,
+    added_first: bool,
     delay: Option<&'static str>,
 }
 
@@ -29,6 +30,27 @@ impl WebTransport for Groups {
                 status: 200,
                 headers,
                 body: if listing { b"{}" } else { b"[]" }.to_vec(),
+            });
+        }
+        if self.added_first && path.starts_with("groups/42/") {
+            let body = if path == FIRST {
+                json!({"ITEM0001": 3, "ITEM0002": 3, "ITEM0003": 8})
+            } else if path.contains("/items?itemKey=ITEM0003&") {
+                json!([{"key": "ITEM0003", "version": 8, "data": {"key": "ITEM0003", "version": 8,
+                    "itemType": "book", "title": "Invented saved addition",
+                    "creators": [{"creatorType": "author", "lastName": "Vale", "firstName": "Tomas"}],
+                    "date": "2024", "dateModified": "2024-01-02T03:04:05Z"}}])
+            } else {
+                assert!(path.contains("/collections?"), "{path}");
+                json!([])
+            };
+            return Ok(Response {
+                status: 200,
+                headers: vec![
+                    ("Last-Modified-Version".into(), "8".into()),
+                    ("Total-Results".into(), "0".into()),
+                ],
+                body: body.to_string().into_bytes(),
             });
         }
         if path == SECOND && self.missing_second {
@@ -231,4 +253,76 @@ fn a_missing_group_never_publishes_a_partial_selection() {
     assert_eq!(recovered.refresh_error, None);
     engine.open_zotero_web(None, true, &cancel).unwrap();
     assert_eq!(engine.snapshot().unwrap().objects().len(), 2);
+}
+
+#[test]
+fn an_addition_and_its_undo_show_at_once_in_a_picker_on_zotero_org() {
+    let place = tempfile::tempdir().unwrap();
+    let settings = place.path().join("settings.json");
+    let (engine, fake) = open_groups(place.path());
+    let engine = engine.with_online_settings(settings.clone());
+    engine.accept_source(&settings).unwrap();
+    let before = engine.snapshot().unwrap();
+    let count = |engine: &Engine| engine.snapshot().unwrap().objects().len();
+    assert_eq!(count(&engine), 4);
+
+    let target = zotero_web::library_id(GROUPS[0]);
+    fake.lock().unwrap().added_first = true;
+    engine
+        .reload_libraries(Some(&target), &Cancellation::default())
+        .unwrap();
+    assert!(titles(&engine).iter().any(|title| title == "Invented saved addition"));
+    assert_eq!(count(&engine), 5, "no reference is offered twice");
+    let known = before.objects()[0].object.id();
+    assert!(engine.snapshot().unwrap().get(known).is_some());
+
+    {
+        let mut groups = fake.lock().unwrap();
+        (groups.added_first, groups.emptied_first) = (false, true);
+    }
+    engine
+        .reload_libraries(Some(&target), &Cancellation::default())
+        .unwrap();
+    assert!(!titles(&engine).iter().any(|title| title == "Invented saved addition"));
+    assert_eq!(count(&engine), 2);
+}
+
+#[test]
+fn a_document_keeps_its_details_when_zotero_org_cannot_be_read_now() {
+    use crate::{FieldsRequest, FieldsResult};
+    let place = tempfile::tempdir().unwrap();
+    let cancel = Cancellation::default();
+    let settings = place.path().join("settings.json");
+    let chosen = json!({"schema_version": 2, "library": {"zotero-web": GROUPS}});
+    std::fs::write(&settings, chosen.to_string()).unwrap();
+    let (engine, _) = open_groups(place.path());
+    let item = zotero_web::library_id(GROUPS[1]);
+    let snapshot = engine.snapshot().unwrap();
+    let item = snapshot.objects().iter().find(|row| row.object.id().library == item);
+    let mut request: FieldsRequest = serde_json::from_value(json!({
+        "app": "word", "style": "apa",
+        "fields": [{"id": "one", "set": {"citation": [{"item": {"by": "id", "value": item.unwrap().object.id()}}]}}]
+    }))
+    .unwrap();
+    let refresh = |engine: &Engine, request: &FieldsRequest| match engine.document_fields(request, &cancel).unwrap() {
+        FieldsResult::Refreshed(answer) => answer,
+        refused => panic!("{refused:?}"),
+    };
+    let written = refresh(&engine, &request).edits.remove(0);
+    let field = &mut request.fields[0];
+    // The document holds a correction that the copy here has not read yet.
+    field.code = written.code.replace("Invented", "Corrected");
+    assert_ne!(field.code, written.code);
+    (field.text, field.set) = (written.text, None);
+    request.current_library = true;
+
+    let current = |missing| {
+        let (engine, fake) = groups_engine(place.path());
+        fake.lock().unwrap().missing_second = missing;
+        crate::picker::connection::current_library(engine, &settings, &cancel).unwrap()
+    };
+    let kept = refresh(&current(true), &request);
+    assert!(kept.outdated && kept.edits.is_empty(), "{:?}", kept.edits);
+    let updated = refresh(&current(false), &request);
+    assert!(!updated.outdated && updated.edits[0].code.contains("Invented"));
 }

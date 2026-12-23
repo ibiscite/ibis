@@ -95,11 +95,7 @@ fn permitted(
         && let Ok(settings) = ibis_engine::settings::load(path).cites()
         && engine.attachment_text_allowed(settings, app, library)?
     {
-        let reply = read(
-            &engine
-                .clone()
-                .with_attachment_text_outside_library(settings.device.attachment_text_outside_library),
-        );
+        let reply = read(engine);
         if ibis_engine::settings::agent_access::finish_attachment(path, settings, app, library, reads_text)? {
             return reply;
         }

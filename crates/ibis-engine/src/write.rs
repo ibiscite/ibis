@@ -396,7 +396,7 @@ impl Engine {
                 None,
             ),
             AddReference::Project { project, item } => {
-                let saved = saved.filter(|saved| !saved.device.ai_search_denied.contains(app));
+                let saved = saved.filter(|saved| settings::agent_access::search_enabled(saved, app));
                 let path = saved
                     .and_then(|saved| project_file(saved, &project))
                     .ok_or(WriteProblem::NoTarget)?;
@@ -723,7 +723,7 @@ impl Engine {
         }
         proposal.status = status;
         let _ = store.save(proposal);
-        let _ = self.reload_files(Some(proposal.target.library()), &Cancellation::default());
+        let _ = self.reload_libraries(Some(proposal.target.library()), &Cancellation::default());
         Ok(attachment_saved)
     }
 
@@ -859,7 +859,7 @@ fn permit_commit<T>(
                 project: Some(name),
             } = &proposal.target
                 && saved
-                    .filter(|saved| !saved.device.ai_search_denied.contains(&source.app))
+                    .filter(|saved| settings::agent_access::search_enabled(saved, &source.app))
                     .and_then(|saved| project_file(saved, name))
                     .as_ref()
                     != Some(&file.path)

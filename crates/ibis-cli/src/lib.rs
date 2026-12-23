@@ -701,11 +701,6 @@ fn set_up(engine: Engine, matches: &ArgMatches, defaults: Defaults) -> Engine {
     } else {
         engine.without_file_watches()
     };
-    let engine = if defaults == Defaults::App && reads_attachment_text(matches) {
-        headless::for_reading(engine)
-    } else {
-        engine
-    };
     let needs_adapters = matches!(matches.subcommand_name(), Some("serve" | "call"))
         || !source_values::<String>(matches, "source").is_empty();
     if defaults == Defaults::App && needs_adapters && matches.subcommand_name() != Some("doctor") {
@@ -713,26 +708,6 @@ fn set_up(engine: Engine, matches: &ArgMatches, defaults: Defaults) -> Engine {
     } else {
         engine
     }
-}
-
-fn reads_attachment_text(matches: &ArgMatches) -> bool {
-    // `check --quotes` reads attachments to find quotations.
-    let quotes = |params: Option<&String>| {
-        params.is_none_or(|params| serde_json::from_str::<Value>(params).is_ok_and(|params| params["quotes"] == true))
-    };
-    let reads = |name: &str| Method::parse(name).is_ok_and(Method::reads_attachment_text);
-    matches.subcommand_name().is_some_and(reads)
-        || matches
-            .subcommand_matches("check")
-            .is_some_and(|check| check.get_flag("quotes"))
-        || matches.subcommand_matches("call").is_some_and(|call| {
-            match call.get_one::<Method>("method") {
-                Some(method) if method.reads_attachment_text() => true,
-                // Parameters on stdin are read later; allow for quotations.
-                Some(Method::Check) => quotes(call.get_one::<String>("params")),
-                _ => false,
-            }
-        })
 }
 
 /// The library options of this run, as they would be typed again.
@@ -1676,7 +1651,7 @@ fn open_libraries_using(
     let mut scope = selection.clone();
     scope.files = headless::selection_paths(&selection.files);
     let warning = engine
-        .select(scope, lifetime, reads_attachment_text(matches))
+        .select(scope, lifetime)
         .map_err(|error| explain(error, "cli-chosen-library-unopened"))?
         .map(|error| explain(error, "cli-chosen-library-saved"));
     if let Some(app) = &app

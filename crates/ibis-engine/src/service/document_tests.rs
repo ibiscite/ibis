@@ -625,7 +625,7 @@ fn a_quotation_is_checked_against_the_cited_page_of_the_source() {
         "%PDF-1.7\n",
     )
     .unwrap();
-    fixture.engine.reload_files(None, &Cancellation::default()).unwrap();
+    fixture.engine.reload_libraries(None, &Cancellation::default()).unwrap();
     let engine = fixture.engine.clone().with_pdf_reader(program);
     let draft = fixture.file(
         "draft.md",
