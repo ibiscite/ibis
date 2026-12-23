@@ -504,6 +504,12 @@ mod tests {
         )]);
         let found = attachments(&mut fake, Library::Group(7), "SYNTH001").unwrap();
         assert_eq!(found.len(), 2);
+        for (row, parent) in [(0, Some("SYNTH001")), (3, None)] {
+            let key = rows[row]["key"].as_str().unwrap();
+            let path = ["groups/7/items/PDF00001", "groups/7/items/NOTE0001"][row / 3];
+            let mut fake = Fake(vec![(path, 200, rows[row].to_string())]);
+            assert_eq!(parent_of(&mut fake, Library::Group(7), key).as_deref(), parent);
+        }
         assert_eq!(found[0].title, "Invented PDF");
         assert!(!found[0].link_only && found[1].link_only);
         assert_eq!(

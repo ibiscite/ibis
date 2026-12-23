@@ -2839,6 +2839,14 @@ mod tests {
             found.iter().map(|found| found.key.as_str()).collect::<Vec<_>>(),
             ["PDF00001", "PDF00002", "PDF00003"]
         );
+        // A file opened from Zotero's storage says whose it is, once the library was chosen.
+        let stored = |key: &str| data.path().join("storage").join(key).join("invented.pdf");
+        assert_eq!(reading.stored_parent(unused, &stored("PDF00002")), Some(parent.clone()));
+        assert_eq!(reading.stored_parent(unused, &stored("GROUP001")), None);
+        assert_eq!(
+            reading.stored_parent(unused, &data.path().join("PDF00002/invented.pdf")),
+            None
+        );
         assert!(!reading.retracted(&parent));
         // Zotero's reader times reach search by parent, newest per item.
         assert_eq!(
