@@ -49,6 +49,7 @@ def main():
     parser.add_argument("app", type=Path, help="path to the staged IbisPicker.exe")
     parser.add_argument("--command-palette", action="store_true", help="check a cold and a forwarded reference open")
     parser.add_argument("--bibliography", action="store_true", help="check bibliography delivery with paste turned off")
+    parser.add_argument("--clipboard-handoff", action="store_true", help="replace a citation before Ctrl+V")
     args = parser.parse_args()
     if sys.platform != "win32":
         parser.error("the WinUI journey runs in an interactive Windows session")
@@ -74,10 +75,13 @@ def main():
         save_fixture(executable.with_name("ibis.exe"), fixture, environment)
         if args.command_palette:
             return run_references(executable, environment)
-        if args.bibliography:
-            subprocess.run([str(executable.with_name("ibis.exe")), "settings", "set", "paste", "false"],
+        if args.bibliography or args.clipboard_handoff:
+            value = "true" if args.clipboard_handoff else "false"
+            subprocess.run([str(executable.with_name("ibis.exe")), "settings", "set", "paste", value],
                            cwd=executable.parent, env=environment, check=True, capture_output=True,
                            timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+        if args.clipboard_handoff:
+            return clipboard_handoff(executable, environment)
         return run_picker(executable, environment, bibliography=args.bibliography)
 
 
@@ -106,6 +110,61 @@ def picker_request(cli, environment, method, params):
     if reply.get("id") != 1 or "result" not in reply:
         raise AssertionError(f"The engine refused {method}: {reply.get('error')}")
     return reply["result"]
+
+
+def clipboard_handoff(executable, environment):
+    from shots import show_window, wait
+    module = load_driver()
+    driver = module.Windows()
+    if any(driver.kind(w) == "Notepad" for w in driver.windows(visible=False)):
+        raise Refused("The handoff check needs its own Notepad")
+    gate = Path(environment["HOME"]) / "handoff"
+    gate.touch()
+    environment["IBIS_CHECK_HANDOFF"] = str(gate)
+    with open_picker(executable, environment, module, driver) as (process, automation):
+        read = picker_snapshot(process, automation)
+        picker = show_window(driver, process, "Ibis Picker")
+        wait(process, lambda: read(picker).get("libraryReady"), "the invented library")
+        if driver.foreground() != picker:
+            raise Refused("Lost picker focus")
+        driver.send([(ESCAPE, False), (ESCAPE, True)])
+        wait(process, lambda: picker not in driver.windows(), "picker to hide")
+        editor = module.Notepad(driver, environment)
+        try:
+            for replace in (True, False):
+                editor.press(CTRL, SHIFT, 0x59)
+                show_window(driver, process, "Ibis Picker")
+                wait(process, lambda: read(picker).get("focus") == "Search", "Search focus")
+                if driver.foreground() != picker:
+                    raise Refused("Lost picker focus")
+                driver.text("lantern")
+                citation = "(Vale & Øster, 2024)"
+                wait(process, lambda: read(picker).get("preview") == citation, "the citation")
+                if driver.foreground() != picker:
+                    raise Refused("Lost picker focus")
+                driver.send([(ENTER, False), (ENTER, True)])
+                if replace:
+                    # A second application copies during the native focus handoff.
+                    wait(process, lambda: not driver.user32.IsWindowVisible(picker) and
+                         driver.owner(driver.user32.GetClipboardOwner()) == process.pid,
+                         "the picker to hide after writing", interval=.001)
+                    if driver.owner(editor.edit) != editor.process.pid:
+                        raise Refused("Lost the test editor")
+                    driver.message(editor.edit, 0xB1, 0, 3)  # EM_SETSEL
+                    driver.message(editor.edit, 0x301)  # WM_COPY
+                    driver.message(editor.edit, 0xB1, -1, -1)
+                    gate.unlink()
+                    result = gate.with_suffix(".result")
+                    wait(process, lambda: result.exists() and result.stat().st_size, "paste decision")
+                    assert result.read_text() == "ClipboardChanged", "wrong refusal"
+                    assert driver.owner(driver.user32.GetClipboardOwner()) == editor.process.pid, "copy did not take"
+                    assert editor.matches() and not driver.message(editor.edit, 0xB8), "unexpected paste"
+                    editor.press(CTRL, 0x23)  # Ctrl+End
+                else:
+                    wait(process, lambda: editor.matches(citation), "one paste on the next attempt")
+            print("Notepad copied during the handoff. Only the next citation was pasted.")
+        finally:
+            editor.stop()
 
 
 def run_references(executable, environment):

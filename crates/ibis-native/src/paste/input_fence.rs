@@ -181,9 +181,7 @@ fn post_checked(desk: &impl PostDesk, request: &PostRequest) -> PostResult {
                     None => return Err(CopyReason::PasteUnavailable),
                     Some(false) => {}
                 }
-                if desk.change_count() != Some(request.change_count) {
-                    return Err(CopyReason::ClipboardChanged);
-                }
+                super::check_clipboard(request.change_count, desk.change_count())?;
                 if desk.now() >= request.deadline {
                     return Err(CopyReason::PasteUnavailable);
                 }
@@ -221,7 +219,7 @@ fn post_checked(desk: &impl PostDesk, request: &PostRequest) -> PostResult {
         None => return PostResult::Unavailable,
         Some(false) => {}
     }
-    if desk.change_count() != Some(request.change_count) {
+    if super::check_clipboard(request.change_count, desk.change_count()).is_err() {
         return PostResult::ClipboardChanged;
     }
     if desk.now() >= request.deadline {
