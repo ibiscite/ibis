@@ -590,7 +590,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Settings') {
                 $label = switch ($SettingsPage) {
                     'General' { 'Open Ibis' }
-                    'Libraries' { 'Replace Library' + [char]0x2026 }
+                    'Libraries' { 'Library details' }
                     'Citing' { 'Paste into the app you came from' }
                     'Shortcuts' { 'Edit Page or Locator' }
                     'AI Apps' { 'Pause All AI Access' }
