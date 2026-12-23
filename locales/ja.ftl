@@ -180,22 +180,15 @@ cause-unknown-field = この形式にないフィールドのため、省略し�
 cause-value = 記載された値を読み取れません。
     .field = { $field }の記載内容を読み取れません。
 
-## The command line’s own sentences about a refusal.
-
-app-file-dialog-title = ライブラリを選択
-app-file-dialog-formats = { -library-formats }
-
 ## The app’s native windows and dialogs, and its words about other apps.
 
 app-window-picker = Ibisピッカー
 app-window-settings = Ibisの設定
-picker-native-settings-libraries = ライブラリ
 picker-native-settings-paste-access = ペーストの許可
 picker-native-settings-give-back = ペースト後にクリップボードを復元
 picker-native-settings-give-back-description = macOSで確認を求めずにクリップボードを読み込める場合、Ibisはペーストの1秒後に元の内容を戻します。パスワード、アプリが非公開にした内容、Ibis内でコピーしたテキストは復元しません。読み込みに時間がかかるアプリでは、以前コピーした内容がペーストされることがあります。
 picker-native-settings-give-back-words = クリップボード 復元 履歴 管理
 picker-native-settings-library-description = Ibisで検索するライブラリを選択します。
-picker-native-settings-picker = ピッカー
 picker-native-edit-menu = 編集
 picker-native-redo = やり直す
 picker-native-cut = カット
@@ -215,14 +208,9 @@ picker-native-shortcut-needs-modifier =
 picker-native-copy-diagnostics = 診断情報をコピー
 picker-native-diagnostics-copied = 診断情報をコピーしました。タイトル、キー、ファイルパスは含まれていません。
 # Read by screen readers; never the citation.
-app-window-notice = Ibisからのお知らせ
 app-open-link-title = リンクを開く
-app-open-link-copied = ブラウザを開けませんでした。リンクをコピーしたので、ブラウザにペーストしてください。
 # The link follows on its own line.
-app-open-link-failed = ブラウザを開けませんでした。以下のリンクをブラウザで開いてください。
 # The list in System Settings › Privacy & Security that holds the switch, as macOS names it.
-app-paste-list-before-27 = アクセシビリティ
-app-paste-list-since-27 = デバイスの制御とデータへのアクセス
 # A change an AI app proposes for the library. $title and $label name the reference.
 # Why an addition was refused. $field names a field. $count and $kib are numbers.
 -proposal-ask-again = 変更を提案したアプリに、もう一度提案を依頼してください。
@@ -281,87 +269,28 @@ refusal-kept-by-better-bibtex = このファイルはBetter BibTeXがZoteroか�
     .app = Zoteroで変更するか、Ibisだけが更新する .bib ファイルを選択してください。
 
 # The updater's dialogs. $version and $current are version numbers.
-app-update-question-title = 自動的にアップデートを確認しますか？
-app-update-question = Ibisは1日に数回、GitHubで新しいバージョンを確認できます。その際、GitHubに小さなファイルを1つ要求するため、IPアドレスとIbisのバージョンがGitHubに伝わります。ライブラリの内容は送信されません。アップデートは同意した場合にのみインストールされます。
-app-update-check-automatically = 自動的に確認
-app-update-not-now = 今はしない
 app-update-offer-title = アップデートが利用可能です
-app-update-offer = Ibis { $version }を入手できます。現在お使いのバージョンは{ $current }です。
-app-update-offer-steps = Ibisはアップデートをダウンロードし、署名を確認してからインストールし、再起動します。
-app-update-offer-question = このアップデートをインストールして、Ibisを再起動しますか？
-app-update-later = あとで
-app-update-install = インストールして再起動
-app-update-cancel = キャンセル
-app-update-install-failed = アップデートをインストールできませんでした。あとでもう一度お試しください。Ibisが開かなくなった場合は、GitHubから最新版をダウンロードして再インストールしてください。
-app-updates-title = アップデート
 
 ## The app’s own sentence about a citation.
 
 app-loss = この出力では{ $what }を完全に表示できません。
     .named = この出力では、{ $reference }に対して{ $what }を完全に表示できません。
-app-project-warning =
-    { $state ->
-        [missing] { $name }に{ $key }がありません。
-        [repeated] { $name }に{ $key }が複数あります。
-        [may-name-another] { $name }の{ $key }は、別の参考文献を指している可能性があります。
-       *[could-not-check] { $name }で{ $key }を確認できませんでした。
-    }
 app-tray-open = Ibisを開く
 app-tray-open-shortcut = Ibisを開く（{ $shortcut }）
 # The Mac's modifier keys by name, where a menu cannot draw its symbols.
-app-key-control = Control
-app-key-option = Option
-app-key-shift = Shift
-app-key-command = Command
-app-tray-choose = ファイルを選択…
-app-tray-zotero = Zotero
 app-tray-retry = 再試行
 app-tray-settings = 設定…
 app-tray-update = アップデートを確認…
 app-tray-help = ヘルプ
-app-tray-quit = { $name }を終了
 app-tray-shortcuts = キーボードショートカット
 app-tray-whats-new = 新機能
 app-tray-problem = 問題を報告…
 app-tray-idea = アイデアを提案…
-app-tray-reset = ウインドウの位置をリセット
-app-tray-fix-library = Ibisで修正…
 app-tray-open-file = { $name }を開く
 app-service-needs-passage = 参考文献の検索に使う短い文章を選択してください。
 app-service-needs-doi = 照会するDOIを1件選択してください。
 app-tray-library = ライブラリ
-app-tray-no-library = ライブラリが未選択
-app-tray-opening = { $name }を開いています…
-app-tray-reading = { $name }を読み込んでいます…
-app-tray-count = { $name } · 参考文献{ $count }件
-app-tray-count-one = { $name } · 参考文献1件
-app-tray-zotero-newer = このZoteroには新しいバージョンのIbisが必要です
-app-tray-file-missing = { $name }は移動されたか、利用できなくなりました
-app-tray-file-unreadable = { $name }は読み取れませんでした
-app-tray-file-format = { $name }は未対応のライブラリ形式です
-app-tray-file-csv = { $name }にはIbisのCSVテンプレートが必要です
-app-tray-file-too-large = { $name }は64 MiBを超えています
-app-tray-file-invalid = { $name }には有効な参考文献がありません
-app-tray-zotero-sharing = Zoteroのライブラリ共有がオフです
-app-tray-zotero-profile = 読み取るZoteroプロファイルを選択してください
-app-tray-zotero-missing = Zoteroのライブラリは見つかりませんでした
-app-tray-zotero-closed = ライブラリを読み込むにはZoteroを開いてください
-app-tray-zotero-no-space = 空き容量を増やすか、Zoteroを開いてライブラリを読み込んでください
-app-tray-zotero-group-missing = 選択したZoteroグループライブラリが見つかりませんでした
-app-tray-zotero-work-limit = Zoteroの読み込みがタイムアウトしました
-app-tray-not-updated = { $name }は更新できませんでした
-app-tray-not-opened = { $name }を開けませんでした
 app-tray-version-copy-failed = バージョンをコピーできませんでした。もう一度お試しください。
-app-tray-fix-problem = 1件の問題を修正…
-app-tray-fix-problems = { $count }件の問題を修正…
-app-tray-fix-failed = 編集用にライブラリを開けませんでした。ピッカーから開いて、もう一度お試しください。
-app-tray-spoken-reading = Ibis、{ $name }を読み込み中
-app-tray-spoken-problem = Ibis, { $problem }
-app-tray-spoken-empty = Ibis、ライブラリが未選択
-app-tray-spoken-ready = Ibis、準備完了
-app-saved-title = 起動後に引用した参考文献を保存
-app-saved-file = 起動後の引用
-app-saved-page = 起動後に引用した参考文献
 
 ## What macOS shows from the app's Info.plist in each language: why Ibis asks
 ## for a permission, and its items in the Services menu. Keep each English
@@ -453,34 +382,21 @@ app-library-zotero-work-limit = Zoteroの読み込みに必要な処理量が上
 app-library-zotero-newer = このZoteroデータベースを読み込むには、新しいバージョンのIbisが必要です。
 app-library-zotero-group-not-found = 選択したZoteroグループライブラリが見つかりませんでした。グループに引き続き参加しているか確認してください。
 app-library-zotero-try-again = Zoteroを読み込めませんでした。もう一度お試しください。
-app-library-not-local = 選択されたファイルはこのコンピュータにありません。
-app-library-stopped = ライブラリの読み込みが予期せず停止しました。
 # $error is one of the sentences above.
-app-library-kept = { $error } 最後に読み込んだ参考文献を引き続き使用します。
 # $name is the library’s name; $error is one of the sentences above.
-app-library-retained-not-updated = ライブラリ「{ $name }」を更新できませんでした。{ $error }
 app-library-not-refreshed = ライブラリを更新できませんでした。最後に読み込んだ参考文献を引き続き使用します。
-app-library-retained-not-refreshed = 現在開いているライブラリを更新できませんでした。最後に読み込んだ参考文献を引き続き使用します。
-app-library-not-saved = ライブラリを開きましたが、次回も開くための設定を保存できませんでした。{ $error }
 app-command-snapshot-changed = ライブラリが変更されました。もう一度検索してください。
-app-command-library-loading = ライブラリを読み込み中
-app-command-cancelled = キャンセル済み
 app-command-shared-citation-key = 引用キー「{ $key }」を使用している参考文献が複数あります。
 app-command-citation-too-large = この引用にはテキストが多すぎます。フィールドを短くするか、参考文献を削除してください。
-app-command-not-prepared = 引用を準備できませんでした。もう一度お試しください。
-app-command-source-not-opened = ソースを開くことができませんでした。もう一度お試しください。
 
 ## The app’s interface.
 
 # Citation language and text direction have separate owners.
 # Settings interface copy; native guidance and key notation keep their owners.
-settings-pages = 設定ページ
 settings-general = 一般
 settings-shortcuts = ショートカット
-settings-shortcuts-line = ピッカーのコマンドに使うキーを変更します。
 settings-startup = スタートアップ
 settings-shortcut-line = どのアプリからでも、このショートカットでIbisを開けます。
-settings-picker-keys = ピッカー内
 settings-key-line = ピッカーを開いている間に使えます。
 settings-key-help = 新しいキーの組み合わせを押すと変更できます。デフォルトに戻すこともできます。システムやIbisがすでに使っている組み合わせは設定できません。
 settings-key-words = ショートカット キー キーボード ホットキー アクセラレータ キー割り当て
@@ -553,7 +469,6 @@ settings-online-service-needs-email = メールアドレスが必要です
 settings-unpaywall-email = Unpaywall用のメールアドレス
 settings-unpaywall-email-line = Unpaywallの照会にはメールアドレスが必要です。照会時に Unpaywallにだけ送信します。
 settings-unpaywall-email-placeholder = you@example.org
-settings-permissions = プライバシーと権限
 settings-permission-words = 権限 アクセシビリティ プライバシー セキュリティ 許可 アクセス
 settings-ai = AIと連携
 settings-word-title = Microsoft Word
@@ -614,8 +529,6 @@ settings-row-year = 年を表示
 settings-row-year-line = 各結果の行末に日付を表示します。
 settings-row-venue = 掲載誌やサイトを表示
 settings-row-venue-line = 各結果に、掲載誌やウェブサイトなどの掲載先を表示します。
-settings-doi-words = デジタルオブジェクト識別子 DOI
-settings-tags-words = キーワード タグ 行 詳細
 settings-row-details-words = 行 詳細 著者名 年 日付 掲載誌 掲載先 ウェブサイト 表示 非表示
 settings-preview-panel = ピッカーの横にプレビューを表示
 settings-preview-panel-line = 検索中に、選択した参考文献の引用と文献リストの項目を表示します。
@@ -625,7 +538,6 @@ settings-file-line = すべての設定は、編集できる1つのテキスト�
 settings-file-open = 設定ファイルを開く
 settings-file-unreadable = Ibisがこのファイルを使うには修正が必要です。{ $reason }
 settings-file-unknown = Ibisが使用しない設定（{ $names }）はそのまま保持します。
-settings-file-words = 設定 ファイル JSON テキスト 編集 エディタ 構成 詳細
 settings-reset-all = すべての設定をリセット
 settings-reset-all-line = ライブラリ以外の設定をデフォルトに戻します。
 settings-reset-all-button = すべての設定をリセット
@@ -633,17 +545,10 @@ settings-reset-all-confirm = すべての設定をリセットしますか？
 settings-reset-all-confirm-line = 設定がデフォルトに戻ります。8秒以内なら取り消せます。
 settings-reset-all-confirm-button = リセット
 settings-reset-all-done = すべての設定をリセットしました。
-settings-reset-all-words = リセット デフォルト 復元 消去 やり直し
 settings-density-words = 行 間隔 コンパクト ゆったり リスト サイズ
 settings-about = Ibisについて
-settings-about-description = Ibisのバージョン、アップデート、開発元の情報を表示します。
 
-settings-sidebar-using = Ibisの使い方
-settings-sidebar-connections = 接続
-settings-sidebar-control = 操作
 settings-citing = 引用
-settings-integrations = 連携
-settings-online = オンライン
 settings-more = その他のオプション
 settings-library-source = ソース
 settings-library-reload = ライブラリを再読み込み
@@ -675,7 +580,6 @@ settings-default-format-line = 書類の引用と文献リストに使う通常�
 settings-format-default = おすすめの形式
 settings-app-formats = アプリごとの形式
 settings-app-formats-line = アプリやサイトごとに記憶した形式を管理します。
-settings-edit-app-formats = 形式を管理
 settings-app-formats-empty = アプリやサイトごとの形式はまだ保存されていません。
 settings-citation-locale = 引用の言語
 settings-citation-locale-line = 書式付き引用の用語、日付、句読点にこの言語を使います。
@@ -708,7 +612,6 @@ settings-remember-search = 前回の検索を記憶
 settings-remember-search-line = Ibisを終了するまで、最後に使った検索語を再利用します。
 settings-remember-search-words = 再表示 前回 検索語 履歴
 settings-editor-title = エディタ
-settings-keys-opening = Ibisを開く
 settings-keys-citing = 引用
 settings-keys-navigation = ナビゲーション
 settings-keys-library = ライブラリ
@@ -723,15 +626,11 @@ settings-permission-portal-ready = ショートカットを登録済み
 settings-permission-portal-needed = デスクトップでの承認が必要
 settings-permission-shortcuts = ショートカットを確認
 settings-permission-ai-line = 接続したAIアプリが、このコンピュータ上のIbisにリクエストを送れるようにします。
-settings-permission-ai-ready = AIアプリが接続されています
 settings-permission-ai-needed = 接続済みのAIアプリなし
-settings-permission-connections = 接続の管理
 settings-permission-online-line = 指定したオンライン照会で、識別子や検索語を送信できるようにします。
 settings-permission-online = オンライン設定を確認
 settings-permission-editor-line = このコンピュータのエディタからIbisに引用をリクエストできるようにします。
-settings-permission-editor-ready = ローカルリクエストの受信中
 settings-permission-editor-unavailable = 有効 · リクエストを受信できません
-settings-permission-citing = ペーストの許可を確認
 settings-permission-on = 許可済み
 settings-permission-off = オフ
 settings-reset-page = このページをリセット
@@ -740,8 +639,6 @@ settings-page-reset-done = このページの設定をリセットしました�
 settings-reset-row = デフォルトに戻す
 settings-library-switched = ライブラリが切り替えられました。
 settings-changed = デフォルトから変更済み
-settings-settings-files = 設定ファイル
-settings-troubleshooting = トラブルシューティング
 settings-import = 設定を読み込む
 settings-import-line = Ibisの設定バックアップから、ほかのコンピュータでも使える設定を読み込みます。
 settings-import-button = 読み込む…
@@ -778,11 +675,8 @@ settings-about-version-line = バージョン{ $version }・{ $channel }
 settings-about-build = ビルド{ $build }
 settings-about-commit = コミット{ $commit }
 settings-welcome-file = ライブラリファイルを開く…
-settings-welcome-change = 変更…
 settings-welcome-done = 完了
 settings-welcome-setup = このコンピュータでライブラリを使えるようになりました
-settings-welcome-start = 起動用のショートカット
-settings-welcome-shortcut-card-done = ショートカットカードが表示されています
 settings-practice-done = 練習完了
 
 general-login-label =
@@ -808,7 +702,6 @@ general-login-needs-approval = macOSで許可が必要です。{ general-login-p
 general-login-refused = システムにより、{ $name } はこの設定を変更できませんでした。{ general-login-place }で変更できます。
 general-login-unreadable = { general-login-when }ときに起動するかどうかを { $name } で確認できませんでした。{ general-login-place }で確認してください。
 
-general-menu-bar-label = メニューバーに表示
 general-placement = Ibisを開く位置
 general-placement-description = 作業中のディスプレイにIbisが開きます。そのディスプレイでIbisを移動したことがある場合は、前回の位置に開きます。
 general-placement-words = 位置 画面 ディスプレイ 角 中央 起動
@@ -817,9 +710,7 @@ general-placement-top-left = 左上
 general-placement-top-right = 右上
 general-placement-bottom-left = 左下
 general-placement-bottom-right = 右下
-general-menu-bar-description = 非表示にした場合は、「アプリケーション」フォルダからIbisを開くと、この設定に戻れます。
 general-paste-title = ペースト
-general-behavior-title = 動作
 general-paste-label = 元のアプリにペースト
 general-paste-key =
     { $platform ->
@@ -828,48 +719,27 @@ general-paste-key =
     }
 general-paste-description = オフの場合はIbisがコピーします。{ general-paste-key } でペーストしてください。
 # $list is the system’s permission-list name, not an interface message code.
-general-paste-allowed = 「プライバシーとセキュリティ」＞「{ $list }」で許可済み
-general-paste-allowed-note = Ibisを開く前に使っていたアプリでだけ、Ibisが ⌘Vを1回押します。
-general-paste-guide-title = Ibisにペーストを許可
 general-paste-guide-why =
     { $platform ->
         [macos] 安全にペーストするには、キーボード入力先のウインドウを確認するためのアクセシビリティへのアクセスと、⌘V を押す許可が必要です。入力した内容は読み取りません。
        *[other] Ibis はキーボードの入力先を確認し、Ctrl+V を押してペーストします。入力した内容は読み取りません。
     }
-general-paste-step-open = 「システム設定を開く」をクリックしてください。
-general-paste-step-allow = 「プライバシーとセキュリティ」＞「{ $list }」で { $name } をオンにしてください。
-general-paste-step-return = 書類に戻ってIbisを開き直してください。Enterキーを押すと再試行できます。
-general-paste-pane = 「プライバシーとセキュリティ」＞「{ $list }」
 general-paste-open = システム設定を開く
-general-paste-drag = { $name } を「{ $list }」にドラッグ
-general-paste-drag-keyboard = 押すとシステム設定が開きます。
-general-paste-drag-fallback = リストにIbisがない場合は、ドラッグして追加してください。
-general-paste-drag-failed = このIbisをドラッグできませんでした。システム設定の「＋」ボタンで追加してください。
-general-paste-waiting = 許可を待っています…
-general-paste-unreadable = Ibisはペーストの許可を確認できませんでした。確認できるまで、自動ペーストはオフになります。
-general-paste-granted = ペーストがオンになりました。
-general-paste-return-failed = 引用に戻ることができませんでした。続行するにはショートカットでIbisを開いてください。
-general-paste-stale = オンにしても待機中のままの場合は、システム設定のリストから { $name } を削除し、このIbisを追加し直してオンにしてください。
 
-general-rows = 行
 general-rows-description = 「ゆったり」では参考文献1件を2行で表示します。「コンパクト」では1行で表示するため、一度に多くの結果が表示されます。
 general-density-compact = コンパクト
 general-density-comfortable = ゆったり
 
-shortcuts-open = Ibisを開く
 shortcuts-description = ショートカットをクリックして、新しいキーを入力します。Escキーでキャンセルできます。
 shortcuts-record = ショートカットを入力…
 shortcuts-use-default = デフォルトを使用
-shortcuts-change = 変更…
 shortcuts-not-assigned = 未割り当て
 shortcuts-awaiting-approval = デスクトップに表示されたウインドウでショートカットを承認してください。
 shortcuts-open-from-launcher = ショートカットを設定するには、アプリケーションランチャーからIbisを開いてください。
 shortcuts-parent-unavailable = デスクトップのショートカット設定ウインドウを開けませんでした。
 shortcuts-configure-failed = デスクトップのショートカット設定を開くことができませんでした。もう一度お試しください。
 shortcuts-failed = ショートカットを変更できませんでした。もう一度お試しください。
-shortcuts-read-failed = ショートカットを確認できませんでした。「設定」を開き直してください。
 shortcuts-refusal-invalid = そのキーの組み合わせは使えません。別のショートカットをお試しください。
-shortcuts-refusal-needs-modifier = Controlキー、Altキー、Commandキーのいずれかを含めてください。Shiftキーだけでは使えません。
 shortcuts-refusal-app-shortcut = そのショートカットはアプリのコマンドで使われています。別の修飾キーを追加してください。
 shortcuts-refusal-alt-gr = Windowsでは、Ctrl+Altと文字入力用のキーの組み合わせはAltGrとして使われます。別のショートカットをお試しください。
 shortcuts-refusal-in-use = 別のアプリやシステムがそのショートカットを使用している可能性があります。別のショートカットを試してみてください。
@@ -878,89 +748,13 @@ shortcuts-refusal-unavailable =
         [windows] 別のアプリがこのショートカットを使用している可能性があります。［スタート］メニューから Ibis を開いてください。
        *[linux] このデスクトップではグローバルショートカットを利用できません。アプリケーションランチャーからIbisを開いてください。
     }
-shortcuts-refusal-not-saved = ショートカットは現在使えますが、次回の起動に備えて保存できませんでした。もう一度お試しください。
-shortcuts-command-format = 形式を変更
-shortcuts-command-pin = ウインドウを開いたままにする
-shortcuts-command-keys = キーボードショートカット
-shortcuts-command-more = その他
-shortcuts-command-change-last = 最後の引用を変更
-shortcuts-command-source = ソースを開く
 shortcuts-command-settings = 設定
-shortcuts-command-quit = Ibisを終了
-shortcuts-picker-conflict = そのショートカットは{ $command }に使用されます。別のショートカットをお試しください。
-shortcuts-region-search = 検索中
-shortcuts-region-library = ライブラリ
-shortcuts-region-picker = Ibis内のどこでも
-shortcuts-region-menu = メニュー内
-shortcuts-region-system = Ibisを開く
-shortcuts-region-citation = 引用の編集中
-shortcuts-action-change-last = 直前にペーストした引用を編集
-shortcuts-action-source = ソースを開く
-shortcuts-action-choose-source = ライブラリを選択
-shortcuts-action-reveal-source = ソースのあるフォルダを表示
-shortcuts-action-open = どのアプリからも
-shortcuts-action-copy = 引用をペーストまたはコピー
-shortcuts-action-paste = 引用をペースト
-shortcuts-action-copy-only = 引用をコピー
-shortcuts-action-add = 別の参考文献を追加
-shortcuts-action-move = 検索結果内を移動
-shortcuts-action-pick = 番号で結果を選び、ペーストまたはコピー
-shortcuts-action-peek = 選択中の参考文献をプレビュー
-shortcuts-action-escape = 前に戻るか非表示にする
-shortcuts-action-format = 形式を変更
-shortcuts-action-more = その他のアクション
-shortcuts-action-pin = ウインドウを開いたままにする
-shortcuts-action-keys = キーボードショートカットを表示
-shortcuts-action-settings = 設定を開く
-shortcuts-action-quit = Ibisを終了
-shortcuts-action-undo = 取り消す
 shortcuts-action-text-size = テキストを大きくまたは小さくする
-shortcuts-action-citation-move = 参考文献の間を移動
-shortcuts-action-citation-remove = 参考文献を削除
-shortcuts-action-citation-reorder = 参考文献の順序を変更
-shortcuts-action-citation-open = 詳細を表示
-shortcuts-action-citation-focus = 引用に移動
-shortcuts-action-inspector = 引用の詳細を表示
-shortcuts-action-send = エディタに送信
-shortcuts-action-menu-move = メニュー内を移動
-shortcuts-action-menu-ends = 最初または最後の項目に移動
-shortcuts-action-menu-choose = 項目を選択
-shortcuts-action-menu-leave = メニューを閉じて検索に戻る
-shortcuts-or = または
 # Keys named by a word, as the system's own menus and keyboards write them.
-key-enter = Enter
-key-escape = Esc
-key-home = Home
-key-end = End
-key-tab = Tab
-key-space = スペース
-key-backspace = Backspace
-key-delete = Delete
-key-plus = プラス
-key-minus = マイナス
-key-ctrl = Ctrl
-key-alt = Alt
-key-shift = Shift
-key-super = Super
-key-click = クリック
 # After the keys held while clicking: ⌘-click, Ctrl+click.
-key-click-held = クリック
 
-about-automatic = 自動的にアップデートを確認
-about-automatic-description = GitHubから小さなアップデートファイルを1日数回読みます。
-about-check = アップデートを確認
-about-check-label = アップデートを確認
-about-check-description = 新しいIbisがインストール可能かどうかを確認します。
-settings-advanced-title = 詳細
-settings-reset-words = リセット デフォルト 復元 デフォルトを使用
-about-checking = 確認中…
-about-check-failed = Ibisはアップデートを確認できませんでした。もう一度お試しください。
-about-check-newest = 最新バージョンをお使いです。
-about-check-busy = アップデートを確認中か、アップデートの実行を確認する画面が表示されています。
-about-copied = コピー済み
 about-copy-version = バージョンをコピー
 about-version-copied = バージョンをコピーしました。
-about-copy-failed = バージョンをコピーできませんでした。
 about-version = バージョン { $version }
 about-mission = 1つのショートカットで、どのアプリからでもライブラリの参考文献を引用できます。
 about-fact-thoth = 古代エジプトでは、トキは書記の神トートを表していました。
@@ -968,33 +762,19 @@ about-fact-scarlet = ショウジョウトキの鮮やかな赤色は、餌の�
 about-fact-bill = トキは長く曲がったくちばしを泥に差し込み、手触りで餌を探します。
 about-fact-flight = トキはV字隊列で飛び、交代で先頭を務めます。
 about-fact-label = トキの豆知識
-about-updates = アップデート
 about-links = リンク
 about-website = ウェブサイト
 about-source = ソースコード
 about-problem = 問題を報告する
 about-licences = ライセンス
 about-free = AGPL 3.0で提供されるフリーソフトウェア
-about-unavailable = この版のIbisは自動でアップデートされません。Microsoft Storeなど、インストール元からアップデートしてください。
-
 
 # Settings window pages and visual choices.
-settings-look = 外観
-settings-citations = 引用
-attachment-text-title = 添付ファイルのテキスト
-attachment-text-label = AIアプリによる添付ファイルのテキストの読み取りを許可
-attachment-text-words = 添付ファイル 全文 PDF
-attachment-text-empty = ライブラリは開いていません。
-attachment-text-loading = ライブラリの候補を読み込み中…
 settings-list-search = 検索
 settings-search = 設定を検索
 settings-no-results = 「{ $query }」に一致する設定はありません。
 settings-results = 検索結果
-settings-results-count = { $count ->
-   *[other] { $count } 件
-    }
 settings-read-failed = Ibisは設定を読み取れませんでした。再度設定を開いてお試しください。
-settings-forget-failed = アプリに記憶した形式を解除できませんでした。保存済みの形式を表示しています。
 settings-open-failed = Ibisの設定ファイルを開けませんでした。
 settings-choice-failed = この設定を保存できませんでした。保存済みの値を表示しています。
 settings-startup-words = 起動 開く 再起動 ログイン
@@ -1006,10 +786,8 @@ settings-windows-startup-change-failed = Windowsでサインイン時のIbisの�
 settings-paste-words = ペースト コピー クリップボード Enter
 settings-app-delivery = アプリごとの引用の挿入方法
 settings-app-delivery-line = Enterキーを押したときの動作をアプリごとに設定します。
-settings-app-delivery-help = Enterキーを押したときの動作をアプリごとに設定します。「設定を解除」で、そのアプリ用に保存した設定を削除します。
 settings-app-delivery-copy-only = コピーのみ
 settings-app-delivery-forget = 設定を解除
-settings-app-delivery-empty = 引用を挿入すると、挿入先のアプリがここに表示されます。
 settings-app-delivery-unknown = 不明なアプリ
 settings-appearance-words = ダークモード ライト テーマ システム
 look-appearance = 外観
@@ -1017,22 +795,6 @@ look-appearance-description = システムの外観に合わせるか、Ibisの�
 look-system = システム
 look-light = ライト
 look-dark = ダーク
-look-accent = アクセントカラー
-look-accent-description = 選択範囲やボタンに、MacのアクセントカラーまたはIbisの朱色を使います。
-look-accent-system =
-    { $platform ->
-        [macos] Macの設定に合わせる
-       *[other] システムの設定に合わせる
-    }
-look-accent-ibis = Ibisの朱色
-look-accent-words = カラー 色 朱色 赤
-look-window-size = ウインドウサイズ
-look-window-size-description = ピッカーを開いたときのウインドウサイズです。
-look-window-small = 小
-look-window-medium = 中
-look-window-large = 大
-look-window-custom = カスタム
-look-window-custom-note = ピッカーの端をドラッグしてサイズを調整できます。サイズはディスプレイごとに記憶されます。
 look-text-size = テキストサイズ
 look-text-size-description =
     { $platform ->
@@ -1042,14 +804,8 @@ look-text-size-description =
 look-text-smaller = 小さく
 look-default-text = デフォルト
 look-larger-text = 大きく
-citations-default = デフォルトの形式
 
-citations-default-description = アプリごとに形式を記憶していない場合に、ワープロ、メール、ブラウザで使用する形式です。
-citations-recent = 最近の引用
-citations-recent-description = アプリごとに最近引用した参考文献を表示します。オフにすると履歴が消去されます。
-citations-recent-words = 履歴 最近 ここで引用 消去 プライバシー
 citations-editor = エディタから引用
-citations-editor-line = 設定済みのエディタからIbisを開き、選択した引用を受け取れるようにします。
 citations-editor-description = Better BibTeXの「Cite as You Write」を通じて、このコンピュータのエディタからピッカーを開き、選択した引用を受け取れます。ウェブページからは利用できず、データがこのコンピュータの外に送信されることもありません。
 citations-editor-words = CAYW Cite as You Write VS Code VSCode Better BibTeX Zotero エンドポイント ポート URL エディタ
 citations-editor-address = エディタ用のアドレス
@@ -1059,17 +815,7 @@ citations-editor-copied = コピー済み
 citations-editor-port-in-use = エディタ用のポートを開けなかったため、この機能はオフになっています。
 citations-editor-bad-setting = 保存されたエンドポイントは使用できません。新しいアドレスを作成するには、オフにしてからオンにしてください。
 citations-editor-unavailable = エディタのアドレスが利用できません。Ibisを再度開いてみてください。
-citations-editor-not-saved = エンドポイントを変更できませんでした。もう一度お試しください。
 
-settings-shortcut-restored = デフォルトのショートカットに戻しました
-
-
-settings-newer-title = 新しいバージョンのIbisの設定
-settings-newer-description = このバージョンのIbisでは、この設定は読み取り専用です。
-settings-read-only = 設定ファイルは読み取り専用です。保存された値が表示されます。
-
-citations-key-formats = 引用キー
-citations-style-formats = 引用スタイル
 # Output names and descriptions that are words, not proper names; English repeats the engine's own.
 output-name-pandoc-bare = Pandoc（括弧なし）
 output-name-keys = キーのみ
@@ -1080,33 +826,16 @@ output-name-chicago-notes-bibliography = Chicago（注）
 output-name-gb-numeric = GB/T 7714（番号）
 output-name-gb-author-date = GB/T 7714（著者・年）
 output-name-gb-note = GB/T 7714（注）
-output-description-apa = APA（第7版）
-output-description-chicago-notes-bibliography = Chicago（注・文献リスト）
-output-description-mla = MLA（第9版）
-output-description-gb-numeric = GB/T 7714-2025（番号）
-output-description-gb-author-date = GB/T 7714-2025（著者・年）
-output-description-gb-note = GB/T 7714-2025（注）
-citations-filter-formats = 形式を絞り込む
 
 # Quiet feedback, counted on this device only.
-delight-ibis = Ibis
-delight-tip = { $keys }を使うと、引用を挿入したあともIbisを開いたままにできます。
 delight-library100 = 100件の参考文献。良いスタートです。
 delight-library1000 = 参考文献1,000件。ライブラリが充実してきました。
 delight-library10000 = 1万件の参考文献。素晴らしいライブラリです。
-delight-empty = ペーストする参考文献を選択してください。
 delight-loading = ライブラリを開いています。
-delight-no-library = 参考文献をペーストするには、ライブラリを開いてください。
-delight-zoom = { $percent }%
 delight-citation = { $count ->
     [1] 最初の引用
    *[other] { $count } 件目の引用
     }
-delight-anniversary = Ibisを使い始めて、今日で1年です。
-delight-about-words = Ibis バージョン 情報 トート
-canvas-hovered = ホバーした
-canvas-pressed = 押された
-canvas-focused = キーボードのフォーカス
 
 general-small-surprises-label = 小さなサプライズ
 general-small-surprises-description = 引用数などの節目に短いお知らせを表示します。
@@ -1119,86 +848,22 @@ general-show-copy-receipt-description = 引用をコピーするたびに、短�
 general-show-copied-text-label = コピーしたテキストを表示
 general-show-copied-text-description = コピーの確認メッセージに、コピーした引用を表示します。
 settings-copied-text-words = 通知 コピー クリップボード 確認
-delight-name = アプリ名の由来は、古代エジプトで文字と記録をつかさどる神トートの象徴とされたトキです。
-delight-fact-touch = シロトキはくちばしを泥に差し込み、感触を頼りに餌を探します。
-delight-fact-scarlet = ショウジョウトキの赤い羽は、餌とする甲殻類などの色素に由来します。
-delight-fact-mummies = 古代エジプトでは、トキをミイラにして神トートにささげていました。
-delight-fact-national = ショウジョウトキはトリニダード・トバゴの国鳥の1つです。
-delight-fact-flight = ホオアカトキはV字隊列で飛び、交代で先頭を務めます。
-undo-action = { $action }を取り消す
-undo-remove = { $reference }を削除
-undo-reset-window = ウインドウの位置をリセット
-undo-shortcut = デフォルトのショートカットに戻す
 
 undo-removed = { $reference }を削除しました。
 
 choice-use-zotero = Zoteroを使用
 choice-zotero-help = Zoteroを開いていても、閉じていてもライブラリを利用できます
 choice-library-file = ライブラリファイルを選択…
-choice-library-file-help = { -library-formats }
-choice-drop-file = { -library-formats }のファイルをこのウインドウにドラッグすることもできます。
-keys-title = キーボードショートカット
-keys-close = 戻る
-keys-action = アクション
 keys-shortcut = ショートカット
-shortcuts-filter = ショートカットを絞り込む
-shortcuts-empty = 一致するアクションはありません
-
-choice-use-file = { $name }を使用
-choice-back = 別のソースを選択
-
-backup-words = バックアップ 復元 書き出し 読み込み 移動 移行 新しいコンピュータ 同期 iCloud OneDrive
-backup-label = 設定をバックアップ
-backup-description =
-    { $platform ->
-        [linux] 別のコンピュータで設定を復元するためのファイルを保存します。ウインドウの位置はこのコンピュータに保持されます。
-       *[other] 別のコンピュータで設定を復元するためのファイルを保存します。Ibisにペーストを許可したアプリの情報とウインドウの位置は、このコンピュータに保持されます。
-    }
-backup-button = バックアップ…
-backup-saved = { $file }に保存しました。
-restore-label = 設定を復元
-restore-description = バックアップから設定を復元します。Ibisは変更内容を先に表示し、現在の設定を settings.json.bak に保存します。
-restore-button = 復元…
-restore-from = { $system }でIbis { $version }が作成したバックアップ
-restore-same = このコンピュータにはすでにこれらの設定があります。
-restore-confirm = 復元して再起動
-restore-cancel = キャンセル
-restore-restarting = 復元された設定でIbisを再起動しています…
-backup-change = { $setting }: { $from } → { $to }
-backup-note-library = バックアップに記録されている文献リストは、このコンピュータにありません。設定は保持され、ファイルを配置するとIbisで利用できます。
-backup-note-shortcut = バックアップにこのシステム用の起動ショートカットがないため、このコンピュータの設定を保持します。
-backup-note-repairs = このコンピュータの設定ファイルは破損しているか、見つかりません。復元すると設定ファイルが作成され、破損したファイルがあれば同じフォルダに保存されます。
-backup-setting-library = ライブラリ
-backup-setting-shortcut = { $system }でIbisを開くショートカット
-backup-value-default = デフォルト
-backup-value-on = オン
-backup-value-off = オフ
-backup-value-zotero = Zoteroの「マイライブラリ」
-backup-value-zotero-many = Zoteroライブラリ{ $count }件
-backup-value-zotero-group = Zoteroグループ { $id }
-backup-problem-not-downloaded = バックアップはまだこのコンピュータにダウンロードされていません。クラウドフォルダからダウンロードしてから、もう一度お試しください。
-backup-problem-unreadable = Ibisはそのファイルを読み取れませんでした。何も変わりませんでした。
-backup-problem-not-a-backup = そのファイルはIbis設定のバックアップではありません。何も変更されていません。
-backup-problem-settings-file = 指定されたファイルはIbisの設定ファイルです。バックアップファイルを選択してください。
-backup-problem-newer = このバックアップは新しいバージョンのIbisで作成されました。Ibisをアップデートしてから、もう一度お試しください。
-backup-problem-invalid = そのバックアップは破損しています。何も変わりませんでした。
-backup-problem-settings-unusable = Ibisは設定ファイルをそのまま使用できません。何も変わりませんでした。
-backup-problem-busy = 別のIbisが設定を保存しています。保存が終わってから、もう一度お試しください。設定は変更されていません。
-backup-problem-changed = バックアップが表示された後、設定が変更されました。もう一度選択してください。
-backup-problem-not-saved = 設定を保存できませんでした。設定は変更されていません。
 
 ## The picker, setup, menus, notices and receipts.
 
 reader-show = PDFを表示
-reader-hide = PDFを非表示
 reader-cite = このページを引用
 reader-page-in-view = 表示中のページ
 reader-thumbnails = ページ
 reader-pages = PDFのページ
 reader-region = { $title }のページ
-reader-unknown = PDF { $index }／{ $count }ページ · 印刷ページ番号なし
-reader-ask = PDFの{ $index }ページ目に印刷されているページ番号を入力してください。
-reader-use-nearby = 前後のページにも適用
 # The PDF reader beside the picker. $index and $count are numbers.
 reader-page-of = PDF { $index }／{ $count }ページ
 reader-page-unavailable = PDFの{ $index }ページ目を表示できません。
@@ -1223,11 +888,6 @@ reader-page-thumbnails = ページのサムネール
 reader-recently-cited = 最近の引用先
 reader-open-in-zotero = Zoteroで開く
 reader-open-in-zotero-tip = このページをZoteroで開く
-peek-label = { $title }の詳細
-peek-container = 掲載先
-peek-year = 年
-peek-type = 種類
-peek-key = 引用キー
 key-source-bibtex = BibTeXファイル
 key-source-csl-json = CSL-JSONファイル
 key-source-zotero = Zoteroの引用キーフィールド
@@ -1294,112 +954,21 @@ locator-short-timestamp = 時刻
 locator-short-title-locator = 表題
 locator-short-version = 版
 locator-short-act = 幕
-citation-details-add-prefix = 前に付けるテキスト
-citation-details-add-suffix = 後ろに付けるテキスト
-citation-token-remove = { $reference }を削除
-citation-details-locator-filter = 種類を検索
-citation-details-locator-placeholder = 値を追加
-key-move-left = 左に移動
-key-move-right = 右に移動
-key-edit-citation = 引用の詳細を表示
-key-go-to-citation = 引用に移動
 picker-order-style = 引用スタイル順
 picker-order-kept = 指定した順序を保持
-picker-your-order = 指定した順序
 citation-details-prefix = 前に付けるテキスト
 citation-details-suffix = 後ろに付けるテキスト
-citation-details-none = なし
-citation-details-page-placeholder = ページを追加
-citation-details-page-hint = 文献に記載されたとおりのページ番号、範囲、または複数のページを指定できます。
 citation-details-form = 表示
-citation-details-examples-unavailable = 例は利用できません。
 # Why a citation form is left out of the Show as menu.
-citation-details-unavailable-entries = 文献リストの項目では、著者名の表示方法を変更できません。別のスタイルを選択してください。
-citation-details-unavailable-keys-only = 「キーのみ」では、著者名の表示方法を変更できません。別の出力形式を選択してください。
-citation-details-unavailable-textcite = \textcite では使用不可
-citation-details-unavailable-cited-alone = 単独で引用する場合のみ
-citation-details-unavailable-output = この出力形式では使用不可
-citation-details-edit = { $reference }を編集
-citation-details-details = { $reference }の引用の詳細
-operation-failures-recent-history = 最近の引用履歴を消去できませんでした。もう一度お試しください。
-operation-failures-project = 照合に使用する .bib ファイルを変更できませんでした。もう一度お試しください。
-operation-failures-row-context = 行のメニューを開けませんでした。Enterキーでコピー、Shift+Enterキーで追加できます。
-operation-failures-status = ライブラリを確認できませんでした。ファイルを選び直してください。
-operation-failures-shortcut = ショートカットを確認できませんでした。メニューバーまたはトレイからIbisを開いてください。
-operation-failures-choose = ファイル選択ダイアログを開けませんでした。もう一度お試しください。
-operation-failures-drop-refused = { -library-formats }のファイルを1件ずつドロップしてください。
-operation-failures-zotero = IbisはZoteroの読み込みを開始できませんでした。もう一度お試しください。
-operation-failures-samples = Ibisではサンプルライブラリを変更できませんでした。もう一度お試しください。
-operation-failures-zotero-groups = Zoteroグループの一覧を取得できませんでした。Zoteroが開いていることを確認してから、もう一度お試しください。
-operation-failures-reload = Ibisはライブラリを再読み込みできませんでした。ファイルをもう一度選択してください。
-operation-failures-hide = このウインドウを非表示にできませんでした。もう一度お試しください。
-operation-failures-pin = ウインドウを開いたままにする設定を変更できませんでした。もう一度お試しください。
-operation-failures-preferences = 設定を保存できませんでした。再起動するまでは、この設定が適用されます。
-operation-failures-window-size = Ibisはウインドウサイズを保存できませんでした。終了するまで保持されます。
-operation-failures-quit = Ibisは終了できませんでした。もう一度お試しください。
-operation-failures-update-events = アップデートの進行状況を取得できません。
-operation-failures-picker-events = 検索フィールドにフォーカスを移動できませんでした。Ibisを再起動してから、もう一度お試しください。
-operation-failures-library-events = ライブラリが自動で更新されない場合があります。「再読み込み」を選択するか、Ibisを再起動してください。
-operation-failures-find-sources = このコンピュータでライブラリを検索できませんでした。ファイルを直接選択してください。
-operation-failures-open-found = そのファイルを開くことができませんでした。新しいリストからもう一度選択してください。
-operation-failures-settings = 設定を開けませんでした。もう一度お試しください。
-operation-failures-app-choices = アプリごとの設定が破損しています。「ペースト」または「コピーのみ」を選び直してください。
-operation-failures-app-read = アプリを特定できませんでした。デフォルトの設定が適用されます。
-operation-failures-app-choice = このアプリの設定を保存できませんでした。もう一度お試しください。
-operation-failures-app-delivery = 形式は保存しましたが、「ペースト」と「コピーのみ」の選択は保存できませんでした。挿入方法を選び直してください。
-setup-sources-title = 参考文献はどこにありますか？
-setup-sources-line =
-    { $platform ->
-        [linux] Ibisで参考文献を探して、引用をコピーできます。入力中の場所にペーストしてください。ライブラリは読み込むだけで、変更しません。
-       *[other] Ibis が参考文献を探して、入力中の場所に引用をペーストします。ライブラリは読み込むだけで、変更しません。
-    }
-setup-return-hint = 設定が済んだら、{ $shortcut }でどのアプリからでもIbisを開けます。
-setup-shortcut-unavailable = ショートカットを利用できません。メニューバーまたはシステムトレイからIbisを開いてください。
-setup-no-shortcut = ショートカットは設定されていません。
 setup-open-without-shortcut = メニューバーまたはシステムトレイからIbisを開いてください。
-setup-opening-line = ライブラリを読み込んでいます。Zoteroを開く必要はありません。
 setup-samples = サンプル参考文献を試す
-setup-sample-label = サンプル
 setup-sample-title = サンプル参考文献
 # The Welcome window on first run and in the Help menu. $value is the step's number and $count how many there are.
 onboarding-title = Ibisへようこそ
 onboarding-progress = ステップ { $value }／{ $count }
 onboarding-back = 戻る
 onboarding-next = 続ける
-onboarding-done = 完了
-onboarding-paste-title =
-    { $platform ->
-        [macos] Ibis にペーストを許可
-        [windows] Ibis がペースト
-        [linux] Ibis にペーストを許可
-       *[other] Ctrl+V でペースト
-    }
-onboarding-paste-line =
-    { $platform ->
-        [macos] 初回は macOS で許可を求められます。許可するまで、またはペーストがオフの場合は、Ibis が引用をコピーするので ⌘V を押してください。
-        [windows] Enterキーで元のアプリに引用をペーストします。Alt+Enterキーでコピーできます。
-        [linux] Wayland では初回にデスクトップで許可を求められます。許可するまで、またはペーストがオフの場合は、Ibis が引用をコピーするので Ctrl+V を押してください。
-       *[other] Ibis が引用をコピーします。入力中の場所で Ctrl+V を押してください。
-    }
-onboarding-shortcut-title = どのアプリでもIbisを開く
-onboarding-shortcut-line =
-    { $platform ->
-        [linux] 書いている場所でショートカットを押してください。システムの設定で変更できます。
-       *[other] 書いている場所でショートカットを押してください。ほかのアプリですでに使われている場合は、別のキーを選んでください。
-    }
-onboarding-try-title =
-    { $platform ->
-        [macos] 書いている場所で試す
-       *[other] 試してみる
-    }
 onboarding-try-shortcut = 任意のアプリで { $value } を押してください。
-onboarding-try-line =
-    { $platform ->
-        [macos] 書くときに使うアプリに切り替えてください。そのアプリで Ibis を開くキーがカードに表示されます。
-       *[other] タイトルの一部か著者名を入力し、Enter キーを押してください。
-    }
-onboarding-try-label = ライブラリを検索
-onboarding-try-help = ピッカーを開いて、検索を試せます。
 onboarding-card-title = { $value } で Ibis を開く
 onboarding-card-line = このカードはIbisが開くと閉じます。
 onboarding-card-taken = 別のアプリが{ $value }を使用しています。
@@ -1413,112 +982,20 @@ demo-line = サンプルの参考文献でIbisを試せます。ここでの操�
 # Each tab's starting text; the citation goes in where the cursor is.
 # $value is how many steps are done and $count how many there are.
 setup-own-library = 自分のライブラリを使う
-setup-own-library-help = Zoteroまたはライブラリファイルを選択
 setup-empty-line = 参考文献を追加するか、別のライブラリを選んでください。
-setup-zotero = Zotero
-setup-find-libraries = このコンピュータで探す
-setup-found-in = { $folder } で検出
-setup-choose-found = 見つかったライブラリを選択
-setup-found-title = このコンピュータで見つかったライブラリ
-setup-find-help = Zoteroと .bibファイルを探す
-setup-look-again = もう一度探す
-setup-looking = Zoteroと .bibファイルを検索中…
-setup-cut-short = 一部のフォルダが大きすぎて検索しきれませんでした。目的のファイルが一覧にない場合は、直接選んでください。
-setup-nothing-found = Zoteroや .bibファイルが見つかりませんでした。ファイルを直接選んでください。
-setup-missing-title = { $name } が見つかりません
-setup-missing-line = ファイルが移動されたか、ドライブが接続されていない可能性があります。
-setup-find = { $name } を探す
-setup-find-file-help = 現在の場所を選択
-setup-unreadable-title = { $name } を読み込めません
-setup-zotero-closed-title = Zoteroを開いてライブラリを読み込む
-setup-zotero-closed-line = 通常はZoteroを閉じたままライブラリを読み込めます。今回はZoteroを開いてください。
-setup-zotero-missing-title = Zoteroライブラリが見つかりません
-setup-zotero-missing-line = Zoteroが未インストールの場合は、インストールして一度開いてください。Ibisが自動で再開します。
-setup-zotero-access-off-title = Zoteroのライブラリ共有がオフです
-setup-zotero-access-off-waiting = オンにするとIbisが自動で再開します。
-setup-open-zotero-help = Zoteroを開くとIbisが自動で再開します
 setup-open-file-help = 対応するアプリでファイルを表示
-setup-add-references-help = そのアプリで参考文献を追加
-setup-zotero-profiles-title = Zoteroプロファイルを選択
-setup-zotero-profiles-line = Zoteroは閉じています。読み込むプロファイルを選んでください。
-setup-zotero-profiles-failed = Zoteroのプロファイルを取得できませんでした。Zoteroを開くとIbisが自動で再開します。
-setup-zotero-saved-copy = 保存済みの個人ライブラリを検索するには、プロファイルを選択してください。
-setup-other-title = { $name } を開けません
-setup-the-library = ライブラリ
 setup-try-again = 再試行
-setup-try-again-help = ライブラリを読み込み直す
-setup-another = 別のライブラリを使う
-setup-another-help = Zoteroまたは別のライブラリファイル
-session-menu = 起動後の引用…
-session-title = 起動後の引用
-session-about = Ibisを起動したあと、またはリストをリセットしたあとに、各アプリ用にコピーした引用の一覧です。Ibisは書類の中身を確認できないため、実際に挿入した引用は書類で確認してください。
-session-empty = まだ引用がありません。コピーした引用の参考文献がここに表示されます。
-session-close = 戻る
-session-remove = 削除
-session-reset = リストをリセット
-session-undo-reset = リストのリセットを取り消す
-session-full = リストが上限に達したため、それ以降の参考文献は追加されていません。
 session-copy = 文献リストをコピー
-session-save = 保存…
-session-copied = 文献リストをコピーしました。
-session-changed = リストが変更されました。内容を確認して、もう一度お試しください。
-session-not-read = 参考文献を読み込めませんでした。もう一度お試しください。
-session-not-formatted = これらの参考文献から文献リストを作成できませんでした。別のスタイルをお試しください。
-session-not-copied = 文献リストをコピーできませんでした。もう一度お試しください。
-session-not-saved = 文献リストを保存できませんでした。もう一度お試しください。
-writing-title = プロジェクト
-writing-loading = プロジェクトを読み込み中…
-writing-saving = プロジェクトを保存中…
-writing-menu = 新規プロジェクト…
-writing-about = プロジェクトには引用形式と、必要に応じて文献リストをまとめて保存できます。アプリごとに選択が記憶され、変更はこのプロジェクトを使うすべての場所に反映されます。Ibisは個々の書類を識別しません。
-writing-session-only = Ibisではアプリを識別できないため、このプロジェクトはIbisが終了するまでのみ適用されます。
-writing-close = 閉じる
-writing-none = プロジェクトなし
-writing-empty = プロジェクトはまだありません。選択するまではアプリの引用形式が使われます。
-writing-use = { $name } を使用
-writing-selected = 選択したプロジェクト
-writing-selected-label = 選択済み
-writing-format = 形式：{ $name }
-writing-bibliography = 文献リスト：{ $name }
-writing-no-bibliography = 文献リストが選択されていません。
-writing-choose-bibliography = 文献リストを選択…
-writing-remove-bibliography = 文献リストを解除
-writing-create = 新規プロジェクト…
-writing-confirm-create = プロジェクトを作成
-writing-starts-with = 最初の形式は { $format } です。プロジェクトを作成すると、「形式」メニューで変更できます。
-writing-name = プロジェクト名
-writing-rename = プロジェクト名を変更…
-writing-save-name = 名前を保存
-writing-remove = プロジェクトを削除…
-writing-confirm-remove = プロジェクトを削除
 writing-cancel = キャンセル
-writing-unsupported = このバージョンのIbisは、プロジェクトの形式に対応していません。
-writing-not-read = プロジェクトを読み込めませんでした。このシートを閉じて、もう一度お試しください。
-writing-not-saved = プロジェクトを保存できませんでした。以前の選択は有効です。もう一度お試しください。
-writing-bibliography-not-saved = 文献リストの選択を保存できませんでした。もう一度お試しください。
-writing-pick = 選択すると、このプロジェクトの形式が変わります。
 project-check-retry = 再試行
-project-check-locate = 文献リストを探す…
-picker-choose-project = .bibファイルと照合…
-picker-choose-other-project = 別の文献リストと照合…
 picker-open-zotero = Zoteroを開く
-picker-show-in-zotero = Zoteroで表示
-picker-source-changed = ライブラリが変更されました。参考文献を選び直してください。
 picker-search-label = 参考文献を検索
 picker-search-placeholder = 参考文献を検索…
-picker-drag-search-bar = 検索バーの端をドラッグしてピッカーを移動
-picker-search-error = ライブラリを検索できませんでした。「再読み込み」を選んでから、もう一度お試しください。
-picker-copy-error = コピーできませんでした。もう一度試すか、「再読み込み」を選んでください。
-picker-snapshot-changed = ライブラリが変更されました。検索し直し、参考文献を選び直してからコピーしてください。
-picker-shared-key = 同じ引用キー { $key } を持つ参考文献が複数あるため、キーで引用できません。Zoteroまたは .bibファイルで別のキーを設定してください。
-picker-using-shorthand = { $value } を使用
 picker-apply = 適用
 # $word: a word that finds the person’s own cited reference, never a sample one.
-picker-shorthand-hint = ページを指定するには「{ $word } 417」、引用の前に「参照」を付けるには「see { $word }」と入力します。
 picker-tip-page = 次回は { $key } でページを編集できます。
 picker-tip-add = 次回は { $key } で参考文献を追加できます。
 picker-tip-actions = 次回は { $key } で「{ -commands-name }」を開けます。
-picker-tip-commands = 「>」を入力してコマンドを検索できます。
 picker-tip-card-title = ヒント
 picker-tip-card-commands = 検索フィールドに「>」を入力すると、コマンドを実行できます。
 picker-tip-card-peek = プレビューでは、ピッカーの横に参考文献の詳細とPDFが表示されます。
@@ -1528,261 +1005,68 @@ picker-tip-card-drag = 引用の横にあるくちばしを、書類にドラッ
 picker-tip-card-bibliography = コマンドの「文献リストをコピー」で文献リストをコピーできます。
 picker-tip-card-verify = 「{ verify-command }」で、コピーした引用をライブラリと照合できます。
 picker-tip-card-fields = 「a:Vale」や「y:2021」と入力すると、著者名や出版年で結果を絞り込めます。
-picker-kept-words = 検索語として扱います。ページを指定するには「room, 22」のようにコンマを追加します。
-picker-practice-offer = まずはここでペーストを試しましょう。Enterキーを押してください。
 # $citation: exactly what Enter would paste.
-picker-practice-pasted = { $citation } をここにペーストしました。次は Enter キーでアプリにペーストできます。
-picker-search-as-typed = 入力した内容で検索
-picker-apply-locator = { $key } に引用箇所を適用
 picker-copied = コピー済み
 picker-key-formats = キーで引用する形式
 picker-formatted-styles = 引用スタイル
 picker-format-active-project = プロジェクト・{ $name }
 picker-share-formats = 参考文献を共有
 picker-formats-more = その他
-picker-filter-formats = 形式を絞り込む
-picker-format-for-app = { $format } · { $app }
-picker-format-this-paste = { $format } · 今回のペースト
 picker-format-remembered = { $app } 用に記憶しました。
 picker-format-suggested = { $app }におすすめの形式です。
-picker-format-app-default = { $app } 用の形式が保存されていないため、デフォルトを使います。
-picker-format-no-app = どのアプリかを確認できないため、デフォルトの形式を使います。
 picker-format-held = { $format } は今回のペーストにだけ適用されます。
-picker-pick-replaces = 選択した形式に置き換わります。
-picker-pick-remembered = 選択した形式をこのアプリ用に記憶します。
-picker-pick-default = 選択した形式をデフォルトに設定します。
-picker-pick-this-paste = 選択した形式は今回のペーストにのみ適用されます。
-picker-pick-to-remember = このアプリ用に記憶する形式を選択してください。
-picker-pick-to-set-default = デフォルトにする形式を選択してください。
-picker-for-app = { $app } 用
 picker-pick-heading-default = デフォルトの形式
 picker-pick-heading-this-paste = 今回のペーストのみ
-picker-paste-from-now-on = 今後は{ $app }にペースト
-picker-copy-only = コピーのみ
-picker-preview = プレビュー
 picker-citation-details = 引用の詳細
-picker-details = 詳細
-picker-citation-warnings = 引用の警告
-picker-window-reset = ウインドウの位置をリセット
 picker-undo = 取り消す
-picker-notices = お知らせ
-picker-undo-failed = 操作を取り消せませんでした。もう一度お試しください。
-picker-preview-pending = 引用を整形中…
-picker-preview-error = 指定した形式で引用を作成できませんでした。別のスタイルを選択するか、引用キーをコピーしてください。
-picker-preview-refused = 引用を準備できませんでした。Ibisを閉じて開き直し、もう一度お試しください。
-picker-preview-style-error = { $style }で引用を作成できませんでした。別のスタイルを選択するか、キーをコピーしてください。
-picker-entry-only = { $style }の引用番号は書類全体で決まるため、Ibisは代わりに文献リストの項目をコピーします。
-picker-entry-only-short = 文献リストの項目
-picker-first-note = 同じ文献を再び引用する注は短くなります。どの注が最初かは書類全体で決まるため、Ibisは最初の注の完全な形式をコピーします。
-picker-first-note-short = 最初の注の完全な形式
-picker-shelf-stale = ライブラリが変更されました。再読み込みしています…
 picker-dismiss = 閉じる
-picker-dismiss-warnings = コピー時の警告を閉じる
-picker-copy-warnings = コピー時の警告
-picker-citation-selection = 引用する参考文献の選択
-picker-selected-references = 選択した参考文献
 picker-references = 参考文献
 # In citation details: back to the search to add another reference to this citation.
 picker-details-add = 参考文献を追加
 picker-search-results = 検索結果
 picker-results = 結果
-picker-no-date = 日付なし
 picker-native-read-date = 読み込み日時：{ $date }
-picker-added-to-citation = 引用に追加されました
 picker-add-named = { $name }を引用に追加
 picker-remove-named = { $name }を引用から削除
 picker-best-matches = 関連度の高い結果
 picker-pasted-list = ペーストしたリスト
-picker-paste-into = { $app }にペースト · { $output }
 # The delivery bar's one action: what Enter does, naming where the citation goes and never its format.
 picker-bar-paste = { $app }にペースト
-picker-bar-paste-entries =
-    { $count ->
-       *[other] { $app } に { $count } 件の項目をペースト
-    }
-picker-bar-copy =
-    { $count ->
-       *[other] 引用 { $count } 件をコピー
-    }
-picker-bar-copy-entries =
-    { $count ->
-       *[other] { $count } 件の項目をコピー
-    }
 picker-bar-send = エディタに送信
-picker-bar-change = 引用を変更
 # The first screen's practice: Enter pastes into Ibis itself, to try it.
-picker-bar-practice = ここにペーストして試す
 # Said to a screen reader when Enter is pressed on a refused citation. $reason: why, in the engine's words.
-picker-bar-refused = ペーストもコピーもできませんでした。{ $reason }
-picker-last-outcome = 前回の結果：{ $outcome }
 picker-closest-matches = 検索語に近い結果
 picker-closest-match = 検索語に近い結果
 picker-spelling-match = つづりの近い結果
-picker-closest-match-warning = 「{ $title }」は検索語に最も近い結果です。一部の検索語だけが一致しました。
 picker-no-matches = 一致する参考文献はありません
 picker-no-matches-for = 「{ $query }」に一致する結果はありません。
 picker-no-matches-in-library = 「{ $name }」に一致する結果がありません。オンラインで調べるか、検索語を減らしてください。
-picker-filter-obstacle = フィルタに一致する結果がありません
-picker-filter-obstacle-hint = 指定したタグ、年、またはフィールドの条件に一致する結果がありません。
-picker-scope-obstacle-hint = この検索の対象外になっているZoteroライブラリがあります。
-picker-not-in-libraries = どのライブラリにもありません
-picker-not-in-libraries-hint = ライブラリに追加してから、もう一度検索してください。
 picker-clear-search = 検索内容を消去
-picker-search-all-libraries = すべてのZoteroライブラリを検索
 picker-more = その他
 picker-keep-my-order = 指定した順序を保持
-picker-change-last-citation = 最後の引用を変更
-picker-paste-reference-list = 文献リストをペースト
-picker-copy-reference-list = 文献リストをコピー
-picker-reference-list-title = 文献リスト
 # $app: the app's own name. The list holds this app's citations from this run of Ibis.
-picker-reference-list-help =
-    { $count ->
-       *[other] Ibis を開いてから { $app } で引用した参考文献 { $count } 件
-    }
-picker-forget-recent = 最近の引用を消去
-picker-change-citation = 引用を変更 · { $format }
 picker-keep-open = ウインドウを開いたままにする
-picker-keep-open-menu = ウインドウを開いたままにする
 picker-change-format = 形式を変更…
-picker-drag-citation = 引用を別のアプリにドラッグ
-picker-more-title = その他のアクション（{ $keys }）
-picker-use-zotero = Zoteroを使用
 picker-library-region = ライブラリ
-picker-picker-actions = ピッカーのアクション
-picker-library-status = ライブラリの状態
 picker-reload-library = ライブラリを再読み込み
 picker-try-again = 再試行
-picker-choose-zotero-profile = Zoteroプロファイルを選択…
-picker-zotero-profile = Zoteroプロファイル
 picker-choose-library-menu = ライブラリを選択…
 picker-format-label = 引用形式
-picker-quit-label = Ibisを終了
-picker-settings = 設定…
-picker-zotero-libraries = Zoteroライブラリ
-picker-search-in = 検索対象
-picker-all-libraries = すべてのライブラリ
-picker-my-library = マイライブラリ
 picker-group-library = グループ{ $id }
-picker-keep-one-library = 少なくとも1つのZoteroライブラリをオンにしてください。
-key-title = キーボードショートカット
-key-close = 閉じる
-key-footer = キー
 key-copy = コピー
-key-copy-as = { $format } でコピー
-key-copy-several-as = { $count }件を{ $format }でコピー
 key-add-to-citation = 引用に追加
 key-remove-from-citation = 引用から削除
-key-close-menu = メニューを閉じる
-key-clear-search = 検索内容を消去
-key-hide = Ibisを隠す
-library-live-updates-off = ライブラリの変更は自動で反映されません。編集したあとで、ライブラリを再読み込みしてください。
 row-et-al = ほか
-copied-notice-title = コピー済み
-copied-notice-plugin-note = この書類でZotero、Mendeley、EndNote、Citavi、Paperpileなどの文献管理プラグインを使用している場合は、そのプラグインで引用を挿入してください。
-copied-notice-source = Ibis
-copied-notice-notice-failed = コピーの確認を表示できませんでした。
 # Names inside these sentences arrive isolated (⁨…⁩), so a right-to-left name keeps its place.
 reader-indicator = p. { $printed } · PDF { $index }／{ $count }ページ
-reader-pdf-page = PDF { $index }
-setup-found-on =
-    { $platform ->
-        [macos] このMacで検出
-        [windows] このPCで検出
-       *[other] このコンピュータで検出
-    }
-setup-zotero-access-off = 参考文献を読み込むには、Zoteroの「設定」＞「詳細」で「このコンピュータ上の他のアプリケーションがZoteroと通信することを許可」をオンにしてください。
-setup-zotero-open = Zoteroは開いています。
-setup-zotero-installed = Zoteroはこのコンピュータにインストールされています。
-setup-bib-found =
-    { $count ->
-       *[other] .bib ファイルが { $count } 件見つかりました。
-    }
-session-remove-named = { $name }を削除
-session-undo-remove = 削除を取り消す
-session-undo-remove-named = { $name }の削除を取り消す
-session-absent =
-    { $count ->
-       *[other] 開いているライブラリにない参考文献 { $count } 件を除外しました。
-    }
-session-left-out = このスタイルで出力できないため、次の参考文献を省略しました。{ $names }
-session-bibliography-in = { $style }の文献リスト
-session-saved = { $name }を保存しました。
-writing-remove-question = Ibisから「{ $name }」を削除しますか？ 文献リストのファイルは元の場所に残ります。
-writing-remembered = 「{ $name }」に記憶しました。
-picker-project-state =
-    { $state ->
-        [in] { $name }に登録済み
-        [missing] { $name }に未登録
-        [could-not-check] { $name }を確認できませんでした
-        [repeated] 同じキーが複数あります
-       *[may-name-another] キーが別の参考文献を指している可能性があります
-    }
-picker-project-lines =
-    { $count ->
-       *[other] { $lines } 行目
-    }
-picker-project-reading = { $name }を読み込み中
 picker-project-undo = 「{ $project }」の文献リストへの追加を取り消す
 picker-project-undone = 「{ $project }」の文献リストを復元しました。
-picker-project-damaged = 「{ $name }」の一部を読み込めなかったため、参考文献の不足は判定しませんでした。
-picker-project-failed = { $name }を読み込めませんでした。
 # Why a project bibliography could not be read, after picker-project-failed.
-picker-project-problem-unavailable = 指定された場所にファイルがないか、まだこのコンピュータにダウンロードされていません。
-picker-project-problem-not-a-file = 指定された項目はファイルではありません。
-picker-project-problem-too-large = ファイルが64 MiBを超えています。
-picker-project-problem-not-utf8 = ファイルがUTF-8でエンコードされていません。
-picker-project-problem-changing = ファイルの変更がまだ終わっていません。
-picker-project-problem-not-bibtex = BibTeXまたはBibLaTeXのファイルが必要です。
-picker-project-checking = { $name }と照合中
-picker-project-check-lines =
-    { $count ->
-       *[other] { $lines } 行目を確認してください。
-    }
-picker-stop-project = { $name }との照合を停止
-picker-copy-project-entry = { $name }の項目をコピー
-picker-project-entry =
-    { $outcome ->
-        [copied] { $key }の項目をファイルからそのままコピーしました。fileやnoteフィールドも含まれます。内容を確認してから、{ $name }に追加してください。
-        [no-original] この参考文献の元のBibTeX項目はありません。文献管理ツールでキーを保持したまま、プロジェクト用に書き出してください。
-        [changed] ライブラリまたは参考文献が変更されました。もう一度検索してから、もう一度お試しください。
-        [repeated] ライブラリファイルに同じキーの項目が複数あるため、コピーする項目を特定できません。
-       *[dependency] この項目に必要な相互参照、xdata、@stringのいずれかを含められません。文献管理ツールでキーを保持したまま書き出してください。
-    }
 picker-editor-waiting = エディタ用の引用を{ $format }で作成します。Escキーでキャンセルできます。
 # The header names the format an editor asked for; this line says only who asked.
-picker-editor-asking = エディタ用の引用を作成します。Escキーでキャンセルできます。
-picker-send = 送信・{ $format }
 picker-delivery-editor = エディタ
-picker-delivery-clipboard = クリップボード
-picker-delivery-paste = 自動ペースト
-picker-find-source = { $name } を探す…
 picker-find-source-unnamed = 場所を探す…
-picker-show-source-folder =
-    { $platform ->
-        [macos] Finder に表示
-       *[other] フォルダに表示
-    }
-picker-open-source = { $name }を開く
 picker-open-library = ライブラリを開く
-picker-source-open-failed =
-    { $source ->
-        [zotero] Zoteroを開けませんでした。もう一度お試しください。
-       *[file] ソースファイルを開くことができませんでした。もう一度お試しください。
-    }
-picker-warning-count =
-    { $count ->
-       *[other] 警告 { $count } 件
-    }
-picker-copy-citations =
-    { $count ->
-       *[other] 引用 { $count } 件をコピー
-    }
-picker-entry-output =
-    { $count ->
-       *[other] { $style } 形式の項目 { $count } 件
-    }
-picker-missing-citations = ライブラリにありません：{ $keys }
 picker-matched-in =
     { $field ->
         [doi] DOIで一致
@@ -1806,39 +1090,15 @@ picker-recent-heading =
        *[added] 最近追加した参考文献
     }
 # After a copied citation's excerpt: how many more references it holds.
-picker-more-references = ほか{ $count }件
 picker-result-count =
     { $count ->
        *[other] { $count } 件
     }
-picker-selection-count =
-    { $count ->
-       *[other] 引用する参考文献 { $count } 件を選択中
-    }
-picker-shortcut-not-used = ショートカットの設定は適用されませんでした。{ $reason }
-picker-shortcut-unavailable = ショートカット「{ $shortcut }」を利用できません。{ $reason }
-key-copy-entries =
-    { $count ->
-       *[other] { $style } 形式の項目 { $count } 件をコピー
-    }
-library-opening = { $name }を開いています…
-library-opening-unnamed = ライブラリを開いています…
-library-reloading = { $name }を再読み込み中…
 library-reloading-unnamed = ライブラリを再読み込み中…
 library-reloaded = { $name }を再読み込みしました
-library-zotero-not-read = { $name }は読み取れませんでした。{ $reason }
-library-open-zotero-then-reload = Zoteroを開いて、再読み込みしてください。
-library-file-not-opened = ライブラリ「{ $name }」を開けませんでした。{ $reason } ファイルを選び直すか、ドライブを接続し直してください。
-library-the-chosen-file = 選択したファイル
 library-empty-title = { $name }に参考文献はありません
-library-empty-title-unnamed = このライブラリには参考文献はありません。
 library-checking = ライブラリを確認中…
-library-details-unavailable = ライブラリの詳細が利用できません
 library-none-chosen = Ibis ライブラリ
-library-not-opened = 未読み込み
-library-moved = 移動済み
-library-not-updated = 更新されていません
-library-no-references = 参考文献なし
 library-references =
     { $count ->
        *[other] 参考文献 { $count } 件
@@ -1846,48 +1106,6 @@ library-references =
 library-skipped =
     { $count ->
        *[other] { $count } 件をスキップ
-    }
-library-to-check = 要確認{ $count }件
-library-age-opening = 開いています…
-library-age-reloading = 再読み込み中…
-library-updated = 更新：{ $ago }
-library-checked-at = 確認：{ $ago }（{ $time }）
-library-last-read-at = 前回の読み込み：{ $ago }（{ $time }）
-library-zotero-unreachable = Zoteroに接続できませんでした
-library-file-unreadable = ファイルが読み取れませんでした。
-library-where = ({ $lines })
-library-key-users = キー「{ $key }」を使用している参考文献：{ $count }件
-library-others-share =
-    { $count ->
-       *[other] ほかに { $count } 件が同じキーを使用
-    }
-library-could-not-read =
-    { $skipped ->
-       *[other] { $count } 件を読み込めませんでした
-    }
-library-skipped-because =
-    { $skipped ->
-       *[other] { $skipped } 件をスキップしました。{ $reasons }。
-    }
-library-check = { $lines }を確認してください。
-library-check-library = ライブラリを確認してください。
-library-line = { $line }行目
-library-line-why = { $line }行目：{ $why }
-library-and-more = ほか{ $count }件
-library-lines = { $lines }、{ $last }行目
-library-lines-and-others = { $lines }、{ $last }行目、ほか
-library-work-limit = ライブラリが大きすぎて、すべての項目を読み込めませんでした。
-library-cloud-synced = クラウドと同期するフォルダにあるため、変更の反映に時間がかかることがあります。
-library-zotero-newer = このバージョンのIbisで動作を確認したものより新しいZoteroです。読み込み結果に問題は見つかっていませんが、可能になり次第Ibisをアップデートしてください。
-library-keys-unavailable = Better BibTeXのキーを読み取れなかったため、Zoteroの引用キーフィールドが空の項目には引用キーがありません。
-time-just-now = たった今
-time-on = { $date }に
-time-short =
-    { $unit ->
-        [now] 今
-        [minute] { $n } 分
-        [hour] { $n } 時間
-       *[day] { $n } 日
     }
 # Short word for a CSL item type, read by screen readers; other types say none.
 row-item-type =
@@ -1989,43 +1207,12 @@ picker-delivery-ctrl-and-v-held = ペーストの操作を送信しました。C
 picker-delivery-write-failed = 引用をクリップボードに書き込めませんでした。もう一度お試しください。
 picker-word-insert-editable = 編集可能な引用を挿入
 picker-word-inserted = Wordに編集可能な引用を挿入しました。
-picker-word-pasted-text = Wordで編集可能な引用を挿入できませんでした。Wordにペーストされたテキストを確認してください。このテキストは更新されません。
-picker-word-copied-text = Wordで編集可能な引用を挿入できなかったため、更新されないテキストとしてコピーしました。そのままペーストするか、ピッカーを開き直してもう一度お試しください。
-picker-word-paste-uncertain = Wordで編集可能な引用を挿入できませんでした。再試行する前に、書類に引用が固定テキストとして挿入されていないか確認してください。
 picker-word-insert-failed = Wordで編集可能な引用を挿入できませんでした。プレーンテキストを使うには、ピッカーを開き直して「コピー」を選択してください。
 picker-word-field-unconfirmed = Wordで引用の挿入を確認できませんでした。再試行する前に、書類に引用が入っているか確認してください。
-update-title = Ibisをアップデート中
-app-newer-installed = 新しいバージョンのIbisがインストールされています。Ibisを終了して開き直してください。
-update-downloading = ダウンロード中
-update-installing = 確認とインストール
-update-failed = アップデートをインストールできませんでした。「設定」＞「Ibisについて」で「アップデートを確認」を選択してください。
 library-entries-to-check =
     { $count ->
        *[other] 要確認 { $count } 件
     }
-library-more-not-listed =
-    { $count ->
-       *[other] ほか { $count } 件は表示されていません。
-    }
-
-citations-documents = Word、LibreOffice、その他の書類
-citations-keys = LaTeX、Markdown、Obsidian
-citations-keys-description = 引用キーを直接書くアプリや、Ibisが識別できないアプリで使います。
-citations-apps = アプリごとに記憶した形式
-citations-forget = 記憶した形式を解除
-citations-writings = プロジェクト
-settings-open-file = 設定ファイルを開く
-settings-open = 開く
-settings-file-description = Ibisの実行中に settings.json を編集できます。
-picker-use-usual = { $app }で{ $format }を再び使用
-picker-stop-writing = { $app }で「{ $name }」の使用を停止
-
-copied-notice-suggested = { $format }でペーストしました
-copied-notice-suggestion = 候補：{ $format }
-copied-notice-change = 変更
-
-picker-find-open = PDFを開くか、Zoteroで項目を表示
-shortcuts-action-find-open = PDFを開くか、項目を表示
 
 citations-unlisted = カスタム形式
 
@@ -2221,21 +1408,10 @@ settings-obsidian-vault-disabled = インストール済み · Obsidianの「コ
 settings-obsidian-reopen = Obsidianで保管庫を開き直してください。確認画面が表示されたら、コミュニティプラグインをオンにしてください。
 settings-obsidian-failed = この保管庫のプラグインを変更できませんでした。保管庫のフォルダにファイルを保存できることを確認してから、もう一度お試しください。
 settings-obsidian-update = アップデート
-settings-welcome-obsidian-more = ほかの保管庫は「設定」＞「{ settings-editor-title }」にあります。
 ## Welcome: the menu bar and the Office step.
 picker-native-cite = 引用…
 picker-native-review-additions = 確認…
-settings-welcome-office-button = Officeに追加
-settings-welcome-recommended = 推奨
-settings-welcome-get-started = はじめる
-settings-welcome-zotero-found = このMacで検出
-settings-welcome-file-line = 文献管理ツールの .bib、RIS、EndNoteファイル
-settings-welcome-create-line = 空のファイルを作成し、DOIやタイトルから論文を追加
-settings-welcome-sample-line = Shannonから Darwinまで、著名な論文を使ってIbisを試す
-settings-welcome-shortcut-change = ここで変更するか、あとで「設定」から変更できます。
 settings-welcome-library-line = マイライブラリから始めるか、ファイルを開くか、サンプル文献をお試しください。このガイドはヘルプから再度開けます。
-settings-welcome-library-footer = あとから「設定」で変更できます。
-settings-welcome-office-footer = Macのパスワードを1回入力します。その後、Word、PowerPoint、Excelのいずれかを開き直し、「ホーム」タブのIbisを選びます。
 settings-welcome-paste-sentence = この研究は情報の測り方を変えました
 settings-welcome-writing-title = どのアプリで書きますか？
 settings-welcome-writing-line = 当てはまるものを選んでください。最初に選んだ引用キーの形式が既定になります。
@@ -2303,8 +1479,6 @@ home-library-created = 参考文献ファイルを作成しました。
 home-reference-library = 参考文献を保存する .bib ファイルの名前を指定してください。
 
 ## The palette: the format chooser and More (ui/Palette).
-palette-back = 戻る
-palette-run = 実行
 palette-recent = 最近使った項目
 palette-citation = この引用
 palette-reference = この文献
@@ -2380,7 +1554,6 @@ palette-open-reference = 参考文献を開く
 palette-open-at-page = ページを指定して開く
 palette-reveal-in-zotero = Zoteroで表示
 palette-page-example = PDFのある参考文献を選び、「>open」と入力して「42ページを開く」を選択してください。
-picker-format-title = 形式
 palette-search-formats = 形式を検索
 palette-no-formats = 該当する形式はありません。
 picker-format-pin = 形式をピンで固定
@@ -2389,57 +1562,11 @@ picker-format-remember-app = このアプリ用に記憶
 picker-format-menu-remembered = このアプリ用に記憶した形式：{ $format }
 picker-format-options = 形式のオプション
 picker-format-back-to-references = 参考文献に戻る
-palette-choose = 選択
-palette-no-matches = 一致はありません
-palette-use-again = { $app }で{ $format }を再び使用
-palette-use-for-app = { $app } に使用
-palette-use-default = すべてのアプリで使用
-palette-use-this-paste = 今回のペーストで使用
-palette-style-unavailable = 現在は利用できません。
-palette-preview-example = 例
-palette-preview-key = ペーストする内容
-palette-preview-more = ほか{ $count }件
-palette-preview-unavailable = この形式にはプレビューがありません。
-palette-words-source = 開く ファイル フォルダ Zotero 表示 ライブラリ
-palette-words-reveal-source = Finder エクスプローラー フォルダ ファイル 場所
 palette-words-choose-source = ライブラリ ファイル bib Zotero 開く 切り替え 変更
-palette-words-project-entry = 文献リスト bib 項目 不足 コピー
-palette-words-project-choose = 文献リスト bib 照合 プロジェクト
-palette-words-project-stop = 文献リスト bib 照合 停止
-palette-words-format = 形式 スタイル 出力 APA Pandoc LaTeX 構文 共有 書き出し BibTeX DOI JSON
-palette-words-share = 共有 書き出し 送信 コピー 参考文献
 palette-words-peek = 詳細 プレビュー クイックルック 情報
-palette-words-change-last = 編集 置き換え 直前 引用 やり直し
-palette-words-reference-list = 文献リスト 参考文献 引用文献 リスト 項目 ペースト コピー
-palette-words-citation-focus = フォーカス トークン 参考文献 引用
-palette-words-citation-edit = 編集 ページ 引用箇所 詳細 引用
-palette-words-citation-move-left = 移動 並べ替え 前 トークン 参考文献 引用
-palette-words-citation-move-right = 移動 並べ替え 次 トークン 参考文献 引用
-palette-words-citation-remove = 削除 取り除く トークン 参考文献 引用
-palette-words-keep-order = 順序 並べ替え 順番
-palette-words-session-references = 文献リスト 履歴 引用済み リスト 参考文献
-palette-words-forget-recent = 消去 履歴 プライバシー 最近
-palette-words-pin = 固定 フローティング ウインドウ 開いたまま
-palette-words-keys = キーボード ショートカット キー ヘルプ ホットキー
 palette-words-settings = 設定 オプション 構成
-palette-words-quit = 終了 閉じる 停止
 reason-strict-citation = 厳密モードでは、情報の欠落や出典の問題がない、完全な引用が必要です。
     .app = 出典と引用のオプションを確認してから、もう一度お試しください。
-
-# The desktop's bundled command. Never execute another program to check its version.
-command-install = ibis コマンドをインストール
-command-install-button = インストール
-command-install-description = 同じライブラリと設定を使って、ターミナルから参考文献の検索と引用ができます。
-command-remove = コマンドを削除
-command-checking = ibis コマンドを確認中…
-command-missing = 未インストール
-command-matching = ibis { $version } — このアプリと同じバージョン
-command-different = ibis { $version } - このアプリとは別のバージョン
-command-foreign = 別の ibis コマンドが使われています：{ $path }。バージョンは確認できません。
-command-profile = この行をシェルのプロファイルに追加し、ターミナルを開き直してください。Ibisはアプリから利用できるPATHを確認します。
-command-copy = コピー
-command-copied = コピー済み
-command-failed = ibis コマンドの設定を変更できませんでした。フォルダの権限を確認してから、もう一度お試しください。
 
 # Source status and reading warnings; separate from citation warnings.
 source-warning-zotero-newer-than-tested = このバージョンのIbisで動作を確認したものより新しいZoteroです。読み込み結果に問題は見つかっていませんが、可能になり次第Ibisをアップデートしてください。
@@ -2453,10 +1580,6 @@ source-warning-invalid-attachment = 添付リンクは有効ではありませ�
 source-warning-pdfs-not-kept = このフォルダのPDFは、まだIbisに登録されていません。
 
 # Per-setting reset actions name their setting for assistive technology.
-settings-use-default = { $setting }をデフォルトに戻す
-settings-default-restored = { $setting }をデフォルトに戻しました。
-settings-undo-default = { $setting }をデフォルトに戻した操作を取り消す
-settings-details = 詳細…
 settings-shortcut-words = キーボード ホットキー キー割り当て
 
 ## Citation diagnostics carried to clients before rendering.
@@ -2513,28 +1636,8 @@ problem-missing-doi = 選択した参考文献に有効なDOIがありません�
     .app = 引用形式メニューでBibTeXを選択してください。
 
 ## Native command failures.
-app-failure-cli-status = コマンドラインの設定を読み込めませんでした。
-app-failure-set-cli-installed = コマンドラインの設定を変更できませんでした。
-app-failure-copy-cli-profile = シェルの設定をコピーできませんでした。
-app-failure-hide-picker = ピッカーを非表示にできませんでした。
-app-failure-copy-editor-endpoint = エディタ用のアドレスをコピーできませんでした。
-app-failure-copy-version = バージョンをコピーできませんでした。
-app-failure-set-window-size = ウインドウサイズを保存できませんでした。
-app-failure-undo-window-position = ウインドウの位置を元に戻せませんでした。
-app-failure-copy-project-entry = 参考文献の項目をコピーできませんでした。
-app-failure-finish-paste-guide = ペースト設定が完了できませんでした。
-app-failure-row-context = 参考文献の詳細情報を読み込めませんでした。
 app-failure-find-zotero = Zoteroを確認できませんでした。
-app-failure-find-sources = ライブラリが見つかりませんでした。
-app-failure-open-found-library = このライブラリは開けませんでした。
-app-failure-configure-shortcuts = キーボードショートカットの設定を開くことができませんでした。
-app-failure-use-sample-library = サンプルライブラリを開けませんでした。
-app-failure-use-zotero-libraries = Zoteroライブラリを1つ以上、重複しないように選択してください。
-app-failure-recent-references = 最近の参考文献を読み込めませんでした。
-app-failure-search = その検索は完了できませんでした。
-app-failure-drag-paste-app = Ibisアプリをドラッグできませんでした。
 
-app-command-no-library = 検索するライブラリを選択してください。
 app-project-error-invalid-name = プロジェクト名は、制御文字を含まない1〜80文字で入力してください。
 app-project-error-duplicate-name = その名前は別のプロジェクトで使用されています。別の名前を選んでください。
 app-project-error-not-found = そのプロジェクトはもう利用できなくなりました。別のプロジェクトを選んでください。
@@ -2548,8 +1651,6 @@ app-settings-error-invalid = 設定ファイルが無効です。「設定」を
     .settings = settings.json が無効なため、最後に読み込めた設定を使用しています。
 app-settings-error-newer = 設定ファイルは新しいバージョンのIbisで作成されています。設定を変更するには、Ibisをアップデートしてください。
 app-settings-error-read-only = 設定ファイルは読み取り専用です。書き込みを許可してから、もう一度お試しください。
-app-command-output-not-saved = 形式の選択は保存できませんでした。
-app-command-delivery-not-saved = 形式は保存しましたが、ペーストの設定は保存できませんでした。
 
 app-command-page-missing = 参考文献{ $number }：{ $label }にはページ番号または範囲が必要です。ラベルの後に入力するか、{ $label }を消去してください。
 app-command-page-invalid = 参考文献{ $number }：{ $label }の後に有効なページ番号または範囲を入力してください。値を修正するか、{ $label }を消去してください。
@@ -2560,14 +1661,6 @@ app-command-locator-conflict = 参考文献{ $number }：手入力した引用�
 app-command-bibliography-unsupported = このスタイルでは次の参考文献を出力できません：{ $references }。続けるには、これらをリストから削除してください。
 
 ## MCP validation facts.
-app-bibliography-unavailable = 文献リストを作ることができませんでした。もう一度やり直してください。
-app-bibliography-not-saved = 文献リストを保存できませんでした。もう一度お試しください。
-app-bibliography-name-taken = 同じ名前のファイルがすでにあります。別の名前を選択してください。
-app-bibliography-format = .rtf、.html、.txt のいずれかの形式で保存してください。
-app-clipboard-unavailable = クリップボードに書き込みできませんでした。もう一度試してください。
-
-app-recent-history-not-saved = 最近の引用履歴を消去できませんでした。もう一度お試しください。
-app-project-citation-conflict = 引用キー{ $keys }が文献リストで別の文献を指しています。コピーする前に文献リストを確認してください。
 
 app-settings-error-changed = 保存中に設定が変更されました。もう一度試してください。
 app-settings-error-busy = 別のIbisが設定を保存しています。保存が終わってから、もう一度お試しください。
@@ -2577,7 +1670,6 @@ app-settings-error-key-format = LaTeX, Markdown, Obsidianのキー形式を選�
 app-project-error-context-unavailable = この書類の文献リストと引用スタイルを読み込めませんでした。もう一度お試しください。
 app-project-error-invalid-context = 書類内で文献リストとCSLスタイルを1つずつ、単一の値として指定してください。
 app-project-error-ambiguous-context = この文献リストと引用スタイルに一致するプロジェクトが複数あります。プロジェクト名を指定してください。
-app-failure-open-settings-file = 設定ファイルを開くことができませんでした。もう一度試してください。
 
 ## Command-line requests, diagnostics and reports.
 
@@ -2620,11 +1712,8 @@ quote-found-across-pages = PDFの{ $page }ページ目と{ $next }ページ目�
 # Settings and ibis agents share these app connections.
 settings-ai-apps = AIアプリ
 ai-apps-group = このコンピュータ上のアプリ
-ai-apps-command-line = コマンドライン
 ai-apps-description = このコンピュータのAIアプリにIbisを接続します。
 ai-apps-words = エージェント MCP Claude Codex Cursor VS Code Copilot Gemini Windsurf LM Studio ChatGPT AIアプリ 接続 切断 削除 手動設定
-command-words = コマンドライン ターミナル シェル PATH エージェント MCP
-ai-apps-checking = AIアプリを確認中…
 ai-apps-empty = このコンピュータに対応するAIアプリが見つかりませんでした。
 ai-apps-refresh = 更新
 ai-apps-not-connected = 未接続
@@ -2651,10 +1740,6 @@ ai-apps-copy = 手動設定をコピー
 ai-apps-manual-setup = 手動設定
 ai-apps-setup-description = Ibisのサーバ設定を、別のMCPアプリの設定にペーストしてください。
 ai-apps-setup-unavailable = 設定をコピーするには、Ibisを固定の場所にインストールして開き直してください。
-ai-apps-copied = 設定をコピーしました。
-ai-apps-copy-failed = 設定をコピーできませんでした。もう一度お試しください。
-ai-apps-read-failed = AIアプリの接続を確認できませんでした。一覧を更新してから、もう一度お試しください。
-ai-apps-change-failed = 接続の変更を確認できませんでした。
 ai-apps-failed = AIのアプリ接続を変更できませんでした。アプリの設定とフォルダ権限を確認してから、もう一度試してください。
 ai-apps-failed-detail = AIアプリの接続を変更できません。{ $detail }
 ai-apps-previous-restored = { $app } の Ibis 接続を置き換えられなかったため、以前の接続を復元しました。{ $detail }
@@ -2667,10 +1752,6 @@ ai-apps-cause-in-use = 別のプログラムが使用中
 ai-apps-cause-full = ディスクに空き容量がありません
 ai-apps-cause-unsafe-disk = このディスクでは安全に保存できません
 ai-apps-cause-system = システムエラー{ $code }
-ai-apps-kept = ほかのサーバと設定は保持されます。ターミナルで ibis agents を実行したときと同様に、変更されたファイルと同じフォルダにバックアップが保存されます。
-app-failure-agent-apps = { ai-apps-failed }
-app-failure-connect-agent-app = { ai-apps-failed }
-app-failure-disconnect-agent-app = { ai-apps-failed }
 
 # Native macOS picker and menu bar.
 picker-native-app = Ibis
@@ -2924,7 +2005,6 @@ picker-peek-key = キー
 picker-peek-citation = 引用
 picker-peek-entry = 文献リスト
 picker-peek-choose-format = プレビューを表示するには、引用形式を選択してください。
-picker-peek-project = この参考文献をプレビューする前に、プロジェクトの文献リストを確認してください。
 picker-peek-no-entry = この形式では、文献リストは執筆アプリで作成します。
 picker-peek-numbered = 本文中の引用番号は書類側で付けられます。
 picker-peek-unavailable = プレビューを準備できませんでした。
@@ -2933,15 +2013,12 @@ picker-native-linux-paste-destination = 元のアプリ
 
 picker-native-remember-format = { $app } 用に記憶
 picker-native-format-project = プロジェクト：{ $name }
-picker-native-format-project-blocked = 引用する前に、デスクトップのピッカーで { $name } を開き、文献リストを確認してください。
 picker-native-use-usual = { $format } に戻す
 picker-native-forget-format = { $app }用に記憶した形式を解除
 
 # Settings navigation and preferences
 settings-libraries = ライブラリ
-settings-connections = 接続
 settings-connection-writing = 執筆アプリ
-settings-connection-services = アシスタントとオンラインサービス
 settings-connection-open = 詳細を開く
 settings-google-docs = Google Docs
 settings-google-docs-line = Google DocsのIbisサイドバーから引用を挿入、更新できます。
@@ -2965,12 +2042,6 @@ google-docs-service = このコンピュータでGoogle Docsのサイドバー�
 google-docs-start-failed = IbisはGoogle Docsとの接続を開始できませんでした。サイドバーのオリジンとポート37478を確認してください。
 settings-libreoffice = LibreOffice
 settings-libreoffice-line = ピッカーとIbisメニューからWriterで更新可能な引用を挿入できます。
-settings-doi = DOIと PubMedの照会
-settings-doi-line = 指定した DOIまたは PubMed IDを照会します。
-settings-retractions = Crossref
-settings-retractions-line = 指定した文献の撤回情報を Crossrefで確認します。
-settings-links = リンクの確認とWayback Machine
-settings-links-line = 指定したリンクを確認するか、Wayback Machineに保存済みのページを照会します。
 settings-accent = アクセントカラー
 settings-accent-line = ピッカーのアクセントカラーを選択します。
 settings-accent-ibis = Ibis
@@ -3041,9 +2112,6 @@ settings-cancel = キャンセル
 settings-reset-page-confirm = このページの設定をデフォルトに戻しますか？
 settings-licence-no-text = このパッケージにはライセンスの本文が付属していません。
 settings-licence-see-notices = パッケージに付属のライセンス通知を確認してください。
-settings-welcome-create = 新規作成…
-settings-welcome-practice-prompt = 「shannon」を検索
-settings-welcome-filename = references.bib
 settings-tool-installed = コマンドラインツールをインストールしました。
 settings-install-cli-failed = リンクを作成できませんでした。書き込み可能で、ibis コマンドがまだ存在しないフォルダを選択してください。
 settings-app-remembered-format = { $value } · このアプリまたはサイト用に記憶済み
@@ -3495,8 +2563,6 @@ settings-zotero-web-syncing = zotero.orgと同期中…
 settings-zotero-web-never = まだ同期していません
 settings-zotero-web-row-line = Zoteroアプリを使わずにzotero.orgのライブラリを利用できます。
 settings-zotero-web-set-up = 設定…
-settings-zotero-web-welcome = zotero.orgを使用…
-settings-zotero-web-welcome-line = Zoteroアプリを使わずにオンラインのZoteroライブラリを利用できます
 choice-use-zotero-web = zotero.orgを使用…
 
 about-idea = アイデアを提案
@@ -3578,7 +2644,6 @@ home-fix-renamed = { $document } で { $key } を引用しました。
 home-check-trial = 試験番号 { $number } は1桁足りない可能性があります。この登録機関の番号は { $digits } 桁です
 home-rename-files = 添付ファイルの名前を変更…
 home-free-pdfs = 無料のPDFを入手…
-home-pack-omissions = 一部の添付ファイルを除外したか、一部の参考文献をすべての形式で書き出せませんでした。
 home-library-kind-zotero = Zoteroライブラリ
 home-library-kind-file = ライブラリファイル
 home-library-checked-never = 未チェック
@@ -3616,9 +2681,6 @@ maintenance-step-ai-remove = { $target } からIbisを削除
 maintenance-step-ai-repair = { $target } のIbisを更新
 maintenance-step-cache-remove = Ibisが再取得できるダウンロード済みデータを削除
 maintenance-step-failed = { $step } が完了しませんでした。{ $detail }
-onboarding-part-set-up = 設定
-onboarding-part-practice = 練習
-onboarding-part-yours = カスタマイズ
 picker-flag-zotero-line = Zoteroではこの文献は撤回済みです。引用前に通知をお読みください。
 picker-online-free-copy = 無料版を探す
 picker-online-held = { $library } に登録済み
@@ -3652,22 +2714,10 @@ picker-native-reference-bibtex-detail = { $count ->
 reason-upload-sign-in = サービスがサインイントークンを拒否しました。Ibisが指定する権限で新しいトークンを作成し、追加し直してください。
 reason-attachment-outside-library = この添付ファイルはライブラリとZoteroのフォルダ外にあります。読み取るかパックに含めるには、Ibisの「設定」›「ライブラリ」で「ライブラリフォルダ外の添付ファイルを読み取る」をオンにしてください。自分で開くことはできます。
 reason-settings-invalid = 設定ファイルを読み込めませんでした。「設定」を開いて問題を確認するか、設定をリセットしてください。ライブラリに変更はありません。
-recommended-title = おすすめの設定
-recommended-line = 多くの方に適した設定です。今すぐ、または後で「設定」から変更できます。
-recommended-extras = 通常は不要な設定
-recommended-why-online = 追加した識別子またはタイトルだけを検索し、新しいDOIの文献が撤回されていないか確認します。
-recommended-why-recent = よく引用する文献を先に表示します。データはこのコンピュータに保存されます。
-recommended-why-learn = 検索履歴をもとに結果を並べ替えます。データは送信されません。
-recommended-why-login = ログイン後すぐにショートカットを使えます。
-recommended-why-services = Unpaywallにはメールアドレスが必要です。リンクの確認では各サイトに接続し、Waybackはリンクを公開します。
-recommended-why-rows = 各結果の詳細が増え、行が混み合います。
-recommended-why-remember = 開くと前回の検索内容が表示されます。
-recommended-why-preview = ピッカーを広げてリストの横に各参考文献を表示します。
 shortcuts-hyprland = HyprlandのLua設定にこの行を貼り付けると、Super+IでIbisを開けます。
     { $binding }
 shortcuts-hyprland-copy = Hyprlandのショートカットをコピー
 shortcuts-hyprland-manual = Hyprlandで設定
-updates-available-title = Ibis { $value } が利用できます
 updates-available-body = 「設定」を開いてインストールしてください。
 verify-not-checked = 未チェック
 verify-author = 筆頭著者が異なります
@@ -3707,7 +2757,6 @@ home-library-checked = { $changes ->
 settings-library-details-description = 各ライブラリの内容とIbisが読み込めない場合の修復方法です。
 settings-online-services-help = 有効にするまで各サービスにデータは送信されません。オンライン操作をオンにすると、ソフトウェアやメディアのリンクを掲載元のPyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify、Apple Podcastsで照会します。
 settings-permissions-access = アクセス
-settings-permissions-history = 履歴
 settings-word-refresh-blocked = Wordアドインの更新が必要です · macOSがWordフォルダへのアクセスを制限しています。「ファイルを表示」で両方のフォルダを開き、新しいibis-word.xmlを古いファイルにドラッグして「置き換える」を選び、Wordを再起動してください。
 settings-word-show-files = ファイルを表示
 settings-updates-managed = { $value } がIbisを管理しています。ほかの { $value } パッケージと同じ方法で更新してください。
@@ -3736,7 +2785,6 @@ settings-keys-more-footer = キーを割り当てていないコマンドも「{
 settings-state-on = オン
 settings-state-off = オフ
 settings-state-paused = 一時停止中
-settings-state-customised = カスタマイズ済み
 settings-backup = 設定のバックアップ
 settings-source-status = Ibis が検索するソースの状態です。
 settings-library-sync = ライブラリの同期
@@ -3781,7 +2829,6 @@ settings-backup-folder-waiting = 新しい設定が待機中
 settings-backup-folder-choose = フォルダを選択…
 settings-backup-folder-change = フォルダを変更…
 settings-backup-folder-stop = 停止
-settings-backup-folder-button = 設定…
 settings-backup-folder-slow = バックアップフォルダが応答しません。Ibisは後で再試行します。
 settings-backup-folder-words = 同期 クラウド iCloud Dropbox OneDrive 別のコンピュータ コピー
 settings-backup-from-macos = Macの新しい設定
@@ -3813,15 +2860,12 @@ settings-kept-bib-stop-line = ファイルはそのまま残し、Ibisによる�
 settings-obsidian-help = 保管庫をオンにしてIbisプラグインをインストールし、有効にしてからObsidianで保管庫を開き直してください。オフにするとプラグインが削除され、設定は残ります。IbisはObsidianの一覧にある保管庫だけを確認します。
 settings-obsidian-words = Obsidian 保管庫 プラグイン Markdown ノート コミュニティプラグイン
 settings-obsidian-none = 開ける保管庫が見つかりません。Obsidianで保管庫を開くか作成し、ここに戻ってIbisを有効にしてください。
-settings-welcome-zotero-found-here = このコンピュータで検出
-settings-welcome-zotero-opening = Zoteroライブラリを開いています…
 settings-found-in = { $app } で開く
 settings-manager-endnote = EndNote
 settings-manager-jabref = JabRef
 settings-manager-mendeley = Mendeley
 settings-use-found = 使用
 settings-found-title = このコンピュータで見つかった項目
-settings-welcome-hello-found = Zoteroライブラリが見つかりました。
 settings-welcome-try-title = 初めての引用を試す
 settings-welcome-try-line = 「Shannon」を検索します。Tab キーで別の論文を追加し、Enter キーでここに引用を挿入します。練習ではクリップボードや書類は変更されません。
 settings-welcome-try-again = 再試行
@@ -3831,33 +2875,14 @@ settings-welcome-tip-peek = クイック表示
 settings-welcome-tip-peek-line = 参考文献全体を確認してPDFを開けます。
 settings-welcome-tip-format = 形式を変更
 settings-welcome-tip-format-line = APA、Chicago、LaTeXキーなどの例をリアルタイムで確認できます。
-settings-welcome-tip-again = もう一度引用
-settings-welcome-tip-again-line = 直前の引用を呼び出して変更できます。
 settings-welcome-tip-commands = コマンド
 settings-welcome-tip-commands-line = Ibisのほかの機能を名前で検索できます。
 settings-welcome-home-mac = Ibisはメニューバーで待機します。どのアプリからでもショートカットを押すか、鳥のアイコンをクリックしてください。
 settings-welcome-home-windows = Ibisは通知領域で待機します。どのアプリからでもショートカットを押すか、鳥のアイコンをクリックしてください。
 settings-welcome-home-linux = Ibisはバックグラウンドで待機します。どのアプリからでもショートカットを押すか、「アクティビティ」からIbisを開いてください。
 settings-welcome-finish = 引用を始める
-settings-welcome-fact-library = ライブラリはそのまま
-settings-welcome-fact-library-line = Ibis に文献を追加し、オフラインで引用できます。Zotero やライブラリファイルにも接続できます。
-settings-welcome-fact-anywhere = どのアプリでも同じキー
-settings-welcome-fact-anywhere-line = Word、LaTeX、Markdown、ブラウザなど、どのテキスト欄でも使えます。
-settings-welcome-fact-local = コンピュータ内に保存
-settings-welcome-fact-local-line = ライブラリは外部に送信されません。オンライン検索では検索内容だけを送信します。
-settings-welcome-try-step-open = { $value } を押す
 settings-welcome-try-open = ここに貼り付けて試す
-settings-welcome-try-step-button = 「試す」をクリック
-settings-welcome-try-step-type = 「shannon」と入力
-settings-welcome-try-step-return = Returnで引用
 settings-welcome-skip-practice = 練習をスキップ
-settings-welcome-moves-title = さらに便利な操作
-settings-welcome-moves-line = 練習用ピッカーで試してください。自分のライブラリでも同じように操作できます。
-settings-welcome-settings-title = 自分の設定
-settings-welcome-settings-line = スイッチ1つで一般的な設定を適用でき、各項目に利点が表示されます。その他の項目は「設定」にあります。
-settings-welcome-ready-title = 準備完了
-settings-welcome-ready-line = 覚えるキーは3つだけです。
-settings-welcome-ready-help = 「ヘルプ」からいつでも「ようこそ」を開けます。
 settings-libreoffice-help = 「LibreOfficeに追加」でIbis拡張機能が開き、インストール前に確認を求められます。その後LibreOfficeを再起動してください。Writerではピッカーから更新可能な引用を挿入し、Ibisメニューで文献リストの追加や全引用の更新ができます。保存形式はZoteroと同じです。
 settings-libreoffice-words = LibreOffice Writer ODT アドオン 拡張機能 引用 文献リスト Zotero
 settings-libreoffice-ready = 追加しました。Writerでピッカーを開くかIbisメニューを使ってください。
@@ -3998,8 +3023,6 @@ demo-text-markdown = # 情報に関するノート
 
 mcp-strict-help = 欠落、拒否、出典の問題があれば処理を拒否します。
 mcp-citation-hidden = 引用に非表示文字があり、そのまま返せません。出典の修正または別の出力の選択をユーザーに依頼してください。
-mcp-citation-source-failed = 出典を更新できず、前回の正常なコピーを引用しました。最後に読み込めた日時は処理記録にあります。
-mcp-citation-source-warnings = 引用元に警告があります。件数は処理記録にあります。
 mcp-add-instructions = 新しい参考文献の提案には add_reference を使います。追加するたびに、ユーザーが Ibis で確認する必要があります。
 mcp-add-description = DOI、arXiv ID、ISBN、PubMed ID または CSL-JSON のフィールドを使って、新しい参考文献を提案します。カタログと一致しても、Ibis での確認を待ちます。既存の参考文献は変更されません。
 mcp-append-description = 追記を許可した保存済みプロジェクトの .bib ファイルに追加する文献を提案します。正確なプロジェクト名と検索結果の ref を使ってください。ユーザーが Ibis で確認します。
@@ -4049,8 +3072,6 @@ mcp-error-busy = Ibisは処理中です。少し待ってツールを再度呼�
 mcp-startup-failed = セッション開始時にライブラリを開けませんでした。{ $error } 問題を解決して新しいMCPセッションを開始してください。
 mcp-error-citation-format = この形式はレコードかZoteroマーカーを書き出します。引用形式を選んでください。
 mcp-proposed-output = 提案はIbisピッカーでユーザーの確認を待っています。
-mcp-paused = AIアクセスは一時停止中です。Ibisの設定で再開してください。
-mcp-search-disabled = このアシスタントの検索と引用はオフです。
 mcp-error-paused = AIアクセスは一時停止中です。Ibisの設定で再開してください。
 mcp-error-search-disabled = このアシスタントの検索と引用はオフです。
 mcp-error-keep-order = keep_orderにはtrueまたはfalseを指定してください。
@@ -4095,7 +3116,6 @@ cli-attachment-not-found = 添付ファイルが開いているライブラリ�
 cli-find-in-words = 検索する語を200文字以内で指定してください。
 cli-records-too-large = 標準入力のレコードが1 MiBを超えています。分けて送信してください。
 cli-bibliography-needs-style = --bibliographyにはスタイルが必要です。--styleまたは--formatでスタイルを指定してください。
-cli-project-too-many-keys = 一度に確認できるキーは1000件までです。
 cli-styles-limit = --limitは1から20000までの値にしてください。
 cli-request-help = 標準入力にCitationRequestのJSONオブジェクトを1つ指定してください。ibis schema cite を参照
 cli-request-app-output = --for-appで形式を選ぶ場合はJSONリクエストのoutputを省いてください。
@@ -4135,7 +3155,6 @@ cli-app-settings-newer = 新しいバージョンのIbisで保存された設定
 cli-settings-no-folder = アプリ設定用フォルダがありません（HOMEまたはAPPDATAが未設定）。
 cli-settings-action-needed = exportかimportを選んでください。参照：ibis settings --help
 cli-settings-backup-needed = 復元するバックアップファイルを指定してください。
-cli-settings-folder-timeout = 設定フォルダの応答がタイムアウトしました。再試行してください。
 cli-settings-backup-made = { $system } 上のIbis { $version } で作成したバックアップ
 cli-settings-unchanged = { $app } はすでに { $backup } の設定を使用中です。変更はありません。
 cli-settings-would-restore = { $backup } を復元すると { $app } の設定が変わります：
@@ -4152,7 +3171,6 @@ cli-writing-folder-unavailable = 現在のフォルダを利用できません�
 cli-writing-action-needed = list、create、rename、update、removeから選んでください。
 cli-writings-empty = プロジェクトがありません。作成：ibis projects create NAME --format pandoc
 cli-writing-format-needed = --formatか--styleを選んでください。
-cli-writing-citation-unavailable = プロジェクトの引用は利用できません。
 cli-no-library = ライブラリが開いていません。--file <library> か --zotero を追加してください。
 cli-search-no-match-terminal = 一致する文献がありません。検索語を短くしてください。
 cli-search-no-match = 参考文献が見つかりません。
@@ -4410,7 +3428,6 @@ cli-share-preview = { $count ->
 cli-export-bib-written = { $count ->
    *[other] { $count } 件の項目を { $path } に保存しました。
 }
-
 
 preview-window = プレビュー
 preview-open = プレビューを開く
