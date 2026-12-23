@@ -3662,6 +3662,10 @@ home-library-references = { $count ->
     [one] One reference
    *[other] { $count } references
 }
+home-library-unread = { $count ->
+    [one] One entry can’t be read
+   *[other] { $count } entries can’t be read
+}
 home-library-checked-never = Not checked yet
 home-library-checked-today = Checked today
 home-library-checked-days = { $count ->

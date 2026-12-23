@@ -647,8 +647,7 @@ impl Work {
             self.phase("home-loading-library")?;
             let explicit = explicit || matches!(work, ZoteroCollection { .. });
             let profile = saved.device.zotero_profile.as_deref();
-            let warning = self
-                .engine
+            self.engine
                 .open_chosen(
                     &self.settings,
                     source.as_ref(),
@@ -657,22 +656,6 @@ impl Work {
                     &self.cancel,
                 )
                 .map_err(|error| self.words.error(error))?;
-            if warning.is_some_and(|error| error.code == ErrorCode::BadInput) {
-                let items = match &work {
-                    CopyCitation { items, .. }
-                    | ReviewBibliography { items, .. }
-                    | ExportReferences { items, .. }
-                    | Share {
-                        source: HomePackSource::Selection { items } | HomePackSource::Draft { items },
-                        ..
-                    } => items.as_slice(),
-                    OpenReference { item } => std::slice::from_ref(item),
-                    _ => &[],
-                };
-                self.engine
-                    .restore_selection(&self.settings, items, &self.cancel)
-                    .map_err(|error| self.words.error(error))?;
-            }
         }
         match work {
             LibraryChange { .. } => unreachable!("handled before loading sources"),

@@ -815,47 +815,106 @@ fn edited_source_collection_members_follow_command_ids() {
     );
 }
 
-#[test]
-fn edited_source_conflicts_warn_even_on_repeat_reads() {
-    let dir = tempfile::tempdir().unwrap();
-    let (w, source, _) = edited_source(dir.path());
-    std::fs::write(dir.path().join("tide.bib"), SOURCE.replace("Invented", "Upstream")).unwrap();
-    let reader = window(dir.path()).engine;
-    for view in [LibraryView::Command, LibraryView::Command, LibraryView::Reader] {
-        let warning = reader
-            .open_chosen(&w.settings, Some(&source), None, view, &Default::default())
-            .unwrap();
-        assert_eq!(warning.and_then(|e| e.reason), Some(ErrorReason::AdditionChanged));
+/// What every reader shows under the key `tide` once its file says `news`.
+fn after_news(dir: &Path, news: &str) -> Vec<Record> {
+    let (w, source, _) = edited_source(dir);
+    std::fs::write(dir.join("tide.bib"), news).unwrap();
+    let views = [LibraryView::Command, LibraryView::Reader, LibraryView::App];
+    let shown = views.map(|view| {
+        let reader = window(dir).engine;
+        let opened = reader.open_chosen(&w.settings, Some(&source), None, view, &Default::default());
+        assert_eq!(opened, Ok(None));
         let snapshot = reader.snapshot().unwrap();
-        let id = snapshot.unique_key_owner("tide").unwrap();
-        assert_eq!(
-            snapshot.get(id).unwrap().object.as_record().unwrap().csl["title"],
-            "Local Tide"
-        );
+        let shown = snapshot.get(snapshot.unique_key_owner("tide").unwrap()).unwrap();
+        shown.object.as_record().unwrap().clone()
+    });
+    shown.into()
+}
+
+#[test]
+fn a_correction_made_in_ibis_stays_while_its_file_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let news = "@book{tide,title={Upstream Tide},publisher={Invented Press},doi={10.1234/tide}}";
+    for record in after_news(dir.path(), news) {
+        assert_eq!(record.csl["title"], "Local Tide");
+        assert_eq!(record.csl["publisher"], "Invented Press");
     }
 }
 
 #[test]
-fn edited_source_doi_is_compared_with_the_last_observation() {
+fn the_library_says_how_many_entries_it_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, source, _) = edited_source(dir.path());
+    let lantern = "@book{lantern,title={Invented Lantern}}";
+    std::fs::write(dir.path().join("tide.bib"), format!("{lantern}\n{lantern}\n{SOURCE}")).unwrap();
+    let overview = w.library_overview(
+        Some(&source),
+        crate::settings::load(&w.settings).cites().unwrap(),
+        false,
+    );
+    assert_eq!(overview.problem, None);
+    let expected = [("home-library-references", 1), ("home-library-unread", 1)];
+    let expected = expected.map(|(id, count)| w.words.counted(id, &[("count", count)]));
+    assert_eq!(overview.references, Some(expected.join(" · ")));
+}
+
+#[test]
+fn a_correction_does_not_follow_the_key_to_another_work() {
+    let dir = tempfile::tempdir().unwrap();
+    for record in after_news(dir.path(), "@book{tide,title={Upstream Tide},doi={10.1234/other}}") {
+        assert_eq!(record.csl["title"], "Upstream Tide");
+    }
+}
+
+#[test]
+fn a_corrected_doi_is_the_same_reference_in_ibis_or_its_file() {
     let dir = tempfile::tempdir().unwrap();
     let (w, source, id) = edited_source(dir.path());
+    let refresh = |doi: &str| {
+        std::fs::write(dir.path().join("tide.bib"), SOURCE.replace("10.1234/tide", doi)).unwrap();
+        let opened = window(dir.path()).engine.open_chosen(
+            &w.settings,
+            Some(&source),
+            None,
+            LibraryView::App,
+            &Default::default(),
+        );
+        assert_eq!(opened, Ok(None));
+        stored(dir.path(), &id).csl["DOI"].clone()
+    };
+    assert_eq!(refresh("10.1234/tides"), "10.1234/tides");
     let mut draft = typed(&form(&w, Some(id.clone()), None));
     set(&mut draft, "DOI", "10.1234/corrected");
     save(&w, draft);
-    let refresh = || {
-        window(dir.path())
+    assert_eq!(refresh("10.1234/tides"), "10.1234/corrected");
+    assert_eq!(refresh("10.1234/other"), "10.1234/corrected");
+    assert_eq!(read(&w, Default::default()).total, 1);
+}
+
+/// A person deletes a reference, then its entry changes in the file.
+#[test]
+fn a_change_to_a_deleted_reference_leaves_the_rest_readable() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, source, id) = edited_source(dir.path());
+    let page = read(&w, Default::default());
+    w.change_library(Trash { items: page.selection }).unwrap();
+    let news = format!(
+        "{}\n@book{{lantern,title={{Invented Lantern}}}}",
+        SOURCE.replace("doi=", "publisher={Invented Press},doi=")
+    );
+    std::fs::write(dir.path().join("tide.bib"), news).unwrap();
+    let open = || {
+        let opened = w
             .engine
-            .open_chosen(&w.settings, Some(&source), None, LibraryView::App, &Default::default())
-            .unwrap()
+            .open_chosen(&w.settings, Some(&source), None, LibraryView::App, &Default::default());
+        assert_eq!(opened, Ok(None));
     };
-    assert_eq!(refresh(), None);
-    assert_eq!(stored(dir.path(), &id).csl["DOI"], "10.1234/corrected");
-    std::fs::write(
-        dir.path().join("tide.bib"),
-        SOURCE.replace("10.1234/tide", "10.1234/other"),
-    )
-    .unwrap();
-    assert_eq!(refresh().unwrap().reason, Some(ErrorReason::AdditionDuplicate));
+    open();
+    assert_eq!(read(&w, Default::default()).total, 1);
+    w.change_library(Undo {}).unwrap();
+    open();
+    assert_eq!(read(&w, Default::default()).total, 2);
+    assert_eq!(stored(dir.path(), &id).csl["publisher"], "Invented Press");
 }
 
 #[test]

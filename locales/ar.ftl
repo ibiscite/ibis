@@ -2726,6 +2726,14 @@ home-library-references = { $count ->
     [many] { $count } مرجعًا
    *[other] { $count } مرجع
 }
+home-library-unread = { $count ->
+    [zero] كل المدخلات مقروءة
+    [one] تعذّرت قراءة مدخل واحد
+    [two] تعذّرت قراءة مدخلين
+    [few] تعذّرت قراءة { $count } مدخلات
+    [many] تعذّرت قراءة { $count } مدخلًا
+   *[other] تعذّرت قراءة { $count } مدخل
+}
 home-library-checked-days = { $count ->
     [zero] فُحص اليوم
     [one] فُحص أمس
