@@ -343,8 +343,9 @@ impl Browse {
         let version = self.watch.current(&crate::settings::library_root(settings)?)?;
         let read = library.db.unchecked_transaction().map_err(unavailable)?;
         if self.cache.as_ref().is_none_or(|c| c.version != version) {
-            let objects = read_objects(&read, &library.id)?;
+            let mut objects = read_objects(&read, &library.id)?;
             let review = merge::review_objects(&read, &library.id, &objects)?;
+            review.follow(&mut objects);
             self.cache = Some(Cache {
                 version,
                 objects,
@@ -448,16 +449,19 @@ impl Browse {
             .source
             .as_ref()
             .and_then(|id| sources.iter().find(|s| &s.id == id).and_then(|s| s.problem.clone()));
-        let matches = |record: &Record| {
-            let live = if query.trash {
+        let live = |record: &Record| {
+            if query.trash {
                 review.trashed.contains(&record.id)
             } else {
                 review.resolve(&record.id) == Some(&record.id)
-            };
-            live && query
-                .source
-                .as_ref()
-                .is_none_or(|source| links.get(&record.id.key).is_some_and(|ids| ids.contains(source)))
+            }
+        };
+        let matches = |record: &Record| {
+            live(record)
+                && query
+                    .source
+                    .as_ref()
+                    .is_none_or(|source| links.get(&record.id.key).is_some_and(|ids| ids.contains(source)))
                 && query.collection.as_ref().is_none_or(|collection| {
                     membership
                         .get(&record.id)
@@ -472,7 +476,7 @@ impl Browse {
         key.selected = None;
         let records: Vec<_> = objects.iter().filter_map(LibraryObject::as_record).collect();
         let record = |i: usize| records[i];
-        for r in &records {
+        for r in records.iter().filter(|r| live(r)) {
             if let Some(year) = ibis_core::summary::issued_year(r.csl.get("issued")) {
                 years.insert(year.to_string());
             }
