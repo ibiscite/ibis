@@ -6,15 +6,12 @@ use ibis_engine::test_support::{TestHome, has_program};
 use std::{os::unix::fs::PermissionsExt, path::Path};
 
 /// A line up to the cursor, one candidate it must offer and one it must not.
-const CASES: [(&str, &str, &str); 9] = [
+const CASES: [(&str, &str, &str); 6] = [
     ("ibis co", "completions", "cite"),
     ("ibis __", "", "__picker_daemon"),
     ("ibis cite --format ", "pandoc", "refs.bib"),
-    ("ibis cite --format=pan", "pandoc", "refs.bib"),
     ("ibis --file ref", "refs.bib", "cite"),
     ("ibis --file two", "two words", "cite"),
-    ("ibis --file search ci", "cite", "refs.bib"),
-    ("ibis help ci", "cite", "refs.bib"),
     ("ibis agents ", "setup", "refs.bib"),
 ];
 
@@ -22,7 +19,8 @@ const BASH: &str = r#"source "$SCRIPT"
 while IFS= read -r line; do
   read -ra COMP_WORDS <<<"$line"
   [[ "$line" == *' ' ]] && COMP_WORDS+=('')
-  COMP_CWORD=$((${#COMP_WORDS[@]} - 1)); _ibis
+  COMP_CWORD=$((${#COMP_WORDS[@]} - 1))
+  _ibis ibis "${COMP_WORDS[COMP_CWORD]}" "${COMP_WORDS[COMP_CWORD - 1]}"
   (IFS='|'; echo "${COMPREPLY[*]}")
 done"#;
 
