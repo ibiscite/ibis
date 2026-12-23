@@ -227,6 +227,8 @@ wraps these failures at the IPC boundary and tests every generated error schema.
 
 ## Sources
 
+The Library inspector and editor use the same field list from the engine. On save, the engine checks the revision and patches the original record so unfamiliar fields and name parts survive edits.
+
 The app, picker, document add-ins and commands open the chosen source together
 with My Library. A file edit made in My Library wins until the file changes
 the same field, which needs review. Ibis never rewrites the source. Zotero

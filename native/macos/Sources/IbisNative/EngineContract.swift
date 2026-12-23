@@ -137,6 +137,7 @@ enum ActionId: String, Codable, Hashable, Sendable {
     case diagnosticsReport = "diagnostics/report"
     case appFeedback = "app/feedback"
     case homeModel = "home/model"
+    case homeRecord = "home/record"
     case homeBrowse = "home/browse"
     case homeOverview = "home/overview"
     case homeStart = "home/start"
@@ -641,6 +642,15 @@ enum HomeModelMethod: ReconnectableRPC {
     typealias Reply = HomeModel
 }
 
+/// Describe a new, saved or in-progress Library reference.
+enum HomeRecordMethod: ReconnectableRPC {
+    static let action = ActionId.homeRecord
+    static let name = action.rawValue
+    static let deadlineMs = 10000
+    typealias Parameters = HomeRecordRequest
+    typealias Reply = RecordForm
+}
+
 /// Browse committed local references and resolve the selected item.
 enum HomeBrowseMethod: ReconnectableRPC {
     static let action = ActionId.homeBrowse
@@ -826,6 +836,9 @@ extension EngineClient {
     func requestHomeModel(_ request: HomeReadRequest) async throws -> HomeModel {
         try await sendRead(HomeModelMethod.self, request)
     }
+    func requestHomeRecord(_ request: HomeRecordRequest) async throws -> RecordForm {
+        try await sendRead(HomeRecordMethod.self, request)
+    }
     func requestHomeBrowse(_ request: HomeBrowseRequest) async throws -> HomeLibraryView {
         try await sendRead(HomeBrowseMethod.self, request)
     }
@@ -944,6 +957,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     DiagnosticsReportMethod.self,
     AppFeedbackMethod.self,
     HomeModelMethod.self,
+    HomeRecordMethod.self,
     HomeBrowseMethod.self,
     HomeOverviewMethod.self,
     HomeStartMethod.self,
@@ -2239,8 +2253,7 @@ struct HomeJobState: Codable, Hashable, Sendable {
 }
 
 enum HomeLibraryChange: Codable, Hashable, Sendable {
-    case add(author: String, key: String, notes: String, title: String, venue: String, year: String)
-    case edit(author: String, item: ItemRef, key: String, notes: String, revision: Fingerprint, title: String, venue: String, year: String)
+    case save(draft: RecordDraft)
     case trash(items: [HomeLibraryItem])
     case restore(items: [HomeLibraryItem])
     case deletePermanently(confirmed: Bool, items: [HomeLibraryItem])
@@ -2257,20 +2270,15 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case action = "action"
-        case author = "author"
-        case key = "key"
-        case notes = "notes"
-        case title = "title"
-        case venue = "venue"
-        case year = "year"
-        case item = "item"
-        case revision = "revision"
+        case draft = "draft"
         case items = "items"
         case confirmed = "confirmed"
+        case venue = "venue"
         case keep = "keep"
         case retire = "retire"
         case name = "name"
         case collection = "collection"
+        case revision = "revision"
         case query = "query"
         case paths = "paths"
     }
@@ -2278,8 +2286,7 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .action) {
-        case "add": self = .add(author: try container.decode(String.self, forKey: .author), key: try container.decode(String.self, forKey: .key), notes: try container.decode(String.self, forKey: .notes), title: try container.decode(String.self, forKey: .title), venue: try container.decode(String.self, forKey: .venue), year: try container.decode(String.self, forKey: .year))
-        case "edit": self = .edit(author: try container.decode(String.self, forKey: .author), item: try container.decode(ItemRef.self, forKey: .item), key: try container.decode(String.self, forKey: .key), notes: try container.decode(String.self, forKey: .notes), revision: try container.decode(Fingerprint.self, forKey: .revision), title: try container.decode(String.self, forKey: .title), venue: try container.decode(String.self, forKey: .venue), year: try container.decode(String.self, forKey: .year))
+        case "save": self = .save(draft: try container.decode(RecordDraft.self, forKey: .draft))
         case "trash": self = .trash(items: try container.decode([HomeLibraryItem].self, forKey: .items))
         case "restore": self = .restore(items: try container.decode([HomeLibraryItem].self, forKey: .items))
         case "delete-permanently": self = .deletePermanently(confirmed: try container.decode(Bool.self, forKey: .confirmed), items: try container.decode([HomeLibraryItem].self, forKey: .items))
@@ -2300,24 +2307,9 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .add(author, key, notes, title, venue, year):
-            try container.encode("add", forKey: .action)
-            try container.encode(author, forKey: .author)
-            try container.encode(key, forKey: .key)
-            try container.encode(notes, forKey: .notes)
-            try container.encode(title, forKey: .title)
-            try container.encode(venue, forKey: .venue)
-            try container.encode(year, forKey: .year)
-        case let .edit(author, item, key, notes, revision, title, venue, year):
-            try container.encode("edit", forKey: .action)
-            try container.encode(author, forKey: .author)
-            try container.encode(item, forKey: .item)
-            try container.encode(key, forKey: .key)
-            try container.encode(notes, forKey: .notes)
-            try container.encode(revision, forKey: .revision)
-            try container.encode(title, forKey: .title)
-            try container.encode(venue, forKey: .venue)
-            try container.encode(year, forKey: .year)
+        case let .save(draft):
+            try container.encode("save", forKey: .action)
+            try container.encode(draft, forKey: .draft)
         case let .trash(items):
             try container.encode("trash", forKey: .action)
             try container.encode(items, forKey: .items)
@@ -2425,10 +2417,10 @@ struct HomeLibraryRow: Codable, Hashable, Sendable {
     let author: String
     let canOpen: Bool
     let collections: [String]
+    let details: [RecordProperty]
     let hasPdf: Bool
     let item: ItemRef
     let key: String
-    let notes: String
     let revision: Fingerprint
     let sources: [String]
     let title: String
@@ -2439,10 +2431,10 @@ struct HomeLibraryRow: Codable, Hashable, Sendable {
         case author = "author"
         case canOpen = "can_open"
         case collections = "collections"
+        case details = "details"
         case hasPdf = "has_pdf"
         case item = "item"
         case key = "key"
-        case notes = "notes"
         case revision = "revision"
         case sources = "sources"
         case title = "title"
@@ -2525,12 +2517,10 @@ struct HomeLibraryWords: Codable, Hashable, Sendable {
     let filter: String
     let importFiles: String
     let keep: String
-    let key: String
     let merge: String
     let moveToTrash: String
     let name: String
     let newCollection: String
-    let notes: String
     let open: String
     let pdf: String
     let preview: String
@@ -2579,12 +2569,10 @@ struct HomeLibraryWords: Codable, Hashable, Sendable {
         case filter = "filter"
         case importFiles = "import_files"
         case keep = "keep"
-        case key = "key"
         case merge = "merge"
         case moveToTrash = "move_to_trash"
         case name = "name"
         case newCollection = "new_collection"
-        case notes = "notes"
         case open = "open"
         case pdf = "pdf"
         case preview = "preview"
@@ -2710,6 +2698,12 @@ struct HomeReadRequest: Codable, Hashable, Sendable {
     let language: Language
 }
 
+struct HomeRecordRequest: Codable, Hashable, Sendable {
+    let draft: RecordDraft?
+    let item: ItemRef?
+    let language: Language
+}
+
 struct HomeReference: Codable, Hashable, Sendable {
     let item: ItemRef
     let title: String
@@ -2758,6 +2752,7 @@ enum HomeResult: Codable, Hashable, Sendable {
     case bibliography(html: String?, rtf: String?, text: String)
     case open(uri: String)
     case library(message: String, path: String)
+    case recordProblems(form: RecordForm)
     case libraryChanged(item: ItemRef?, message: String)
 
     private enum CodingKeys: String, CodingKey {
@@ -2773,6 +2768,7 @@ enum HomeResult: Codable, Hashable, Sendable {
         case text = "text"
         case uri = "uri"
         case path = "path"
+        case form = "form"
         case item = "item"
     }
 
@@ -2787,6 +2783,7 @@ enum HomeResult: Codable, Hashable, Sendable {
         case "bibliography": self = .bibliography(html: try container.decodeIfPresent(String.self, forKey: .html), rtf: try container.decodeIfPresent(String.self, forKey: .rtf), text: try container.decode(String.self, forKey: .text))
         case "open": self = .open(uri: try container.decode(String.self, forKey: .uri))
         case "library": self = .library(message: try container.decode(String.self, forKey: .message), path: try container.decode(String.self, forKey: .path))
+        case "record-problems": self = .recordProblems(form: try container.decode(RecordForm.self, forKey: .form))
         case "library-changed": self = .libraryChanged(item: try container.decodeIfPresent(ItemRef.self, forKey: .item), message: try container.decode(String.self, forKey: .message))
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown HomeResult")
         }
@@ -2827,6 +2824,9 @@ enum HomeResult: Codable, Hashable, Sendable {
             try container.encode("library", forKey: .outcome)
             try container.encode(message, forKey: .message)
             try container.encode(path, forKey: .path)
+        case let .recordProblems(form):
+            try container.encode("record-problems", forKey: .outcome)
+            try container.encode(form, forKey: .form)
         case let .libraryChanged(item, message):
             try container.encode("library-changed", forKey: .outcome)
             try container.encodeIfPresent(item, forKey: .item)
@@ -5954,7 +5954,173 @@ struct RecentCopy: Codable, Hashable, Sendable {
     let label: String
 }
 
+enum RecordControl: String, Codable, Hashable, Sendable {
+    case line = "line"
+    case multiline = "multiline"
+    case date = "date"
+    case web = "web"
+}
+
+struct RecordCreator: Codable, Hashable, Sendable {
+    let person: RecordPerson
+    let problem: String?
+}
+
+struct RecordDraft: Codable, Hashable, Sendable {
+    let itemType: String
+    let original: HomeLibraryItem?
+    let people: [RecordPerson]
+    let values: [RecordValue]
+
+    enum CodingKeys: String, CodingKey {
+        case itemType = "item_type"
+        case original = "original"
+        case people = "people"
+        case values = "values"
+    }
+}
+
+struct RecordField: Codable, Hashable, Sendable {
+    let control: RecordControl
+    let id: String
+    let label: String
+    let problem: String?
+    let value: String
+    let visible: Bool
+}
+
+struct RecordForm: Codable, Hashable, Sendable {
+    let fields: [RecordField]
+    let itemType: String
+    let kept: String?
+    let original: HomeLibraryItem?
+    let people: [RecordCreator]
+    let problem: String?
+    let roles: [RecordRoleChoice]
+    let types: [RecordTypeChoice]
+    let words: RecordWords
+
+    enum CodingKeys: String, CodingKey {
+        case fields = "fields"
+        case itemType = "item_type"
+        case kept = "kept"
+        case original = "original"
+        case people = "people"
+        case problem = "problem"
+        case roles = "roles"
+        case types = "types"
+        case words = "words"
+    }
+}
+
 typealias RecordId = String
+
+enum RecordName: Codable, Hashable, Sendable {
+    case person(family: String, given: String)
+    case organization(name: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case kind = "kind"
+        case family = "family"
+        case given = "given"
+        case name = "name"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .kind) {
+        case "person": self = .person(family: try container.decode(String.self, forKey: .family), given: try container.decode(String.self, forKey: .given))
+        case "organization": self = .organization(name: try container.decode(String.self, forKey: .name))
+        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown RecordName")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .person(family, given):
+            try container.encode("person", forKey: .kind)
+            try container.encode(family, forKey: .family)
+            try container.encode(given, forKey: .given)
+        case let .organization(name):
+            try container.encode("organization", forKey: .kind)
+            try container.encode(name, forKey: .name)
+        }
+    }
+}
+
+struct RecordPerson: Codable, Hashable, Sendable {
+    let name: RecordName
+    let origin: UInt64?
+    let role: RecordRole
+}
+
+struct RecordProperty: Codable, Hashable, Sendable {
+    let label: String
+    let link: String?
+    let value: String
+}
+
+enum RecordRole: String, Codable, Hashable, Sendable {
+    case author = "author"
+    case editor = "editor"
+    case translator = "translator"
+}
+
+struct RecordRoleChoice: Codable, Hashable, Sendable {
+    let label: String
+    let role: RecordRole
+}
+
+struct RecordTypeChoice: Codable, Hashable, Sendable {
+    let id: String
+    let label: String
+}
+
+struct RecordValue: Codable, Hashable, Sendable {
+    let id: String
+    let value: String
+}
+
+struct RecordWords: Codable, Hashable, Sendable {
+    let addPerson: String
+    let cancel: String
+    let details: String
+    let down: String
+    let family: String
+    let given: String
+    let heading: String
+    let kind: String
+    let longer: String
+    let name: String
+    let organization: String
+    let people: String
+    let person: String
+    let remove: String
+    let role: String
+    let save: String
+    let up: String
+
+    enum CodingKeys: String, CodingKey {
+        case addPerson = "add_person"
+        case cancel = "cancel"
+        case details = "details"
+        case down = "down"
+        case family = "family"
+        case given = "given"
+        case heading = "heading"
+        case kind = "kind"
+        case longer = "longer"
+        case name = "name"
+        case organization = "organization"
+        case people = "people"
+        case person = "person"
+        case remove = "remove"
+        case role = "role"
+        case save = "save"
+        case up = "up"
+    }
+}
 
 struct RenamedFile: Codable, Hashable, Sendable {
     let from: String
