@@ -2033,7 +2033,14 @@ impl Picker {
 
         let header = adw::HeaderBar::new();
         header.add_css_class("ibis-header");
-        header.set_decoration_layout(Some(":close"));
+        // A launcher has only Close, on the side this desktop puts it.
+        if let Some(settings) = gtk::Settings::default() {
+            settings
+                .bind_property("gtk-decoration-layout", &header, "decoration-layout")
+                .transform_to(|_, layout: Option<&str>| Some(only_close(layout.unwrap_or_default())))
+                .sync_create()
+                .build();
+        }
         let format_mark = gtk::Label::builder()
             .label("Aa")
             .accessible_role(gtk::AccessibleRole::Presentation)
@@ -6904,6 +6911,16 @@ fn runs_from_empty(id: PickerActionId) -> bool {
 
 /// Repeated works have distinct occurrences. If the selection was removed, focus
 /// the row that took its place or the preceding row at the end of the list.
+/// The desktop's title bar buttons without Minimize and Maximize.
+fn only_close(layout: &str) -> &'static str {
+    let left = layout.split(':').next().unwrap_or_default();
+    if left.split(',').any(|button| button == "close") {
+        "close:"
+    } else {
+        ":close"
+    }
+}
+
 fn restored_selection(previous: &[PickerEntry], entries: &[PickerEntry], index: usize) -> usize {
     previous
         .get(index)
@@ -6920,6 +6937,13 @@ fn restored_selection(previous: &[PickerEntry], entries: &[PickerEntry], index: 
 mod tests {
     use super::*;
     use ibis_core::contract::citation::{DisplayNode, DisplayRun};
+
+    #[test]
+    fn the_launcher_keeps_close_on_the_side_the_desktop_chose() {
+        assert_eq!(only_close("close,minimize,maximize:appmenu"), "close:");
+        assert_eq!(only_close("appmenu:minimize,maximize,close"), ":close");
+        assert_eq!(only_close(""), ":close");
+    }
 
     #[test]
     fn held_return_consumes_the_target_on_the_first_library_completion() {
