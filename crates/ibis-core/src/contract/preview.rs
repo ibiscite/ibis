@@ -95,6 +95,49 @@ pub struct PreviewShortcut {
     pub label: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(rename = "PreviewWireAction")]
+pub enum PreviewAction {
+    Cite,
+    Copy,
+    CopyWithCitation,
+    CiteSelection,
+    Share,
+    Print,
+    ReadPage,
+    Highlight,
+    Passages,
+    ExportPassages,
+    Open,
+    Zotero,
+}
+
+/// One row of the Reader's command menu, in the order every system shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[schemars(rename = "PreviewWireCommand")]
+pub struct PreviewCommand {
+    pub action: PreviewAction,
+    pub title: String,
+    pub needs: PreviewCommandNeeds,
+    /// Only for a PDF that belongs to a reference.
+    pub cites: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(rename = "PreviewWireCommandNeeds")]
+pub enum PreviewCommandNeeds {
+    /// Always there.
+    Page,
+    /// Words or an area.
+    Selection,
+    /// Selected words.
+    Text,
+    /// A reference that came from Zotero.
+    Zotero,
+}
+
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[schemars(rename = "PreviewWirePageReply")]
 pub struct PreviewPageReply {
@@ -270,6 +313,7 @@ pub enum PreviewReply {
     },
     Keys {
         shortcuts: Vec<PreviewShortcut>,
+        commands: Vec<PreviewCommand>,
     },
     Words {
         words: Vec<PreviewCatalogueWord>,
