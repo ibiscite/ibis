@@ -402,6 +402,29 @@ fn the_citation_that_asked_for_a_link_goes_on_once_it_is_made() {
 }
 
 #[test]
+fn a_pdf_the_library_lists_belongs_to_its_reference() {
+    let listed = "@book{a,title={Reed Lamps},year={2042},file={loose.pdf}}\n";
+    let f = Fixture::new(&format!(
+        "{listed}@book{{b,title={{Invented Tides}},file={{other/loose.pdf}}}}"
+    ));
+    let mut view = f.view();
+    // Opening it is enough: no dialog, and the reference is the one that lists it.
+    let Reply::Linked { title, .. } = f.prepare(&mut view, &f.context(), true) else {
+        panic!()
+    };
+    assert_eq!(title, "Reed Lamps");
+    // The same bytes under another path are nobody's yet.
+    let mut copy = f.another_file();
+    assert!(matches!(f.prepare(&mut copy, &f.context(), true), Reply::Empty {}));
+    // Two references that list it leave the choice to a person.
+    let f = Fixture::new(&format!(
+        "{listed}@book{{b,title={{Invented Tides}},file={{loose.pdf}}}}"
+    ));
+    assert!(matches!(f.prepare(&mut f.view(), &f.context(), true), Reply::Empty {}));
+    assert_eq!(f.begin(&mut f.view()).rows.len(), 1);
+}
+
+#[test]
 fn a_printed_page_leads_to_one_page_or_asks_which() {
     let f = Fixture::new("");
     let (mut view, _) = f.create();

@@ -1287,6 +1287,32 @@ impl ZoteroReading {
         })
     }
 
+    /// The record that holds the file at `path` in Zotero's storage, where
+    /// every attachment has a folder named by its key.
+    pub fn stored_parent(&self, transport: &mut impl Transport, path: &Path) -> Option<ItemRef> {
+        let folder = path.parent()?;
+        let key = folder.file_name()?.to_str().filter(|key| valid_key(key))?;
+        if folder.parent()?.file_name()? != "storage" {
+            return None;
+        }
+        self.libraries.iter().find_map(|(id, library)| {
+            let parent = match self.mode {
+                Some(ZoteroMode::Live) => fulltext::parent_of(transport, *library, key)?,
+                _ => self
+                    .closed
+                    .as_ref()?
+                    .get(id)?
+                    .iter()
+                    .find(|(_, files)| files.iter().any(|file| file.key == key))
+                    .map(|(parent, _)| parent.clone())?,
+            };
+            Some(ItemRef {
+                library: id.clone(),
+                key: parent,
+            })
+        })
+    }
+
     /// Better BibTeX's own export of `citekeys` from `library`, with the
     /// person's Better BibTeX settings, while Zotero runs; `Unavailable`
     /// while it is closed or without Better BibTeX.

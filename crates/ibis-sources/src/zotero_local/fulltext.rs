@@ -272,6 +272,18 @@ fn visit_children(
     }
 }
 
+/// The item that the attachment `key` belongs to.
+pub fn parent_of(transport: &mut impl Transport, library: Library, key: &str) -> Option<String> {
+    let response = api::request(transport, library, &format!("{}/items/{key}", prefix(library))).ok()?;
+    let row: Value = serde_json::from_slice(&response.body).ok()?;
+    let data = row.get("data")?;
+    (data.get("itemType")? == "attachment" && data.get("key")? == key)
+        .then(|| data.get("parentItem")?.as_str())
+        .flatten()
+        .filter(|parent| valid_key(parent))
+        .map(str::to_owned)
+}
+
 /// The attachments of `parent`, from Zotero's local API, in Zotero's order.
 pub fn attachments(
     transport: &mut impl Transport,
