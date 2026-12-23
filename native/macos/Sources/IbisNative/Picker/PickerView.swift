@@ -43,7 +43,7 @@ struct PickerView: View {
                 .anchor(.results)
         } else if store.citationDetailsOpen {
             PickerCitationDetails(store: store, focus: $focusedControl)
-            Spacer(minLength: 0)
+            Spacer(minLength: 0).fillsPicker()
             PickerCitationDetailsFooter(store: store)
                 .anchor(.footerChrome)
         } else {
@@ -53,15 +53,13 @@ struct PickerView: View {
                         .anchor(.emptyBody)
                         .anchor(.results)
                 }
-                Spacer(minLength: 0)
+                Spacer(minLength: 0).fillsPicker()
             } else if store.showsList {
-                // The layout gives the list what search and footer leave. A height worked out
-                // from their measured sizes could feed back into those sizes.
                 ResultsList(store: store)
-                    .frame(minHeight: store.firstRowHeight, maxHeight: .infinity)
                     .anchor(.results)
+                    .fillsPicker(least: store.firstRowHeight)
             } else {
-                Spacer(minLength: 0)
+                Spacer(minLength: 0).fillsPicker()
             }
             VStack(spacing: 0) {
                 // Outside the list, so a long list never scrolls the card away from its row.
@@ -82,8 +80,7 @@ struct PickerView: View {
             // tall card or wrapped footer should need this outer scroller.
             GeometryReader { room in
                 ScrollView {
-                    VStack(spacing: 0) { pickerBody }
-                        .frame(maxWidth: .infinity, minHeight: room.size.height, alignment: .topLeading)
+                    PickerColumn(room: room.size.height) { pickerBody }
                 }
                 .scrollBounceBehavior(.basedOnSize)
             }
@@ -183,6 +180,41 @@ struct PickerView: View {
         }
         .pickerTextColumn()
     }
+}
+
+/// Stacks the picker's parts under the search. One part, the list or a gap, takes what the others
+/// leave of the room. It is decided in one pass: a height worked out from measured parts in the
+/// store could feed back into those parts.
+private struct PickerColumn: Layout {
+    let room: CGFloat
+
+    struct Least: LayoutValueKey { static let defaultValue: CGFloat? = nil }
+
+    private func heights(_ parts: Subviews, _ width: CGFloat?) -> [CGFloat] {
+        let natural = parts.map { part in
+            part[Least.self] == nil ? part.sizeThatFits(ProposedViewSize(width: width, height: nil)).height : 0
+        }
+        let rest = room - natural.reduce(0, +)
+        return zip(parts, natural).map { part, height in part[Least.self].map { max($0, rest) } ?? height }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.replacingUnspecifiedDimensions().width,
+               height: max(room, heights(subviews, proposal.width).reduce(0, +)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var top = bounds.minY
+        for (part, height) in zip(subviews, heights(subviews, bounds.width)) {
+            part.place(at: CGPoint(x: bounds.midX, y: top), anchor: .top,
+                       proposal: ProposedViewSize(width: bounds.width, height: height))
+            top += height
+        }
+    }
+}
+
+private extension View {
+    func fillsPicker(least: CGFloat = 0) -> some View { layoutValue(key: PickerColumn.Least.self, value: least) }
 }
 
 // MARK: Search

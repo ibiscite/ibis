@@ -3,7 +3,7 @@ namespace IbisPicker;
 
 internal enum CollapseRole { Tools, Sample, Sidebar, Content }
 
-internal enum PickerBand { Search, Results, Shelf, Notice, Actions }
+internal enum PickerFooterBand { Notice, Citation, Actions }
 
 internal static class LayoutTokens
 {
