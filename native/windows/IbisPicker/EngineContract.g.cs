@@ -5372,15 +5372,15 @@ internal sealed class PreferenceValueConverter : JsonConverter<PreferenceValue>
 public sealed partial record PreviewWireActRequest(
     [property: JsonPropertyName("action"), JsonRequired] PreviewWireAction Action,
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
-    [property: JsonPropertyName("from_page")] ulong? FromPage = null,
     [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("page")] ulong? Page = null,
     [property: JsonPropertyName("print_pages")] ulong[]? PrintPages = null,
+    [property: JsonPropertyName("printed")] string? Printed = null,
     [property: JsonPropertyName("review")] PreviewWireReview? Review = null,
     [property: JsonPropertyName("selection")] ulong? Selection = null);
 
 [JsonConverter(typeof(PreviewWireActionConverter))]
-public enum PreviewWireAction { RestoreLink, LinkReference, Cite, Copy, CopyWithCitation, CiteSelection, Share, Print, ReadPage, Highlight, Passages, ExportPassages, Open, Zotero }
+public enum PreviewWireAction { RestoreLink, LinkReference, Cite, Copy, CopyWithCitation, CiteSelection, Share, Print, ReadPage, Highlight, Passages, ExportPassages, Open, Zotero, CiteThrough, AnswerPage, Resume }
 
 internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireAction>
 {
@@ -5400,6 +5400,9 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         "export-passages" => PreviewWireAction.ExportPassages,
         "open" => PreviewWireAction.Open,
         "zotero" => PreviewWireAction.Zotero,
+        "cite-through" => PreviewWireAction.CiteThrough,
+        "answer-page" => PreviewWireAction.AnswerPage,
+        "resume" => PreviewWireAction.Resume,
         _ => null,
     };
 
@@ -5419,6 +5422,9 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         PreviewWireAction.ExportPassages => "export-passages",
         PreviewWireAction.Open => "open",
         PreviewWireAction.Zotero => "zotero",
+        PreviewWireAction.CiteThrough => "cite-through",
+        PreviewWireAction.AnswerPage => "answer-page",
+        PreviewWireAction.Resume => "resume",
         _ => throw new JsonException($"Unknown PreviewWireAction {value}"),
     };
 
@@ -5529,7 +5535,9 @@ public sealed partial record PreviewWireEffectFile(
 public sealed partial record PreviewWireEffectUri(
     [property: JsonPropertyName("uri"), JsonRequired] string Uri) : PreviewWireEffect;
 public sealed partial record PreviewWireEffectAsk(
-    [property: JsonPropertyName("page"), JsonRequired] ulong Page) : PreviewWireEffect;
+    [property: JsonPropertyName("page"), JsonRequired] ulong Page,
+    [property: JsonPropertyName("question"), JsonRequired] string Question,
+    [property: JsonPropertyName("problem")] string? Problem = null) : PreviewWireEffect;
 public sealed partial record PreviewWireEffectNone : PreviewWireEffect;
 
 [JsonConverter(typeof(PreviewWireFindModeConverter))]
@@ -5652,7 +5660,6 @@ public sealed partial record PreviewWirePageRequest(
 public sealed partial record PreviewWirePlaceRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("page"), JsonRequired] ulong Page,
-    [property: JsonPropertyName("printed")] string? Printed = null,
     [property: JsonPropertyName("y")] long? Y = null);
 
 public sealed partial record PreviewWirePoint(
@@ -5732,9 +5739,9 @@ public sealed partial record PreviewWireReplyFailure(
 public sealed partial record PreviewWireReplyLink(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireLinkDialog Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplyLinked(
-    [property: JsonPropertyName("cite_enabled"), JsonRequired] bool CiteEnabled,
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("reference"), JsonRequired] ItemRef Reference,
+    [property: JsonPropertyName("resume"), JsonRequired] bool Resume,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("zotero"), JsonRequired] bool Zotero,
     [property: JsonPropertyName("authors")] string? Authors = null,
@@ -5754,6 +5761,7 @@ public sealed partial record PreviewWireReplyText(
 public sealed partial record PreviewWireReplySelection(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireSelection Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplyEffect(
+    [property: JsonPropertyName("relabeled"), JsonRequired] PreviewWirePageReply[] Relabeled,
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireEffect Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplyKeys(
     [property: JsonPropertyName("commands"), JsonRequired] PreviewWireCommand[] Commands,

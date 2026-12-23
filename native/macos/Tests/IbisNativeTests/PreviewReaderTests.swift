@@ -63,7 +63,7 @@ final class PreviewReaderTests: XCTestCase {
         let state = PreviewLinkState(initial, request: { request in
             requests.append(request)
             if case .search(let query) = request.command { return .link(value: dialog(query, 2)) }
-            return .linked(authors: nil, citeEnabled: true, doc: 7, reference: .init(key: "tides", library: "atlas"),
+            return .linked(authors: nil, doc: 7, reference: .init(key: "tides", library: "atlas"), resume: false,
                            title: "Tides", year: nil, zotero: false)
         }, finish: { _ in linked.fulfill() })
         let observation = state.$dialog.sink { if $0.turn == 2 { rows.fulfill() } }
@@ -98,7 +98,7 @@ final class PreviewReaderTests: XCTestCase {
         var document = looseDocument()
         let anchor = document.anchor
         let reference = ItemRef(key: "tides", library: "atlas")
-        let reply = PreviewWireReply.linked(authors: nil, citeEnabled: true, doc: 9, reference: reference,
+        let reply = PreviewWireReply.linked(authors: nil, doc: 9, reference: reference, resume: false,
                                             title: "Tides", year: nil, zotero: false)
         document.applyLink(.empty, in: document.doc)
         document.applyLink(reply, in: .init(id: 9, generation: 5))
@@ -132,7 +132,7 @@ final class PreviewReaderTests: XCTestCase {
                 throw EngineClient.Rejected(code: -32602, data: .init(citationError: nil, code: .badInput,
                     reason: nil, text: "Invented refusal"))
             }
-            return .linked(authors: "B. Reed", citeEnabled: true, doc: 9, reference: item,
+            return .linked(authors: "B. Reed", doc: 9, reference: item, resume: false,
                            title: "Tides", year: "2026", zotero: false)
         }, finish: { reply in
             if let reply { document.applyLink(reply, in: document.doc) }
@@ -196,25 +196,11 @@ final class PreviewReaderTests: XCTestCase {
         XCTAssertTrue(standalone.needsDocument(next, fromPicker: true))
         var expansion = request
         expansion.handoff = next.anchor
-        expansion.pendingCitation = 7
         reader.applyOpen(expansion, find: "archipelago", reopening: true)
         XCTAssertEqual(reader.current, PreviewPlace(page: 7, y: 2500))
         XCTAssertEqual(reader.back, [first.openAt])
-        XCTAssertEqual(reader.askedPage, 7)
         XCTAssertEqual(reader.query, "archipelago")
         XCTAssertTrue(reader.showFind)
-        let confirmed = try XCTUnwrap(reader.takePage())
-        reader.cancelPage()
-        XCTAssertEqual(confirmed.action, .cite)
-        XCTAssertEqual(confirmed.destination, 7)
-        XCTAssertNil(reader.takePage())
-        reader.applyOpen(expansion, find: nil, reopening: true)
-        reader.cancelPage()
-        XCTAssertNil(reader.takePage())
-        reader.applyOpen(expansion, find: nil, reopening: true)
-        expansion.pendingCitation = nil
-        reader.applyOpen(expansion, find: nil, reopening: true)
-        XCTAssertNil(reader.askedPage)
     }
 
     @MainActor
