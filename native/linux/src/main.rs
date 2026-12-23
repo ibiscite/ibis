@@ -3307,8 +3307,7 @@ impl Picker {
                     true
                 }
                 PickerEscapeStep::Query if !self.practice.get() && !self.search.text().is_empty() => {
-                    self.search.set_text("");
-                    self.search.grab_focus_without_selecting();
+                    self.clear_search();
                     true
                 }
                 PickerEscapeStep::Draft if !self.practice.get() && self.has_draft.get() => {
@@ -3458,6 +3457,25 @@ impl Picker {
             self.format.search_changed();
             return;
         }
+        self.search_for(PickerIntent::Type {
+            query: self.search.text().to_string(),
+        });
+    }
+
+    /// The engine clears the search, or only the words typed after `>` in Commands.
+    fn clear_search(self: &Rc<Self>) {
+        if self.format.is_open() || self.practice.get() {
+            self.search.set_text("");
+        } else {
+            self.applying_query.set(true);
+            self.search.set_text("");
+            self.applying_query.set(false);
+            self.search_for(PickerIntent::ClearSearch);
+        }
+        self.search.grab_focus_without_selecting();
+    }
+
+    fn search_for(self: &Rc<Self>, intent: PickerIntent) {
         self.cancel_speech();
         self.search_revision.set(self.search_revision.get().wrapping_add(1));
         self.search_started.set(timing_start());
@@ -3471,9 +3489,7 @@ impl Picker {
         self.preview.set_text("");
         self.details_button.set_visible(false);
         self.copy.set_sensitive(false);
-        self.enqueue(Input::Edit(PickerIntent::Type {
-            query: self.search.text().to_string(),
-        }));
+        self.enqueue(Input::Edit(intent));
     }
 
     fn toggle_commands(self: &Rc<Self>, mouse: bool) {
@@ -5594,10 +5610,7 @@ impl Picker {
             }
             WhyFormat | Settings => self.run_effect_command(command),
             Practice => self.enqueue(Input::StartPractice),
-            ClearSearch => {
-                self.search.set_text("");
-                self.search.grab_focus_without_selecting();
-            }
+            ClearSearch => self.clear_search(),
             Library | ChooseLibrary => self.open_chooser(false),
             // Choosing the file again grants access through the document portal.
             AllowFileAccess => self.open_file_chooser(self.library_file.borrow().as_deref()),
@@ -6905,9 +6918,10 @@ mod tests {
 
         picker.run_command(PickerActionId::ClearSearch);
         assert!(picker.search.text().is_empty());
-        assert!(
-            matches!(picker.pending.borrow().back(), Some(Input::Edit(PickerIntent::Type { query })) if query.is_empty())
-        );
+        assert!(matches!(
+            picker.pending.borrow().back(),
+            Some(Input::Edit(PickerIntent::ClearSearch))
+        ));
 
         // No stream is attached here. The engine owns Keep Open and the pin
         // follows its reply, so test the requests that actually leave GTK.

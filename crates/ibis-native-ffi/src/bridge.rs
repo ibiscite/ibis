@@ -586,9 +586,7 @@ extern "C" fn ibis_native_paste_decision(expected_pid: i32, enabled: bool) -> Ib
     };
     let secure_input = macos::secure_input_enabled();
     TARGET
-        .with_captured(|captured| {
-            paste_decision(captured, expected_pid, permission, secure_input)
-        })
+        .with_captured(|captured| paste_decision(captured, expected_pid, permission, secure_input))
         .unwrap_or(IbisDelivery::PasteUnavailable)
 }
 
@@ -727,10 +725,7 @@ mod tests {
         );
         capture.window = Some(1);
         capture.focus_failure = None;
-        assert_eq!(
-            paste_decision(Some(&capture), 42, granted, false),
-            IbisDelivery::Pasted
-        );
+        assert_eq!(paste_decision(Some(&capture), 42, granted, false), IbisDelivery::Pasted);
 
         capture.paste = Ok(Some(AppPaste::CopyOnly));
         assert_eq!(
