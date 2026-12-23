@@ -177,6 +177,53 @@ fn collection_deletion_keeps_works_and_only_confirmed_trash_can_be_purged() {
     assert_eq!(trash().total, 0);
 }
 #[test]
+fn a_pdf_listed_in_the_connected_file_shows_filters_and_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let file = dir.path().join("invented.bib");
+    std::fs::write(&w.settings, json!({"library":{"bibtex":file}}).to_string()).unwrap();
+    std::fs::write(
+        &file,
+        "@book{lantern,title={Invented lamp},file={Lamp Notes.pdf}}\n\
+         @book{web,title={Invented reef},file={Reef:https\\://example.org/reef.pdf:application/pdf}}\n\
+         @book{drift,title={Invented cloud}}",
+    )
+    .unwrap();
+    let mut session = crate::home::Session::default();
+    let request = HomeOverviewRequest {
+        language: Language::English,
+        library_file: None,
+    };
+    session.overview(request, w.engine.clone(), w.settings.clone()).unwrap();
+    let mut read = |pdf, selected| {
+        let query = HomeLibraryQuery {
+            pdf,
+            selected,
+            ..Default::default()
+        };
+        let request = HomeBrowseRequest {
+            select_all: None,
+            language: Language::English,
+            query,
+        };
+        session.browse.read(request, &w.settings).unwrap()
+    };
+    let with = read(Some(HomeLibraryPdf::With), None);
+    assert_eq!(
+        with.rows.iter().map(|row| row.title.as_str()).collect::<Vec<_>>(),
+        ["Invented lamp"]
+    );
+    assert!(with.rows[0].has_pdf && with.rows[0].can_open);
+    assert_eq!(read(Some(HomeLibraryPdf::Without), None).total, 2);
+    let details = read(None, Some(with.rows[0].item.clone())).selected.unwrap().details;
+    assert!(
+        details.iter().any(|row| row.label == "Files" && row.value == "PDF"),
+        "{:?}",
+        details.iter().map(|row| (&row.label, &row.value)).collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn source_and_year_share_the_local_key_and_disconnection_is_visible() {
     let dir = tempfile::tempdir().unwrap();
     let w = window(dir.path());

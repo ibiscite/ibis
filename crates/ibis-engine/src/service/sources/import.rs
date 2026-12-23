@@ -781,6 +781,24 @@ impl Engine {
             .map_or(Cow::Borrowed(parent), Cow::Owned)
     }
 
+    /// What the connected file lists for each of its references, by Library id.
+    pub(crate) fn listed_attachments(&self) -> BTreeMap<ItemRef, Vec<Attachment>> {
+        let registry = self.shared.sources.recover_lock();
+        let (Some(binding), Some(slot)) = (&registry.binding, registry.slots.values().next()) else {
+            return BTreeMap::new();
+        };
+        let local: HashMap<_, _> = binding.refs.iter().map(|(item, external)| (external, item)).collect();
+        let mut found = BTreeMap::<_, Vec<_>>::new();
+        for object in slot.loaded.snapshot.objects() {
+            if let LibraryObject::Attachment(file) = &object.object
+                && let Some(item) = file.parent.as_ref().and_then(|parent| local.get(parent))
+            {
+                found.entry((*item).clone()).or_default().push(file.clone());
+            }
+        }
+        found
+    }
+
     pub(crate) fn linked_file(&self, item: &ItemRef) -> Option<(PathBuf, SnapshotObject)> {
         let registry = self.shared.sources.recover_lock();
         let external = registry.binding.as_ref()?.refs.get(item)?;

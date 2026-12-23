@@ -1134,6 +1134,15 @@ impl Home {
             HomeResult::Open { uri } => {
                 gtk::UriLauncher::new(&uri).launch(Some(&self.window), gio::Cancellable::NONE, self.launch_result());
             }
+            HomeResult::Read { item } => {
+                // The Library has its own copy; any other list reads the chosen file.
+                let file = self
+                    .library_file
+                    .borrow()
+                    .clone()
+                    .filter(|_| destination != HomeSection::Library);
+                (self.hooks.preview_reference)(item, file);
+            }
             HomeResult::Library { path, message } => {
                 self.library_file.replace(Some(path.clone()));
                 self.overview.take();
