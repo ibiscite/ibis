@@ -343,6 +343,14 @@ enum PreviewActMethod: PickerRPC {
     typealias Reply = PreviewWireReply
 }
 
+/// Review or confirm the reference for a loose PDF.
+enum PreviewLinkMethod: PickerRPC {
+    static let name = "preview/link"
+    static let deadlineMs = 10000
+    typealias Parameters = PreviewWireLinkRequest
+    typealias Reply = PreviewWireReply
+}
+
 /// Remember the current place or confirm a printed label.
 enum PreviewPlaceMethod: PickerRPC {
     static let action = ActionId.previewPlace
@@ -881,6 +889,9 @@ extension PreviewClient {
     func requestPreviewAct(_ params: PreviewWireActRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
         try await request(PreviewActMethod.self, params, opening: opening, document: document)
     }
+    func requestPreviewLink(_ params: PreviewWireLinkRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
+        try await request(PreviewLinkMethod.self, params, opening: opening, document: document)
+    }
     func requestPreviewPlace(_ params: PreviewWirePlaceRequest, opening: Bool = false, document: PreviewDocumentHandle? = nil) async throws -> PreviewWireReply {
         try await request(PreviewPlaceMethod.self, params, opening: opening, document: document)
     }
@@ -923,6 +934,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     PreviewFindMethod.self,
     PreviewSelectMethod.self,
     PreviewActMethod.self,
+    PreviewLinkMethod.self,
     PreviewPlaceMethod.self,
     PreviewCloseMethod.self,
     PreviewCancelMethod.self,
@@ -5484,6 +5496,8 @@ struct PreviewWireActRequest: Codable, Hashable, Sendable {
 }
 
 enum PreviewWireAction: String, Codable, Hashable, Sendable {
+    case restoreLink = "restore-link"
+    case linkReference = "link-reference"
     case cite = "cite"
     case copy = "copy"
     case copyWithCitation = "copy-with-citation"
@@ -5534,10 +5548,12 @@ struct PreviewWireDocRequest: Codable, Hashable, Sendable {
 struct PreviewWireDocument: Codable, Hashable, Sendable {
     let anchor: PreviewWireAnchor
     let authors: String?
+    let citeEnabled: Bool
     let doc: UInt64
     let first: PreviewWirePageReply?
     let handleKey: Fingerprint
     let identity: Fingerprint
+    let linkLabel: String?
     let pages: UInt64
     let peekOpenLabel: String?
     let reference: ItemRef?
@@ -5549,10 +5565,12 @@ struct PreviewWireDocument: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case anchor = "anchor"
         case authors = "authors"
+        case citeEnabled = "cite_enabled"
         case doc = "doc"
         case first = "first"
         case handleKey = "handle_key"
         case identity = "identity"
+        case linkLabel = "link_label"
         case pages = "pages"
         case peekOpenLabel = "peek_open_label"
         case reference = "reference"
@@ -5678,6 +5696,109 @@ struct PreviewWireJobRequest: Codable, Hashable, Sendable {
     let job: UInt64
 }
 
+enum PreviewWireLinkCommand: Codable, Hashable, Sendable {
+    case search(query: String)
+    case choose(row: UInt64)
+    case previous
+    case next
+    case create
+    case confirm
+    case cancel
+
+    private enum CodingKeys: String, CodingKey {
+        case kind = "kind"
+        case query = "query"
+        case row = "row"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .kind) {
+        case "search": self = .search(query: try container.decode(String.self, forKey: .query))
+        case "choose": self = .choose(row: try container.decode(UInt64.self, forKey: .row))
+        case "previous": self = .previous
+        case "next": self = .next
+        case "create": self = .create
+        case "confirm": self = .confirm
+        case "cancel": self = .cancel
+        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown PreviewWireLinkCommand")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .search(query):
+            try container.encode("search", forKey: .kind)
+            try container.encode(query, forKey: .query)
+        case let .choose(row):
+            try container.encode("choose", forKey: .kind)
+            try container.encode(row, forKey: .row)
+        case .previous:
+            try container.encode("previous", forKey: .kind)
+        case .next:
+            try container.encode("next", forKey: .kind)
+        case .create:
+            try container.encode("create", forKey: .kind)
+        case .confirm:
+            try container.encode("confirm", forKey: .kind)
+        case .cancel:
+            try container.encode("cancel", forKey: .kind)
+        }
+    }
+}
+
+struct PreviewWireLinkDialog: Codable, Hashable, Sendable {
+    let cancelLabel: String
+    let chosen: UInt64?
+    let confirmEnabled: Bool
+    let confirmLabel: String
+    let countLabel: String
+    let createEnabled: Bool
+    let createLabel: String
+    let createSelected: Bool
+    let doc: UInt64
+    let empty: String?
+    let notice: String?
+    let query: String
+    let rows: [PreviewWireLinkRow]
+    let searchLabel: String
+    let title: String
+    let turn: UInt64
+
+    enum CodingKeys: String, CodingKey {
+        case cancelLabel = "cancel_label"
+        case chosen = "chosen"
+        case confirmEnabled = "confirm_enabled"
+        case confirmLabel = "confirm_label"
+        case countLabel = "count_label"
+        case createEnabled = "create_enabled"
+        case createLabel = "create_label"
+        case createSelected = "create_selected"
+        case doc = "doc"
+        case empty = "empty"
+        case notice = "notice"
+        case query = "query"
+        case rows = "rows"
+        case searchLabel = "search_label"
+        case title = "title"
+        case turn = "turn"
+    }
+}
+
+struct PreviewWireLinkRequest: Codable, Hashable, Sendable {
+    let command: PreviewWireLinkCommand
+    let doc: UInt64
+    let turn: UInt64
+}
+
+struct PreviewWireLinkRow: Codable, Hashable, Sendable {
+    let byline: String
+    let reason: String?
+    let source: String
+    let title: String
+}
+
 struct PreviewWireOpenRequest: Codable, Hashable, Sendable {
     let handoff: PreviewWireAnchor?
     let libraryFile: String?
@@ -5737,6 +5858,8 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
     case cancelled
     case empty
     case failure(error: String, recoveryUri: String?, retry: Bool, title: String)
+    case link(value: PreviewWireLinkDialog)
+    case linked(authors: String?, citeEnabled: Bool, doc: UInt64, reference: ItemRef, title: String, year: String?, zotero: Bool)
     case open(value: PreviewWireDocument)
     case page(value: PreviewWirePageReply)
     case tile(value: PreviewWireTile)
@@ -5756,6 +5879,12 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
         case retry = "retry"
         case title = "title"
         case value = "value"
+        case authors = "authors"
+        case citeEnabled = "cite_enabled"
+        case doc = "doc"
+        case reference = "reference"
+        case year = "year"
+        case zotero = "zotero"
         case commands = "commands"
         case shortcuts = "shortcuts"
         case words = "words"
@@ -5768,6 +5897,8 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
         case "cancelled": self = .cancelled
         case "empty": self = .empty
         case "failure": self = .failure(error: try container.decode(String.self, forKey: .error), recoveryUri: try container.decodeIfPresent(String.self, forKey: .recoveryUri), retry: try container.decode(Bool.self, forKey: .retry), title: try container.decode(String.self, forKey: .title))
+        case "link": self = .link(value: try container.decode(PreviewWireLinkDialog.self, forKey: .value))
+        case "linked": self = .linked(authors: try container.decodeIfPresent(String.self, forKey: .authors), citeEnabled: try container.decode(Bool.self, forKey: .citeEnabled), doc: try container.decode(UInt64.self, forKey: .doc), reference: try container.decode(ItemRef.self, forKey: .reference), title: try container.decode(String.self, forKey: .title), year: try container.decodeIfPresent(String.self, forKey: .year), zotero: try container.decode(Bool.self, forKey: .zotero))
         case "open": self = .open(value: try container.decode(PreviewWireDocument.self, forKey: .value))
         case "page": self = .page(value: try container.decode(PreviewWirePageReply.self, forKey: .value))
         case "tile": self = .tile(value: try container.decode(PreviewWireTile.self, forKey: .value))
@@ -5798,6 +5929,18 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
             try container.encodeIfPresent(recoveryUri, forKey: .recoveryUri)
             try container.encode(retry, forKey: .retry)
             try container.encode(title, forKey: .title)
+        case let .link(value):
+            try container.encode("link", forKey: .kind)
+            try container.encode(value, forKey: .value)
+        case let .linked(authors, citeEnabled, doc, reference, title, year, zotero):
+            try container.encode("linked", forKey: .kind)
+            try container.encodeIfPresent(authors, forKey: .authors)
+            try container.encode(citeEnabled, forKey: .citeEnabled)
+            try container.encode(doc, forKey: .doc)
+            try container.encode(reference, forKey: .reference)
+            try container.encode(title, forKey: .title)
+            try container.encodeIfPresent(year, forKey: .year)
+            try container.encode(zotero, forKey: .zotero)
         case let .open(value):
             try container.encode("open", forKey: .kind)
             try container.encode(value, forKey: .value)

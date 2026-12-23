@@ -26,6 +26,7 @@ mod document_tools;
 mod findings;
 mod library;
 mod record_fields;
+pub(crate) use library::reference_rows;
 mod share;
 
 /// What the window asks of the rest of Ibis.

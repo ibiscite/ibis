@@ -250,3 +250,15 @@ fn private_storage_refuses_links_and_replaced_bytes() {
     symlink(&other, &db).unwrap();
     assert!(LocalLibrary::open_in(&home.config_dir()).is_err());
 }
+
+#[test]
+fn reader_links_are_device_only_from_the_first_connection() {
+    let home = TestHome::new().unwrap();
+    let local = LocalLibrary::connect(&home.config_dir()).unwrap();
+    assert!(local.db.table_exists(None, "reader_links").unwrap());
+    assert!(
+        TABLES
+            .iter()
+            .any(|(name, kept, _)| *name == "reader_links" && *kept == Kept::Here)
+    );
+}

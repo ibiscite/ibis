@@ -960,6 +960,8 @@ rows! {
         PreviewSelect "preview/select": PreviewSelectRequest => PreviewReply { action: PreviewSelect Direct, turn: Change, deadline: Read }
         /// Cite, copy or open the current page or selection.
         PreviewAct "preview/act": PreviewActRequest => PreviewReply { action: PreviewAct Direct, turn: Change, deadline: Read }
+        /// Review or confirm the reference for a loose PDF.
+        PreviewLink "preview/link": PreviewLinkRequest => PreviewReply { turn: Change, deadline: Read }
         /// Remember the current place or confirm a printed label.
         PreviewPlace "preview/place": PreviewPlaceRequest => PreviewReply { action: PreviewPlace Direct, turn: Change, deadline: Read }
         /// Close a preview and cancel its work.

@@ -20,7 +20,7 @@ SETTINGS_PAGES = {
     "settings-ai": "AI Apps",
     "settings-about": "About",
 }
-SUPPORTED = {"empty", "results", "chosen", "citation-details", "format-popover", "palette",
+SUPPORTED = {"preview-link", "empty", "results", "chosen", "citation-details", "format-popover", "palette",
              "missing-library", "no-matches", "welcome", *SETTINGS_PAGES}
 DOCUMENT_TITLE = "Ibis Review Document"
 
@@ -89,6 +89,17 @@ def capture(executable, scenario, theme, output, module, driver, document):
             subprocess.run([str(cli), "settings", "set", key, value], cwd=cli.parent, env=environment,
                            check=True, capture_output=True, timeout=20,
                            creationflags=subprocess.CREATE_NO_WINDOW)
+        if identifier == "preview-link":
+            folder = check.ROOT / "fixtures/native-macos"
+            check.save_fixture(cli, folder / "Tidal Notebook.bib", environment)
+            with check.open_picker(executable, environment, module, driver,
+                                   "--preview", str(folder / "tidal-notebook.pdf")) as (process, automation):
+                read = check.picker_snapshot(process, automation)
+                window = show_window(driver, process, "Preview")
+                wait(process, lambda: read(window, action="OpenReaderLink").get("ready"), "Reader link button")
+                wait(process, lambda: read(window, action="SearchReaderLink").get("ready"), "Tidal Notebook proposal")
+                capture_window(window, process.pid, output / theme / "preview-link.png")
+            return
         if scenario["library"] == "ready":
             check.save_fixture(cli, check.ROOT / REVIEW["fixture"], environment)
         elif scenario["library"] == "missing":
@@ -217,7 +228,7 @@ def main():
     module = check.load_driver()
     driver = module.Windows()
     with review_document() as document:
-        for scenario in REVIEW["scenarios"]:
+        for scenario in [*REVIEW["scenarios"], {"id": "preview-link"}]:
             if scenario["id"] in SUPPORTED and (not args.only or scenario["id"] in args.only):
                 for theme in ("light", "dark"):
                     capture(executable, scenario, theme, args.out.resolve(), module, driver, document)

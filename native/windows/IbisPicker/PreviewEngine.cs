@@ -13,17 +13,9 @@ internal sealed record WinPreviewTarget(string Kind, ItemRef? Item = null, strin
     private static bool PathIsAbsolute(string value) => System.IO.Path.IsPathFullyQualified(value);
 }
 
-internal sealed record WinPreviewPlace(uint Page, int Y = 0);
 internal sealed record WinPreviewRect(int Left, int Top, int Right, int Bottom);
 internal sealed record WinPreviewClip(uint X, uint Y, uint Width, uint Height);
 internal sealed record WinPreviewPoint(uint Page, int X, int Y);
-internal sealed record WinPreviewPage(uint Page, int Width, int Height, int Rotation, string? Label, string Indicator, string Description);
-internal sealed record WinPreviewDoc(ulong Doc, string Identity, string HandleKey, string Title, string? Authors, string? Year,
-    uint Pages, WinPreviewPage? First,
-    string? RequestedMissing, ItemRef? Reference, PreviewWireAnchor Anchor, string? PeekOpenLabel, bool Zotero)
-{
-    internal WinPreviewPlace OpenAt => PreviewEngine.Place(Anchor.Place);
-}
 internal sealed record WinPreviewShortcut(string Id, string Title, PickerKeyChord Key, string Label);
 internal sealed record WinPreviewShortcuts(WinPreviewShortcut[] Shortcuts, PreviewWireCommand[] Commands);
 internal sealed record WinPreviewBookmark(string Title, uint Level, WinPreviewPlace Place);
@@ -74,18 +66,19 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
             }
             finally { connection.ForgetPreview(started.Job); }
         }
-        return reply switch
-        {
-            PreviewWireReplyFailure failure => throw new PreviewFailure(failure),
-            PreviewWireReplyCancelled => throw new OperationCanceledException(),
-            null or PreviewWireReplyStarted => throw InvalidReply(),
-            _ => reply,
-        };
+        static PreviewWireReply Keep(PreviewWireReply value) => value;
+        return (reply ?? throw InvalidReply()).Match<PreviewWireReply>(
+            onStarted: _ => throw InvalidReply(),
+            onCancelled: _ => throw new OperationCanceledException(),
+            onEmpty: Keep, onFailure: failure => throw new PreviewFailure(failure),
+            onLink: Keep, onLinked: Keep, onOpen: Keep, onPage: Keep, onTile: Keep,
+            onOutline: Keep, onHits: Keep, onText: Keep, onSelection: Keep,
+            onEffect: Keep, onKeys: Keep, onWords: Keep);
     }
 
     private static IOException InvalidReply() => new(SettingsDeclaration.Text("invalidFrame"));
 
-    internal static WinPreviewPlace Place(PdfRenderPreviewPlace place) => new(checked((uint)place.Page), checked((int)place.Y));
+    internal static WinPreviewPlace Place(PdfRenderPreviewPlace place) => WinPreviewPlace.From(place);
     private static WinPreviewPage Page(PreviewWirePageReply page) => new(checked((uint)page.Page),
         checked((int)page.Width), checked((int)page.Height), checked((int)page.Rotation), page.Label, page.Indicator, page.Description);
     internal static WinPreviewRect Rect(PdfRenderPreviewRect rect) => new(checked((int)rect.Left),
@@ -124,9 +117,9 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
                 doc.Anchor.Place.Page == 0 || doc.Anchor.Place.Page > doc.Pages || doc.Pages > uint.MaxValue ||
                 doc.Anchor.Hit is { } hit && hit.Place != doc.Anchor.Place)
                 throw InvalidReply();
-            return new(doc.Doc, doc.Identity, doc.HandleKey, doc.Title, doc.Authors, doc.Year, checked((uint)doc.Pages),
+            return new(this, doc.Doc, doc.Identity, doc.HandleKey, doc.Title, doc.Authors, doc.Year, checked((uint)doc.Pages),
                 doc.First is { } first ? Page(first) : null, doc.RequestedMissing,
-                doc.Reference, doc.Anchor, doc.PeekOpenLabel, doc.Zotero);
+                doc.Reference, doc.Anchor, doc.PeekOpenLabel, doc.Zotero, doc.LinkLabel, doc.CiteEnabled);
         }
         catch
         {
@@ -168,8 +161,16 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
 
     internal async Task<PreviewWireEffect> Act(ulong doc, string action, uint? page, uint? fromPage, ulong? selection,
         CancellationToken token, string? note = null, PreviewWireReview? review = null) =>
-        await PreviewActAsync(new(PreviewWireActionConverter.Parse(action) ?? throw InvalidReply(),
-            doc, FromPage: fromPage, Page: page, Selection: selection, Note: note, Review: review), token) is PreviewWireReplyEffect { Value: not null } result ? result.Value : throw InvalidReply();
+        await ActionReply(doc, action, page, fromPage, selection, token, note, review) is PreviewWireReplyEffect result
+            ? result.Value : throw InvalidReply();
+
+    internal Task<PreviewWireReply> ActionReply(ulong doc, string action, uint? page, uint? fromPage, ulong? selection,
+        CancellationToken token, string? note = null, PreviewWireReview? review = null) =>
+        PreviewActAsync(new(PreviewWireActionConverter.Parse(action) ?? throw InvalidReply(),
+            doc, FromPage: fromPage, Page: page, Selection: selection, Note: note, Review: review), token);
+
+    internal Task<PreviewWireReply> Link(PreviewWireLinkRequest request) =>
+        PreviewLinkAsync(request, CancellationToken.None);
 
     private static async Task Empty(Task<PreviewWireReply> reply)
     {

@@ -94,6 +94,7 @@ enum ReviewState: String, CaseIterable {
     case opening
     case settingsObsidian = "settings-obsidian"
     case settingsShortcutConflict = "settings-shortcut-conflict"
+    case previewLink = "preview-link"
 
     private struct ScenarioList: Decodable {
         var format: String
@@ -190,7 +191,7 @@ enum ReviewState: String, CaseIterable {
              .demoNotes, .demoReveal: return .none
         case .missingLibrary: return .missing
         case .unreadableLibrary: return .unreadable
-        case .peekPdf, .peekPdfFind, .homeAdd, .home: return .pdf
+        case .previewLink, .peekPdf, .peekPdfFind, .homeAdd, .home: return .pdf
         case .homeCheckLibrary: return .checkLibrary
         case .settingsEngineFailure: return .blockedProfile
         default: return .library
@@ -798,6 +799,28 @@ enum ReviewState: String, CaseIterable {
                     $0 is PeekPanel && $0.isVisible && $0.accessibilityLabel() == "\(row.title), \(rendered.heading)"
                 }
             }
+        case .previewLink:
+            guard let file = CommandLine.arguments.firstIndex(of: "--file") else { exit(1) }
+            panel.orderOut(nil)
+            let library = CommandLine.arguments[file + 1]
+            let pdf = URL(fileURLWithPath: library).deletingLastPathComponent().appendingPathComponent("tidal-notebook.pdf")
+            let reader = PreviewReader(client: PreviewClient(engine: engine),
+                request: PreviewOpenRequest(target: .file(pdf), libraryFile: library))
+            let controller = PreviewWindow(reader: reader, closed: {})
+            controller.showWindow(nil)
+            await waitFor("the loose PDF") { reader.isReady }
+            await waitFor("the reference sheet") {
+                if reader.linking == nil { reader.act(.linkReference) }
+                return reader.linking != nil
+            }
+            reader.linking?.send(.search(query: "tidal"))
+            await waitFor("the invented reference") {
+                reader.linking?.dialog.query == "tidal" && reader.linking?.dialog.rows.isEmpty == false
+                    && controller.window?.attachedSheet != nil
+            }
+            let windows = await readyWindows { [controller.window, controller.window?.attachedSheet].compactMap { $0 } }
+            if let capture = area(of: windows) { report(capture) }
+            return
         case .peekPdf, .peekPdfFind:
             let query = "tidal notebook"
             store.type(query)

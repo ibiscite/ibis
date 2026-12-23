@@ -137,6 +137,28 @@ pub struct PreviewActRequest {
     pub review: Option<PreviewReview>,
 }
 
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireLinkRequest")]
+pub struct PreviewLinkRequest {
+    pub doc: u64,
+    pub turn: u64,
+    pub command: PreviewLinkCommand,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+#[schemars(rename = "PreviewWireLinkCommand")]
+pub enum PreviewLinkCommand {
+    Search { query: String },
+    Choose { row: u32 },
+    Previous {},
+    Next {},
+    Create {},
+    Confirm {},
+    Cancel {},
+}
+
 impl PreviewActRequest {
     pub fn new(doc: u64, action: PreviewAction) -> Self {
         Self {

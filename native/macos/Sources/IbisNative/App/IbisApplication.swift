@@ -627,12 +627,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private func showPreview(_ requested: PreviewOpenRequest, title: String = "", find: String? = nil,
                              fromPicker: Bool = false) {
         guard !updates.restarting else { return }
-        var key = requested
-        if case .file = key.target {
-            key.libraryFile = nil
-        } else if key.libraryFile == nil {
-            key.libraryFile = store.file?.path
-        }
+        let key = requested.withLibraryFallback(store.file?.path)
         let request = fromPicker ? requested : key
         let identifier = UUID()
         let client = fromPicker ? store.previewClient : PreviewClient(engine: previewEngine)

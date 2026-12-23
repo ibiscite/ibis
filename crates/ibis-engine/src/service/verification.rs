@@ -179,6 +179,49 @@ struct Metadata<'a> {
     pages: Option<&'a Value>,
 }
 
+#[derive(Serialize, Deserialize)]
+pub struct ConfirmedWork {
+    pub title: String,
+    author: Option<String>,
+    year: Option<u16>,
+    doi: Option<String>,
+}
+
+impl ConfirmedWork {
+    pub(crate) fn read(record: &Record) -> Self {
+        let data = Metadata::read(|field| record.csl.get(field), record_doi(record));
+        Self {
+            title: data
+                .written_title
+                .map(ibis_core::model::strip_markup)
+                .unwrap_or_default(),
+            author: data.author,
+            year: data.year,
+            doi: data.doi,
+        }
+    }
+
+    pub(crate) fn matches(&self, record: &Record) -> bool {
+        let data = Metadata::read(|field| record.csl.get(field), record_doi(record));
+        if let Some((saved, current)) = self.doi.as_ref().zip(data.doi.as_ref()) {
+            return saved == current;
+        }
+        let title = title_words(&self.title);
+        let author_changed = self
+            .author
+            .as_ref()
+            .zip(data.author.as_ref())
+            .is_some_and(|(a, b)| a != b);
+        let year_changed = self.year.zip(data.year).is_some_and(|(a, b)| a != b);
+        if title.is_empty() {
+            // Nothing in the title to compare, so everything else has to be the same.
+            let now = Self::read(record);
+            return (&self.title, &self.author, self.year) == (&now.title, &now.author, now.year);
+        }
+        data.title.as_ref() == Some(&title) && !(author_changed && year_changed)
+    }
+}
+
 impl<'a> Metadata<'a> {
     fn read(get: impl Fn(&str) -> Option<&'a Value>, doi: Option<String>) -> Self {
         let mut authors = get("author")

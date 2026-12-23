@@ -59,6 +59,8 @@ final class PreviewReader: ObservableObject {
     private var outlineTask: Task<Void, Never>?
     private var placeTask: Task<Void, Never>?
     private var selectTask: Task<Void, Never>?
+    @Published var linking: PreviewLinkState?
+    private var restoreTask: Task<Void, Never>?
     private var actTask: Task<Void, Never>?
     private var keys: [PreviewClient.Shortcut] = []
     @Published private var catalogue: [PreviewWireCommand] = []
@@ -92,7 +94,7 @@ final class PreviewReader: ObservableObject {
     }
 
     var isReady: Bool { document != nil }
-    var canCite: Bool { document?.reference != nil }
+    var canCite: Bool { document?.citeEnabled == true }
     var canRetry: Bool { openFailure?.retry == true }
     var marks: [Int: [CGRect]] {
         var result = Dictionary(grouping: matches, by: { Int($0.place.page) }).mapValues { $0.flatMap { $0.rects.map(\.canvas) } }
@@ -136,6 +138,14 @@ final class PreviewReader: ObservableObject {
                     self.act(.passages, quiet: true)
                 }
                 self.applyOpen(self.takeOpenRequest(), find: self.initialQuery, reopening: false)
+                if document.linkLabel != nil {
+                    self.restoreTask = Task { [weak self] in
+                        guard let reply = try? await client.act(.restoreLink, page: document.openAt.page,
+                                                               selection: nil, in: document.doc),
+                              !Task.isCancelled else { return }
+                        _ = self?.handleLink(reply, in: document.doc)
+                    }
+                }
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 self.openTask = nil
@@ -164,6 +174,9 @@ final class PreviewReader: ObservableObject {
         placeTask?.cancel()
         selectTask?.cancel()
         actTask?.cancel()
+        restoreTask?.cancel()
+        linking?.cancel()
+        linking = nil
         cancelPage()
         if let document {
             let place = current
@@ -382,6 +395,25 @@ final class PreviewReader: ObservableObject {
         }
     }
 
+    private func handleLink(_ reply: PreviewWireReply, in doc: PreviewDocumentHandle) -> Bool {
+        guard document?.doc == doc else { return false }
+        if case .linked = reply {
+            document?.applyLink(reply, in: doc)
+            return true
+        }
+        guard case .link(let dialog) = reply, dialog.doc == doc.id else { return false }
+        if linking == nil {
+            linking = PreviewLinkState(dialog, request: { [client] params in
+                try await client.requestPreviewLink(params, document: doc)
+            }, finish: { [weak self] reply in
+                guard let self, self.document?.doc == doc else { return }
+                if let reply { self.document?.applyLink(reply, in: doc) }
+                self.linking = nil
+            })
+        }
+        return true
+    }
+
     /// The core's command list for this PDF, in two groups: the selection, then the document.
     var commands: [[PreviewWireCommand]] {
         let shown = catalogue.filter { $0.needs != .zotero || document?.zotero == true }
@@ -425,15 +457,17 @@ final class PreviewReader: ObservableObject {
     func act(_ action: PreviewAction, withSelection: Bool = false, fromPage: Int? = nil,
              mark: UInt64? = nil, note: String? = nil, review: PreviewWireReview? = nil, quiet: Bool = false,
              at destination: Int? = nil) {
-        guard let document, actTask == nil else { return }
+        guard let document, actTask == nil, linking == nil else { return }
         let selected = withSelection ? selection?.id : mark
         let page = destination ?? current.page
         actTask = Task { [weak self, client] in
             do {
-                let effect = try await client.act(action, page: page, fromPage: fromPage,
+                let reply = try await client.act(action, page: page, fromPage: fromPage,
                                                   selection: selected, note: note, review: review, in: document.doc)
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 self.actTask = nil
+                if self.handleLink(reply, in: document.doc) { return }
+                guard case .effect(let effect) = reply else { throw CocoaError(.fileReadCorruptFile) }
                 if case .none = effect, action == .zotero {
                     self.document?.zotero = false
                     self.status = self.word("error-unavailable")
@@ -761,6 +795,9 @@ private struct PreviewRoot: View {
             .navigationTitle(reader.title)
             .navigationSubtitle([reader.document?.authors, reader.document?.year].compactMap { $0 }.joined(separator: " · "))
         }
+        .sheet(item: $reader.linking) { state in
+            PreviewLinkSheet(state: state)
+        }
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
                 Button(reader.word("back"), systemImage: "chevron.backward") { reader.history(next: false) }
@@ -933,6 +970,9 @@ private struct PreviewRoot: View {
             }
             if let status = reader.status { Text(status).foregroundStyle(.secondary).lineLimit(2) }
             Spacer()
+            if let label = reader.document?.linkLabel {
+                Button(label) { reader.act(.linkReference) }
+            }
             Button(reader.word("cite")) { reader.act(.cite) }.disabled(!reader.canCite)
         }
         .padding(DesignTokens.gapRelated)

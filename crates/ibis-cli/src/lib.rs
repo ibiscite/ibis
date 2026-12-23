@@ -1631,6 +1631,18 @@ fn source_values<T: Clone + Eq + Send + Sync + 'static>(matches: &ArgMatches, id
     values
 }
 
+fn preview_library(matches: &ArgMatches) -> Result<Option<String>, EngineError> {
+    source_values::<PathBuf>(matches, "file")
+        .first()
+        .map(|path| {
+            std::path::absolute(path)
+                .ok()
+                .and_then(|file| file.into_os_string().into_string().ok())
+                .ok_or_else(|| EngineError::new(ErrorCode::BadInput))
+        })
+        .transpose()
+}
+
 /// Runs a filesystem wait on its own thread for at most the two seconds that
 /// docs/architecture.md allows, so a stalled disk cannot hold a command. A
 /// one-shot command leaves at most one such call behind before it exits.
@@ -1978,18 +1990,22 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         let printed = args.get_one::<String>("page");
         let find = args.get_one::<String>("find");
         let app = args.get_one::<PathBuf>("app").map(PathBuf::as_path);
+        let library_file = preview_library(matches)?;
         #[cfg(target_os = "macos")]
         toggle::preview(
             app,
             &json!({
                 "target":if is_file { json!({"kind":"file","path":target}) } else { json!({"kind":"key","key":target}) },
                 "printed":printed, "find":find,
-                "library_file":matches.get_many::<PathBuf>("file").and_then(|mut files| files.next()).and_then(|file| std::path::absolute(file).ok())
+                "library_file":library_file
             }),
         )?;
         #[cfg(not(target_os = "macos"))]
         {
             let mut arguments = vec!["--preview", target.as_str()];
+            if let Some(file) = &library_file {
+                arguments.extend(["--file", file]);
+            }
             if let Some(printed) = printed {
                 arguments.extend(["--page", printed]);
             }
@@ -3809,6 +3825,18 @@ fn unknown_style(style: &str) -> String {
 mod tests {
 
     use super::*;
+
+    #[test]
+    fn preview_library_accepts_file_on_either_side_of_the_command() {
+        for args in [
+            ["ibis", "preview", "paper.pdf", "--file", "references.bib"],
+            ["ibis", "--file", "references.bib", "preview", "paper.pdf"],
+        ] {
+            let matches = command().try_get_matches_from(args).unwrap();
+            let expected = std::path::absolute("references.bib").unwrap();
+            assert_eq!(preview_library(&matches).unwrap().as_deref(), expected.to_str());
+        }
+    }
 
     #[test]
     fn a_startup_timeout_keeps_its_context_and_requires_a_new_session() {
