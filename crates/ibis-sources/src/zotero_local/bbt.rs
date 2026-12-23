@@ -17,17 +17,13 @@
 //! independently of an interrupted scan.
 
 use std::collections::BTreeMap;
-use std::io::Write;
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::zotero_local::api::TransportError;
 use serde_json::{Value, json};
 
-use crate::zotero_local::{
-    CONNECT_TIMEOUT, DEADLINE, DEFAULT_PORT, IO_TIMEOUT, ResponseReader, io_error, read_response,
-};
+use crate::zotero_local::{AGENT, DEADLINE, DEFAULT_PORT, read_response};
 
 /// As many records as the closed reader reads items.
 pub const MAX_RECORDS: usize = 1_000_000;
@@ -334,24 +330,18 @@ impl LiveBbt {
     /// through `GET /better-bibtex/cayw?selected=1&format=json`. Notes,
     /// attachments and anything past [`MAX_SELECTED`] are left out.
     pub fn selected(&self, deadline: Duration) -> Result<Vec<SelectedItem>, BbtError> {
-        let request = format!(
-            "GET /better-bibtex/cayw?selected=1&format=json HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\
-             User-Agent: Ibis/{}\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n\
-             Connection: close\r\n\r\n",
-            self.port,
-            env!("CARGO_PKG_VERSION"),
-        );
-        let response = self.exchange(&request, Instant::now() + deadline.min(DEADLINE))?;
-        match response.status {
-            200 => {}
-            404 => return Err(BbtError::Unavailable),
-            _ => return Err(BbtError::Malformed),
-        }
+        let response = AGENT
+            .get(self.address("cayw?selected=1&format=json"))
+            .config()
+            .timeout_global(Some(deadline.min(DEADLINE)))
+            .build()
+            .call();
+        let body = answered(response)?;
         // Nothing selected is an empty answer.
-        if response.body.iter().all(u8::is_ascii_whitespace) {
+        if body.iter().all(u8::is_ascii_whitespace) {
             return Ok(Vec::new());
         }
-        let picks: Vec<Value> = serde_json::from_slice(&response.body).map_err(|_| BbtError::Malformed)?;
+        let picks: Vec<Value> = serde_json::from_slice(&body).map_err(|_| BbtError::Malformed)?;
         Ok(picks
             .iter()
             .filter(|pick| pick.get("note").is_none_or(Value::is_null))
@@ -366,50 +356,39 @@ impl LiveBbt {
             .collect())
     }
 
-    fn exchange(&self, request: &str, until: Instant) -> Result<crate::zotero_local::api::Response, BbtError> {
-        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
-        let mut stream =
-            TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).map_err(|_| TransportError::Unreachable)?;
-        stream
-            .set_read_timeout(Some(IO_TIMEOUT))
-            .map_err(|_| TransportError::Unreachable)?;
-        stream
-            .set_write_timeout(Some(IO_TIMEOUT))
-            .map_err(|_| TransportError::Unreachable)?;
-        stream.write_all(request.as_bytes()).map_err(io_error)?;
-        Ok(read_response(ResponseReader {
-            stream,
-            until,
-            bytes_left: None,
-        })?)
+    fn address(&self, path: &str) -> String {
+        format!("http://127.0.0.1:{}/better-bibtex/{path}", self.port)
     }
 
     fn call_until(&self, method: &str, params: Value, until: Instant) -> Result<Value, BbtError> {
-        if Instant::now() >= until {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
             return Err(TransportError::TimedOut.into());
         }
         let body = json!({"jsonrpc": "2.0", "method": method, "params": params, "id": 1}).to_string();
-        let request = format!(
-            "POST /better-bibtex/json-rpc HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nUser-Agent: Ibis/{}\r\n\
-             Content-Type: application/json\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n\
-             Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            self.port,
-            env!("CARGO_PKG_VERSION"),
-            body.len()
-        );
-        let response = self.exchange(&request, until.min(Instant::now() + DEADLINE))?;
-        // Zotero answers 404 when Better BibTeX is not installed. Anything but
-        // 200 (including a redirect, which is never followed) is not an answer.
-        match response.status {
-            200 => {}
-            404 => return Err(BbtError::Unavailable),
-            _ => return Err(BbtError::Malformed),
-        }
-        let mut answer: Value = serde_json::from_slice(&response.body).map_err(|_| BbtError::Malformed)?;
+        let response = AGENT
+            .post(self.address("json-rpc"))
+            .content_type("application/json")
+            .config()
+            .timeout_global(Some(left.min(DEADLINE)))
+            .build()
+            .send(body);
+        let mut answer: Value = serde_json::from_slice(&answered(response)?).map_err(|_| BbtError::Malformed)?;
         if answer.get("error").is_some() {
             return Err(BbtError::Malformed);
         }
         answer.get_mut("result").map(Value::take).ok_or(BbtError::Malformed)
+    }
+}
+
+/// Zotero answers 404 when Better BibTeX is not installed. Anything but 200
+/// (including a redirect, which is never followed) is not an answer.
+fn answered(response: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Vec<u8>, BbtError> {
+    let response = read_response(response.map_err(TransportError::from)?, None)?;
+    match response.status {
+        200 => Ok(response.body),
+        404 => Err(BbtError::Unavailable),
+        _ => Err(BbtError::Malformed),
     }
 }
 
