@@ -4740,6 +4740,7 @@ preview-use-printed-page = Use for Nearby Pages
 preview-use-page = Use for Nearby Pages
 preview-page-indicator = p. { $label } · PDF page { $page } of { $count }
 preview-page-unknown = PDF page { $page } of { $count } · no printed page
+preview-page-not-citable = A page number has up to 16 letters, digits, hyphens or periods, such as 12, xii or A-3.
 preview-page-uncitable = PDF page { $page } of { $count } · “{ $label }” · no printed page
 preview-page-duplicate = { " · " }also PDF page { $page }
 preview-page-pdf-label = From the PDF’s page labels

@@ -102,6 +102,10 @@ pub enum PreviewAction {
     RestoreLink,
     LinkReference,
     Cite,
+    /// From the page cited last through this one.
+    CiteThrough,
+    /// The printed page number the Reader asked for. What waited for it goes on.
+    AnswerPage,
     Copy,
     CopyWithCitation,
     CiteSelection,
@@ -113,6 +117,16 @@ pub enum PreviewAction {
     ExportPassages,
     Open,
     Zotero,
+}
+
+impl PreviewAction {
+    /// Whether it ends in a citation, which needs a linked reference.
+    pub fn cites(self) -> bool {
+        matches!(
+            self,
+            Self::Cite | Self::CiteThrough | Self::CiteSelection | Self::CopyWithCitation
+        )
+    }
 }
 
 /// One row of the Reader's command menu, in the order every system shows it.
@@ -270,8 +284,12 @@ pub enum PreviewEffect {
     Uri {
         uri: String,
     },
+    /// The number printed on `page` is needed first. Its answer is `answer-page`.
     Ask {
         page: u32,
+        question: String,
+        /// Why the last answer was not used.
+        problem: Option<String>,
     },
     None {},
 }

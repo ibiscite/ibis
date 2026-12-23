@@ -193,7 +193,7 @@ public sealed partial class PreviewWindow
             case "zoom-out": ZoomTo(Viewport.ZoomFactor * 0.8); break;
             case "zoom-reset": FitWidth(); break;
             case "cite-page" when CanCite: _ = RunAction("cite"); break;
-            case "cite-through-page" when CanCite: _ = CiteThrough(); break;
+            case "cite-through-page" when CanCite: _ = RunAction("cite-through"); break;
             case "sidebar": ToggleSidebar(); break;
             case "print" when print.IsEnabled: _ = Print(); break;
             case "back": MoveHistory(back, forward); break;
@@ -265,15 +265,6 @@ public sealed partial class PreviewWindow
             Title = Word("preview-shortcuts"), CloseButtonText = Word("done"),
             Content = new ScrollViewer { Content = entries, MaxHeight = 450 },
         });
-    }
-
-    private async Task CiteThrough()
-    {
-        if (document is not { } opened || page is null || cancelPageField is not null)
-            return;
-        uint first = place.Page;
-        if (await ChoosePrintedPage(opened, "preview-cite-through-page", allowPhysical: false) is { } destination)
-            await RunAction("cite", Math.Min(first, destination.Page), Math.Max(first, destination.Page));
     }
 
     private bool ShowFind()
@@ -794,7 +785,25 @@ public sealed partial class PreviewWindow
 
     private Task Share() => RunAction("share");
 
-    private async Task RunAction(string action, uint? fromPage = null, uint? toPage = null, bool quiet = false)
+    private async Task RefreshPage(WinPreviewDoc opened, uint number)
+    {
+        var refreshed = await engine.Page(opened.Doc, number, lifetime.Token);
+        if (lifetime.IsCancellationRequested || !opened.SameHandle(document))
+            return;
+        pageInfo[number] = refreshed;
+        if (page?.Page == number)
+        {
+            page = refreshed;
+            UpdateIndicator(refreshed.Indicator);
+        }
+        if (visiblePages.TryGetValue(number, out var displayed))
+        {
+            AutomationProperties.SetName(displayed.Paper, refreshed.Indicator);
+            AutomationProperties.SetHelpText(displayed.Paper, refreshed.Description);
+        }
+    }
+
+    private async Task RunAction(string action, uint? toPage = null, bool quiet = false)
     {
         if (document is not { Doc: > 0 } opened || cancelPageField is not null)
             return;
@@ -808,7 +817,7 @@ public sealed partial class PreviewWindow
             int revision = openRequests.Revision;
             uint physical = toPage ?? place.Page;
             ulong? selectionId = action is "copy" or "copy-with-citation" or "cite-selection" or "share" ? selection?.Id : null;
-            var reply = await engine.ActionReply(opened.Doc, action, physical, fromPage, selectionId, lifetime.Token);
+            var reply = await engine.ActionReply(opened.Doc, action, physical, null, selectionId, lifetime.Token);
             if (lifetime.IsCancellationRequested || !opened.SameHandle(document))
                 return;
             if (reply is PreviewWireReplyLinked linked && linked.Doc == opened.Doc)
@@ -823,40 +832,25 @@ public sealed partial class PreviewWindow
             }
             if (reply is not PreviewWireReplyEffect { Value: { } answer })
                 throw new IOException(Word("invalidFrame"));
-            var asked = new HashSet<uint>();
-            while (answer is PreviewWireEffectAsk ask && ask.Page <= uint.MaxValue && asked.Add((uint)ask.Page))
+            while (answer is PreviewWireEffectAsk ask)
             {
                 if (revision != openRequests.Revision)
                     return;
-                uint unknown = (uint)ask.Page;
+                uint unknown = checked((uint)ask.Page);
+                // The number is read off that page, so it has to be in view.
                 if (place.Page != unknown)
-                    await Navigate(new(unknown), jump: false);
+                    await Navigate(new(unknown), jump: true);
                 if (revision != openRequests.Revision)
                     return;
-                var question = Phrase("preview-print-page", ("page", Number(unknown)));
+                string question = ask.Problem is { } problem ? $"{problem}\n{ask.Question}" : ask.Question;
                 if (await AskPageField(question, Word("preview-use-printed-page")) is not { } printed ||
                     revision != openRequests.Revision)
                     return;
-                await engine.Place(opened.Doc, place.Page == unknown ? place : new(unknown), printed, lifetime.Token);
-                if (revision != openRequests.Revision)
-                    return;
-                if (page?.Page == unknown)
-                {
-                    var refreshed = await engine.Page(opened.Doc, unknown, lifetime.Token);
-                    if (revision != openRequests.Revision)
-                        return;
-                    page = refreshed;
-                    UpdateIndicator(page.Indicator);
-                    pageInfo[unknown] = page;
-                    if (visiblePages.TryGetValue(unknown, out var displayed))
-                    {
-                        AutomationProperties.SetName(displayed.Paper, page.Indicator);
-                        AutomationProperties.SetHelpText(displayed.Paper, page.Description);
-                    }
-                }
-                answer = await engine.Act(opened.Doc, action, physical, fromPage, selectionId, lifetime.Token);
+                answer = await engine.Act(opened.Doc, "answer-page", unknown, printed, null, lifetime.Token);
                 if (lifetime.IsCancellationRequested || !opened.SameHandle(document))
                     return;
+                if (answer is not PreviewWireEffectAsk { Problem: not null })
+                    await RefreshPage(opened, unknown);
             }
             switch (answer)
             {

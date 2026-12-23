@@ -23,13 +23,10 @@ final class PreviewReader: ObservableObject {
     @Published private var savedMarks: [PreviewWireSelectionPage] = []
     struct PagePrompt {
         let page: Int
-        let action: PreviewAction
-        let destination: Int
-        let from: Int?
-        let selection: UInt64?
+        let question: String
+        let problem: String?
     }
-    @Published private var prompt: PagePrompt?
-    var askedPage: Int? { prompt?.page }
+    @Published private(set) var prompt: PagePrompt?
     @Published private(set) var status: String?
     @Published private(set) var back: [PreviewPlace] = []
     @Published private(set) var forward: [PreviewPlace] = []
@@ -65,7 +62,6 @@ final class PreviewReader: ObservableObject {
     private var keys: [PreviewClient.Shortcut] = []
     @Published private var catalogue: [PreviewWireCommand] = []
     private var nextJump = 0
-    private var citeAnchor: Int?
     private var compactOpening = false
     var didOpen: ((PreviewDocumentInfo) -> Void)?
     weak var window: NSWindow?
@@ -227,8 +223,8 @@ final class PreviewReader: ObservableObject {
             goToPrinted()
         }
         if let page = request.pendingCitation {
-            printed = ""
-            prompt = PagePrompt(page: page, action: .cite, destination: page, from: nil, selection: nil)
+            // The engine asks again, now for this window.
+            act(.cite, at: page)
         }
     }
 
@@ -454,7 +450,7 @@ final class PreviewReader: ObservableObject {
         return menu.items.isEmpty ? nil : menu
     }
 
-    func act(_ action: PreviewAction, withSelection: Bool = false, fromPage: Int? = nil,
+    func act(_ action: PreviewAction, withSelection: Bool = false, printed answer: String? = nil,
              mark: UInt64? = nil, note: String? = nil, review: PreviewWireReview? = nil, quiet: Bool = false,
              at destination: Int? = nil) {
         guard let document, actTask == nil, linking == nil else { return }
@@ -462,7 +458,7 @@ final class PreviewReader: ObservableObject {
         let page = destination ?? current.page
         actTask = Task { [weak self, client] in
             do {
-                let reply = try await client.act(action, page: page, fromPage: fromPage,
+                let reply = try await client.act(action, page: page, printed: answer,
                                                   selection: selected, note: note, review: review, in: document.doc)
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 self.actTask = nil
@@ -471,14 +467,16 @@ final class PreviewReader: ObservableObject {
                 if case .none = effect, action == .zotero {
                     self.document?.zotero = false
                     self.status = self.word("error-unavailable")
-                } else if case .ask(let unknown) = effect {
-                    self.printed = ""
-                    self.prompt = PagePrompt(page: Int(unknown), action: action, destination: page,
-                                             from: fromPage, selection: selected)
+                } else if case .ask(let unknown, let problem, let question) = effect {
+                    if problem == nil { self.printed = "" }
+                    let unknown = Int(unknown)
+                    // The number is read off that page, so it has to be in view.
+                    if unknown != self.current.page { self.move(to: PreviewPlace(page: unknown)) }
+                    self.prompt = PagePrompt(page: unknown, question: question, problem: problem)
                 } else {
                     await self.perform(effect, quiet: quiet || action == .highlight)
-                    if action == .cite, fromPage == nil { self.citeAnchor = page }
                 }
+                if action == .answerPage, self.prompt?.page != page { _ = try? await self.page(page, in: document.doc) }
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 self.actTask = nil
@@ -498,23 +496,8 @@ final class PreviewReader: ObservableObject {
 
     func confirmPage() {
         let value = printed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty, let document, let retry = takePage() else { return }
-        actTask?.cancel()
-        actTask = Task { [weak self, client] in
-            do {
-                try await client.remember(PreviewPlace(page: retry.page), printed: value, in: document.doc)
-                guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
-                _ = try await self.page(retry.page, in: document.doc)
-                self.actTask = nil
-                if self.pageInfo[retry.page]?.label != nil {
-                    self.act(retry.action, fromPage: retry.from, mark: retry.selection, at: retry.destination)
-                }
-            } catch {
-                guard !Task.isCancelled else { return }
-                self?.actTask = nil
-                self?.status = pickerError(error)
-            }
-        }
+        guard !value.isEmpty, let asked = takePage() else { return }
+        act(.answerPage, printed: value, at: asked.page)
     }
 
     func cancelPage() { prompt = nil }
@@ -683,7 +666,7 @@ final class PreviewReader: ObservableObject {
         case "zoom-out": changeZoom(1 / 1.2)
         case "zoom-reset": zoom = .fitWidth
         case "cite-page" where canCite: act(.cite)
-        case "cite-through-page" where canCite: act(.cite, fromPage: citeAnchor)
+        case "cite-through-page" where canCite: act(.citeThrough)
         case "sidebar": columns = columns == .detailOnly ? .all : .detailOnly
         case "print" where isReady: act(.print)
         case "back": history(next: false)
@@ -833,14 +816,16 @@ private struct PreviewRoot: View {
         .onChange(of: reader.showFind) { _, showing in
             if !showing { reader.find("") }
         }
-        .alert(reader.word("print-page", [("page", String(reader.askedPage ?? reader.current.page))]), isPresented: Binding(
+        .alert(reader.prompt?.question ?? "", isPresented: Binding(
             // Both buttons dismiss the alert. Only the cancel button discards the request.
-            get: { reader.askedPage != nil }, set: { _ in }
+            get: { reader.prompt != nil }, set: { _ in }
         )) {
             TextField(reader.word("go-to-page"), text: $reader.printed)
             Button(reader.word("use-page"), action: reader.confirmPage)
                 .disabled(reader.printed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button(PickerWords.text(.cancel), role: .cancel, action: reader.cancelPage)
+        } message: {
+            if let problem = reader.prompt?.problem { Text(problem) }
         }
         .popover(isPresented: $reader.showGo) {
             VStack(alignment: .leading) {

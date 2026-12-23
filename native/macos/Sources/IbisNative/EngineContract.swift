@@ -5476,20 +5476,20 @@ enum PreferenceValue: Codable, Hashable, Sendable {
 struct PreviewWireActRequest: Codable, Hashable, Sendable {
     let action: PreviewWireAction
     let doc: UInt64
-    let fromPage: UInt64?
     let note: String?
     let page: UInt64?
     let printPages: [UInt64]?
+    let printed: String?
     let review: PreviewWireReview?
     let selection: UInt64?
 
     enum CodingKeys: String, CodingKey {
         case action = "action"
         case doc = "doc"
-        case fromPage = "from_page"
         case note = "note"
         case page = "page"
         case printPages = "print_pages"
+        case printed = "printed"
         case review = "review"
         case selection = "selection"
     }
@@ -5510,6 +5510,8 @@ enum PreviewWireAction: String, Codable, Hashable, Sendable {
     case exportPassages = "export-passages"
     case open = "open"
     case zotero = "zotero"
+    case citeThrough = "cite-through"
+    case answerPage = "answer-page"
 }
 
 struct PreviewWireAnchor: Codable, Hashable, Sendable {
@@ -5589,7 +5591,7 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
     case passages(pages: [PreviewWireSelectionPage], text: String)
     case file(name: String, path: String)
     case uri(uri: String)
-    case ask(page: UInt64)
+    case ask(page: UInt64, problem: String?, question: String)
     case none
 
     private enum CodingKeys: String, CodingKey {
@@ -5605,6 +5607,8 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
         case name = "name"
         case uri = "uri"
         case page = "page"
+        case problem = "problem"
+        case question = "question"
     }
 
     init(from decoder: Decoder) throws {
@@ -5617,7 +5621,7 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
         case "passages": self = .passages(pages: try container.decode([PreviewWireSelectionPage].self, forKey: .pages), text: try container.decode(String.self, forKey: .text))
         case "file": self = .file(name: try container.decode(String.self, forKey: .name), path: try container.decode(String.self, forKey: .path))
         case "uri": self = .uri(uri: try container.decode(String.self, forKey: .uri))
-        case "ask": self = .ask(page: try container.decode(UInt64.self, forKey: .page))
+        case "ask": self = .ask(page: try container.decode(UInt64.self, forKey: .page), problem: try container.decodeIfPresent(String.self, forKey: .problem), question: try container.decode(String.self, forKey: .question))
         case "none": self = .none
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown PreviewWireEffect")
         }
@@ -5653,9 +5657,11 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
         case let .uri(uri):
             try container.encode("uri", forKey: .kind)
             try container.encode(uri, forKey: .uri)
-        case let .ask(page):
+        case let .ask(page, problem, question):
             try container.encode("ask", forKey: .kind)
             try container.encode(page, forKey: .page)
+            try container.encodeIfPresent(problem, forKey: .problem)
+            try container.encode(question, forKey: .question)
         case .none:
             try container.encode("none", forKey: .kind)
         }
@@ -5838,7 +5844,6 @@ struct PreviewWirePageRequest: Codable, Hashable, Sendable {
 struct PreviewWirePlaceRequest: Codable, Hashable, Sendable {
     let doc: UInt64
     let page: UInt64
-    let printed: String?
     let y: Int64?
 }
 

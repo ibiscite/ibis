@@ -785,13 +785,14 @@ fn cite_joins_restore_and_gets_its_own_reply() {
     let f = Fixture::new("");
     for action in [
         Action::LinkReference,
-        Action::Cite,
+        Action::CiteThrough,
         Action::CiteSelection,
         Action::CopyWithCitation,
     ] {
         let mut view = f.view();
         view.labels = None;
         view.confirmed = BTreeMap::from([(1, "xiii".into()), (2, "xiv".into())]);
+        view.cited_from = Some(2);
         let pool = PreviewPool::new(PathBuf::new()).unwrap();
         let mut session = pool.session(&f.engine);
         let handle = session.view().unwrap();
@@ -812,9 +813,7 @@ fn cite_joins_restore_and_gets_its_own_reply() {
         let restore = start(Act::new(1, Action::RestoreLink));
         let mut act = Act::new(1, action);
         act.page = Some(1);
-        if matches!(action, Action::Cite) {
-            act.from_page = Some(2);
-        } else {
+        if !matches!(action, Action::CiteThrough) {
             act.selection = Some(9);
         }
         let cite = start(act);
@@ -845,7 +844,7 @@ fn cite_joins_restore_and_gets_its_own_reply() {
         }
         let text = copied(reply);
         assert!(text.contains("xiv") && text.contains("Vale"), "{text}");
-        assert_eq!(text.contains("xiii"), matches!(action, Action::Cite), "{text}");
+        assert_eq!(text.contains("xiii"), matches!(action, Action::CiteThrough), "{text}");
         assert_eq!(text.contains("East wind"), matches!(action, Action::CopyWithCitation));
     }
 }
@@ -1124,4 +1123,57 @@ fn a_reference_without_a_title_or_doi_keeps_its_link_until_it_changes() {
     )
     .unwrap();
     assert!(f.restored().info.unwrap().source.reference.is_none());
+}
+
+#[test]
+fn citing_through_keeps_the_start_and_resumes_after_each_printed_number() {
+    let f = Fixture::new("");
+    let (mut view, _) = f.create();
+    let info = Arc::make_mut(view.info.as_mut().unwrap());
+    info.pages = 9;
+    view.labels = Some(vec![]);
+    let pool = PreviewPool::new(PathBuf::new()).unwrap();
+    let mut session = pool.session(&f.engine);
+    let handle = session.view().unwrap();
+    session.install_test_document(handle, 1, view.info.clone().unwrap(), fs::read(&f.file).unwrap());
+    let mut shell = Shell::default();
+    let (tx, rx) = std::sync::mpsc::channel();
+    shell.subscribe(Arc::new(move || tx.send(()).unwrap()));
+    shell.session = Some(session);
+    shell.views.insert(1, (handle, view));
+    let mut send = |action, page, printed: Option<&str>| {
+        let mut act = Act::new(1, action);
+        act.page = page;
+        act.printed = printed.map(Into::into);
+        let params = serde_json::to_value(act).unwrap();
+        match shell.call(ShellMethod::PreviewAct, params, f.context()).unwrap() {
+            Reply::Started { job } => {
+                rx.recv_timeout(OPEN_TIME).unwrap();
+                assert_eq!(shell.ready(), [job]);
+                shell.finish(job, &mut f.context()).unwrap()
+            }
+            reply => reply,
+        }
+    };
+    let asked = |reply| match reply {
+        Reply::Effect {
+            value: Effect::Ask { page, problem, .. },
+        } => (page, problem.is_some()),
+        _ => panic!(),
+    };
+    // Nothing is cited yet, so this page is the start.
+    assert_eq!(asked(send(Action::CiteThrough, Some(2), None)), (2, false));
+    assert_eq!(asked(send(Action::AnswerPage, None, Some("page 2!"))), (2, true));
+    assert_eq!(asked(send(Action::AnswerPage, None, Some(" "))), (2, true));
+    assert!(copied(send(Action::AnswerPage, None, Some(" ii "))).contains("p. ii"));
+    assert_eq!(asked(send(Action::CiteThrough, Some(5), None)), (5, false));
+    let text = copied(send(Action::AnswerPage, None, Some("v")));
+    assert!(text.contains("pp. ii–v"), "{text}");
+    assert_eq!(asked(send(Action::CiteThrough, Some(8), None)), (8, false));
+    let text = copied(send(Action::AnswerPage, None, Some("viii")));
+    assert!(text.contains("pp. ii–viii"), "{text}");
+    // Citing one page starts over, and an earlier page can end the range.
+    assert!(copied(send(Action::Cite, Some(5), None)).contains("p. v"));
+    let text = copied(send(Action::CiteThrough, Some(2), None));
+    assert!(text.contains("pp. ii–v"), "{text}");
 }

@@ -4486,6 +4486,7 @@ preview-use-printed-page = 前後のページに適用
 preview-use-page = 前後のページに適用
 preview-page-indicator = 印刷ページ { $label } · PDF { $page } / { $count }ページ
 preview-page-unknown = PDF { $page } / { $count }ページ · 印刷ページ番号なし
+preview-page-not-citable = ページ番号には、12、xii、A-3 のように、文字、数字、ハイフン、ピリオドを16文字まで使えます。
 preview-page-uncitable = PDF { $page } / { $count }ページ · 「{ $label }」 · 印刷ページ番号なし
 preview-page-duplicate = { " · " }PDFの{ $page }ページ目にもあります
 preview-page-pdf-label = PDFのページラベルに基づく

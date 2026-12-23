@@ -196,25 +196,11 @@ final class PreviewReaderTests: XCTestCase {
         XCTAssertTrue(standalone.needsDocument(next, fromPicker: true))
         var expansion = request
         expansion.handoff = next.anchor
-        expansion.pendingCitation = 7
         reader.applyOpen(expansion, find: "archipelago", reopening: true)
         XCTAssertEqual(reader.current, PreviewPlace(page: 7, y: 2500))
         XCTAssertEqual(reader.back, [first.openAt])
-        XCTAssertEqual(reader.askedPage, 7)
         XCTAssertEqual(reader.query, "archipelago")
         XCTAssertTrue(reader.showFind)
-        let confirmed = try XCTUnwrap(reader.takePage())
-        reader.cancelPage()
-        XCTAssertEqual(confirmed.action, .cite)
-        XCTAssertEqual(confirmed.destination, 7)
-        XCTAssertNil(reader.takePage())
-        reader.applyOpen(expansion, find: nil, reopening: true)
-        reader.cancelPage()
-        XCTAssertNil(reader.takePage())
-        reader.applyOpen(expansion, find: nil, reopening: true)
-        expansion.pendingCitation = nil
-        reader.applyOpen(expansion, find: nil, reopening: true)
-        XCTAssertNil(reader.askedPage)
     }
 
     @MainActor

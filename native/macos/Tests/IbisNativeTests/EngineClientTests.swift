@@ -71,16 +71,20 @@ final class EngineClientTests: XCTestCase {
               result='{"kind":"empty"}' ;;
             *atlas.pdf*)
               result='{"kind":"open","value":{"doc":1,"identity":"atlas","handle_key":"first","cite_enabled":true,"pages":9,"title":"Atlas","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
-            *'"preview/place"'*)
-              case "$request" in *'"printed":"xiv"'*) touch remembered ;; *) exit 4 ;; esac
-              result='{"kind":"empty"}' ;;
             *'"preview/page"'*)
               [ -e remembered ] || exit 5
               result='{"kind":"page","value":{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","indicator":"xiv","description":"Page xiv"}}' ;;
             *'"preview/act"'*)
-              case "$request" in *'"action":"cite"'*) ;; *) exit 6 ;; esac
               case "$request" in *'"page":7'*) ;; *) exit 7 ;; esac
-              result='{"kind":"effect","value":{"kind":"added"}}' ;;
+              ask='{"kind":"ask","page":7,"question":"What number is printed?"'
+              case "$request" in
+                *'"action":"cite"'*) result='{"kind":"effect","value":'"$ask"'}}' ;;
+                *'"printed":"xiv"'*)
+                  touch remembered
+                  result='{"kind":"effect","value":{"kind":"added"}}' ;;
+                *'"action":"answer-page"'*) result='{"kind":"effect","value":'"$ask"',"problem":"Not a page number"}}' ;;
+                *) exit 6 ;;
+              esac ;;
             *cancel.pdf*)
               result='{"kind":"started","job":7}'
               touch started ;;
@@ -110,13 +114,18 @@ final class EngineClientTests: XCTestCase {
         let reader = PreviewReader(client: client, request: request, connectedPicker: { true }, citeAdded: { added += 1 })
         reader.setDocument(try await client.open(request), compact: true)
         reader.applyOpen(reader.takeOpenRequest(), find: nil, reopening: false)
+        try await eventually(observed: reader.status) { reader.prompt?.page == 7 }
+        XCTAssertNil(reader.prompt?.problem)
+        reader.printed = "page 14"
+        reader.confirmPage()
+        try await eventually(observed: reader.status) { reader.prompt?.problem != nil }
+        XCTAssertEqual(reader.printed, "page 14")
         reader.printed = "xiv"
         reader.confirmPage()
         reader.cancelPage()
         reader.confirmPage()
-        try await eventually(observed: reader.status) { added == 1 }
-        XCTAssertEqual(reader.pageInfo[7]?.label, "xiv")
-        XCTAssertNil(reader.askedPage)
+        try await eventually(observed: reader.status) { added == 1 && reader.pageInfo[7]?.label == "xiv" }
+        XCTAssertNil(reader.prompt)
     }
 
     @MainActor

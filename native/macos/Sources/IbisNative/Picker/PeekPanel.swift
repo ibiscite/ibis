@@ -350,8 +350,9 @@ private struct PeekEngineView: View {
                 }
                 VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
                     Text(reader.pageInfo[reader.current.page]?.indicator ?? "").monospacedDigit().lineLimit(1)
-                    if let page = reader.askedPage {
-                        Text(reader.word("print-page", [("page", String(page))]))
+                    if let prompt = reader.prompt {
+                        Text(prompt.question)
+                        if let problem = prompt.problem { Text(problem).font(.callout).foregroundStyle(.secondary) }
                         HStack {
                             TextField(reader.word("go-to-page"), text: $reader.printed).onSubmit(reader.confirmPage)
                             Button(reader.word("use-page"), action: reader.confirmPage)

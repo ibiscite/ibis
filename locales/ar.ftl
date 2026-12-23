@@ -4709,6 +4709,7 @@ preview-use-printed-page = استخدم للصفحات المجاورة
 preview-use-page = استخدم للصفحات المجاورة
 preview-page-indicator = ص. { $label } · صفحة PDF رقم { $page } من { $count }
 preview-page-unknown = صفحة PDF رقم { $page } من { $count } · بلا رقم مطبوع
+preview-page-not-citable = يتكوّن رقم الصفحة من 16 حرفًا أو رقمًا أو شرطة أو نقطة على الأكثر، مثل 12 أو xii أو A-3.
 preview-page-uncitable = صفحة PDF رقم { $page } من { $count } · «{ $label }» · بلا رقم مطبوع
 preview-page-duplicate = { " · " }أيضًا في صفحة PDF رقم { $page }
 preview-page-pdf-label = من تسميات صفحات PDF
