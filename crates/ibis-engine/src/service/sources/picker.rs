@@ -521,22 +521,7 @@ fn a_saved_picker_snapshot_is_searchable_before_refresh_and_bound_to_its_profile
     let engine = new();
     let source = engine.resources.zotero.recover_lock().clone();
     let id = source.id_of(Library::User).unwrap();
-    let snapshot = Snapshot::new(vec![LibraryObject::Record(Record {
-        id: ItemRef {
-            library: id.clone(),
-            key: "SYNTH234".into(),
-        },
-        csl: serde_json::from_value(json!({"type": "book", "title": "Invented atlas"})).unwrap(),
-        added_at: None,
-        citation_keys: vec![],
-        aliases: vec![],
-        warnings: vec![],
-        identifiers: vec![],
-    })])
-    .unwrap();
-    let mut library = LibraryInfo::clean(id, LibraryKind::Zotero, &[], snapshot.fingerprints().full.clone());
-    library.zotero = Some(Library::User);
-    engine.shared.install(library, &snapshot, None).unwrap();
+    install_fixture(&engine, id, Some("Invented atlas"));
     let publication = Publication {
         at: Instant::now(),
         restored: false,
@@ -590,4 +575,32 @@ fn a_saved_picker_snapshot_is_searchable_before_refresh_and_bound_to_its_profile
     assert!(Publication::load(&new(), &group).is_none());
     std::fs::write(path, b"{").unwrap();
     assert!(Publication::load(&new(), &publication.key).is_none());
+}
+
+#[cfg(test)]
+pub(crate) fn install_fixture(engine: &Engine, id: LibraryId, title: Option<&str>) {
+    use serde_json::json;
+    let snapshot = Snapshot::new(
+        title
+            .into_iter()
+            .map(|title| {
+                LibraryObject::Record(Record {
+                    id: ItemRef {
+                        library: id.clone(),
+                        key: "SYNTH234".into(),
+                    },
+                    csl: serde_json::from_value(json!({"type": "book", "title": title})).unwrap(),
+                    added_at: None,
+                    citation_keys: vec![],
+                    aliases: vec![],
+                    warnings: vec![],
+                    identifiers: vec![],
+                })
+            })
+            .collect(),
+    )
+    .unwrap();
+    let mut library = LibraryInfo::clean(id, LibraryKind::Zotero, &[], snapshot.fingerprints().full.clone());
+    library.zotero = Some(Library::User);
+    engine.shared.install(library, &snapshot, None).unwrap();
 }

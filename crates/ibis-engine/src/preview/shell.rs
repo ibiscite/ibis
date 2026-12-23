@@ -1,5 +1,6 @@
 //! Connection-scoped handles for the native preview window and Peek.
-mod link;
+pub(super) mod link;
+use crate::picker::connection::{LibrarySession, Selection as LibrarySelection};
 
 use super::contract::{
     PreviewActRequest as Act, PreviewAction as Action, PreviewAnchor, PreviewCatalogueWord, PreviewDocument as Opened,
@@ -49,6 +50,8 @@ enum ReplyTo {
     Select(Select),
     Act(Act),
     Link(Act),
+    Change,
+    Cite,
     ShareRegion,
     Print,
     ReadPage,
@@ -65,7 +68,9 @@ struct View {
     opening: u64,
     dialog: Option<Box<link::Dialog>>,
     link_turn: u64,
-    links: Arc<links::LinkLibrary>,
+    links: LibrarySession,
+    explicit: Option<Engine>,
+    linked: Option<link::Binding>,
     info: Option<Arc<PreviewDocument>>,
     pages: BTreeMap<u32, PageInfo>,
     confirmed: BTreeMap<u32, String>,
@@ -129,7 +134,7 @@ pub(crate) struct Context<'a> {
     pub picker: Option<&'a mut crate::picker::PickerSession>,
     pub places: Option<crate::picker::PdfPlaces>,
     pub library: Option<crate::settings::LibrarySetting>,
-    pub link_source: Option<(crate::settings::LibrarySetting, Option<String>)>,
+    pub links: LibrarySession,
     pub profile: Option<String>,
     pub output: Option<OutputSpec>,
     pub output_locale: Option<String>,
@@ -425,7 +430,17 @@ impl Shell {
                     ReplyTo::Select(select),
                 )
             }
-            ShellMethod::PreviewLink => return view.link(decode(params)?, &cx),
+            ShellMethod::PreviewLink => {
+                if self
+                    .pending
+                    .values()
+                    .any(|p| p.doc == doc && matches!(p.reply, ReplyTo::Change))
+                {
+                    return Err(links::changed());
+                }
+                let turn = view.command(decode(params)?, &cx)?;
+                return self.dispatch(doc, turn, ReplyTo::Change, None);
+            }
             ShellMethod::PreviewAct => {
                 let act: Act = decode(params)?;
                 if (act.review.is_some() || act.note.is_some()) && !matches!(act.action, Action::Highlight) {
@@ -463,7 +478,6 @@ impl Shell {
                         };
                     }
                     let work = view.link_work(info, cx.settings, restore_only);
-                    self.session.as_mut().ok_or_else(unavailable)?.use_engine(cx.engine);
                     return self.start(doc, work, ReplyTo::Link(act));
                 }
                 if matches!(act.action, Action::ReadPage | Action::Print) {
@@ -511,7 +525,8 @@ impl Shell {
                 } else if (citing || matches!(act.action, Action::Highlight)) && view.labels.is_none() {
                     (PreviewWork::Labels, ReplyTo::Act(act))
                 } else {
-                    return view.act(act, &mut cx);
+                    let turn = view.action(act, &mut cx)?;
+                    return self.dispatch(doc, turn, ReplyTo::Cite, None);
                 }
             }
             _ => return Err(ErrorCode::Usage.into()),
@@ -567,12 +582,12 @@ impl Shell {
         }
         let mut view = View::default();
         if item.is_none() {
-            let source = open
-                .library_file
-                .take()
-                .map(|file| (crate::settings::LibrarySetting::Bibtex(file.into()), None))
-                .or(cx.link_source.take());
-            view.links = Arc::new(links::LinkLibrary::new(source));
+            view.links = std::mem::take(&mut cx.links);
+            if let Some(file) = open.library_file.take() {
+                view.links.selection = Some(LibrarySelection::file(file.into()));
+            }
+        } else if open.peek.is_none() && open.library_file.is_some() {
+            view.explicit = Some(cx.engine.isolated()?);
         }
         let view_kind = crate::LibraryView::app(open.library_file.is_some());
         let library = if item.is_some() && open.peek.is_none() {
@@ -591,7 +606,7 @@ impl Shell {
             _ => None,
         };
         let session = self.session.get_or_insert_with(|| pool.session(cx.engine));
-        session.use_engine(cx.engine);
+        session.use_engine(view.explicit.as_ref().unwrap_or(cx.engine));
         let handle = session.view().map_err(|_| unavailable())?;
         self.next += 1;
         let doc = self.next;
@@ -622,6 +637,28 @@ impl Shell {
         result
     }
 
+    // A continuation keeps the original job number on the wire.
+    fn dispatch(
+        &mut self,
+        doc: u64,
+        turn: link::Turn,
+        reply: ReplyTo,
+        continuation: Option<u64>,
+    ) -> Result<Reply, EngineError> {
+        match turn {
+            link::Turn::Ready(reply) => Ok(reply),
+            link::Turn::Work(task) => {
+                let started = self.start(doc, PreviewWork::Link(task), reply)?;
+                if let (Some(id), Reply::Started { job }) = (continuation, &started) {
+                    let pending = self.pending.remove(job).ok_or_else(unavailable)?;
+                    self.pending.insert(id, pending);
+                    return Ok(Reply::Started { job: id });
+                }
+                Ok(started)
+            }
+        }
+    }
+
     fn start(&mut self, doc: u64, work: PreviewWork, reply: ReplyTo) -> Result<Reply, EngineError> {
         let (view, _) = self.views.get(&doc).ok_or(ErrorCode::NotFound)?;
         let ready = self.ready.clone();
@@ -635,7 +672,7 @@ impl Shell {
         let (id, job) = if matches!(reply, ReplyTo::Link(_))
             && let Some(p) = running
         {
-            if matches!(work, PreviewWork::Link { restore_only: true, .. }) {
+            if matches!(&work, PreviewWork::Link(job) if job.restore_only()) {
                 return Ok(Reply::Empty {});
             }
             if self.pending.len() >= jobs::MAX_JOBS {
@@ -753,26 +790,17 @@ impl Shell {
                     standalone_file,
                     ..
                 } => {
+                    let engine = view.explicit.as_ref().unwrap_or(cx.engine);
                     let recovery_uri = item
                         .and_then(|item| {
                             if title.is_empty()
-                                && let Ok(reference) =
-                                    cx.engine.show(&crate::request::ShowRequest { item: item.clone() })
+                                && let Ok(reference) = engine.show(&crate::request::ShowRequest { item: item.clone() })
                                 && let ibis_core::contract::LibraryObject::Record(record) = reference.object
                                 && let Some(label) = record.csl.get("title").and_then(Value::as_str)
                             {
                                 title = label.to_owned();
                             }
-                            cx.engine
-                                .zotero_link(
-                                    &ZoteroLinkRequest {
-                                        item,
-                                        target: ZoteroLinkTarget::Reveal {},
-                                    },
-                                    &Cancellation::default(),
-                                )
-                                .ok()
-                                .map(|reply| reply.value.uri)
+                            reveal(engine, item)
                         })
                         .or_else(|| {
                             let path = library_file?;
@@ -859,7 +887,11 @@ impl Shell {
                 if let Ok(first) = &info.first {
                     view.pages.insert(first.page, first.clone());
                 }
-                let zotero = can_reveal(cx.engine, source);
+                let zotero = source
+                    .reference
+                    .clone()
+                    .and_then(|id| reveal(view.explicit.as_ref().unwrap_or(cx.engine), ItemSelector::Id(id)))
+                    .is_some();
                 let reply = Reply::Open {
                     value: Box::new(Opened {
                         doc: pending.doc,
@@ -980,6 +1012,8 @@ impl Shell {
                 view.print = Some((id, file));
                 Ok(effect(Effect::Print { path, lease: id }))
             }
+            (ReplyTo::Cite, PreviewResult::Cited(reply)) => Ok(*reply),
+            (ReplyTo::Change, result) => view.finish_link(pending.doc, cx, result),
             (ReplyTo::Link(act), result) => {
                 let reply = view.finish_link(pending.doc, cx, result)?;
                 // Only the last waiter presents the dialog.
@@ -988,13 +1022,12 @@ impl Shell {
                 }
                 if matches!(reply, Reply::Empty {}) && !matches!(act.action, Action::RestoreLink) {
                     // Restore skipped the library and PDF because there was no saved link.
-                    let work = view.link_work(view.info.as_ref().ok_or(ErrorCode::NotFound)?, cx.settings, false);
-                    let Reply::Started { job } = self.start(pending.doc, work, ReplyTo::Link(act))? else {
-                        unreachable!()
-                    };
-                    let continuation = self.pending.remove(&job).ok_or_else(unavailable)?;
-                    self.pending.insert(id, continuation);
-                    return Ok(Reply::Started { job: id });
+                    let task = view.task(
+                        view.info.as_ref().ok_or(ErrorCode::NotFound)?,
+                        cx.settings,
+                        link::Operation::Prepare { restore_only: false },
+                    );
+                    return self.dispatch(pending.doc, link::Turn::Work(task), ReplyTo::Link(act), Some(id));
                 }
                 if matches!(reply, Reply::Linked { .. })
                     && matches!(
@@ -1002,13 +1035,15 @@ impl Shell {
                         Action::Cite | Action::CiteSelection | Action::CopyWithCitation
                     )
                 {
-                    return view.act(act, cx);
+                    let turn = view.action(act, cx)?;
+                    return self.dispatch(pending.doc, turn, ReplyTo::Cite, Some(id));
                 }
                 Ok(reply)
             }
             (ReplyTo::Act(act), PreviewResult::Labels(labels)) => {
                 view.labels = Some(labels);
-                view.act(act, cx)
+                let turn = view.action(act, cx)?;
+                self.dispatch(pending.doc, turn, ReplyTo::Cite, Some(id))
             }
             _ => Err(ErrorCode::Internal.into()),
         }
@@ -1097,7 +1132,7 @@ impl View {
     fn authorize(&self, engine: &Engine) -> Result<&PreviewDocument, EngineError> {
         let doc = self.info.as_deref().ok_or(ErrorCode::NotFound)?;
         check_snapshot(&doc.source)?;
-        if !doc.attachment_current(engine)? {
+        if !doc.attachment_current(self.explicit.as_ref().unwrap_or(engine))? {
             return Err(EngineError::because(
                 ErrorCode::SourceUnavailable,
                 ErrorReason::FileChanging,
@@ -1290,23 +1325,29 @@ impl View {
         }))
     }
 
-    fn reference_engine(&self, cx: &Context<'_>) -> Result<Engine, EngineError> {
-        let info = self.info.as_ref().ok_or(ErrorCode::NotFound)?;
-        if info.source.selected.is_some() {
-            Ok(cx.engine.clone())
-        } else {
-            Ok(self.links.current(cx.settings, &Cancellation::default())?.engine)
+    #[cfg(test)]
+    fn act(&mut self, act: Act, cx: &mut Context<'_>) -> Result<Reply, EngineError> {
+        match self.action(act, cx)? {
+            link::Turn::Ready(reply) => Ok(reply),
+            link::Turn::Work(task) => {
+                match task.run(cx.engine, &Cancellation::default(), Instant::now() + OPEN_TIME, || None)? {
+                    PreviewResult::Cited(reply) => Ok(*reply),
+                    _ => unreachable!(),
+                }
+            }
         }
     }
 
-    fn act(&mut self, act: Act, cx: &mut Context<'_>) -> Result<Reply, EngineError> {
+    fn action(&mut self, act: Act, cx: &mut Context<'_>) -> Result<link::Turn, EngineError> {
+        let ready = |reply| Ok(link::Turn::Ready(reply));
         let info = self.info.as_ref().ok_or(ErrorCode::NotFound)?;
+        let engine = self.explicit.as_ref().unwrap_or(cx.engine);
         let page = act.page.or_else(|| self.place.map(|p| p.page)).unwrap_or(1);
         if matches!(
             act.action,
             Action::Highlight | Action::Passages | Action::ExportPassages
         ) {
-            return self.passage_action(act, cx);
+            return self.passage_action(act, cx).map(link::Turn::Ready);
         }
         let selection = act
             .selection
@@ -1328,7 +1369,7 @@ impl View {
                 return Err(ErrorCode::BadInput.into());
             }
             Action::Copy => {
-                return Ok(effect(Effect::Copy {
+                return ready(effect(Effect::Copy {
                     text: selection.ok_or(ErrorCode::BadInput)?.text.clone(),
                     html: None,
                     rtf: None,
@@ -1340,14 +1381,15 @@ impl View {
                 {
                     let text = selection.text.clone();
                     return if text.is_empty() {
-                        Ok(effect(Effect::None {}))
+                        ready(effect(Effect::None {}))
                     } else {
                         self.export("txt", |file| file.write_all(text.as_bytes()))
+                            .map(link::Turn::Ready)
                     };
                 }
                 if matches!(act.action, Action::Share) {
-                    let path = crate::service::reading::stage_share(cx.engine, &info.source, &info.revision)?;
-                    return Ok(effect(Effect::File {
+                    let path = crate::service::reading::stage_share(engine, &info.source, &info.revision)?;
+                    return ready(effect(Effect::File {
                         name: path
                             .file_name()
                             .and_then(|s| s.to_str())
@@ -1359,26 +1401,20 @@ impl View {
                 if let Ok(path) = std::fs::canonicalize(&info.source.path)
                     && let Ok(uri) = url::Url::from_file_path(&path)
                 {
-                    return Ok(effect(Effect::Uri { uri: uri.into() }));
+                    return ready(effect(Effect::Uri { uri: uri.into() }));
                 }
-                return Ok(effect(Effect::None {}));
+                return ready(effect(Effect::None {}));
             }
             Action::Zotero => {
-                let Some(item) = info.source.reference.clone() else {
-                    return Ok(effect(Effect::None {}));
+                let uri = match &self.linked {
+                    Some(binding) => binding.zotero.clone(),
+                    None => info
+                        .source
+                        .reference
+                        .clone()
+                        .and_then(|id| reveal(engine, ItemSelector::Id(id))),
                 };
-                return Ok(
-                    match self.reference_engine(cx)?.zotero_link(
-                        &ZoteroLinkRequest {
-                            item: ItemSelector::Id(item),
-                            target: ZoteroLinkTarget::Reveal {},
-                        },
-                        &Cancellation::default(),
-                    ) {
-                        Ok(reply) => effect(Effect::Uri { uri: reply.value.uri }),
-                        Err(_) => effect(Effect::None {}),
-                    },
-                );
+                return ready(effect(uri.map_or(Effect::None {}, |uri| Effect::Uri { uri })));
             }
             Action::Cite | Action::CiteSelection | Action::CopyWithCitation => {}
         }
@@ -1392,7 +1428,7 @@ impl View {
         );
         let (from, to, unknown) = self.range(first, last);
         if let Some(page) = unknown {
-            return Ok(effect(Effect::Ask { page }));
+            return ready(effect(Effect::Ask { page }));
         }
         let Some(from) = from else {
             return Err(ErrorCode::Internal.into());
@@ -1403,12 +1439,13 @@ impl View {
             value,
         };
         self.authorize(cx.engine)?;
-        if info.source.selected.is_some()
+        if self.explicit.is_none()
+            && info.source.selected.is_some()
             && !matches!(act.action, Action::CopyWithCitation)
             && let Some(picker) = &mut cx.picker
         {
             picker.stage_preview(cx.engine, &item, locator.clone())?;
-            return Ok(effect(Effect::Added {}));
+            return ready(effect(Effect::Added {}));
         }
         let request = CitationRequest {
             strict: true,
@@ -1429,21 +1466,39 @@ impl View {
             input_language: None,
             output_locale: cx.output_locale.clone(),
         };
-        let engine = self.reference_engine(cx)?;
-        let cite = engine.cite(&request, &Cancellation::default())?;
-        if let Some(selection) = selection.filter(|_| matches!(act.action, Action::CopyWithCitation)) {
-            let quote = format!("“{}”", selection.text.trim());
-            let text = format!("{quote} {}", cite.text);
-            let html = cite.html.map(|citation| format!("{} {citation}", escape_html(&quote)));
-            let rtf = cite.rtf.and_then(|citation| quote_rtf(&quote, &citation));
-            return Ok(effect(Effect::Copy { text, html, rtf }));
+        let quote = selection
+            .filter(|_| matches!(act.action, Action::CopyWithCitation))
+            .map(|s| format!("“{}”", s.text.trim()));
+        if info.source.selected.is_none() {
+            let binding = self.linked.clone().ok_or_else(links::changed)?;
+            return Ok(link::Turn::Work(self.task(
+                info,
+                cx.settings,
+                link::Operation::Cite(Box::new(request), quote, binding),
+            )));
         }
-        Ok(effect(Effect::Copy {
-            text: cite.text,
-            html: cite.html,
-            rtf: cite.rtf,
-        }))
+        copy_citation(engine, &request, quote, &Cancellation::default()).map(link::Turn::Ready)
     }
+}
+
+fn copy_citation(
+    engine: &Engine,
+    request: &CitationRequest,
+    quote: Option<String>,
+    cancel: &Cancellation,
+) -> Result<Reply, EngineError> {
+    let cite = engine.cite(request, cancel)?;
+    if let Some(quote) = quote {
+        let text = format!("{quote} {}", cite.text);
+        let html = cite.html.map(|citation| format!("{} {citation}", escape_html(&quote)));
+        let rtf = cite.rtf.and_then(|citation| quote_rtf(&quote, &citation));
+        return Ok(effect(Effect::Copy { text, html, rtf }));
+    }
+    Ok(effect(Effect::Copy {
+        text: cite.text,
+        html: cite.html,
+        rtf: cite.rtf,
+    }))
 }
 
 fn effect(value: Effect) -> Reply {
@@ -1456,18 +1511,17 @@ fn default_output() -> OutputSpec {
     }
 }
 
-pub(super) fn can_reveal(engine: &Engine, source: &PreviewSource) -> bool {
-    source.reference.as_ref().is_some_and(|item| {
-        engine
-            .zotero_link(
-                &ZoteroLinkRequest {
-                    item: ItemSelector::Id(item.clone()),
-                    target: ZoteroLinkTarget::Reveal {},
-                },
-                &Cancellation::default(),
-            )
-            .is_ok()
-    })
+fn reveal(engine: &Engine, item: ItemSelector) -> Option<String> {
+    engine
+        .zotero_link(
+            &ZoteroLinkRequest {
+                item,
+                target: ZoteroLinkTarget::Reveal {},
+            },
+            &Cancellation::default(),
+        )
+        .ok()
+        .map(|reply| reply.value.uri)
 }
 
 fn check_snapshot(source: &PreviewSource) -> Result<(), EngineError> {
@@ -1803,7 +1857,7 @@ mod tests {
             picker: None,
             places: None,
             library: None,
-            link_source: None,
+            links: Default::default(),
             profile: None,
             output: None,
             output_locale: None,
@@ -1977,7 +2031,7 @@ mod tests {
             picker: None,
             places: None,
             library: None,
-            link_source: None,
+            links: Default::default(),
             profile: None,
             output: None,
             output_locale: None,

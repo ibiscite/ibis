@@ -47,14 +47,26 @@ pub struct Services<'a> {
     pub library_changed: Arc<dyn Fn(LibraryCompletion) + Send + Sync>,
 }
 
+#[cfg(test)]
+type ReadFixture = dyn Fn(&Engine, bool) -> Result<(), EngineError> + Send + Sync;
+
 /// The process-wide facilities used by picker openings and refreshes.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Checks {
+    #[cfg(test)]
+    pub(crate) read_fixture: Option<Arc<ReadFixture>>,
     reads: crate::library::Reads,
     zotero: Arc<crate::service::sources::picker::Cache>,
 }
 
 impl Checks {
+    fn session(&self, selection: Option<Selection>) -> LibrarySession {
+        LibrarySession {
+            selection,
+            checks: self.clone(),
+        }
+    }
+
     /// A read-only Library view uses the same publication as a picker.
     pub fn open_zotero(
         &self,
@@ -81,8 +93,8 @@ const FULL_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(120
 
 /// The effective choice captured from one settings read. File and Web
 /// choices do not depend on the local Zotero profile or Better BibTeX.
-#[derive(Clone, PartialEq, Eq, Debug)]
-struct Selection {
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize)]
+pub(crate) struct Selection {
     source: settings::LibrarySetting,
     profile: Option<String>,
     better_bibtex: bool,
@@ -90,7 +102,7 @@ struct Selection {
 }
 
 impl Selection {
-    fn new(source: settings::LibrarySetting, saved: Option<&settings::Settings>) -> Self {
+    pub(crate) fn new(source: settings::LibrarySetting, saved: Option<&settings::Settings>) -> Self {
         let local = saved.filter(|_| matches!(source, settings::LibrarySetting::Zotero(_)));
         Self {
             source,
@@ -100,8 +112,106 @@ impl Selection {
         }
     }
 
+    pub(crate) fn file(path: PathBuf) -> Self {
+        Self {
+            explicit: true,
+            ..Self::new(settings::LibrarySetting::Bibtex(path), None)
+        }
+    }
+
     fn configure(&self, engine: Engine) -> Engine {
         engine.with_zotero_better_bibtex(self.better_bibtex)
+    }
+}
+
+/// A separate opening of the same picker connection. It shares read limits
+/// and immutable caches, never the visible selection or its publication.
+#[derive(Default, Clone)]
+pub(crate) struct LibrarySession {
+    pub selection: Option<Selection>,
+    pub checks: Checks,
+}
+
+/// A read-only opening keeps the provider evidence until the caller has
+/// checked a projected record against it. Neither snapshot outlives the turn.
+pub(crate) struct Publication {
+    pub engine: Engine,
+    pub provider: Arc<ibis_core::contract::Snapshot>,
+    pub available: bool,
+}
+
+impl LibrarySession {
+    fn load(self, engine: Engine, reload: bool, stop: &Cancellation) -> Result<Loaded, EngineError> {
+        let Some(library) = self.selection else {
+            return Ok(Loaded { engine, reused: false });
+        };
+        let mut engine = library.configure(engine);
+        let cache = self.checks.zotero;
+        let source = library.source.clone();
+        let worker_cancel = stop.clone();
+        #[cfg(test)]
+        let fixture = self.checks.read_fixture;
+        let operation = crate::catalogue::carried(move || {
+            #[cfg(test)]
+            if let Some(read) = fixture {
+                read(&engine, reload)?;
+                return Ok(Loaded { engine, reused: false });
+            }
+            let mut open = || match &library.source {
+                settings::LibrarySetting::Zotero(libraries) => cache.open(
+                    &mut engine,
+                    libraries.libraries(),
+                    library.profile.as_deref(),
+                    reload,
+                    &worker_cancel,
+                ),
+                source => super::open_library(&engine, source, reload, library.profile.as_deref(), &worker_cancel)
+                    .map(|()| false),
+            };
+            let opened = match open() {
+                Err(failure) if failure.code == ErrorCode::Cancelled && !worker_cancel.is_cancelled() => open(),
+                opened => opened,
+            };
+            opened.map(|reused| Loaded { engine, reused })
+        });
+        self.checks
+            .reads
+            .run(&source, stop, Admission::Immediate, operation)
+            .map_err(|error| crate::library::worker_error(&source, error))?
+    }
+
+    pub(crate) fn key(&self) -> Option<Fingerprint> {
+        Some(Fingerprint::of_bytes(
+            &serde_json::to_vec(self.selection.as_ref()?).ok()?,
+        ))
+    }
+
+    pub(crate) fn reader(
+        mut self,
+        host: &Engine,
+        path: &Path,
+        cancel: &Cancellation,
+        deadline: Instant,
+        reload: bool,
+    ) -> Result<Publication, EngineError> {
+        let fresh = || Ok::<_, EngineError>(host.isolated()?.with_online_settings(path.to_owned()));
+        let selected = self.selection.is_some();
+        self.checks
+            .reads
+            .limit_to(deadline.saturating_duration_since(Instant::now()));
+        let (engine, read) = match self.load(fresh()?, reload, cancel) {
+            Ok(loaded) => (loaded.engine, selected.then_some(Ok(()))),
+            // Never use a partial publication after a failed read.
+            Err(error) => (fresh()?, Some(Err(error))),
+        };
+        cancel.check()?;
+        let provider = engine.snapshot()?;
+        let warning = engine.finish_chosen(path, LibraryView::Reader, read, cancel)?;
+        Ok(Publication {
+            engine,
+            provider,
+            available: warning.is_none(),
+        })
     }
 }
 
@@ -674,15 +784,14 @@ impl<'a> Connection<'a> {
                 .as_ref()
                 .map(|pending| &pending.selection)
                 .or(self.selection.as_ref())
-                .map(|selection| (selection.source.clone(), selection.profile.clone()))
+                .cloned()
         } else {
-            chosen.and_then(|s| s.chosen().cloned()).map(|source| {
-                let selection = Selection::new(source, chosen);
-                (selection.source, selection.profile)
-            })
+            chosen
+                .and_then(|s| s.chosen().cloned())
+                .map(|source| Selection::new(source, chosen))
         };
         let cx = crate::preview::shell::Context {
-            link_source,
+            links: self.services.checks.session(link_source),
             settings: &self.settings,
             engine: &self.engine,
             picker: self.preview_picker_open.then_some(&mut self.session),
@@ -1765,46 +1874,23 @@ impl<'a> Connection<'a> {
     }
 
     fn start_loading(&mut self, selection: Selection, opening: Opening, revision: u64) -> Result<(), EngineError> {
-        let mut engine = selection.configure((self.services.engine)()?.with_online_settings(self.settings.clone()));
-        let cache = self.services.checks.zotero.clone();
-        let reads = self.services.checks.reads.clone();
+        let engine = (self.services.engine)()?.with_online_settings(self.settings.clone());
+        let session = self.services.checks.session(Some(selection.clone()));
         let notify = self.services.library_changed.clone();
         let cancel = Cancellation::default();
         let stop = cancel.clone();
-        let worker_cancel = stop.clone();
-        let library = selection.clone();
-        let source = library.source.clone();
         let reload = opening.reload;
         let id = Arc::new(());
         let completed = id.clone();
-        let operation = crate::catalogue::carried(move || {
-            let mut open = || match &library.source {
-                settings::LibrarySetting::Zotero(libraries) => cache.open(
-                    &mut engine,
-                    libraries.libraries(),
-                    library.profile.as_deref(),
-                    reload,
-                    &worker_cancel,
-                ),
-                source => super::open_library(&engine, source, reload, library.profile.as_deref(), &worker_cancel)
-                    .map(|()| false),
-            };
-            let opened = match open() {
-                Err(failure) if failure.code == ErrorCode::Cancelled && !worker_cancel.is_cancelled() => open(),
-                opened => opened,
-            };
-            opened.map(|reused| Loaded { engine, reused })
-        });
         std::thread::Builder::new()
             .name("ibis-picker-load".into())
-            .spawn(move || {
-                let read = match reads.run(&source, &stop, Admission::Immediate, operation) {
-                    Ok(read) => read,
-                    Err(WorkerError::Cancelled) => return,
-                    Err(error) => Err(crate::library::worker_error(&source, error)),
-                };
+            .spawn(crate::catalogue::carried(move || {
+                let read = session.load(engine, reload, &stop);
+                if stop.is_cancelled() && read.as_ref().is_err_and(|e| e.code == ErrorCode::Cancelled) {
+                    return;
+                }
                 notify(LibraryCompletion { id: completed, read });
-            })
+            }))
             .map_err(|_| ErrorCode::SourceUnavailable)?;
         self.loading = Some(Loading {
             selection,
@@ -2970,7 +3056,7 @@ mod tests {
                     cx.library.is_none(),
                     "an attachment must not reload the explicit file as the saved library"
                 );
-                assert_eq!(cx.link_source, Some((settings::LibrarySetting::Bibtex(file), None)));
+                assert_eq!(cx.links.selection, Some(Selection::file(file)));
                 let target = PreviewTarget::Item {
                     item: ItemSelector::Id(item.clone()),
                     attachment: None,

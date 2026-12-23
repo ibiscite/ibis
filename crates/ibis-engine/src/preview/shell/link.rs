@@ -1,21 +1,23 @@
 use super::*;
 use contract::{PreviewLinkCommand as Command, PreviewLinkDialog, PreviewLinkRequest, PreviewLinkRow};
 use ibis_core::{
-    contract::{Csl, SnapshotObject},
+    contract::{Csl, LibraryKind, picker::PickerRow},
     identifier::{Identifier, of_record},
 };
 
 const LIMIT: usize = 50;
 
+#[derive(Clone)]
 struct Candidate {
-    item: ItemRef,
-    cite: Fingerprint,
+    choice: links::Choice,
     row: PreviewLinkRow,
 }
 
-pub(super) struct Dialog {
+#[derive(Clone)]
+pub struct Dialog {
     prior: Option<String>,
     notice: Option<String>,
+    available: bool,
     draft: Csl,
     identifier: Option<Identifier>,
     title: String,
@@ -26,51 +28,57 @@ pub(super) struct Dialog {
 }
 
 impl Dialog {
-    fn search(&mut self, publication: &links::Publication, query: String) -> Result<(), EngineError> {
+    fn search(&mut self, source: &Engine, query: String, cancel: &Cancellation) -> Result<(), EngineError> {
         if query.len() > 512 {
             return Err(ErrorCode::BadInput.into());
         }
         let mut rows = Vec::new();
         let mut titles = Vec::new();
-        let source = &publication.engine;
-        let candidate = |object: &SnapshotObject, reason: Option<&str>| {
-            let row = crate::picker::row(
-                object,
-                catalogue::language(),
-                crate::picker::RowDetails {
-                    citekey: true,
-                    doi: true,
-                    ..Default::default()
-                },
-            )?;
-            let name = if publication.local.as_ref() == Some(&row.id.library) {
+        let libraries = source.libraries()?.libraries;
+        let candidate = |row: PickerRow, reason: Option<&str>| {
+            let name = if libraries
+                .iter()
+                .any(|l| l.kind == LibraryKind::Snapshot && l.id == row.id.library)
+            {
                 word("preview-link-local", &[])
             } else {
                 source.picker_library_name(&row.id.library).unwrap_or_default()
             };
-            Some(Candidate {
-                item: row.id,
-                cite: row.cite,
+            Candidate {
+                choice: links::Choice::Existing {
+                    provider: source.manager_counterpart(&row.id),
+                    item: row.id,
+                    cite: row.cite,
+                },
                 row: PreviewLinkRow {
                     title: row.title,
                     byline: row.full_byline,
                     source: name,
                     reason: reason.map(|id| word(id, &[])),
                 },
-            })
+            }
+        };
+        let details = crate::picker::RowDetails {
+            citekey: true,
+            doi: true,
+            ..Default::default()
         };
         if query.trim().is_empty() {
             let title = self.title.trim().to_lowercase();
             for object in source.snapshot()?.objects() {
+                cancel.check()?;
                 let Some(record) = object.object.as_record() else {
                     continue;
+                };
+                let matched = |reason| {
+                    crate::picker::row(object, catalogue::language(), details).map(|row| candidate(row, Some(reason)))
                 };
                 if self
                     .identifier
                     .as_ref()
                     .is_some_and(|id| of_record(record).contains(id))
                 {
-                    rows.extend(candidate(object, Some("preview-link-id")));
+                    rows.extend(matched("preview-link-id"));
                 } else if titles.len() < LIMIT
                     && record
                         .csl
@@ -78,25 +86,21 @@ impl Dialog {
                         .and_then(Value::as_str)
                         .is_some_and(|held| held.trim().to_lowercase() == title)
                 {
-                    titles.extend(candidate(object, Some("preview-link-title")));
+                    titles.extend(matched("preview-link-title"));
                 }
                 if rows.len() >= LIMIT {
                     break;
                 }
             }
         } else {
-            let request = crate::request::SearchRequest {
-                query: query.clone(),
-                limit: LIMIT,
-                libraries: None,
-                tag: None,
-                collection: None,
-                display: None,
-                context: None,
-                interpret_locator: false,
-            };
-            let found = source.search(&request, &Cancellation::default())?;
-            rows.extend(found.hits.iter().filter_map(|hit| candidate(&hit.item, None)));
+            let found = crate::picker::search(source, &query, &[], catalogue::language(), details.into(), cancel)?;
+            rows.extend(
+                found
+                    .sections
+                    .into_iter()
+                    .flat_map(|s| s.rows)
+                    .map(|row| candidate(row, None)),
+            );
         }
         rows.extend(titles);
         rows.truncate(LIMIT);
@@ -108,20 +112,178 @@ impl Dialog {
     }
 }
 
+/// Keep the accepted identity and action, without retaining the whole library.
+#[derive(Clone)]
+pub struct Binding {
+    saved: String,
+    provider: ItemRef,
+    pub(super) zotero: Option<String>,
+}
+
+pub(super) enum Turn {
+    Ready(Reply),
+    Work(Box<Task>),
+}
+
+pub struct Task {
+    pub(in crate::preview) doc: Arc<PreviewDocument>,
+    pub(in crate::preview) need_labels: bool,
+    settings: PathBuf,
+    session: LibrarySession,
+    operation: Operation,
+}
+
+pub(super) enum Operation {
+    Prepare { restore_only: bool },
+    Search(Box<Dialog>, String),
+    Save(Option<String>, links::Choice),
+    Cite(Box<CitationRequest>, Option<String>, Binding),
+}
+
+impl Task {
+    pub(super) fn restore_only(&self) -> bool {
+        matches!(self.operation, Operation::Prepare { restore_only: true })
+    }
+
+    pub(in crate::preview) fn run(
+        self,
+        host: &Engine,
+        cancel: &Cancellation,
+        deadline: Instant,
+        details: impl FnOnce() -> Option<ibis_sources::pdf::PdfDetails>,
+    ) -> Result<PreviewResult, EngineError> {
+        let mut doc = self.doc;
+        let prior = if let Operation::Prepare { restore_only } = self.operation {
+            let prior = links::prior(&self.settings, &doc)?;
+            if restore_only && prior.is_none() {
+                return Ok(PreviewResult::NoLink);
+            }
+            prior
+        } else {
+            None
+        };
+        // Typing can use the picker cache. Restore, confirmation and citation
+        // always ask for a fresh observation, even after a failed opening.
+        let reload = !matches!(self.operation, Operation::Search(..));
+        let publication = self.session.reader(host, &self.settings, cancel, deadline, reload)?;
+        let engine = &publication.engine;
+        let linked = |doc: Arc<PreviewDocument>, saved| {
+            let item = doc.source.reference.as_ref().ok_or_else(links::changed)?;
+            let binding = Binding {
+                saved,
+                provider: engine.manager_counterpart(item),
+                zotero: reveal(engine, ItemSelector::Id(item.clone())),
+            };
+            Ok(PreviewResult::Restored {
+                doc,
+                binding,
+                labels: None,
+            })
+        };
+        let notice = match self.operation {
+            Operation::Search(mut dialog, query) => {
+                dialog.available = publication.available;
+                dialog.search(engine, query, cancel)?;
+                return Ok(PreviewResult::Link(dialog));
+            }
+            Operation::Cite(request, quote, binding) => {
+                let reply = copy_citation(engine, &request, quote, cancel)?;
+                let _guard = delivery(engine, &request.items[0].item, &binding.provider)?;
+                check_snapshot(&doc.source)?;
+                if links::prior(&self.settings, &doc)?.as_ref() != Some(&binding.saved) {
+                    return Err(links::changed());
+                }
+                return Ok(PreviewResult::Cited(Box::new(reply)));
+            }
+            Operation::Save(expected, choice) => {
+                let _guard = match &choice {
+                    links::Choice::Existing { item, provider, .. } => Some(delivery(engine, item, provider)?),
+                    links::Choice::Create(_) => None,
+                };
+                check_snapshot(&doc.source)?;
+                let saved = links::save(
+                    &publication,
+                    &self.settings,
+                    Arc::make_mut(&mut doc),
+                    expected.as_deref(),
+                    choice,
+                    cancel,
+                )?;
+                return linked(doc, saved);
+            }
+            Operation::Prepare { .. } => match prior {
+                Some(ref json) => match links::restore(&publication, Arc::make_mut(&mut doc), json)? {
+                    None => return linked(doc, json.clone()),
+                    notice => notice,
+                },
+                None => None,
+            },
+        };
+        cancel.check()?;
+        let details = details();
+        let details = details.as_ref();
+        let fields = crate::online::pdf_draft(details, &doc.source.path);
+        let title = fields["title"].as_str().unwrap_or_default().trim().to_owned();
+        let mut dialog = Dialog {
+            prior,
+            notice: notice.map(|(id, title)| {
+                let title = if title.is_empty() {
+                    word("picker-native-untitled", &[])
+                } else {
+                    title
+                };
+                word(id, &[("title", &title)])
+            }),
+            available: publication.available,
+            draft: fields.into(),
+            identifier: details.and_then(crate::online::pdf_identifier),
+            title,
+            rows: Vec::new(),
+            query: String::new(),
+            chosen: None,
+            create: false,
+        };
+        dialog.search(engine, String::new(), cancel)?;
+        Ok(PreviewResult::Link(Box::new(dialog)))
+    }
+}
+
+fn delivery<'a>(
+    engine: &'a Engine,
+    item: &ItemRef,
+    provider: &ItemRef,
+) -> Result<std::sync::MutexGuard<'a, ()>, EngineError> {
+    if engine.manager_counterpart(item) != *provider {
+        return Err(links::changed());
+    }
+    engine
+        .lock_picker_delivery(std::slice::from_ref(provider))
+        .map_err(|_| links::changed())
+}
+
 impl View {
+    pub(super) fn task(
+        &self,
+        info: &Arc<PreviewDocument>,
+        settings: &std::path::Path,
+        operation: Operation,
+    ) -> Box<Task> {
+        Box::new(Task {
+            doc: info.clone(),
+            need_labels: self.labels.is_none(),
+            settings: settings.into(),
+            session: self.links.clone(),
+            operation,
+        })
+    }
+
     pub(super) fn link_work(
         &self,
         info: &Arc<PreviewDocument>,
         settings: &std::path::Path,
         restore_only: bool,
     ) -> PreviewWork {
-        PreviewWork::Link {
-            doc: info.clone(),
-            restore_only,
-            need_labels: self.labels.is_none(),
-            settings: settings.into(),
-            library: self.links.clone(),
-        }
+        PreviewWork::Link(self.task(info, settings, Operation::Prepare { restore_only }))
     }
 
     pub(super) fn linked(&self, doc: u64) -> Result<Reply, EngineError> {
@@ -133,7 +295,7 @@ impl View {
             title: source.title.clone().unwrap_or_else(|| word("preview-window", &[])),
             authors: source.authors.clone(),
             year: source.year.clone(),
-            zotero: self.links.can_reveal(source),
+            zotero: self.linked.as_ref().is_some_and(|binding| binding.zotero.is_some()),
             cite_enabled: true,
         })
     }
@@ -145,11 +307,15 @@ impl View {
         result: PreviewResult,
     ) -> Result<Reply, EngineError> {
         let info = self.authorize(cx.engine)?;
-        if self.dialog.is_some() {
-            return self.link_reply(doc);
-        }
-        if let PreviewResult::Restored { doc: restored, labels } = result {
+        if let PreviewResult::Restored {
+            doc: restored,
+            binding,
+            labels,
+        } = result
+        {
             self.info = Some(restored);
+            self.linked = Some(binding);
+            self.dialog = None;
             if labels.is_some() {
                 self.labels = labels;
             }
@@ -158,43 +324,14 @@ impl View {
         if info.source.reference.is_some() {
             return self.linked(doc);
         }
-        let PreviewResult::Link {
-            prior,
-            notice,
-            available,
-            details,
-        } = result
-        else {
-            return Ok(Reply::Empty {});
+        let PreviewResult::Link(dialog) = result else {
+            return if self.dialog.is_some() {
+                self.link_reply(doc)
+            } else {
+                Ok(Reply::Empty {})
+            };
         };
-        let details = details.as_deref();
-        let fields = crate::online::pdf_draft(details, &info.source.path);
-        let title = fields["title"].as_str().unwrap_or_default().trim().to_owned();
-        let mut dialog = Dialog {
-            prior,
-            notice: notice
-                .map(|(id, title)| {
-                    let title = if title.is_empty() {
-                        word("picker-native-untitled", &[])
-                    } else {
-                        title
-                    };
-                    word(id, &[("title", &title)])
-                })
-                .or_else(|| (!available).then(|| word("preview-link-unavailable", &[]))),
-            draft: fields.into(),
-            identifier: details.and_then(crate::online::pdf_identifier),
-            title,
-            rows: Vec::new(),
-            query: String::new(),
-            chosen: None,
-            create: false,
-        };
-        dialog.search(
-            &self.links.current(cx.settings, &Cancellation::default())?,
-            String::new(),
-        )?;
-        self.dialog = Some(Box::new(dialog));
+        self.dialog = Some(dialog);
         self.link_turn += 1;
         self.link_reply(doc)
     }
@@ -217,7 +354,10 @@ impl View {
                     .unwrap_or_default(),
                 rows: dialog.rows.iter().map(|c| c.row.clone()).collect(),
                 chosen: dialog.chosen,
-                notice: dialog.notice.clone(),
+                notice: dialog
+                    .notice
+                    .clone()
+                    .or_else(|| (!dialog.available).then(|| word("preview-link-unavailable", &[]))),
                 empty: dialog.rows.is_empty().then(|| word("preview-link-empty", &[])),
                 create_label: word("preview-link-create", &[("title", &dialog.title)]),
                 create_enabled: !dialog.title.is_empty(),
@@ -229,32 +369,31 @@ impl View {
         })
     }
 
-    pub(super) fn link(&mut self, request: PreviewLinkRequest, cx: &Context<'_>) -> Result<Reply, EngineError> {
+    pub(super) fn command(&mut self, request: PreviewLinkRequest, cx: &Context<'_>) -> Result<Turn, EngineError> {
         let PreviewLinkRequest { doc, turn, command } = request;
         if turn != self.link_turn {
             return Err(links::changed());
         }
         let dialog = self.dialog.as_mut().ok_or(ErrorCode::NotFound)?;
+        let info = self.info.as_ref().ok_or(ErrorCode::NotFound)?;
         match command {
             Command::Cancel {} => {
                 self.dialog = None;
-                return Ok(Reply::Empty {});
+                return Ok(Turn::Ready(Reply::Empty {}));
             }
             Command::Search { query } => {
-                dialog.search(&self.links.current(cx.settings, &Cancellation::default())?, query)?
+                let operation = Operation::Search(dialog.clone(), query);
+                return Ok(Turn::Work(self.task(info, cx.settings, operation)));
             }
             Command::Choose { row } if (row as usize) < dialog.rows.len() => {
                 dialog.chosen = Some(row);
                 dialog.create = false;
             }
             Command::Previous {} | Command::Next {} => {
-                if !dialog.rows.is_empty() {
-                    let last = dialog.rows.len() as u32 - 1;
-                    dialog.chosen = Some(match dialog.chosen {
-                        None => 0,
-                        Some(i) if matches!(command, Command::Next {}) => (i + 1).min(last),
-                        Some(i) => i.saturating_sub(1),
-                    });
+                let step = if matches!(command, Command::Next {}) { 1 } else { -1 };
+                let current = dialog.chosen.map(|i| i as usize);
+                if let Some(index) = crate::picker::session::moved_index(dialog.rows.len(), current, step) {
+                    dialog.chosen = Some(index as u32);
                     dialog.create = false;
                 }
             }
@@ -264,24 +403,21 @@ impl View {
             }
             Command::Confirm {} => {
                 let choice = if dialog.create {
-                    links::Choice::Create(&dialog.draft)
+                    links::Choice::Create(dialog.draft.clone())
                 } else {
                     let candidate = dialog
                         .chosen
                         .and_then(|i| dialog.rows.get(i as usize))
                         .ok_or(ErrorCode::BadInput)?;
-                    links::Choice::Existing(&candidate.item, &candidate.cite)
+                    candidate.choice.clone()
                 };
-                let info = Arc::make_mut(self.info.as_mut().ok_or(ErrorCode::NotFound)?);
-                check_snapshot(&info.source)?;
-                self.links.save(cx.settings, info, dialog.prior.as_deref(), choice)?;
-                self.dialog = None;
-                return self.linked(doc);
+                let operation = Operation::Save(dialog.prior.clone(), choice);
+                return Ok(Turn::Work(self.task(info, cx.settings, operation)));
             }
             _ => return Err(ErrorCode::BadInput.into()),
         }
         self.link_turn += 1;
-        self.link_reply(doc)
+        self.link_reply(doc).map(Turn::Ready)
     }
 }
 

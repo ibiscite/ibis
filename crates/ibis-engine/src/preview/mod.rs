@@ -135,13 +135,7 @@ pub enum PreviewWork {
         )>,
         profile: Option<String>,
     },
-    Link {
-        doc: Arc<PreviewDocument>,
-        restore_only: bool,
-        need_labels: bool,
-        settings: PathBuf,
-        library: Arc<links::LinkLibrary>,
-    },
+    Link(Box<shell::link::Task>),
     Contents,
     ReadPage(u32),
     Labels,
@@ -166,14 +160,11 @@ pub enum PreviewResult {
     NoLink,
     Restored {
         doc: Arc<PreviewDocument>,
+        binding: shell::link::Binding,
         labels: Option<Vec<Option<String>>>,
     },
-    Link {
-        prior: Option<String>,
-        notice: Option<(&'static str, String)>,
-        available: bool,
-        details: Option<Box<ibis_sources::pdf::PdfDetails>>,
-    },
+    Link(Box<shell::link::Dialog>),
+    Cited(Box<contract::PreviewReply>),
     Page(PageInfo),
     Outline(Vec<Bookmark>),
     Contents {
@@ -346,17 +337,11 @@ impl Document {
         if matches!(task, PreviewWork::Print(None)) {
             return stage_print(&self.snapshot, cancel);
         }
-        if let PreviewWork::Link {
-            doc,
-            restore_only,
-            need_labels,
-            settings,
-            library,
-        } = task
-        {
+        if let PreviewWork::Link(job) = task {
             let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
-            let pages = doc.pages;
-            let mut result = library.prepare(doc, &settings, cancel, restore_only, || {
+            let pages = job.doc.pages;
+            let need_labels = job.need_labels;
+            let mut result = job.run(engine, cancel, deadline, || {
                 engine
                     .pdf_reader()?
                     .snapshot_details(self.snapshot.clone(), &stopped)
@@ -373,7 +358,7 @@ impl Document {
         cancel.check()?;
         let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
         let request = match task {
-            PreviewWork::Link { .. }
+            PreviewWork::Link(_)
             | PreviewWork::Open(_)
             | PreviewWork::OpenConfigured { .. }
             | PreviewWork::Print(None) => {

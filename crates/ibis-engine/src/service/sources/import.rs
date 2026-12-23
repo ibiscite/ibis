@@ -16,6 +16,9 @@ use std::{collections::HashMap, time::SystemTime};
 pub enum LibraryView {
     App,
     Document,
+    /// Read-only picker with local IDs for exact links and provider IDs
+    /// for everything else. Opening a loose PDF never imports a library.
+    Reader,
     Command,
     Granted,
     Explicit,
@@ -30,8 +33,8 @@ impl LibraryView {
         if granted { Self::Granted } else { Self::Command }
     }
 
-    fn source_ids(self) -> bool {
-        matches!(self, Self::Command | Self::Granted)
+    fn read_only(self) -> bool {
+        matches!(self, Self::Command | Self::Granted | Self::Reader)
     }
 }
 
@@ -60,7 +63,7 @@ impl LocalLibrary {
         cancel.check()?;
         // Saving a partial read would retire the entries it skipped. A command
         // saves nothing, so it answers from the rest and warns as for any file.
-        if !view.source_ids() {
+        if !view.read_only() {
             if source.cut_short || !source.damaged_keys.is_empty() {
                 return Err(review(ErrorReason::DamagedEntry));
             }
@@ -72,7 +75,7 @@ impl LocalLibrary {
         self.apply(&source.snapshot, file, view, cancel)
     }
 
-    /// Only the app commits an observation. Commands keep the source IDs and children.
+    /// Only the app commits an observation. Read-only views include unimported rows.
     fn apply(
         &mut self,
         source: &Snapshot,
@@ -82,8 +85,8 @@ impl LocalLibrary {
     ) -> Result<Imported, EngineError> {
         let private = file.is_none();
         let keep = view == LibraryView::App;
-        let source_ids = view.source_ids();
-        let behavior = if source_ids {
+        let read_only = view.read_only();
+        let behavior = if read_only {
             TransactionBehavior::Deferred
         } else {
             TransactionBehavior::Immediate
@@ -119,7 +122,9 @@ impl LocalLibrary {
                 let index = *ids.get(&id).ok_or(ErrorCode::SourceUnavailable)?;
                 let base: String = row.get(3).map_err(unavailable)?;
                 let projection: bool = row.get(4).map_err(unavailable)?;
-                if private && projection || file.is_some_and(|scope| scope.as_str() == bound) {
+                if (private || view == LibraryView::Reader) && projection
+                    || file.is_some_and(|scope| scope.as_str() == bound)
+                {
                     bases.insert(index, serde_json::from_str::<Base>(&base).map_err(unavailable)?);
                     links.insert(
                         ItemRef {
@@ -189,7 +194,7 @@ impl LocalLibrary {
             }
             // A grant covers this exact source link, never a match inferred
             // from a DOI, a relocated file or an outbound copy.
-            if view == LibraryView::Granted && !links.contains_key(&observed.id) {
+            if matches!(view, LibraryView::Granted | LibraryView::Reader) && !links.contains_key(&observed.id) {
                 continue;
             }
             if let Some(&index) = copies.get(&observed.id) {
@@ -204,7 +209,9 @@ impl LocalLibrary {
             let incoming = Base::of(observed);
             let encoded = serde_json::to_string(&incoming).map_err(unavailable)?;
             let direct = links.get(&observed.id);
-            let identifier = (!private).then(|| doi(observed)).flatten();
+            let identifier = (!private && view != LibraryView::Reader)
+                .then(|| doi(observed))
+                .flatten();
             let by_doi = identifier.as_ref().and_then(|key| dois.get(key));
             let mut matched = direct.copied();
             let mut consider = |candidate: &Option<usize>| -> Result<(), EngineError> {
@@ -236,7 +243,7 @@ impl LocalLibrary {
                     }
                 }
             }
-            if source_ids && matched.is_none() {
+            if read_only && matched.is_none() {
                 continue;
             }
             let index = matched.unwrap_or(objects.len());
@@ -258,7 +265,7 @@ impl LocalLibrary {
                     base = Some(serde_json::from_str(&previous).map_err(unavailable)?);
                 }
                 if let Some(base) = base {
-                    let saved = source_ids.then(|| record.clone());
+                    let saved = (read_only && view != LibraryView::Reader).then(|| record.clone());
                     match (incoming.apply(&mut record, Some(&base)), saved) {
                         // One field awaiting review in the app costs a command
                         // only that record's news, never every other edit.
@@ -282,7 +289,7 @@ impl LocalLibrary {
             if let Some(doi) = identifier {
                 dois.insert(doi, Some(index));
             }
-            if source_ids {
+            if read_only {
                 objects[index] = LibraryObject::Record(record);
                 continue;
             }
@@ -324,7 +331,7 @@ impl LocalLibrary {
         let mut index = 0..;
         objects.retain(|_| !index.next().is_some_and(|index| bases.contains_key(&index)));
         let mut snapshot = merge::snapshot(&tx, objects)?;
-        if source_ids {
+        if read_only {
             let active: HashSet<_> = refs.values().collect();
             let mut rows: Vec<_> = source
                 .objects()
@@ -332,18 +339,25 @@ impl LocalLibrary {
                 .filter(|row| !active.contains(row.object.id()))
                 .map(|row| row.object.clone())
                 .collect();
-            for row in snapshot.objects() {
-                let mut object = row.object.clone();
-                if let LibraryObject::Record(record) = &mut object
-                    && let Some(id) = refs.get(&record.id)
-                {
-                    record.id = id.clone();
-                } else if view == LibraryView::Granted {
-                    continue;
+            if view == LibraryView::Reader {
+                // Keep reviewed local redirects and the exact provider mapping.
+                snapshot = snapshot
+                    .merged(&Snapshot::new(rows).map_err(unavailable)?, |_| true)
+                    .map_err(unavailable)?;
+            } else {
+                for row in snapshot.objects() {
+                    let mut object = row.object.clone();
+                    if let LibraryObject::Record(record) = &mut object
+                        && let Some(id) = refs.get(&record.id)
+                    {
+                        record.id = id.clone();
+                    } else if view == LibraryView::Granted {
+                        continue;
+                    }
+                    rows.push(object);
                 }
-                rows.push(object);
+                snapshot = Snapshot::new(rows).map_err(unavailable)?;
             }
-            snapshot = Snapshot::new(rows).map_err(unavailable)?;
         }
         cancel.check()?;
         if keep {
@@ -537,6 +551,10 @@ impl Engine {
         let root = crate::settings::library_root(settings)?;
         let saved = LocalLibrary::saved_at(&root);
         let failure = read.transpose().err();
+        if view == Reader && saved.is_none() {
+            cancel.check()?;
+            return Ok(failure);
+        }
         if let Some(error) = failure
             && (view == Granted || error.code == ErrorCode::Cancelled || saved.is_none())
         {
@@ -555,7 +573,7 @@ impl Engine {
             return Ok(failure);
         }
         let slot = registry.slots.values().next();
-        let next = if offline {
+        let next = if offline && view != Reader {
             if view == Granted {
                 return Err(ErrorCode::NotFound.into());
             }
@@ -589,17 +607,19 @@ impl Engine {
                 None => local.apply(&provider(&state)?, None, view, cancel)?,
             };
             let mut next = (*state).clone();
-            if matches!(view, App | Document) {
+            if matches!(view, App | Document | Reader) {
                 next.bind_desktop_refs(&refs);
             }
             if view == App {
                 let children = Snapshot::new(children(state.index.snapshot(), &refs)).map_err(unavailable)?;
+                snapshot = snapshot.merged(&children, |_| true).map_err(unavailable)?;
+            }
+            if matches!(view, App | Reader) {
                 next.manager = Arc::new(
                     refs.into_iter()
                         .flat_map(|(a, b)| [(a.clone(), b.clone()), (b, a)])
                         .collect(),
                 );
-                snapshot = snapshot.merged(&children, |_| true).map_err(unavailable)?;
             }
             next.libraries.remove(&local.id);
             for (id, library) in snapshot_libraries(&snapshot) {

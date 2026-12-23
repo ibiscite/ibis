@@ -485,10 +485,27 @@ impl Engine {
 
     pub fn new() -> Result<Self, EngineError> {
         let _ = crate::home::clear_old_packs();
+        Self::empty()
+    }
+
+    fn empty() -> Result<Self, EngineError> {
         Ok(Self::from_snapshot(Arc::new(
             Snapshot::new(vec![]).map_err(|_| error(ErrorCode::Internal))?,
         )))
     }
+
+    /// Keep the host's readers, formatting and immutable file cache. Source
+    /// owners and the publication barrier always belong to just one session.
+    pub(crate) fn isolated(&self) -> Result<Self, EngineError> {
+        let empty = Self::empty()?;
+        Ok(Self {
+            shared: empty.shared,
+            resources: empty.resources,
+            watch_files: false,
+            ..self.clone()
+        })
+    }
+
     /// Choose the local settings profile that controls explicit online requests.
     pub fn with_online_settings(mut self, path: std::path::PathBuf) -> Self {
         self.online_settings = Some(path);

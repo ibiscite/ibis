@@ -1018,6 +1018,15 @@ pub(crate) struct SearchPresentation<'a> {
     context: recents::learning::Context<'a>,
 }
 
+impl From<RowDetails> for SearchPresentation<'_> {
+    fn from(details: RowDetails) -> Self {
+        Self {
+            details,
+            ..Default::default()
+        }
+    }
+}
+
 /// One search as typed: `;` separates references, and each reads its own
 /// signal and locator (`see vale 417; okafor`). Only the last is listed.
 pub(crate) fn search(

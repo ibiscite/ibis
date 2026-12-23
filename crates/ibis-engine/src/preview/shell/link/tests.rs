@@ -56,7 +56,7 @@ impl Fixture {
             picker: None,
             places: None,
             library: None,
-            link_source: None,
+            links: Default::default(),
             profile: None,
             output: None,
             output_locale: None,
@@ -80,9 +80,10 @@ impl Fixture {
             .unwrap();
         let path = self.root.path().join("voyages.bib");
         View {
-            links: Arc::new(links::LinkLibrary::new(
-                path.exists().then_some((LibrarySetting::Bibtex(path), None)),
-            )),
+            links: LibrarySession {
+                selection: path.exists().then(|| LibrarySelection::file(path)),
+                ..Default::default()
+            },
             info: Some(Arc::new(PreviewDocument {
                 source,
                 revision,
@@ -114,15 +115,15 @@ impl Fixture {
     }
 
     fn prepare(&self, view: &mut View, cx: &Context<'_>, restore: bool) -> Reply {
-        let result = view
-            .links
-            .prepare(
-                view.info.clone().unwrap(),
-                &self.settings,
-                &Cancellation::default(),
-                restore,
-                || Some(self.details.clone()),
-            )
+        let task = view.task(
+            view.info.as_ref().unwrap(),
+            &self.settings,
+            Operation::Prepare { restore_only: restore },
+        );
+        let result = task
+            .run(cx.engine, &Cancellation::default(), Instant::now() + OPEN_TIME, || {
+                Some(self.details.clone())
+            })
             .unwrap();
         view.finish_link(1, cx, result).unwrap()
     }
@@ -150,14 +151,26 @@ impl Fixture {
     }
 
     fn send(&self, view: &mut View, command: Command) -> Result<Reply, EngineError> {
-        view.link(
+        let turn = view.command(
             PreviewLinkRequest {
                 doc: 1,
                 turn: view.link_turn,
                 command,
             },
             &self.context(),
-        )
+        )?;
+        match turn {
+            Turn::Ready(reply) => Ok(reply),
+            Turn::Work(task) => {
+                let result = task.run(
+                    &self.engine,
+                    &Cancellation::default(),
+                    Instant::now() + OPEN_TIME,
+                    || None,
+                )?;
+                view.finish_link(1, &self.context(), result)
+            }
+        }
     }
 
     fn restored(&self) -> View {
@@ -211,7 +224,7 @@ fn identifier_precedes_title_and_search_can_choose_another_row() {
         turn: second.turn,
         command: Command::Confirm {},
     };
-    assert!(matches!(view.link(stale, &f.context()), Err(e) if e.reason == Some(ErrorReason::AdditionChanged)));
+    assert!(matches!(view.command(stale, &f.context()), Err(e) if e.reason == Some(ErrorReason::AdditionChanged)));
     assert!(LocalLibrary::existing(f.root.path()).unwrap().is_none());
     assert_eq!(found.rows[0].title, "Northern Lights");
     let Reply::Linked { title, .. } = f.send(&mut view, Command::Confirm {}).unwrap() else {
@@ -351,8 +364,22 @@ fn the_same_reader_handle_accepts_link_commands_and_then_cite() {
     let pool = PreviewPool::new(PathBuf::new()).unwrap();
     let mut session = pool.session(&f.engine);
     let mut shell = Shell::default();
-    shell.views.insert(1, (session.view().unwrap(), view));
-    let mut call = |method, params| shell.call(method, params, f.context());
+    let handle = session.view().unwrap();
+    session.install_test_document(handle, 1, view.info.clone().unwrap(), fs::read(&f.file).unwrap());
+    let (tx, rx) = std::sync::mpsc::channel();
+    shell.subscribe(Arc::new(move || tx.send(()).unwrap()));
+    shell.session = Some(session);
+    shell.views.insert(1, (handle, view));
+    let mut call = |method, params| {
+        let reply = shell.call(method, params, f.context())?;
+        if let Reply::Started { job } = reply {
+            rx.recv_timeout(OPEN_TIME).unwrap();
+            assert_eq!(shell.ready(), [job]);
+            shell.finish(job, &mut f.context())
+        } else {
+            Ok(reply)
+        }
+    };
     let cite = json!({"action":"cite","doc":1,"page":2});
     let link = json!({"action":"link-reference","doc":1});
     let proposal = dialog(call(ShellMethod::PreviewAct, link).unwrap());
@@ -372,10 +399,7 @@ fn the_same_reader_handle_accepts_link_commands_and_then_cite() {
 fn unavailable_source_leaves_local_search_and_creation_available() {
     let f = Fixture::new("@book{stale,title={Invented Tides}}");
     let mut view = f.view();
-    view.links = Arc::new(links::LinkLibrary::new(Some((
-        LibrarySetting::Bibtex(f.root.path().join("missing.bib")),
-        None,
-    ))));
+    view.links.selection = Some(LibrarySelection::file(f.root.path().join("missing.bib")));
     let proposal = f.begin(&mut view);
     assert!(proposal.notice.is_some() && proposal.rows.is_empty() && proposal.create_enabled);
     f.send(&mut view, Command::Create {}).unwrap();
@@ -384,10 +408,7 @@ fn unavailable_source_leaves_local_search_and_creation_available() {
     };
     assert_eq!(title, "Invented Tides");
     let mut view = f.another_file();
-    view.links = Arc::new(links::LinkLibrary::new(Some((
-        LibrarySetting::Bibtex(f.root.path().join("missing.bib")),
-        None,
-    ))));
+    view.links.selection = Some(LibrarySelection::file(f.root.path().join("missing.bib")));
     let proposal = f.begin(&mut view);
     assert_eq!(proposal.rows[0].title, "Invented Tides");
 }
@@ -440,23 +461,11 @@ fn citations_and_search_read_the_current_local_record() {
     let proposal = f.begin(&mut another);
     assert_eq!(proposal.rows.len(), 1);
     assert_eq!(proposal.rows[0].source, word("preview-link-local", &[]));
-    let index = |view: &View| {
-        view.links
-            .current(&f.settings, &Cancellation::default())
-            .unwrap()
-            .engine
-            .snapshot()
-            .unwrap()
-    };
-    let committed = index(&restored);
     for _ in 0..2 {
         copied(restored.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
-        assert!(Arc::ptr_eq(&committed, &index(&restored)));
     }
-    let initial = index(&another);
     for query in ["T", "Ti", "Tides", ""] {
-        f.search(&mut another, query);
-        assert!(Arc::ptr_eq(&initial, &index(&another)));
+        assert_eq!(f.search(&mut another, query).rows.len(), 1);
     }
 
     let row = snapshot.get(&item).unwrap();
@@ -489,7 +498,7 @@ fn citations_and_search_read_the_current_local_record() {
 fn only_an_intervening_write_prevents_replacement() {
     use crate::library::merge::Decision;
     let f = Fixture::new("@book{other,title={Invented Tides}}");
-    let (_, old) = f.create();
+    let (mut original, old) = f.create();
     let mut local = LocalLibrary::open_in(f.root.path()).unwrap();
     local
         .decide(&local.review().unwrap(), &old, Decision::Trash(true))
@@ -504,6 +513,8 @@ fn only_an_intervening_write_prevents_replacement() {
     f.send(&mut first, Command::Confirm {}).unwrap();
     assert!(f.send(&mut second, Command::Confirm {}).is_err());
     assert_ne!(f.restored().info.unwrap().source.reference.as_ref(), Some(&old));
+    // The old record still exists, but another window replaced this PDF's link.
+    assert!(original.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
 }
 
 #[test]
@@ -515,7 +526,7 @@ fn reopening_a_loose_pdf_uses_the_new_implicit_selection() {
     shell.subscribe(Arc::new(|| {}));
     let mut open = |path, author: &str| {
         let mut cx = f.context();
-        cx.link_source = Some((LibrarySetting::Bibtex(path), None));
+        cx.links.selection = Some(LibrarySelection::file(path));
         let request = serde_json::json!({"target":{"kind":"file","path":f.file}});
         shell.call(ShellMethod::PreviewOpen, request, cx).unwrap();
         let view = &mut shell.views.get_mut(&shell.next).unwrap().1;
@@ -553,7 +564,7 @@ fn picker_search_stays_in_a_after_linking_and_citing_from_b() {
     let other = f.root.path().join("other.bib");
     fs::write(&other, "@book{b,title={Invented Tides},author={Tern, May},year={2026}}").unwrap();
     let mut view = f.view();
-    view.links = Arc::new(links::LinkLibrary::new(Some((LibrarySetting::Bibtex(other), None))));
+    view.links.selection = Some(LibrarySelection::file(other));
     assert_eq!(f.begin(&mut view).rows.len(), 1);
     assert_eq!(search(), ["Invented Atlas"]);
     f.confirm(&mut view);
@@ -597,7 +608,7 @@ fn explicit_file_scopes_suggestions_search_and_late_restoration() {
     let explicit = f.root.path().join("explicit.bib");
     fs::write(&explicit, "@book{chosen,title={Invented Tides},author={Vale, May}}").unwrap();
     let mut cx = f.context();
-    cx.link_source = Some((LibrarySetting::Bibtex(f.root.path().join("voyages.bib")), None));
+    cx.links.selection = Some(LibrarySelection::file(f.root.path().join("voyages.bib")));
     let mut shell = Shell::default();
     shell.subscribe(Arc::new(|| {}));
     let open = serde_json::json!({"target":{"kind":"file","path":f.file},"library_file":explicit});
@@ -824,9 +835,221 @@ fn cite_joins_restore_and_gets_its_own_reply() {
             continue;
         }
         assert!(matches!(restored, Reply::Linked { .. }));
-        let text = copied(reply);
+        assert!(matches!(reply, Reply::Started { job } if job == cite));
+        rx.recv_timeout(OPEN_TIME).unwrap();
+        assert_eq!(shell.ready(), [cite]);
+        let text = copied(shell.finish(cite, &mut f.context()).unwrap());
         assert!(text.contains("xiv") && text.contains("Vale"), "{text}");
         assert_eq!(text.contains("xiii"), matches!(action, Action::Cite), "{text}");
         assert_eq!(text.contains("East wind"), matches!(action, Action::CopyWithCitation));
     }
+}
+
+#[test]
+fn same_size_replacement_with_the_same_mtime_invalidates_confirm_and_cite() {
+    let original = "@book{a,title={Invented Tides}}";
+    let f = Fixture::new(original);
+    let path = f.root.path().join("voyages.bib");
+    let modified = path.metadata().unwrap().modified().unwrap();
+    let mut first = f.view();
+    f.begin(&mut first);
+    f.confirm(&mut first);
+    let mut second = f.another_file();
+    f.begin(&mut second);
+    fs::write(&path, original.replace("Tides", "Winds")).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert_eq!(path.metadata().unwrap().modified().unwrap(), modified);
+    assert!(f.send(&mut second, Command::Confirm {}).is_err());
+    assert!(first.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
+    assert!(
+        links::prior(&f.settings, second.info.as_ref().unwrap())
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn a_file_replaced_after_the_worker_read_is_rejected_at_delivery() {
+    let original = "@book{a,title={Invented Tides}}";
+    let f = Fixture::new(original);
+    let mut first = f.view();
+    f.begin(&mut first);
+    f.confirm(&mut first);
+    let mut second = f.another_file();
+    f.begin(&mut second);
+    let path = f.root.path().join("voyages.bib");
+    let file = path.clone();
+    second.links.checks.read_fixture = Some(Arc::new(move |engine, _| {
+        engine.open_file_id(&file, &Cancellation::default())?;
+        fs::write(&file, original.replace("Tides", "Winds")).unwrap();
+        Ok(())
+    }));
+    first.links.checks = second.links.checks.clone();
+    assert!(f.send(&mut second, Command::Confirm {}).is_err());
+    fs::write(&path, original).unwrap();
+    assert!(first.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
+}
+
+fn zotero(title: &'static str, engine: &Engine) {
+    crate::service::sources::picker::install_fixture(
+        engine,
+        ibis_core::contract::LibraryId::digest(b"invented profile"),
+        (!title.is_empty()).then_some(title),
+    );
+}
+
+fn zotero_view(f: &Fixture, title: Arc<Mutex<&'static str>>) -> View {
+    let mut view = f.view();
+    view.links.selection = Some(LibrarySelection::new(
+        LibrarySetting::Zotero(crate::request::ZoteroLibrary::User.into()),
+        None,
+    ));
+    view.links.checks.read_fixture = Some(Arc::new(move |engine, reload| {
+        // A warm search can answer from the old snapshot. A delivery cannot.
+        let title = if reload {
+            *title.recover_lock()
+        } else {
+            "Invented Tides"
+        };
+        if title == "offline" {
+            return Err(ErrorCode::SourceUnavailable.into());
+        }
+        zotero(title, engine);
+        Ok(())
+    }));
+    view
+}
+
+#[test]
+fn zotero_retries_and_checks_edits_and_deletion_before_confirm_and_cite() {
+    let f = Fixture::new("");
+    let title = Arc::new(Mutex::new("offline"));
+    let mut view = zotero_view(&f, title.clone());
+    assert!(f.begin(&mut view).notice.is_some());
+    *title.recover_lock() = "Invented Tides";
+    let found = f.search(&mut view, "Tides");
+    assert!(found.notice.is_none());
+    assert_eq!(found.rows.len(), 1);
+    *title.recover_lock() = "Other Book";
+    assert!(f.send(&mut view, Command::Confirm {}).is_err());
+    assert!(LocalLibrary::existing(f.root.path()).unwrap().is_none());
+    *title.recover_lock() = "Invented Tides";
+    f.confirm(&mut view);
+    copied(view.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
+    for next in ["Other Book", "", "offline"] {
+        *title.recover_lock() = next;
+        assert!(view.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
+    }
+}
+
+#[test]
+fn restored_zotero_projection_reveals_the_verified_provider() {
+    let f = Fixture::new("");
+    let title = Arc::new(Mutex::new("Invented Tides"));
+    let mut first = zotero_view(&f, title.clone());
+    f.begin(&mut first);
+    let external = f.confirm(&mut first);
+    zotero("Invented Tides", &f.engine);
+    f.engine.accept_source(&f.settings).unwrap();
+    let mut view = zotero_view(&f, title.clone());
+    let Reply::Linked {
+        reference,
+        zotero: true,
+        ..
+    } = f.prepare(&mut view, &f.context(), true)
+    else {
+        panic!()
+    };
+    assert_ne!(reference, external);
+    assert_eq!(reference.library, LocalLibrary::connect(f.root.path()).unwrap().id);
+    let reply = view.act(Act::new(1, Action::Zotero), &mut f.context()).unwrap();
+    assert!(
+        matches!(reply, Reply::Effect { value: Effect::Uri { uri } } if uri == "zotero://select/library/items/SYNTH234")
+    );
+    *title.recover_lock() = "";
+    assert!(view.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
+}
+
+#[test]
+fn explicit_key_never_searches_or_installs_into_the_visible_picker() {
+    let f = Fixture::new("@book{shared,title={Picker Book}}\n@book{only,title={Picker Only}}");
+    let other = f.root.path().join("other.bib");
+    fs::write(&other, "@book{shared,title={Reader Book}}").unwrap();
+    let before = f.engine.snapshot().unwrap();
+    let mut picker = crate::picker::PickerSession::default();
+    let mut shell = Shell::default();
+    let (tx, rx) = std::sync::mpsc::channel();
+    shell.subscribe(Arc::new(move || tx.send(()).unwrap()));
+    // Neither work has a PDF. Recovery names the work the opener actually resolved.
+    for (key, expected) in [("shared", "Reader Book"), ("only", "")] {
+        let mut cx = f.context();
+        cx.picker = Some(&mut picker);
+        let open = serde_json::json!({"target":{"kind":"key","key":key},"library_file":other});
+        let Reply::Started { job } = shell.call(ShellMethod::PreviewOpen, open, cx).unwrap() else {
+            panic!()
+        };
+        rx.recv_timeout(OPEN_TIME).unwrap();
+        assert_eq!(shell.ready(), [job]);
+        let Reply::Failure { title, .. } = shell.finish(job, &mut f.context()).unwrap() else {
+            panic!()
+        };
+        assert_eq!(title, expected);
+        assert!(Arc::ptr_eq(&before, &f.engine.snapshot().unwrap()));
+    }
+}
+
+#[test]
+fn stalled_search_is_cancellable_and_releases_the_link_worker() {
+    use std::sync::mpsc;
+    let f = Fixture::new("@book{a,title={Invented Tides}}");
+    let mut view = f.view();
+    let turn = f.begin(&mut view).turn;
+    let (entered, started) = mpsc::channel();
+    let (release, blocked) = mpsc::channel();
+    let blocked = Mutex::new(blocked);
+    view.links.checks.read_fixture = Some(Arc::new(move |_, _| {
+        entered.send(()).unwrap();
+        let _ = blocked.recover_lock().recv_timeout(OPEN_TIME);
+        Ok(())
+    }));
+    let pool = PreviewPool::new(PathBuf::new()).unwrap();
+    let mut session = pool.session(&f.engine);
+    let handle = session.view().unwrap();
+    session.install_test_document(handle, 1, view.info.clone().unwrap(), fs::read(&f.file).unwrap());
+    let mut shell = Shell::default();
+    let (tx, rx) = mpsc::channel();
+    shell.subscribe(Arc::new(move || {
+        let _ = tx.send(());
+    }));
+    shell.session = Some(session);
+    shell.views.insert(1, (handle, view));
+    let search = serde_json::json!({"doc":1,"turn":turn,"command":{"kind":"search","query":"Tides"}});
+    let Reply::Started { job } = shell
+        .call(ShellMethod::PreviewLink, search.clone(), f.context())
+        .unwrap()
+    else {
+        panic!()
+    };
+    started.recv_timeout(OPEN_TIME).unwrap();
+    shell.cancel(job);
+    assert_eq!(shell.ready(), [job]);
+    shell.views.get_mut(&1).unwrap().1.links.checks.read_fixture = None;
+    let Reply::Started { job } = shell.call(ShellMethod::PreviewLink, search, f.context()).unwrap() else {
+        panic!()
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            .unwrap();
+        if shell.ready().contains(&job) {
+            break;
+        }
+    }
+    assert_eq!(dialog(shell.finish(job, &mut f.context()).unwrap()).rows.len(), 1);
+    release.send(()).unwrap();
 }

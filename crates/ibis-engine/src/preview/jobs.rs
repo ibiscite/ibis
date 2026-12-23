@@ -38,6 +38,7 @@ struct View {
 
 // Two views may share every pixel while only one belongs to a reference.
 struct Installed {
+    engine: Engine,
     document: Arc<Document>,
     info: Arc<PreviewDocument>,
 }
@@ -138,7 +139,7 @@ impl PreviewSession {
             + if opening
                 || matches!(
                     work,
-                    PreviewWork::Link { .. } | PreviewWork::Print(_) | PreviewWork::Labels | PreviewWork::ReadPage(_)
+                    PreviewWork::Link(_) | PreviewWork::Print(_) | PreviewWork::Labels | PreviewWork::ReadPage(_)
                 )
             {
                 OPEN_TIME
@@ -152,7 +153,11 @@ impl PreviewSession {
             rx,
             _permit: self.queue.reserve()?,
         };
-        let engine = self.engine.clone();
+        let engine = if opening {
+            self.engine.clone()
+        } else {
+            current.document.as_ref().ok_or(PreviewError::Stale)?.engine.clone()
+        };
         let shared = self.shared.clone();
         // Queued jobs must not keep an otherwise closed document alive.
         let document = current
@@ -168,7 +173,7 @@ impl PreviewSession {
             priority,
             // Across views, at most one worker may wait for a library.
             resource: match work {
-                PreviewWork::Link { .. } => Some(Resource::Link),
+                PreviewWork::Link(_) => Some(Resource::Link),
                 _ if opening => None,
                 _ => current
                     .document
@@ -176,7 +181,7 @@ impl PreviewSession {
                     .map(|d| Resource::Renderer(d.info.revision.clone())),
             },
             cancel: cancel.clone(),
-            run: Box::new(move || {
+            run: Box::new(crate::catalogue::carried(move || {
                 let send = |result| {
                     if tx.send(result).is_ok() {
                         ready(job.id);
@@ -215,6 +220,7 @@ impl PreviewSession {
                             .map(|(document, opened)| {
                                 Completion::Opened(Installed {
                                     document,
+                                    engine: engine.clone(),
                                     info: Arc::new(opened),
                                 })
                             })
@@ -230,7 +236,7 @@ impl PreviewSession {
                 } else {
                     completion
                 });
-            }),
+            })),
         };
         self.queue.push(task)?;
         if opening {
@@ -257,7 +263,7 @@ impl PreviewSession {
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(RenderError::Damaged.into()),
             Ok(result) => result.and_then(|done| match done {
                 Completion::Opened(doc) => {
-                    if !doc.info.attachment_current(&self.engine)? {
+                    if !doc.info.attachment_current(&doc.engine)? {
                         return Err(PreviewError::Stale);
                     }
                     let result = PreviewResult::Opened(doc.info.clone());
@@ -407,7 +413,11 @@ impl PreviewSession {
         });
         let current = self.views.get_mut(&view).unwrap();
         current.generation = generation;
-        current.document = Some(Installed { document, info });
+        current.document = Some(Installed {
+            engine: self.engine.clone(),
+            document,
+            info,
+        });
     }
 }
 
