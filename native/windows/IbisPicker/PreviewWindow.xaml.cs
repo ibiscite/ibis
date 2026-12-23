@@ -21,7 +21,7 @@ public sealed partial class PreviewWindow : Window
     private sealed record Incoming(WinPreviewDoc Document, PreviewEngine Engine, PreviewConnection? Connection,
         PickerEngine? Origin, Action? Refresh, WinPreviewTarget Target, string? Library, ulong? Peek,
         Action<WinPreviewDoc>? Settled);
-    private sealed record OpenRequest(string? Printed, string? Find, bool Cite, PreviewWireAnchor? Handoff, Incoming? Incoming);
+    private sealed record OpenRequest(string? Printed, string? Find, bool AsksPage, PreviewWireAnchor? Handoff, Incoming? Incoming);
     private readonly PreviewOpenQueue<OpenRequest> openRequests = new();
     private bool handlingOpen;
     private PreviewEngine engine;
@@ -34,10 +34,30 @@ public sealed partial class PreviewWindow : Window
     private readonly AppBarButton backButton, forwardButton, indicator, findButton, linkReference, cite, citeThrough, share, original, zotero;
     private WinPreviewDoc? document;
     internal string? ActiveTitle => opening ? null : document?.Title;
-    private WinPreviewPage? page;
+    private WinPreviewPage? shownPage;
+    private WinPreviewPage? page
+    {
+        get => shownPage;
+        set
+        {
+            bool turned = shownPage?.Page != value?.Page;
+            shownPage = value;
+            FillPages(turned);
+        }
+    }
     private WinPreviewOutline? outline;
     private WinPreviewPlace place = new(1);
-    private WinPreviewSelection? selection;
+    private WinPreviewSelection? marked;
+    private WinPreviewSelection? selection
+    {
+        get => marked;
+        set
+        {
+            bool changed = marked?.Id != value?.Id;
+            marked = value;
+            FillPages(changed);
+        }
+    }
     private WinPreviewPoint? selectionOrigin;
     private int navigationTurn, renderTurn, matchIndex = -1;
     private CancellationTokenSource? navigation, rendering, search, loadOperation;
@@ -50,9 +70,9 @@ public sealed partial class PreviewWindow : Window
         Func<Func<PickerEngine, Task>, Task>? pickerTurn = null, Action? refreshPicker = null,
         Action<WinPreviewDoc>? settled = null,
         PickerEngine? origin = null, Func<PreviewWindow, WinPreviewDoc, bool>? registerDocument = null,
-        PreviewWireAnchor? handoff = null, ulong? peek = null, bool citeOnOpen = false)
+        PreviewWireAnchor? handoff = null, ulong? peek = null, bool asksPage = false)
     {
-        if (citeOnOpen)
+        if (asksPage)
             openRequests.Enqueue(new(null, null, true, null, null), false, null);
         this.target = target;
         this.handoff = handoff;
@@ -82,6 +102,7 @@ public sealed partial class PreviewWindow : Window
         findButton = Button("preview-find", Symbol.Find, () => ShowFind());
         linkReference = Button(null, Symbol.Link, () => _ = RunAction("link-reference"));
         AutomationProperties.SetAutomationId(linkReference, "PreviewLink");
+        AddPages();
         cite = Button("preview-cite", Symbol.Add, () => _ = RunAction("cite"));
         print = Button("preview-print", Symbol.Print, () => _ = Print(), secondary: true);
         share = Button("preview-share", Symbol.Share, () => _ = Share());
@@ -222,7 +243,7 @@ public sealed partial class PreviewWindow : Window
     {
         if (lifetime.IsCancellationRequested)
             return null;
-        bool cite = candidate.openRequests.Take()?.Cite == true;
+        bool asksPage = candidate.openRequests.Take()?.AsksPage == true;
         Incoming? incoming = null;
         if (opened.HandleKey != document?.HandleKey || (candidate.origin ?? activePicker) != origin)
         {
@@ -232,12 +253,12 @@ public sealed partial class PreviewWindow : Window
             candidate.document = null;
             candidate.ownConnection = null;
         }
-        else if (!cite && candidate.handoff is null && candidate.peekRevision is null &&
+        else if (!asksPage && candidate.handoff is null && candidate.peekRevision is null &&
             candidate.initialPage is null && candidate.initialFind is null)
             return origin;
 
         DiscardPendingOpen();
-        openRequests.Enqueue(new(candidate.initialPage, candidate.initialFind, cite, candidate.handoff, incoming),
+        openRequests.Enqueue(new(candidate.initialPage, candidate.initialFind, asksPage, candidate.handoff, incoming),
             incoming is not null || candidate.handoff is not null || candidate.peekRevision is not null ||
             candidate.initialPage is not null, cancelPageField);
         if (incoming is not null)
@@ -317,8 +338,8 @@ public sealed partial class PreviewWindow : Window
                     continue;
                 if (request.Incoming is null)
                     ApplyFind(request.Find, request.Handoff);
-                if (request.Cite)
-                    await RunAction("cite", toPage: request.Handoff is { } source ? PreviewEngine.Place(source.Place).Page : null);
+                if (request.AsksPage)
+                    AskPages(Word("reader-printed-tip"));
             }
         }
         catch (OperationCanceledException) { }
@@ -399,7 +420,7 @@ public sealed partial class PreviewWindow : Window
         findButton.IsEnabled = document is not null;
         backButton.IsEnabled = back.Count > 0;
         forwardButton.IsEnabled = forward.Count > 0;
-        cite.IsEnabled = citeThrough.IsEnabled = CanCite;
+        cite.IsEnabled = citeThrough.IsEnabled = pages.IsEnabled = since.IsEnabled = CanCite;
         linkReference.Visibility = document?.LinkLabel is null ? Visibility.Collapsed : Visibility.Visible;
         if (document?.LinkLabel is { } label)
         {

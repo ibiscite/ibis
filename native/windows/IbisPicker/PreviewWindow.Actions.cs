@@ -156,13 +156,20 @@ public sealed partial class PreviewWindow
             args.Handled = true;
             return;
         }
+        bool typing = pages.FocusState != FocusState.Unfocused;
         if (args.Key == VirtualKey.Escape)
         {
-            if (FindBar.Visibility == Visibility.Visible)
+            if (typing)
+                Viewport.Focus(FocusState.Programmatic);
+            else if (FindBar.Visibility == Visibility.Visible)
                 HideFind();
             else
                 Close();
         }
+        else if (typing && args.Key == VirtualKey.Enter && CanCite)
+            _ = RunAction("cite");
+        else if (typing)
+            return;
         else if (control && args.Key == VirtualKey.C && selection is not null)
             _ = RunAction("copy");
         else if (args.Key == VirtualKey.Enter && FindField.FocusState != FocusState.Unfocused)
@@ -796,7 +803,7 @@ public sealed partial class PreviewWindow
         }
     }
 
-    private async Task RunAction(string action, uint? toPage = null, bool quiet = false)
+    private async Task RunAction(string action, bool quiet = false)
     {
         if (document is not { Doc: > 0 } opened || cancelPageField is not null)
             return;
@@ -807,10 +814,9 @@ public sealed partial class PreviewWindow
                 await ReviewPassage(opened, selected.Id, null);
                 return;
             }
-            int revision = openRequests.Revision;
-            uint physical = toPage ?? place.Page;
-            ulong? selectionId = action is "copy" or "copy-with-citation" or "cite-selection" or "share" ? selection?.Id : null;
-            var reply = await engine.ActionReply(opened.Doc, action, physical, null, selectionId, lifetime.Token);
+            uint physical = place.Page;
+            ulong? selectionId = action is "copy" or "copy-with-citation" or "cite" or "share" ? selection?.Id : null;
+            var reply = await engine.ActionReply(opened.Doc, action, physical, TypedPages(action), selectionId, lifetime.Token);
             if (lifetime.IsCancellationRequested || !opened.SameHandle(document))
                 return;
             if (reply is PreviewWireReplyLinked linked && linked.Doc == opened.Doc)
@@ -826,28 +832,6 @@ public sealed partial class PreviewWindow
             if (reply is not PreviewWireReplyEffect { Value: { } answer } first)
                 throw new IOException(Word("invalidFrame"));
             Relabel(first.Relabeled);
-            while (answer is PreviewWireEffectAsk ask)
-            {
-                if (revision != openRequests.Revision)
-                    return;
-                uint unknown = checked((uint)ask.Page);
-                // The number is read off that page, so it has to be in view.
-                if (place.Page != unknown)
-                    await Navigate(new(unknown), jump: true);
-                if (revision != openRequests.Revision)
-                    return;
-                string question = ask.Problem is { } problem ? $"{problem}\n{ask.Question}" : ask.Question;
-                if (await AskPageField(question, Word("preview-use-printed-page")) is not { } printed ||
-                    revision != openRequests.Revision)
-                    return;
-                var next = await engine.ActionReply(opened.Doc, "answer-page", unknown, printed, null, lifetime.Token);
-                if (lifetime.IsCancellationRequested || !opened.SameHandle(document))
-                    return;
-                if (next is not PreviewWireReplyEffect { Value: { } led } effect)
-                    throw new IOException(Word("invalidFrame"));
-                Relabel(effect.Relabeled);
-                answer = led;
-            }
             switch (answer)
             {
                 case PreviewWireEffectCopy shared when action == "share":
@@ -863,6 +847,9 @@ public sealed partial class PreviewWindow
                     Clipboard.SetContent(data);
                     Clipboard.Flush();
                     SetNotice(Word("preview-copied"));
+                    break;
+                case PreviewWireEffectPage { Problem: var wanted }:
+                    AskPages(wanted);
                     break;
                 case PreviewWireEffectAdded:
                     refreshPicker?.Invoke();
@@ -911,7 +898,7 @@ public sealed partial class PreviewWindow
                     UpdateActions();
                     SetNotice(Word("preview-error-unavailable"));
                     break;
-                case PreviewWireEffectNone or PreviewWireEffectAsk or PreviewWireEffectCopy:
+                case PreviewWireEffectNone or PreviewWireEffectCopy:
                     break;
                 default:
                     ShowProblem(Word("requestFailed"));

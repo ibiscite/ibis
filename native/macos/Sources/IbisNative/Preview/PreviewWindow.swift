@@ -13,20 +13,23 @@ final class PreviewReader: ObservableObject {
     @Published private(set) var words: [String: String] = [:]
     @Published private(set) var outline: [PreviewOutline.Entry] = []
     @Published private(set) var outlineInferred = false
-    @Published private(set) var pageInfo: [Int: PreviewPageInfo] = [:]
-    @Published private(set) var current = PreviewPlace(page: 1)
+    @Published private(set) var pageInfo: [Int: PreviewPageInfo] = [:] { didSet { fillPages() } }
+    @Published private(set) var current = PreviewPlace(page: 1) {
+        didSet { fillPages(again: current.page != oldValue.page) }
+    }
     @Published private(set) var jump: PreviewCanvasJump?
     @Published private(set) var matches: [PreviewMatches.Hit] = []
     @Published private(set) var currentMatch: Int?
     @Published private(set) var searching = false
-    @Published private(set) var selection: PreviewSelection?
-    @Published private var savedMarks: [PreviewWireSelectionPage] = []
-    struct PagePrompt {
-        let page: Int
-        let question: String
-        let problem: String?
+    @Published private(set) var selection: PreviewSelection? {
+        didSet { fillPages(again: selection?.id != oldValue?.id) }
     }
-    @Published private(set) var prompt: PagePrompt?
+    /// The page field beside Cite. What a person types stays until the page or the selection changes.
+    @Published var pages = ""
+    private var filledPages = ""
+    /// Goes up when Cite needs something typed there.
+    @Published private(set) var pagesWanted = 0
+    @Published private var savedMarks: [PreviewWireSelectionPage] = []
     @Published private(set) var status: String?
     @Published private(set) var back: [PreviewPlace] = []
     @Published private(set) var forward: [PreviewPlace] = []
@@ -68,6 +71,8 @@ final class PreviewReader: ObservableObject {
     private var nextJump = 0
     private var compactOpening = false
     var didOpen: ((PreviewDocumentInfo) -> Void)?
+    /// Quick Look has no page field, so its window asks.
+    var asksInWindow: (() -> Void)?
     weak var window: NSWindow?
 
     init(client: PreviewClient, request: PreviewOpenRequest, title: String = "", find: String? = nil,
@@ -143,7 +148,7 @@ final class PreviewReader: ObservableObject {
                     self.loadOutline()
                     self.loadMarks()
                 }
-                self.applyOpen(self.takeOpenRequest(), find: self.initialQuery, reopening: false)
+                self.applyOpen(self.request, find: self.initialQuery, reopening: false)
                 if document.linkLabel != nil {
                     self.restoreTask = Task { [weak self] in
                         guard let reply = try? await client.act(.restoreLink, page: document.openAt.page,
@@ -184,7 +189,6 @@ final class PreviewReader: ObservableObject {
         marksTask?.cancel()
         linking?.cancel()
         linking = nil
-        cancelPage()
         if let document {
             let place = current
             let remember = rememberPlace && !compactOpening
@@ -208,17 +212,11 @@ final class PreviewReader: ObservableObject {
             || (fromPicker && !connectedPicker())
     }
 
-    func takeOpenRequest() -> PreviewOpenRequest {
-        defer { request.pendingCitation = nil }
-        return request
-    }
-
     func applyOpen(_ request: PreviewOpenRequest, find: String?, reopening: Bool) {
         if reopening, let anchor = request.handoff {
             pageLookupTask?.cancel()
             actTask?.cancel()
             actTask = nil
-            cancelPage()
             document?.anchor = anchor
             currentMatch = nil
             move(to: PreviewPlace(anchor.place))
@@ -232,10 +230,7 @@ final class PreviewReader: ObservableObject {
             self.printed = printed
             goToPrinted()
         }
-        if let page = request.pendingCitation {
-            // The engine asks again, now for this window.
-            act(.cite, at: page)
-        }
+        if request.asksPage { askPages(PickerWords.text(.readerPrintedTip)) }
     }
 
     /// Not through `act`, which would refuse the citation that opened this window.
@@ -276,7 +271,7 @@ final class PreviewReader: ObservableObject {
     func page(_ number: Int, in doc: PreviewDocumentHandle) async throws -> PreviewCanvasPage {
         let value = try await client.page(number, in: doc)
         try Task.checkCancellation()
-        if document?.doc == doc, pageInfo[number]?.indicator != value.indicator {
+        if document?.doc == doc, pageInfo[number] != value {
             pageInfo[number] = value
         }
         return value.canvas
@@ -438,8 +433,7 @@ final class PreviewReader: ObservableObject {
         return true
     }
 
-    /// Goes on with the citation that asked for the link. It waits for the
-    /// sheet to close, because the page question can't appear above it.
+    /// Goes on with the citation that asked for the link, once the sheet closed.
     func linkClosed() {
         guard resumesAfterLink else { return }
         resumesAfterLink = false
@@ -486,15 +480,34 @@ final class PreviewReader: ObservableObject {
         return menu.items.isEmpty ? nil : menu
     }
 
-    func act(_ action: PreviewAction, withSelection: Bool = false, printed answer: String? = nil,
-             mark: UInt64? = nil, note: String? = nil, review: PreviewWireReview? = nil,
-             at destination: Int? = nil) {
+    private func fillPages(again: Bool = false) {
+        let known = selection?.pages ?? pageInfo[current.page]?.label ?? ""
+        if again || pages == filledPages { pages = known }
+        filledPages = known
+    }
+
+    private func askPages(_ problem: String) {
+        status = problem
+        pagesWanted += 1
+    }
+
+    /// The pages from the last citation through this one, for the page field.
+    var throughPages: String? { selection == nil ? pageInfo[current.page]?.through : nil }
+
+    func cite() { act(.cite, withSelection: true) }
+
+    func act(_ action: PreviewAction, withSelection: Bool = false,
+             mark: UInt64? = nil, note: String? = nil, review: PreviewWireReview? = nil) {
         guard let document, actTask == nil, linking == nil else { return }
         let selected = withSelection ? selection?.id : mark
-        let page = destination ?? current.page
+        let page = current.page
+        // Left out, the core cites the number it has. Quick Look has no field, so it always leaves it out.
+        let cites = [.cite, .citeThrough, .copyWithCitation].contains(action)
+        let filled = pages == filledPages && (!pages.isEmpty || (selection == nil && pageInfo[page] == nil))
+        let typed = cites && !compactOpening && !filled ? pages : nil
         actTask = Task { [weak self, client] in
             do {
-                let reply = try await client.act(action, page: page, printed: answer,
+                let reply = try await client.act(action, page: page, printed: typed,
                                                   selection: selected, note: note, review: review, in: document.doc)
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 self.actTask = nil
@@ -504,12 +517,8 @@ final class PreviewReader: ObservableObject {
                 if case .none = effect, action == .zotero {
                     self.document?.zotero = false
                     self.status = self.word("error-unavailable")
-                } else if case .ask(let unknown, let problem, let question) = effect {
-                    if problem == nil { self.printed = "" }
-                    let unknown = Int(unknown)
-                    // The number is read off that page, so it has to be in view.
-                    if unknown != self.current.page { self.move(to: PreviewPlace(page: unknown)) }
-                    self.prompt = PagePrompt(page: unknown, question: question, problem: problem)
+                } else if case .page(let problem) = effect {
+                    if let asksInWindow = self.asksInWindow { asksInWindow() } else { self.askPages(problem) }
                 } else {
                     await self.perform(effect, quiet: action == .highlight)
                 }
@@ -520,19 +529,6 @@ final class PreviewReader: ObservableObject {
             }
         }
     }
-
-    func takePage() -> PagePrompt? {
-        defer { prompt = nil }
-        return prompt
-    }
-
-    func confirmPage() {
-        let value = printed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty, let asked = takePage() else { return }
-        act(.answerPage, printed: value, at: asked.page)
-    }
-
-    func cancelPage() { prompt = nil }
 
     func opensFullPreview(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.option, .shift, .command, .control])
@@ -618,7 +614,7 @@ final class PreviewReader: ObservableObject {
                 sharing.show(url, relativeTo: CGRect(x: view.bounds.midX, y: view.bounds.maxY - 40, width: 1, height: 1),
                              of: view) { [weak self] in self?.offerSave(url, name: name) }
             }
-        case .ask, .none: break
+        case .none, .page: break
         }
     }
 
@@ -699,7 +695,7 @@ final class PreviewReader: ObservableObject {
         case "zoom-in": changeZoom(1.2)
         case "zoom-out": changeZoom(1 / 1.2)
         case "zoom-reset": zoom = .fitWidth
-        case "cite-page" where canCite: act(.cite)
+        case "cite-page" where canCite: cite()
         case "cite-through-page" where canCite: act(.citeThrough)
         case "sidebar": columns = columns == .detailOnly ? .all : .detailOnly
         case "print" where isReady: act(.print)
@@ -779,7 +775,7 @@ final class PreviewWindow: NSWindowController, NSWindowDelegate {
             candidate.window?.contentViewController = nil
             if let content { window?.keepSize(showing: content) }
         } else {
-            reader.applyOpen(incoming.takeOpenRequest(), find: incoming.initialQuery, reopening: true)
+            reader.applyOpen(incoming.request, find: incoming.initialQuery, reopening: true)
             incoming.close(rememberPlace: false)
             incoming.window = nil
         }
@@ -849,17 +845,6 @@ private struct PreviewRoot: View {
         }
         .onChange(of: reader.showFind) { _, showing in
             if !showing { reader.find("") }
-        }
-        .alert(reader.prompt?.question ?? "", isPresented: Binding(
-            // Both buttons dismiss the alert. Only the cancel button discards the request.
-            get: { reader.prompt != nil }, set: { _ in }
-        )) {
-            TextField(PickerWords.text(.readerPrintedPage), text: $reader.printed)
-            Button(reader.word("use-page"), action: reader.confirmPage)
-                .disabled(reader.printed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Button(PickerWords.text(.cancel), role: .cancel, action: reader.cancelPage)
-        } message: {
-            if let problem = reader.prompt?.problem { Text(problem) }
         }
         .popover(isPresented: $reader.showGo) {
             VStack(alignment: .leading) {
@@ -981,12 +966,38 @@ private struct PreviewRoot: View {
             if let label = reader.document?.linkLabel {
                 Button(label) { reader.act(.linkReference) }
             }
-            Button(reader.word("cite")) { reader.act(.cite) }.disabled(!reader.canCite)
+            PreviewCitePages(reader: reader)
+            Button(reader.word("cite"), action: reader.cite).disabled(!reader.canCite)
         }
         .padding(DesignTokens.gapRelated)
         .background(.regularMaterial)
     }
 
+}
+
+/// The page field beside Cite, already filled when the page's number is known.
+private struct PreviewCitePages: View {
+    @ObservedObject var reader: PreviewReader
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: DesignTokens.gapTight) {
+            if let through = reader.throughPages, through != reader.pages {
+                Button(through) { reader.pages = through }
+                    .buttonStyle(.link)
+                    .help(reader.word("since-cited"))
+                    .accessibilityHint(reader.word("since-cited"))
+            }
+            TextField(PickerWords.text(.readerPrintedPage), text: $reader.pages)
+                .textFieldStyle(.roundedBorder)
+                .monospacedDigit()
+                .frame(width: 110)
+                .focused($focused)
+                .onSubmit { if reader.canCite { reader.cite() } }
+        }
+        .disabled(!reader.canCite)
+        .onChange(of: reader.pagesWanted, initial: true) { if reader.pagesWanted > 0 { focused = true } }
+    }
 }
 
 private struct PreviewThumbnail: View {

@@ -907,7 +907,7 @@ fn cite_joins_restore_and_gets_its_own_reply() {
     for action in [
         Action::LinkReference,
         Action::CiteThrough,
-        Action::CiteSelection,
+        Action::Cite,
         Action::CopyWithCitation,
     ] {
         let mut view = f.view();
@@ -1288,6 +1288,7 @@ fn citing_through_keeps_the_start_and_a_typed_number_is_the_pages() {
     };
     // Citing through needs both numbers. Typing this page's gives it.
     assert!(refused(call(Action::CiteThrough, 2, None).unwrap()));
+    assert!(refused(call(Action::Cite, 2, None).unwrap()));
     assert!(refused(call(Action::Cite, 2, Some("chap.")).unwrap()));
     // An empty field cites the work alone.
     assert!(!copied(call(Action::Cite, 2, Some(" ")).unwrap()).contains("p."));

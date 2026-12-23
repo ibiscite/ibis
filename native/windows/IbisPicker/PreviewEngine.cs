@@ -23,7 +23,7 @@ internal sealed record WinPreviewOutline(WinPreviewBookmark[] Entries, bool Infe
 internal sealed record WinPreviewHit(WinPreviewPlace Place, WinPreviewRect[] Rects, string Snippet);
 internal sealed record WinPreviewFind(WinPreviewHit[] Hits, uint SearchedPages, bool Done);
 internal sealed record WinPreviewRects(uint Page, WinPreviewRect[] Rects);
-internal sealed record WinPreviewSelection(ulong Id, string Text, WinPreviewRects[] RectsByPage, string? From, string? To, uint? UnknownPage);
+internal sealed record WinPreviewSelection(ulong Id, string Text, WinPreviewRects[] RectsByPage, string Pages);
 internal sealed class PreviewFailure(PreviewWireReplyFailure failure) : IOException(failure.Error)
 {
     internal PreviewWireReplyFailure Failure { get; } = failure;
@@ -80,7 +80,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
 
     internal static WinPreviewPlace Place(PdfRenderPreviewPlace place) => WinPreviewPlace.From(place);
     internal static WinPreviewPage Page(PreviewWirePageReply page) => new(checked((uint)page.Page),
-        checked((int)page.Width), checked((int)page.Height), checked((int)page.Rotation), page.Label, page.Indicator, page.Description);
+        checked((int)page.Width), checked((int)page.Height), checked((int)page.Rotation), page.Label, page.Through, page.Indicator, page.Description);
     internal static WinPreviewRect Rect(PdfRenderPreviewRect rect) => new(checked((int)rect.Left),
         checked((int)rect.Top), checked((int)rect.Right), checked((int)rect.Bottom));
     internal static WinPreviewHit Hit(PreviewWireHit hit) => new(Place(hit.Place), hit.Rects.Select(Rect).ToArray(), hit.Snippet);
@@ -157,7 +157,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
         {
             PreviewWireReplySelection { Value: { } value } => new(value.Id, value.Text, value.RectsByPage.Select(rects =>
                 new WinPreviewRects(checked((uint)rects.Page), rects.Rects.Select(Rect).ToArray())).ToArray(),
-                value.From, value.To, checked((uint?)value.UnknownPage)),
+                value.Pages),
             PreviewWireReplyEmpty => null,
             _ => throw InvalidReply(),
         };

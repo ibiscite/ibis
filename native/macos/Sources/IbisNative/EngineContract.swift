@@ -5499,10 +5499,8 @@ struct PreviewWireActRequest: Codable, Hashable, Sendable {
 enum PreviewWireAction: String, Codable, Hashable, Sendable {
     case restoreLink = "restore-link"
     case linkReference = "link-reference"
-    case cite = "cite"
     case copy = "copy"
     case copyWithCitation = "copy-with-citation"
-    case citeSelection = "cite-selection"
     case share = "share"
     case print = "print"
     case readPage = "read-page"
@@ -5511,6 +5509,7 @@ enum PreviewWireAction: String, Codable, Hashable, Sendable {
     case exportPassages = "export-passages"
     case open = "open"
     case zotero = "zotero"
+    case cite = "cite"
     case citeThrough = "cite-through"
     case resume = "resume"
 }

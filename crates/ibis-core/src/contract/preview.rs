@@ -101,6 +101,7 @@ pub struct PreviewShortcut {
 pub enum PreviewAction {
     RestoreLink,
     LinkReference,
+    /// The selection's pages, or this page.
     Cite,
     /// From the page cited last through this one.
     CiteThrough,
@@ -108,7 +109,6 @@ pub enum PreviewAction {
     Resume,
     Copy,
     CopyWithCitation,
-    CiteSelection,
     Share,
     Print,
     ReadPage,
@@ -122,10 +122,7 @@ pub enum PreviewAction {
 impl PreviewAction {
     /// Whether it ends in a citation, which needs a linked reference.
     pub fn cites(self) -> bool {
-        matches!(
-            self,
-            Self::Cite | Self::CiteThrough | Self::CiteSelection | Self::CopyWithCitation
-        )
+        matches!(self, Self::Cite | Self::CiteThrough | Self::CopyWithCitation)
     }
 }
 

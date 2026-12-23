@@ -5389,7 +5389,7 @@ public sealed partial record PreviewWireActRequest(
     [property: JsonPropertyName("selection")] ulong? Selection = null);
 
 [JsonConverter(typeof(PreviewWireActionConverter))]
-public enum PreviewWireAction { RestoreLink, LinkReference, Cite, Copy, CopyWithCitation, CiteSelection, Share, Print, ReadPage, Highlight, Passages, ExportPassages, Open, Zotero, CiteThrough, Resume }
+public enum PreviewWireAction { RestoreLink, LinkReference, Copy, CopyWithCitation, Share, Print, ReadPage, Highlight, Passages, ExportPassages, Open, Zotero, Cite, CiteThrough, Resume }
 
 internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireAction>
 {
@@ -5397,10 +5397,8 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
     {
         "restore-link" => PreviewWireAction.RestoreLink,
         "link-reference" => PreviewWireAction.LinkReference,
-        "cite" => PreviewWireAction.Cite,
         "copy" => PreviewWireAction.Copy,
         "copy-with-citation" => PreviewWireAction.CopyWithCitation,
-        "cite-selection" => PreviewWireAction.CiteSelection,
         "share" => PreviewWireAction.Share,
         "print" => PreviewWireAction.Print,
         "read-page" => PreviewWireAction.ReadPage,
@@ -5409,6 +5407,7 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         "export-passages" => PreviewWireAction.ExportPassages,
         "open" => PreviewWireAction.Open,
         "zotero" => PreviewWireAction.Zotero,
+        "cite" => PreviewWireAction.Cite,
         "cite-through" => PreviewWireAction.CiteThrough,
         "resume" => PreviewWireAction.Resume,
         _ => null,
@@ -5418,10 +5417,8 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
     {
         PreviewWireAction.RestoreLink => "restore-link",
         PreviewWireAction.LinkReference => "link-reference",
-        PreviewWireAction.Cite => "cite",
         PreviewWireAction.Copy => "copy",
         PreviewWireAction.CopyWithCitation => "copy-with-citation",
-        PreviewWireAction.CiteSelection => "cite-selection",
         PreviewWireAction.Share => "share",
         PreviewWireAction.Print => "print",
         PreviewWireAction.ReadPage => "read-page",
@@ -5430,6 +5427,7 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         PreviewWireAction.ExportPassages => "export-passages",
         PreviewWireAction.Open => "open",
         PreviewWireAction.Zotero => "zotero",
+        PreviewWireAction.Cite => "cite",
         PreviewWireAction.CiteThrough => "cite-through",
         PreviewWireAction.Resume => "resume",
         _ => throw new JsonException($"Unknown PreviewWireAction {value}"),

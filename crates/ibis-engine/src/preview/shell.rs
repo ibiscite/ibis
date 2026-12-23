@@ -177,7 +177,7 @@ fn commands() -> Vec<PreviewCommand> {
             Needs::Text,
             true,
         ),
-        (Action::CiteSelection, "preview-cite-selection", Needs::Selection, true),
+        (Action::Cite, "preview-cite-selection", Needs::Selection, true),
         (Action::CiteThrough, "preview-cite-through-page", Needs::Page, true),
         (Action::Highlight, "preview-highlight", Needs::Selection, false),
         (Action::ReadPage, "preview-page-text", Needs::Page, false),
@@ -253,8 +253,7 @@ fn words() -> Vec<PreviewCatalogueWord> {
         "preview-page-loading",
         "preview-page-failed",
         "preview-page-thumbnail",
-        "preview-use-printed-page",
-        "preview-use-page",
+        "preview-since-cited",
         "preview-page-indicator",
         "preview-page-unknown",
         "preview-page-uncitable",
@@ -1589,7 +1588,7 @@ impl View {
                 };
                 return ready(effect(uri.map_or(Effect::None {}, |uri| Effect::Uri { uri })));
             }
-            Action::Cite | Action::CiteThrough | Action::CiteSelection | Action::CopyWithCitation => {}
+            Action::Cite | Action::CiteThrough | Action::CopyWithCitation => {}
         }
         let item = info.source.reference.clone().ok_or(ErrorCode::BadInput)?;
         let (first, last) = selection.map_or((page, page), |selection| (selection.first, selection.last));
@@ -1609,7 +1608,10 @@ impl View {
                 let through = through.is_some_and(|pages| pages.replace('–', "-") == typed.replace('–', "-"));
                 (if through { from } else { first }, Some(read(typed)))
             }
-            (_, None) => (first, self.range(first, last).map(|pages| read(&pages))),
+            (_, None) => match self.range(first, last) {
+                Some(pages) => (first, Some(read(&pages))),
+                None => return ready(refused("reader-printed-tip")),
+            },
         };
         let Ok(locator) = locator.transpose() else {
             return ready(refused("preview-page-not-citable"));
@@ -2282,7 +2284,7 @@ mod tests {
         };
         let act = |name, page| decode(serde_json::json!({"doc":1,"action":name,"page":page})).unwrap();
         assert!(matches!(
-            view.act(act("cite-through", 2), &mut cx).unwrap(),
+            view.act(act("cite", 2), &mut cx).unwrap(),
             Reply::Effect {
                 value: Effect::Page { .. },
                 ..

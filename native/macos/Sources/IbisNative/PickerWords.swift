@@ -961,9 +961,8 @@ enum PickerWord {
     case previewShare
     case previewShortcuts
     case previewSidebar
+    case previewSinceCited
     case previewTryAgain
-    case previewUsePage
-    case previewUsePrintedPage
     case previewWindow
     case previewZoom
     case previewZoomIn
@@ -1998,9 +1997,8 @@ enum PickerWords {
             .previewShare: "مشاركة",
             .previewShortcuts: "في المعاينة",
             .previewSidebar: "إظهار الشريط الجانبي أو إخفاؤه",
+            .previewSinceCited: "من آخر استشهاد لك حتى هذه الصفحة",
             .previewTryAgain: "حاول مجددًا",
-            .previewUsePage: "استخدم للصفحات المجاورة",
-            .previewUsePrintedPage: "استخدم للصفحات المجاورة",
             .previewWindow: "معاينة",
             .previewZoom: "التكبير والتصغير",
             .previewZoomIn: "تكبير",
@@ -2967,9 +2965,8 @@ enum PickerWords {
             .previewShare: "Share",
             .previewShortcuts: "In Preview",
             .previewSidebar: "Toggle Sidebar",
+            .previewSinceCited: "From your last citation through this page",
             .previewTryAgain: "Try Again",
-            .previewUsePage: "Use for Nearby Pages",
-            .previewUsePrintedPage: "Use for Nearby Pages",
             .previewWindow: "Preview",
             .previewZoom: "Zoom",
             .previewZoomIn: "Zoom In",
@@ -3936,9 +3933,8 @@ enum PickerWords {
             .previewShare: "Compartir",
             .previewShortcuts: "En la vista previa",
             .previewSidebar: "Mostrar u ocultar la barra lateral",
+            .previewSinceCited: "Desde tu última cita hasta esta página",
             .previewTryAgain: "Volver a intentarlo",
-            .previewUsePage: "Usar para páginas cercanas",
-            .previewUsePrintedPage: "Usar para páginas cercanas",
             .previewWindow: "Vista previa",
             .previewZoom: "Zoom",
             .previewZoomIn: "Acercar",
@@ -4905,9 +4901,8 @@ enum PickerWords {
             .previewShare: "共有",
             .previewShortcuts: "プレビュー内",
             .previewSidebar: "サイドバーを表示／非表示",
+            .previewSinceCited: "前回の引用箇所からこのページまで",
             .previewTryAgain: "再試行",
-            .previewUsePage: "前後のページに適用",
-            .previewUsePrintedPage: "前後のページに適用",
             .previewWindow: "プレビュー",
             .previewZoom: "ズーム",
             .previewZoomIn: "拡大",
@@ -5874,9 +5869,8 @@ enum PickerWords {
             .previewShare: "共享",
             .previewShortcuts: "在预览中",
             .previewSidebar: "显示或隐藏边栏",
+            .previewSinceCited: "从上次引用处到此页",
             .previewTryAgain: "重试",
-            .previewUsePage: "用于相邻页面",
-            .previewUsePrintedPage: "用于相邻页面",
             .previewWindow: "预览",
             .previewZoom: "缩放",
             .previewZoomIn: "放大",

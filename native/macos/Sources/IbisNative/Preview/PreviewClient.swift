@@ -8,7 +8,8 @@ struct PreviewOpenRequest {
     var libraryFile: String? = nil
     var peek: UInt64? = nil
     var handoff: PreviewWireAnchor? = nil
-    var pendingCitation: Int? = nil
+    /// Quick Look was to cite a page whose number only a person can read.
+    var asksPage = false
 
     func withLibraryFallback(_ path: String?) -> Self {
         if case .file = target { return self }
@@ -84,11 +85,13 @@ struct PreviewDocumentInfo {
     }
 }
 
-struct PreviewPageInfo {
+struct PreviewPageInfo: Equatable {
     let page: Int
     let width: Int
     let height: Int
     let label: String?
+    /// From where the last citation began through this page.
+    let through: String?
     let indicator: String
     let description: String
 
@@ -97,6 +100,7 @@ struct PreviewPageInfo {
         width = Int(page.width)
         height = Int(page.height)
         label = page.label
+        through = page.through
         indicator = page.indicator
         description = page.description
     }
@@ -155,6 +159,7 @@ struct PreviewSelection {
     let id: UInt64
     let text: String
     let rectsByPage: [PreviewWireSelectionPage]
+    let pages: String
 }
 
 typealias PreviewAction = PreviewWireAction
@@ -317,7 +322,7 @@ struct PreviewClient: Sendable {
         let params = PreviewWireSelectRequest(doc: doc.id, from: point(drag.from), mode: mode, to: point(drag.to))
         switch try await requestPreviewSelect(params, document: doc) {
         case .selection(let value):
-            return PreviewSelection(id: value.id, text: value.text, rectsByPage: value.rectsByPage)
+            return PreviewSelection(id: value.id, text: value.text, rectsByPage: value.rectsByPage, pages: value.pages)
         case .empty: return nil
         default: throw PreviewClientError.invalidReply
         }

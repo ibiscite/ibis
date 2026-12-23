@@ -82,16 +82,14 @@ final class EngineClientTests: XCTestCase {
               result='{"kind":"linked","doc":2,"reference":{"library":"atlas","key":"tides"},"resume":true,"title":"Tides","zotero":false}' ;;
             *'"preview/act"'*)
               case "$request" in *'"page":7'*) ;; *) exit 7 ;; esac
-              ask='{"kind":"ask","page":7,"question":"What number is printed?"'
               case "$request" in
                 *'"action":"passages"'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"passages","pages":[],"text":""}}' ;;
                 *'"action":"resume"'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"added"}}' ;;
                 *'"doc":2'*) result='{"kind":"link","value":{"cancel_label":"Cancel","confirm_enabled":true,"confirm_label":"Link","count_label":"","create_enabled":true,"create_label":"Create","create_selected":true,"doc":2,"empty":"","query":"","rows":[],"search_label":"Find","title":"Link","turn":1}}' ;;
-                *'"action":"cite"'*) result='{"kind":"effect","relabeled":[],"value":'"$ask"'}}' ;;
                 *'"printed":"xiv"'*)
                   touch remembered
                   result='{"kind":"effect","relabeled":[{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","indicator":"xiv","description":"Page xiv"}],"value":{"kind":"added"}}' ;;
-                *'"action":"answer-page"'*) result='{"kind":"effect","relabeled":[],"value":'"$ask"',"problem":"Not a page number"}}' ;;
+                *'"printed":"chap."'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"page","problem":"Not a page number"}}' ;;
                 *) exit 6 ;;
               esac ;;
             *cancel.pdf*)
@@ -115,17 +113,6 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
-    func testACitationWaitingInTheQuickLookIsAskedForInANewWindow() async throws {
-        let fixture = try Fixture()
-        let client = try previewClient(fixture)
-        let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("atlas.pdf")), pendingCitation: 7)
-        let reader = PreviewReader(client: client, request: request, connectedPicker: { true })
-        reader.open()
-        try await eventually(observed: reader.status) { reader.prompt?.page == 7 }
-        reader.close()
-    }
-
-    @MainActor
     func testTheCitationGoesOnOnceItsPDFIsLinked() async throws {
         let fixture = try Fixture()
         let client = try previewClient(fixture)
@@ -133,7 +120,7 @@ final class EngineClientTests: XCTestCase {
         var added = 0
         let reader = PreviewReader(client: client, request: request, connectedPicker: { true }, citeAdded: { added += 1 })
         reader.setDocument(try await client.open(request), compact: true)
-        reader.applyOpen(reader.takeOpenRequest(), find: nil, reopening: false)
+        reader.applyOpen(reader.request, find: nil, reopening: false)
         reader.act(.cite)
         try await eventually(observed: reader.status) { reader.linking != nil }
         reader.linking?.send(.confirm, visibleTurn: 1)
@@ -148,26 +135,27 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
-    func testPreviewConfirmationSurvivesAlertDismissal() async throws {
+    func testThePageFieldKeepsWhatIsTypedAndTakesTheNumberOnceKnown() async throws {
         let fixture = try Fixture()
         let client = try previewClient(fixture)
-        let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("atlas.pdf")), pendingCitation: 7)
+        let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("atlas.pdf")))
         var added = 0
         let reader = PreviewReader(client: client, request: request, connectedPicker: { true }, citeAdded: { added += 1 })
         reader.setDocument(try await client.open(request), compact: true)
-        reader.applyOpen(reader.takeOpenRequest(), find: nil, reopening: false)
-        try await eventually(observed: reader.status) { reader.prompt?.page == 7 }
-        XCTAssertNil(reader.prompt?.problem)
-        reader.printed = "page 14"
-        reader.confirmPage()
-        try await eventually(observed: reader.status) { reader.prompt?.problem != nil }
-        XCTAssertEqual(reader.printed, "page 14")
-        reader.printed = "xiv"
-        reader.confirmPage()
-        reader.cancelPage()
-        reader.confirmPage()
+        XCTAssertEqual(reader.pages, "")
+        reader.pages = "chap."
+        reader.cite()
+        try await eventually(observed: reader.status) { reader.pagesWanted == 1 }
+        XCTAssertEqual(reader.status, "Not a page number")
+        XCTAssertEqual(reader.pages, "chap.")
+        reader.pages = "xiv"
+        reader.cite()
         try await eventually(observed: reader.status) { added == 1 && reader.pageInfo[7]?.label == "xiv" }
-        XCTAssertNil(reader.prompt)
+        XCTAssertEqual(reader.pages, "xiv")
+        // Typed text goes away with its page.
+        reader.pages = "xiv-xv"
+        reader.move(to: PreviewPlace(page: 8))
+        XCTAssertEqual(reader.pages, "")
     }
 
     @MainActor
