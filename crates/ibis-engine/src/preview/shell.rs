@@ -3,12 +3,12 @@ pub(super) mod link;
 use crate::picker::connection::{LibrarySession, Selection as LibrarySelection};
 
 use super::contract::{
-    PreviewActRequest as Act, PreviewAction as Action, PreviewAnchor, PreviewCatalogueWord, PreviewDocument as Opened,
-    PreviewEffect as Effect, PreviewFindMode as FindMode, PreviewFindRequest as Find, PreviewHit, PreviewHits,
-    PreviewOpenRequest as Open, PreviewOutline, PreviewPageReply, PreviewPageRequest as PageRequest,
-    PreviewPlaceRequest as Place, PreviewPoint as Point, PreviewReply as Reply, PreviewSelectRequest as Select,
-    PreviewSelection, PreviewSelectionMode as Mode, PreviewSelectionPage, PreviewTargetRequest as Target, PreviewTile,
-    PreviewTileRequest as TileRequest,
+    PreviewActRequest as Act, PreviewAction as Action, PreviewAnchor, PreviewCatalogueWord, PreviewCommand,
+    PreviewCommandNeeds, PreviewDocument as Opened, PreviewEffect as Effect, PreviewFindMode as FindMode,
+    PreviewFindRequest as Find, PreviewHit, PreviewHits, PreviewOpenRequest as Open, PreviewOutline, PreviewPageReply,
+    PreviewPageRequest as PageRequest, PreviewPlaceRequest as Place, PreviewPoint as Point, PreviewReply as Reply,
+    PreviewSelectRequest as Select, PreviewSelection, PreviewSelectionMode as Mode, PreviewSelectionPage,
+    PreviewTargetRequest as Target, PreviewTile, PreviewTileRequest as TileRequest,
 };
 use super::*;
 use crate::{
@@ -23,6 +23,7 @@ use ibis_core::contract::{
 use ibis_sources::pdf::citable_label;
 use serde_json::Value;
 use std::{collections::BTreeMap, io::Write, sync::OnceLock};
+use unicode_segmentation::UnicodeSegmentation as _;
 
 const SEARCH_PAGES: u32 = 2;
 const LABEL_SEARCH_PAGES: u32 = 64;
@@ -36,7 +37,7 @@ enum ReplyTo {
         library_file: Option<PathBuf>,
         standalone_file: Option<PathBuf>,
         peek: Option<u64>,
-        handoff: Option<Box<PreviewAnchor>>,
+        handoff: Option<Box<IssuedAnchor>>,
     },
     Page,
     Text,
@@ -79,7 +80,7 @@ struct View {
     leases: BTreeMap<u64, TileLease>,
     selection: Option<Selection>,
     reading: Option<Reading>,
-    print: Option<(u64, tempfile::NamedTempFile)>,
+    print: Option<(u64, tempfile::TempPath)>,
     labels: Option<Vec<Option<String>>>,
 }
 
@@ -104,6 +105,9 @@ pub(crate) struct Shell {
     last_peek: Option<IssuedAnchor>,
 }
 
+/// The place a Peek showed. Opening it in the Reader does not depend on the
+/// picker staying as it was: its window may close or refresh meanwhile.
+#[derive(Clone)]
 struct IssuedAnchor {
     item: ItemRef,
     picker: u64,
@@ -112,19 +116,13 @@ struct IssuedAnchor {
 }
 
 impl IssuedAnchor {
-    fn matches(
-        &self,
-        item: &ItemRef,
-        picker: u64,
-        library: &Option<Fingerprint>,
-        pdf: &Fingerprint,
-        anchor: &PreviewAnchor,
-    ) -> bool {
-        &self.item == item
-            && self.picker == picker
-            && &self.library == library
-            && &anchor.revision == pdf
-            && &self.anchor == anchor
+    fn issued(&self, item: &ItemRef, picker: u64, anchor: &PreviewAnchor) -> bool {
+        &self.item == item && self.picker == picker && &self.anchor == anchor
+    }
+
+    /// Whether the library and the PDF are still the ones the Peek read.
+    fn current(&self, library: &Option<Fingerprint>, pdf: &Fingerprint) -> bool {
+        &self.library == library && &self.anchor.revision == pdf
     }
 }
 
@@ -150,6 +148,36 @@ fn number(params: &Value, key: &str) -> Result<u64, EngineError> {
 
 fn word(id: &str, args: &[(&str, &str)]) -> String {
     catalogue::text(id, None, args).unwrap_or_else(|| id.to_owned())
+}
+
+/// What the Reader's menu offers, wherever it opens. The shells draw it.
+fn commands() -> Vec<PreviewCommand> {
+    use PreviewCommandNeeds as Needs;
+    [
+        (Action::Copy, "preview-copy", Needs::Text, false),
+        (
+            Action::CopyWithCitation,
+            "preview-copy-with-citation",
+            Needs::Text,
+            true,
+        ),
+        (Action::CiteSelection, "preview-cite-selection", Needs::Selection, true),
+        (Action::Highlight, "preview-highlight", Needs::Selection, false),
+        (Action::ReadPage, "preview-page-text", Needs::Page, false),
+        (Action::Passages, "preview-passages", Needs::Page, false),
+        (Action::Print, "preview-print", Needs::Page, false),
+        (Action::Share, "preview-share", Needs::Page, false),
+        (Action::Open, "preview-open-in", Needs::Page, false),
+        (Action::Zotero, "preview-open-zotero", Needs::Zotero, false),
+    ]
+    .into_iter()
+    .map(|(action, title, needs, cites)| PreviewCommand {
+        action,
+        title: crate::catalogue::text(title, None, &[]).unwrap_or_default(),
+        needs,
+        cites,
+    })
+    .collect()
 }
 
 fn words() -> Vec<PreviewCatalogueWord> {
@@ -293,6 +321,7 @@ impl Shell {
             ShellMethod::PreviewKeys => {
                 return Ok(Reply::Keys {
                     shortcuts: crate::keys::preview_shortcuts(),
+                    commands: commands(),
                 });
             }
             ShellMethod::PreviewWords => return Ok(Reply::Words { words: words() }),
@@ -425,7 +454,7 @@ impl Shell {
                     PreviewWork::Inspect {
                         start,
                         end,
-                        text: matches!(select.mode, Mode::Text),
+                        text: !matches!(select.mode, Mode::Region),
                     },
                     ReplyTo::Select(select),
                 )
@@ -562,24 +591,23 @@ impl Shell {
             PreviewTarget::File(path) => Some(path.clone()),
             PreviewTarget::Item { .. } => None,
         };
-        let (mut printed, mut quote) = if let Some(revision) = open.peek {
-            let Some(ItemSelector::Id(id)) = &item else {
-                return Err(ErrorCode::BadInput.into());
-            };
-            cx.picker
-                .as_ref()
-                .ok_or(ErrorCode::BadInput)?
-                .peek_location(revision, id)?
-        } else {
-            (open.printed, None)
-        };
-        if open.handoff.is_some() {
-            if open.peek.is_none() {
-                return Err(ErrorCode::BadInput.into());
+        let (printed, quote, handoff) = match (open.peek, open.handoff) {
+            (Some(revision), handoff) => {
+                let Some(ItemSelector::Id(id)) = &item else {
+                    return Err(ErrorCode::BadInput.into());
+                };
+                if let Some(anchor) = handoff {
+                    let peek = self.last_peek.as_ref().filter(|p| p.issued(id, revision, &anchor));
+                    (None, None, Some(Box::new(peek.ok_or(ErrorCode::BadInput)?.clone())))
+                } else {
+                    let picker = cx.picker.as_ref().ok_or(ErrorCode::BadInput)?;
+                    let (printed, quote) = picker.peek_location(revision, id)?;
+                    (printed, quote, None)
+                }
             }
-            printed = None;
-            quote = None;
-        }
+            (None, Some(_)) => return Err(ErrorCode::BadInput.into()),
+            (None, None) => (open.printed, None, None),
+        };
         // The picker's own rows stay in the library it shows, whichever file
         // that was read from. Only another library is opened for the Reader.
         let from_picker = cx.picker.is_some()
@@ -633,7 +661,7 @@ impl Shell {
                 title,
                 requested: printed,
                 peek: open.peek,
-                handoff: open.handoff.map(Box::new),
+                handoff,
                 item,
                 library_file,
                 standalone_file,
@@ -770,19 +798,16 @@ impl Shell {
         };
         if let (ReplyTo::Open { peek, handoff, .. }, Ok(PreviewResult::Opened(info))) = (&pending.reply, &result) {
             let source = &info.source;
-            if peek.is_some_and(|revision| {
-                let Some(item) = source.reference.as_ref() else {
-                    return true;
-                };
-                !cx.picker
-                    .as_ref()
-                    .is_some_and(|picker| picker.peek_location(revision, item).is_ok())
-                    || handoff.as_ref().is_some_and(|anchor| {
-                        !self.last_peek.as_ref().is_some_and(|issued| {
-                            issued.matches(item, revision, &source.library_revision, &info.revision, anchor)
-                        })
-                    })
-            }) {
+            // A Peek still beside the picker belongs to the row it shows now.
+            if handoff.is_none()
+                && peek.is_some_and(|revision| {
+                    !source
+                        .reference
+                        .as_ref()
+                        .zip(cx.picker.as_ref())
+                        .is_some_and(|(item, picker)| picker.peek_location(revision, item).is_ok())
+                })
+            {
                 self.close(pending.doc);
                 return Ok(Reply::Cancelled {});
             }
@@ -877,13 +902,15 @@ impl Shell {
                     .map(|page| PreviewPlace { page, y: 0 })
                     .or(remembered_place)
                     .unwrap_or(PreviewPlace { page: 1, y: 0 });
-                let anchor = handoff.map(|value| *value).unwrap_or_else(|| PreviewAnchor {
+                let expanded = handoff.is_some();
+                let handoff = handoff.filter(|peek| peek.current(&source.library_revision, &info.revision));
+                let anchor = handoff.map(|peek| peek.anchor).unwrap_or_else(|| PreviewAnchor {
                     revision: info.revision.clone(),
                     place: info.hit.as_ref().map_or(at, |hit| hit.place),
                     quote: info.hit.as_ref().map(|hit| hit.snippet.clone()),
                     hit: info.hit.clone(),
                 });
-                if let (Some(picker), Some(item)) = (peek, &source.reference) {
+                if let (Some(picker), Some(item)) = (peek.filter(|_| !expanded), &source.reference) {
                     self.last_peek = Some(IssuedAnchor {
                         item: item.clone(),
                         picker,
@@ -989,6 +1016,10 @@ impl Shell {
             (ReplyTo::Select(select), PreviewResult::Inspected(pages)) => {
                 let selection = select_pages(id, &select, &pages);
                 view.pages.extend(pages.into_iter().map(|(page, _)| (page.page, page)));
+                if matches!(select.mode, Mode::Word | Mode::Line) && selection.rects.is_empty() {
+                    view.selection = None;
+                    return Ok(Reply::Empty {});
+                }
                 let (from, to, unknown) = view.range(selection.first, selection.last);
                 let result = Reply::Selection {
                     value: PreviewSelection {
@@ -1016,7 +1047,7 @@ impl Shell {
                 if view.print.is_some() {
                     return Err(ErrorCode::ResourceLimit.into());
                 }
-                let path = file.path().to_str().ok_or_else(unavailable)?.into();
+                let path = file.to_str().ok_or_else(unavailable)?.into();
                 view.print = Some((id, file));
                 Ok(effect(Effect::Print { path, lease: id }))
             }
@@ -1649,6 +1680,33 @@ fn find_page(query: &str, page: u32, words: &PageText, hits: &mut Vec<PreviewHit
     }
 }
 
+/// Whether a click at this point means this character, not the blank paper around it.
+fn beside(rect: PreviewRect, point: Point) -> bool {
+    let reach = (rect.bottom - rect.top) / 2;
+    (rect.left - reach..=rect.right + reach).contains(&point.x)
+        && (rect.top - reach..=rect.bottom + reach).contains(&point.y)
+}
+
+/// The character, word or line around one character, as a half-open range of characters.
+fn unit(text: &str, mode: Mode, index: usize) -> (usize, usize) {
+    let around = |pieces: &mut dyn Iterator<Item = &str>| {
+        let mut start = 0;
+        for piece in pieces {
+            let end = start + piece.chars().count();
+            if index < end {
+                return (start, end);
+            }
+            start = end;
+        }
+        (index, index + 1)
+    };
+    match mode {
+        Mode::Word => around(&mut text.split_word_bounds()),
+        Mode::Line => around(&mut text.split_inclusive('\n')),
+        Mode::Text | Mode::Region => (index, index + 1),
+    }
+}
+
 fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]) -> Selection {
     let mut text = Vec::new();
     let mut rects = Vec::new();
@@ -1664,17 +1722,22 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
                 right: select.from.x.max(select.to.x).clamp(0, page.width),
                 bottom: end.map_or(page.height, |p| p.y).clamp(0, page.height),
             }],
-            Mode::Text => {
+            Mode::Text | Mode::Word | Mode::Line => {
                 let Some(words) = words else {
                     continue;
                 };
+                let clicked = !matches!(select.mode, Mode::Text);
                 let near = |point: Point| {
                     words
                         .chars
                         .iter()
+                        .zip(words.text.chars())
                         .enumerate()
-                        .filter_map(|(index, c)| {
-                            c.rect.map(|r| {
+                        .filter_map(|(index, (c, character))| {
+                            let rect = c
+                                .rect
+                                .filter(|r| !clicked || (!character.is_whitespace() && beside(*r, point)));
+                            rect.map(|r| {
                                 let dx = i64::from(point.x) - i64::from(r.left + (r.right - r.left) / 2);
                                 let dy = i64::from(point.y) - i64::from(r.top + (r.bottom - r.top) / 2);
                                 (index, dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy)))
@@ -1683,9 +1746,19 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
                         .min_by_key(|(_, distance)| *distance)
                         .map(|(index, _)| index)
                 };
-                let first = start.and_then(near).unwrap_or(0);
-                let last = end.and_then(near).unwrap_or(words.chars.len().saturating_sub(1));
-                let (lo, hi) = (first.min(last), first.max(last) + 1);
+                let index = |point: Option<Point>, edge: usize| match point {
+                    Some(point) => near(point).or((!clicked).then_some(edge)),
+                    None => Some(edge),
+                };
+                let (Some(first), Some(last)) = (index(start, 0), index(end, words.chars.len().saturating_sub(1)))
+                else {
+                    continue;
+                };
+                let (lo, hi) = (first.min(last), first.max(last));
+                let (lo, hi) = (
+                    unit(&words.text, select.mode, lo).0,
+                    unit(&words.text, select.mode, hi).1,
+                );
                 text.push(
                     words
                         .text
@@ -2095,7 +2168,7 @@ mod tests {
         let PreviewResult::Print(file) = stage_print(&bytes, &cancel).unwrap() else {
             panic!()
         };
-        let path = file.path().to_path_buf();
+        let path = file.to_path_buf();
         let mut view = View {
             print: Some((8, file)),
             ..View::default()
@@ -2165,6 +2238,76 @@ mod tests {
     }
 
     #[test]
+    fn a_click_selects_the_word_or_line_under_it_and_nothing_on_blank_paper() {
+        let page = PageInfo {
+            page: 1,
+            width: 600_000,
+            height: 800_000,
+            rotation: 0,
+            label: None,
+        };
+        // Ten points a character, one line under the other.
+        let content = "It isn't pier 35.\nÉté clair";
+        let (mut left, mut top) = (0, 0);
+        let chars = content
+            .chars()
+            .map(|c| {
+                if c == '\n' {
+                    (left, top) = (0, 20_000);
+                    return PreviewChar {
+                        rect: None,
+                        font_size: 12000,
+                    };
+                }
+                left += 10_000;
+                PreviewChar {
+                    rect: Some(PreviewRect {
+                        left: left - 10_000,
+                        top,
+                        right: left,
+                        bottom: top + 12_000,
+                    }),
+                    font_size: 12000,
+                }
+            })
+            .collect();
+        let pages = [(
+            page,
+            Some(PageText {
+                text: content.into(),
+                chars,
+                runs: vec![],
+            }),
+        )];
+        let select = |mode, (x1, y1), (x2, y2)| {
+            let select = Select {
+                doc: 1,
+                from: Point { page: 1, x: x1, y: y1 },
+                to: Point { page: 1, x: x2, y: y2 },
+                mode,
+            };
+            select_pages(1, &select, &pages)
+        };
+        let click = |mode, at| select(mode, at, at).text;
+        assert_eq!(click(Mode::Word, (55_000, 6_000)), "isn't");
+        assert_eq!(click(Mode::Word, (105_000, 6_000)), "pier");
+        assert_eq!(click(Mode::Word, (5_000, 26_000)), "Été");
+        assert_eq!(click(Mode::Line, (105_000, 6_000)), "It isn't pier 35.");
+        assert_eq!(
+            select(Mode::Word, (105_000, 6_000), (55_000, 26_000)).text,
+            "pier 35.\nÉté clair"
+        );
+        // A click on the space means the nearest word, and the margin means none.
+        assert_eq!(click(Mode::Word, (24_000, 6_000)), "It");
+        assert!(select(Mode::Word, (400_000, 6_000), (400_000, 6_000)).rects.is_empty());
+        assert!(
+            select(Mode::Line, (400_000, 400_000), (400_000, 400_000))
+                .rects
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn handoff_keeps_visible_coordinates_and_refuses_a_replayed_or_modified_hit() {
         let rect = PreviewRect {
             left: 700_000,
@@ -2200,12 +2343,13 @@ mod tests {
             library: library.clone(),
             anchor: anchor.clone(),
         };
-        assert!(issued.matches(&item, 8, &library, &pdf, &anchor));
-        assert!(!issued.matches(&item, 9, &library, &pdf, &anchor));
-        assert!(!issued.matches(&item, 8, &None, &pdf, &anchor));
-        assert!(!issued.matches(&item, 8, &library, &Fingerprint::of_bytes(b"replacement"), &anchor));
+        assert!(issued.issued(&item, 8, &anchor));
+        assert!(!issued.issued(&item, 9, &anchor));
+        assert!(issued.current(&library, &pdf));
+        assert!(!issued.current(&None, &pdf));
+        assert!(!issued.current(&library, &Fingerprint::of_bytes(b"replacement")));
         anchor.place.page = 2;
-        assert!(!issued.matches(&item, 8, &library, &pdf, &anchor));
+        assert!(!issued.issued(&item, 8, &anchor));
     }
 
     #[test]

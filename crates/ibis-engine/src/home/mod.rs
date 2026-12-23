@@ -635,8 +635,7 @@ impl Work {
         let saved = loaded.cites().unwrap_or(&defaults);
         let work = request.work;
         if let LibraryChange { change } = work {
-            let (item, message) = self.change_library(change).map_err(|error| self.words.error(error))?;
-            return Ok(HomeResult::LibraryChanged { item, message });
+            return self.change_library(change).map_err(|error| self.words.error(error));
         }
         let explicit = request.library_file.is_some();
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
@@ -647,7 +646,8 @@ impl Work {
             self.phase("home-loading-library")?;
             let explicit = explicit || matches!(work, ZoteroCollection { .. });
             let profile = saved.device.zotero_profile.as_deref();
-            self.engine
+            let warning = self
+                .engine
                 .open_chosen(
                     &self.settings,
                     source.as_ref(),
@@ -656,6 +656,22 @@ impl Work {
                     &self.cancel,
                 )
                 .map_err(|error| self.words.error(error))?;
+            if warning.is_some_and(|error| error.code == ErrorCode::BadInput) {
+                let items = match &work {
+                    CopyCitation { items, .. }
+                    | ReviewBibliography { items, .. }
+                    | ExportReferences { items, .. }
+                    | Share {
+                        source: HomePackSource::Selection { items } | HomePackSource::Draft { items },
+                        ..
+                    } => items.as_slice(),
+                    OpenReference { item } => std::slice::from_ref(item),
+                    _ => &[],
+                };
+                self.engine
+                    .restore_selection(&self.settings, items, &self.cancel)
+                    .map_err(|error| self.words.error(error))?;
+            }
         }
         match work {
             LibraryChange { .. } => unreachable!("handled before loading sources"),

@@ -39,7 +39,6 @@ public sealed partial class PreviewWindow : Window
     private WinPreviewPlace place = new(1);
     private WinPreviewSelection? selection;
     private WinPreviewPoint? selectionOrigin;
-    private bool regionSelection;
     private int navigationTurn, renderTurn, matchIndex = -1;
     private CancellationTokenSource? navigation, rendering, search, loadOperation;
     private double? rasterScale;
@@ -564,6 +563,13 @@ public sealed partial class PreviewWindow : Window
         {
             if (rendering is null)
                 _ = DrawTiles();
+            return;
+        }
+        // Several pages can fit after zooming out. The page being read stays the page.
+        if (resizing)
+        {
+            resizing = false;
+            _ = DrawTiles();
             return;
         }
 

@@ -303,6 +303,7 @@ final class HomeStore: ObservableObject {
     }
 
     func close() {
+        recordReply = nil
         task?.cancel()
         libraryTask?.cancel()
         overviewTask?.cancel()
@@ -385,6 +386,18 @@ final class HomeStore: ObservableObject {
         guard !paths.isEmpty else { return }
         if busy { pendingLibraryFiles.append(contentsOf: paths) }
         else { changeLibrary(.importFiles(paths: paths)) }
+    }
+
+    private var recordReply: ((RecordForm?) -> Void)?
+
+    func recordForm(item: ItemRef?, draft: RecordDraft?) async throws -> RecordForm {
+        try await engine.requestHomeRecord(.init(draft: draft, item: item, language: PickerWords.language))
+    }
+
+    func saveRecord(_ draft: RecordDraft, reply: @escaping (RecordForm?) -> Void) {
+        guard !busy else { return }
+        recordReply = reply
+        changeLibrary(.save(draft: draft))
     }
 
     func changeLibrary(_ change: HomeLibraryChange) {
@@ -1032,7 +1045,10 @@ final class HomeStore: ObservableObject {
         case let .open(uri):
             if let url = URL(string: uri), NSWorkspace.shared.open(url) {}
             else { messages[destination] = PickerWords.text(.requestFailed) }
+        case let .recordProblems(form):
+            recordReply?(form)
         case let .libraryChanged(item, message):
+            recordReply?(nil)
             chosen = [:]
             librarySelection = item
             messages[destination] = message
@@ -1071,6 +1087,7 @@ final class HomeStore: ObservableObject {
     }
 
     private func end(section destination: HomeSection, reviewing report: HomeReport? = nil) {
+        recordReply = nil
         busy = false
         job = nil
         task = nil

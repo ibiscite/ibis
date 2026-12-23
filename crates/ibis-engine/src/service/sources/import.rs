@@ -9,7 +9,38 @@ use crate::library::{
 };
 use ibis_core::identifier::record_doi;
 use rusqlite::{TransactionBehavior, params};
-use std::{collections::HashMap, time::SystemTime};
+use std::collections::HashMap;
+
+/// SQLite's data_version is local to a connection. Keep one read-only
+/// observer across reads so even two commits in one clock tick invalidate
+/// the page, picker and document/command snapshots. Sample before reading,
+/// and only remember a generation after a successful publication.
+#[derive(Default)]
+pub(crate) struct LibraryWatch {
+    reader: Option<(PathBuf, rusqlite::Connection, i64)>,
+    generation: u64,
+}
+
+impl LibraryWatch {
+    pub(crate) fn current(&mut self, root: &Path) -> Result<Option<u64>, EngineError> {
+        if self.reader.as_ref().is_none_or(|(path, ..)| path != root) {
+            let Some(db) = LocalLibrary::existing(root)? else {
+                self.reader = None;
+                return Ok(None);
+            };
+            self.reader = Some((root.to_owned(), db, -1));
+        }
+        let (_, db, last) = self.reader.as_mut().ok_or(ErrorCode::Internal)?;
+        let version = db
+            .query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0))
+            .map_err(unavailable)?;
+        if version != *last {
+            self.generation += 1;
+            *last = version;
+        }
+        Ok(Some(self.generation))
+    }
+}
 
 /// Which identities and authority the reader needs.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -184,6 +215,7 @@ impl LocalLibrary {
             }
         }
         let mut linked = HashMap::new();
+        let mut command = CommandView::default();
         for row in source.objects() {
             cancel.check()?;
             let Some(observed) = row.object.as_record() else {
@@ -253,7 +285,15 @@ impl LocalLibrary {
 
             let mut record = if let Some(index) = matched {
                 let mut record = objects[index].as_record().ok_or(ErrorCode::SourceUnavailable)?.clone();
-                if doi(&record).zip(identifier.clone()).is_some_and(|(a, b)| a != b) {
+                // A local correction doesn't change the identity of an exact link.
+                // Compare the incoming DOI with what this source last supplied.
+                if let Some(incoming) = &identifier
+                    && doi(&record).is_some_and(|local| &local != incoming)
+                    && !direct
+                        .and_then(|i| bases.get(i))
+                        .and_then(Base::doi)
+                        .is_some_and(|old| old.eq_ignore_ascii_case(incoming))
+                {
                     return Err(review(ErrorReason::AdditionDuplicate));
                 }
                 let mut base = bases.remove(&index);
@@ -269,7 +309,10 @@ impl LocalLibrary {
                     match (incoming.apply(&mut record, Some(&base)), saved) {
                         // One field awaiting review in the app costs a command
                         // only that record's news, never every other edit.
-                        (Err(_), Some(saved)) => record = saved,
+                        (Err(error), Some(saved)) if error.reason == Some(ErrorReason::AdditionChanged) => {
+                            record = saved;
+                            command.warning = Some(error);
+                        }
                         (applied, _) => applied?,
                     }
                 }
@@ -331,39 +374,30 @@ impl LocalLibrary {
         let mut index = 0..;
         objects.retain(|_| !index.next().is_some_and(|index| bases.contains_key(&index)));
         let mut snapshot = merge::snapshot(&tx, objects)?;
-        if read_only {
+        if view == LibraryView::Reader {
+            // Keep reviewed local redirects and the exact provider mapping.
             let active: HashSet<_> = refs.values().collect();
-            let mut rows: Vec<_> = source
+            let rows = source
                 .objects()
                 .iter()
                 .filter(|row| !active.contains(row.object.id()))
                 .map(|row| row.object.clone())
                 .collect();
-            if view == LibraryView::Reader {
-                // Keep reviewed local redirects and the exact provider mapping.
-                snapshot = snapshot
-                    .merged(&Snapshot::new(rows).map_err(unavailable)?, |_| true)
-                    .map_err(unavailable)?;
-            } else {
-                for row in snapshot.objects() {
-                    let mut object = row.object.clone();
-                    if let LibraryObject::Record(record) = &mut object
-                        && let Some(id) = refs.get(&record.id)
-                    {
-                        record.id = id.clone();
-                    } else if view == LibraryView::Granted {
-                        continue;
-                    }
-                    rows.push(object);
-                }
-                snapshot = Snapshot::new(rows).map_err(unavailable)?;
-            }
+            snapshot = snapshot
+                .merged(&Snapshot::new(rows).map_err(unavailable)?, |_| true)
+                .map_err(unavailable)?;
+        } else if read_only {
+            snapshot = command.project(source, &snapshot, &refs, view)?;
         }
         cancel.check()?;
         if keep {
             tx.commit().map_err(unavailable)?;
         }
-        Ok(Imported { snapshot, refs })
+        Ok(Imported {
+            snapshot,
+            refs,
+            command,
+        })
     }
 }
 
@@ -380,9 +414,63 @@ fn provider(state: &State) -> Result<Snapshot, EngineError> {
         .map_err(unavailable)
 }
 
+pub(super) struct Observation {
+    index: Weak<SnapshotIndex>,
+    stamp: (Option<u64>, LibraryView, bool),
+    command: CommandView,
+}
+
 struct Imported {
     snapshot: Snapshot,
     refs: HashMap<ItemRef, ItemRef>,
+    command: CommandView,
+}
+
+/// A command exposes source IDs with local edits. Keep the proof for each
+/// changed parent with the view, independently of other files opened later.
+/// The original lives only as long as the source read that supplied it.
+#[derive(Default)]
+struct CommandView {
+    originals: HashMap<String, Weak<SnapshotObject>>,
+    warning: Option<EngineError>,
+}
+
+impl CommandView {
+    fn project(
+        &mut self,
+        source: &Snapshot,
+        local: &Snapshot,
+        refs: &HashMap<ItemRef, ItemRef>,
+        view: LibraryView,
+    ) -> Result<Snapshot, EngineError> {
+        let active: HashSet<_> = refs.values().collect();
+        let mut rows: Vec<_> = source
+            .objects()
+            .iter()
+            .filter(|row| !active.contains(row.object.id()))
+            .map(|row| row.object.clone())
+            .collect();
+        for row in local.objects() {
+            if view == LibraryView::Granted && !refs.contains_key(row.object.id()) {
+                continue;
+            }
+            rows.push(translate(row.object.clone(), |id| {
+                Some(refs.get(id).unwrap_or(id).clone())
+            }));
+        }
+        let snapshot = Snapshot::new(rows).map_err(unavailable)?;
+        for original in source.objects() {
+            let id = original.object.id();
+            if active.contains(id)
+                && let Some(shown) = snapshot.get(id)
+                && shown.fingerprints.full != original.fingerprints.full
+            {
+                self.originals
+                    .insert(shown.fingerprints.full.as_str().to_owned(), Arc::downgrade(original));
+            }
+        }
+        Ok(snapshot)
+    }
 }
 
 /// A picker may observe one file. Only that live binding may resolve its
@@ -409,7 +497,7 @@ impl Binding {
             return Err(ErrorCode::Cancelled.into());
         }
         let mut local = LocalLibrary::connect(&crate::settings::library_root(&self.settings)?)?;
-        let Imported { snapshot, refs } = local.ingest(file, LibraryView::App, cancel)?;
+        let Imported { snapshot, refs, .. } = local.ingest(file, LibraryView::App, cancel)?;
         let saved = LoadedLibrary::new(local.id, LibraryKind::Snapshot, SourceCapability::SNAPSHOT, snapshot);
         let children = children(&file.snapshot, &refs);
         let children = Snapshot::new(children).map_err(unavailable)?;
@@ -428,23 +516,30 @@ impl Binding {
 
 fn children(source: &Snapshot, refs: &HashMap<ItemRef, ItemRef>) -> Vec<LibraryObject> {
     let parents: HashMap<_, _> = refs.iter().map(|(id, external)| (external, id)).collect();
-    let parent = |id: &ItemRef| parents.get(id).copied().cloned();
-    let mut children = Vec::new();
-    for row in source.objects() {
-        let mut object = match &row.object {
-            LibraryObject::Record(_) => continue,
-            object => object.clone(),
-        };
-        match &mut object {
-            LibraryObject::Attachment(a) => a.parent = a.parent.as_ref().and_then(parent),
-            LibraryObject::Note(n) => n.parent = n.parent.as_ref().and_then(parent),
-            LibraryObject::Collection(c) => c.items = c.items.iter().filter_map(parent).collect(),
-            LibraryObject::Tag(t) => t.items = t.items.iter().filter_map(parent).collect(),
-            _ => (),
+    source
+        .objects()
+        .iter()
+        .filter(|row| row.object.as_record().is_none())
+        .map(|row| translate(row.object.clone(), |id| parents.get(id).copied().cloned()))
+        .collect()
+}
+
+// Every edge to a record follows the same translation as the record itself,
+// whether a picker shows source children or a command shows local ones.
+fn translate(mut object: LibraryObject, target: impl Fn(&ItemRef) -> Option<ItemRef>) -> LibraryObject {
+    match &mut object {
+        LibraryObject::Record(r) => {
+            if let Some(id) = target(&r.id) {
+                r.id = id;
+            }
         }
-        children.push(object);
+        LibraryObject::Attachment(a) => a.parent = a.parent.as_ref().and_then(target),
+        LibraryObject::Note(n) => n.parent = n.parent.as_ref().and_then(target),
+        LibraryObject::Collection(c) => c.items = c.items.iter().filter_map(target).collect(),
+        LibraryObject::Tag(t) => t.items = t.items.iter().filter_map(target).collect(),
+        LibraryObject::Annotation(_) => {}
     }
-    children
+    object
 }
 
 impl State {
@@ -515,12 +610,29 @@ impl Engine {
         }
     }
 
+    /// A rejected import leaves the standalone file available for diagnostics.
+    /// Only a selection from My Library needs the committed view instead.
+    pub(crate) fn restore_selection(
+        &self,
+        settings: &Path,
+        items: &[ItemRef],
+        cancel: &Cancellation,
+    ) -> Result<(), EngineError> {
+        if !items.is_empty() {
+            let local = LocalLibrary::connect(&crate::settings::library_root(settings)?)?;
+            if items.iter().all(|id| id.library == local.id) {
+                self.finish_chosen(settings, LibraryView::App, None, cancel)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Take up what the Library saved since a picker read its source, so one
     /// record answers in both. The new publication retires a source read that
     /// began before it. `seen` is the last save this picker took up.
-    pub(crate) fn refresh_committed(&self, settings: &Path, seen: &mut Option<SystemTime>) -> Result<(), EngineError> {
+    pub(crate) fn refresh_committed(&self, settings: &Path, seen: &mut Option<u64>) -> Result<(), EngineError> {
         let root = crate::settings::library_root(settings)?;
-        let saved = LocalLibrary::saved_at(&root);
+        let saved = self.shared.sources.recover_lock().watch.current(&root)?;
         if saved.is_none() || saved == *seen {
             return Ok(());
         }
@@ -549,7 +661,8 @@ impl Engine {
             return read.transpose().map(|_| None);
         }
         let root = crate::settings::library_root(settings)?;
-        let saved = LocalLibrary::saved_at(&root);
+        let mut registry = self.shared.sources.recover_lock();
+        let saved = registry.watch.current(&root)?;
         let failure = read.transpose().err();
         if view == Reader && saved.is_none() {
             cancel.check()?;
@@ -561,18 +674,17 @@ impl Engine {
             return Err(error);
         }
         let offline = read != Some(Ok(()));
-        let mut registry = self.shared.sources.recover_lock();
         let _publication = self.shared.publication.recover_lock();
         let state = self.state()?;
         let stamp = (saved, view, offline);
-        if registry
-            .observed
-            .as_ref()
-            .is_some_and(|(index, seen)| *seen == stamp && index.ptr_eq(&Arc::downgrade(&state.index)))
+        if let Some(seen) = &registry.observed
+            && seen.stamp == stamp
+            && seen.index.ptr_eq(&Arc::downgrade(&state.index))
         {
-            return Ok(failure);
+            return Ok(failure.or(seen.command.warning));
         }
         let slot = registry.slots.values().next();
+        let mut command = CommandView::default();
         let next = if offline && view != Reader {
             if view == Granted {
                 return Err(ErrorCode::NotFound.into());
@@ -602,10 +714,13 @@ impl Engine {
                 return Ok(None);
             }
             let mut local = LocalLibrary::connect(&root)?;
-            let Imported { mut snapshot, refs } = match slot {
+            let imported = match slot {
                 Some(slot) => local.ingest(&slot.loaded, view, cancel)?,
                 None => local.apply(&provider(&state)?, None, view, cancel)?,
             };
+            command = imported.command;
+            let mut snapshot = imported.snapshot;
+            let refs = imported.refs;
             let mut next = (*state).clone();
             if matches!(view, App | Document | Reader) {
                 next.bind_desktop_refs(&refs);
@@ -632,10 +747,15 @@ impl Engine {
             next.index = Arc::new(SnapshotIndex::updated(Arc::new(snapshot), &state.index));
             next
         };
-        registry.observed = Some((Arc::downgrade(&next.index), stamp));
+        let warning = failure.or(command.warning);
+        registry.observed = Some(Observation {
+            index: Arc::downgrade(&next.index),
+            stamp,
+            command,
+        });
         *self.shared.state.write().map_err(unavailable)? = Arc::new(next);
         self.shared.notify()?;
-        Ok(failure)
+        Ok(warning)
     }
 
     pub(crate) fn accept_source(&self, settings: &Path) -> Result<(), EngineError> {
@@ -647,8 +767,18 @@ impl Engine {
     /// current bytes. A local ID alone grants no access to an attachment.
     pub(crate) fn file_parent<'a>(&self, parent: &'a SnapshotObject) -> std::borrow::Cow<'a, SnapshotObject> {
         use std::borrow::Cow;
-        self.linked_file(parent.object.id())
-            .map_or(Cow::Borrowed(parent), |(_, original)| Cow::Owned(original))
+        let original = self
+            .shared
+            .sources
+            .recover_lock()
+            .observed
+            .as_ref()
+            .and_then(|view| view.command.originals.get(parent.fingerprints.full.as_str()))
+            .and_then(Weak::upgrade)
+            .map(Arc::unwrap_or_clone);
+        original
+            .or_else(|| self.linked_file(parent.object.id()).map(|(_, row)| row))
+            .map_or(Cow::Borrowed(parent), Cow::Owned)
     }
 
     pub(crate) fn linked_file(&self, item: &ItemRef) -> Option<(PathBuf, SnapshotObject)> {

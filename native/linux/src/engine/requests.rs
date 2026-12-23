@@ -130,6 +130,9 @@ impl Stream {
     pub fn request_home_model(&mut self, params: &<HomeModel as ShellRow>::Params) -> io::Result<<HomeModel as ShellRow>::Result> {
         self.call::<HomeModel>(params)
     }
+    pub fn request_home_record(&mut self, params: &<HomeRecord as ShellRow>::Params) -> io::Result<<HomeRecord as ShellRow>::Result> {
+        self.call::<HomeRecord>(params)
+    }
     pub fn request_home_browse(&mut self, params: &<HomeBrowse as ShellRow>::Params) -> io::Result<<HomeBrowse as ShellRow>::Result> {
         self.call::<HomeBrowse>(params)
     }

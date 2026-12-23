@@ -30,6 +30,7 @@ toml_edit = "0.25.17"
 thiserror = "2.0.21"
 unicode-bidi = { version = "0.3.18", default-features = false, features = ["hardcoded-data"] }
 unicode-normalization = "0.1.26"
+unicode-segmentation = "1.13.3"
 ibis-sources = { path = "../ibis-sources" }
 ibis-csl = { path = "../ibis-csl" }
 # Edits to settings.json apply while Ibis runs (decision 0042).

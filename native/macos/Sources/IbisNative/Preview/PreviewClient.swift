@@ -210,10 +210,10 @@ struct PreviewClient: Sendable {
         return Dictionary(words.map { ($0.id, $0.text) }, uniquingKeysWith: { first, _ in first })
     }
 
-    func shortcuts() async throws -> [Shortcut] {
-        guard case .keys(let shortcuts) = try await requestPreviewKeys(PreviewWireCatalogueRequest(), opening: true)
+    func keys() async throws -> (commands: [PreviewWireCommand], shortcuts: [Shortcut]) {
+        guard case .keys(let commands, let shortcuts) = try await requestPreviewKeys(PreviewWireCatalogueRequest(), opening: true)
         else { throw PreviewClientError.invalidReply }
-        return shortcuts
+        return (commands, shortcuts)
     }
 
     func page(_ number: Int, in doc: PreviewDocumentHandle) async throws -> PreviewPageInfo {
@@ -296,16 +296,25 @@ struct PreviewClient: Sendable {
         return PreviewMatches(hits: value.hits, searchedPages: Int(value.searchedPages), done: value.done)
     }
 
-    func select(_ drag: PreviewCanvasDrag, in doc: PreviewDocumentHandle) async throws -> PreviewSelection {
+    /// Nil when a click lands on blank paper.
+    func select(_ drag: PreviewCanvasDrag, in doc: PreviewDocumentHandle) async throws -> PreviewSelection? {
         func point(_ value: PreviewCanvasPoint) -> PreviewWirePoint {
             PreviewWirePoint(page: UInt64(value.page), x: Int64(PreviewPlace.units(value.point.x)),
                              y: Int64(PreviewPlace.units(value.point.y)))
         }
-        let params = PreviewWireSelectRequest(doc: doc.id, from: point(drag.from),
-            mode: drag.mode == .text ? .text : .region, to: point(drag.to))
-        guard case .selection(let value) = try await requestPreviewSelect(params, document: doc)
-        else { throw PreviewClientError.invalidReply }
-        return PreviewSelection(id: value.id, text: value.text, rectsByPage: value.rectsByPage)
+        let mode: PreviewWireSelectionMode = switch drag.mode {
+        case .text: .text
+        case .word: .word
+        case .line: .line
+        case .region: .region
+        }
+        let params = PreviewWireSelectRequest(doc: doc.id, from: point(drag.from), mode: mode, to: point(drag.to))
+        switch try await requestPreviewSelect(params, document: doc) {
+        case .selection(let value):
+            return PreviewSelection(id: value.id, text: value.text, rectsByPage: value.rectsByPage)
+        case .empty: return nil
+        default: throw PreviewClientError.invalidReply
+        }
     }
 
     func act(_ action: PreviewAction, page: Int, fromPage: Int? = nil, selection: UInt64?, note: String? = nil,
