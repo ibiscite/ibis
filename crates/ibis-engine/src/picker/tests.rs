@@ -1866,8 +1866,8 @@ fn enter_delivers_only_a_decided_citation_or_the_row_on_screen() {
 
 #[test]
 fn the_selection_becomes_the_search_and_leaves_with_the_picker_when_untouched() {
-    let engine = engine();
-    let mut picker = opened(&engine);
+    let (_dir, engine) = two_books();
+    let mut picker = with_recent(&engine, Vec::new());
     let selected = |text: &str| PickerIntent::Selected { text: text.into() };
     let typed = |query: &str| PickerIntent::Type { query: query.into() };
     let reopen = |picker: &mut PickerSession| {
