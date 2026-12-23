@@ -33,19 +33,25 @@ pub(super) fn saved_record(
     edit: Option<(&ItemRef, &Fingerprint)>,
     mut fields: Csl,
     key: Option<&str>,
+    key_only: bool,
 ) -> Result<Record, EngineError> {
     // An input record's external ID and file locator have no authority here.
-    for field in ["id", "citation-key", "file"] {
-        fields.remove(field);
+    const RESERVED: &[&str] = &["id", "citation-key", "file"];
+    if !key_only {
+        for &field in RESERVED {
+            fields.remove(field);
+        }
     }
     let citable = CitableFields::new(fields.to_map());
-    if ["type", "title"].iter().any(|field| {
-        citable
-            .plain()
-            .get(*field)
-            .and_then(Value::as_str)
-            .is_none_or(|value| value.trim().is_empty())
-    }) {
+    if !key_only
+        && ["type", "title"].iter().any(|field| {
+            citable
+                .plain()
+                .get(*field)
+                .and_then(Value::as_str)
+                .is_none_or(|value| value.trim().is_empty())
+        })
+    {
         return Err(ErrorCode::BadInput.into());
     }
     let mut record = if let Some((id, expected)) = edit {
@@ -57,6 +63,17 @@ pub(super) fn saved_record(
         let LibraryObject::Record(mut record) = prior.object else {
             return Err(ErrorCode::BadInput.into());
         };
+        // A key edit must work even if the provider omitted the title.
+        if key_only && record.csl != fields {
+            return Err(ErrorCode::BadInput.into());
+        }
+        // Input can never supply these, but editing another field must not
+        // strip them from an imported record.
+        for &key in RESERVED {
+            if let Some(v) = record.csl.get(key) {
+                fields.insert(key.into(), v.clone());
+            }
+        }
         record.csl = fields;
         record
     } else {
@@ -89,7 +106,10 @@ pub(super) fn saved_record(
         Some(value) => value.to_owned(),
         None => crate::write::citation_key(&citable, taken).ok_or(ErrorCode::ResourceLimit)?,
     };
-    if let Some(previous) = old.filter(|old| *old != value) {
+    if old == Some(value.as_str()) {
+        return Ok(record);
+    }
+    if let Some(previous) = old {
         record.aliases.push(previous.to_owned());
         record.aliases.retain(|alias| alias != &value);
     }

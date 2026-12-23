@@ -442,7 +442,11 @@ fn with_equivalents(mut ids: Vec<Identifier>) -> Vec<Identifier> {
 
 /// The record's work DOI: its DOI field, or else a DOI its URL names.
 pub fn record_doi(record: &crate::contract::Record) -> Option<String> {
-    let field = |name| record.csl.get(name).and_then(serde_json::Value::as_str);
+    csl_doi(&record.csl)
+}
+
+pub fn csl_doi(csl: &crate::contract::Csl) -> Option<String> {
+    let field = |name| csl.get(name).and_then(serde_json::Value::as_str);
     field("DOI")
         .and_then(|doi| SCHEMES[0].read(doi, true))
         .or_else(|| public_doi(field("URL")?))

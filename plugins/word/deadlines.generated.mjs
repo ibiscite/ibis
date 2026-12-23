@@ -98,6 +98,7 @@ export const deadlineMs = {
   "diagnostics/report": 10000,
   "app/feedback": 10000,
   "home/model": 10000,
+  "home/record": 10000,
   "home/browse": 10000,
   "home/overview": 10000,
   "home/start": 20000,

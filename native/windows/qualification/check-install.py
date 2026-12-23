@@ -113,6 +113,10 @@ def check(setup, package, root, screenshots=None):
         request("set-checks", on=True)
         result = request("check", now=False)
         assert result["restart"] and result["state"] == "ready", result
+        if screenshots:
+            chosen = json.loads(settings.read_bytes())
+            assert chosen["paste"] is False and chosen["update_checks"] is True
+            assert Path(chosen["library"]["bibtex"]).name == library.name
         run(cli, "__apply_update", previous, check=True)
         updated = run(cli, "--version", capture_output=True, check=True).stdout
         assert updated != original, "Pass two builds with different versions"
@@ -150,9 +154,9 @@ def check(setup, package, root, screenshots=None):
             run(cli, "repair", "--yes", check=True)
             assert link.is_file() and registration() == (entry | {"Run": f'"{app / "IbisPicker.exe"}" --startup'})
             assert not cache.exists(), cache
-            saved[settings] = settings.read_bytes()
-            assert library.name.encode() in saved[settings]
+            repaired = json.loads(settings.read_bytes())
             desktop.sign_in(app, root, env, screenshots)
+            signed_in = json.loads(settings.read_bytes())
             # Run exactly what Windows reads from Installed apps.
             command = registration()["Uninstall"]["UninstallString"]
             assert command == f'"{cli}" uninstall --yes'
@@ -167,6 +171,15 @@ def check(setup, package, root, screenshots=None):
             assert list(filter(None, entry["Path"].split(";"))) == list(filter(None, before["Path"].split(";")))
             for path, data in saved.items():
                 assert path.read_bytes() == data, path.name
+            # Opening the picker can record notices in the settings file.
+            # Check the user's choices across the entire journey.
+            removed = json.loads(settings.read_bytes())
+            previous_settings = chosen
+            for stage, values in (("repair", repaired), ("login", signed_in), ("removal", removed)):
+                changed = [k for k in previous_settings.keys() | values.keys() if previous_settings.get(k) != values.get(k)]
+                print(f"Settings fields changed at {stage}: {sorted(changed)}")
+                assert all(values[k] == chosen[k] for k in chosen if k not in ("picker_notices", "delights")), stage
+                previous_settings = values
             print("Removed from Installed apps. Library, document and settings intact.", flush=True)
         else:
             assert not entry["Uninstall"] and not entry["Path"], entry
