@@ -11,6 +11,13 @@ public sealed partial class IbisWindow
 
     private async void LibraryRefreshClicked(object sender, RoutedEventArgs args) => await RunAsync(ReadLibraryAsync);
 
+    internal void LibrarySourcesChanged()
+    {
+        // Welcome can change the source while the initial Library read is still in flight.
+        if (model is null || ReferenceEquals(Navigation.SelectedItem, LibraryItem))
+            _ = QueueFilesAsync(ReadLibraryAsync);
+    }
+
     private async Task ReadLibraryAsync(PickerEngine client)
     {
         await ReadOverviewAsync(client);
