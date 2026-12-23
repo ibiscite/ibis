@@ -308,7 +308,7 @@ private struct SettingsPaneView: View {
         .environment(\.backgroundMaterial, nil)
         .task(id: pane) {
             if pane == .shortcuts {
-                previewKeys = (try? await PreviewClient(engine: model.engine).shortcuts()) ?? []
+                previewKeys = (try? await PreviewClient(engine: model.engine).keys().shortcuts) ?? []
             }
         }
         .alert(model.maintenance?.title ?? "", isPresented: Binding(

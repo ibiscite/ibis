@@ -303,7 +303,13 @@ impl Page {
         self.overlay.queue_draw();
     }
 
-    pub fn connect_selection(&self, select: impl Fn((i32, i32), (i32, i32), gdk::ModifierType) + 'static) {
+    /// Reports each drag or click with how many presses it began with.
+    pub fn connect_selection(&self, select: impl Fn((i32, i32), (i32, i32), i32, gdk::ModifierType) + 'static) {
+        let presses = Rc::new(Cell::new(1));
+        let clicks = gtk::GestureClick::builder().button(gdk::BUTTON_PRIMARY).build();
+        let count = presses.clone();
+        clicks.connect_pressed(move |_, times, _, _| count.set(times));
+        self.canvas.add_controller(clicks);
         let gesture = gtk::GestureDrag::builder().button(gdk::BUTTON_PRIMARY).build();
         let page_width = f64::from(self.info.width);
         let page_height = f64::from(self.info.height);
@@ -316,7 +322,8 @@ impl Page {
                     (y * page_height / f64::from(canvas.height().max(1))).clamp(0.0, page_height) as i32,
                 )
             };
-            select(point(x, y), point(x + dx, y + dy), gesture.current_event_state());
+            let times = presses.replace(1);
+            select(point(x, y), point(x + dx, y + dy), times, gesture.current_event_state());
         });
         self.canvas.add_controller(gesture);
     }

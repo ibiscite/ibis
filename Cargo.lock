@@ -1249,6 +1249,7 @@ dependencies = [
  "unic-langid",
  "unicode-bidi",
  "unicode-normalization",
+ "unicode-segmentation",
  "ureq",
  "url",
  "winsafe",

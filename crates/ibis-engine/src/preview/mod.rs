@@ -147,10 +147,14 @@ pub enum PreviewResult {
     Opened(Arc<PreviewDocument>),
     Page(PageInfo),
     Outline(Vec<Bookmark>),
-    Contents { entries: Vec<Bookmark>, inferred: bool },
+    Contents {
+        entries: Vec<Bookmark>,
+        inferred: bool,
+    },
     Text(PageText),
     Objects(Vec<ObjectBounds>),
-    Print(tempfile::NamedTempFile),
+    /// Closed, because Windows refuses to print a file that is still open for writing.
+    Print(tempfile::TempPath),
     Tile(TileLease),
     Reading(PageInfo, Option<PageText>, String),
     Labels(Vec<Option<String>>),
@@ -443,7 +447,7 @@ fn stage_print(bytes: &[u8], cancel: &Cancellation) -> Result<PreviewResult, Pre
         cancel.check()?;
         file.write_all(chunk).map_err(|_| PreviewError::Cache)?;
     }
-    Ok(PreviewResult::Print(file))
+    Ok(PreviewResult::Print(file.into_temp_path()))
 }
 
 fn inferred_headings(page: u32, words: &PageText, entries: &mut Vec<Bookmark>) {

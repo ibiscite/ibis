@@ -5434,6 +5434,42 @@ public sealed partial record PreviewWireCatalogueWord(
     [property: JsonPropertyName("id"), JsonRequired] string Id,
     [property: JsonPropertyName("text"), JsonRequired] string Text);
 
+public sealed partial record PreviewWireCommand(
+    [property: JsonPropertyName("action"), JsonRequired] PreviewWireAction Action,
+    [property: JsonPropertyName("cites"), JsonRequired] bool Cites,
+    [property: JsonPropertyName("needs"), JsonRequired] PreviewWireCommandNeeds Needs,
+    [property: JsonPropertyName("title"), JsonRequired] string Title);
+
+[JsonConverter(typeof(PreviewWireCommandNeedsConverter))]
+public enum PreviewWireCommandNeeds { Page, Selection, Text, Zotero }
+
+internal sealed class PreviewWireCommandNeedsConverter : JsonConverter<PreviewWireCommandNeeds>
+{
+    internal static PreviewWireCommandNeeds? Parse(string? wire) => wire switch
+    {
+        "page" => PreviewWireCommandNeeds.Page,
+        "selection" => PreviewWireCommandNeeds.Selection,
+        "text" => PreviewWireCommandNeeds.Text,
+        "zotero" => PreviewWireCommandNeeds.Zotero,
+        _ => null,
+    };
+
+    internal static string Wire(PreviewWireCommandNeeds value) => value switch
+    {
+        PreviewWireCommandNeeds.Page => "page",
+        PreviewWireCommandNeeds.Selection => "selection",
+        PreviewWireCommandNeeds.Text => "text",
+        PreviewWireCommandNeeds.Zotero => "zotero",
+        _ => throw new JsonException($"Unknown PreviewWireCommandNeeds {value}"),
+    };
+
+    public override PreviewWireCommandNeeds Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown PreviewWireCommandNeeds");
+
+    public override void Write(Utf8JsonWriter writer, PreviewWireCommandNeeds value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 public sealed partial record PreviewWireDocRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc);
 
@@ -5613,6 +5649,7 @@ public sealed partial record PreviewWireReplySelection(
 public sealed partial record PreviewWireReplyEffect(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireEffect Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplyKeys(
+    [property: JsonPropertyName("commands"), JsonRequired] PreviewWireCommand[] Commands,
     [property: JsonPropertyName("shortcuts"), JsonRequired] PreviewWireShortcut[] Shortcuts) : PreviewWireReply;
 public sealed partial record PreviewWireReplyWords(
     [property: JsonPropertyName("words"), JsonRequired] PreviewWireCatalogueWord[] Words) : PreviewWireReply;
@@ -5637,21 +5674,25 @@ public sealed partial record PreviewWireSelection(
     [property: JsonPropertyName("unknown_page")] ulong? UnknownPage = null);
 
 [JsonConverter(typeof(PreviewWireSelectionModeConverter))]
-public enum PreviewWireSelectionMode { Text, Region }
+public enum PreviewWireSelectionMode { Text, Line, Region, Word }
 
 internal sealed class PreviewWireSelectionModeConverter : JsonConverter<PreviewWireSelectionMode>
 {
     internal static PreviewWireSelectionMode? Parse(string? wire) => wire switch
     {
         "text" => PreviewWireSelectionMode.Text,
+        "line" => PreviewWireSelectionMode.Line,
         "region" => PreviewWireSelectionMode.Region,
+        "word" => PreviewWireSelectionMode.Word,
         _ => null,
     };
 
     internal static string Wire(PreviewWireSelectionMode value) => value switch
     {
         PreviewWireSelectionMode.Text => "text",
+        PreviewWireSelectionMode.Line => "line",
         PreviewWireSelectionMode.Region => "region",
+        PreviewWireSelectionMode.Word => "word",
         _ => throw new JsonException($"Unknown PreviewWireSelectionMode {value}"),
     };
 
