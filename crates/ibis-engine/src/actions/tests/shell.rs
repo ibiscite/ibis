@@ -470,12 +470,15 @@ fn offline_library(s: &mut Session<'_>, root: &Path, configured: &str) {
         s.run(method, json!({"language":Language::English,"query":query}))
     };
     let change = |s: &mut Session<'_>, change| job(s, None, json!({"action":"library-change","change":change}));
+    let record = s.case::<shell_methods::HomeRecord>();
+    let form = s.run(record, json!({"language":Language::English}));
     let added = change(
         s,
-        json!({
-            "action":"add","key":"","venue":"","title":"Synthetic River Survey","author":"Vale, Ada","year":"2024",
-            "notes":"First pass\nFollow up near the western bank."
-        }),
+        json!({"action":"save","draft":{
+            "item_type":form["item_type"],"people":[{"role":"author","name":{"kind":"person","family":"Vale","given":"Ada"}}],
+            "values":[{"id":"title","value":"Synthetic River Survey"},{"id":"issued","value":"2024"},
+                {"id":"note","value":"First pass\nFollow up near the western bank."}]
+        }}),
     );
     let item = &added["item"];
     let mut query = HomeLibraryQuery {
@@ -485,18 +488,26 @@ fn offline_library(s: &mut Session<'_>, root: &Path, configured: &str) {
     };
     let found = read(s, &query);
     assert_eq!(found["rows"].as_array().unwrap().len(), 1);
-    snapshot(
-        &found["selected"],
-        json!({
-            "item":item,"title":"Synthetic River Survey","year":"2024","notes":"First pass\nFollow up near the western bank."
-        }),
+    let note = |view: &Value| {
+        view["selected"]["details"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["label"] == "Notes")
+            .unwrap()["value"]
+            .clone()
+    };
+    assert_eq!(note(&found), "First pass\nFollow up near the western bank.");
+    let form = s.run(
+        ShellMethod::HomeRecord,
+        json!({"language":Language::English,"item":item}),
     );
     let edited = change(
         s,
-        json!({
-            "action":"edit","key":"","venue":"","item":item,"revision":found["selected"]["revision"],"title":"Synthetic River Survey",
-            "author":"Ada Vale","year":"2024","notes":"Revised prose\nAn unchanged second line."
-        }),
+        json!({"action":"save","draft":{
+            "item_type":form["item_type"],"original":form["original"],"people":[form["people"][0]["person"].clone()],
+            "values":[{"id":"note","value":"Revised prose\nAn unchanged second line."}]
+        }}),
     );
     assert_eq!(edited["item"], *item);
     change(s, json!({"action":"create-collection","name":"Water Studies"}));
@@ -545,10 +556,7 @@ fn offline_library(s: &mut Session<'_>, root: &Path, configured: &str) {
     );
     assert_eq!(reopened["rows"].as_array().unwrap().len(), 2);
     assert_eq!(reopened["query"]["query"], "river");
-    assert_eq!(
-        reopened["selected"]["notes"],
-        "Revised prose\nAn unchanged second line."
-    );
+    assert_eq!(note(&reopened), "Revised prose\nAn unchanged second line.");
 
     let library = crate::library::store::LocalLibrary::open_in(root).unwrap();
     let snapshot = library.engine().snapshot().unwrap();

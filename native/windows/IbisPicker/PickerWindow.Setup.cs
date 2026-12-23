@@ -24,7 +24,7 @@ public sealed partial class PickerWindow
 
     internal void Summon(bool fromShortcut = false, bool forceForeground = false, string? pickerLink = null)
     {
-        if (closing.IsCancellationRequested || summonPending || choosingLibraryFile)
+        if (closing.IsCancellationRequested || (summonPending && pickerLink is null) || choosingLibraryFile)
             return;
         if (pickerLink is null)
             CancelScreenSearch();
@@ -68,7 +68,7 @@ public sealed partial class PickerWindow
                     return;
 
                 ConfirmSettings(state);
-                if (!offeredWelcome && !fromShortcut && state.FirstRun)
+                if (query is null && !offeredWelcome && !fromShortcut && state.FirstRun)
                 {
                     OpenIbisWindow();
                     ShowWelcome(forceForeground);
@@ -138,7 +138,13 @@ public sealed partial class PickerWindow
             () => OpenIbisWindow(), () => ShowPopup(forceForeground: true));
         welcomeWindow = window;
         ApplyAppearance(window);
-        window.Closed += (_, _) => welcomeWindow = null;
+        window.Closed += (_, _) =>
+        {
+            welcomeWindow = null;
+            // Skipping the practice page must not leave the shortcut off.
+            if (!closing.IsCancellationRequested)
+                EnableWelcomeShortcut();
+        };
         UpdateSettingsRows(discovered: libraryDiscovery is not null);
         BringForward(window, fromShortcut);
     }
@@ -459,9 +465,12 @@ public sealed partial class PickerWindow
         if (closing.IsCancellationRequested)
             return;
         bool firstSnapshot = savedSettings is null;
+        bool librariesChanged = savedSettings is null || !savedSettings.Libraries.SequenceEqual(state.Libraries);
+        if (librariesChanged && !firstSnapshot)
+            ibisWindow?.LibrarySourcesChanged();
         if (notificationArea is { } tray)
         {
-            if (savedSettings is null || !savedSettings.Libraries.SequenceEqual(state.Libraries))
+            if (librariesChanged)
                 tray.Library = state.TrayLibrary;
             tray.Paste = state.TrayPaste;
             tray.AiPaused = state.PauseAi;
@@ -478,7 +487,7 @@ public sealed partial class PickerWindow
             peekOverride = null;
             UpdatePeek();
         }
-        if (!state.FirstRun || openingTried is not null || ShortcutRegistered)
+        if (!state.FirstRun || openingTried || ShortcutRegistered || (AppWindow.IsVisible && welcomeWindow is null))
             UseOpeningShortcut(state.Shortcut ?? OpeningShortcut.Default);
         if (settingsReadProblem is not null)
         {
@@ -594,7 +603,7 @@ public sealed partial class PickerWindow
                     CommitOpening(wanted);
                 else if (!same)
                     DiscardOpening();
-                openingTried = null;
+                openingTried = false;
                 if (!saved)
                     problem ??= SettingsDeclaration.Text("shortcutNotSaved");
                 origin.CompleteOpening(problem);

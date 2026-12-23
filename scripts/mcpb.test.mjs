@@ -45,7 +45,23 @@ function unzipped(bytes) {
   return files;
 }
 
-// Bundles are built on macOS and Linux; Windows cannot run the invented command.
+test("tar reads a local archive even when its absolute path includes a drive letter", () => {
+  const work = mkdtempSync(join(tmpdir(), "ibis-mcpb-test-"));
+  try {
+    const archive = "ibis-Windows.tar.gz";
+    writeFileSync(join(work, "LICENSE"), "invented licence");
+    execFileSync("tar", ["-czf", archive, "LICENSE"], { cwd: work });
+    // Git Bash tar also treats the backslash before "target" as a tab.
+    const out = join(work, "target");
+    mkdirSync(out);
+    // Reaching the second notice proves the first was extracted.
+    assert.throws(() => bundle(join(out, "out.mcpb"), VERSION, [join(work, archive)]), /ENOENT.*NOTICE\.md/);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+// Windows cannot run the invented shell command.
 test("a bundle holds the command, PDFium, their notices, the icon and the manifest", { skip: process.platform === "win32" }, () => {
   const work = mkdtempSync(join(tmpdir(), "ibis-mcpb-test-"));
   try {

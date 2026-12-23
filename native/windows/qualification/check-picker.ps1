@@ -308,20 +308,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         }
 
         if ($Action -ceq 'HomeLibraryNotes' -and $root.Current.Name -ceq 'Ibis') {
-            $notes = Find-Id 'LibraryNotes'
+            $notes = Find-Named $ReviewQuery.text ([System.Windows.Automation.ControlType]::Text)
             return @{ found = [bool]($notes -and -not $notes.Current.IsOffscreen -and $notes.Current.Name -ceq $ReviewQuery.text) }
-        }
-
-        if ($Action -ceq 'HomeSavedSearch' -and $root.Current.Name -ceq 'Ibis') {
-            $filter = Find-Named 'Saved Searches' ([System.Windows.Automation.ControlType]::ComboBox)
-            if (-not $filter -or -not $filter.Current.IsEnabled) { return @{ found = $false } }
-            Expand-Control $filter
-            $option = Find-PopupItem $ReviewQuery.name ([System.Windows.Automation.ControlType]::ListItem)
-            if (-not $ReviewQuery.select) {
-                $menu = $filter.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
-                $menu.Collapse()
-            }
-            return @{ found = [bool]$option }
         }
 
         if ($Action -ceq 'HomeRecentDocument' -and $root.Current.Name -ceq 'Ibis') {

@@ -312,6 +312,41 @@ impl LocalLibrary {
         })
     }
 
+    /// Home opens the first readable PDF. Reader and Peek must also match
+    /// the specific attachment they listed, even if the source changed since.
+    pub(crate) fn saved_pdf(
+        settings: &Path,
+        item: &ItemRef,
+        listed: Option<&ibis_sources::reading::SourceAttachment>,
+        cancel: &crate::Cancellation,
+    ) -> Result<Option<(PathBuf, Fingerprint)>> {
+        let root = crate::settings::library_root(settings)?;
+        if Self::saved_at(&root).is_none() {
+            return Ok(None);
+        }
+        let local = Self::connect(&root)?;
+        if item.library != local.id {
+            return Ok(None);
+        }
+        let snapshot = merge::committed(&local.db, &local.id)?;
+        if snapshot.get(item).and_then(|row| row.object.as_record()).is_none() {
+            return Ok(None);
+        }
+        for object in snapshot.objects() {
+            cancel.check()?;
+            if let LibraryObject::Attachment(file) = &object.object
+                && file.parent.as_ref() == Some(item)
+                && file.media_type == "application/pdf"
+                && listed.is_none_or(|a| a.key == file.id.key && a.revision == object.fingerprints.full)
+                && let Some(hash) = &file.content_hash
+                && read_pdf(&local.root, hash).is_ok()
+            {
+                return Ok(Some((pdf_path(&local.root, hash)?, hash.clone())));
+            }
+        }
+        Ok(None)
+    }
+
     /// Resolve only a committed attachment in this library. A hash alone
     /// does not grant access to bytes.
     pub fn pdf(&self, attachment: &ItemRef) -> Result<Vec<u8>> {
@@ -435,22 +470,15 @@ pub(crate) fn save_in(
     // the saved record. Keep aliases with the device-local projection.
     let projected = if let Some((item, _)) = edit {
         tx.query_row(
-            "SELECT projection FROM source_links WHERE item=? AND projection IS NOT NULL",
+            "SELECT EXISTS(SELECT 1 FROM source_links WHERE item=? AND projection IS NOT NULL)",
             [&item.key],
-            |row| row.get::<_, String>(0),
+            |row| row.get::<_, bool>(0),
         )
-        .optional()
         .map_err(unavailable)?
     } else {
-        None
+        false
     };
-    if let Some(data) = &projected {
-        let prior: LibraryObject = serde_json::from_str(data).map_err(unavailable)?;
-        if prior.as_record().is_none_or(|record| record.csl != fields) {
-            return Err(ErrorCode::BadInput.into());
-        }
-    }
-    let record = saved_record(library, objects, edit, fields, key)?;
+    let record = saved_record(library, objects, edit, fields, key, projected)?;
     let item = record.id.clone();
     let start = objects.len();
     objects.push(LibraryObject::Record(record));
@@ -468,18 +496,27 @@ pub(crate) fn save_in(
         }));
     }
     for object in &objects[start..] {
-        if projected.is_some() {
-            tx.execute(
-                "UPDATE source_links SET projection=?2 WHERE item=?1 AND projection IS NOT NULL",
-                params![object.id().key, serde_json::to_string(object).map_err(unavailable)?],
-            )
-            .map_err(unavailable)?;
-            merge::save(tx, &link_data(object)?)?;
+        if projected {
+            save_projection(tx, object)?;
         } else {
             merge::save(tx, object)?;
         }
     }
     Ok(item)
+}
+
+/// A key edit and its undo both keep provider fields out of local history.
+pub(crate) fn save_projection(tx: &Connection, object: &LibraryObject) -> Result<()> {
+    let projected = tx
+        .execute(
+            "UPDATE source_links SET projection=?2 WHERE item=?1 AND projection IS NOT NULL",
+            params![object.id().key, serde_json::to_string(object).map_err(unavailable)?],
+        )
+        .map_err(unavailable)?;
+    if projected == 0 {
+        return Err(ErrorCode::BadInput.into());
+    }
+    merge::save(tx, &link_data(object)?)
 }
 #[cfg(test)]
 #[path = "store_tests.rs"]

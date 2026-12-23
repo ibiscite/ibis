@@ -1,0 +1,6 @@
+{
+  "useSafeHandles": false,
+  "comInterop": {
+    "preserveSigMethods": ["IFileDialog.Show"]
+  }
+}

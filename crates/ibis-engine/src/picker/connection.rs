@@ -121,7 +121,10 @@ pub fn current_library(engine: Engine, path: &Path, cancel: &Cancellation) -> Re
                 .read_current(&mut engine, libraries.libraries(), profile, cancel),
             source => super::open_library(&engine, source, true, profile, cancel),
         });
-    engine.finish_chosen(path, LibraryView::Document, read, cancel)?;
+    if let Some(warning) = engine.finish_chosen(path, LibraryView::Document, read, cancel)? {
+        // Word can keep newer embedded details when current data isn't available.
+        return Err(warning);
+    }
     Ok(engine)
 }
 
@@ -454,7 +457,7 @@ pub struct Connection<'a> {
     selection: Option<Selection>,
     retained_failure: Option<EngineError>,
     /// The Library's last save taken up here.
-    library_seen: Option<std::time::SystemTime>,
+    library_seen: Option<u64>,
     /// For Settings: the last library read apart from the one open here, as
     /// a reference count or the reason the read failed. A failed open or a
     /// replacement Settings validated sets it; a successful open clears it.
@@ -1359,6 +1362,9 @@ impl<'a> Connection<'a> {
             }),
             ShellMethod::HomeModel => {
                 answer::<shell_methods::HomeModel>(params, |request| Ok(crate::home::model(request)))
+            }
+            ShellMethod::HomeRecord => {
+                answer::<shell_methods::HomeRecord>(params, |request| self.home.browse.record(request, &self.settings))
             }
             ShellMethod::HomeBrowse => {
                 answer::<shell_methods::HomeBrowse>(params, |request| self.home.browse.read(request, &self.settings))

@@ -1,6 +1,10 @@
 using System.Text.Json;
 using IbisPicker;
 
+var cold = await CheckActivation();
+if (args is ["--activation"])
+    return;
+
 // Run from the checkout root against the real private picker and an invented library.
 #if WINDOWS
 // Exercise the actual unpackaged entry points before either can touch desktop content.
@@ -42,24 +46,6 @@ CheckHighContrastEvents();
 await CheckReaderShare();
 if (args is ["--reader-share"])
     return;
-const string pickerLink = "ibis://cite?q=Invented%20Book";
-var cold = PickerLaunch.Parse([pickerLink]);
-if (cold is not { PickerLink: true, Target: pickerLink }) throw new Exception("Lost the cold picker link.");
-string reference = "id:" + new string('a', 64);
-var launch = PickerLaunch.Parse(["--reference", reference]);
-if (launch != new PickerLaunch(reference, Reference: true))
-    throw new Exception("Expected a reference activation.");
-foreach (PickerLaunch? request in new PickerLaunch?[] { null, new("invented-\u6587.pdf", "3"), cold, launch })
-foreach (bool accept in new[] { false, true })
-{
-    string pipe = "ibis-invented-" + Guid.NewGuid().ToString("N");
-    using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-    var listener = PickerLaunch.Listen(pipe, item => accept && item == request, stop.Token);
-    if (await Task.Run(() => PickerLaunch.Forward(pipe, request)) != accept)
-        throw new Exception("Activation forwarding must report the receiving dispatcher's decision.");
-    stop.Cancel();
-    await listener;
-}
 CheckPreviewReplies();
 string target = Environment.GetEnvironmentVariable("CARGO_TARGET_DIR") ?? "target";
 string binary = Path.GetFullPath(args.FirstOrDefault() ?? Path.Combine(target, "debug", "ibis.exe"));
@@ -246,6 +232,48 @@ finally
     }
 }
 
+static async Task<PickerLaunch> CheckActivation()
+{
+    var direct = PickerLaunch.InstanceKey("user", "WindowsApps/Ibis", null);
+    if (direct == PickerLaunch.InstanceKey("user", "Portable", null) ||
+        direct == PickerLaunch.InstanceKey("user", "WindowsApps/Ibis", "profile") ||
+        direct != PickerLaunch.InstanceKey("user", "WINDOWSAPPS/IBIS", null))
+        throw new Exception("Only launches of the same installation and profile should meet.");
+    string pdf = Path.GetFullPath("Invented \u6587.PDF");
+    string manuscript = Path.GetFullPath("Invented \u6587.Docx");
+    var reader = PickerLaunch.Parse([pdf]);
+    var document = PickerLaunch.Parse([manuscript]);
+    if (reader != new PickerLaunch(pdf) ||
+        PickerLaunch.Parse(["--preview", pdf, "--page", "3", "--find", "book"]) != new PickerLaunch(pdf, "3", "book"))
+        throw new Exception("Open with and explicit PDF previews must both reach the reader.");
+    if (document is not { Kind: LaunchKind.File } || document.Target != manuscript ||
+        !document.IsDocument(["docx"]) || document.IsDocument(["md"]) ||
+        PickerLaunch.Parse(["--startup"]) is not null)
+        throw new Exception("Only open files Home accepts as manuscripts.");
+    const string pickerLink = "ibis://cite?q=Invented%20Book";
+    var cold = PickerLaunch.Parse([pickerLink]);
+    if (cold is not { Kind: LaunchKind.PickerLink, Target: pickerLink }) throw new Exception("Lost the cold picker link.");
+    string reference = "id:" + new string('a', 64);
+    var launch = PickerLaunch.Parse(["--reference", reference]);
+    if (launch != new PickerLaunch(reference, Kind: LaunchKind.Reference))
+        throw new Exception("Expected a reference activation.");
+    PickerLaunch?[] requests = [null, reader, document, cold, launch];
+    foreach (bool accept in new[] { false, true })
+    {
+        string pipe = "ibis-invented-" + Guid.NewGuid().ToString("N");
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var received = new List<PickerLaunch?>();
+        var listener = PickerLaunch.Listen(pipe, item => { received.Add(item); return accept; }, stop.Token);
+        var replies = await Task.WhenAll(requests.Select(item => Task.Run(() => PickerLaunch.Forward(pipe, item))));
+        stop.Cancel();
+        await listener;
+        if (replies.Any(reply => reply != accept) || received.Count != requests.Length ||
+            requests.Any(request => !received.Contains(request)))
+            throw new Exception("Simultaneous launches must each reach the dispatcher once and report its decision.");
+    }
+    return cold;
+}
+
 static void CheckHighContrastEvents()
 {
     var subscribed = false;
@@ -396,6 +424,33 @@ static void CheckTaggedReplies()
 
 static void CheckPreviewReplies()
 {
+    var queue = new PreviewOpenQueue<string>();
+    queue.Enqueue("first", true, null);
+    int first = queue.Revision;
+    var prompt = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+    if (queue.Take() != "first")
+        throw new Exception("The first handoff must start before the second arrives.");
+    queue.Enqueue("second", true, () => prompt.TrySetResult(null));
+    if (!prompt.Task.IsCompletedSuccessfully || prompt.Task.Result is not null || first == queue.Revision ||
+        queue.Take() != "second" || queue.Take() is not null)
+        throw new Exception("A new handoff must cancel the active prompt immediately and run once.");
+
+    var zoom = new PreviewScale();
+    if (zoom.FitWidth(400, 800) != 0.5f || zoom.FitWidth(1200, 800) != 1.5f ||
+        zoom.FitWidth(100, 800) != 0.25f || zoom.FitWidth(4000, 800) != 4f)
+        throw new Exception("Fit Width must follow the available width within the zoom limits.");
+
+    zoom.ObserveZoom(4);
+    if (!zoom.FitsWidth)
+        throw new Exception("Scrolling at the fitted zoom must keep Fit Width active.");
+    zoom.ObserveZoom(2);
+    if (zoom.FitsWidth)
+        throw new Exception("A pinch must stop Fit Width.");
+    zoom.FitWidth(600, 800);
+    zoom.ManualZoom();
+    if (zoom.FitsWidth)
+        throw new Exception("A zoom button must stop Fit Width.");
+
     // A PDF inch spans 96 logical pixels at any raster resolution.
     foreach (uint scale in new uint[] { 1000, 2000 })
         if (Math.Abs(72 * scale / 1000 * PreviewScale.DipPerPixel(scale) - 96) > 0.001)

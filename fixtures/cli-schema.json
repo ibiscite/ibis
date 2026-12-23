@@ -31033,6 +31033,10 @@
         "additionalProperties": false,
         "description": "A document's citation and bibliography fields, in document order.",
         "properties": {
+          "adopt_zotero": {
+            "description": "The person agreed to let Ibis manage the Zotero citations in this snapshot.",
+            "type": "boolean"
+          },
           "app": {
             "$ref": "#/$defs/FieldsApp"
           },
@@ -31255,6 +31259,13 @@
                 },
                 "type": "array"
               },
+              "move_fields": {
+                "description": "On refresh, move only these citations to the placement named by\n`notes`, then read the new field order before applying any edits.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "notes": {
                 "description": "The style writes notes: put a new citation in the text into a new\nfootnote. A citation on the wrong side after a restyle is moved by the\nclient (into a footnote at its place, or out to its note's reference),\nthen the document is asked again.",
                 "type": "boolean"
@@ -31291,6 +31302,19 @@
           },
           "FieldsRefusal": {
             "oneOf": [
+              {
+                "description": "Ask before writing anything, including the document preferences.",
+                "properties": {
+                  "reason": {
+                    "const": "zotero-confirmation",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
               {
                 "description": "The document has no style yet: name one.",
                 "properties": {
@@ -35720,6 +35744,13 @@
                 },
                 "type": "array"
               },
+              "move_fields": {
+                "description": "On refresh, move only these citations to the placement named by\n`notes`, then read the new field order before applying any edits.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "notes": {
                 "description": "The style writes notes: put a new citation in the text into a new\nfootnote. A citation on the wrong side after a restyle is moved by the\nclient (into a footnote at its place, or out to its note's reference),\nthen the document is asked again.",
                 "type": "boolean"
@@ -35756,6 +35787,19 @@
           },
           "FieldsRefusal": {
             "oneOf": [
+              {
+                "description": "Ask before writing anything, including the document preferences.",
+                "properties": {
+                  "reason": {
+                    "const": "zotero-confirmation",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
               {
                 "description": "The document has no style yet: name one.",
                 "properties": {

@@ -26,7 +26,7 @@ public sealed partial class PickerWindow
     private int openingId = OpenPickerHotKey;
     // The registered opening shortcut in the engine's grammar, or null when Windows refused it.
     private string? openingBinding;
-    private string? openingTried;
+    private bool openingTried;
     private bool changingOpening;
     private int holdingOpening;
     private NotificationArea? notificationArea;
@@ -80,10 +80,10 @@ public sealed partial class PickerWindow
     /// <summary>Registers the saved shortcut, keeping the one in use when Windows refuses it.</summary>
     private void UseOpeningShortcut(string binding)
     {
-        if (popupSubclass is null || changingOpening || OpeningShortcut.Same(binding, openingBinding) ||
-            OpeningShortcut.Same(binding, openingTried))
+        if (popupSubclass is null || changingOpening || OpeningShortcut.Same(binding, openingBinding))
             return;
-        openingTried = binding;
+        // A different copy may have quit since Windows last refused this shortcut.
+        openingTried = true;
         if (ReserveOpening(binding))
             CommitOpening(binding);
     }
@@ -166,6 +166,8 @@ public sealed partial class PickerWindow
         PlacePopup(foreground);
         AppWindow.IsShownInSwitchers = true;
         AppWindow.Show();
+        if (savedSettings is { } saved && welcomeWindow is null)
+            UseOpeningShortcut(saved.Shortcut ?? OpeningShortcut.Default);
         if (openLibrary && EnsureEngine())
             OpenForTarget();
     }

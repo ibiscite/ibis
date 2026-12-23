@@ -26,6 +26,18 @@ enum PreviewCanvasZoom: Equatable {
     case fitWidth
     case actualSize
     case scale(CGFloat)
+
+    func stepped(by factor: CGFloat, fit: CGFloat) -> Self {
+        let current: CGFloat
+        switch self {
+        case .fitWidth: current = fit
+        case .actualSize: current = 1
+        case .scale(let value): current = value
+        }
+        let next = max(0.5, min(4, current * factor))
+        if factor < 1 && next > current { return self }
+        return .scale(next)
+    }
 }
 
 struct PreviewCanvasDrag {
@@ -76,6 +88,7 @@ struct PreviewCanvas: NSViewRepresentable {
     let loadText: @MainActor (Int) async throws -> [PreviewCanvasLine]
     let onPlace: (PreviewCanvasPoint) -> Void
     let onSelection: (PreviewCanvasDrag?) -> Void
+    var onFit: (CGFloat) -> Void = { _ in }
     var onZoom: (PreviewCanvasZoom) -> Void = { _ in }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -347,6 +360,7 @@ private final class PreviewDocumentView: NSView {
             switch model.zoom {
             case .fitWidth:
                 scroll.magnification = max(scroll.minMagnification, min(4, (newWidth - margin * 2) / widestPage))
+                model.onFit(scroll.magnification)
             case .actualSize:
                 scroll.magnification = 1
             case .scale(let value):
@@ -684,11 +698,11 @@ private final class PreviewDocumentView: NSView {
     override func keyDown(with event: NSEvent) {
         guard let scroll = enclosingScrollView else { return super.keyDown(with: event) }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if flags.contains(.command) {
+        if flags.contains(.command), let model {
             switch event.charactersIgnoringModifiers {
-            case "0": model?.onZoom(.fitWidth)
-            case "+", "=": model?.onZoom(.scale(min(4, scroll.magnification * 1.2)))
-            case "-": model?.onZoom(.scale(max(0.5, scroll.magnification / 1.2)))
+            case "0": model.onZoom(.fitWidth)
+            case "+", "=": model.onZoom(model.zoom.stepped(by: 1.2, fit: scroll.magnification))
+            case "-": model.onZoom(model.zoom.stepped(by: 1 / 1.2, fit: scroll.magnification))
             default: super.keyDown(with: event)
             }
             return

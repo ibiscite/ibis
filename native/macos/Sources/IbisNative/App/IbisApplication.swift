@@ -472,6 +472,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     private func showPicker(for request: PickerOpening) {
         guard request.shouldShow, !updates.restarting, !panel.pickerIsOpen else { return }
+        shortcuts.enableRegistration()
         summonPicker()
     }
 
@@ -642,15 +643,12 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             self?.previewWindows.removeValue(forKey: identifier)
             self?.restoreAccessoryWhenPossible()
         }
-        reader.didOpen = { [weak self, weak preview] document in
+        reader.didOpen = { [weak self, weak preview, key = key.recent] document in
             guard let self else { return }
-            if request.handoff == nil, !document.identity.isEmpty, let existing = self.previewWindows.first(where: {
-                $0.key != identifier && $0.value.reader.document?.identity == document.identity
-                    && $0.value.reader.document?.anchor.revision == document.anchor.revision
+            if let preview, let existing = self.previewWindows.first(where: {
+                $0.key != identifier && $0.value.reader.document?.matches(document) == true
             })?.value {
-                existing.showWindow(nil)
-                existing.reader.applyOpen(printed: request.printed, find: find)
-                preview?.close()
+                existing.reuse(from: preview, fromPicker: fromPicker)
             }
             self.recordPreview(key, document: document)
         }
@@ -663,12 +661,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let existing = recentPreviews.first {
             $0.identity == document.identity || ($0.request.target == requested.target && $0.request.libraryFile == requested.libraryFile)
         }
-        var request = requested
-        request.printed = nil
-        request.peek = nil
-        request.handoff = nil
         recentPreviews.removeAll { $0.id == existing?.id }
-        recentPreviews.insert((existing?.id ?? UUID(), document.identity, request, document.title), at: 0)
+        recentPreviews.insert((existing?.id ?? UUID(), document.identity, requested, document.title), at: 0)
         recentPreviews = Array(recentPreviews.prefix(8))
         statusMenu.recentPreviews = recentPreviews.map { ($0.id, $0.title) }
         statusMenu.update()

@@ -4,6 +4,7 @@ use crate::{Compositor, kwin};
 use futures_util::StreamExt;
 use gtk::{gdk, glib, prelude::*};
 use ibis_core::destination::CopyReason;
+use ibis_native::paste::check_clipboard;
 use std::{
     cell::{Cell, OnceCell, RefCell},
     collections::HashMap,
@@ -110,6 +111,10 @@ impl Focus {
         let (target, pid, class) = match Compositor::current() {
             Compositor::X11 => connect_x11(&display)
                 .and_then(|connection| {
+                    // Only offer a paste if the server can identify the client
+                    // owning the clipboard at key dispatch, even across sandboxes.
+                    x11rb::connection::RequestConnection::extension_information(&connection, res::X11_EXTENSION_NAME)
+                        .ok()??;
                     let target = current_x11(&connection)?;
                     Some((target, pid_x11(&connection, target)))
                 })
@@ -184,6 +189,7 @@ impl Focus {
     pub async fn paste(
         &self,
         display: &gdk::Display,
+        written: &gdk::ContentProvider,
         keyboard: Option<&crate::portal::Keyboard>,
         until: Instant,
         keep_target: bool,
@@ -192,7 +198,9 @@ impl Focus {
         let Some(target) = self.target.take() else {
             return Paste::Refused(CopyReason::NoTarget);
         };
-        let result = self.paste_to(&target, display, keyboard, until, &still_hidden).await;
+        let result = self
+            .paste_to(&target, display, written, keyboard, until, &still_hidden)
+            .await;
         // A pinned picker can cite again into the same window. Every paste still checks
         // that actual focus returned to this exact target before it sends any keys.
         if result == Paste::Sent && keep_target && still_hidden() && self.target.borrow().is_none() {
@@ -205,19 +213,32 @@ impl Focus {
         &self,
         target: &Target,
         display: &gdk::Display,
+        written: &gdk::ContentProvider,
         keyboard: Option<&crate::portal::Keyboard>,
         until: Instant,
         still_hidden: impl Fn() -> bool,
     ) -> Paste {
+        let clipboard = display.clipboard();
+        let still_ours = || check_clipboard(written, clipboard.content().as_ref());
         match target {
             Target::X11(target) => {
                 let Some(connection) = connect_x11(display) else {
                     return Paste::Refused(CopyReason::PasteUnavailable);
                 };
+                let Some(group) = display
+                    .downcast_ref::<gdk4_x11::X11Display>()
+                    .and_then(|display| display.default_group().downcast::<gdk4_x11::X11Surface>().ok())
+                else {
+                    return Paste::Refused(CopyReason::PasteUnavailable);
+                };
+                display.flush();
                 // The window manager can move focus after GTK unmaps the picker.
                 while still_hidden() && Instant::now() < until {
                     if current_x11(&connection) == Some(*target) {
-                        return paste_x11(&connection, *target);
+                        if let Err(reason) = still_ours() {
+                            return Paste::Refused(reason);
+                        }
+                        return paste_x11(&connection, *target, group.xid() as u32);
                     }
                     glib::timeout_future(std::time::Duration::from_millis(15)).await;
                 }
@@ -231,7 +252,14 @@ impl Focus {
                 let focused = || still_hidden() && Instant::now() < until && self.still_active(target);
                 while still_hidden() && Instant::now() < until {
                     if focused() {
-                        return keyboard.paste(focused).await;
+                        return keyboard
+                            .paste(|| {
+                                if !focused() {
+                                    return Err(CopyReason::TargetChanged);
+                                }
+                                still_ours()
+                            })
+                            .await;
                     }
                     glib::timeout_future(std::time::Duration::from_millis(15)).await;
                 }
@@ -242,13 +270,13 @@ impl Focus {
                 // Hyprland dispatcher checks the same address again when it runs.
                 while still_hidden() && Instant::now() < until {
                     if crate::hyprland::active().is_some_and(|front| front.address == *address) {
-                        let address = address.clone();
-                        let sent = gtk::gio::spawn_blocking(move || crate::hyprland::paste_into(&address)).await;
-                        return if sent.unwrap_or(false) {
-                            Paste::Sent
-                        } else {
-                            Paste::Refused(CopyReason::PasteUnavailable)
-                        };
+                        return crate::hyprland::paste_into(address, || {
+                            if !still_hidden() || Instant::now() >= until {
+                                return Err(CopyReason::TargetChanged);
+                            }
+                            still_ours()
+                        })
+                        .await;
                     }
                     glib::timeout_future(std::time::Duration::from_millis(15)).await;
                 }
@@ -390,7 +418,7 @@ pub fn desktop_name(id: &str) -> Option<String> {
     name
 }
 
-fn paste_x11(connection: &RustConnection, target: u32) -> Paste {
+fn paste_x11(connection: &RustConnection, target: u32, group: u32) -> Paste {
     let run = || -> Result<Paste, Box<dyn std::error::Error>> {
         let setup = connection.setup();
         let first = setup.min_keycode;
@@ -424,6 +452,19 @@ fn paste_x11(connection: &RustConnection, target: u32) -> Paste {
             let held = |k: u8| pressed[usize::from(k / 8)] & (1 << (k % 8)) != 0;
             if held(ctrl) || held(v) {
                 return Ok(Paste::Refused(CopyReason::PasteUnavailable));
+            }
+            // A SelectionClear event can still be in GTK's queue. Check the
+            // actual selection owner under the same server grab as the keys.
+            let atom = connection.intern_atom(true, b"CLIPBOARD")?.reply()?.atom;
+            let owner = connection.get_selection_owner(atom)?.reply()?.owner;
+            // The owner and GTK's group leader must belong to the same X
+            // client. A Flatpak's process ID need not match the server's.
+            let ours = connection.res_query_clients()?.reply()?.clients.iter().any(|client| {
+                let owns = |id: u32| id & !client.resource_mask == client.resource_base;
+                owns(group) && owns(owner)
+            });
+            if owner == x11rb::NONE || !ours {
+                return Ok(Paste::Refused(CopyReason::ClipboardChanged));
             }
             let key = |event, code| -> Result<(), Box<dyn std::error::Error>> {
                 connection.xtest_fake_input(event, code, 0, 0, 0, 0, 0)?.check()?;

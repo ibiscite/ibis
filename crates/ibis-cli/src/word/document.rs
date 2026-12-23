@@ -52,6 +52,16 @@ impl Snapshot {
         }
     }
 
+    fn check(&self, now: &Self) -> Result<(), Problem> {
+        if now.name != self.name {
+            return Err(Problem::Switched);
+        }
+        if now.shape() != self.shape() {
+            return Err(Problem::Changed);
+        }
+        Ok(())
+    }
+
     /// What a write must find unchanged: the preferences, and each field's
     /// id, code, text and note, but not where it sits.
     fn shape(&self) -> Shape<'_> {
@@ -194,6 +204,9 @@ impl Problem {
             Self::Switched => "Another document came to the front; nothing more was changed.".to_owned(),
             Self::Changed => "The document changed while Ibis worked. Try again.".to_owned(),
             Self::ChangeUnconfirmed => "Word didn’t confirm the change. Check the document before retrying.".to_owned(),
+            Self::Refused(reason) if reason == "zotero-confirmation" => {
+                ibis_engine::catalogue::text("word-pane-refusal-zotero-confirmation", None, &[]).unwrap_or_else(|| reason.clone())
+            }
             Self::Refused(reason) if reason == "no-citations" => "This document has no citations yet.".to_owned(),
             Self::Refused(reason) if reason == "no-style" => {
                 "This document has no Ibis citations yet, so there is nothing to update.".to_owned()
@@ -215,6 +228,9 @@ impl Problem {
 
 /// The front document in Word.
 pub(crate) trait Document {
+    fn confirm_zotero(&mut self) -> Result<(), Problem> {
+        Err(Problem::Refused("zotero-confirmation".into()))
+    }
     fn read(&mut self) -> Result<Snapshot, Problem>;
     fn capture_placement(&mut self, _bibliography: bool) -> Result<(), Problem> {
         Ok(())
@@ -233,19 +249,10 @@ pub(crate) trait Document {
     /// Moves every citation into a footnote at its place when `notes`, or out
     /// of its note to the note's reference otherwise, as Zotero does when a
     /// document changes between note and in-text styles. A note left empty goes.
-    fn convert(&mut self, notes: bool) -> Result<(), Problem>;
+    fn convert(&mut self, notes: bool, ids: &[String]) -> Result<(), Problem>;
     /// Starts (`true`) or ends one Undo step around a command's writes, where
     /// the app can group them.
     fn undo_step(&mut self, _open: bool) {}
-}
-
-/// Whether a citation sits on the other side of the text/notes line from where
-/// the style puts it.
-fn misplaced(snapshot: &Snapshot, notes: bool) -> bool {
-    snapshot
-        .fields
-        .iter()
-        .any(|field| field.code.contains("ZOTERO_ITEM") && (field.note != 0) != notes)
 }
 
 /// What a command asks of the document.
@@ -335,8 +342,9 @@ fn run_steps(
         document.capture_placement(matches!(command, Command::Bibliography))?;
     }
     let style = style.filter(|_| restyle || snapshot.prefs.is_none());
-    let mut ask = |snapshot: &Snapshot, set: Option<(&str, FieldSet)>| -> Result<FieldsAnswer, Problem> {
+    let mut ask = |snapshot: &Snapshot, set: Option<(&str, FieldSet)>, adopt_zotero| -> Result<FieldsAnswer, Problem> {
         let request = FieldsRequest {
+            adopt_zotero,
             current_library,
             app,
             prefs: snapshot.prefs.clone(),
@@ -371,21 +379,32 @@ fn run_steps(
             if !snapshot.fields.contains(&original) {
                 return Err(Problem::Changed);
             }
-            let answer = ask(&snapshot, Some((&original.id, set)))?;
+            let answer = ask(&snapshot, Some((&original.id, set)), false)?;
             return store(document, &snapshot, &answer, None);
         }
         Command::Refresh | Command::RefreshFromLibrary => {
-            let answer = ask(&snapshot, None)?;
-            if !misplaced(&snapshot, answer.notes) {
+            let answer = match ask(&snapshot, None, false) {
+                Err(Problem::Refused(reason)) if reason == "zotero-confirmation" && !restyle && !current_library => {
+                    document.confirm_zotero()?;
+                    // Consent applies only to the unchanged snapshot. Never
+                    // move notes or retry a host write on its strength.
+                    return store(document, &snapshot, &ask(&snapshot, None, true)?, None);
+                }
+                result => result?,
+            };
+            if answer.move_fields.is_empty() {
                 return store(document, &snapshot, &answer, None);
             }
-            document.convert(answer.notes)?;
+            // Field numbers are positions. A newly inserted field must never
+            // inherit a move intended for the previous occupant.
+            snapshot.check(&document.read()?)?;
+            document.convert(answer.notes, &answer.move_fields)?;
             let moved = document.read()?;
             if moved.name != snapshot.name {
                 return Err(Problem::Switched);
             }
             // Note numbers and positions changed, so ask again.
-            let answer = ask(&moved, None)?;
+            let answer = ask(&moved, None, false)?;
             return store(document, &moved, &answer, None);
         }
         Command::Insert(references) => (PLACEHOLDER, FieldSet::Citation(references)),
@@ -409,7 +428,7 @@ fn run_steps(
             code: code.into(),
             text: String::new(),
         });
-        match ask(&projected, Some((id, set.clone()))) {
+        match ask(&projected, Some((id, set.clone())), false) {
             Ok(answer) => answer.notes,
             Err(Problem::Refused(reason))
                 if matches!(
@@ -417,7 +436,7 @@ fn run_steps(
                     "citation" | "locator-not-printed" | "style-cannot-write"
                 ) =>
             {
-                ask(&snapshot, None)?.notes
+                ask(&snapshot, None, false)?.notes
             }
             Err(problem) => return Err(problem),
         }
@@ -426,7 +445,7 @@ fn run_steps(
     };
     // A new bibliography goes under a heading of its own, as the style names its list.
     let heading = match set {
-        FieldSet::Bibliography => Some(ask(&snapshot, None)?.bibliography_heading),
+        FieldSet::Bibliography => Some(ask(&snapshot, None, false)?.bibliography_heading),
         _ => None,
     };
     let id = document.placeholder(code, notes, heading.as_deref())?;
@@ -445,7 +464,7 @@ fn run_steps(
         {
             return Err(Problem::Changed);
         }
-        let answer = ask(&next, Some((&id, set)))?;
+        let answer = ask(&next, Some((&id, set)), false)?;
         store(document, &next, &answer, Some(&id))
     })();
     // A timed-out Apple Event may still write the field. Leave it for review.
@@ -467,13 +486,7 @@ fn store(
     answer: &FieldsAnswer,
     inserted: Option<&str>,
 ) -> Result<Outcome, Problem> {
-    let now = document.read()?;
-    if now.name != snapshot.name {
-        return Err(Problem::Switched);
-    }
-    if now.shape() != snapshot.shape() {
-        return Err(Problem::Changed);
-    }
+    snapshot.check(&document.read()?)?;
     let prefs = (Some(&answer.prefs) != snapshot.prefs.as_ref()).then(|| pref_pieces(&answer.prefs));
     let edits: Vec<Edit> = answer
         .edits

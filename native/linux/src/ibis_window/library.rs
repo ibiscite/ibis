@@ -1,8 +1,7 @@
 //! Native controls for the engine's committed Library view.
 use super::*;
 use ibis_core::contract::home::{
-    HomeLibraryChange, HomeLibraryItem, HomeLibraryPdf, HomeLibraryQuery, HomeLibraryRow, HomeLibrarySort,
-    HomeLibraryView,
+    HomeLibraryChange, HomeLibraryItem, HomeLibraryPdf, HomeLibraryQuery, HomeLibrarySort, HomeLibraryView,
 };
 
 #[derive(Default)]
@@ -16,6 +15,7 @@ pub(super) struct Browser {
     pub stale: Cell<bool>,
     pub reading: Cell<bool>,
     pub pending: RefCell<Vec<String>>,
+    pub saving: RefCell<Option<adw::Dialog>>,
     updating_search: Cell<bool>,
 }
 
@@ -413,22 +413,39 @@ impl Home {
                 }
             });
             self.page.append(&back);
-            self.page.append(&label(&row.title));
-            self.page.append(&dim(&[row.author.as_str(), row.year.as_str()]
-                .into_iter()
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join(" · ")));
-            if !row.notes.is_empty() {
-                let notes = label(&row.notes);
-                notes.set_selectable(true);
-                self.page.append(&notes);
+            let details = adw::PreferencesGroup::new();
+            for property in &row.details {
+                let line = adw::ActionRow::builder()
+                    .use_markup(false)
+                    .title(&property.label)
+                    .css_classes(["property"])
+                    .build();
+                if let Some(link) = &property.link {
+                    let open = gtk::LinkButton::with_label(link, &property.value);
+                    open.set_valign(gtk::Align::Center);
+                    if let Some(text) = open.child().and_downcast::<gtk::Label>() {
+                        text.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+                        text.set_max_width_chars(38);
+                    }
+                    line.add_suffix(&open);
+                    line.set_activatable_widget(Some(&open));
+                } else {
+                    line.set_subtitle(&property.value);
+                }
+                details.add(&line);
             }
-            self.page.append(&dim(&format!("{} · {}", row.key, row.venue)));
+            self.page.append(&details);
             if !query.trash {
                 let tools = adw::PreferencesGroup::new();
-                let editing = row.clone();
-                tools.add(&self.button_row(&words.edit, move |home| home.edit_library(Some(editing.clone()))));
+                let item = row.item.clone();
+                tools.add(&self.button_row(&words.edit, move |home| home.edit_library(Some(item.clone()))));
+                let item = row.item.clone();
+                tools.add(&self.button_row(&words.cite, move |home| {
+                    home.run(HomeWork::CopyCitation {
+                        items: vec![item.clone()],
+                        app: None,
+                    })
+                }));
                 let item = row.item.clone();
                 tools.add(&self.button_row(&words.open, move |home| {
                     home.run(HomeWork::OpenReference { item: item.clone() })
@@ -527,7 +544,7 @@ impl Home {
         let showing = if query.trash {
             &words.trash
         } else {
-            named.map_or(&words.all, |choice| &choice.title)
+            named.map_or(&words.filter, |choice| &choice.title)
         };
         w.menus
             .append(&gtk::MenuButton::builder().label(showing).menu_model(&filters).build());
@@ -543,11 +560,7 @@ impl Home {
                 (HomeLibrarySort::Year, &words.year),
                 (HomeLibrarySort::Relevance, &words.relevance),
             ],
-            &query.sort.unwrap_or(if query.query.trim().is_empty() {
-                HomeLibrarySort::DateAdded
-            } else {
-                HomeLibrarySort::Relevance
-            }),
+            &view.sort,
             |home, value| {
                 let mut query = home.library.query.borrow_mut();
                 query.saved_search = None;
@@ -564,7 +577,7 @@ impl Home {
             &add,
             "add",
             &words.add,
-            !query.trash,
+            view.can_add,
             Box::new(|home| home.edit_library(None)),
         );
         let (prompt, extensions) = (words.import_files.clone(), model.library_import_extensions.clone());
@@ -572,7 +585,7 @@ impl Home {
             &add,
             "import",
             &words.import_files,
-            !query.trash,
+            view.can_add,
             Box::new(move |home| home.choose_import(&prompt, &extensions)),
         );
         command(
@@ -582,14 +595,14 @@ impl Home {
             true,
             Box::new(|home| home.name_library(false)),
         );
-        w.menus.append(&menu_button("list-add-symbolic", &words.add, &add));
+        w.menus.append(&menu_button("list-add-symbolic", &words.add_menu, &add));
 
         let more = gio::Menu::new();
         command(
             &more,
             "all",
             &words.select_all,
-            view.total > 0 && view.total <= view.selection_limit,
+            view.can_select_all,
             Box::new(|home| home.load_library(false, true)),
         );
         command(
@@ -731,7 +744,12 @@ impl Home {
                 app: None,
             })
         });
-        if n == 1 {
+        if n == 1
+            && view
+                .rows
+                .iter()
+                .any(|row| row.can_open && self.library.chosen.borrow().contains_key(&row.item))
+        {
             action(&words.open, |h| {
                 h.run(HomeWork::OpenReference {
                     item: h.library.ids().remove(0),
@@ -1000,72 +1018,6 @@ impl Home {
             } else {
                 HomeLibraryChange::CreateCollection { name }
             })
-        });
-    }
-
-    fn edit_library(self: &Rc<Self>, existing: Option<HomeLibraryRow>) {
-        let view = self.library.view.borrow();
-        let Some(view) = view.as_ref() else {
-            return;
-        };
-        let words = &view.words;
-        let dialog = adw::AlertDialog::new(Some(if existing.is_some() { &words.edit } else { &words.add }), None);
-        let fields = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
-        let title = field(&words.title, existing.as_ref().map_or("", |row| &row.title));
-        let author = field(&words.author, existing.as_ref().map_or("", |row| &row.author));
-        let year = field(&words.year, existing.as_ref().map_or("", |row| &row.year));
-        let key = field(&words.key, existing.as_ref().map_or("", |r| &r.key));
-        let venue = field(&words.venue, existing.as_ref().map_or("", |r| &r.venue));
-        for holder in [&title.0, &author.0, &year.0, &key.0, &venue.0] {
-            fields.append(holder);
-        }
-        let notes = gtk::TextView::builder()
-            .wrap_mode(gtk::WrapMode::WordChar)
-            .input_purpose(gtk::InputPurpose::FreeForm)
-            .input_hints(gtk::InputHints::SPELLCHECK | gtk::InputHints::WORD_COMPLETION)
-            .build();
-        notes.buffer().set_enable_undo(true);
-        notes.buffer().set_text(existing.as_ref().map_or("", |row| &row.notes));
-        notes.update_property(&[gtk::accessible::Property::Label(&words.notes)]);
-        fields.append(&label(&words.notes));
-        fields.append(&framed(&notes, 84));
-        dialog.set_extra_child(Some(&fields));
-        responses(&dialog, &words.save, &words.cancel);
-        require(&dialog, &title.1);
-        AdwDialogExt::set_focus(&dialog, Some(&title.1));
-        let home = Rc::downgrade(self);
-        dialog.choose(Some(&self.window), gio::Cancellable::NONE, move |response| {
-            if response == "save"
-                && let Some(home) = home.upgrade()
-            {
-                let (title, author, year, notes) = (
-                    title.1.text().into(),
-                    author.1.text().into(),
-                    year.1.text().into(),
-                    Self::text(&notes),
-                );
-                let change = match &existing {
-                    Some(row) => HomeLibraryChange::Edit {
-                        item: row.item.clone(),
-                        revision: row.revision.clone(),
-                        title,
-                        author,
-                        year,
-                        key: key.1.text().into(),
-                        venue: venue.1.text().into(),
-                        notes,
-                    },
-                    None => HomeLibraryChange::Add {
-                        title,
-                        author,
-                        year,
-                        key: key.1.text().into(),
-                        venue: venue.1.text().into(),
-                        notes,
-                    },
-                };
-                home.change_library(change);
-            }
         });
     }
 }

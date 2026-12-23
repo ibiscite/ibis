@@ -527,13 +527,22 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
     ...request(app, document, style, set),
     ...(values.currentLibrary ? { current_library: true } : {}),
   });
-  const answer = await update(snapshot);
-  if (command !== "refresh" || !misplaced(snapshot, answer.notes)) return store(doc, snapshot, answer);
+  let answer;
+  try {
+    answer = await update(snapshot);
+  } catch (error) {
+    if (command !== "refresh" || error.values?.reason !== "zotero-confirmation"
+        || !await values.confirmZotero?.()) throw error;
+    // Only the request refused before a write can be resubmitted. store
+    // checks that the person is still looking at the same fields.
+    const adopted = await ask(ibis, { ...request(app, snapshot, style), adopt_zotero: true });
+    return store(doc, snapshot, adopted);
+  }
+  if (command !== "refresh" || !answer.move_fields?.length) return store(doc, snapshot, answer);
   // A restyle between note and in-text styles: move the citations, as Zotero
   // does, then ask again, since note numbers and places changed.
   if (!doc.convert) throw new WordActionError("actionStylePlacement");
-  checkUnchanged(await doc.read(), snapshot);
-  await doc.convert(answer.notes, style);
+  await doc.convert(answer.notes, answer.move_fields, snapshot);
   const moved = await doc.read();
   return store(doc, moved, await update(moved));
 }
@@ -597,11 +606,6 @@ function withDocumentOptions(prefs, values) {
     }
     return `${start}>${body}</prefs>`;
   });
-}
-
-/** Whether a citation sits on the other side of the text/notes line from where the style puts it. */
-export function misplaced(snapshot, notes) {
-  return snapshot.fields.some(({ code, note }) => code.includes("ZOTERO_ITEM") && Boolean(note) !== Boolean(notes));
 }
 
 /** Read typed clues before asking the engine. The Word revision stays in the pane. */

@@ -2,235 +2,141 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
+using Windows.System;
 
 namespace IbisPicker;
+
+public sealed record LibraryEntry(HomeLibraryRow Row, HomeLibraryView View)
+{
+    public string Metadata => string.Join(" · ", new[] { Row.Author, Row.Year, Row.Key, Row.HasPdf ? View.Words.Pdf : "" }
+        .Concat(View.Sources.Where(s => Row.Sources.Contains(s.Id)).Select(s => s.Name)).Where(value => value.Length != 0));
+}
 
 public sealed partial class IbisWindow
 {
     private HomeLibraryQuery libraryQuery = new(0, "", false);
     private HomeLibraryView? libraryView;
-    private AutoSuggestBox? librarySearch;
-    private ListView? libraryRows;
-    private StackPanel? libraryList;
-    private StackPanel? libraryDetails;
-    private Grid? libraryBody;
-    private StackPanel? libraryFilters;
-    private TextBlock? librarySummary;
-    private readonly Dictionary<ItemRef, HomeLibraryItem> chosen = [];
-    private readonly CommandBar selectionCommands = new();
+    private ObservableCollection<LibraryEntry> libraryEntries = [];
     private string? pendingSearch;
-    private bool drawingLibrary;
-    private bool showLibraryDetails;
-    // Allow both panes 340 effective pixels, including space for the detail actions.
+    private bool drawingLibrary, loadingPage, showLibraryDetails, librarySourceAvailable;
     private bool NarrowLibrary => LibraryBrowser.ActualWidth < 680;
-    private bool librarySourceAvailable;
+    private HomeLibraryRow[] SelectedRows => LibraryRows.SelectedItems.Cast<LibraryEntry>().Select(e => e.Row).ToArray();
 
-    private async Task ReadLibraryBrowseAsync(PickerEngine client, bool more = false, bool all = false)
+    // The channel has two slots. Reserve one for foreground work and coalesce
+    // inspector requests behind any page already in flight.
+    private readonly SemaphoreSlim libraryRead = new(1, 1);
+
+    private async Task ReadLibraryBrowseAsync(PickerEngine client, HomeLibraryQuery? query = null, bool retain = true, bool all = false)
     {
-        var loaded = libraryView is { Query: var prior } && prior.Query == libraryQuery.Query &&
-            prior.Source == libraryQuery.Source && prior.Collection == libraryQuery.Collection &&
-            prior.Year == libraryQuery.Year && prior.Trash == libraryQuery.Trash && prior.Pdf == libraryQuery.Pdf
-                ? libraryView.Rows.Length : 0;
-        var view = await client.HomeBrowseAsync(new(client.InterfaceLanguage, libraryQuery with { Offset = more ? (ulong)loaded : 0 }, all), closing.Token);
-        if (more && libraryView is { } previous)
-            view = view with { Rows = [.. previous.Rows, .. view.Rows], Query = view.Query with { Offset = 0 } };
-        while (!all && !more && view.Rows.Length < loaded && (ulong)view.Rows.Length < view.Total)
+        HashSet<ItemRef> selected = retain && !all ? SelectedRows.Select(row => row.Item).ToHashSet() : [];
+        var request = query ?? libraryQuery;
+        if (all) request = request with { Selected = null };
+        var view = await client.HomeBrowseAsync(new(client.InterfaceLanguage, request, all), closing.Token);
+        if (view.Selected is { } current) selected.Add(current.Item);
+        else if (selected.Count == 1) selected.Clear();
+        var entries = new ObservableCollection<LibraryEntry>(view.Rows.Select(row => new LibraryEntry(row, view)));
+        // A single selection is known to match. For a range, a concurrent deletion
+        // must not force a read of the entire library looking for the missing ID.
+        ulong limit = all || view.Selected is not null ? view.Total : Math.Min(view.Total, (ulong)libraryEntries.Count);
+        while ((ulong)entries.Count < limit && (all || entries.Count(e => selected.Contains(e.Row.Item)) < selected.Count))
+            if (!await AppendPageAsync(client, view, entries)) break;
+        if (all && !entries.Select(e => new HomeLibraryItem(e.Row.Item, e.Row.Revision)).SequenceEqual(view.Selection))
         {
-            var page = await client.HomeBrowseAsync(new(client.InterfaceLanguage, view.Query with { Offset = (ulong)view.Rows.Length }), closing.Token);
-            if (page.Rows.Length == 0) break;
-            view = view with { Rows = [.. view.Rows, .. page.Rows] };
+            ShowProblem(SettingsDeclaration.Text("requestFailed"));
+            return;
         }
-        if (all)
-        {
-            if (libraryView is { } current) view = view with { Rows = current.Rows };
-            chosen.Clear();
-            foreach (var item in view.Selection) chosen[item.Item] = item;
-        }
+
         closing.Token.ThrowIfCancellationRequested();
+        if (view.Selected is null) showLibraryDetails = false;
         libraryView = view;
         libraryQuery = view.Query;
-        if (librarySearch is null)
-            BuildLibraryBrowser(view.Words);
-        DrawLibraryBrowser(view);
-    }
-
-    private void BuildLibraryBrowser(HomeLibraryWords words)
-    {
-        var queryStyle = new Style(typeof(TextBox));
-        queryStyle.Setters.Add(new Setter(TextBox.IsSpellCheckEnabledProperty, false));
-        var search = new AutoSuggestBox
-        {
-            PlaceholderText = words.Search, QueryIcon = new SymbolIcon(Symbol.Find), TextBoxStyle = queryStyle,
-        };
-        librarySearch = search;
-        AutomationProperties.SetName(search, words.Search);
-        AutomationProperties.SetAutomationId(search, "LibrarySearch");
-        search.TextChanged += async (_, args) =>
-        {
-            if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput)
-            {
-                var text = pendingSearch = search.Text;
-                await Task.Delay(150);
-                if (text == pendingSearch) await SearchLibraryAsync(text);
-            }
-        };
-
-        var commands = new CommandBar { DefaultLabelPosition = CommandBarDefaultLabelPosition.Right };
-        AddLibraryCommand(commands, "LibraryAdd", words.Add, Symbol.Add, () => EditLibraryAsync(words, null));
-        AddLibraryCommand(commands, "LibraryImportFiles", words.ImportFiles, Symbol.OpenFile, () => ImportLibraryAsync(words));
-        AddLibraryCommand(commands, "LibraryNewCollection", words.NewCollection, Symbol.Folder, () => NameLibraryAsync(words, false));
-        AddLibraryCommand(commands, "LibrarySaveSearch", words.SaveSearch, Symbol.Save, () => NameLibraryAsync(words, true));
-
-        libraryFilters = new StackPanel { Spacing = DesignTokens.GapTight };
-        librarySummary = ReviewText("");
-        AutomationProperties.SetLiveSetting(librarySummary, AutomationLiveSetting.Polite);
-        libraryRows = new ListView
-        {
-            MaxHeight = 420, HorizontalContentAlignment = HorizontalAlignment.Stretch, SelectionMode = ListViewSelectionMode.Extended,
-        };
-        AutomationProperties.SetName(libraryRows, LibraryTitle.Text);
-        libraryRows.SelectionChanged += async (_, args) =>
-        {
-            if (drawingLibrary) return;
-            foreach (var item in args.RemovedItems.OfType<ListViewItem>())
-                if (item.Tag is HomeLibraryRow old) chosen.Remove(old.Item);
-            foreach (var item in args.AddedItems.OfType<ListViewItem>())
-                if (item.Tag is HomeLibraryRow added) chosen.TryAdd(added.Item, new(added.Item, added.Revision));
-            DrawSelection();
-            if (chosen.Count == 1 && libraryRows.SelectedItem is ListViewItem { Tag: HomeLibraryRow row })
-                await SelectLibraryRowAsync(row, words);
-            else
-            {
-                libraryQuery = libraryQuery with { Selected = null };
-                DrawLibraryDetails(null, words);
-            }
-        };
-        libraryRows.PreviewKeyDown += async (_, args) =>
-        {
-            if (NarrowLibrary && args.Key == global::Windows.System.VirtualKey.Enter &&
-                libraryRows.SelectedItem is ListViewItem { Tag: HomeLibraryRow row })
-            {
-                args.Handled = true;
-                await SelectLibraryRowAsync(row, words);
-            }
-        };
-        libraryRows.DoubleTapped += async (_, _) =>
-        {
-            if (libraryRows.SelectedItem is ListViewItem { Tag: HomeLibraryRow row })
-                await SelectLibraryRowAsync(row, words);
-        };
-
-        libraryList = new StackPanel { Spacing = DesignTokens.GapRelated };
-        libraryList.Children.Add(librarySummary);
-        libraryList.Children.Add(libraryRows);
-        libraryDetails = new StackPanel { Spacing = DesignTokens.GapRelated };
-        libraryBody = new Grid { ColumnSpacing = DesignTokens.GapGroup };
-        libraryBody.ColumnDefinitions.Add(new ColumnDefinition());
-        libraryBody.ColumnDefinitions.Add(new ColumnDefinition());
-        libraryBody.Children.Add(libraryList);
-        libraryBody.Children.Add(libraryDetails);
-        LibraryBrowser.SizeChanged += (_, _) => LayoutLibraryBrowser();
-        LibraryBrowser.Children.Add(search);
-        LibraryBrowser.Children.Add(commands);
-        LibraryBrowser.Children.Add(libraryFilters);
-        LibraryBrowser.Children.Add(selectionCommands);
-        LibraryBrowser.Children.Add(libraryBody);
-    }
-
-    private async Task SelectLibraryRowAsync(HomeLibraryRow row, HomeLibraryWords words)
-    {
-        if (busy)
-            return;
-        showLibraryDetails = true;
-        if (libraryView?.Selected is { } selected && Equals(selected.Item, row.Item) && libraryQuery.Selected == row.Item)
-            DrawLibraryDetails(selected, words);
-        else
-            await FilterLibraryAsync(libraryQuery with { Selected = row.Item });
-        if (NarrowLibrary && libraryDetails?.Children.FirstOrDefault() is Button back)
-            back.Focus(FocusState.Programmatic);
-    }
-
-    private void DrawLibraryBrowser(HomeLibraryView view)
-    {
-        var words = view.Words;
         drawingLibrary = true;
-        if (pendingSearch is null && librarySearch is { } search && search.Text != libraryQuery.Query)
-            search.Text = libraryQuery.Query;
-        libraryFilters!.Children.Clear();
-        var groups = new PickerFooter();
-        var states = new PickerFooter();
-        libraryFilters.Children.Add(groups);
-        libraryFilters.Children.Add(states);
-        AddLibraryFilter(groups, words.Source, view.Sources.Select(source => ((string?)source.Id, source.Name)),
-            libraryQuery.Source, words.All, value => libraryQuery with { Source = value, SavedSearch = null });
-        AddLibraryFilter(groups, words.Year, view.Years.Select(year => ((string?)year, year)),
-            libraryQuery.Year, words.All, value => libraryQuery with { Year = value, SavedSearch = null });
-        AddLibraryFilter(groups, words.Collections, view.Collections.Select(choice => (Id: (string?)choice.Id, choice.Title)),
-            libraryQuery.Collection, words.All, value => libraryQuery with { Collection = value, SavedSearch = null });
-        AddLibraryFilter(groups, words.SavedSearches, view.SavedSearches.Select(choice => (Id: (string?)choice.Id, choice.Title)),
-            libraryQuery.SavedSearch, words.All, value => libraryQuery with { SavedSearch = value });
-        bool searching = !string.IsNullOrWhiteSpace(libraryQuery.Query);
-        var defaultSort = searching ? HomeLibrarySort.Relevance : HomeLibrarySort.DateAdded;
-        var sorts = new (HomeLibrarySort? Id, string Title)[]
-        {
-            (HomeLibrarySort.DateAdded, words.DateAdded), (HomeLibrarySort.Title, words.Title),
-            (HomeLibrarySort.Author, words.Author), (HomeLibrarySort.Year, words.Year),
-            (HomeLibrarySort.Relevance, words.Relevance),
-        };
-        AddLibraryFilter(groups, words.Sort, sorts.Where(option => option.Id != defaultSort),
-            libraryQuery.Sort == defaultSort ? null : libraryQuery.Sort, searching ? words.Relevance : words.DateAdded,
-            value => libraryQuery with { Sort = value, SavedSearch = null });
-        AddLibraryFilter(states, words.Files, new (HomeLibraryPdf?, string)[]
-        {
-            (HomeLibraryPdf.With, words.WithPdf), (HomeLibraryPdf.Without, words.WithoutPdf),
-        }, libraryQuery.Pdf, words.All, value => libraryQuery with { Pdf = value, SavedSearch = null });
-        var trash = new CheckBox { Content = words.Trash, IsChecked = libraryQuery.Trash };
-        AutomationProperties.SetAutomationId(trash, "LibraryTrash");
-        trash.Click += async (_, _) => await FilterLibraryAsync(libraryQuery with { Trash = trash.IsChecked == true, SavedSearch = null });
-        states.Children.Add(trash);
-
-        librarySummary!.Text = view.Matches;
-        if (view.Total == 0)
-            AddLibraryButton(states, words.ClearFilters, () => FilterLibraryAsync(new(0, "", false)));
-        var list = libraryRows!;
-        while (list.Items.Count > view.Rows.Length) list.Items.RemoveAt(list.Items.Count - 1);
-        for (int index = 0; index < view.Rows.Length; index++)
-        {
-            var row = view.Rows[index];
-            var sources = view.Sources.Where(s => row.Sources.Contains(s.Id)).Select(s => s.Name);
-            var metadata = string.Join(" · ", new[] { row.Author, row.Year, row.Key, row.HasPdf ? words.Pdf : "" }
-                .Concat(sources).Where(value => value.Length != 0));
-            var name = metadata.Length == 0 ? row.Title : $"{row.Title} · {metadata}";
-            var item = index < list.Items.Count ? (ListViewItem)list.Items[index] : new ListViewItem();
-            item.Tag = row;
-            if (AutomationProperties.GetName(item) != name)
-            {
-                var content = new StackPanel { Spacing = DesignTokens.GapTight };
-                content.Children.Add(new TextBlock { Text = row.Title, TextWrapping = TextWrapping.Wrap });
-                if (metadata.Length > 0)
-                    content.Children.Add(new TextBlock { Text = metadata, TextWrapping = TextWrapping.Wrap });
-                item.Content = content;
-                AutomationProperties.SetName(item, name);
-            }
-            AutomationProperties.SetAutomationId(item, "LibraryRow");
-            if (index == list.Items.Count)
-            {
-                item.Loaded += LoadNextLibraryPage;
-                list.Items.Add(item);
-            }
-            item.IsSelected = chosen.ContainsKey(row.Item);
-        }
+        libraryEntries = entries;
+        LibraryRows.ItemsSource = entries;
+        foreach (var entry in entries.Where(e => selected.Contains(e.Row.Item)))
+            LibraryRows.SelectedItems.Add(entry);
         drawingLibrary = false;
+        if (LibraryRows.SelectedItem is { } item) LibraryRows.ScrollIntoView(item);
+        if (pendingSearch is null && LibrarySearch.Text != libraryQuery.Query)
+            LibrarySearch.Text = libraryQuery.Query;
+        DrawLibraryMenus(view);
         DrawSelection();
-        DrawLibraryDetails(view.Selected, words);
+        DrawLibraryDetails(view.Selected, view.Words);
+        if (all) LibraryRows.SelectAll();
     }
 
-    private async void LoadNextLibraryPage(object sender, RoutedEventArgs args)
+    private async Task<bool> AppendPageAsync(PickerEngine client, HomeLibraryView view, ObservableCollection<LibraryEntry> entries)
     {
-        if (libraryView is { } view && (ulong)view.Rows.Length < view.Total &&
-            sender is ListViewItem { Tag: HomeLibraryRow row } && view.Rows[^1].Item == row.Item)
-            await RunAsync(client => ReadLibraryBrowseAsync(client, more: true));
+        var query = view.Query with { Offset = (ulong)entries.Count };
+        var page = await client.HomeBrowseAsync(new(client.InterfaceLanguage, query), closing.Token);
+        closing.Token.ThrowIfCancellationRequested();
+        foreach (var row in page.Rows) entries.Add(new(row, view));
+        return page.Rows.Length > 0;
+    }
+
+    private async void LibraryRowChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (args.InRecycleQueue || args.Item is not LibraryEntry entry) return;
+        AutomationProperties.SetName(args.ItemContainer, entry.Row.Title);
+        AutomationProperties.SetHelpText(args.ItemContainer, entry.Metadata);
+        if (loadingPage || engine is not { } client || libraryView is not { } view ||
+            (ulong)libraryEntries.Count >= view.Total || args.ItemIndex + 20 < libraryEntries.Count) return;
+        loadingPage = true;
+        try
+        {
+            await BackgroundReadAsync(view, async () =>
+            {
+                if (ReferenceEquals(view, libraryView))
+                    await AppendPageAsync(client, view, libraryEntries);
+            });
+        }
+        finally { loadingPage = false; }
+    }
+
+    private async Task BackgroundReadAsync(HomeLibraryView view, Func<Task> read)
+    {
+        try
+        {
+            await libraryRead.WaitAsync(closing.Token);
+            try { await read(); }
+            finally { libraryRead.Release(); }
+        }
+        catch (Exception error) when (PickerWindow.IsEngineError(error) || error is PickerRequestException)
+        {
+            if (ReferenceEquals(view, libraryView) && !closing.IsCancellationRequested)
+                ShowProblem(SettingsDeclaration.Text("requestFailed"));
+        }
+    }
+
+    private async void LibrarySelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (drawingLibrary || libraryView is not { } view) return;
+        var selected = LibraryRows.SelectedItems.Count == 1 ? (LibraryRows.SelectedItem as LibraryEntry)?.Row : null;
+        var query = libraryQuery = libraryQuery with { Selected = selected?.Item };
+        DrawSelection();
+        showLibraryDetails = false;
+        DrawLibraryDetails(null, view.Words);
+        if (selected is null) return;
+        // Let arrows and range selection settle. Only the inspector needs the unabridged record.
+        await Task.Delay(100);
+        await BackgroundReadAsync(view, async () =>
+        {
+            if (!ReferenceEquals(query, libraryQuery) || engine is not { } client) return;
+            var result = await client.HomeBrowseAsync(new(client.InterfaceLanguage, query), closing.Token);
+            if (ReferenceEquals(query, libraryQuery) && !closing.IsCancellationRequested)
+                DrawLibraryDetails(result.Selected, view.Words);
+        });
+    }
+
+    private async void LibrarySearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+        var text = pendingSearch = sender.Text;
+        await Task.Delay(150);
+        if (text == pendingSearch) await SearchLibraryAsync(text);
     }
 
     private Task SearchLibraryAsync(string text)
@@ -240,69 +146,214 @@ public sealed partial class IbisWindow
         return FilterLibraryAsync(libraryQuery with { Query = text, SavedSearch = null });
     }
 
+    private Task FilterLibraryAsync(HomeLibraryQuery query) =>
+        RunAsync(client => ReadLibraryBrowseAsync(client, query with { Selected = null }, retain: false));
+
+    private Task SelectAllLibraryAsync() => libraryView is { CanSelectAll: true }
+        ? RunAsync(client => ReadLibraryBrowseAsync(client, all: true)) : Task.CompletedTask;
+
+    private async void LibraryKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key == VirtualKey.A && PickerKeys.IsDown(VirtualKey.Control))
+        {
+            args.Handled = true;
+            await SelectAllLibraryAsync();
+        }
+        else if (args.Key == VirtualKey.Enter && LibraryRows.SelectedItems.Count == 1)
+        {
+            args.Handled = true;
+            ShowLibraryInspector();
+        }
+    }
+
+    private void LibraryRowTapped(object sender, DoubleTappedRoutedEventArgs args)
+    {
+        if (LibraryRows.SelectedItems.Count == 1) ShowLibraryInspector();
+    }
+
+    private void ShowLibraryInspector()
+    {
+        showLibraryDetails = true;
+        LayoutLibraryBrowser();
+        if (NarrowLibrary) LibraryBack.Focus(FocusState.Programmatic);
+        else (FocusManager.FindFirstFocusableElement(libraryDetails) as Control)?.Focus(FocusState.Keyboard);
+    }
+
+    private void LibraryBackClicked(object sender, RoutedEventArgs args)
+    {
+        showLibraryDetails = false;
+        LayoutLibraryBrowser();
+        LibraryRows.Focus(FocusState.Programmatic);
+    }
+
+    private void LibrarySizeChanged(object sender, SizeChangedEventArgs args) => LayoutLibraryBrowser();
+
+    private void LayoutLibraryBrowser()
+    {
+        bool narrow = NarrowLibrary;
+        LibraryRows.Visibility = narrow && showLibraryDetails ? Visibility.Collapsed : Visibility.Visible;
+        LibraryInspector.Visibility = narrow && !showLibraryDetails ? Visibility.Collapsed : Visibility.Visible;
+        LibraryBack.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
+        LibraryBody.ColumnDefinitions[1].Width = narrow ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        Grid.SetColumn(LibraryInspector, narrow ? 0 : 1);
+    }
+
+    private void DrawLibraryMenus(HomeLibraryView view)
+    {
+        var w = view.Words;
+        var q = view.Query;
+        LibrarySearch.PlaceholderText = w.Search;
+        AutomationProperties.SetName(LibrarySearch, w.Search);
+        AutomationProperties.SetName(LibraryRows, LibraryTitle.Text);
+        LibraryBack.Content = w.Back;
+        var filters = new MenuFlyout();
+        LibraryFilter.Label = w.Filter;
+        LibraryFilter.Flyout = filters;
+        void Filter<T>(string label, IEnumerable<(T Id, string Title)> choices, T selected,
+            Func<T, HomeLibraryQuery> update)
+        {
+            var menu = new MenuFlyoutSubItem { Text = label };
+            void Choice(T id, string title)
+            {
+                var entry = new ToggleMenuFlyoutItem { Text = title, IsChecked = EqualityComparer<T>.Default.Equals(id, selected) };
+                entry.Click += async (_, _) => await FilterLibraryAsync(update(id));
+                menu.Items.Add(entry);
+            }
+            Choice(default!, w.All);
+            foreach (var (id, title) in choices) Choice(id, title);
+            if (menu.Items.Count > 1 || selected is not null) filters.Items.Add(menu);
+        }
+        Filter<string?>(w.Source, view.Sources.Select(s => ((string?)s.Id, s.Name)), q.Source,
+            id => q with { Source = id, SavedSearch = null });
+        Filter<string?>(w.Year, view.Years.Select(y => ((string?)y, y)), q.Year,
+            id => q with { Year = id, SavedSearch = null });
+        Filter<string?>(w.Collections, view.Collections.Select(c => ((string?)c.Id, c.Title)), q.Collection,
+            id => q with { Collection = id, SavedSearch = null });
+        Filter<string?>(w.SavedSearches, view.SavedSearches.Select(c => ((string?)c.Id, c.Title)), q.SavedSearch,
+            id => q with { SavedSearch = id });
+        Filter<HomeLibraryPdf?>(w.Files, [(HomeLibraryPdf.With, w.WithPdf), (HomeLibraryPdf.Without, w.WithoutPdf)],
+            q.Pdf, id => q with { Pdf = id, SavedSearch = null });
+        var trash = new ToggleMenuFlyoutItem { Text = w.Trash, IsChecked = q.Trash };
+        AutomationProperties.SetAutomationId(trash, "LibraryTrash");
+        trash.Click += async (_, _) => await FilterLibraryAsync(q with { Trash = !q.Trash, SavedSearch = null });
+        filters.Items.Add(trash);
+        filters.Items.Add(MenuItem(w.ClearFilters, () => FilterLibraryAsync(new(0, "", false))));
+
+        var sort = new MenuFlyout();
+        LibrarySort.Label = w.Sort;
+        LibrarySort.Flyout = sort;
+        foreach (var key in Enum.GetValues<HomeLibrarySort>())
+        {
+            var label = key switch
+            {
+                HomeLibrarySort.DateAdded => w.DateAdded, HomeLibrarySort.Title => w.Title,
+                HomeLibrarySort.Author => w.Author, HomeLibrarySort.Year => w.Year,
+                HomeLibrarySort.Relevance => w.Relevance,
+            };
+            var entry = new ToggleMenuFlyoutItem { Text = label, IsChecked = view.Sort == key };
+            entry.Click += async (_, _) => await RunAsync(client =>
+                ReadLibraryBrowseAsync(client, libraryQuery with { Sort = entry.IsChecked ? key : null, SavedSearch = null }));
+            sort.Items.Add(entry);
+        }
+        var add = new MenuFlyout();
+        LibraryAdd.Label = w.AddMenu;
+        LibraryAdd.Flyout = add;
+        if (view.CanAdd)
+        {
+            add.Items.Add(MenuItem(w.Add, () => EditLibraryAsync(null)));
+            add.Items.Add(MenuItem(w.ImportFiles, () => ImportLibraryAsync(w)));
+        }
+        add.Items.Add(MenuItem(w.NewCollection, () => NameLibraryAsync(w, false)));
+    }
+
+    private static MenuFlyoutItem MenuItem(string label, Func<Task> action)
+    {
+        var item = new MenuFlyoutItem { Text = label };
+        item.Click += async (_, _) => await action();
+        return item;
+    }
+
     private void DrawSelection()
     {
         if (libraryView is not { } view || model is not { } loaded) return;
-        var bar = selectionCommands;
-        bar.PrimaryCommands.Clear();
+        var bar = LibraryCommands;
+        while (bar.PrimaryCommands.Count > 3) bar.PrimaryCommands.RemoveAt(3);
         bar.SecondaryCommands.Clear();
         var w = view.Words;
-        var items = chosen.Values.ToArray();
-        var ids = chosen.Keys.ToArray();
-        bar.Content = items.Length == 0 ? "" : items.Length.ToString();
-        if (view.Total > 0 && view.Total <= view.SelectionLimit)
-            AddLibraryCommand(bar, "LibrarySelectAll", w.SelectAll, Symbol.SelectAll,
-                () => RunAsync(client => ReadLibraryBrowseAsync(client, all: true)));
+        var rows = SelectedRows;
+        var items = rows.Select(row => new HomeLibraryItem(row.Item, row.Revision)).ToArray();
+        var ids = rows.Select(row => row.Item).ToArray();
+        var q = libraryQuery;
+        var filters = new[] { view.Matches, q.Year, q.Trash ? w.Trash : null,
+            view.Collections.FirstOrDefault(c => c.Id == q.Collection)?.Title,
+            view.SavedSearches.FirstOrDefault(c => c.Id == q.SavedSearch)?.Title,
+            view.Sources.FirstOrDefault(s => s.Id == q.Source)?.Name,
+            q.Pdf is null ? null : q.Pdf == HomeLibraryPdf.With ? w.WithPdf : w.WithoutPdf,
+            items.Length > 1 ? items.Length.ToString() : null };
+        LibrarySummary.Text = string.Join(" · ", filters.Where(f => f is not null));
         if (view.CanUndo)
-            AddLibraryCommand(bar, "LibraryUndo", w.Undo, Symbol.Undo, () => ChangeLibraryAsync(new HomeLibraryChangeUndo()));
+            Command("LibraryUndo", w.Undo, Symbol.Undo, () => ChangeLibraryAsync(new HomeLibraryChangeUndo()), true);
+        Command("LibrarySaveSearch", w.SaveSearch, Symbol.Save, () => NameLibraryAsync(w, true));
+        if (view.CanSelectAll)
+            Command("LibrarySelectAll", w.SelectAll, Symbol.SelectAll, SelectAllLibraryAsync);
+        Command("LibraryInfo", loaded.Words.Library, Symbol.Library, () =>
+        {
+            ShowLibraryInspector();
+            LibrarySources.StartBringIntoView();
+            return Task.CompletedTask;
+        });
         if (view.Collections.FirstOrDefault(c => c.Id == libraryQuery.Collection) is { Revision: { } rev } group)
         {
-            AddLibraryCommand(bar, "LibraryRename", w.RenameCollection, Symbol.Rename, async () =>
+            Command("LibraryRename", w.RenameCollection, Symbol.Rename, async () =>
             {
                 var input = new TextBox { Text = group.Title };
                 if (await Confirm(w.RenameCollection, input, w.Save))
                     await ChangeLibraryAsync(new HomeLibraryChangeRenameCollection(group.Id, input.Text, rev));
             });
-            AddLibraryCommand(bar, "LibraryDeleteCollection", w.DeleteCollection, Symbol.Delete,
+            Command("LibraryDeleteCollection", w.DeleteCollection, Symbol.Delete,
                 () => ChangeLibraryAsync(new HomeLibraryChangeDeleteCollection(group.Id, rev)));
         }
         if (items.Length == 0) return;
-        AddLibraryCommand(bar, "LibraryDeselect", w.Cancel, Symbol.Cancel, () =>
+        Command("LibraryDeselect", w.Cancel, Symbol.Cancel, () =>
         {
-            chosen.Clear();
-            libraryRows!.SelectedItems.Clear();
-            DrawSelection();
+            LibraryRows.SelectedItems.Clear();
             return Task.CompletedTask;
         });
         if (libraryQuery.Trash)
         {
-            AddLibraryCommand(bar, "LibraryRestore", w.Restore, Symbol.Undo,
-                () => ChangeLibraryAsync(new HomeLibraryChangeRestore(items)));
-            AddLibraryCommand(bar, "LibraryPurge", w.DeletePermanently, Symbol.Delete, async () =>
+            Command("LibraryRestore", w.Restore, Symbol.Undo,
+                () => ChangeLibraryAsync(new HomeLibraryChangeRestore(items)), true);
+            Command("LibraryPurge", w.DeletePermanently, Symbol.Delete, async () =>
             {
                 if (await Confirm(w.DeletePermanently, ReviewText(w.ConfirmDelete), w.DeletePermanently))
                     await ChangeLibraryAsync(new HomeLibraryChangeDeletePermanently(true, items));
             });
             return;
         }
-        AddLibraryCommand(bar, "LibraryCite", w.Cite, Symbol.Copy,
-            () => RunAsync(client => CopyCitationAsync(client, ids, null, LibraryStatus)));
-        if (ids.Length == 1)
-            AddLibraryCommand(bar, "LibraryOpen", w.Open, Symbol.OpenFile, () => OpenReferenceAsync(ids[0]));
+        Command("LibraryCite", w.Cite, Symbol.Copy,
+            () => RunAsync(client => CopyCitationAsync(client, ids, null, LibraryStatus)), true);
+        if (rows is [{ CanOpen: true } single])
+            Command("LibraryOpen", w.Open, Symbol.OpenFile, () =>
+            {
+                if (!single.HasPdf) return OpenReferenceAsync(single.Item);
+                // A saved attachment belongs to the Library, not its original bibliography.
+                OpenReferencePreview?.Invoke(single.Item, null);
+                return Task.CompletedTask;
+            }, true);
         var exports = new MenuFlyout();
         AddExports(exports, loaded.Exports, ids);
-        bar.PrimaryCommands.Add(new AppBarButton { Label = w.Export, Flyout = exports });
-        AddLibraryCommand(bar, "LibraryShare", w.Share, Symbol.Share, () =>
+        bar.SecondaryCommands.Add(new AppBarButton { Label = w.Export, Flyout = exports });
+        Command("LibraryShare", w.Share, Symbol.Share, () =>
         {
             SharePack(new HomePackSourceSelection(ids), null, null, StyleId(CitedStyle));
             return Task.CompletedTask;
         });
-        AddLibraryCommand(bar, "LibraryMoveToTrash", w.MoveToTrash, Symbol.Delete,
+        Command("LibraryMoveToTrash", w.MoveToTrash, Symbol.Delete,
             () => ChangeLibraryAsync(new HomeLibraryChangeTrash(items)));
         foreach (bool add in new[] { true, false })
         {
             var menu = new MenuFlyout();
-            foreach (var choice in view.Collections)
+            foreach (var choice in view.Collections.Where(c => rows.Any(r => r.Collections.Contains(c.Id) != add)))
             {
                 var entry = new MenuFlyoutItem { Text = choice.Title };
                 entry.Click += async (_, _) => await ChangeLibraryAsync(add
@@ -313,23 +364,31 @@ public sealed partial class IbisWindow
             if (menu.Items.Count > 0)
                 bar.SecondaryCommands.Add(new AppBarButton { Label = add ? w.AddToCollection : w.RemoveFromCollection, Flyout = menu });
         }
-        AddLibraryCommand(bar, "LibraryVenue", w.ApplyVenue, Symbol.Edit, async () =>
+        Command("LibraryVenue", w.ApplyVenue, Symbol.Edit, async () =>
         {
             var venue = new TextBox { Header = w.Venue };
-            var before = string.Join(Environment.NewLine, view.Rows.Where(r => chosen.ContainsKey(r.Item))
+            AutomationProperties.SetAutomationId(venue, "LibraryPublication");
+            var before = string.Join(Environment.NewLine, rows
                 .Take(5).Select(r => $"{r.Title} · {r.Venue}"));
             if (await Confirm(w.ApplyVenue, venue, w.Preview) &&
                 await Confirm(w.Preview, ReviewText($"{before}\n{w.Venue} ({items.Length}) → {venue.Text}"), w.ApplyVenue))
                 await ChangeLibraryAsync(new HomeLibraryChangeSetVenue(items, venue.Text));
         });
         if (items.Length == 2)
-            AddLibraryCommand(bar, "LibraryMerge", w.Merge, Symbol.Link, async () =>
+            Command("LibraryMerge", w.Merge, Symbol.Link, async () =>
             {
-                var keep = new ComboBox { Header = w.Keep, ItemsSource = ids.Select(id =>
-                    view.Rows.FirstOrDefault(r => r.Item == id)?.Title ?? id.Key).ToArray(), SelectedIndex = 0 };
+                var keep = new ComboBox { Header = w.Keep, ItemsSource = rows.Select(r => r.Title).ToArray(), SelectedIndex = 0 };
                 if (await Confirm(w.Merge, keep, w.Merge) && keep.SelectedIndex is 0 or 1)
                     await ChangeLibraryAsync(new HomeLibraryChangeMerge(items[keep.SelectedIndex], items[1 - keep.SelectedIndex]));
             });
+
+        void Command(string id, string label, Symbol symbol, Func<Task> action, bool primary = false)
+        {
+            var button = new AppBarButton { Label = label, Icon = new SymbolIcon(symbol) };
+            AutomationProperties.SetAutomationId(button, id);
+            button.Click += async (_, _) => await action();
+            (primary ? bar.PrimaryCommands : bar.SecondaryCommands).Add(button);
+        }
 
         async Task<bool> Confirm(string title, FrameworkElement body, string apply)
         {
@@ -340,120 +399,32 @@ public sealed partial class IbisWindow
         }
     }
 
-    private void AddLibraryFilter<T>(Panel group, string label, IEnumerable<(T Id, string Title)> choices, T selected,
-        string all, Func<T, HomeLibraryQuery> update)
-    {
-        var options = choices.Prepend((Id: default(T)!, Title: all)).ToArray();
-        var box = new ComboBox { Header = label, MaxWidth = 220 };
-        AutomationProperties.SetName(box, label);
-        foreach (var (_, title) in options)
-            box.Items.Add(title);
-        box.SelectedIndex = Math.Max(0, Array.FindIndex(options, option => EqualityComparer<T>.Default.Equals(option.Id, selected)));
-        box.SelectionChanged += async (_, _) =>
-        {
-            if (!drawingLibrary && box.SelectedIndex >= 0)
-                await FilterLibraryAsync(update(options[box.SelectedIndex].Id));
-        };
-        group.Children.Add(box);
-    }
-
-    private Task FilterLibraryAsync(HomeLibraryQuery query) => RunAsync(async client =>
-    {
-        var current = libraryQuery;
-        if (query.Query != current.Query || query.Trash != current.Trash || query.Collection != current.Collection ||
-            query.Year != current.Year || query.Source != current.Source || query.Pdf != current.Pdf ||
-            (query.SavedSearch != current.SavedSearch && query.Sort == current.Sort))
-        {
-            chosen.Clear();
-            query = query with { Selected = null };
-        }
-        libraryQuery = query;
-        try
-        {
-            await ReadLibraryBrowseAsync(client);
-        }
-        catch
-        {
-            libraryQuery = current;
-            if (libraryView is { } view)
-                DrawLibraryBrowser(view);
-            throw;
-        }
-    });
-
     private void DrawLibraryDetails(HomeLibraryRow? row, HomeLibraryWords words)
     {
-        var detail = libraryDetails!;
+        var detail = libraryDetails;
         detail.Children.Clear();
         if (row is not null)
         {
-            var back = AddLibraryButton(detail, words.Back, () =>
+            foreach (var property in row.Details)
             {
-                showLibraryDetails = false;
-                LayoutLibraryBrowser();
-                (libraryRows?.SelectedItem as ListViewItem)?.Focus(FocusState.Programmatic);
-                return Task.CompletedTask;
-            });
-            AutomationProperties.SetAutomationId(back, "LibraryBack");
-            var heading = ReviewText(row.Title);
-            heading.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
-            AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
-            detail.Children.Add(heading);
-            foreach (var value in new[] { row.Author, row.Year, row.Key, row.Venue }.Where(value => value.Length > 0))
-                detail.Children.Add(ReviewText(value));
-            if (row.Notes.Length > 0)
-            {
-                var notes = ReviewText(row.Notes);
-                AutomationProperties.SetAutomationId(notes, "LibraryNotes");
-                detail.Children.Add(notes);
+                var label = ReviewText(property.Label);
+                label.Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"];
+                detail.Children.Add(label);
+                if (property.Link is { } link && Uri.TryCreate(link, UriKind.Absolute, out var uri))
+                    detail.Children.Add(new HyperlinkButton { Content = property.Value, NavigateUri = uri });
+                else
+                    detail.Children.Add(ReviewText(property.Value));
             }
             var actions = new PickerFooter();
             detail.Children.Add(actions);
             if (!libraryQuery.Trash)
-                AutomationProperties.SetAutomationId(
-                    AddLibraryButton(actions, words.Edit, () => EditLibraryAsync(words, row)), "LibraryEdit");
-        }
-        LayoutLibraryBrowser();
-    }
-
-    private void LayoutLibraryBrowser()
-    {
-        if (libraryBody is not { } body || libraryList is not { } list || libraryDetails is not { } detail)
-            return;
-        bool narrow = NarrowLibrary;
-        bool hasDetails = detail.Children.Count > 0;
-        bool showDetails = hasDetails && (!narrow || showLibraryDetails);
-        list.Visibility = !narrow || !showDetails ? Visibility.Visible : Visibility.Collapsed;
-        detail.Visibility = showDetails ? Visibility.Visible : Visibility.Collapsed;
-        body.ColumnDefinitions[1].Width = narrow || !hasDetails ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-        Grid.SetColumn(detail, narrow ? 0 : 1);
-        if (hasDetails)
-            detail.Children[0].Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void RefreshLibraryControls(bool library)
-    {
-        LibrarySources.Visibility = library && librarySourceAvailable ? Visibility.Visible : Visibility.Collapsed;
-        EnableControls(LibraryBrowser);
-
-        void EnableControls(Panel panel)
-        {
-            foreach (var child in panel.Children)
             {
-                if (child is Control control)
-                    control.IsEnabled = !busy || ReferenceEquals(control, librarySearch);
-                else if (child is Panel container)
-                    EnableControls(container);
+                var edit = AddLibraryButton(actions, words.Edit, () => EditLibraryAsync(row.Item));
+                AutomationProperties.SetAutomationId(edit, "LibraryEdit");
+                edit.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
             }
         }
-    }
-
-    private static void AddLibraryCommand(CommandBar bar, string id, string label, Symbol symbol, Func<Task> action)
-    {
-        var button = new AppBarButton { Label = label, Icon = new SymbolIcon(symbol) };
-        AutomationProperties.SetAutomationId(button, id);
-        button.Click += async (_, _) => await action();
-        bar.PrimaryCommands.Add(button);
+        LayoutLibraryBrowser();
     }
 
     private static Button AddLibraryButton(Panel panel, string label, Func<Task> action)
@@ -462,40 +433,6 @@ public sealed partial class IbisWindow
         button.Click += async (_, _) => await action();
         panel.Children.Add(button);
         return button;
-    }
-
-    private async Task EditLibraryAsync(HomeLibraryWords words, HomeLibraryRow? row)
-    {
-        var fields = new StackPanel { Spacing = DesignTokens.GapRelated };
-        var title = AddField(words.Title, row?.Title);
-        AutomationProperties.SetAutomationId(title, "LibraryEditTitle");
-        var author = AddField(words.Author, row?.Author);
-        var year = AddField(words.Year, row?.Year);
-        var key = AddField(words.Key, row?.Key);
-        var venue = AddField(words.Venue, row?.Venue);
-        var notes = AddField(words.Notes, row?.Notes);
-        AutomationProperties.SetAutomationId(notes, "LibraryEditNotes");
-        notes.AcceptsReturn = true;
-        notes.IsSpellCheckEnabled = true;
-        notes.TextWrapping = TextWrapping.Wrap;
-        var dialog = ReferenceDialog(row is null ? words.Add : words.Edit, fields);
-        dialog.PrimaryButtonText = words.Save;
-        dialog.CloseButtonText = words.Cancel;
-        dialog.DefaultButton = ContentDialogButton.Primary;
-        dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(title.Text);
-        title.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(title.Text);
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-            await ChangeLibraryAsync(row is null
-                ? new HomeLibraryChangeAdd(Author: author.Text, Key: key.Text, Venue: venue.Text, Notes: notes.Text, Title: title.Text, Year: year.Text)
-                : new HomeLibraryChangeEdit(Author: author.Text, Key: key.Text, Venue: venue.Text, Item: row.Item, Notes: notes.Text,
-                    Revision: row.Revision, Title: title.Text, Year: year.Text));
-
-        TextBox AddField(string label, string? value)
-        {
-            var field = new TextBox { Header = label, Text = value ?? "", IsSpellCheckEnabled = false };
-            fields.Children.Add(field);
-            return field;
-        }
     }
 
     private async Task NameLibraryAsync(HomeLibraryWords words, bool savedSearch)
@@ -508,7 +445,7 @@ public sealed partial class IbisWindow
         dialog.DefaultButton = ContentDialogButton.Primary;
         dialog.IsPrimaryButtonEnabled = false;
         name.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(name.Text);
-        string searchText = librarySearch?.Text ?? libraryQuery.Query;
+        string searchText = LibrarySearch.Text;
         var query = libraryQuery with
         {
             Query = searchText,
@@ -527,8 +464,8 @@ public sealed partial class IbisWindow
             return;
         try
         {
-            if (LibraryFilePicker.Pick(this, loaded.LibraryImportExtensions, null, button: words.ImportFiles) is { } path)
-                await ChangeLibraryAsync(new HomeLibraryChangeImportFiles([path]));
+            if (LibraryFilePicker.PickMany(this, loaded.LibraryImportExtensions, words.ImportFiles) is { Length: > 0 } paths)
+                await ChangeLibraryAsync(new HomeLibraryChangeImportFiles(paths));
         }
         catch (COMException)
         {
@@ -545,10 +482,13 @@ public sealed partial class IbisWindow
     {
         if (await JobAsync(client, new HomeWorkLibraryChange(change)) is not HomeResultLibraryChanged changed)
             return;
+        await LibraryChangedAsync(client, changed);
+    }
+
+    private async Task LibraryChangedAsync(PickerEngine client, HomeResultLibraryChanged changed)
+    {
         LibraryStatus.Text = changed.Message;
-        chosen.Clear();
-        libraryQuery = libraryQuery with { Selected = changed.Item };
-        await ReadLibraryBrowseAsync(client);
+        await ReadLibraryBrowseAsync(client, libraryQuery with { Selected = changed.Item }, retain: false);
         await ReadOverviewAsync(client);
     }
 }

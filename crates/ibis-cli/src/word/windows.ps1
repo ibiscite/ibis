@@ -253,11 +253,13 @@ function Field-Range($field) {
 # does: into a new footnote at its place, or out of its note to the note's
 # reference, deleting a note left with nothing else in it. Last first, so the
 # places still to visit do not move.
-function Convert-Notes($doc, $notes) {
+function Convert-Notes($doc, $notes, $ids) {
+  $moving = @{}
+  foreach ($id in $ids) { $moving[$id] = $true }
   if ($notes) {
     for ($i = $doc.Fields.Count; $i -ge 1; $i--) {
+      if (!$moving["b$i"]) { continue }
       $field = $doc.Fields.Item($i)
-      if (!([string]$field.Code.Text).Contains('ZOTERO_ITEM')) { continue }
       $end = $field.Result.End + 1
       $note = $doc.Footnotes.Add($doc.Range($end, $end))
       $whole = Field-Range $field
@@ -272,26 +274,39 @@ function Convert-Notes($doc, $notes) {
   }
   foreach ($kind in 'n', 'e') {
     if ($kind -eq 'n') { $list = $doc.Footnotes } else { $list = $doc.Endnotes }
+    $nextStart = $null
     for ($j = $list.Count; $j -ge 1; $j--) {
       $note = $list.Item($j)
       $cites = @(for ($i = 1; $i -le $note.Range.Fields.Count; $i++) {
-        $field = $note.Range.Fields.Item($i)
-        if (([string]$field.Code.Text).Contains('ZOTERO_ITEM')) { $field }
+        if ($moving["$kind$j.$i"]) { $note.Range.Fields.Item($i) }
       })
       if (!$cites.Count) { continue }
-      $rest = [string]$note.Range.Text
-      foreach ($field in $cites) { $rest = $rest.Replace([string]$field.Result.Text, '') }
+      # Inspect only what lies outside the moved fields, even when Word
+      # displays field codes or the prose repeats a citation's exact text.
+      $part = $note.Range.Duplicate
+      $end = $part.End
+      $rest = ''
+      foreach ($field in $cites) {
+        $part.End = $field.Code.Start - 1
+        $rest += [string]$part.Text
+        $part.SetRange(($field.Result.End + 1), $end)
+      }
+      $rest += [string]$part.Text
       $start = $note.Reference.Start
       # "text.1" becomes "text (Vale, 2024)."; a note at the start of a paragraph,
       # or after a space, gets no space of its own before its citation.
       $before = if ($start -gt 0) { [string]$doc.Range($start - 1, $start).Text } else { '' }
       $spaced = $before -and $before -notmatch '^[\s\x02-\x0e]$'
+      # Only a deleted mark needs a space in its place before the next citation.
+      $gone = !($rest -replace '[\s\x02.,;]')
+      if ($gone -and $note.Reference.End -eq $nextStart) { $doc.Range($start, $start).InsertBefore(' ') }
+      $nextStart = $start
       for ($k = $cites.Count - 1; $k -ge 0; $k--) {
         $target = $doc.Range($start, $start)
         $target.FormattedText = (Field-Range $cites[$k]).FormattedText
         if ($k -gt 0 -or $spaced) { $doc.Range($start, $start).InsertBefore(' ') }
       }
-      if (!($rest -replace '[\s\x02.,;]')) {
+      if ($gone) {
         $note.Delete()
       } else {
         for ($k = $cites.Count - 1; $k -ge 0; $k--) { $null = (Field-Range $cites[$k]).Delete() }
@@ -332,7 +347,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       $switched = $switched -or $window.Hwnd -ne $request.window -or
         [Ibis.WordFocus]::GetForegroundWindow().ToInt32() -ne $request.window
     }
-    if ($request.action -in 'placement', 'placeholder') {
+    if ($request.action -in 'placement', 'placeholder', 'convert') {
       $switched = $switched -or $doc.ReadOnly -or $doc.ProtectionType -ne -1
     }
     if ($switched) {
@@ -372,7 +387,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       # Only the answer below may reach standard output: a stray value, such as the count
       # Range.Delete returns, would be read as the answer to this request.
       'remove' { $null = Remove-Placeholder $doc $request }
-      'convert' { $null = Convert-Notes $doc $request.notes }
+      'convert' { $null = Convert-Notes $doc $request.notes $request.ids }
       'write' {
         if ($null -ne $request.pieces) {
           Write-Preferences $doc $request.pref $request.pieces

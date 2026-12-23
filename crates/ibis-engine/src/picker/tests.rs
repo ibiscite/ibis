@@ -183,6 +183,16 @@ proptest::proptest! {
 }
 
 #[test]
+fn held_return_requires_its_own_answer_and_unchanged_input() {
+    use ibis_core::contract::picker::matches_held_return;
+    assert!(matches_held_return(7, 7, true, true));
+    assert!(!matches_held_return(0, 0, true, true));
+    assert!(!matches_held_return(7, 6, true, true));
+    assert!(!matches_held_return(7, 7, false, true));
+    assert!(!matches_held_return(7, 7, true, false));
+}
+
+#[test]
 fn return_during_library_read_belongs_to_one_uninterrupted_search() {
     let (_dir, engine) = two_books();
     for (later, deliver) in [
@@ -3115,6 +3125,23 @@ fn bibliography_delivery_palette_requires_a_supported_shell_and_preview_entry() 
             assert!(run.screen.preview.unwrap().entry.is_some());
         }
     }
+}
+
+#[test]
+fn tab_behind_a_search_stages_only_the_new_match() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    for query in ["", "missing", "missing;", "vale"] {
+        let old = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        assert_eq!(old.screen.pending_typed_add.unwrap().key, crate::keys::TYPED_ADD);
+    }
+    act(&mut picker, &engine, json!({"intent":"type","query":"fen"}));
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert_eq!(added.citation.len(), 1);
+    assert!(added.citation[0].added);
+    assert_eq!(added.citation[0].row.id, ids(&engine).1);
+    let palette = act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    assert!(palette.screen.pending_typed_add.is_none());
 }
 
 #[test]

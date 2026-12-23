@@ -647,7 +647,7 @@ impl PickerApplication {
                     && window.picker.search.is_mapped()
                     && let Some(item) = window.picker.selected_item()
                 {
-                    window.picker.open_preview(&item, None, None);
+                    window.picker.open_preview(&item, Default::default());
                 }
             }
         ));
@@ -1414,6 +1414,26 @@ struct ReturnTarget {
     press: Option<u64>,
 }
 
+/// Consume the native target on completion, including a refusal. An opening
+/// replay must never enqueue a second paste.
+fn finish_held_return(
+    returning: &Cell<Option<ReturnTarget>>,
+    answer: Option<u64>,
+    deliver: bool,
+    same_query: bool,
+    ticket: Option<&str>,
+) -> Option<Input> {
+    let target = returning.take()?;
+    let ticket = ticket?;
+    ibis_core::contract::picker::matches_held_return(
+        target.press.unwrap_or_default(),
+        answer.unwrap_or_default(),
+        deliver,
+        same_query,
+    )
+    .then(|| Input::Deliver(target, ticket.to_owned()))
+}
+
 /// A system window is open for the picker, which stays until this is dropped.
 struct Outside(std::rc::Weak<Picker>);
 
@@ -1627,6 +1647,7 @@ struct Picker {
     copy_keys: RefCell<Vec<Binding>>,
     /// The engine's Tab-to-add key, present only while it adds.
     typed_add_keys: RefCell<Vec<Binding>>,
+    pending_typed_add: RefCell<Vec<Binding>>,
     status: gtk::Label,
     /// The notice's one fix and its Dismiss, as on the Mac.
     notice_fix: gtk::Button,
@@ -2186,6 +2207,7 @@ impl Picker {
             delivery_shown: Cell::default(),
             copy_keys: RefCell::default(),
             typed_add_keys: RefCell::default(),
+            pending_typed_add: RefCell::default(),
             status,
             empty_title,
             empty_detail,
@@ -2823,10 +2845,7 @@ impl Picker {
                 // An in-flight search can establish pending references before Add runs.
                 // With an empty field, leave Tab to native focus traversal.
                 if !picker.search.text().trim().is_empty()
-                    && (keys::matches(&picker.typed_add_keys.borrow(), key, modifiers)
-                        || (!picker.accept_row_input.get()
-                            && picker.palette.borrow().is_none()
-                            && keys::binding(key, modifiers) == ibis_engine::keys::TYPED_ADD))
+                    && keys::matches(&picker.typed_add_keys.borrow(), key, modifiers)
                 {
                     held_submit.set(Some(code));
                     // Typing before the reply replaces the query Tab is adding.
@@ -3473,6 +3492,7 @@ impl Picker {
         self.cancel_speech();
         self.search_revision.set(self.search_revision.get().wrapping_add(1));
         self.search_started.set(timing_start());
+        self.typed_add_keys.replace(self.pending_typed_add.borrow().clone());
         self.accept_row_input.set(false);
         self.hide_peek();
         self.peek_target.take();
@@ -4055,17 +4075,20 @@ impl Picker {
             first_open(opened.first_run);
         }
         if completing
-            && let Some(target) = picker.returning.take()
-            && target.press.is_some()
-            && target.press == opened.state.held_return
-            && opened.state.deliver
-            && picker.format.reference_query() == opened.state.query
-            && let Some(preview) = &opened.state.screen.preview
+            && let Some(input) = finish_held_return(
+                &picker.returning,
+                opened.state.held_return,
+                opened.state.deliver,
+                picker.format.reference_query() == opened.state.query,
+                opened
+                    .state
+                    .screen
+                    .preview
+                    .as_ref()
+                    .map(|preview| preview.ticket.as_str()),
+            )
         {
-            picker
-                .pending
-                .borrow_mut()
-                .push_front(Input::Deliver(target, preview.ticket.clone()));
+            picker.pending.borrow_mut().push_front(input);
         }
         if completing && picker.revision.get() > opened.state.revision {
             picker.stream.set(Some(stream));
@@ -4204,18 +4227,11 @@ impl Picker {
                         && picker.input_revision.get() == input_revision
                         && !picker.composing.get()
                         && started.elapsed() < Duration::from_millis(PASTE_DEADLINE_MS);
-                    let copied = current
-                        && grant.editor.as_ref().is_none_or(|editor| editor.copy)
-                        && !text.contains('\0')
-                        && picker
-                            .search
-                            .clipboard()
-                            .set_content(Some(&citation_content(
-                                &text,
-                                grant.html.as_deref(),
-                                grant.rtf.as_deref(),
-                            )))
-                            .is_ok();
+                    let written =
+                        (current && grant.editor.as_ref().is_none_or(|editor| editor.copy) && !text.contains('\0'))
+                            .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))
+                            .filter(|content| picker.search.clipboard().set_content(Some(content)).is_ok());
+                    let copied = written.is_some();
                     let sent = grant.destination_send.is_some();
                     let accepted = copied || current && grant.plan.action == DeliveryAction::SendToEditor;
                     if accepted || sent {
@@ -4253,7 +4269,7 @@ impl Picker {
                         hid = true;
                         receipt_presentation = picker.presentation.get();
                     }
-                    if copied
+                    if let Some(content) = written
                         && pasting
                         && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
                     {
@@ -4269,6 +4285,7 @@ impl Picker {
                             .focus
                             .paste(
                                 &display,
+                                &content,
                                 keyboard.as_deref(),
                                 started + Duration::from_millis(PASTE_DEADLINE_MS),
                                 picker.keep_open.get(),
@@ -4806,6 +4823,8 @@ impl Picker {
         );
         self.typed_add_keys
             .replace(state.screen.typed_add.iter().map(Binding::from).collect());
+        self.pending_typed_add
+            .replace(state.screen.pending_typed_add.iter().map(Binding::from).collect());
         // Escape's steps stay with Escape, and the keys in `keys::ACTIONS` are the app's.
         // Every other command a person may give a key runs from that key here.
         let escape = Binding::parse("Escape");
@@ -5409,7 +5428,13 @@ impl Picker {
             }
             PickerEffect::QuickLook { uris } => quick_look::show(self.search.upcast_ref(), uris),
             PickerEffect::Preview { item, printed } => {
-                self.open_preview(&item, printed, None);
+                self.open_preview(
+                    &item,
+                    preview_window::Location {
+                        printed,
+                        ..Default::default()
+                    },
+                );
                 true
             }
         };
@@ -6062,7 +6087,7 @@ impl Picker {
     fn preview_client(self: &Rc<Self>) -> preview_client::Client {
         let id = self.process.borrow().as_ref().map(Process::id);
         let picker = Rc::downgrade(self);
-        preview_client::Client::new(move |method, params| {
+        preview_client::Client::new(id, move |method, params| {
             let picker = picker.clone();
             Box::pin(async move {
                 let picker = picker
@@ -6082,12 +6107,7 @@ impl Picker {
         })
     }
 
-    fn open_preview(
-        self: &Rc<Self>,
-        item: &ItemRef,
-        page: Option<String>,
-        anchor: Option<(u64, ibis_core::contract::preview::PreviewAnchor)>,
-    ) {
+    fn open_preview(self: &Rc<Self>, item: &ItemRef, location: preview_window::Location) {
         let Some(app) = self
             .search
             .root()
@@ -6103,11 +6123,7 @@ impl Picker {
             self.preview_client(),
             preview_client::item_target(item),
             self.library_file.borrow().clone(),
-            preview_window::Location {
-                printed: page,
-                anchor,
-                ..Default::default()
-            },
+            location,
             move || {
                 if let Some(picker) = picker.upgrade() {
                     picker.enqueue(Input::Edit(PickerIntent::Preview));
@@ -6212,9 +6228,9 @@ impl Picker {
             preview_client::item_target(&id),
             self.library_file.borrow().clone(),
             revision,
-            Rc::new(move |anchor| {
+            Rc::new(move |location| {
                 if let Some(picker) = expand.upgrade().filter(|picker| picker.revision.get() == revision) {
-                    picker.open_preview(&id, None, Some((revision, anchor)));
+                    picker.open_preview(&id, location);
                 }
             }),
             Rc::new(move || {
@@ -6920,6 +6936,23 @@ fn restored_selection(previous: &[PickerEntry], entries: &[PickerEntry], index: 
 mod tests {
     use super::*;
     use ibis_core::contract::citation::{DisplayNode, DisplayRun};
+
+    #[test]
+    fn held_return_consumes_the_target_on_the_first_library_completion() {
+        let target = ReturnTarget {
+            copy_only: false,
+            shown: None,
+            started: None,
+            press: Some(42),
+        };
+        let pending = Cell::new(Some(target));
+        let complete = |unchanged| finish_held_return(&pending, Some(42), true, unchanged, Some("new"));
+        assert!(matches!(complete(true), Some(Input::Deliver(_, ticket)) if ticket == "new"));
+        assert!(complete(true).is_none());
+        pending.set(Some(target));
+        assert!(complete(false).is_none());
+        assert!(complete(true).is_none());
+    }
 
     #[test]
     fn rich_preview_marks_styled_runs_and_escapes_text() {

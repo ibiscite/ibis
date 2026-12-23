@@ -52,6 +52,7 @@ const words = {
     "unknown-style": served.refusalUnknownStyle,
     "unreadable-prefs": served.refusalUnreadablePrefs,
     "unreadable-field": served.refusalUnreadableField,
+    "zotero-confirmation": served.refusalZoteroConfirmation,
     "same-id": served.refusalSameId,
     reference: served.refusalReference,
     citation: served.refusalCitation,
@@ -634,7 +635,7 @@ export function mountPane(page, office, word, host, platform) {
         return;
       }
       const key = resultKey(event);
-      const edit = add && pickerEdit(event, state?.screen, input.value);
+      const edit = add && pickerEdit(event, state?.screen, input.value, state?.query);
       if (edit) {
         event.preventDefault();
         event.stopPropagation();
@@ -1384,18 +1385,23 @@ export function mountPane(page, office, word, host, platform) {
 
   // A rewrite of every citation under Track Changes leaves a tracked change
   // in each; the person says first whether that is wanted.
-  const trackedDialog = get("tracked-dialog");
-  function allowBulk() {
-    return withWord((doc) => doc.tracking()).catch(() => false).then((tracked) => !tracked || new Promise((resolve) => {
+  function confirmChange(id) {
+    const dialog = get(`${id}-dialog`);
+    const confirm = get(`${id}-confirm`);
+    const cancel = get(`${id}-cancel`);
+    return new Promise((resolve) => {
       const answer = (value) => () => {
-        get("tracked-confirm").onclick = get("tracked-cancel").onclick = trackedDialog.onclose = null;
-        trackedDialog.hide();
+        confirm.onclick = cancel.onclick = dialog.onclose = null;
+        dialog.hide();
         resolve(value);
       };
-      get("tracked-confirm").onclick = answer(true);
-      get("tracked-cancel").onclick = trackedDialog.onclose = answer(false);
-      trackedDialog.show();
-    }));
+      confirm.onclick = answer(true);
+      cancel.onclick = dialog.onclose = answer(false);
+      dialog.show();
+    });
+  }
+  function allowBulk() {
+    return withWord((doc) => doc.tracking()).catch(() => false).then((tracked) => !tracked || confirmChange("tracked"));
   }
 
   // Zotero keeps the citation language with the style in the document.
@@ -1490,7 +1496,7 @@ export function mountPane(page, office, word, host, platform) {
   get("refresh-library").addEventListener("click", () => void allowBulk().then((allowed) =>
     allowed && perform(moreActions, () => write("refresh", { currentLibrary: true }), () => moreActions)));
   get("refresh").addEventListener("click", () => void allowBulk().then((allowed) =>
-    allowed && perform(moreActions, () => write("refresh"), () => moreActions)));
+    allowed && perform(moreActions, () => write("refresh", { confirmZotero: () => confirmChange("zotero") }), () => moreActions)));
   bibliographyButton.addEventListener("click", () => void perform(bibliographyButton, async () => {
     if (bibliographyField && await withWord((doc) => doc.reveal(bibliographyField))) return;
     await write("bibliography");

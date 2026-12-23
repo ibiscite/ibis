@@ -270,6 +270,24 @@ pub(crate) fn set_up_again() -> Result<(), Failure> {
     Ok(())
 }
 
+fn names_library(matches: &ArgMatches) -> bool {
+    matches.get_flag("app-libraries") || names_source(matches)
+}
+
+fn names_source(matches: &ArgMatches) -> bool {
+    !crate::source_arguments(matches).is_empty()
+        || !crate::source_values::<ibis_engine::settings::WebLibrary>(matches, "zotero-web").is_empty()
+}
+
+#[cfg(any(test, target_os = "macos", windows))]
+fn refresh_command(matches: &ArgMatches) -> document::Command {
+    if names_library(matches) {
+        document::Command::RefreshFromLibrary
+    } else {
+        document::Command::Refresh
+    }
+}
+
 /// Edits the front Word document: a citation or bibliography at the cursor,
 /// or every field brought up to date. The picker runs `insert --with-app`
 /// with the resolved citation it granted.
@@ -326,7 +344,7 @@ fn edit(
             )
         }
         "bibliography" => Command::Bibliography,
-        _ => Command::Refresh,
+        _ => refresh_command(matches),
     };
     // An Ibis format id, as the picker sends it, names its CSL style.
     let style = style.map(
@@ -339,6 +357,10 @@ fn edit(
     // A new document takes APA, as the help says; one with a style keeps it.
     let style = style.or_else(|| (name != "refresh").then(|| "apa".to_owned()));
     let libraries = Libraries::new(engine, matches, defaults);
+    if matches!(command, Command::RefreshFromLibrary) && names_source(matches) {
+        // Surface the source's own error before opening the Word session.
+        libraries.prepare()?;
+    }
     if name == "insert" && !with_app {
         let keys: Vec<String> = action
             .get_many::<String>("key")
@@ -386,13 +408,30 @@ fn edit(
             .map(|line| writeln!(output, "{line}"))?
     } else {
         match outcome {
-            Outcome::Written { kept, changed, .. } => {
+            Outcome::Written {
+                kept,
+                changed,
+                unresolved,
+                outdated,
+                ..
+            } => {
                 let done = match name {
                     "insert" => "Inserted the citation.",
                     "bibliography" => "Inserted the bibliography.",
                     _ => "Updated the document.",
                 };
                 writeln!(output, "{done}").and_then(|()| {
+                    if outdated {
+                        writeln!(
+                            output,
+                            "Could not read the library. Kept the document's reference details."
+                        )?;
+                    } else if unresolved > 0 {
+                        writeln!(
+                            output,
+                            "Kept the document's details for {unresolved} citation(s) missing from the library."
+                        )?;
+                    }
                     if kept + changed == 0 {
                         return Ok(());
                     }
@@ -555,11 +594,7 @@ impl<'a> Libraries<'a> {
         // A disconnected import must never stop a document using Ibis.
         // Explicit CLI library arguments still describe a standalone snapshot.
         let backend = match self.matches {
-            Some(matches)
-                if self.defaults == Defaults::App
-                    && crate::library_arguments(matches).is_empty()
-                    && crate::source_values::<ibis_engine::settings::WebLibrary>(matches, "zotero-web").is_empty() =>
-            {
+            Some(matches) if self.defaults == Defaults::App && !names_library(matches) => {
                 self.engine.open_document_library()?;
                 Backend::Local(self.engine)
             }
@@ -634,11 +669,7 @@ impl<'a> Libraries<'a> {
     ) -> Option<Result<ibis_engine::FieldsResult, EngineError>> {
         let own = request.current_library
             && self.defaults == Defaults::App
-            && self.matches.is_some_and(|args| {
-                crate::library_arguments(args).is_empty()
-                    && crate::source_values::<ibis_engine::settings::WebLibrary>(args, "zotero-web").is_empty()
-                    || args.get_flag("app-libraries")
-            });
+            && self.matches.is_some_and(|args| !names_source(args));
         own.then(|| {
             if let Some(library) = current_library() {
                 return library.document_fields(request, &Cancellation::default());

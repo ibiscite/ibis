@@ -21,16 +21,42 @@ fn read(work: &Work, query: HomeLibraryQuery) -> HomeLibraryView {
         )
         .unwrap()
 }
+fn draft(original: Option<HomeLibraryItem>, values: &[(&str, &str)]) -> RecordDraft {
+    RecordDraft {
+        original,
+        item_type: fields::DEFAULT_TYPE.into(),
+        people: vec![],
+        values: values
+            .iter()
+            .map(|&(id, v)| RecordValue {
+                id: id.into(),
+                value: v.into(),
+            })
+            .collect(),
+    }
+}
 fn add(work: &Work, key: &str) {
-    work.change_library(Add {
-        key: key.into(),
-        title: format!("Invented {key}"),
-        venue: "Harbour".into(),
-        author: "Ash".into(),
-        year: "2024".into(),
-        notes: String::new(),
-    })
-    .unwrap();
+    let mut draft = draft(
+        None,
+        &[
+            ("citation-key", key),
+            ("title", &format!("Invented {key}")),
+            ("container-title", "Harbour"),
+            ("issued", "2024"),
+        ],
+    );
+    draft.people.push(RecordPerson {
+        origin: None,
+        role: RecordRole::Author,
+        name: RecordName::Person {
+            family: "Ash".into(),
+            given: String::new(),
+        },
+    });
+    assert!(matches!(
+        work.change_library(Save { draft }).unwrap(),
+        HomeResult::LibraryChanged { .. }
+    ));
 }
 #[test]
 fn stale_batches_do_nothing_and_undo_guards_both_sides_of_a_merge() {
@@ -39,7 +65,17 @@ fn stale_batches_do_nothing_and_undo_guards_both_sides_of_a_merge() {
     add(&w, "moon");
     add(&w, "sun");
     let query = HomeLibraryQuery::default();
-    let mut items = read(&w, query.clone()).selection;
+    let trash = read(
+        &w,
+        HomeLibraryQuery {
+            trash: true,
+            ..Default::default()
+        },
+    );
+    assert!(!trash.can_add && !trash.can_select_all);
+    let initial = read(&w, query.clone());
+    assert!(initial.rows.iter().all(|row| !row.can_open));
+    let mut items = initial.selection;
     w.change_library(SetVenue {
         items: vec![items[1].clone()],
         venue: "Atlas".into(),
@@ -148,7 +184,7 @@ fn source_and_year_share_the_local_key_and_disconnection_is_visible() {
     std::fs::write(&w.settings, json!({"library":{"bibtex":file}}).to_string()).unwrap();
     std::fs::write(
         &file,
-        "@book{lantern,title={Invented lamp},year={2024}}\n@book{drift,title={Invented cloud},year={2023}}",
+        "@book{lantern,title={Invented lamp},year={2024},url={https://example.org/lamp}}\n@book{drift,title={Invented cloud},year={2023}}",
     )
     .unwrap();
     let mut session = crate::home::Session::default();
@@ -172,6 +208,8 @@ fn source_and_year_share_the_local_key_and_disconnection_is_visible() {
         },
     );
     assert_eq!(all.total, 1);
+    assert_eq!(all.sort, HomeLibrarySort::Relevance);
+    assert!(all.can_select_all && all.can_add && all.rows[0].can_open);
     let query = HomeLibraryQuery {
         source: Some(all.sources[0].id.clone()),
         year: Some("2024".into()),
@@ -181,6 +219,7 @@ fn source_and_year_share_the_local_key_and_disconnection_is_visible() {
     assert_eq!(view.total, 1);
     assert_eq!(view.rows[0].item, all.rows[0].item);
     assert_eq!(view.rows[0].key, "lantern");
+    assert_eq!(view.sort, HomeLibrarySort::DateAdded);
     assert!(view.sources[0].problem.is_none());
     std::fs::remove_file(file).unwrap();
     let view = read(&w, query);
@@ -212,6 +251,8 @@ fn hundred_thousand_works_sort_before_paging() {
         )
         .unwrap();
     assert_eq!(view.total, 100000);
+    assert!(!view.can_select_all);
+    assert_eq!(view.sort, HomeLibrarySort::Title);
     assert_eq!(view.rows.len(), PAGE_ROWS);
     assert_eq!(view.rows[0].title, "A99001");
     let selected = view.rows[0].item.clone();
@@ -235,7 +276,7 @@ fn hundred_thousand_works_sort_before_paging() {
 }
 
 #[test]
-fn a_key_rename_keeps_the_alias_and_invalidates_the_other_windows_undo() {
+fn a_key_rename_keeps_the_alias_and_replaces_the_other_windows_undo() {
     let dir = tempfile::tempdir().unwrap();
     let w = window(dir.path());
     add(&w, "sun");
@@ -261,20 +302,15 @@ fn a_key_rename_keeps_the_alias_and_invalidates_the_other_windows_undo() {
     assert_eq!(view.total, 1);
     assert!(view.can_undo);
     let r = &view.rows[0];
-    w.change_library(Edit {
-        item: r.item.clone(),
-        revision: r.revision.clone(),
-        key: "orbit".into(),
-        venue: "Atlas".into(),
-        title: r.title.clone(),
-        author: r.author.clone(),
-        year: r.year.clone(),
-        notes: String::new(),
+    w.change_library(Save {
+        draft: draft(
+            Some(view.selection[0].clone()),
+            &[("citation-key", "orbit"), ("container-title", "Atlas")],
+        ),
     })
     .unwrap();
     let after = refresh();
-    assert!(!after.can_undo);
-    assert!(w.change_library(Undo {}).is_err());
+    assert!(after.can_undo);
     assert_eq!(after.rows[0].key, "orbit");
     assert_eq!(after.rows[0].venue, "Atlas");
     let alias = read(
@@ -328,47 +364,509 @@ fn select_all_crosses_page_boundaries_and_never_silently_truncates() {
     );
 }
 
+fn form(work: &Work, item: Option<ItemRef>, draft: Option<RecordDraft>) -> RecordForm {
+    Browse::default()
+        .record(
+            HomeRecordRequest {
+                language: Language::English,
+                item,
+                draft,
+            },
+            &work.settings,
+        )
+        .unwrap()
+}
+fn typed(form: &RecordForm) -> RecordDraft {
+    RecordDraft {
+        original: form.original.clone(),
+        item_type: form.item_type.clone(),
+        people: form.people.iter().map(|p| p.person.clone()).collect(),
+        values: form
+            .fields
+            .iter()
+            .map(|f| RecordValue {
+                id: f.id.clone(),
+                value: f.value.clone(),
+            })
+            .collect(),
+    }
+}
+fn set(d: &mut RecordDraft, id: &str, value: &str) {
+    d.values.iter_mut().find(|f| f.id == id).unwrap().value = value.into();
+}
+fn save(w: &Work, draft: RecordDraft) {
+    assert!(matches!(
+        w.change_library(Save { draft }).unwrap(),
+        HomeResult::LibraryChanged { .. }
+    ));
+}
+fn rejected(w: &Work, draft: RecordDraft) -> RecordForm {
+    let HomeResult::RecordProblems { form } = w.change_library(Save { draft }).unwrap() else {
+        panic!("expected the form")
+    };
+    *form
+}
+fn seed(dir: &Path, fields: Value) -> ItemRef {
+    let mut local = LocalLibrary::connect(dir).unwrap();
+    local
+        .add(serde_json::from_value(fields).unwrap(), Some("atlas"), None)
+        .unwrap()
+        .item
+}
+fn stored(dir: &Path, id: &ItemRef) -> Record {
+    let local = LocalLibrary::connect(dir).unwrap();
+    merge::committed(&local.db, &local.id)
+        .unwrap()
+        .get(id)
+        .unwrap()
+        .object
+        .as_record()
+        .unwrap()
+        .clone()
+}
+
 #[test]
-fn a_typed_author_is_cited_by_family_name_and_a_new_co_author_leaves_the_others_as_they_were() {
+fn record_form_reorders_an_organization_and_recovers_every_value() {
     let dir = tempfile::tempdir().unwrap();
     let w = window(dir.path());
-    let named = |author: &str| Add {
-        key: "log".into(),
-        title: "Invented Log".into(),
-        venue: String::new(),
-        author: author.into(),
-        year: "2025".into(),
-        notes: String::new(),
+    let id = seed(
+        dir.path(),
+        json!({"type":"book","title":"Atlas","custom-river":{"foo":[1,2]}}),
+    );
+    let open = || form(&w, Some(id.clone()), None);
+    let first = open();
+    assert!(first.kept.unwrap().contains("custom-river"));
+    let mut d = typed(&open());
+    d.people = [
+        RecordName::Person {
+            family: "Vale".into(),
+            given: "Ada".into(),
+        },
+        RecordName::Organization {
+            name: "Harbor; Union".into(),
+        },
+        RecordName::Person {
+            family: "Quill".into(),
+            given: "Rowan".into(),
+        },
+    ]
+    .into_iter()
+    .map(|name| RecordPerson {
+        origin: None,
+        role: RecordRole::Author,
+        name,
+    })
+    .collect();
+    set(&mut d, "issued", "2024-02");
+    save(&w, d);
+    let before = stored(dir.path(), &id);
+    assert_eq!(before.csl["issued"], json!({"date-parts":[[2024,2]]}));
+    assert_eq!(before.csl["author"][1], json!({"literal":"Harbor; Union"}));
+    let mut d = typed(&open());
+    d.people.swap(0, 1);
+    set(&mut d, "note", "First line\nSecond line ");
+    set(&mut d, "title", " ");
+    set(&mut d, "issued", "2025-02-29");
+    set(&mut d, "DOI", "missing prefix");
+    let failed = rejected(&w, d.clone());
+    assert_eq!(failed.fields.iter().filter(|f| f.problem.is_some()).count(), 3);
+    assert_eq!(json!(typed(&failed)), json!(d));
+    assert_eq!(json!(stored(dir.path(), &id)), json!(before));
+    let mut fixed = typed(&failed);
+    set(&mut fixed, "title", "Revised Atlas");
+    set(&mut fixed, "issued", "2024-02");
+    set(&mut fixed, "DOI", "10.1234/atlas");
+    save(&w, fixed);
+    let after = stored(dir.path(), &id);
+    assert_eq!(after.csl["author"][0], before.csl["author"][1]);
+    assert_eq!(after.csl["custom-river"], before.csl["custom-river"]);
+    assert_eq!(after.csl["note"], "First line\nSecond line ");
+    assert_eq!(after.csl["issued"], before.csl["issued"]);
+    w.change_library(Undo {}).unwrap();
+    assert_eq!(json!(stored(dir.path(), &id)), json!(before));
+}
+
+#[test]
+fn identical_names_keep_their_particles_and_suffixes_across_roles_and_ranges_survive() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let range = json!({"date-parts":[[1998,2],[2001]],"circa":true});
+    let id = seed(
+        dir.path(),
+        json!({"type":"map","title":"Atlas","issued":range,
+        "author":[{"family":"Vale","non-dropping-particle":"de","suffix":"Jr."},{"family":"Vale"}]}),
+    );
+    let opened = form(&w, Some(id.clone()), None);
+    assert!(opened.types.iter().any(|t| t.label == "map"));
+    let mut d = typed(&opened);
+    d.people.reverse();
+    d.people[1].role = RecordRole::Translator;
+    d.people[1].name = RecordName::Person {
+        family: "Vale".into(),
+        given: "Ash".into(),
     };
-    w.change_library(named("Rowan Quill; de Vale, Avery Ann; World Harbour Union"))
+    set(&mut d, "publisher", "West");
+    save(&w, d);
+    let r = stored(dir.path(), &id);
+    assert_eq!(r.csl["type"], "map");
+    assert_eq!(r.csl["issued"], range);
+    assert_eq!(r.csl["author"], json!([{"family":"Vale"}]));
+    assert_eq!(
+        r.csl["translator"],
+        json!([{"family":"Vale","given":"Ash","non-dropping-particle":"de","suffix":"Jr."}])
+    );
+}
+
+#[test]
+fn type_changes_keep_text_and_duplicate_keys_and_stale_saves_return_the_draft() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    add(&w, "river");
+    let mut d = typed(&form(&w, None, None));
+    assert_eq!(d.item_type, "article-journal");
+    set(&mut d, "title", "Typed title");
+    set(&mut d, "issue", " 04 ");
+    set(&mut d, "issued", "in press");
+    set(&mut d, "citation-key", "RIVER");
+    let before = json!(d);
+    for kind in ["book", "article-journal"] {
+        d.item_type = kind.into();
+        let changed = form(&w, None, Some(d));
+        assert_eq!(
+            changed.fields.iter().find(|f| f.id == "issue").unwrap().visible,
+            kind == "article-journal"
+        );
+        d = typed(&changed);
+    }
+    assert_eq!(json!(d), before);
+    let failed = rejected(&w, d);
+    assert!(
+        failed
+            .fields
+            .iter()
+            .any(|f| f.id == "citation-key" && f.problem.is_some())
+    );
+    let mut fixed = typed(&failed);
+    set(&mut fixed, "citation-key", "atlas");
+    save(&w, fixed);
+    let id = read(&w, Default::default())
+        .rows
+        .into_iter()
+        .find(|r| r.key == "atlas")
+        .unwrap()
+        .item;
+    assert_eq!(stored(dir.path(), &id).csl["issued"], json!({"literal":"in press"}));
+    let mut d = typed(&form(&w, Some(id.clone()), None));
+    let mut other = d.clone();
+    set(&mut other, "title", "Other window");
+    save(&w, other);
+    set(&mut d, "title", "My changes");
+    let failed = rejected(&w, d.clone());
+    assert_eq!(failed.problem, Some(w.words.error(stale_edit())));
+    assert_eq!(json!(typed(&failed)), json!(d));
+    assert_eq!(stored(dir.path(), &id).csl["title"], "Other window");
+}
+
+#[test]
+fn one_save_refreshes_a_warm_page_picker_document_and_command() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    add(&w, "river");
+    let mut page = Browse::default();
+    let mut row = || {
+        page.read(
+            HomeBrowseRequest {
+                language: Language::English,
+                query: Default::default(),
+                select_all: None,
+            },
+            &w.settings,
+        )
+        .unwrap()
+        .rows
+        .remove(0)
+    };
+    let initial = row();
+    let picker = crate::Engine::new().unwrap().without_file_watches();
+    let document = crate::Engine::new().unwrap().without_file_watches();
+    let command = crate::Engine::new().unwrap().without_file_watches();
+    let read = |engine: &crate::Engine, view| {
+        engine
+            .open_chosen(&w.settings, None, None, view, &crate::Cancellation::default())
+            .unwrap();
+        engine.snapshot().unwrap()
+    };
+    read(&picker, LibraryView::App);
+    let mut seen = None;
+    picker.refresh_committed(&w.settings, &mut seen).unwrap();
+    read(&document, LibraryView::Document);
+    read(&command, LibraryView::Command);
+    let mut d = typed(&form(&w, Some(initial.item.clone()), None));
+    set(&mut d, "title", "Changed river");
+    set(&mut d, "issued", "2024-02-29");
+    save(&w, d);
+    assert_eq!(row().title, "Changed river");
+    picker.refresh_committed(&w.settings, &mut seen).unwrap();
+    for snapshot in [
+        picker.snapshot().unwrap(),
+        read(&document, LibraryView::Document),
+        read(&command, LibraryView::Command),
+    ] {
+        let record = snapshot.get(&initial.item).unwrap().object.as_record().unwrap();
+        assert_eq!(record.csl["title"], "Changed river");
+        assert_eq!(record.csl["issued"], json!({"date-parts":[[2024,2,29]]}));
+    }
+}
+
+#[test]
+fn an_empty_creator_has_its_own_problem_and_undo_removes_the_new_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let mut d = draft(
+        None,
+        &[
+            ("title", "Invented lantern"),
+            ("URL", "https://example.org/lantern"),
+            ("DOI", "10.1234/lantern"),
+        ],
+    );
+    d.people.push(RecordPerson {
+        role: RecordRole::Editor,
+        origin: None,
+        name: RecordName::Organization { name: String::new() },
+    });
+    let failed = rejected(&w, d);
+    assert!(failed.people[0].problem.is_some());
+    let mut corrected = typed(&failed);
+    corrected.people[0].name = RecordName::Organization {
+        name: "Lantern Group".into(),
+    };
+    save(&w, corrected);
+    let item = read(&w, Default::default()).rows.remove(0).item;
+    let details = read(
+        &w,
+        HomeLibraryQuery {
+            selected: Some(item),
+            ..Default::default()
+        },
+    )
+    .selected
+    .unwrap()
+    .details;
+    assert!(
+        details
+            .iter()
+            .any(|r| r.label == "Editor" && r.value == "Lantern Group")
+    );
+    assert_eq!(details.iter().filter(|r| r.link.is_some()).count(), 2);
+    w.change_library(Undo {}).unwrap();
+    assert_eq!(read(&w, Default::default()).total, 0);
+}
+
+const SOURCE: &str = "@book{tide,title={Invented Tide},doi={10.1234/tide},file={tide.pdf}}";
+
+fn edited_source(dir: &Path) -> (Work, LibrarySetting, ItemRef) {
+    let w = window(dir);
+    let file = dir.join("tide.bib");
+    std::fs::write(&file, SOURCE).unwrap();
+    std::fs::write(dir.join("tide.pdf"), b"%PDF-1.4\ninvented").unwrap();
+    std::fs::write(&w.settings, json!({"library":{"bibtex":file}}).to_string()).unwrap();
+    let source = LibrarySetting::Bibtex(file);
+    w.engine
+        .open_chosen(&w.settings, Some(&source), None, LibraryView::App, &Default::default())
         .unwrap();
-    let authors = || {
-        let local = LocalLibrary::open_in(dir.path()).unwrap();
-        let shown = local.engine().snapshot().unwrap();
-        shown.objects()[0].object.as_record().unwrap().csl["author"].clone()
-    };
-    let first = json!([
-        {"family":"Quill", "given":"Rowan"},
-        {"family":"de Vale", "given":"Avery Ann"},
-        {"literal":"World Harbour Union"}
-    ]);
-    assert_eq!(authors(), first);
-    let row = read(&w, HomeLibraryQuery::default()).rows.remove(0);
-    w.change_library(Edit {
-        item: row.item,
-        revision: row.revision,
-        title: row.title,
-        author: format!("{}; Mina Hart", row.author),
-        year: row.year,
-        key: row.key,
-        venue: row.venue,
-        notes: row.notes,
+    let id = read(&w, Default::default()).rows.remove(0).item;
+    let mut draft = typed(&form(&w, Some(id.clone()), None));
+    set(&mut draft, "title", "Local Tide");
+    save(&w, draft);
+    (w, source, id)
+}
+
+#[test]
+fn edited_source_files_use_the_original_parent_for_commands_and_grants() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, source, _) = edited_source(dir.path());
+    for view in [LibraryView::Command, LibraryView::Granted] {
+        let reader = window(dir.path()).engine;
+        reader
+            .open_chosen(&w.settings, Some(&source), None, view, &Default::default())
+            .unwrap();
+        let snapshot = reader.snapshot().unwrap();
+        let id = snapshot.unique_key_owner("tide").unwrap();
+        assert_eq!(
+            snapshot.get(id).unwrap().object.as_record().unwrap().csl["title"],
+            "Local Tide"
+        );
+        assert!(reader.picker_file_uri(id, &Default::default()).is_some());
+    }
+}
+
+#[test]
+fn edited_source_collection_members_follow_command_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, source, _) = edited_source(dir.path());
+    w.change_library(CreateCollection { name: "Shoals".into() }).unwrap();
+    let mut page = read(&w, Default::default());
+    w.change_library(AddToCollection {
+        items: page.selection,
+        collection: page.collections.remove(0).id,
     })
     .unwrap();
-    let mut second = first;
-    second
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"family":"Hart", "given":"Mina"}));
-    assert_eq!(authors(), second);
+    let reader = window(dir.path()).engine;
+    reader
+        .open_chosen(
+            &w.settings,
+            Some(&source),
+            None,
+            LibraryView::Command,
+            &Default::default(),
+        )
+        .unwrap();
+    let snapshot = reader.snapshot().unwrap();
+    let id = snapshot.unique_key_owner("tide").unwrap();
+    assert!(
+        snapshot
+            .objects()
+            .iter()
+            .any(|row| matches!(&row.object, LibraryObject::Collection(c) if c.items.contains(id)))
+    );
+}
+
+#[test]
+fn edited_source_conflicts_warn_even_on_repeat_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, source, _) = edited_source(dir.path());
+    std::fs::write(dir.path().join("tide.bib"), SOURCE.replace("Invented", "Upstream")).unwrap();
+    let reader = window(dir.path()).engine;
+    for _ in 0..2 {
+        let warning = reader
+            .open_chosen(
+                &w.settings,
+                Some(&source),
+                None,
+                LibraryView::Command,
+                &Default::default(),
+            )
+            .unwrap();
+        assert_eq!(warning.and_then(|e| e.reason), Some(ErrorReason::AdditionChanged));
+        let snapshot = reader.snapshot().unwrap();
+        let id = snapshot.unique_key_owner("tide").unwrap();
+        assert_eq!(
+            snapshot.get(id).unwrap().object.as_record().unwrap().csl["title"],
+            "Local Tide"
+        );
+    }
+}
+
+#[test]
+fn edited_source_doi_is_compared_with_the_last_observation() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, source, id) = edited_source(dir.path());
+    let mut draft = typed(&form(&w, Some(id.clone()), None));
+    set(&mut draft, "DOI", "10.1234/corrected");
+    save(&w, draft);
+    let refresh = || {
+        window(dir.path())
+            .engine
+            .open_chosen(&w.settings, Some(&source), None, LibraryView::App, &Default::default())
+            .unwrap()
+    };
+    assert_eq!(refresh(), None);
+    assert_eq!(stored(dir.path(), &id).csl["DOI"], "10.1234/corrected");
+    std::fs::write(
+        dir.path().join("tide.bib"),
+        SOURCE.replace("10.1234/tide", "10.1234/other"),
+    )
+    .unwrap();
+    assert_eq!(refresh().unwrap().reason, Some(ErrorReason::AdditionDuplicate));
+}
+
+#[test]
+fn edited_source_offline_cannot_supply_current_document_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, _, _) = edited_source(dir.path());
+    std::fs::remove_file(dir.path().join("tide.bib")).unwrap();
+    assert!(
+        crate::picker::connection::current_library(window(dir.path()).engine, &w.settings, &Default::default())
+            .is_err()
+    );
+}
+
+#[test]
+fn projected_records_offer_only_the_key_and_keep_provider_data_through_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let path = dir.path().join("provider.bib");
+    std::fs::write(&path, "@book{tide,title={Invented Tide},author={Vale, Ada}}").unwrap();
+    let mut source = ibis_sources::load_file(&path).unwrap();
+    source.kind = ibis_core::contract::LibraryKind::Zotero;
+    let mut local = LocalLibrary::open_in(dir.path()).unwrap();
+    local.import(&source, &Default::default()).unwrap();
+    let id = read(&w, Default::default()).rows.remove(0).item;
+    let before = stored(dir.path(), &id);
+    let shown = form(&w, Some(id.clone()), None);
+    assert!(shown.types.is_empty() && shown.roles.is_empty() && shown.people.is_empty());
+    assert_eq!(shown.fields.len(), 1);
+    let mut draft = typed(&shown);
+    set(&mut draft, "citation-key", "chosen");
+    draft.item_type = "report".into();
+    draft.values.push(RecordValue {
+        id: "title".into(),
+        value: "Ignored".into(),
+    });
+    save(&w, draft);
+    let after = stored(dir.path(), &id);
+    assert_eq!(after.csl, before.csl);
+    assert_eq!(after.citation_key(), Ok(Some("chosen")));
+    w.change_library(Undo {}).unwrap();
+    assert_eq!(stored(dir.path(), &id), before);
+}
+
+#[test]
+fn edited_source_attachment_proof_survives_opening_an_additional_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, source, _) = edited_source(dir.path());
+    let reader = window(dir.path()).engine;
+    reader
+        .open_chosen(
+            &w.settings,
+            Some(&source),
+            None,
+            LibraryView::Command,
+            &Default::default(),
+        )
+        .unwrap();
+    let other = dir.path().join("other.bib");
+    std::fs::write(&other, "@book{other,title={Other Shore}}").unwrap();
+    reader.open_file_id(&other, &Default::default()).unwrap();
+    let snapshot = reader.snapshot().unwrap();
+    let id = snapshot.unique_key_owner("tide").unwrap();
+    assert!(reader.picker_file_uri(id, &Default::default()).is_some());
+    std::fs::write(dir.path().join("tide.bib"), SOURCE.replace("Invented", "Changed")).unwrap();
+    assert!(reader.picker_file_uri(id, &Default::default()).is_none());
+}
+
+#[test]
+fn projected_records_with_missing_titles_can_still_change_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let path = dir.path().join("provider.bib");
+    std::fs::write(&path, "@book{tide,title={Invented Tide}}").unwrap();
+    let mut source = ibis_sources::load_file(&path).unwrap();
+    source.kind = ibis_core::contract::LibraryKind::Zotero;
+    let mut row = source.snapshot.objects()[0].object.clone();
+    let LibraryObject::Record(r) = &mut row else {
+        unreachable!()
+    };
+    r.csl.remove("title");
+    source.snapshot = ibis_core::contract::Snapshot::new(vec![row]).unwrap();
+    let mut local = LocalLibrary::open_in(dir.path()).unwrap();
+    local.import(&source, &Default::default()).unwrap();
+    let id = read(&w, Default::default()).rows.remove(0).item;
+    let mut draft = typed(&form(&w, Some(id.clone()), None));
+    set(&mut draft, "citation-key", "shoal");
+    save(&w, draft);
+    let after = stored(dir.path(), &id);
+    assert!(!after.csl.contains_key("title"));
+    assert_eq!(after.citation_key(), Ok(Some("shoal")));
 }

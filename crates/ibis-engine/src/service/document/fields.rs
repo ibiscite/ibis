@@ -55,6 +55,9 @@ pub enum FieldsApp {
 #[serde(deny_unknown_fields)]
 pub struct FieldsRequest {
     pub app: FieldsApp,
+    /// The person agreed to let Ibis manage the Zotero citations in this snapshot.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub adopt_zotero: bool,
     /// Explicitly resolve the manuscript against the open library. Ordinary
     /// refreshes and delivery grants use only the records they carry.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -217,6 +220,10 @@ pub struct FieldsAnswer {
     /// client (into a footnote at its place, or out to its note's reference),
     /// then the document is asked again.
     pub notes: bool,
+    /// On refresh, move only these citations to the placement named by
+    /// `notes`, then read the new field order before applying any edits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub move_fields: Vec<String>,
     /// The heading a new bibliography goes under, as the style's kind of list
     /// is usually called, in the document's language when Ibis speaks it.
     pub bibliography_heading: String,
@@ -281,6 +288,8 @@ pub enum KeptReason {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "reason", content = "detail", rename_all = "kebab-case")]
 pub enum FieldsRefusal {
+    /// Ask before writing anything, including the document preferences.
+    ZoteroConfirmation,
     /// The document has no style yet: name one.
     NoStyle,
     /// Ibis does not carry the document's style.
@@ -367,7 +376,7 @@ fn refresh(
         if !ids.insert(field.id.as_str()) {
             return Ok(Err(FieldsRefusal::SameId(field.id.clone())));
         }
-        let read = match &field.set {
+        let mut read = match &field.set {
             Some(FieldSet::Bibliography) => Read::Bibliography {
                 json: json!({"uncited": [], "omitted": [], "custom": []}),
                 suffix: String::new(),
@@ -383,6 +392,24 @@ fn refresh(
                 None => return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone()))),
             },
         };
+        // Both programs use Zotero envelopes. Ownership travels with each
+        // citation, so a pasted Zotero field needs its own decision too.
+        if let Read::Citation { json, .. } = &mut read
+            && json.get("ibisManaged") != Some(&Value::Bool(true))
+            && json
+                .get("citationItems")
+                .and_then(Value::as_array)
+                .is_some_and(|items| {
+                    items
+                        .iter()
+                        .any(|item| first_uri(item).is_some_and(|uri| !uri.starts_with("urn:ibis:")))
+                })
+        {
+            if !request.adopt_zotero {
+                return Ok(Err(FieldsRefusal::ZoteroConfirmation));
+            }
+            json.insert("ibisManaged".into(), Value::Bool(true));
+        }
         reads.push(read);
     }
 
@@ -427,7 +454,7 @@ fn refresh(
         }
     }
 
-    let current = request.current_library.then(|| engine.snapshot()).transpose()?;
+    let current = request.current_library.then(|| engine.state()).transpose()?;
     let mut unresolved = BTreeMap::<String, Vec<usize>>::new();
     let mut redirects = BTreeMap::new();
     // The works the document cites, one record each, by their first URI.
@@ -438,12 +465,16 @@ fn refresh(
     let mut items = Vec::new();
     let mut clusters = Vec::new();
     let mut cited: Vec<Option<usize>> = Vec::with_capacity(reads.len());
+    let mut move_fields = Vec::new();
     for (field, read) in request.fields.iter().zip(&mut reads) {
         cancel.check()?;
         let Read::Citation { json, .. } = read else {
             cited.push(None);
             continue;
         };
+        if count == 0 && (field.note != 0) != notes {
+            move_fields.push(field.id.clone());
+        }
         // A copied citation keeps its own identity.
         let id = json.get("citationID").and_then(Value::as_str).map(str::to_owned);
         let id = match id {
@@ -476,18 +507,22 @@ fn refresh(
             let Some(mut uri) = first_uri(entry) else {
                 return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
             };
-            if let Some(snapshot) = &current {
-                if let Some(record) = snapshot.cited_record(&uri)
+            if let Some(state) = &current {
+                if let Some((record, linked)) = state.document_record(&uri)
                     && entry.get("uris").and_then(Value::as_array).is_none_or(|uris| {
                         uris.iter().all(|u| {
                             u.as_str()
-                                .and_then(|s| snapshot.cited_record(s))
-                                .is_some_and(|r| r.id == record.id)
+                                .and_then(|s| state.document_record(s))
+                                .is_some_and(|(r, _)| r.id == record.id)
                         })
                     })
                 {
-                    let (live, data) = field_record(record)?;
-                    if live != uri {
+                    let (live, mut data) = field_record(record)?;
+                    if linked {
+                        // A link is not a merge. Keep the source identity usable
+                        // by the next reader, even on another computer.
+                        data.insert("id".into(), json!(uri));
+                    } else if live != uri {
                         redirects.insert(uri, live.clone());
                         uri = live;
                         entry["id"] = json!(uri);
@@ -789,6 +824,7 @@ fn refresh(
         bibliography_heading: bibliography_heading(Some(&prefs.style), notes, language),
         prefs: prefs.xml,
         notes,
+        move_fields,
         edits,
         kept,
         unresolved,
@@ -982,6 +1018,20 @@ fn field_item(
         item["suppress-author"] = json!(true);
     }
     item
+}
+
+impl super::State {
+    /// Resolve against one publication, including the source handles of
+    /// actively linked records. Never look up a citation key or a title.
+    fn document_record(&self, uri: &str) -> Option<(&ibis_core::contract::Record, bool)> {
+        let snapshot = self.index.snapshot();
+        if let Some(record) = snapshot.cited_record(uri) {
+            return Some((record, false));
+        }
+        let source = format!("id:{}", uri.strip_prefix("urn:ibis:")?);
+        let local = self.desktop_refs.get(&source)?;
+        Some((snapshot.get(local)?.object.as_record()?, true))
+    }
 }
 
 /// The URI a citation item's work is known by: its first, as Zotero matches them.

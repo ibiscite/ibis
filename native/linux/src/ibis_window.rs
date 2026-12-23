@@ -25,6 +25,7 @@ use tokio::sync::oneshot;
 mod document_tools;
 mod findings;
 mod library;
+mod record_fields;
 mod share;
 
 /// What the window asks of the rest of Ibis.
@@ -1113,7 +1114,16 @@ impl Home {
                     self.bibliographies.borrow_mut()[slot(destination)] = Some(Bibliography { text, html, rtf });
                 }
             }
+            HomeResult::RecordProblems { form } => {
+                if let Some(dialog) = self.library.saving.borrow().as_ref() {
+                    dialog.set_sensitive(true);
+                    self.draw_record(dialog, *form);
+                }
+            }
             HomeResult::LibraryChanged { item, message } => {
+                if let Some(dialog) = self.library.saving.take() {
+                    dialog.force_close();
+                }
                 say(message);
                 self.library.chosen.borrow_mut().clear();
                 self.library.query.borrow_mut().selected = item;
@@ -1358,6 +1368,13 @@ impl Home {
     }
 
     fn end(self: &Rc<Self>, destination: HomeSection) {
+        if let Some(dialog) = self.library.saving.take() {
+            dialog.set_can_close(true);
+            dialog.set_sensitive(true);
+            if let Some(message) = self.messages.borrow_mut()[slot(destination)].take() {
+                dialog.set_title(&message);
+            }
+        }
         self.busy.set(false);
         self.job.replace(None);
         let paths = self.library.pending.take();

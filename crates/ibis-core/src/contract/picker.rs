@@ -843,6 +843,10 @@ pub struct PickerScreen {
     /// When the settled search has no match, the key moves focus.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typed_add: Option<PickerKeyChord>,
+    /// Use this binding instead while the committed, nonblank search field
+    /// differs from the reply's query. Queue Add after Type, never by row id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_typed_add: Option<PickerKeyChord>,
     pub show_action_row: bool,
     pub expanded: bool,
     pub keys: Vec<PickerKey>,
@@ -1521,6 +1525,13 @@ pub struct PickerResultAnnouncement {
     /// A move during a search keeps its pending count and search delay.
     pub keep_count: bool,
     pub delay_ms: u32,
+}
+
+/// A shell consumes its pending press once, when loading ends. Zero means
+/// the press or answer has no revision. A newer edit can be visible before
+/// the engine receives it, so also require the live field to match.
+pub fn matches_held_return(press: u64, answer: u64, deliver: bool, same_query: bool) -> bool {
+    press != 0 && press == answer && deliver && same_query
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

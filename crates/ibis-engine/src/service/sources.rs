@@ -1,6 +1,7 @@
 //! Source handles stay outside Shared: callbacks upgrade only publication state.
 mod import;
 pub use import::LibraryView;
+pub(crate) use import::LibraryWatch;
 pub(crate) mod picker;
 use super::*;
 pub(super) use crate::integrations::zotero_error;
@@ -77,9 +78,10 @@ pub(super) struct Registry {
     next: u64,
     slots: BTreeMap<u64, Slot>,
     binding: Option<import::Binding>,
-    observed: Option<(Weak<SnapshotIndex>, Observation)>,
+    watch: LibraryWatch,
+    observed: Option<import::Observation>,
 }
-type Observation = (Option<std::time::SystemTime>, LibraryView, bool);
+
 struct Slot {
     generation: u64,
     path: PathBuf,

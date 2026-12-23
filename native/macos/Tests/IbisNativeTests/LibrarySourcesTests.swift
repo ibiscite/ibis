@@ -67,7 +67,7 @@ final class LibrarySourcesTests: XCTestCase {
         state.opened(try await engine.openWhenRead(request))
         try FileManager.default.moveItem(at: moved, to: fixture.library)
         libraries.read(try await engine.readSettings())
-        XCTAssertNil(libraries.savedCondition)
+        XCTAssertEqual(libraries.savedCondition, .ready, "The picker kept working from the saved references.")
         XCTAssertNil(libraries.missingFile)
         state.opened(try await engine.openWhenRead(request))
         XCTAssertEqual(libraries.savedCondition, .ready)

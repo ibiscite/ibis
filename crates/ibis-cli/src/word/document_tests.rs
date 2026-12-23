@@ -9,6 +9,7 @@ use std::path::Path;
 /// a footnote at its place.
 #[derive(Default)]
 struct Paper {
+    confirm_zotero: bool,
     name: String,
     pieces: Vec<(String, String)>,
     fields: Vec<(String, String)>,
@@ -48,6 +49,12 @@ impl Paper {
 }
 
 impl Document for Paper {
+    fn confirm_zotero(&mut self) -> Result<(), Problem> {
+        self.confirm_zotero
+            .then_some(())
+            .ok_or(Problem::Refused("cancelled".into()))
+    }
+
     fn read(&mut self) -> Result<Snapshot, Problem> {
         self.reads += 1;
         if self.meddle_after.is_some_and(|after| self.reads > after) {
@@ -119,11 +126,10 @@ impl Document for Paper {
         Ok(changed)
     }
 
-    fn convert(&mut self, notes: bool) -> Result<(), Problem> {
-        for (index, (code, _)) in self.fields.iter().enumerate() {
-            if code.contains("ZOTERO_ITEM") {
-                self.noted[index] = notes;
-            }
+    fn convert(&mut self, notes: bool, ids: &[String]) -> Result<(), Problem> {
+        let positions: Vec<_> = ids.iter().map(|id| self.index(id)).collect();
+        for index in positions {
+            self.noted[index] = notes;
         }
         Ok(())
     }
@@ -153,6 +159,39 @@ fn cite(key: &str) -> Vec<FieldCite> {
         suffix: String::new(),
         suppress_author: false,
     }]
+}
+
+#[test]
+fn writer_checks_the_document_again_after_zotero_confirmation() {
+    let engine = engine();
+    let mut paper = Paper::new();
+    run(
+        &mut paper,
+        Command::Insert(cite("vale2024")),
+        Some("apa"),
+        false,
+        &mut ask(&engine),
+    )
+    .unwrap();
+    paper.fields[0].0 = paper.fields[0]
+        .0
+        .replace("urn:ibis:", "http://zotero.org/groups/12/items/");
+    let original = paper.fields[0].clone();
+    let refresh = |paper: &mut Paper| {
+        run_in(
+            paper,
+            FieldsApp::Libreoffice,
+            Command::Refresh,
+            None,
+            false,
+            &mut ask(&engine),
+        )
+    };
+    assert_eq!(refresh(&mut paper), Err(Problem::Refused("cancelled".into())));
+    paper.confirm_zotero = true;
+    paper.meddle_after = Some(paper.reads + 1);
+    assert_eq!(refresh(&mut paper), Err(Problem::Changed));
+    assert_eq!(paper.fields[0], original);
 }
 
 #[test]

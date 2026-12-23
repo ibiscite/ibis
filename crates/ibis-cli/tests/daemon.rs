@@ -2689,6 +2689,9 @@ fn shell_replies_are_captured_for_the_shells() {
     let selected = &page["result"]["selection"][0]["item"];
     assert_eq!(*selected, page["result"]["rows"][0]["item"]);
     window.extend(browse);
+    let record = shell_turn(engine, "home/record", json!({"language":"en-US", "item":selected}));
+    assert_eq!(reply(&record)["result"]["original"]["item"], *selected);
+    window.extend(record);
     window.extend(shell_turn(
         engine,
         "home/browse",

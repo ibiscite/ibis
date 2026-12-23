@@ -1,5 +1,14 @@
 using Microsoft.Win32;
 using System.Runtime.InteropServices;
+using Windows.Win32.Foundation;
+using Windows.Win32.UI.Shell;
+using Windows.Win32.UI.WindowsAndMessaging;
+using static Windows.Win32.PInvoke;
+using static Windows.Win32.UI.WindowsAndMessaging.MENU_ITEM_FLAGS;
+using static Windows.Win32.UI.Shell.NOTIFY_ICON_DATA_FLAGS;
+using static Windows.Win32.UI.Shell.NOTIFY_ICON_MESSAGE;
+using static Windows.Win32.UI.WindowsAndMessaging.SYSTEM_METRICS_INDEX;
+using static Windows.Win32.UI.WindowsAndMessaging.TRACK_POPUP_MENU_FLAGS;
 
 namespace IbisPicker;
 
@@ -18,13 +27,12 @@ internal sealed partial class NotificationArea : IDisposable
         RecentAction? Copy = null, TrayLibrary? Library = null, HelpItem? Help = null, RecentPreview? Preview = null);
 
     private const uint Callback = 0x8001;
-    private const uint Add = 0, Modify = 1, Delete = 2, SetFocus = 3, SetVersion = 4;
     private const uint ContextMenu = 0x007B, Select = 0x0400, KeySelect = 0x0401;
-    private readonly nint window;
+    private readonly HWND window;
     private readonly Func<string?> openingLabel;
     private readonly Action<Selection, nint> invoke;
     private readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
-    private nint icon;
+    private HICON icon;
     private uint iconDpi;
     private bool iconOnLight;
     internal bool WasRegistered { get; private set; }
@@ -48,7 +56,7 @@ internal sealed partial class NotificationArea : IDisposable
 
     private NotificationArea(nint window, Func<string?> openingLabel, Action<Selection, nint> invoke, bool register)
     {
-        this.window = window;
+        this.window = (HWND)window;
         this.openingLabel = openingLabel;
         this.invoke = invoke;
         if (register)
@@ -58,41 +66,41 @@ internal sealed partial class NotificationArea : IDisposable
     private void Register()
     {
         var taskbar = FindWindow("Shell_TrayWnd", null);
-        uint dpi = taskbar == 0 ? GetDpiForSystem() : GetDpiForWindow(taskbar);
+        uint dpi = taskbar.IsNull ? GetDpiForSystem() : GetDpiForWindow(taskbar);
         // Explorer's theme is independent of the picker and the Windows app theme.
         bool light = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
             "SystemUsesLightTheme", 0) is 1;
         if (dpi != 0 && (dpi != iconDpi || light != iconOnLight))
         {
-            nint replacement = LoadImage(0, Path.Combine(AppContext.BaseDirectory, "Assets", light ? "TrayLight.ico" : "TrayDark.ico"),
-                1, GetSystemMetricsForDpi(49, dpi), GetSystemMetricsForDpi(50, dpi),
-                0x0010); // IMAGE_ICON, SM_CXSMICON, SM_CYSMICON, LR_LOADFROMFILE
-            if (replacement != 0)
+            var replacement = LoadImage(default, Path.Combine(AppContext.BaseDirectory, "Assets", light ? "TrayLight.ico" : "TrayDark.ico"),
+                GDI_IMAGE_TYPE.IMAGE_ICON, GetSystemMetricsForDpi(SM_CXSMICON, dpi), GetSystemMetricsForDpi(SM_CYSMICON, dpi),
+                IMAGE_FLAGS.LR_LOADFROMFILE);
+            if (!replacement.IsNull)
             {
-                if (icon != 0)
+                if (!icon.IsNull)
                     DestroyIcon(icon);
-                icon = replacement;
+                icon = (HICON)(nint)replacement;
                 iconDpi = dpi;
                 iconOnLight = light;
             }
         }
 
         var data = Data();
-        data.Flags = 0x01 | 0x02 | 0x04 | 0x80; // Message, icon, tip, standard tooltip.
-        data.CallbackMessage = Callback;
-        data.Icon = icon;
-        data.Tip = "Ibis";
-        IsRegistered = icon != 0 && (ShellNotifyIcon(Modify, ref data) || ShellNotifyIcon(Add, ref data));
+        data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
+        data.uCallbackMessage = Callback;
+        data.hIcon = icon;
+        data.szTip = "Ibis";
+        IsRegistered = !icon.IsNull && (Shell_NotifyIcon(NIM_MODIFY, data) || Shell_NotifyIcon(NIM_ADD, data));
         WasRegistered |= IsRegistered;
-        data.Version = 4;
-        version4 = IsRegistered && ShellNotifyIcon(SetVersion, ref data);
+        data.uVersion = 4;
+        version4 = IsRegistered && Shell_NotifyIcon(NIM_SETVERSION, data);
     }
 
-    private IconData Data() => new()
+    private NOTIFYICONDATAW Data() => new()
     {
-        Size = (uint)Marshal.SizeOf<IconData>(),
-        Window = window,
-        Id = 1,
+        cbSize = (uint)Marshal.SizeOf<NOTIFYICONDATAW>(),
+        hWnd = window,
+        uID = 1,
     };
 
     internal bool HandleMessage(uint message, nuint key, nint data)
@@ -142,7 +150,7 @@ internal sealed partial class NotificationArea : IDisposable
     };
 
     // Win32 sends a numeric id. Resolve it only against the immutable choices of this popup.
-    private Dictionary<uint, Selection> PopulateMenu(nint menu, Language language)
+    private Dictionary<uint, Selection> PopulateMenu(HMENU menu, Language language)
     {
         Dictionary<uint, Selection> choices = [];
         uint Bind(Selection selection)
@@ -164,19 +172,19 @@ internal sealed partial class NotificationArea : IDisposable
         }
         void Summary(string label)
         {
-            AppendMenu(menu, 0x0001, 0, label.Replace("&", "&&")); // MF_GRAYED
+            AppendMenu(menu, MF_GRAYED, 0, label.Replace("&", "&&"));
             any = true;
             separated = false;
         }
         // Transfer ownership before filling the menu. DestroyMenu on the
         // parent then covers exceptions as well as the normal exit path.
-        nint Submenu(string label)
+        HMENU Submenu(string label)
         {
-            nint child = CreatePopupMenu();
-            if (child == 0) return 0;
-            if (AppendMenu(menu, 0x0010, (nuint)child, label)) return child;
+            HMENU child = CreatePopupMenu();
+            if (child.IsNull) return default;
+            if (AppendMenu(menu, MF_POPUP, (nuint)(nint)child, label)) return child;
             DestroyMenu(child);
-            return 0;
+            return default;
         }
         bool groupStart = false;
         foreach (StatusItem item in SettingsDeclaration.StatusMenu)
@@ -186,7 +194,7 @@ internal sealed partial class NotificationArea : IDisposable
                 continue;
             if (groupStart && any && !separated)
             {
-                AppendMenu(menu, 0x0800, 0, null); // MF_SEPARATOR
+                AppendMenu(menu, MF_SEPARATOR, 0, default(PCWSTR));
                 separated = true;
             }
             groupStart = false;
@@ -208,8 +216,8 @@ internal sealed partial class NotificationArea : IDisposable
                         Item(Command.ChoosePreviewFile, Text("preview-open"));
                         break;
                     }
-                    nint previews = Submenu(Text("preview-recent"));
-                    if (previews == 0) break;
+                    HMENU previews = Submenu(Text("preview-recent"));
+                    if (previews.IsNull) break;
                     AppendMenu(previews, 0, Bind(new(Command.ChoosePreviewFile)), Text("preview-choose-file"));
                     foreach (var preview in Previews)
                     {
@@ -246,13 +254,13 @@ internal sealed partial class NotificationArea : IDisposable
                         Item(Command.Settings, update);
                     break;
                 case StatusCommand.Help:
-                    nint help = Submenu(Text("app-tray-help"));
-                    if (help == 0) break;
+                    HMENU help = Submenu(Text("app-tray-help"));
+                    if (help.IsNull) break;
                     for (int index = 0; index < SettingsDeclaration.Help.Length; index++)
                     {
                         HelpItem entry = SettingsDeclaration.Help[index];
                         if (entry.GroupStart && index > 0)
-                            AppendMenu(help, 0x0800, 0, null);
+                            AppendMenu(help, MF_SEPARATOR, 0, default(PCWSTR));
                         AppendMenu(help, 0, Bind(new(Command.Help, Help: entry)), Text(entry.Label).Replace("&", "&&"));
                     }
                     any = true;
@@ -296,25 +304,26 @@ internal sealed partial class NotificationArea : IDisposable
 
     private void ShowMenu(int x, int y)
     {
-        nint menu = CreatePopupMenu();
-        if (menu == 0)
+        HMENU menu = CreatePopupMenu();
+        if (menu.IsNull)
             return;
         Selection? selected;
-        nint previous = GetForegroundWindow();
+        HWND previous = GetForegroundWindow();
         try
         {
             var choices = PopulateMenu(menu, SettingsDeclaration.Language);
             SetForegroundWindow(window);
             // Return the selected command and accept right-click selection.
-            selected = choices.GetValueOrDefault(TrackPopupMenuEx(menu, 0x0102, x, y, window, 0));
-            PostMessage(window, 0, 0, 0); // Let Explorer dismiss the menu on a click away.
-            if (selected?.Command == Command.ScreenSearch && previous != 0 && previous != window)
+            var command = TrackPopupMenuEx(menu, (uint)(TPM_RETURNCMD | TPM_RIGHTBUTTON), x, y, window, (TPMPARAMS?)null);
+            selected = choices.GetValueOrDefault((uint)command.Value);
+            PostMessage(window, 0, default, default); // Let Explorer dismiss the menu on a click away.
+            if (selected?.Command == Command.ScreenSearch && !previous.IsNull && previous != window)
                 SetForegroundWindow(previous);
             else if (selected is null && GetForegroundWindow() == window)
             {
                 var data = Data();
-                if (previous == 0 || previous == window || !SetForegroundWindow(previous))
-                    ShellNotifyIcon(SetFocus, ref data);
+                if (previous.IsNull || previous == window || !SetForegroundWindow(previous))
+                    Shell_NotifyIcon(NIM_SETFOCUS, data);
             }
         }
         finally
@@ -332,11 +341,11 @@ internal sealed partial class NotificationArea : IDisposable
         if (!IsRegistered)
             return;
         var data = Data();
-        data.Flags = 0x10; // NIF_INFO
-        data.Info = message.Length < 256 ? message : message[..255];
-        data.InfoTitle = "Ibis";
-        data.InfoFlags = 0x10; // NIIF_NOSOUND
-        ShellNotifyIcon(Modify, ref data);
+        data.uFlags = NIF_INFO;
+        data.szInfo = message.Length < 256 ? message : message[..255];
+        data.szInfoTitle = "Ibis";
+        data.dwInfoFlags = NOTIFY_ICON_INFOTIP_FLAGS.NIIF_NOSOUND;
+        Shell_NotifyIcon(NIM_MODIFY, data);
     }
 
     public void Dispose()
@@ -344,84 +353,13 @@ internal sealed partial class NotificationArea : IDisposable
         if (WasRegistered)
         {
             var data = Data();
-            ShellNotifyIcon(Delete, ref data);
+            Shell_NotifyIcon(NIM_DELETE, data);
         }
         WasRegistered = IsRegistered = false;
-        if (icon != 0)
+        if (!icon.IsNull)
         {
             DestroyIcon(icon);
-            icon = 0;
+            icon = default;
         }
     }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct IconData
-    {
-        internal uint Size;
-        internal nint Window;
-        internal uint Id, Flags, CallbackMessage;
-        internal nint Icon;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string Tip;
-        internal uint State, StateMask;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] internal string Info;
-        internal uint Version;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] internal string InfoTitle;
-        internal uint InfoFlags;
-        internal Guid Guid;
-        internal nint BalloonIcon;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Point
-    {
-        internal int X, Y;
-    }
-
-    [DllImport("shell32.dll", EntryPoint = "Shell_NotifyIconW")]
-    private static extern bool ShellNotifyIcon(uint message, ref IconData data);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint RegisterWindowMessage(string message);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern nint LoadImage(nint instance, string path, uint type, int width, int height, uint flags);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern nint FindWindow(string className, string? windowName);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForWindow(nint window);
-
-    [DllImport("user32.dll")]
-    private static extern uint GetDpiForSystem();
-
-    [DllImport("user32.dll")]
-    private static extern int GetSystemMetricsForDpi(int index, uint dpi);
-
-    [DllImport("user32.dll")]
-    private static extern nint GetForegroundWindow();
-
-    [DllImport("user32.dll")]
-    private static extern bool GetCursorPos(out Point point);
-
-    [DllImport("user32.dll")]
-    private static extern bool DestroyIcon(nint icon);
-
-    [DllImport("user32.dll")]
-    private static extern nint CreatePopupMenu();
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern bool AppendMenu(nint menu, uint flags, nuint id, string? label);
-
-    [DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(nint window);
-
-    [DllImport("user32.dll")]
-    private static extern uint TrackPopupMenuEx(nint menu, uint flags, int x, int y, nint window, nint parameters);
-
-    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
-    private static extern bool PostMessage(nint window, uint message, nuint key, nint data);
-
-    [DllImport("user32.dll")]
-    private static extern bool DestroyMenu(nint menu);
 }

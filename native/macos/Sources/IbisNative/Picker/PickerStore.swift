@@ -1701,7 +1701,8 @@ final class PickerStore: ObservableObject {
     // matching target once, without submitting another Enter.
     private func finishHeldReturn() {
         guard !libraryLoading, let held = heldReturn.take(), let completed = catalog?.state,
-              completed.heldReturn == held.press, completed.deliver, completed.query == query,
+              ibis_native_matches_held_return(held.press, completed.heldReturn ?? 0, completed.deliver,
+                                              completed.query == query),
               completed.screen.preview?.ticket == state?.screen.preview?.ticket else { return }
         if pump != nil {
             resolvedReturn = held.delivery
