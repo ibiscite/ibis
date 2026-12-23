@@ -57,6 +57,7 @@ final class PreviewReader: ObservableObject {
     private var placeTask: Task<Void, Never>?
     private var selectTask: Task<Void, Never>?
     @Published var linking: PreviewLinkState?
+    private var resumesAfterLink = false
     private var restoreTask: Task<Void, Never>?
     private var actTask: Task<Void, Never>?
     private var keys: [PreviewClient.Shortcut] = []
@@ -404,10 +405,19 @@ final class PreviewReader: ObservableObject {
             }, finish: { [weak self] reply in
                 guard let self, self.document?.doc == doc else { return }
                 if let reply { self.document?.applyLink(reply, in: doc) }
+                if case .linked(_, _, _, let resume, _, _, _) = reply { self.resumesAfterLink = resume }
                 self.linking = nil
             })
         }
         return true
+    }
+
+    /// Goes on with the citation that asked for the link. It waits for the
+    /// sheet to close, because the page question can't appear above it.
+    func linkClosed() {
+        guard resumesAfterLink else { return }
+        resumesAfterLink = false
+        act(.resume)
     }
 
     /// The core's command list for this PDF, in two groups: the selection, then the document.
@@ -463,7 +473,8 @@ final class PreviewReader: ObservableObject {
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 self.actTask = nil
                 if self.handleLink(reply, in: document.doc) { return }
-                guard case .effect(let effect) = reply else { throw CocoaError(.fileReadCorruptFile) }
+                guard case .effect(let relabeled, let effect) = reply else { throw CocoaError(.fileReadCorruptFile) }
+                for page in relabeled.map(PreviewPageInfo.init) { self.pageInfo[page.page] = page }
                 if case .none = effect, action == .zotero {
                     self.document?.zotero = false
                     self.status = self.word("error-unavailable")
@@ -476,7 +487,6 @@ final class PreviewReader: ObservableObject {
                 } else {
                     await self.perform(effect, quiet: quiet || action == .highlight)
                 }
-                if action == .answerPage, self.prompt?.page != page { _ = try? await self.page(page, in: document.doc) }
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 self.actTask = nil
@@ -778,7 +788,7 @@ private struct PreviewRoot: View {
             .navigationTitle(reader.title)
             .navigationSubtitle([reader.document?.authors, reader.document?.year].compactMap { $0 }.joined(separator: " · "))
         }
-        .sheet(item: $reader.linking) { state in
+        .sheet(item: $reader.linking, onDismiss: reader.linkClosed) { state in
             PreviewLinkSheet(state: state)
         }
         .toolbar {
@@ -820,7 +830,7 @@ private struct PreviewRoot: View {
             // Both buttons dismiss the alert. Only the cancel button discards the request.
             get: { reader.prompt != nil }, set: { _ in }
         )) {
-            TextField(reader.word("go-to-page"), text: $reader.printed)
+            TextField(PickerWords.text(.readerPrintedPage), text: $reader.printed)
             Button(reader.word("use-page"), action: reader.confirmPage)
                 .disabled(reader.printed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button(PickerWords.text(.cancel), role: .cancel, action: reader.cancelPage)

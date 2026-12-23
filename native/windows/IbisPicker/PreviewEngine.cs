@@ -79,7 +79,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
     private static IOException InvalidReply() => new(SettingsDeclaration.Text("invalidFrame"));
 
     internal static WinPreviewPlace Place(PdfRenderPreviewPlace place) => WinPreviewPlace.From(place);
-    private static WinPreviewPage Page(PreviewWirePageReply page) => new(checked((uint)page.Page),
+    internal static WinPreviewPage Page(PreviewWirePageReply page) => new(checked((uint)page.Page),
         checked((int)page.Width), checked((int)page.Height), checked((int)page.Rotation), page.Label, page.Indicator, page.Description);
     internal static WinPreviewRect Rect(PdfRenderPreviewRect rect) => new(checked((int)rect.Left),
         checked((int)rect.Top), checked((int)rect.Right), checked((int)rect.Bottom));

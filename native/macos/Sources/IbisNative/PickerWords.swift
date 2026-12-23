@@ -2952,7 +2952,7 @@ enum PickerWords {
             .previewPageLoading: "Drawing page…",
             .previewPageNotCitable: "A page number has up to 16 letters, digits, hyphens or periods, such as 12, xii or A-3.",
             .previewPagePdfLabel: "From the PDF’s page labels",
-            .previewPageText: "Page text",
+            .previewPageText: "Page Text",
             .previewPageThumbnail: "Page thumbnail",
             .previewPages: "Pages",
             .previewPassages: "Passages",

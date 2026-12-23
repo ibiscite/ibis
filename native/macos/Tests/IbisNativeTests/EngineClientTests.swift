@@ -78,11 +78,11 @@ final class EngineClientTests: XCTestCase {
               case "$request" in *'"page":7'*) ;; *) exit 7 ;; esac
               ask='{"kind":"ask","page":7,"question":"What number is printed?"'
               case "$request" in
-                *'"action":"cite"'*) result='{"kind":"effect","value":'"$ask"'}}' ;;
+                *'"action":"cite"'*) result='{"kind":"effect","relabeled":[],"value":'"$ask"'}}' ;;
                 *'"printed":"xiv"'*)
                   touch remembered
-                  result='{"kind":"effect","value":{"kind":"added"}}' ;;
-                *'"action":"answer-page"'*) result='{"kind":"effect","value":'"$ask"',"problem":"Not a page number"}}' ;;
+                  result='{"kind":"effect","relabeled":[],"value":{"kind":"added"}}' ;;
+                *'"action":"answer-page"'*) result='{"kind":"effect","relabeled":[],"value":'"$ask"',"problem":"Not a page number"}}' ;;
                 *) exit 6 ;;
               esac ;;
             *cancel.pdf*)

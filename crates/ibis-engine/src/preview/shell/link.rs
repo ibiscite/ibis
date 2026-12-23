@@ -290,7 +290,7 @@ impl View {
             authors: source.authors.clone(),
             year: source.year.clone(),
             zotero: self.linked.as_ref().is_some_and(|binding| binding.zotero.is_some()),
-            cite_enabled: true,
+            resume: self.after_link.is_some(),
         })
     }
 
@@ -365,6 +365,7 @@ impl View {
         match command {
             Command::Cancel {} => {
                 self.dialog = None;
+                self.after_link = None;
                 return Ok(Turn::Ready(Reply::Empty {}));
             }
             Command::Search { query } => {

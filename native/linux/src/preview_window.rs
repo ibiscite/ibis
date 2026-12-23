@@ -33,6 +33,7 @@ fn action_selection(action: Action, selection: Option<&Selection>) -> Option<u64
         | Action::Cite
         | Action::CiteThrough
         | Action::AnswerPage
+        | Action::Resume
         | Action::Open
         | Action::Zotero
         | Action::ReadPage
@@ -2207,17 +2208,22 @@ impl Reader {
                 reader.linking.set(false);
             }
             let action = params.action;
-            let mut rejected = false;
             let effect = match result {
                 Ok(linked @ Reply::Linked { doc: id, .. }) if id == doc => return reader.apply_link(linked),
                 Ok(Reply::Link { value }) if value.doc == doc => {
                     reader.linking.set(true);
-                    link::present(reader.clone(), &window, *value).await;
+                    let resume = link::present(reader.clone(), &window, *value).await;
                     reader.linking.set(false);
+                    if resume {
+                        reader.act(Action::Resume);
+                    }
                     return;
                 }
                 _ if matches!(action, Action::RestoreLink) => return,
-                Ok(Reply::Effect { value }) => value,
+                Ok(Reply::Effect { value, relabeled }) => {
+                    reader.relabel(relabeled);
+                    value
+                }
                 Err(error)
                     if error
                         .get_ref()
@@ -2273,7 +2279,6 @@ impl Reader {
                     question,
                     problem,
                 } => {
-                    rejected = problem.is_some();
                     if reader.follow_generation.get() == generation {
                         reader.ask(unknown, &question, problem.as_deref());
                     }
@@ -2283,12 +2288,6 @@ impl Reader {
                     reader.say(&word("preview-error-unavailable"));
                 }
                 Effect::None {} => (),
-            }
-            if matches!(action, Action::AnswerPage)
-                && !rejected
-                && let Some(page) = params.page
-            {
-                reader.refresh_page(doc, page).await;
             }
         });
     }
@@ -2418,23 +2417,20 @@ impl Reader {
         entry.grab_focus();
     }
 
-    /// Reads a page's number again after someone gave it.
-    async fn refresh_page(self: &Rc<Self>, doc: u64, page: u32) {
-        let current = || self.open.get() && self.doc.get() == Some(doc);
-        let request = PreviewPageRequest { doc, page };
-        let Ok(Reply::Page { value }) = self.client.request_preview_page(&request, current).await else {
-            return;
-        };
-        if let Some(slot) = self.flow.borrow().loaded.get(&page) {
-            slot.indicator.replace(value.indicator.clone());
-            slot.description.replace(value.description.clone());
-        }
-        if page > 0 && page <= self.pages.n_items() {
-            self.pages.splice(page - 1, 1, &[&value.indicator]);
-        }
-        if self.place.get().page == page {
-            self.indicator.set_label(&value.indicator);
-            self.indicator.set_tooltip_text(Some(&value.description));
+    /// Shows the page numbers an answer changed, in the page, footer and sidebar.
+    fn relabel(&self, pages: Vec<PageMeta>) {
+        for value in pages {
+            if let Some(slot) = self.flow.borrow().loaded.get(&value.page) {
+                slot.indicator.replace(value.indicator.clone());
+                slot.description.replace(value.description.clone());
+            }
+            if value.page > 0 && value.page <= self.pages.n_items() {
+                self.pages.splice(value.page - 1, 1, &[&value.indicator]);
+            }
+            if self.place.get().page == value.page {
+                self.indicator.set_label(&value.indicator);
+                self.indicator.set_tooltip_text(Some(&value.description));
+            }
         }
     }
 

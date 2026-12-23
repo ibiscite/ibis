@@ -354,7 +354,7 @@ private struct PeekEngineView: View {
                         Text(prompt.question)
                         if let problem = prompt.problem { Text(problem).font(.callout).foregroundStyle(.secondary) }
                         HStack {
-                            TextField(reader.word("go-to-page"), text: $reader.printed).onSubmit(reader.confirmPage)
+                            TextField(PickerWords.text(.readerPrintedPage), text: $reader.printed).onSubmit(reader.confirmPage)
                             Button(reader.word("use-page"), action: reader.confirmPage)
                             Button(PickerWords.text(.cancel), action: reader.cancelPage)
                         }

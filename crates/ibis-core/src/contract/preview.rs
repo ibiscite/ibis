@@ -106,6 +106,8 @@ pub enum PreviewAction {
     CiteThrough,
     /// The printed page number the Reader asked for. What waited for it goes on.
     AnswerPage,
+    /// Goes on with the citation that waited for a linked reference.
+    Resume,
     Copy,
     CopyWithCitation,
     CiteSelection,
@@ -351,7 +353,8 @@ pub enum PreviewReply {
         authors: Option<String>,
         year: Option<String>,
         zotero: bool,
-        cite_enabled: bool,
+        /// A citation waited for this link. `resume` goes on with it.
+        resume: bool,
     },
     Open {
         value: Box<PreviewDocument>,
@@ -376,6 +379,8 @@ pub enum PreviewReply {
     },
     Effect {
         value: PreviewEffect,
+        /// Every page already sent whose printed number an answer changed.
+        relabeled: Vec<PreviewPageReply>,
     },
     Keys {
         shortcuts: Vec<PreviewShortcut>,

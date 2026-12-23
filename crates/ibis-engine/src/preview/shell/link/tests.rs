@@ -138,15 +138,10 @@ impl Fixture {
 
     fn confirm(&self, view: &mut View) -> ItemRef {
         let reply = self.send(view, Command::Confirm {}).unwrap();
-        let Reply::Linked {
-            reference,
-            cite_enabled,
-            ..
-        } = reply
-        else {
+        let Reply::Linked { reference, resume, .. } = reply else {
             panic!()
         };
-        assert!(cite_enabled);
+        assert!(!resume);
         reference
     }
 
@@ -190,6 +185,7 @@ fn copied(reply: Reply) -> String {
     match reply {
         Reply::Effect {
             value: Effect::Copy { text, .. },
+            ..
         } => text,
         _ => panic!("expected copied citation"),
     }
@@ -262,6 +258,7 @@ fn one_title_match_keeps_place_selection_marks_and_printed_citation() {
     for mut current in [view, f.restored()] {
         let Reply::Effect {
             value: Effect::Passages { pages, text },
+            ..
         } = current.act(Act::new(1, Action::Passages), &mut cx).unwrap()
         else {
             panic!()
@@ -356,7 +353,7 @@ fn a_read_only_source_stays_external() {
 }
 
 #[test]
-fn the_same_reader_handle_accepts_link_commands_and_then_cite() {
+fn the_citation_that_asked_for_a_link_goes_on_once_it_is_made() {
     use serde_json::json;
     let f = Fixture::new("@book{a,title={Invented Tides},author={Vale, Ada},year={2026}}");
     let mut view = f.view();
@@ -388,11 +385,58 @@ fn the_same_reader_handle_accepts_link_commands_and_then_cite() {
     let confirm = json!({"doc":1,"turn":proposal.turn,"command":{"kind":"confirm"}});
     assert!(matches!(
         call(ShellMethod::PreviewLink, confirm.clone()).unwrap(),
-        Reply::Linked { doc: 1, .. }
+        Reply::Linked {
+            doc: 1,
+            resume: true,
+            ..
+        }
     ));
     assert!(call(ShellMethod::PreviewLink, confirm).is_err());
+    let resume = json!({"action":"resume","doc":1});
+    let text = copied(call(ShellMethod::PreviewAct, resume.clone()).unwrap());
+    assert!(text.contains("xiv"));
+    assert!(call(ShellMethod::PreviewAct, resume).is_err());
     let text = copied(call(ShellMethod::PreviewAct, cite).unwrap());
     assert!(text.contains("xiv"));
+}
+
+#[test]
+fn an_answer_sends_every_page_whose_number_it_changed() {
+    let f = Fixture::new("");
+    let (mut view, _) = f.create();
+    view.labels = Some(vec![]);
+    view.pages = (1..=3)
+        .map(|page| {
+            let info = PageInfo {
+                page,
+                width: 600,
+                height: 800,
+                rotation: 0,
+                label: None,
+            };
+            (page, info)
+        })
+        .collect();
+    view.answer(2, "52".into(), 9, &mut f.context());
+    let Reply::Effect { relabeled, .. } = view.relabel(effect(Effect::None {})) else {
+        panic!()
+    };
+    let labels: Vec<_> = relabeled.iter().map(|p| (p.page, p.label.as_deref())).collect();
+    assert_eq!(labels, [(1, Some("51")), (2, Some("52")), (3, Some("53"))]);
+    // The same answer changes nothing, and nothing is sent twice.
+    view.answer(2, "52".into(), 9, &mut f.context());
+    assert!(view.relabeled.is_empty());
+}
+
+#[test]
+fn cancelling_the_link_forgets_the_citation_that_asked_for_it() {
+    let f = Fixture::new("@book{a,title={Invented Tides}}");
+    let mut view = f.view();
+    f.begin(&mut view);
+    view.after_link = Some(Act::new(1, Action::Cite));
+    f.send(&mut view, Command::Cancel {}).unwrap();
+    f.begin(&mut view);
+    f.confirm(&mut view);
 }
 
 #[test]
@@ -431,6 +475,7 @@ fn sharing_a_linked_file_checks_the_original_bytes_even_after_restore() {
     for current in [&mut view, &mut f.restored()] {
         let Reply::Effect {
             value: Effect::File { path, name },
+            ..
         } = share(current).unwrap()
         else {
             panic!()
@@ -973,7 +1018,7 @@ fn restored_zotero_projection_reveals_the_verified_provider() {
     assert_eq!(reference.library, LocalLibrary::connect(f.root.path()).unwrap().id);
     let reply = view.act(Act::new(1, Action::Zotero), &mut f.context()).unwrap();
     assert!(
-        matches!(reply, Reply::Effect { value: Effect::Uri { uri } } if uri == "zotero://select/library/items/SYNTH234")
+        matches!(reply, Reply::Effect { value: Effect::Uri { uri }, .. } if uri == "zotero://select/library/items/SYNTH234")
     );
     *title.recover_lock() = "";
     assert!(view.act(Act::new(1, Action::Cite), &mut f.context()).is_err());
@@ -1158,6 +1203,7 @@ fn citing_through_keeps_the_start_and_resumes_after_each_printed_number() {
     let asked = |reply| match reply {
         Reply::Effect {
             value: Effect::Ask { page, problem, .. },
+            ..
         } => (page, problem.is_some()),
         _ => panic!(),
     };

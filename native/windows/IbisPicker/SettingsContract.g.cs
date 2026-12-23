@@ -4152,7 +4152,7 @@ internal static partial class SettingsDeclaration {
             ["preview-page-loading"] = "Drawing page…",
             ["preview-page-not-citable"] = "A page number has up to 16 letters, digits, hyphens or periods, such as 12, xii or A-3.",
             ["preview-page-pdf-label"] = "From the PDF’s page labels",
-            ["preview-page-text"] = "Page text",
+            ["preview-page-text"] = "Page Text",
             ["preview-page-thumbnail"] = "Page thumbnail",
             ["preview-page-uncitable"] = "PDF page {$page} of {$count} · “{$label}” · no printed page",
             ["preview-page-unknown"] = "PDF page {$page} of {$count} · no printed page",

@@ -105,7 +105,7 @@ impl Client {
         current: impl Fn() -> bool,
     ) -> io::Result<ibis_core::contract::preview::PreviewEffect> {
         match self.request_preview_act(&params, current).await? {
-            Reply::Effect { value } => Ok(value),
+            Reply::Effect { value, .. } => Ok(value),
             _ => Err(io::ErrorKind::InvalidData.into()),
         }
     }

@@ -5494,6 +5494,7 @@ enum PreviewWireAction: String, Codable, Hashable, Sendable {
     case zotero = "zotero"
     case citeThrough = "cite-through"
     case answerPage = "answer-page"
+    case resume = "resume"
 }
 
 struct PreviewWireAnchor: Codable, Hashable, Sendable {
@@ -5846,7 +5847,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
     case empty
     case failure(error: String, recoveryUri: String?, retry: Bool, title: String)
     case link(value: PreviewWireLinkDialog)
-    case linked(authors: String?, citeEnabled: Bool, doc: UInt64, reference: ItemRef, title: String, year: String?, zotero: Bool)
+    case linked(authors: String?, doc: UInt64, reference: ItemRef, resume: Bool, title: String, year: String?, zotero: Bool)
     case open(value: PreviewWireDocument)
     case page(value: PreviewWirePageReply)
     case tile(value: PreviewWireTile)
@@ -5854,7 +5855,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
     case hits(value: PreviewWireHits)
     case text(value: PdfRenderPageText)
     case selection(value: PreviewWireSelection)
-    case effect(value: PreviewWireEffect)
+    case effect(relabeled: [PreviewWirePageReply], value: PreviewWireEffect)
     case keys(commands: [PreviewWireCommand], shortcuts: [PreviewWireShortcut])
     case words(words: [PreviewWireCatalogueWord])
 
@@ -5867,11 +5868,12 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
         case title = "title"
         case value = "value"
         case authors = "authors"
-        case citeEnabled = "cite_enabled"
         case doc = "doc"
         case reference = "reference"
+        case resume = "resume"
         case year = "year"
         case zotero = "zotero"
+        case relabeled = "relabeled"
         case commands = "commands"
         case shortcuts = "shortcuts"
         case words = "words"
@@ -5885,7 +5887,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
         case "empty": self = .empty
         case "failure": self = .failure(error: try container.decode(String.self, forKey: .error), recoveryUri: try container.decodeIfPresent(String.self, forKey: .recoveryUri), retry: try container.decode(Bool.self, forKey: .retry), title: try container.decode(String.self, forKey: .title))
         case "link": self = .link(value: try container.decode(PreviewWireLinkDialog.self, forKey: .value))
-        case "linked": self = .linked(authors: try container.decodeIfPresent(String.self, forKey: .authors), citeEnabled: try container.decode(Bool.self, forKey: .citeEnabled), doc: try container.decode(UInt64.self, forKey: .doc), reference: try container.decode(ItemRef.self, forKey: .reference), title: try container.decode(String.self, forKey: .title), year: try container.decodeIfPresent(String.self, forKey: .year), zotero: try container.decode(Bool.self, forKey: .zotero))
+        case "linked": self = .linked(authors: try container.decodeIfPresent(String.self, forKey: .authors), doc: try container.decode(UInt64.self, forKey: .doc), reference: try container.decode(ItemRef.self, forKey: .reference), resume: try container.decode(Bool.self, forKey: .resume), title: try container.decode(String.self, forKey: .title), year: try container.decodeIfPresent(String.self, forKey: .year), zotero: try container.decode(Bool.self, forKey: .zotero))
         case "open": self = .open(value: try container.decode(PreviewWireDocument.self, forKey: .value))
         case "page": self = .page(value: try container.decode(PreviewWirePageReply.self, forKey: .value))
         case "tile": self = .tile(value: try container.decode(PreviewWireTile.self, forKey: .value))
@@ -5893,7 +5895,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
         case "hits": self = .hits(value: try container.decode(PreviewWireHits.self, forKey: .value))
         case "text": self = .text(value: try container.decode(PdfRenderPageText.self, forKey: .value))
         case "selection": self = .selection(value: try container.decode(PreviewWireSelection.self, forKey: .value))
-        case "effect": self = .effect(value: try container.decode(PreviewWireEffect.self, forKey: .value))
+        case "effect": self = .effect(relabeled: try container.decode([PreviewWirePageReply].self, forKey: .relabeled), value: try container.decode(PreviewWireEffect.self, forKey: .value))
         case "keys": self = .keys(commands: try container.decode([PreviewWireCommand].self, forKey: .commands), shortcuts: try container.decode([PreviewWireShortcut].self, forKey: .shortcuts))
         case "words": self = .words(words: try container.decode([PreviewWireCatalogueWord].self, forKey: .words))
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown PreviewWireReply")
@@ -5919,12 +5921,12 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
         case let .link(value):
             try container.encode("link", forKey: .kind)
             try container.encode(value, forKey: .value)
-        case let .linked(authors, citeEnabled, doc, reference, title, year, zotero):
+        case let .linked(authors, doc, reference, resume, title, year, zotero):
             try container.encode("linked", forKey: .kind)
             try container.encodeIfPresent(authors, forKey: .authors)
-            try container.encode(citeEnabled, forKey: .citeEnabled)
             try container.encode(doc, forKey: .doc)
             try container.encode(reference, forKey: .reference)
+            try container.encode(resume, forKey: .resume)
             try container.encode(title, forKey: .title)
             try container.encodeIfPresent(year, forKey: .year)
             try container.encode(zotero, forKey: .zotero)
@@ -5949,8 +5951,9 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
         case let .selection(value):
             try container.encode("selection", forKey: .kind)
             try container.encode(value, forKey: .value)
-        case let .effect(value):
+        case let .effect(relabeled, value):
             try container.encode("effect", forKey: .kind)
+            try container.encode(relabeled, forKey: .relabeled)
             try container.encode(value, forKey: .value)
         case let .keys(commands, shortcuts):
             try container.encode("keys", forKey: .kind)

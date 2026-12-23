@@ -84,6 +84,10 @@ struct View {
     cited_from: Option<u32>,
     /// A citation that waits for the number printed on a page.
     asking: Option<(Act, u32)>,
+    /// A citation that waits for the reference chosen in the link dialog.
+    after_link: Option<Act>,
+    /// Pages whose printed number changed since the last effect.
+    relabeled: Vec<PreviewPageReply>,
     print: Option<(u64, tempfile::TempPath)>,
     labels: Option<Vec<Option<String>>>,
 }
@@ -455,10 +459,17 @@ impl Shell {
                         view.asking = Some((asked, page));
                         return Ok(effect(ask(page, Some("preview-page-not-citable"))));
                     };
-                    view.remember(page, Some(label), &mut cx);
+                    view.answer(page, label, count, &mut cx);
                     act = asked;
                 } else if act.printed.is_some() {
                     return Err(ErrorCode::BadInput.into());
+                } else if matches!(act.action, Action::Resume) {
+                    act = info
+                        .source
+                        .reference
+                        .as_ref()
+                        .and_then(|_| view.after_link.take())
+                        .ok_or(ErrorCode::NotFound)?;
                 }
                 if (act.review.is_some() || act.note.is_some()) && !matches!(act.action, Action::Highlight) {
                     return Err(ErrorCode::BadInput.into());
@@ -483,6 +494,7 @@ impl Shell {
                         return if restore_only {
                             Ok(Reply::Empty {})
                         } else {
+                            view.after_link = citing.then_some(act);
                             view.link_reply(doc)
                         };
                     }
@@ -662,7 +674,10 @@ impl Shell {
         continuation: Option<u64>,
     ) -> Result<Reply, EngineError> {
         match turn {
-            link::Turn::Ready(reply) => Ok(reply),
+            link::Turn::Ready(reply) => {
+                let (_, view) = self.views.get_mut(&doc).ok_or(ErrorCode::NotFound)?;
+                Ok(view.relabel(reply))
+            }
             link::Turn::Work(task) => self.resume(doc, PreviewWork::Link(task), reply, continuation),
         }
     }
@@ -1040,13 +1055,17 @@ impl Shell {
                 view.print = Some((id, file));
                 Ok(effect(Effect::Print { path, lease: id }))
             }
-            (ReplyTo::Cite, PreviewResult::Cited(reply)) => Ok(*reply),
+            (ReplyTo::Cite, PreviewResult::Cited(reply)) => Ok(view.relabel(*reply)),
             (ReplyTo::Change, result) => view.finish_link(pending.doc, cx, result),
             (ReplyTo::Link(act), result) => {
                 let reply = view.finish_link(pending.doc, cx, result)?;
                 // Only the last waiter presents the dialog.
                 if matches!(reply, Reply::Link { .. }) && self.pending.values().any(|p| p.job == pending.job) {
                     return Ok(Reply::Cancelled {});
+                }
+                if matches!(reply, Reply::Link { .. }) {
+                    view.after_link = act.action.cites().then_some(act);
+                    return Ok(reply);
                 }
                 if matches!(reply, Reply::Empty {}) && !matches!(act.action, Action::RestoreLink) {
                     // Restore skipped the library and PDF because there was no saved link.
@@ -1337,6 +1356,23 @@ impl View {
         }
     }
 
+    /// Learns the number printed on `page`, which can name the pages around it.
+    fn answer(&mut self, page: u32, label: String, count: u32, cx: &mut Context<'_>) {
+        let served = |view: &Self| view.pages.values().map(|p| view.page(p, count)).collect::<Vec<_>>();
+        let before = served(self);
+        self.remember(page, Some(label), cx);
+        let changed = served(self).into_iter().zip(before).filter(|(now, then)| now != then);
+        self.relabeled = changed.map(|(now, _)| now).collect();
+    }
+
+    /// Sends the new page numbers with whatever the answer led to.
+    fn relabel(&mut self, mut reply: Reply) -> Reply {
+        if let Reply::Effect { relabeled, .. } = &mut reply {
+            relabeled.append(&mut self.relabeled);
+        }
+        reply
+    }
+
     fn range(&self, first: u32, last: u32) -> (Option<String>, Option<String>, Option<u32>) {
         let label = |page: u32| {
             let Some(labels) = &self.labels else {
@@ -1419,6 +1455,7 @@ impl View {
             Action::RestoreLink
             | Action::LinkReference
             | Action::AnswerPage
+            | Action::Resume
             | Action::Print
             | Action::ReadPage
             | Action::Highlight
@@ -1576,7 +1613,10 @@ fn ask(page: u32, problem: Option<&str>) -> Effect {
 }
 
 fn effect(value: Effect) -> Reply {
-    Reply::Effect { value }
+    Reply::Effect {
+        value,
+        relabeled: Vec::new(),
+    }
 }
 
 fn default_output() -> OutputSpec {
@@ -2039,6 +2079,7 @@ mod tests {
         for _ in 0..2 {
             let Reply::Effect {
                 value: Effect::Passages { pages, text },
+                ..
             } = view.act(highlight(22, 3, None), &mut cx).unwrap()
             else {
                 panic!()
@@ -2059,6 +2100,7 @@ mod tests {
         let request = |action| decode(serde_json::json!({"doc":1,"action":action})).unwrap();
         let Reply::Effect {
             value: Effect::File { path: md, .. },
+            ..
         } = other.act(request("export-passages"), &mut cx).unwrap()
         else {
             panic!()
@@ -2067,7 +2109,7 @@ mod tests {
         assert!(text.contains("proo") && text.contains("🦆") && !text.contains("invented.pdf"));
         let empty = |view: &mut View, cx: &mut Context<'_>| {
             assert!(
-                matches!(view.act(request("passages"),cx).unwrap(),Reply::Effect{value:Effect::Passages{pages,..}} if pages.is_empty())
+                matches!(view.act(request("passages"),cx).unwrap(),Reply::Effect{value:Effect::Passages{pages,..},..} if pages.is_empty())
             );
         };
         let twin = root.path().join("twin.pdf");
@@ -2156,11 +2198,13 @@ mod tests {
         assert!(matches!(
             view.act(act("cite", 2), &mut cx).unwrap(),
             Reply::Effect {
-                value: Effect::Ask { page: 2, .. }
+                value: Effect::Ask { page: 2, .. },
+                ..
             }
         ));
         let Reply::Effect {
             value: Effect::Copy { text, .. },
+            ..
         } = view.act(act("cite", 3), &mut cx).unwrap()
         else {
             panic!()

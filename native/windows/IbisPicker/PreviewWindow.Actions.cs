@@ -785,21 +785,26 @@ public sealed partial class PreviewWindow
 
     private Task Share() => RunAction("share");
 
-    private async Task RefreshPage(WinPreviewDoc opened, uint number)
+    /// Shows the page numbers an answer changed, in the page, footer and sidebar.
+    private void Relabel(PreviewWirePageReply[] pages)
     {
-        var refreshed = await engine.Page(opened.Doc, number, lifetime.Token);
-        if (lifetime.IsCancellationRequested || !opened.SameHandle(document))
-            return;
-        pageInfo[number] = refreshed;
-        if (page?.Page == number)
+        var rows = SidebarMode.SelectedIndex == 1 ? SidebarItems.ItemsSource as PreviewNavigationRow[] : null;
+        foreach (var refreshed in pages.Select(PreviewEngine.Page))
         {
-            page = refreshed;
-            UpdateIndicator(refreshed.Indicator);
-        }
-        if (visiblePages.TryGetValue(number, out var displayed))
-        {
-            AutomationProperties.SetName(displayed.Paper, refreshed.Indicator);
-            AutomationProperties.SetHelpText(displayed.Paper, refreshed.Description);
+            uint number = refreshed.Page;
+            pageInfo[number] = refreshed;
+            if (page?.Page == number)
+            {
+                page = refreshed;
+                UpdateIndicator(refreshed.Indicator);
+            }
+            if (visiblePages.TryGetValue(number, out var displayed))
+            {
+                AutomationProperties.SetName(displayed.Paper, refreshed.Indicator);
+                AutomationProperties.SetHelpText(displayed.Paper, refreshed.Description);
+            }
+            if (rows is not null && number <= rows.Length)
+                rows[number - 1].Update(refreshed.Indicator, rows[number - 1].Thumbnail);
         }
     }
 
@@ -830,8 +835,9 @@ public sealed partial class PreviewWindow
                 await LinkToReference(opened, proposal.Value);
                 return;
             }
-            if (reply is not PreviewWireReplyEffect { Value: { } answer })
+            if (reply is not PreviewWireReplyEffect { Value: { } answer } first)
                 throw new IOException(Word("invalidFrame"));
+            Relabel(first.Relabeled);
             while (answer is PreviewWireEffectAsk ask)
             {
                 if (revision != openRequests.Revision)
@@ -846,11 +852,13 @@ public sealed partial class PreviewWindow
                 if (await AskPageField(question, Word("preview-use-printed-page")) is not { } printed ||
                     revision != openRequests.Revision)
                     return;
-                answer = await engine.Act(opened.Doc, "answer-page", unknown, printed, null, lifetime.Token);
+                var next = await engine.ActionReply(opened.Doc, "answer-page", unknown, printed, null, lifetime.Token);
                 if (lifetime.IsCancellationRequested || !opened.SameHandle(document))
                     return;
-                if (answer is not PreviewWireEffectAsk { Problem: not null })
-                    await RefreshPage(opened, unknown);
+                if (next is not PreviewWireReplyEffect { Value: { } led } effect)
+                    throw new IOException(Word("invalidFrame"));
+                Relabel(effect.Relabeled);
+                answer = led;
             }
             switch (answer)
             {
