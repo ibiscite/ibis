@@ -1770,6 +1770,7 @@ impl<'a> Connection<'a> {
             let resumed = resume.get_or_insert_with(PickerResume::default);
             if resumed.query.is_empty() {
                 resumed.query = query.to_owned();
+                resumed.query_offered = true;
             }
         }
         if !self.memory_only_draft && editor.is_none() && resume.is_none() {
@@ -2348,6 +2349,9 @@ impl<'a> Connection<'a> {
         // A refused intent leaves nothing deferred for the next reply.
         self.session.defer_preview(false);
         let state = state?;
+        if let Some(seconds) = state.kept_seconds {
+            self.owner().updates.wait(Duration::from_secs(seconds));
+        }
         if let Some(id) = format_choice {
             self.history().record_format(&id);
         }

@@ -97,6 +97,10 @@ pub struct PickerSession {
     /// The screens a press may still name, newest last.
     shown: VecDeque<enter::Shown>,
     query: String,
+    /// Nobody typed this search in this opening.
+    query_offered: bool,
+    /// The app's selection that last became the search.
+    selected: Option<String>,
     last_search: String,
     palette_source_query: String,
     palette_from_key: bool,
@@ -261,7 +265,9 @@ impl PickerSession {
             recent,
             has_last_citation: self.has_last_citation,
             scope: Some(scope),
+            query_offered: resume.query_offered,
             query: std::mem::take(&mut resume.query),
+            selected: self.selected.take(),
             last_search,
             highlight: resume.highlight.take(),
             chosen: resume.chosen.take(),
@@ -540,6 +546,7 @@ impl PickerSession {
         Some(PickerResume {
             citation: self.draft(),
             query: self.reference_query().to_owned(),
+            query_offered: self.query_offered || dismissed_for.is_some(),
             highlight: self.highlight.clone(),
             chosen: self.chosen.clone(),
             dismissed_for,
@@ -845,6 +852,36 @@ impl PickerSession {
         Ok(None)
     }
 
+    /// The words selected in the app become the search, and replace an older one. The same
+    /// words once more leave what was typed over them.
+    fn search_selected(&mut self, engine: &Engine, text: &str) -> Result<(), EngineError> {
+        let Some(words) = ibis_core::search::selected_words(text) else {
+            return Ok(());
+        };
+        let again = self.selected.as_deref() == Some(words) && !self.query.is_empty();
+        if again || !self.opening.searchable() || self.practice || self.is_editor() || self.palette_input().is_some() {
+            return Ok(());
+        }
+        self.selected = Some(words.to_owned());
+        // A browser's address bar selects the page's link by itself.
+        if let Some(app) = &self.opening.target_app
+            && ibis_core::destination::is_browser(app)
+            && let Some(link) = ibis_core::identifier::parse_lookup(words).and_then(|id| id.public_link())
+        {
+            self.suggest(engine, PickerSuggestionKind::Browser, &link);
+            return Ok(());
+        }
+        self.clear_suggestion();
+        self.query = words.to_owned();
+        self.query_offered = true;
+        self.search(engine)
+    }
+
+    /// The selection's words are still the search and nobody touched them.
+    fn selection_untouched(&self) -> bool {
+        self.query_offered && self.selected.as_deref() == Some(&self.query)
+    }
+
     pub(super) fn observe_input(&mut self, intent: &PickerIntent) {
         if !intent.is_passive()
             && !matches!(
@@ -949,6 +986,7 @@ impl PickerSession {
                     return self.act(engine, typed);
                 }
             }
+            Selected { text } => self.search_selected(engine, &text)?,
             Suggest { source, text } => self.suggest(engine, source, &text),
             DismissSuggestion => self.clear_suggestion(),
             ZoteroRows { titles } => self.zotero_selected_rows(engine, titles),
@@ -958,6 +996,7 @@ impl PickerSession {
                 }
                 self.presses_from = 0;
                 self.clear_suggestion();
+                self.query_offered = false;
                 self.palette_feedback = None;
                 self.notice_tip = None;
                 self.notices.typed();
@@ -1220,7 +1259,13 @@ impl PickerSession {
                 self.search(engine)?;
             }
             AssistantOutput { .. } => return Err(ErrorCode::BadInput.into()),
-            Dismiss => self.dismiss_at(SystemTime::now()),
+            Dismiss => {
+                if self.selection_untouched() {
+                    self.query.clear();
+                    self.search(engine)?;
+                }
+                self.dismiss_at(SystemTime::now());
+            }
             ClearDraft | StartOver => {
                 self.delivered();
                 self.last_search.clear();
@@ -2417,6 +2462,8 @@ impl PickerSession {
             announcement: None,
             revision: self.revision,
             query: self.query.clone(),
+            query_selected: self.query_offered && !self.query.is_empty(),
+            kept_seconds: (self.dismissed_at.is_some()).then_some(ibis_core::contract::PICKER_DRAFT_RETENTION_SECONDS),
             screen,
             resumed: self.resumed.clone(),
             count_label,

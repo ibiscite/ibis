@@ -492,6 +492,8 @@ fn due(request: &UpdatesRequest, memory: &Memory, checks: bool, time: u64) -> bo
 pub(crate) struct Scheduler {
     listeners: Mutex<Vec<Weak<Subscription>>>,
     running: std::sync::OnceLock<mpsc::Sender<()>>,
+    /// A hidden picker holds unfinished work until then, only in this process.
+    held: Mutex<Option<Instant>>,
 }
 
 fn manager() -> Option<&'static str> {
@@ -509,6 +511,17 @@ fn manager() -> Option<&'static str> {
 }
 
 impl Scheduler {
+    /// No update restarts Ibis by itself for this long.
+    pub(crate) fn wait(&self, time: Duration) {
+        let until = Instant::now().checked_add(time);
+        let mut held = self.held.recover_lock();
+        *held = (*held).max(until);
+    }
+
+    fn held(&self) -> bool {
+        self.held.recover_lock().is_some_and(|until| Instant::now() < until)
+    }
+
     pub(crate) fn listen(&self, owner: &Arc<crate::settings::Owner>, changes: &Arc<Subscription>) {
         if Package::here().is_none()
             || manager().is_some()
@@ -537,7 +550,7 @@ impl Scheduler {
                     {
                         continue;
                     }
-                    let result = match answer(UpdatesRequest::Check { now: false }, &owner) {
+                    let mut result = match answer(UpdatesRequest::Check { now: false }, &owner) {
                         Ok(result) => result,
                         Err(_) => {
                             // Reread policy on this worker after a transient failure.
@@ -555,6 +568,7 @@ impl Scheduler {
                     };
                     if result.restart {
                         delay = Duration::from_secs(result.interval_seconds);
+                        result.restart = !owner.updates.held();
                     }
                     let result = Arc::new(result);
                     for changes in owner.updates.listeners.recover_lock().iter().filter_map(Weak::upgrade) {

@@ -144,7 +144,7 @@ final class PickerTests: XCTestCase {
             let store = PickerStore(engine: engine, file: fixture.library, writeCitation: { grant in
                 pasted.append(grant.text)
                 return 1
-            }, nativePasteDecision: { _, _, _ in IbisPasted })
+            }, nativePasteDecision: { _, _ in IbisPasted })
             var receipt: (String, DeliveryEffect)?
             store.didReceiveDelivery = { text, effect in
                 receipt = (text, effect)
@@ -527,7 +527,7 @@ final class PickerTests: XCTestCase {
         let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { _ in
             writes += 1
             return 1
-        }, nativePasteDecision: { _, _, _ in IbisCopied })
+        }, nativePasteDecision: { _, _ in IbisCopied })
         store.present(app: "com.apple.TextEdit", name: "TextEdit")
         defer { store.dismiss() }
         try await eventually { store.libraryReady && store.settled }
@@ -550,7 +550,7 @@ final class PickerTests: XCTestCase {
         let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { grant in
             written.append(grant.text)
             return 1
-        }, nativePasteDecision: { _, _, _ in IbisCopied })
+        }, nativePasteDecision: { _, _ in IbisCopied })
         store.present(app: "com.apple.TextEdit", name: "TextEdit")
         defer { store.dismiss() }
         try await eventually { store.libraryReady && store.settled }
@@ -664,7 +664,7 @@ final class PickerTests: XCTestCase {
             store.settled && store.query == seed && search.currentEditor()?.selectedRange.length == seed.utf16.count
         }
         try send("b", key: 11, to: panel)
-        try await eventually { store.settled && store.query == "b" && !store.selectionSeed }
+        try await eventually { store.settled && store.query == "b" && store.state?.querySelected == false }
         store.dismiss()
         store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42)
         try await eventually { store.settled && store.query == "b" }

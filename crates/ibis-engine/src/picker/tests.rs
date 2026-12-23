@@ -1865,6 +1865,37 @@ fn enter_delivers_only_a_decided_citation_or_the_row_on_screen() {
 }
 
 #[test]
+fn the_selection_becomes_the_search_and_leaves_with_the_picker_when_untouched() {
+    let engine = engine();
+    let mut picker = opened(&engine);
+    let selected = |text: &str| PickerIntent::Selected { text: text.into() };
+    let typed = |query: &str| PickerIntent::Type { query: query.into() };
+    let reopen = |picker: &mut PickerSession| {
+        let resume = picker.take_resume(false);
+        picker.open(&engine, ready_library(), scope("pandoc"), Vec::new(), Language::English, resume)
+    };
+
+    for passage in ["two\nlines", "   ", &"x".repeat(121)] {
+        assert_eq!(picker.act(&engine, selected(passage)).unwrap().query, "");
+    }
+    let state = picker.act(&engine, selected(" north ")).unwrap();
+    assert_eq!((state.query.as_str(), state.query_selected), ("north", true));
+    let hidden = picker.act(&engine, PickerIntent::Dismiss).unwrap();
+    assert_eq!((hidden.query.as_str(), hidden.kept_seconds), ("", None));
+    assert_eq!(reopen(&mut picker).query, "");
+
+    // Typed over, it is the person's: it stays, and the same selection leaves it alone.
+    picker.act(&engine, selected("north")).unwrap();
+    assert!(!picker.act(&engine, typed("north b")).unwrap().query_selected);
+    assert!(picker.act(&engine, PickerIntent::Dismiss).unwrap().kept_seconds.is_some());
+    let back = reopen(&mut picker);
+    assert_eq!((back.query.as_str(), back.query_selected), ("north b", true));
+    assert_eq!(picker.act(&engine, selected("north")).unwrap().query, "north b");
+    // A newer selection is what the person wants now.
+    assert_eq!(picker.act(&engine, selected("bridges")).unwrap().query, "bridges");
+}
+
+#[test]
 fn removing_the_highlight_clears_the_choice_kept_for_resume() {
     let (_dir, engine) = two_books();
     let (vale, _) = ids(&engine);

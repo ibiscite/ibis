@@ -211,7 +211,7 @@ final class PickerStore: ObservableObject {
     private var discoveredZotero: ZoteroPresence?
     private var hasPreviousZotero = false
     private var highlightHidden = false
-    private let nativePasteDecision: (Int32, Bool, Bool) -> IbisDelivery
+    private let nativePasteDecision: (Int32, Bool) -> IbisDelivery
     private(set) var openingGeneration: UInt64 = 0
     private var opening: PickerOpenRequest?
     private var openedOnlyForPractice = false
@@ -254,9 +254,7 @@ final class PickerStore: ObservableObject {
         highlightHidden = false
         send(.suggest(source: .clipboard, text: text.utf8.count <= 2048 ? text : ""))
     }
-    @Published private(set) var selectionSeed = false
     private var editedDuringOpen = false
-    private var copyPreservingSelection = false
     private let announcer = PickerAnnouncer()
     private static let appRun = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
     private var formsTask: Task<Void, Never>?
@@ -268,7 +266,7 @@ final class PickerStore: ObservableObject {
          writeCitation: ((PickerDeliverResult) -> UInt32)? = nil,
          acknowledgeNoticeShown: ((PickerIntent) async throws -> Void)? = nil,
          now: @escaping () -> Date = Date.init,
-         nativePasteDecision: @escaping (Int32, Bool, Bool) -> IbisDelivery = ibis_native_paste_decision) {
+         nativePasteDecision: @escaping (Int32, Bool) -> IbisDelivery = ibis_native_paste_decision) {
         self.engine = engine
         self.openPicker = openPicker ?? engine.open
         self.libraryChange = libraryChange ?? { try await engine.libraryChange(revision: $0) }
@@ -604,7 +602,6 @@ final class PickerStore: ObservableObject {
             completedNoticeDeliveries = nil
         }
         selectionSearch = selection
-        copyPreservingSelection = false
         query = ""
         state = nil
         failure = nil
@@ -622,7 +619,6 @@ final class PickerStore: ObservableObject {
 
     func presentForEditor(_ request: String) {
         dismiss()
-        copyPreservingSelection = false
         query = ""
         catalog = nil
         state = nil
@@ -723,17 +719,11 @@ final class PickerStore: ObservableObject {
                 let selection = selectionSearch.take()
                 let clue = openingClue.take()
                 let resumed = opened.state.resumed != nil
-                // A draft or early keystroke can hide the original selection.
-                if resumed || editedDuringOpen, selection != nil { copyPreservingSelection = true }
                 refreshPasteDecision(updateNotice: false, pasteEnabled: opened.pasteEnabled)
                 let context = presentation()
                 let presented = try await engine.act(.presentation(presentation: context))
                 try Task.checkCancellation()
                 let typed = editedDuringOpen ? query : nil
-                if typed != nil, selection != nil, !copyPreservingSelection {
-                    copyPreservingSelection = true
-                    refreshPasteDecision(updateNotice: false, pasteEnabled: opened.pasteEnabled)
-                }
                 catalog = opened
                 appearance = opened.appearance
                 accent = opened.accent
@@ -759,9 +749,10 @@ final class PickerStore: ObservableObject {
                 if let intent = pendingLookup.take() {
                     send(intent)
                 } else {
+                    // In the order they happened: what was selected, then what was typed.
+                    if let selection { send(.selected(text: selection)) }
+                    else if let clue { send(clue) }
                     if let typed { searchInput(typed) }
-                    else if let selection, !resumed, libraryReady || libraryLoading { type(selection, selectionSeed: true) }
-                    else if let clue, libraryReady || libraryLoading, query.isEmpty { send(clue) }
                     if let pending, pending.query == query {
                         // Pressed before anything showed, so it delivers only what the engine is sure of.
                         send(.enter(clicked: nil, copy: pending.copy, page: nil, press: inputs, runAction: pending.runAction, seen: nil,
@@ -802,10 +793,7 @@ final class PickerStore: ObservableObject {
         openingGeneration &+= 1
         let wasOpen = opening != nil && !openedOnlyForPractice
         let wasEditor = editorRequest != nil
-        let wasPracticing = practicing
         endPractice()
-        let discardSeed = selectionSeed
-        selectionSeed = false
         selectionSearch = nil
         openingClue = nil
         pendingLookup = nil
@@ -821,15 +809,12 @@ final class PickerStore: ObservableObject {
             let openingTask = openingTask
             let pendingIntents = pump
             let shown = takeShownNotice()
-            let hasQuery = !discardSeed && !query.isEmpty
-            let composing = !wasPracticing && composingText
             pendingDismissals += 1
             dismissal = Task { [weak self, engine, acknowledgeNoticeShown] in
                 await previousDismissal?.value
                 await openingTask?.value
                 await pendingIntents?.value
                 if let shown { try? await acknowledgeNoticeShown(shown) }
-                if discardSeed { _ = try? await engine.act(.type(query: "")) }
                 let final = try? await engine.act(.dismiss)
                 guard let self else { return }
                 self.pendingDismissals -= 1
@@ -838,13 +823,7 @@ final class PickerStore: ObservableObject {
                     self.hiddenDraft = .unconfirmed
                     return
                 }
-                // A deliberate selection from Recents is also warm-only.
-                let first = final.screen.sections.lazy.compactMap { $0.rows.first?.id }.first
-                let hasSelection = final.highlight != nil && final.highlight != first
-                let inProgress = hasQuery || composing || !final.query.isEmpty || final.formatHeld
-                    || hasSelection || final.citation.contains(where: \.added)
-                let retention = TimeInterval(ibis_native_picker_draft_retention_seconds())
-                self.hiddenDraft = inProgress ? .retained(until: self.now().addingTimeInterval(retention)) : .empty
+                self.hiddenDraft = final.keptSeconds.map { .retained(until: self.now().addingTimeInterval(TimeInterval($0))) } ?? .empty
             }
         }
         pendingReturn = nil
@@ -946,7 +925,6 @@ final class PickerStore: ObservableObject {
     func presentPractice() {
         dismiss()
         catalog = nil
-        copyPreservingSelection = false
         targetName = nil
         targetPID = nil
         wordDestination = nil
@@ -968,7 +946,6 @@ final class PickerStore: ObservableObject {
         practicing = true
         query = ""
         state = nil
-        selectionSeed = false
         pendingReturn = nil
         failure = nil
         isOpening = true
@@ -1089,13 +1066,12 @@ final class PickerStore: ObservableObject {
         return true
     }
 
-    func type(_ text: String, selectionSeed: Bool = false) {
+    func type(_ text: String) {
         guard text != query else { return }
         inputs &+= 1
         if readingScreen { cancelScreenSearch() }
         if isOpening { editedDuringOpen = true }
         highlightHidden = true
-        self.selectionSeed = selectionSeed
         query = text
         pendingReturn = nil
         failure = nil
@@ -1361,17 +1337,15 @@ final class PickerStore: ObservableObject {
         let previous = state
         if case .screenText? = intent, query == previous?.query,
            !next.status.contains(where: { $0.cause == .noScreenText }) {
-            selectionSeed = false
             query = next.query
             copiedScreenshot = screenTextFromClipboard
         }
         if query == previous?.query, next.query != query {
             switch intent {
-            case .add?, .openPalette?, .closePalette?, .clearSearch?, .removeFilter?, .reopenLast?, .lookupPdf?, .lookupText?,
+            case .selected?, .add?, .openPalette?, .closePalette?, .clearSearch?, .removeFilter?, .reopenLast?, .lookupPdf?, .lookupText?,
                  // A command that closes Commands restores its search, and a reference list replaces it.
                  .enter? where previous?.palette != nil && next.palette == nil,
                  .enter(_, _, _, _, _, _, _, .referenceList)?:
-                selectionSeed = false
                 query = next.query
             default: break
             }
@@ -1624,7 +1598,7 @@ final class PickerStore: ObservableObject {
         let previous = pasteDecision
         pasteDecision = pasteTargetChanged
             ? IbisTargetChanged
-            : nativePasteDecision(targetPID ?? 0, enabled, copyPreservingSelection)
+            : nativePasteDecision(targetPID ?? 0, enabled)
         if updateNotice, pasteDecision != previous {
             send(.presentation(presentation: presentation()))
         }

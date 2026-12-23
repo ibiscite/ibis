@@ -1415,9 +1415,6 @@ impl PickerApplication {
     }
 }
 
-/// Longer selected text is a passage, not something to search for.
-const SELECTION_QUERY_LIMIT: usize = 200;
-
 struct PickerWindow {
     window: adw::ApplicationWindow,
     picker: Rc<Picker>,
@@ -3364,31 +3361,15 @@ impl Picker {
                 let Ok(Some(text)) = selection.read_text_future().await else {
                     return;
                 };
-                let query = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                // The system keeps an old selection long after it was made.
                 if opening != picker.presentation.get()
-                    || query.is_empty()
-                    || query.chars().count() > SELECTION_QUERY_LIMIT
                     || picker.search.text() != typed
-                    || picker.used_selection.borrow().as_deref() == Some(query.as_str())
+                    || picker.used_selection.borrow().as_deref() == Some(text.as_str())
                 {
                     return;
                 }
-                picker.used_selection.replace(Some(query.clone()));
-                if picker.delivery.focus.app().is_some_and(|app| {
-                    ibis_core::destination::is_browser(&ibis_core::destination::AppId {
-                        system: ibis_core::destination::System::Linux,
-                        id: app.id,
-                    })
-                }) && let Some(text) = ibis_core::identifier::parse_lookup(&query).and_then(|id| id.public_link())
-                {
-                    picker.enqueue(Input::Edit(PickerIntent::Suggest {
-                        source: PickerSuggestionKind::Browser,
-                        text,
-                    }));
-                } else {
-                    picker.search.set_text(&query);
-                    picker.search.select_region(0, -1);
-                }
+                picker.used_selection.replace(Some(text.to_string()));
+                picker.enqueue(Input::Edit(PickerIntent::Selected { text: text.into() }));
             }
         ));
     }
@@ -3971,10 +3952,7 @@ impl Picker {
             if new_connection {
                 picker.search_changed();
             } else {
-                picker.applying_query.set(true);
-                picker.search.set_text(&opened.state.query);
-                picker.search.set_position(-1);
-                picker.applying_query.set(false);
+                picker.apply_reply_query(&opened.state.query, opened.state.query_selected);
             }
         }
         if let Some(first_open) = picker.first_open.take() {
@@ -4334,7 +4312,7 @@ impl Picker {
                     }
                     picker.take_delivery(&mut state);
                     if sets_query && current {
-                        picker.apply_reply_query(&state.query);
+                        picker.apply_reply_query(&state.query, state.query_selected);
                     }
                     picker.present_reply(*state, stream, rows_started.filter(|_| current));
                 }
@@ -4342,7 +4320,7 @@ impl Picker {
                     let current =
                         picker.input_revision.get() == input_revision && picker.presentation.get() == presentation;
                     if current {
-                        picker.apply_reply_query(&state.query);
+                        picker.apply_reply_query(&state.query, state.query_selected);
                     }
                     picker.present_reply(*state, stream, None);
                     if current {
@@ -4356,7 +4334,7 @@ impl Picker {
                         return;
                     }
                     if adding_practice && picker.search_revision.get() == submitted_revision {
-                        picker.apply_reply_query(&result.state.query);
+                        picker.apply_reply_query(&result.state.query, false);
                     }
                     if picker.search.text() == result.state.query {
                         let show = result
@@ -4579,11 +4557,17 @@ impl Picker {
         });
     }
 
-    fn apply_reply_query(&self, query: &str) {
+    /// `selected`: the next key replaces it.
+    fn apply_reply_query(&self, query: &str, selected: bool) {
         if !self.composing.get() && !self.search_queued() && self.format.reference_query() != query {
             self.format.dismiss();
             self.applying_query.set(true);
             self.search.set_text(query);
+            if selected {
+                self.search.select_region(0, -1);
+            } else {
+                self.search.set_position(-1);
+            }
             self.applying_query.set(false);
         }
     }

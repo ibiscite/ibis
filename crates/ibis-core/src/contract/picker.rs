@@ -1270,6 +1270,11 @@ pub enum PickerIntent {
     Sort {
         sort: PickerSort,
     },
+    /// What was selected in the app, read once as the picker opens. It becomes the search, and
+    /// leaves with the picker when nobody touched it.
+    Selected {
+        text: String,
+    },
     /// A single local clue, never an online lookup or a replacement search.
     Suggest {
         source: PickerSuggestionKind,
@@ -1572,6 +1577,12 @@ pub struct PickerState {
     /// Rises with every reply, so a shell can drop one that arrives late.
     pub revision: u64,
     pub query: String,
+    /// The next key replaces this search: it came back with the picker, or from the selection.
+    pub query_selected: bool,
+    /// After `Dismiss`: how long the unfinished work stays, only in this engine. No update
+    /// restarts Ibis until then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kept_seconds: Option<u64>,
     pub screen: PickerScreen,
     pub palette: Option<PickerPalette>,
     /// What the shell does once, after applying this reply.
