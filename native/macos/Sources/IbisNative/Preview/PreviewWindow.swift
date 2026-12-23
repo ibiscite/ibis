@@ -609,7 +609,7 @@ final class PreviewReader: ObservableObject {
         // so this job remains valid if the engine retires the staged file.
         guard let data = try? Data(contentsOf: url),
               let pdf = PDFDocument(data: data),
-              let operation = pdf.printOperation(for: nil, scalingMode: .pageScaleDownToFit, autoRotate: true) else {
+              let operation = pdf.printOperation(for: .shared, scalingMode: .pageScaleDownToFit, autoRotate: true) else {
             status = word("error-print")
             return
         }
