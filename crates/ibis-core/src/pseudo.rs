@@ -1,5 +1,5 @@
 //! Pseudo-languages: English rewritten so a reviewer can see what a real
-//! translation would change, without reading one (decision 0080).
+//! translation would change, without reading one.
 //!
 //! `en-XA` ("accented") swaps every Latin letter for an accented one and
 //! doubles the vowels, as Firefox and Android do. Text the catalogue words

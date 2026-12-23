@@ -4,7 +4,7 @@
 use std::fmt;
 
 /// Which Zotero library items belong to. Identity is the library plus the
-/// item key, never a citation key (ADR 0006).
+/// item key, never a citation key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase", deny_unknown_fields)]
 #[schemars(rename = "ZoteroLibrary")]

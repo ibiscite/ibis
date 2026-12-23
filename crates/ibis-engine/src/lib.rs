@@ -1,7 +1,7 @@
 //! The engine: one [`Engine`] owns the libraries, settings, citation sessions
 //! and recents, and answers every operation through one method table
 //! ([`methods`]), so the command line, MCP, the daemon and every app ask it the
-//! same way (decisions 0028, 0057).
+//! same way.
 //!
 //! The [layer](https://github.com/ibiscite/ibis/blob/main/docs/architecture.md#layers)
 //! above the readers and the formatter. Hosts and apps use it; it uses none of
@@ -67,7 +67,7 @@ pub mod trials;
 pub mod catalogue;
 pub use service::{IndexProgress, MAX_VERIFY_BYTES, Verification, VerifyRequest};
 
-/// Which format a citation uses (decision 0042).
+/// Which format a citation uses.
 pub mod format;
 pub mod online;
 pub mod outputs;
@@ -119,7 +119,7 @@ pub mod library;
 pub mod picker;
 pub mod sync;
 
-/// Library changes agents propose and the person confirms (decision 0055).
+/// Library changes agents propose and the person confirms.
 pub mod write;
 
 /// Context for the app receiving a citation.

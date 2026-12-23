@@ -445,7 +445,7 @@ impl Session {
     }
 
     /// Choose `for_app` formats from the app's settings file, read at each call
-    /// so an edit applies at once (decision 0042).
+    /// so an edit applies at once.
     pub fn with_formats(mut self, settings: std::path::PathBuf) -> Self {
         self.formats = Formats::File(settings);
         self

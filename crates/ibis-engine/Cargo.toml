@@ -33,7 +33,7 @@ unicode-normalization = "0.1.26"
 unicode-segmentation = "1.13.3"
 ibis-sources = { path = "../ibis-sources" }
 ibis-csl = { path = "../ibis-csl" }
-# Edits to settings.json apply while Ibis runs (decision 0042).
+# Edits to settings.json apply while Ibis runs.
 notify = "8.2.0"
 # Words every front end shows, from the one catalogue at locales/ (#1675).
 fluent-bundle = "0.16.0"

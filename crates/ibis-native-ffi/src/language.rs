@@ -1,5 +1,5 @@
 //! The interface language and its review pseudo-languages for the shells, as
-//! the engine chooses them (decision 0080). The Mac and Windows both call
+//! the engine chooses them. The Mac and Windows both call
 //! these before the engine starts, so the first words they show agree with it.
 use ibis_core::contract::{Direction, Language};
 use ibis_core::pseudo::Pseudo;

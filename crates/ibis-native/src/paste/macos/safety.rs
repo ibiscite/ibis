@@ -1,4 +1,4 @@
-//! The narrow native boundary for lifecycle guards (ADR 0029).
+//! The narrow native boundary for lifecycle guards.
 //! Never requests AX/screen capture, looks up a title, or reads window contents.
 
 use std::ffi::{CStr, c_char, c_int};

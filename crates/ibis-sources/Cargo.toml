@@ -14,9 +14,9 @@ autotests = false
 test-fixtures = []
 # Only the CLI serves the live EndNote adapter, in its own process.
 endnote = []
-# Only the CLI parses documents, in its own `ibis __document` child (decision 0060).
+# Only the CLI parses documents, in its own `ibis __document` child.
 documents = ["ibis-core/documents", "dep:flate2", "dep:percent-encoding", "dep:zip"]
-# Only the CLI parses PDFs, in its own `ibis __extract-pdf` child (decision 0055).
+# Only the CLI parses PDFs, in its own `ibis __extract-pdf` child.
 pdf-reader = ["dep:lopdf"]
 
 [dependencies]
@@ -42,7 +42,7 @@ flate2 = { version = "1.1.10", default-features = false, features = ["rust_backe
 biblatex = "0.12.0"
 getrandom = "0.4.3"
 notify = "8.2.0"
-# Page labels are compared in NFC (decision 0036).
+# Page labels are compared in NFC.
 unicode-normalization = "0.1.26"
 url = "2.5.8"
 
@@ -72,7 +72,7 @@ rusqlite = { version = "0.43.0", features = ["bundled", "hooks"] }
 insta = { version = "1.49.0", features = ["json"] }
 proptest = "1.12.0"
 
-# Deny unsafe except in the scoped boundaries decision 0029 lists: the
+# Deny unsafe except in the scoped boundaries: the
 # child containment, PDF descriptor and memory bounds, the macOS mount list
 # and the native Windows boundary of closed Zotero reads.
 [[test]]

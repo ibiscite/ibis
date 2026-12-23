@@ -1,67 +1,68 @@
-# First run and choice screens
+# First run and library states
 
 ## Welcome window
 
-When no library is saved, Ibis opens Welcome. Help › **Welcome to Ibis** opens it again. A library given at launch counts as a library.
+Welcome opens by itself while no library is chosen and My Library is empty. Help › **Welcome to Ibis**
+opens it again. The engine declares its steps, writing places, examples and
+keys (`declaration::onboarding`), so all three apps show the same ones:
 
-Welcome is a single window. On the Mac it opens on the bird, the job line and why Ibis is different, then asks where you write (several places may be chosen; the first that takes keys sets the key format and Word adds the Office step), then grouped rows for **Use Zotero** when found (recommended, first), **Open a Library File** for an existing source or a folder of PDFs, **Start Fresh** to make a new BibTeX file, and **Try Sample References**, each with one line saying what it is. **Continue** is enabled after a library or the sample is chosen. The next step holds the opening shortcut and Open at Login; where Word was chosen and Office is installed, a step offers its add-in. A page of feature tiles says what else Ibis can do. The last step, **You’re ready**, shows three tips, and **Try It Now** opens the picker. Escape closes the window from the library choices.
+1. **Your library is ready on this computer.** Start in My Library, open a file, or try the sample references.
+2. **Try your first citation.** The picker opens in practice over the sample references: search for "Shannon", Tab adds another, Enter cites into a line in Welcome. The clipboard and documents stay untouched. **Skip Practice** moves on.
+3. **Where do you write?** LaTeX, Markdown or Pandoc, Word, Google Docs, or anywhere else. Several may be chosen. The first that takes keys sets the key format. **Start Citing** finishes.
 
-The practice field renders a sample citation using the same engine exercise as the picker. **Cite by DOI…** opens an explicit lookup using the Online permission. When Online is off, the lookup links to the setting that grants it.
+Welcome also offers Open at Login, recent citations and Online Actions, the
+Word, Writer and other integrations, a few tips, and a line on where Ibis waits:
+the menu bar, the notification area or the background.
 
-**Optional Setup** opens a grouped page for paste access, open at login, Word, AI apps, sample practice, DOI lookup and **Show the Keys**. Done or Escape returns to the library choices. The floating shortcut card follows the writing app's display and offers to change the key if it is taken. The optional actions use the same permission and registration flow as Settings.
+**Found on This Computer** offers recent JabRef libraries and
+[JabRef, Mendeley and EndNote files](../compatibility.md#jabref-mendeley-and-endnote-files)
+in Welcome and Settings.
 
-## Assistant output
+Ibis asks for nothing else up front. Paste permission is asked at the first
+real paste: Accessibility on the Mac, the Remote Desktop portal on Wayland,
+nothing on Windows. Open at Login is offered once after the third delivered
+citation, in the empty picker. It uses the same login item as Settings.
 
-A connected assistant can propose a citation or a reference pack from selected references. The picker names the assistant and the proposed references. **Review Citation** stages the references in an empty draft. Use the picker's usual preview and delivery controls to insert or copy it. **Save Export** asks for a destination and writes a reference pack. Closing the file chooser keeps the proposal. Dismissing the proposal clears it.
+## Practice
 
-## The picker's first opening
+Practice runs over a few famous papers for one picker connection. Return sends
+the citation to a line inside Ibis. It never touches the clipboard, the saved
+library, recent citations or the saved draft. Sample citations end with
+` [Sample]`. **Use Your Own Library…** stays available throughout. Practice with
+the person's own library is planned
+([#2363](https://github.com/ibiscite/ibis/issues/2363)).
 
-With no library chosen, the picker itself still starts with the library
-choices below. Return starts **Try Sample References**. Type `lantern`, use the
-arrow keys to select a result, and press Return to confirm the citation in
-Ibis. **Use Your Own Library** or ⇧⌘O opens the library chooser from any step.
-Cancel returns to the library choices. Escape closes the picker and ends the
-exercise. A later paste into a writing app follows that app's permission flow.
-[Native onboarding](https://github.com/ibiscite/ibis/issues/2136).
+## Library states
 
-Beyond the Welcome window, each step comes when it is needed: paste permission
-at the first real paste (the helper card on the Mac, the RemoteDesktop prompt
-on GNOME and Plasma, nothing on Windows); Open at Login offered once after the
-third citation ([#2285](https://github.com/ibiscite/ibis/issues/2285)). Windows
-and Linux follow the same order.
+The engine chooses the state and its words
+([`picker/actions.rs`](../../crates/ibis-engine/src/picker/actions.rs)). Each
+state is one card in the results area: a title, one line, then its buttons, the
+main one first. Label a button by its outcome, and never offer two buttons for
+the same place.
 
-After the third successful real paste or intentional copy, the Mac picker
-shows **Open Ibis at login?** when the engine's notice line is available.
-**Turn On** uses the same login item as Settings. Either answer retires the
-offer on this Mac. The search field keeps focus and Return keeps its delivery
-action. The offer follows the engine's one-opening cooldown and waits while
-Open at login is enabled or pending approval.
-
-## Library choices
-
-[C12] First run, no library, an empty library and a library that could not be opened share one pattern: one calm group centred in the steady frame, a title and one line, then result-style rows (tile, title, one line of help) in a column, and any note below.
-
-- One row per goal: label the outcome, start with a verb, never two rows to the same place. At most one suggested row gets an accent tile.
-- Rows are a list box: ↓ from search enters, arrows move, Enter or a click chooses. Choice screens hide the result heading, the bar's citation and its action.
-- A superseded source search or file request reports nothing.
-- A newer library choice proceeds while an obsolete read is still waiting. Retained Zotero reloads change neither searchable references nor source health until the current request accepts them. A current read that detects Zotero has changed retires old citations immediately, until the new read is accepted.
-- **Welcome** uses the separate window described above.
-- **Opening a library**: nothing for 400 ms, then the mark, "Opening example.bib…", "Reading your library. Zotero can stay closed." and a thin progress bar. Rows kept from before stay instead.
-- **No library**: "Where do your references live?" with the welcome grid; nothing is searched until Find is chosen.
-- **Found on This Computer** offers recent JabRef libraries and [JabRef, Mendeley and EndNote files](../compatibility.md#jabref-mendeley-and-endnote-files) in Welcome and Settings. Each manager can have up to five rows. **Use** selects a file and removes it from the list.
-- **Zotero found**: Ibis still asks. When Zotero is running or its library is on this computer, the welcome screen keeps every start and highlights Zotero, so Enter takes it. Only that look happens first; no library is read until it is chosen.
-- **Empty library** (a successful load with zero references): "No references in thesis.bib", "Add references to it, or choose another library.", then the one primary card, the one that fills the library, first (**Open <file>** or **Open Zotero**, with ⌘O after its title), and the quiet routes **Use Zotero** and **Choose a Library File…**; below, "Or drag a BibTeX, BibLaTeX, CSL-JSON, RIS or CSV file into this window." A file Ibis cannot read is never called empty: it is a failed open (below).
-- **Could not open, nothing kept**: the title names the library and the fix, and the line under it says why in the backend’s words, never the title again; **Use Another Library** shows the no-library screen. Every row has a help line, the source row too ("Ibis carries on by itself once it’s open", "See the file in its own app"). A failure with references kept stays a notice above them.
-
-| Problem | Title | Rows |
+| State | Says | Offers |
 | --- | --- | --- |
-| `missing` | Can’t find thesis.bib | Find thesis.bib, Use Another Library |
-| `unreadable`, `other` | thesis.bib could not be opened / Can’t open thesis.bib | Try Again, Use Another Library |
-| `zotero_closed` | Open Zotero to read your library ("Ibis usually reads it with Zotero closed, but not this time.") | Open Zotero (accented), Use Another Library |
-| `zotero_missing` | Ibis can’t find Zotero’s library | Use Another Library, Try Again |
-| `zotero_access_off` | Zotero isn’t sharing your library | Open Zotero, Use Another Library |
-| `zotero_profiles` | Which Zotero profile? | One row per profile, Open Zotero, Use Another Library |
+| No library and no Zotero | Try Ibis with sample references | Practice, Use Your Own Library… |
+| My Library, still empty | It is ready on this computer | Open Ibis Window |
+| Opening | "Opening thesis.bib…"; a large library can take a minute | |
+| Opened, nothing typed | Search by anything in your library | |
+| Library with no references | "No references in thesis.bib" | Open the source, Choose Library… |
+| No matches | "No matches for “lantern”", and where Ibis looked | Look Up Online or Add Reference, Clear Search |
+| File missing | "Can't find thesis.bib"; it may have moved or been renamed | Find File…, choose another library |
+| Cannot be read | What went wrong | Open Zotero or the file settings, Reload, choose another library |
+| Settings cannot be read | What went wrong | Open Settings |
 
-- Setup finishes itself: Ibis never asks "What do you write in?"; with Zotero closed Ibis reads the library anyway. A screen waiting on Zotero says where the fix is and asks Zotero every two seconds while it is shown, never while the picker is hidden, so it carries on by itself as soon as Zotero answers. This also recovers a requested Zotero library while earlier file references remain searchable; success saves the Zotero choice. With several profiles the closed path asks once, by the profile's name, and only a closed read that used it remembers the answer; a saved profile that is gone or unreadable asks again and never reads another. With references on screen the choice stays out of the way: the bar's library status offers **Choose Zotero Profile…**, and the library menu lists the profiles whenever there are several and Zotero is not running, so a mistaken choice can be changed. A running Zotero answers for the profile it opened, so it offers no choice.
-- **Try Sample References** loads eight famous papers (Shannon, Watson and Crick, Turing, Einstein, Darwin, Hodgkin and Huxley, Kahneman and Tversky, Vaswani and others) for this run only, marked by the bar's library status "Sample references"; every desktop sample citation ends with ` [Sample]`. The website demo keeps its three invented references. The practice task is identical on every desktop: Search for “shannon”, choose Shannon's paper, then press Enter. **Use Your Own Library** ends a sample session: alone, it is a choice screen under the samples' title; with results listed it steps aside to one row after them, on the list's columns (`ChoiceList`'s `compact`), so the results keep the room at every size.
-- Native practice opens the same invented records for one picker connection. Return sends the marked citation to the practice line inside Ibis. The engine issues no delivery ticket and leaves the clipboard, saved library, recent citations, and saved draft alone. **Use Your Own Library** stays available throughout. When Ibis detects Zotero, it offers the library and waits for the person to choose it.
+- A file Ibis cannot read is never called empty.
+- When a refresh fails but references are kept, they stay searchable and citable under one banner that names the cause and offers **Try Again** or **Find File…**.
+- When Zotero closes, Ibis keeps showing the references from when it was open.
+- When Zotero is on this computer, Ibis offers it and waits for the person to choose it.
+- A newer library choice goes ahead while an old read is still waiting, and the old read says nothing.
+- With several Zotero profiles, the person chooses one by name in Settings › Libraries › More Options. A saved profile that is gone asks again; Ibis never reads another one instead.
+
+## Assistant proposals
+
+A connected assistant can propose a citation or a reference pack. The picker
+names the assistant and the proposed references. **Review Citation** puts them
+in an empty draft, delivered with the usual controls. **Save Export…** asks where
+to save the pack. Closing the file chooser keeps the proposal; dismissing the
+proposal clears it.

@@ -1,4 +1,4 @@
-//! Exact owned BSTR access for the Windows qualification test only (ADR 0029).
+//! Exact owned BSTR access for the Windows qualification test only.
 #![cfg(test)]
 
 use crate::paste::notepad_test::{Failure, Stage};

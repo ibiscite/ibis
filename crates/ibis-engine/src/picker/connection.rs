@@ -2863,8 +2863,8 @@ impl<'a> Connection<'a> {
         });
     }
 
-    /// Save the citation when it changed, for an engine that takes over
-    /// (decision 0065). Nothing is kept while recent citations are off, and a
+    /// Save the citation when it changed, for an engine that takes over.
+    /// Nothing is kept while recent citations are off, and a
     /// file that cannot be written costs only that.
     fn keep(&mut self) {
         if self.memory_only_draft

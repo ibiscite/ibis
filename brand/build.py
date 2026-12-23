@@ -621,7 +621,7 @@ def ui_mark(small=False, vector_clip=False):
 
 
 def picker_pdfs():
-    """The native search bird and citation quote. Other icons are SF Symbols (decision 0066)."""
+    """The native search bird and citation quote. Other icons are SF Symbols."""
     directory = OUT / "macos-picker"
     directory.mkdir(parents=True, exist_ok=True)
 

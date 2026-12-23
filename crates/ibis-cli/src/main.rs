@@ -51,7 +51,7 @@ fn main() -> std::process::ExitCode {
         return std::process::ExitCode::from(if arguments.len() == 2 { render::run() } else { 2 });
     }
     // The PDF extractor's child process, started only by `ibis` itself; it
-    // reads no settings and opens no library (decision 0055).
+    // reads no settings and opens no library.
     if arguments
         .get(1)
         .is_some_and(|argument| argument == ibis_sources::pdf::CHILD_ARGUMENT)
@@ -59,14 +59,14 @@ fn main() -> std::process::ExitCode {
         return std::process::ExitCode::from(ibis::pdf_text::run_child(&arguments[2..]));
     }
     // The document child, started only by `ibis` itself: it parses one
-    // document's bytes from stdin and reads no settings (decision 0060).
+    // document's bytes from stdin and reads no settings.
     if arguments
         .get(1)
         .is_some_and(|argument| argument == ibis_sources::document::CHILD_ARGUMENT)
     {
         return std::process::ExitCode::from(ibis::run_document_child());
     }
-    // A built-in source adapter, started only by `ibis` itself (decision 0056).
+    // A built-in source adapter, started only by `ibis` itself.
     if arguments
         .get(1)
         .is_some_and(|argument| argument == ibis_sources::adapter::CHILD_ARGUMENT)

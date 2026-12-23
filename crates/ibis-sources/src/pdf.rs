@@ -1,5 +1,4 @@
-//! A PDF's text and printed page labels, read by a short-lived child process
-//! (decisions 0036 and 0055).
+//! A PDF's text and printed page labels, read by a short-lived child process.
 //!
 //! The parent opens the file under the reader's rules: a regular file on a
 //! local disk, never a link, network or cloud placeholder file, at most
@@ -53,7 +52,7 @@ pub const CHILD_ARGUMENT: &str = "__extract-pdf";
 /// After [`CHILD_ARGUMENT`]: give page labels and the page count, not text.
 pub const LABELS_ONLY: &str = "--labels-only";
 /// After [`CHILD_ARGUMENT`]: give what the file says about itself and the
-/// text of its first pages (decision 0061).
+/// text of its first pages.
 pub const DETAILS: &str = "--details";
 /// The largest file read.
 pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
@@ -70,7 +69,7 @@ const OCR_DEADLINE: Duration = Duration::from_secs(180);
 pub const MAX_MEMORY_BYTES: u64 = crate::child::MAX_MEMORY_BYTES;
 /// `%PDF-` must start within this many bytes.
 pub const MARK_WITHIN: usize = 1024;
-/// The most characters in a citable page label (decision 0036).
+/// The most characters in a citable page label.
 const MAX_LABEL_CHARS: usize = 16;
 // Text JSON-escaped, at most twice its size once control characters are gone,
 // and room for labels.
@@ -425,7 +424,7 @@ impl PdfReader {
         .ok_or(Refusal::Missing)?
     }
 
-    /// What the PDF at `path` says about itself (decision 0061).
+    /// What the PDF at `path` says about itself.
     pub fn details(&self, path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<PdfDetails, Refusal> {
         let (answer, before) = self.exchange(path, Ask::Details, cancelled)?;
         let mut details = match answer {
@@ -854,7 +853,7 @@ pub fn checked(extracted: Extracted, labels_only: bool) -> Result<PdfDocument, R
 }
 
 /// Labels a citation may carry: each must be citable, and a label two pages
-/// share names neither (decision 0036 asks rather than choose).
+/// share names neither (Ibis asks rather than chooses).
 fn citable_labels(labels: Vec<Option<String>>) -> Vec<Option<String>> {
     let labels: Vec<Option<String>> = labels
         .into_iter()
@@ -876,7 +875,7 @@ fn citable_labels(labels: Vec<Option<String>>) -> Vec<Option<String>> {
 }
 
 /// `label` in NFC when a citation may carry it: 1 to 16 letters, digits,
-/// `-` or `.` (decision 0036). Anything else is unknown.
+/// `-` or `.`. Anything else is unknown.
 pub fn citable_label(label: &str) -> Option<String> {
     use unicode_normalization::UnicodeNormalization;
     let label: String = label.nfc().collect();

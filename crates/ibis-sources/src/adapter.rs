@@ -1,5 +1,5 @@
 //! Libraries read by a source adapter: a separate program that speaks the
-//! adapter protocol (`ibis_core::contract::adapter`, decision 0056 step 4).
+//! adapter protocol (`ibis_core::contract::adapter`).
 //!
 //! The adapter only says what its manager holds. Everything Ibis promises is
 //! kept here: the library id is a keyed digest of the adapter's name and its

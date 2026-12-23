@@ -28,7 +28,7 @@ mod out;
 pub mod pdf_text;
 
 /// `ibis __document`: the document child, under the PDF child's CPU, core
-/// and address-space limits (decision 0060).
+/// and address-space limits.
 pub fn run_document_child() -> u8 {
     #[cfg(unix)]
     if pdf_text::limit_resources().is_err() {
@@ -2143,7 +2143,7 @@ fn serve<R: BufRead, W: Write + Send>(
         return Err(failure);
     }
     // A process the app starts speaks the app's language, as the Word
-    // pane does; the command line otherwise stays English (decision 0080).
+    // pane does; the command line otherwise stays English.
     if let Some(tag) = args.get_one::<String>("language") {
         ibis_engine::catalogue::use_language(ibis_core::contract::Language::negotiate([tag.as_str()]));
     }

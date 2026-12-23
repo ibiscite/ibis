@@ -216,7 +216,7 @@ impl Watch {
     }
 }
 
-/// The app's settings, for the format it uses for each app (decision 0042):
+/// The app's settings, for the format it uses for each app:
 /// none yet means nothing is chosen, and settings that cannot be used as they
 /// are stop the command with their reason, never falling back.
 pub(crate) fn format_settings() -> Result<settings::Settings, Failure> {

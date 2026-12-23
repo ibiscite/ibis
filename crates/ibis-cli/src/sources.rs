@@ -1,5 +1,5 @@
 //! `ibis sources check`: the conformance check every source passes, built in
-//! or external (decision 0056, step 4). It reads the libraries this command
+//! or external. It reads the libraries this command
 //! names again and checks what a source promises: a reread gives the same
 //! library and revision, an adapter's own change token agrees with what Ibis
 //! read, an adapter sends only valid CSL-JSON, a library without keys has
@@ -103,7 +103,7 @@ pub(crate) fn configuration_report() -> Value {
 }
 
 /// `ibis sources keep`: each folder named with `--file` keeps its new PDFs,
-/// a batch at a time until none waits (decision 0061). Run before any
+/// a batch at a time until none waits. Run before any
 /// library opens, since a folder no one has kept has no library yet.
 pub(crate) fn keep(engine: &crate::headless::Backend<'_>, matches: &ArgMatches) -> Result<DispatchResult, Failure> {
     let folders = crate::source_values::<PathBuf>(matches, "file");

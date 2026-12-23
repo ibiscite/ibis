@@ -1,5 +1,5 @@
-//! Editable citations in Word and LibreOffice, stored as Zotero stores them
-//! (decision 0073), so Zotero and Ibis can each refresh the other's documents.
+//! Editable citations in Word and LibreOffice, stored as Zotero stores them,
+//! so Zotero and Ibis can each refresh the other's documents.
 //!
 //! A citation is a Word field whose code is
 //! ` ADDIN ZOTERO_ITEM CSL_CITATION {json} ` (in LibreOffice, a reference mark

@@ -1,5 +1,5 @@
 //! `ibis cite --for-app` gives the format Ibis uses for the app named, from the
-//! app's own settings (decision 0042), from a `.bib` to final text, and says
+//! app's own settings, from a `.bib` to final text, and says
 //! whether the app pastes or copies (#1240). Each run has a home of its own,
 //! so no real settings are ever read.
 use ibis_engine::test_support::TestHome;
