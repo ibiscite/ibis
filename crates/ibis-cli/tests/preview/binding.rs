@@ -41,8 +41,8 @@ fn renderer_binding_and_refusals() {
     assert_eq!(probe(&paper(), Some(&path)), unavailable);
     let lib = std::env::var_os("IBIS_PDFIUM").map(std::path::PathBuf::from);
     let Some(lib) = lib.as_deref() else {
+        ibis_engine::test_support::has_pdfium();
         assert_eq!(probe(&paper(), None), unavailable);
-        eprintln!("PDFium Unavailable");
         return;
     };
     assert_eq!(probe(&paper(), Some(lib)), Reply::Opened { pages: 5 });

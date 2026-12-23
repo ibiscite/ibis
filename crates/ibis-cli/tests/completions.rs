@@ -2,7 +2,7 @@
 //! PATH is a stand-in that records being run, which completion must never do.
 #![cfg(all(test, unix))]
 
-use ibis_engine::test_support::TestHome;
+use ibis_engine::test_support::{TestHome, has_program};
 use std::{os::unix::fs::PermissionsExt, path::Path};
 
 /// A line up to the cursor, one candidate it must offer and one it must not.
@@ -47,13 +47,7 @@ zle -N probe; bindkey '^X' probe; print x > $root/done"#;
 fn completes(shell: &str, driver: &str) {
     let home = TestHome::new().unwrap();
     let root = home.path();
-    if !home
-        .command(shell)
-        .arg("--version")
-        .output()
-        .is_ok_and(|out| out.status.success())
-    {
-        eprintln!("{shell} not found; its completions are skipped");
+    if !has_program(shell) {
         return;
     }
     let write = |name: &str, text: &str| std::fs::write(root.join(name), text).unwrap();
