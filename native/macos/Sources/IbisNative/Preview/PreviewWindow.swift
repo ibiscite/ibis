@@ -603,6 +603,7 @@ final class PreviewReader: ObservableObject {
         case "cite-page" where canCite: act(.cite)
         case "cite-through-page" where canCite: act(.cite, fromPage: citeAnchor)
         case "sidebar": columns = columns == .detailOnly ? .all : .detailOnly
+        case "print" where isReady: act(.print)
         case "back": history(next: false)
         case "forward": history(next: true)
         case "open-preview": return false
