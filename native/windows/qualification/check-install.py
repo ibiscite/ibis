@@ -132,13 +132,14 @@ def check(setup, package, root, screenshots=None):
         offer(2)
         assert request("check", now=True)["state"] == "available"
         assert request("install")["restart"]
-        # The failed launch must reach CreateProcess (ERROR_BAD_EXE_FORMAT).
+        # CreateProcess can report a bad format (193) or a machine type
+        # mismatch (216) for the invalid image. A download failure won't do.
         # The restored app can inherit stderr, so don't wait for a pipe to close.
         with (root / "rollback.log").open("w+b") as log:
             failed = run(cli, "__apply_update", previous, stderr=log)
             log.seek(0)
             error = log.read()
-            assert failed.returncode != 0 and b"code: 193" in error, error
+            assert failed.returncode != 0 and any(code in error for code in (b"code: 193,", b"code: 216,")), error
         assert run(cli, "--version", capture_output=True, check=True).stdout == updated
         print("Failed launch rolled back", flush=True)
         assert picker().isdigit()

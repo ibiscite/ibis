@@ -5,6 +5,42 @@ use rustls::{ClientConfig, ClientConnection, RootCertStore, pki_types::Certifica
 use std::fmt::Write as _;
 
 #[test]
+fn refresh_uses_only_an_explicitly_selected_library() {
+    let refresh = |args: &[&str]| {
+        let matches = crate::command().try_get_matches_from(args).unwrap();
+        refresh_command(&matches)
+    };
+    assert!(matches!(
+        refresh(&["ibis", "word", "refresh"]),
+        document::Command::Refresh
+    ));
+    assert!(matches!(
+        refresh(&["ibis", "word", "refresh", "--zotero"]),
+        document::Command::RefreshFromLibrary
+    ));
+    assert!(matches!(
+        refresh(&["ibis", "word", "refresh", "--file", "sources.bib"]),
+        document::Command::RefreshFromLibrary
+    ));
+    let app = crate::command()
+        .try_get_matches_from(["ibis", "word", "refresh", "--app-libraries"])
+        .unwrap();
+    assert!(!names_source(&app));
+    assert!(matches!(refresh_command(&app), document::Command::RefreshFromLibrary));
+    let mixed = crate::command()
+        .try_get_matches_from([
+            "ibis",
+            "word",
+            "refresh",
+            "--app-libraries",
+            "--file",
+            "corrections.bib",
+        ])
+        .unwrap();
+    assert!(names_source(&mixed));
+}
+
+#[test]
 fn word_pane_serves_the_manifest_icons_and_refusal_marks() {
     let manifest = include_str!("../../../../plugins/word/manifest.xml");
     for host in ["Document", "Presentation", "Workbook"] {

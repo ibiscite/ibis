@@ -786,7 +786,8 @@ public sealed partial class PickerWindow : Window
         if (heldReturn is not { } held || openedLibrary?.Condition == PickerLibraryCondition.Loading)
             return;
         heldReturn = null;
-        if (catalog?.State is { Deliver: true, Screen.Preview: { } selected } state && state.HeldReturn == held.Press)
+        if (catalog?.State is { Screen.Preview: { } selected } state &&
+            NativePaste.MatchesHeldReturn(held.Press, state.HeldReturn ?? 0, state.Deliver, state.Query == Search.Text))
             Enqueue(client => DeliverPreview(client, held.Source, held.Input, selected, held.Plan, held.Action, held.Started));
     }
 

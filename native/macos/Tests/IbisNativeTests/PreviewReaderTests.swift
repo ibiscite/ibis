@@ -155,6 +155,21 @@ final class PreviewReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testReaderWindowKeepsAReadableSize() throws {
+        let fixture = try Fixture()
+        func window(_ name: String) -> PreviewWindow {
+            let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent(name)))
+            return PreviewWindow(reader: PreviewReader(client: PreviewClient(engine: fixture.client()), request: request)) {}
+        }
+        let opened = try XCTUnwrap(window("Atlas.pdf").window)
+        XCTAssertGreaterThanOrEqual(opened.frame.width, opened.contentMinSize.width)
+        XCTAssertGreaterThanOrEqual(opened.frame.height, opened.contentMinSize.height)
+        let size = opened.frame.size
+        opened.keepSize(showing: try XCTUnwrap(window("Tides.pdf").window?.contentViewController))
+        XCTAssertEqual(opened.frame.size, size)
+    }
+
+    @MainActor
     func testPreviewHandoffKeepsThePlaceAndPendingCitation() throws {
         let fixture = try Fixture()
         let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("Atlas.pdf")))

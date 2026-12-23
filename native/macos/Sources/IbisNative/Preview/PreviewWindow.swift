@@ -682,7 +682,7 @@ final class PreviewWindow: NSWindowController, NSWindowDelegate {
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false)
         window.reader = reader
-        window.contentViewController = content
+        window.keepSize(showing: content)
         window.toolbarStyle = .unified
         window.contentMinSize = NSSize(width: 580, height: 400)
         window.isReleasedWhenClosed = false
@@ -711,7 +711,7 @@ final class PreviewWindow: NSWindowController, NSWindowDelegate {
             (window as? PreviewNativeWindow)?.reader = incoming
             let content = candidate.window?.contentViewController
             candidate.window?.contentViewController = nil
-            window?.contentViewController = content
+            if let content { window?.keepSize(showing: content) }
         } else {
             reader.applyOpen(incoming.takeOpenRequest(), find: incoming.initialQuery, reopening: true)
             incoming.close(rememberPlace: false)

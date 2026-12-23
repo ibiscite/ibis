@@ -37,6 +37,11 @@ internal static class NativePaste
 {
     private const string Library = "ibis_native_ffi";
 
+    [DllImport(Library, EntryPoint = "ibis_native_matches_held_return", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static extern bool MatchesHeldReturn(ulong press, ulong answer,
+        [MarshalAs(UnmanagedType.U1)] bool deliver, [MarshalAs(UnmanagedType.U1)] bool sameQuery);
+
     /// <summary>Remember the app in front before the picker shows. Its target is null when there is none to paste
     /// into; the whole capture is null only when the library's answer could not be read.</summary>
     internal static NativeCapture? Capture(nint picker)
@@ -121,7 +126,18 @@ internal static class NativePaste
         PeerOpen open = _ => engineHoldsGrant();
         try
         {
+#if DEBUG
+            // The qualification editor must be able to replace the clipboard
+            // after focus returns but before the real native check runs.
+            string? gate = WindowsLoginItem.TestProfile ? Environment.GetEnvironmentVariable("IBIS_CHECK_HANDOFF") : null;
+            if (gate != null)
+                SpinWait.SpinUntil(() => !File.Exists(gate), 750);
+#endif
             var result = (Delivery)ibis_native_paste(receipt, Marshal.GetFunctionPointerForDelegate(open), 0);
+#if DEBUG
+            if (gate != null)
+                File.WriteAllText(gate + ".result", result.ToString());
+#endif
             return result switch
             {
                 Delivery.Pasted => new DeliveryEffectPasteSent(),

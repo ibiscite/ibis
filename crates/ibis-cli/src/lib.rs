@@ -1480,6 +1480,14 @@ fn library_options(matches: &ArgMatches) -> String {
 }
 
 fn library_arguments(matches: &ArgMatches) -> Vec<String> {
+    let mut options = source_arguments(matches);
+    if matches.get_flag("app-libraries") {
+        options.push("--app-libraries".into());
+    }
+    options
+}
+
+fn source_arguments(matches: &ArgMatches) -> Vec<String> {
     let mut options = Vec::new();
     for path in source_values::<PathBuf>(matches, "file") {
         options.extend(["--file".into(), path.display().to_string()]);
@@ -1495,9 +1503,6 @@ fn library_arguments(matches: &ArgMatches) -> Vec<String> {
     }
     if let Some(profile) = source_values::<String>(matches, "zotero-profile").last() {
         options.extend(["--zotero-profile".into(), profile.clone()]);
-    }
-    if matches.get_flag("app-libraries") {
-        options.push("--app-libraries".into());
     }
     options
 }
@@ -2443,8 +2448,12 @@ fn open_libraries_using(
         names.insert(info.id.as_str().to_owned(), source.clone());
         tokens.insert(info.id, token);
     }
+    // An explicit Word refresh needs the corrections before it writes fields.
+    let reload = matches
+        .subcommand_matches("word")
+        .is_some_and(|word| word.subcommand_name() == Some("refresh"));
     if !selection.zotero.is_empty() {
-        let params = json!({"action":"open-zotero","libraries":selection.zotero,"profile":selection.zotero_profile,"reload":false});
+        let params = json!({"action":"open-zotero","libraries":selection.zotero,"profile":selection.zotero_profile,"reload":reload});
         let configured = match engine {
             Backend::Local(engine) => {
                 Some(Engine::clone(engine).with_zotero_better_bibtex(selection.better_bibtex.unwrap_or(true)))
@@ -2455,7 +2464,7 @@ fn open_libraries_using(
         dispatch(local.as_ref().unwrap_or(engine), Method::Libraries, &params, &cancel).map_err(zotero_failure)?;
     }
     if !selection.zotero_web.is_empty() {
-        let params = json!({"action":"open-zotero-web","libraries":selection.zotero_web,"reload":false});
+        let params = json!({"action":"open-zotero-web","libraries":selection.zotero_web,"reload":reload});
         dispatch(engine, Method::Libraries, &params, &cancel).map_err(zotero_web::open_failure)?;
     }
     Ok(OpenedLibraries { names, tokens, warning })

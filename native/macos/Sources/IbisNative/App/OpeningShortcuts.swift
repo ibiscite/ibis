@@ -46,7 +46,7 @@ final class OpeningShortcuts: ObservableObject {
     func enableRegistration() {
         guard !registrationEnabled else { return }
         registrationEnabled = true
-        registerSavedShortcut()
+        if didLoad { registerSavedShortcut() }
     }
 
     func layoutChanged() {

@@ -166,6 +166,8 @@ public sealed partial class PickerWindow
         PlacePopup(foreground);
         AppWindow.IsShownInSwitchers = true;
         AppWindow.Show();
+        if (savedSettings is { } saved && welcomeWindow is null)
+            UseOpeningShortcut(saved.Shortcut ?? OpeningShortcut.Default);
         if (openLibrary && EnsureEngine())
             OpenForTarget();
     }

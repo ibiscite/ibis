@@ -1425,6 +1425,26 @@ struct ReturnTarget {
     press: Option<u64>,
 }
 
+/// Consume the native target on completion, including a refusal. An opening
+/// replay must never enqueue a second paste.
+fn finish_held_return(
+    returning: &Cell<Option<ReturnTarget>>,
+    answer: Option<u64>,
+    deliver: bool,
+    same_query: bool,
+    ticket: Option<&str>,
+) -> Option<Input> {
+    let target = returning.take()?;
+    let ticket = ticket?;
+    ibis_core::contract::picker::matches_held_return(
+        target.press.unwrap_or_default(),
+        answer.unwrap_or_default(),
+        deliver,
+        same_query,
+    )
+    .then(|| Input::Deliver(target, ticket.to_owned()))
+}
+
 /// A system window is open for the picker, which stays until this is dropped.
 struct Outside(std::rc::Weak<Picker>);
 
@@ -4066,17 +4086,20 @@ impl Picker {
             first_open(opened.first_run);
         }
         if completing
-            && let Some(target) = picker.returning.take()
-            && target.press.is_some()
-            && target.press == opened.state.held_return
-            && opened.state.deliver
-            && picker.format.reference_query() == opened.state.query
-            && let Some(preview) = &opened.state.screen.preview
+            && let Some(input) = finish_held_return(
+                &picker.returning,
+                opened.state.held_return,
+                opened.state.deliver,
+                picker.format.reference_query() == opened.state.query,
+                opened
+                    .state
+                    .screen
+                    .preview
+                    .as_ref()
+                    .map(|preview| preview.ticket.as_str()),
+            )
         {
-            picker
-                .pending
-                .borrow_mut()
-                .push_front(Input::Deliver(target, preview.ticket.clone()));
+            picker.pending.borrow_mut().push_front(input);
         }
         if completing && picker.revision.get() > opened.state.revision {
             picker.stream.set(Some(stream));
@@ -4215,18 +4238,11 @@ impl Picker {
                         && picker.input_revision.get() == input_revision
                         && !picker.composing.get()
                         && started.elapsed() < Duration::from_millis(PASTE_DEADLINE_MS);
-                    let copied = current
-                        && grant.editor.as_ref().is_none_or(|editor| editor.copy)
-                        && !text.contains('\0')
-                        && picker
-                            .search
-                            .clipboard()
-                            .set_content(Some(&citation_content(
-                                &text,
-                                grant.html.as_deref(),
-                                grant.rtf.as_deref(),
-                            )))
-                            .is_ok();
+                    let written =
+                        (current && grant.editor.as_ref().is_none_or(|editor| editor.copy) && !text.contains('\0'))
+                            .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))
+                            .filter(|content| picker.search.clipboard().set_content(Some(content)).is_ok());
+                    let copied = written.is_some();
                     let sent = grant.destination_send.is_some();
                     let accepted = copied || current && grant.plan.action == DeliveryAction::SendToEditor;
                     if accepted || sent {
@@ -4264,7 +4280,7 @@ impl Picker {
                         hid = true;
                         receipt_presentation = picker.presentation.get();
                     }
-                    if copied
+                    if let Some(content) = written
                         && pasting
                         && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
                     {
@@ -4280,6 +4296,7 @@ impl Picker {
                             .focus
                             .paste(
                                 &display,
+                                &content,
                                 keyboard.as_deref(),
                                 started + Duration::from_millis(PASTE_DEADLINE_MS),
                                 picker.keep_open.get(),
@@ -4304,7 +4321,7 @@ impl Picker {
                     let operation = delivery.clone();
                     let session = stream.session.clone();
                     let ack = gio::spawn_blocking(move || {
-                        let request = (!to_editor).then(|| PickerDeliveryReceiptRequest {
+                        let request = (!to_editor).then_some(PickerDeliveryReceiptRequest {
                             delivery,
                             effect,
                             word_automation_denied: false,
@@ -6938,6 +6955,23 @@ mod tests {
         assert_eq!(options.library.as_deref(), Some("/tmp/invented.bib"));
         assert_eq!(options.page.as_deref(), Some("xiv"));
         assert!(preview_options(&args[..3]).is_none());
+    }
+
+    #[test]
+    fn held_return_consumes_the_target_on_the_first_library_completion() {
+        let target = ReturnTarget {
+            copy_only: false,
+            shown: None,
+            started: None,
+            press: Some(42),
+        };
+        let pending = Cell::new(Some(target));
+        let complete = |unchanged| finish_held_return(&pending, Some(42), true, unchanged, Some("new"));
+        assert!(matches!(complete(true), Some(Input::Deliver(_, ticket)) if ticket == "new"));
+        assert!(complete(true).is_none());
+        pending.set(Some(target));
+        assert!(complete(false).is_none());
+        assert!(complete(true).is_none());
     }
 
     #[test]
