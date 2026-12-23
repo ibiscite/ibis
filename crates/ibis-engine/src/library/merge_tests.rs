@@ -1,7 +1,7 @@
 use super::*;
 use crate::test_support::TestHome;
 use ibis_core::contract::{Annotation, Csl, Tag};
-use ibis_sources::pdf::read::invented_pdf;
+use ibis_sources::pdf::invented::invented_pdf;
 
 fn add(local: &mut LocalLibrary, name: &str) -> ItemRef {
     let csl: Csl = serde_json::from_value(json!({"type":"book","title":name,"author":[{"family":"Tern"}]})).unwrap();

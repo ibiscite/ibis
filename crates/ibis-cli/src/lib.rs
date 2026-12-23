@@ -28,7 +28,10 @@ mod keys;
 /// The MCP face of the engine, served by `ibis mcp` and the daemon.
 pub mod mcp;
 mod out;
+/// `ibis __extract-pdf`: a PDF's text, labels and details.
 pub mod pdf_text;
+/// `ibis __render`: the Reader's pages.
+pub mod render;
 
 /// `ibis __document`: the document child, under the PDF child's CPU, core
 /// and address-space limits.

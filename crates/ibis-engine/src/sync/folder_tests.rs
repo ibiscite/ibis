@@ -8,7 +8,7 @@ use crate::{
     test_support::TestHome,
 };
 use ibis_core::contract::{Collection, ItemRef, LibraryKind, LibraryObject, Record, Snapshot, events::Event};
-use ibis_sources::{LoadedLibrary, SourceCapability, pdf::read::invented_pdf};
+use ibis_sources::{LoadedLibrary, SourceCapability, pdf::invented::invented_pdf};
 use serde_json::json;
 use std::io::Cursor;
 

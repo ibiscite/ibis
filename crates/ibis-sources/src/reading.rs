@@ -200,7 +200,7 @@ pub fn text_of(
     }
 }
 
-pub(crate) fn has_searchable_text(text: &str) -> bool {
+pub fn has_searchable_text(text: &str) -> bool {
     text.chars().any(char::is_alphanumeric)
 }
 

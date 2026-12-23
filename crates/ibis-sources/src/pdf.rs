@@ -3,8 +3,8 @@
 //! The parent opens the file under the reader's rules: a regular file on a
 //! local disk, never a link, network or cloud placeholder file, at most
 //! 256 MiB, with `%PDF-` in its first 1,024 bytes. The opened file becomes the
-//! child's standard input; the child gets no other handle, no environment and
-//! no path, parses the bytes and answers with JSON on standard output. It is
+//! child's standard input; the child gets no other handle, no path and no
+//! environment but where to find PDFium, parses the bytes and answers with JSON on standard output. It is
 //! stopped at its time or memory limit. Its answer is untrusted: page counts,
 //! text size and every label are checked again here. The background index
 //! can keep the checked answer in a private cache.
@@ -35,11 +35,12 @@ pub(crate) mod inheritance;
 
 #[path = "pdf/details.rs"]
 mod details;
-/// The child's side: a PDF's bytes parsed into text, labels and what it says
-/// about itself. Only the `pdf-reader` feature builds it.
 #[cfg(feature = "pdf-reader")]
-#[path = "pdf/read.rs"]
-pub mod read;
+#[doc(hidden)]
+#[path = "pdf/invented.rs"]
+pub mod invented;
+/// The child's side: what a PDF's own metadata says. Only the `pdf-reader`
+/// feature builds it.
 #[cfg(feature = "pdf-reader")]
 #[path = "pdf/read_details.rs"]
 pub mod read_details;
@@ -186,6 +187,8 @@ fn child_refusal(refusal: Refusal) -> Refusal {
 #[derive(Clone)]
 pub struct PdfReader {
     program: PathBuf,
+    /// Another PDFium than the one beside `program`, for a build without one.
+    library: Option<std::ffi::OsString>,
     deadline: Duration,
     memory: u64,
     index: Option<PdfIndex>,
@@ -209,6 +212,7 @@ impl PdfReader {
     pub fn new(program: PathBuf) -> Self {
         Self {
             program,
+            library: render::library(),
             deadline: DEADLINE,
             memory: MAX_MEMORY_BYTES,
             index: None,
@@ -536,6 +540,9 @@ impl PdfReader {
         // No environment: the child needs none of the person's settings,
         // tokens or paths. Windows needs its system folder to start a process.
         command.env_clear();
+        if let Some(library) = &self.library {
+            command.env("IBIS_PDFIUM", library);
+        }
         #[cfg(target_os = "linux")]
         if matches!(ask, Ask::Ocr(_)) {
             command.env("IBIS_OCR_LANGUAGE", &self.ocr_language);
