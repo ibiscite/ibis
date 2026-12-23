@@ -416,6 +416,10 @@ fn a_pdf_the_library_lists_belongs_to_its_reference() {
     // The same bytes under another path are nobody's yet.
     let mut copy = f.another_file();
     assert!(matches!(f.prepare(&mut copy, &f.context(), true), Reply::Empty {}));
+    // Another work under the same key, in a library not loaded again yet, is not it.
+    let library = f.root.path().join("voyages.bib");
+    fs::write(&library, "@book{b,title={Reed Lamps},file={loose.pdf}}").unwrap();
+    assert!(f.engine.pdf_owner(&f.file, &Cancellation::default()).unwrap().is_none());
     // Two references that list it leave the choice to a person.
     let f = Fixture::new(&format!(
         "{listed}@book{{b,title={{Invented Tides}},file={{loose.pdf}}}}"
@@ -1226,9 +1230,10 @@ fn a_reference_without_a_title_or_doi_keeps_its_link_until_it_changes() {
     assert!(f.restored().info.unwrap().source.reference.is_some());
     fs::write(
         f.root.path().join("voyages.bib"),
-        "@book{a,author={Fen, Rue},year={2024}}",
+        "@book{a,author={Fen, Rue},year={2024},file={loose.pdf}}",
     )
     .unwrap();
+    // Listing the PDF does not replace what a person confirmed.
     assert!(f.restored().info.unwrap().source.reference.is_none());
 }
 

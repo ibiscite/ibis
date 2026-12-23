@@ -853,19 +853,20 @@ fn located(
     Ok((source.to_path_buf(), library, objects, located))
 }
 
-/// The references in the library file at `path` that have `file` attached.
+/// The references in the library file at `path` that have `file` attached,
+/// each with its full fingerprint in the file as it is now.
 /// Only an attachment with the file's own name is looked for on the disk.
 pub fn attachment_parents(
     path: &Path,
     file: &Path,
     outside_library: bool,
     cancelled: &dyn Fn() -> bool,
-) -> Result<Vec<ibis_core::contract::ItemRef>, SourceError> {
-    let (source, _, _, located) = located(path, cancelled)?;
+) -> Result<Vec<(ibis_core::contract::ItemRef, Fingerprint)>, SourceError> {
+    let (source, _, objects, located) = located(path, cancelled)?;
     let base = source.parent().ok_or(SourceError::Unavailable)?;
     let name = |path: &Path| {
         use unicode_normalization::UnicodeNormalization;
-        Some(path.file_name()?.to_str()?.nfc().collect::<String>())
+        Some(path.file_name()?.to_str()?.nfc().collect::<String>().to_lowercase())
     };
     let real = |path: PathBuf| io::bounded(move || canonical_attachment_path(&path).map_err(file_io_error));
     let (wanted, wanted_name) = (real(file.to_path_buf())?, name(file));
@@ -887,7 +888,14 @@ pub fn attachment_parents(
         .map(|(parent, _)| parent)
         .collect();
     parents.sort();
-    Ok(parents)
+    let snapshot = Snapshot::new(objects).map_err(|_| SourceError::InvalidData)?;
+    Ok(parents
+        .into_iter()
+        .filter_map(|parent| {
+            let full = snapshot.get(&parent)?.fingerprints.full.clone();
+            Some((parent, full))
+        })
+        .collect())
 }
 
 /// [`attachment_path`], also accepting a file named by its full path inside

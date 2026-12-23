@@ -26,7 +26,8 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<Option<ibis_core::contract::Record>, EngineError> {
         let state = self.state()?;
-        let mut owners = std::collections::BTreeSet::new();
+        let mut owners = std::collections::BTreeMap::new();
+        let mut zotero = None;
         for library in state.libraries.values() {
             cancel.check()?;
             match library.kind {
@@ -36,16 +37,18 @@ impl Engine {
                             cancel.is_cancelled()
                         })
                     {
-                        owners.extend(found);
+                        owners.extend(found.into_iter().map(|(parent, full)| (parent, Some(full))));
                     }
                 }
-                LibraryKind::Zotero => {
-                    let (reading, port) = self.zotero_reading()?;
-                    let transport = &mut ibis_sources::zotero_source::LocalZotero::on_port(port);
-                    owners.extend(reading.stored_parent(transport, pdf));
-                }
+                // One reading holds every chosen Zotero library.
+                LibraryKind::Zotero if zotero.is_none() => zotero = Some(self.zotero_reading()?),
                 _ => {}
             }
+        }
+        if let Some((reading, port)) = zotero {
+            let transport = &mut ibis_sources::zotero_source::LocalZotero::on_port(port);
+            let parent = reading.stored_parent(transport, pdf, &|| cancel.is_cancelled());
+            owners.extend(parent.map(|parent| (parent, None)));
         }
         cancel.check()?;
         if owners.is_empty() {
@@ -53,8 +56,12 @@ impl Engine {
         }
         let mut found = state.index.snapshot().objects().iter().filter_map(|object| {
             let record = object.object.as_record()?;
-            let held =
-                owners.contains(state.counterpart(&record.id)) || owners.contains(self.file_parent(object).object.id());
+            let listed = self.file_parent(object);
+            // A file edited since it was loaded can have another work under the same key.
+            let held = owners.get(state.counterpart(&record.id)).is_some_and(Option::is_none)
+                || owners
+                    .get(listed.object.id())
+                    .is_some_and(|full| full.as_ref().is_none_or(|full| *full == listed.fingerprints.full));
             held.then_some(record)
         });
         let owner = found.next().cloned();

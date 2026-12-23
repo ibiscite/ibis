@@ -161,7 +161,10 @@ impl Task {
         // observation, even after a failed opening.
         let reload = match self.operation {
             Operation::Search(..) => false,
-            Operation::Prepare { restore_only } => prior.is_some() || !restore_only,
+            // That cache does not know which files Zotero stores.
+            Operation::Prepare { restore_only } => {
+                prior.is_some() || !restore_only || ibis_sources::zotero_source::stored_key(&doc.source.path).is_some()
+            }
             _ => true,
         };
         let publication = self.session.reader(host, &self.settings, cancel, deadline, reload)?;
@@ -215,7 +218,12 @@ impl Task {
                     None => None,
                 };
                 // A library that has this PDF attached already says whose it is.
-                let owner = engine.pdf_owner(&doc.source.path, cancel).ok().flatten();
+                // What a person confirmed goes first, also when that work changed since.
+                let owner = if prior.is_none() {
+                    engine.pdf_owner(&doc.source.path, cancel).ok().flatten()
+                } else {
+                    None
+                };
                 cancel.check()?;
                 if let Some(owner) = owner
                     && let Some(row) = engine.snapshot()?.get(&owner.id)
@@ -227,7 +235,7 @@ impl Task {
                     };
                     let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
                     let bound = Arc::make_mut(&mut doc);
-                    let saved = links::save(&publication, &self.settings, bound, prior.as_deref(), choice, stopped)?;
+                    let saved = links::save(&publication, &self.settings, bound, None, choice, stopped)?;
                     return linked(doc, saved);
                 }
                 if restore_only && prior.is_none() {
