@@ -10,7 +10,6 @@ mod medical;
 mod providers;
 mod review;
 mod software;
-pub(crate) use software::person as typed_person;
 pub(crate) mod status;
 pub(crate) mod zenodo;
 

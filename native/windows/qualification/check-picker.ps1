@@ -308,7 +308,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         }
 
         if ($Action -ceq 'HomeLibraryNotes' -and $root.Current.Name -ceq 'Ibis') {
-            $notes = Find-Id 'LibraryNotes'
+            $notes = Find-Named $ReviewQuery.text ([System.Windows.Automation.ControlType]::Text)
             return @{ found = [bool]($notes -and -not $notes.Current.IsOffscreen -and $notes.Current.Name -ceq $ReviewQuery.text) }
         }
 
