@@ -39,9 +39,7 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     }
 
     static func make(bundle: Bundle = .main, staged: StagedUpdate) -> NightlyUpdater? {
-        let framework = Bundle(for: SPUUpdater.self)
-        guard framework.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == "2.10.1",
-              bundle.bundleIdentifier == "com.ibiscite.ibis.native",
+        guard bundle.bundleIdentifier == "com.ibiscite.ibis.native",
               let feed = bundle.object(forInfoDictionaryKey: "SUFeedURL") as? String,
               isHTTPS(URL(string: feed)),
               let encodedKey = bundle.object(forInfoDictionaryKey: "SUPublicEDKey") as? String,

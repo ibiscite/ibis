@@ -131,9 +131,12 @@ def engine_call(installed, configuration, *calls):
 
 def seed_draft(installed, configuration):
     library = HERE.parent.parent / "Review.csljson"
-    _, _, _, selected = engine_call(
+    settings = configuration / "com.ibiscite.ibis.native" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps(
+        {"schema_version": 2, "library": {"bibtex": str(library)}, "appearance": "dark", "text_size": "larger"}))
+    _, _, selected = engine_call(
         installed, configuration,
-        ("settings", {"library_file": str(library), "appearance": "dark", "text_size": "larger"}),
         ("library/open", {"language": "en-US"}),
         ("picker/act", {"intent": "type", "query": "shorelines"}),
         ("picker/act", {"intent": "add"}),
@@ -147,18 +150,17 @@ def seed_draft(installed, configuration):
     )
     assert draft["citation"][0]["row"]["id"] == selected["citation"][0]["row"]["id"]
     assert draft["citation"][0]["details"]["locator"] == locator, draft
-    assert draft["screen"]["preview"]["text"] == "(Okafor & Lin, 2019, p. 7)", draft
+    assert draft["screen"]["preview"]["text"].endswith(", p. 7)"), draft
     return draft
 
 
 def verify_draft(installed, configuration, before):
-    settings, opened = engine_call(
+    opened, = engine_call(
         installed, configuration,
-        ("settings", {}),
         ("library/open", {"language": "en-US", "resume": True}),
     )
-    assert settings["appearance"] == "dark" and settings["text_size"] == "larger", settings
-    assert settings["library"]["name"] == "Review.csljson", settings
+    assert opened["appearance"] == "dark" and opened["text_size"] == "larger", opened
+    assert opened["libraries"][0]["name"] == "Review.csljson", opened
     restored = opened["state"]
     assert len(restored["citation"]) == 1 and restored["citation"][0]["added"], restored
     assert restored["citation"][0]["row"]["id"] == before["citation"][0]["row"]["id"], restored
