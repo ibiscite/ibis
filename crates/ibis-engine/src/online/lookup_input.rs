@@ -299,7 +299,7 @@ pub(crate) fn local_pdf_reference(
     cancel.check()?;
     let details = details.map_err(|_| pdf_error())?;
     let id = pdf_identifier(&details);
-    let held = engine.kept_pdf(&path, cancel)?;
+    let held = engine.pdf_owner(&path, cancel)?;
     let snapshot = engine.snapshot()?;
     let mut matches = snapshot.objects().iter().filter_map(|object| {
         let LibraryObject::Record(record) = &object.object else {
