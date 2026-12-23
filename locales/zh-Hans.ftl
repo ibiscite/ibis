@@ -247,7 +247,6 @@ picker-apply = 应用
 picker-tip-page = 下次可按 { $key } 编辑页码。
 picker-tip-add = 下次可按 { $key } 添加参考文献。
 picker-tip-actions = 下次可按 { $key } 打开“{ -commands-name }”。
-picker-tip-card-title = 你知道吗？
 picker-tip-card-commands = 在搜索框中输入 > 可运行任何命令。
 picker-tip-card-peek = “速览”会在选取器旁显示参考文献的详细信息和 PDF。
 picker-tip-card-details = 点按引用可添加页码或前后文字。
@@ -600,7 +599,6 @@ picker-native-text-reset = 默认文字大小
 picker-native-density = 行密度
 picker-native-search-from-screen = 从屏幕搜索
 picker-native-snip-no-text = 该区域中没有找到文本。
-picker-native-ocr-identity = Windows 需要打包版 Ibis 才能识别图片。请手动输入搜索词。
 picker-native-ocr-language = 请在 Windows 设置中安装适用于你的语言的文字识别功能，或手动输入搜索词。
 picker-native-ocr-unavailable = Windows 无法识别此图片。请手动输入搜索词。
 picker-native-suggest-clipboard = 从剪贴板查找文献
@@ -2477,6 +2475,9 @@ home-library-checked-today = 今天已检查
 home-library-references = { $count ->
    *[other] { $count } 条参考文献
 }
+home-library-unread = { $count ->
+   *[other] { $count } 个条目无法读取
+}
 home-library-checked-days = { $count ->
    *[other] { $count } 天前已检查
 }
@@ -3348,11 +3349,11 @@ preview-inferred = 推断值
 preview-choose-file = 选择 PDF…
 preview-copied = 已复制
 preview-no-printed-page = 此 PDF 中没有印刷页码为 { $page } 的页面
+preview-several-printed-pages = 有多个页面的印刷页码为 { $page }
 preview-go-to-pdf-page = 前往 PDF 第 { $page } 页
 preview-shortcuts = 在预览中
 preview-zoom = 缩放
 preview-pdf-page = PDF 第 { $page } 页
-preview-printed-not-found = 此 PDF 中没有印刷页码为 { $page } 的页面
 
 home-my-library = 我的文献库
 home-local-save = 保存

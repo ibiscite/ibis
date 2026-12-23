@@ -12,9 +12,9 @@ private func dialog(_ query: String, _ turn: UInt64) -> PreviewWireLinkDialog {
 
 private func looseDocument() -> PreviewDocumentInfo {
     let anchor = PreviewWireAnchor(hit: nil, place: .init(page: 4, y: 700), quote: nil, revision: "spring")
-    return PreviewDocumentInfo(.init(anchor: anchor, authors: nil, citeEnabled: true, doc: 9,
+    return PreviewDocumentInfo(.init(anchor: anchor, authors: nil, choose: nil, citeEnabled: true, doc: 9,
         first: nil, handleKey: "loose", identity: "atlas", linkLabel: "Link", pages: 8, peekOpenLabel: nil, reference: nil,
-        requestedMissing: nil, title: "Atlas.pdf", year: nil, zotero: false), generation: 6)
+        title: "Atlas.pdf", year: nil, zotero: false), generation: 6)
 }
 
 final class PreviewReaderTests: XCTestCase {
@@ -177,8 +177,8 @@ final class PreviewReaderTests: XCTestCase {
         let reader = PreviewReader(client: client, request: request, connectedPicker: { true })
         func document(_ revision: String, page: UInt64, library: String = "one") -> PreviewDocumentInfo {
             let anchor = PreviewWireAnchor(hit: nil, place: .init(page: page, y: 2500), quote: nil, revision: revision)
-            return PreviewDocumentInfo(.init(anchor: anchor, authors: nil, citeEnabled: true, doc: page, first: nil, handleKey: revision + library, identity: "atlas",
-                linkLabel: "Link", pages: 10, peekOpenLabel: nil, reference: nil, requestedMissing: nil, title: "Atlas", year: nil,
+            return PreviewDocumentInfo(.init(anchor: anchor, authors: nil, choose: nil, citeEnabled: true, doc: page, first: nil, handleKey: revision + library, identity: "atlas",
+                linkLabel: "Link", pages: 10, peekOpenLabel: nil, reference: nil, title: "Atlas", year: nil,
                 zotero: false), generation: 1)
         }
         let first = document("spring", page: 1)

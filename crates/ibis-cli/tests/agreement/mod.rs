@@ -9,6 +9,19 @@ use super::*;
 use proptest::{prelude::*, test_runner::RngSeed};
 use std::collections::BTreeSet;
 
+/// Few keys, titles and DOIs, so files written by hand repeat them, share them
+/// and move them from one entry to another.
+#[derive(Clone, Debug)]
+struct Entry {
+    key: u8,
+    name: u8,
+    doi: Option<u8>,
+}
+
+fn entry() -> impl Strategy<Value = Entry> {
+    (0..5u8, 0..6u8, proptest::option::of(0..3u8)).prop_map(|(key, name, doi)| Entry { key, name, doi })
+}
+
 /// One thing a person does. The number picks a reference.
 #[derive(Clone, Debug)]
 enum Step {
@@ -18,8 +31,9 @@ enum Step {
     Restore(u8),
     Delete(u8),
     Undo,
-    /// Another program writes the `.bib` file.
-    File(Vec<u8>),
+    /// Another program writes the `.bib` file, and may leave the last entry
+    /// half written.
+    File(Vec<Entry>, bool),
     /// The person chooses the other file as their library.
     OtherFile,
     /// The `.bib` file is gone, as when a drive is unplugged.
@@ -35,7 +49,8 @@ fn step() -> impl Strategy<Value = Step> {
         2 => number.clone().prop_map(Step::Restore),
         2 => number.clone().prop_map(Step::Delete),
         2 => Just(Step::Undo),
-        3 => proptest::sample::subsequence((0..6).collect::<Vec<u8>>(), 0..4).prop_map(Step::File),
+        5 => (proptest::collection::vec(entry(), 0..5), proptest::bool::weighted(0.2))
+            .prop_map(|(entries, broken)| Step::File(entries, broken)),
         1 => Just(Step::OtherFile),
         1 => Just(Step::Unplug),
     ]
@@ -75,7 +90,12 @@ impl People {
         let home = Home::new();
         let files = ["one.bib", "two.bib"].map(|name| home.0.path().join(name));
         for (number, file) in (0..).zip(&files) {
-            write_bib(file, &[number]);
+            let entry = Entry {
+                key: number,
+                name: number,
+                doi: None,
+            };
+            write_bib(file, &[entry], false);
         }
         let daemon = Process(spawn_copy(home.command().arg("daemon")));
         home.connect(Path::new(IBIS));
@@ -159,7 +179,7 @@ impl People {
                 }
             }
             Step::Undo => self.change(json!({"action":"undo"})),
-            Step::File(numbers) => write_bib(&self.files[self.chosen], numbers),
+            Step::File(entries, broken) => write_bib(&self.files[self.chosen], entries, *broken),
             Step::OtherFile => {
                 self.chosen = 1 - self.chosen;
                 let file = &self.files[self.chosen];
@@ -254,17 +274,19 @@ fn titles(rows: &Value, title: &str) -> BTreeSet<String> {
         .collect()
 }
 
-fn write_bib(file: &Path, numbers: &[u8]) {
-    let entries: String = numbers
+fn write_bib(file: &Path, entries: &[Entry], broken: bool) {
+    let mut text: String = entries
         .iter()
-        .map(|&number| {
-            format!(
-                "@book{{file{number},title={{{}}},author={{Vale, Ada}},year={{2026}}}}\n",
-                title(number)
-            )
+        .map(|Entry { key, name, doi }| {
+            let title = title(*name);
+            let doi = doi.map_or_else(String::new, |doi| format!(",doi={{10.1234/invented{doi}}}"));
+            format!("@book{{file{key},title={{{title}}},author={{Vale, Ada}},year={{2026}}{doi}}}\n")
         })
         .collect();
-    std::fs::write(file, entries).unwrap();
+    if broken {
+        text.truncate(text.trim_end().len().saturating_sub(1));
+    }
+    std::fs::write(file, text).unwrap();
 }
 
 fn draft(original: Option<Value>, number: u8) -> Value {

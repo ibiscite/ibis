@@ -44,6 +44,8 @@ getrandom = "0.4.3"
 notify = "8.2.0"
 # Page labels are compared in NFC.
 unicode-normalization = "0.1.26"
+# Zotero on this computer: plain HTTP, so without TLS.
+ureq = { version = "3.5.2", default-features = false }
 url = "2.5.8"
 
 [target.'cfg(unix)'.dependencies]

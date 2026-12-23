@@ -45,7 +45,8 @@ struct PreviewDocumentInfo {
     }
 
     var openAt: PreviewPlace { PreviewPlace(anchor.place) }
-    let requestedMissing: String?
+    /// What to offer when the requested printed page is not one page.
+    let choose: PreviewWirePageChoices?
     var anchor: PreviewWireAnchor
     let peekOpenLabel: String?
     var linkLabel: String?
@@ -62,7 +63,7 @@ struct PreviewDocumentInfo {
         year = value.year
         reference = value.reference
         first = value.first.map(PreviewPageInfo.init)
-        requestedMissing = value.requestedMissing
+        choose = value.choose
         anchor = value.anchor
         peekOpenLabel = value.peekOpenLabel
         linkLabel = value.linkLabel
@@ -288,11 +289,17 @@ struct PreviewClient: Sendable {
         }
     }
 
-    func find(_ query: String, from: Int, in doc: PreviewDocumentHandle, mode: PreviewWireFindMode = .text) async throws -> PreviewMatches {
-        let params = PreviewWireFindRequest(doc: doc.id, from: UInt64(from), mode: mode, query: query)
+    func find(_ query: String, from: Int, in doc: PreviewDocumentHandle) async throws -> PreviewMatches {
+        let params = PreviewWireFindRequest(doc: doc.id, from: UInt64(from), query: query)
         guard case .hits(let value) = try await requestPreviewFind(params, document: doc)
         else { throw PreviewClientError.invalidReply }
         return PreviewMatches(hits: value.hits, searchedPages: Int(value.searchedPages), done: value.done)
+    }
+
+    func goTo(_ printed: String, in doc: PreviewDocumentHandle) async throws -> PreviewWireGoTo {
+        guard case .goTo(let value) = try await requestPreviewGoTo(PreviewWireGoToRequest(doc: doc.id, printed: printed), document: doc)
+        else { throw PreviewClientError.invalidReply }
+        return value
     }
 
     /// Nil when a click lands on blank paper.

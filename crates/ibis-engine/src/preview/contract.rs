@@ -80,17 +80,17 @@ pub struct PreviewReleaseRequest {
 #[schemars(rename = "PreviewWireFindRequest")]
 pub struct PreviewFindRequest {
     pub doc: u64,
-    pub mode: PreviewFindMode,
     pub query: String,
     pub from: Option<u32>,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-#[schemars(rename = "PreviewWireFindMode")]
-pub enum PreviewFindMode {
-    Text,
-    PrintedPage,
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireGoToRequest")]
+pub struct PreviewGoToRequest {
+    pub doc: u64,
+    /// The page number a person typed, as printed on the page.
+    pub printed: String,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]

@@ -1412,7 +1412,6 @@ picker-apply = Apply
 picker-tip-page = Next time, press { $key } to edit the page.
 picker-tip-add = Next time, press { $key } to add a reference.
 picker-tip-actions = Next time, press { $key } to open { -commands-name }.
-picker-tip-card-title = Did you know?
 picker-tip-card-commands = Type > in the search to run any command.
 picker-tip-card-peek = Peek shows a reference’s details and PDF beside the picker.
 picker-tip-card-details = Click the citation to add a page or words around it.
@@ -2922,7 +2921,6 @@ picker-native-screen-reader-missing = To read text on the screen, install Tesser
 # Shown over the screenshot while the person picks the text to read.
 picker-native-screen-area = Drag over the text to read. Press Escape to cancel.
 # Windows: the snipping overlay would not open.
-picker-native-ocr-identity = Windows needs the packaged version of Ibis to read images. Type your search instead.
 picker-native-ocr-language = Install text recognition for your language in Windows Settings, or type your search.
 picker-native-ocr-unavailable = Windows couldn’t read this image. Type your search instead.
 picker-native-suggest-clipboard = Find a reference from the clipboard
@@ -3663,6 +3661,10 @@ home-library-references = { $count ->
     [one] One reference
    *[other] { $count } references
 }
+home-library-unread = { $count ->
+    [one] One entry can’t be read
+   *[other] { $count } entries can’t be read
+}
 home-library-checked-never = Not checked yet
 home-library-checked-today = Checked today
 home-library-checked-days = { $count ->
@@ -3764,11 +3766,11 @@ preview-inferred = Inferred
 preview-choose-file = Choose PDF…
 preview-copied = Copied
 preview-no-printed-page = No page printed { $page } in this PDF
+preview-several-printed-pages = Several pages are printed { $page }
 preview-go-to-pdf-page = Go to PDF Page { $page }
 preview-shortcuts = In Preview
 preview-zoom = Zoom
 preview-pdf-page = PDF page { $page }
-preview-printed-not-found = No page printed { $page } in this PDF
 
 # Local Library workspace
 home-my-library = My Library

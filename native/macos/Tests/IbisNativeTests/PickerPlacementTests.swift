@@ -116,37 +116,17 @@ final class PickerPlacementTests: XCTestCase {
         XCTAssertEqual(PickerPlacement.frame(.topRight, size: CGSize(width: 800, height: 500), in: tight), tight)
     }
 
-    func testACornerHoldsItsSidesWhileThePickerGrows() {
-        var placement = PickerPlacement()
-        let field = CGSize(width: 640, height: header)
-        let results = CGSize(width: 640, height: 432)
-
-        // A bottom corner leaves room for the results, so the search field stays put.
-        let bottom = placement.open(on: docked, size: field, header: header, inset: CGFloat(LayoutTokens.pickerInset),
-                                    placement: .bottomRight, tallest: results.height)
-        XCTAssertEqual(bottom, CGRect(x: 944, y: 152, width: 640, height: header))
-        XCTAssertEqual(placement.fit(bottom, size: results, inset: CGFloat(LayoutTokens.pickerInset)),
-                       PickerPlacement.frame(.bottomRight, size: results, in: docked.visible))
-        let wider = CGSize(width: 760, height: 432)
-        XCTAssertEqual(placement.fit(bottom, size: wider, inset: CGFloat(LayoutTokens.pickerInset))?.maxX, docked.visible.maxX - 16)
-
-        // Larger Picker or the shortcut guide may grow it further: the top edge rises so it still ends at the margin.
+    func testACornerKeepsItsMarginsAtEverySize() {
+        let inset = CGFloat(LayoutTokens.pickerInset)
+        let standard = CGSize(width: 640, height: 432)
         let large = CGSize(width: 760, height: 600)
-        placement.allow(tallest: large.height, width: large.width, inset: CGFloat(LayoutTokens.pickerInset))
-        XCTAssertEqual(placement.fit(bottom, size: large, inset: CGFloat(LayoutTokens.pickerInset)),
-                       PickerPlacement.frame(.bottomRight, size: large, in: docked.visible))
-
-        let top = placement.open(on: docked, size: field, header: header, inset: CGFloat(LayoutTokens.pickerInset),
-                                 placement: .topLeft, tallest: results.height)
-        XCTAssertEqual(top, CGRect(x: 216, y: 503, width: 640, height: header))
-        XCTAssertEqual(placement.fit(top, size: results, inset: CGFloat(LayoutTokens.pickerInset)),
-                       PickerPlacement.frame(.topLeft, size: results, in: docked.visible))
-
-        // Centre is today's opening.
-        var centred = PickerPlacement()
-        XCTAssertEqual(placement.open(on: docked, size: field, header: header, inset: CGFloat(LayoutTokens.pickerInset),
-                                      placement: .centre, tallest: results.height),
-                       centred.open(on: docked, size: field, header: header, inset: CGFloat(LayoutTokens.pickerInset)))
+        for corner in [OpeningPlacement.topLeft, .topRight, .bottomLeft, .bottomRight] {
+            var placement = PickerPlacement()
+            let opened = placement.open(on: docked, size: standard, header: header, inset: inset, placement: corner)
+            XCTAssertEqual(opened, PickerPlacement.frame(corner, size: standard, in: docked.visible))
+            XCTAssertEqual(placement.fit(opened, size: large, inset: inset),
+                           PickerPlacement.frame(corner, size: large, in: docked.visible))
+        }
     }
 
     func testARememberedMoveWinsUntilResetReturnsToTheChosenCorner() {
@@ -157,14 +137,14 @@ final class PickerPlacementTests: XCTestCase {
 
         var reopened = PickerPlacement(defaults: defaults)
         XCTAssertEqual(reopened.open(on: docked, size: moved.size, header: header, inset: CGFloat(LayoutTokens.pickerInset),
-                                     placement: .topRight, tallest: 432), moved)
+                                     placement: .topRight), moved)
 
         reopened.reset(on: docked)
         XCTAssertEqual(reopened.open(on: docked, size: moved.size, header: header, restore: false,
-                                     inset: CGFloat(LayoutTokens.pickerInset), placement: .topRight, tallest: 432),
+                                     inset: CGFloat(LayoutTokens.pickerInset), placement: .topRight),
                        PickerPlacement.frame(.topRight, size: moved.size, in: docked.visible))
         XCTAssertEqual(reopened.open(on: docked, size: moved.size, header: header, inset: CGFloat(LayoutTokens.pickerInset),
-                                     placement: .topRight, tallest: 432),
+                                     placement: .topRight),
                        PickerPlacement.frame(.topRight, size: moved.size, in: docked.visible))
     }
 
@@ -180,14 +160,14 @@ final class PickerPlacementTests: XCTestCase {
             bounds: CGRect(x: -800, y: 100, width: 800, height: 600),
             visible: CGRect(x: -800, y: 100, width: 800, height: 570))
         let opened = stale.open(on: shrunk, size: field, header: header, inset: CGFloat(LayoutTokens.pickerInset),
-                                placement: .topRight, tallest: results.height)
+                                placement: .topRight)
         XCTAssertEqual(opened.midX, shrunk.visible.midX)
         XCTAssertEqual(stale.fit(opened, size: results, inset: CGFloat(LayoutTokens.pickerInset))?.minX, opened.minX)
 
         // Unplugging a corner's display centres the open picker on the one left.
         var unplugged = PickerPlacement()
         _ = unplugged.open(on: secondary, size: field, header: header, inset: CGFloat(LayoutTokens.pickerInset),
-                           placement: .bottomLeft, tallest: results.height)
+                           placement: .bottomLeft)
         let centred = try XCTUnwrap(unplugged.screensChanged([primary], size: field, header: header,
                                                              inset: CGFloat(LayoutTokens.pickerInset)))
         XCTAssertEqual(centred.midX, primary.visible.midX)

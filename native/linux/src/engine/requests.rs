@@ -171,6 +171,9 @@ impl crate::preview_client::Client {
     pub async fn request_preview_find(&self, params: &<PreviewFind as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewFind as ShellRow>::Result> {
         self.request::<PreviewFind>(params, current).await
     }
+    pub async fn request_preview_go_to(&self, params: &<PreviewGoTo as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewGoTo as ShellRow>::Result> {
+        self.request::<PreviewGoTo>(params, current).await
+    }
     pub async fn request_preview_select(&self, params: &<PreviewSelect as ShellRow>::Params, current: impl Fn() -> bool) -> io::Result<<PreviewSelect as ShellRow>::Result> {
         self.request::<PreviewSelect>(params, current).await
     }

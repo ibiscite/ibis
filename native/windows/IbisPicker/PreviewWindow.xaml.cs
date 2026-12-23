@@ -183,16 +183,8 @@ public sealed partial class PreviewWindow : Window
             await Navigate(opened.OpenAt, jump: false);
             if (opened.Anchor.Quote is { Length: > 0 } quote)
                 SetNotice(quote);
-            if (opened.RequestedMissing is { } missing)
-            {
-                SetNotice(Phrase("preview-no-printed-page", ("page", missing)));
-                if (uint.TryParse(missing, out uint physical) && physical > 0 && physical <= opened.Pages)
-                {
-                    var go = new Button { Content = Phrase("preview-go-to-pdf-page", ("page", Number(physical))) };
-                    go.Click += (_, _) => { Notice.IsOpen = false; NavigateTo(new(physical)); };
-                    Notice.ActionButton = go;
-                }
-            }
+            if (opened.Choose is { } found)
+                _ = GoToChoice(found);
             if (opened.LinkLabel is not null)
                 _ = RestoreLink(opened);
             _ = LoadOutline(opened);
@@ -318,7 +310,7 @@ public sealed partial class PreviewWindow : Window
                 else if (request.Incoming is null && request.Printed is { } printed)
                 {
                     cancelPageField?.Invoke();
-                    if (await ResolvePrintedPage(opened, "preview-go-to-page", printed, allowPhysical: true) is { } destination)
+                    if (await ResolvePrintedPage(opened, printed) is { } destination)
                         await Navigate(destination, jump: true);
                 }
                 if (revision != openRequests.Revision)

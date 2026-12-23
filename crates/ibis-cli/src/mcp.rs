@@ -581,12 +581,14 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
             ));
         }
     };
-    if let Some(name) = meta
-        .and_then(|meta| meta.get(CLIENT_INFO_KEY))
-        .and_then(|client| client.get("name"))
-        .and_then(Value::as_str)
-    {
-        session.client = Some(name.to_owned());
+    // Each stateless request names its own client, or none: a name from an
+    // earlier request must not appear on this one's additions.
+    if modern {
+        session.client = meta
+            .and_then(|meta| meta.get(CLIENT_INFO_KEY))
+            .and_then(|client| client.get("name"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
     }
     let mut result = match method {
         "server/discover" => json!({
@@ -797,4 +799,20 @@ fn icon_data_uri_uses_standard_padding() {
         .decode(png.strip_prefix("data:image/png;base64,").unwrap())
         .unwrap();
     assert_eq!(bytes, include_bytes!("../../../brand/exports/png/favicon-48.png"));
+}
+
+#[cfg(test)]
+#[test]
+fn a_request_without_a_client_name_never_takes_an_earlier_one() {
+    let engine = Engine::new().unwrap().without_file_watches();
+    let mut session = Session::default();
+    for client in [Some("Invented app"), None] {
+        let mut meta = json!({VERSION_KEY: PROTOCOL_VERSION, CAPABILITIES_KEY: {}});
+        if let Some(name) = client {
+            meta[CLIENT_INFO_KEY] = json!({"name": name, "version": "1"});
+        }
+        let call = json!({"jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": {"_meta": meta}});
+        assert!(handle(&engine, &mut session, &call).unwrap()["result"].is_object());
+        assert_eq!(session.client.as_deref(), client);
+    }
 }

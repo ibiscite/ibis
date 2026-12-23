@@ -5,7 +5,7 @@
 //! case, gets the first free suffix `a` to `z`, then `aa` to `zz`.
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::{
-    CitationKey, CitationKeySource, EngineError, ErrorCode, ErrorReason, LibraryObject, Record, usable_citation_key,
+    CitationKey, CitationKeySource, EngineError, ErrorCode, LibraryObject, Record, usable_citation_key,
 };
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
@@ -218,32 +218,66 @@ impl ImportKeys {
         self.0.extend(record.lookup_keys().map(str::to_ascii_lowercase));
     }
 
-    /// In a file the key is the entry's name, so a second owner is refused.
-    /// In Zotero (`shared`) copies of a work often carry one key, as in a
-    /// group: the first keeps it and the next gets its own.
-    pub(crate) fn assign(&mut self, record: &mut Record, observed: &Record, shared: bool) -> Result<(), EngineError> {
-        let taken = |key: &str| self.0.contains(&key.to_ascii_lowercase());
-        if record.citation_keys.is_empty() {
-            let value = match observed.citation_key() {
-                Ok(Some(key)) if !shared || !taken(key) => key.to_owned(),
-                _ => citation_key(&CitableFields::new(record.csl.to_map()), taken).ok_or(ErrorCode::ResourceLimit)?,
-            };
-            if taken(&value) {
-                return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::DuplicateKey));
+    fn taken(&self, key: &str) -> bool {
+        self.0.contains(&key.to_ascii_lowercase())
+    }
+
+    fn generate(&self, record: &mut Record) -> Result<(), EngineError> {
+        let fields = CitableFields::new(record.csl.to_map());
+        let value = citation_key(&fields, |key| self.taken(key)).ok_or(ErrorCode::ResourceLimit)?;
+        Self::set(record, value);
+        Ok(())
+    }
+
+    fn set(record: &mut Record, value: String) {
+        record.citation_keys = vec![CitationKey {
+            value,
+            source: CitationKeySource::Ibis,
+        }];
+    }
+
+    /// In a file the key is the entry's name, and what a manuscript cites, so
+    /// the reference goes by it unless the person chose another. `names` are
+    /// the names files have given it.
+    pub(crate) fn assign(
+        &mut self,
+        record: &mut Record,
+        observed: &Record,
+        names: Option<&std::collections::HashSet<String>>,
+    ) -> Result<(), EngineError> {
+        let old = record.citation_keys.first().map(|key| key.value.clone());
+        let named = observed.citation_key().ok().flatten();
+        if let Some(name) = named
+            && old.as_deref() != Some(name)
+            && old
+                .as_ref()
+                .is_none_or(|old| names.is_none_or(|names| names.contains(old)))
+        {
+            Self::set(record, name.to_owned());
+        } else if old.is_none() {
+            self.generate(record)?;
+        }
+        for key in old.as_deref().into_iter().chain(observed.lookup_keys()) {
+            if usable_citation_key(key) && !record.answers_to(key) {
+                record.aliases.push(key.to_owned());
             }
-            record.citation_keys.push(CitationKey {
-                value,
-                source: CitationKeySource::Ibis,
-            });
+        }
+        record.aliases.retain(|key| key != &record.citation_keys[0].value);
+        self.reserve(record);
+        Ok(())
+    }
+
+    /// In Zotero copies of a work often carry one key, as in a group: the
+    /// first keeps it and the next gets its own.
+    pub(crate) fn assign_shared(&mut self, record: &mut Record, observed: &Record) -> Result<(), EngineError> {
+        if record.citation_keys.is_empty() {
+            match observed.citation_key() {
+                Ok(Some(key)) if !self.taken(key) => Self::set(record, key.to_owned()),
+                _ => self.generate(record)?,
+            }
         }
         for claim in observed.lookup_keys().filter(|key| usable_citation_key(key)) {
-            if !record.answers_to(claim) {
-                if taken(claim) {
-                    if shared {
-                        continue;
-                    }
-                    return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::AmbiguousKey));
-                }
+            if !record.answers_to(claim) && !self.taken(claim) {
                 record.aliases.push(claim.to_owned());
             }
         }

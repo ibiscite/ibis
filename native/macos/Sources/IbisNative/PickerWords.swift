@@ -139,7 +139,6 @@ enum PickerWord {
     case noFormats
     case noLibrarySelected
     case noticeRestartAction
-    case ocrIdentity
     case ocrLanguage
     case ocrUnavailable
     case open
@@ -269,7 +268,6 @@ enum PickerWord {
     case syncAlertTitle
     case system
     case timedOut
-    case tipTitle
     case token
     case tryAgain
     case undo
@@ -1176,7 +1174,6 @@ enum PickerWords {
             .noFormats: "لا تنسيقات مطابقة",
             .noLibrarySelected: "مكتبة Ibis",
             .noticeRestartAction: "أعد التشغيل للتحديث",
-            .ocrIdentity: "يحتاج Windows إلى إصدار Ibis المُحزّم لقراءة الصور. اكتب ما تريد البحث عنه.",
             .ocrLanguage: "ثبّت التعرّف على النصوص للغتك في إعدادات Windows أو اكتب ما تريد البحث عنه.",
             .ocrUnavailable: "تعذّرت على Windows قراءة هذه الصورة. اكتب ما تريد البحث عنه.",
             .open: "افتح Ibis",
@@ -1306,7 +1303,6 @@ enum PickerWords {
             .syncAlertTitle: "تحتاج مزامنة المكتبة إلى مراجعة",
             .system: "النظام",
             .timedOut: "لم يردّ Ibis في الوقت المحدد.",
-            .tipTitle: "هل تعلم؟",
             .token: "الاستشهاد: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "حاول مجددًا",
             .undo: "تراجع",
@@ -2145,7 +2141,6 @@ enum PickerWords {
             .noFormats: "No matching formats",
             .noLibrarySelected: "Ibis Library",
             .noticeRestartAction: "Restart to Update",
-            .ocrIdentity: "Windows needs the packaged version of Ibis to read images. Type your search instead.",
             .ocrLanguage: "Install text recognition for your language in Windows Settings, or type your search.",
             .ocrUnavailable: "Windows couldn’t read this image. Type your search instead.",
             .open: "Open Ibis",
@@ -2275,7 +2270,6 @@ enum PickerWords {
             .syncAlertTitle: "Library sync needs attention",
             .system: "System",
             .timedOut: "Ibis didn’t answer in time.",
-            .tipTitle: "Did you know?",
             .token: "Citation: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "Try Again",
             .undo: "Undo",
@@ -3114,7 +3108,6 @@ enum PickerWords {
             .noFormats: "No hay formatos coincidentes",
             .noLibrarySelected: "Biblioteca de Ibis",
             .noticeRestartAction: "Reiniciar para actualizar",
-            .ocrIdentity: "Para leer imágenes, Windows necesita la versión empaquetada de Ibis. Escribe tu búsqueda.",
             .ocrLanguage: "Instala el reconocimiento de texto para tu idioma en Configuración de Windows o escribe tu búsqueda.",
             .ocrUnavailable: "Windows no pudo leer esta imagen. Escribe tu búsqueda.",
             .open: "Abrir Ibis",
@@ -3244,7 +3237,6 @@ enum PickerWords {
             .syncAlertTitle: "La sincronización necesita atención",
             .system: "Sistema",
             .timedOut: "Ibis no respondió a tiempo.",
-            .tipTitle: "¿Sabías que…?",
             .token: "Cita: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "Volver a intentar",
             .undo: "Deshacer",
@@ -4083,7 +4075,6 @@ enum PickerWords {
             .noFormats: "該当する形式はありません。",
             .noLibrarySelected: "Ibis ライブラリ",
             .noticeRestartAction: "再起動してアップデート",
-            .ocrIdentity: "画像を読み取るにはパッケージ版の Ibis が必要です。検索語を入力してください。",
             .ocrLanguage: "Windows の設定で言語に対応する文字認識をインストールするか、検索語を入力してください。",
             .ocrUnavailable: "Windows で画像を読み取れませんでした。検索語を入力してください。",
             .open: "Ibisを開く",
@@ -4213,7 +4204,6 @@ enum PickerWords {
             .syncAlertTitle: "ライブラリの同期を確認してください",
             .system: "システム",
             .timedOut: "Ibisから時間内に応答がありませんでした。",
-            .tipTitle: "ヒント",
             .token: "引用：\u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "再試行",
             .undo: "取り消す",
@@ -5052,7 +5042,6 @@ enum PickerWords {
             .noFormats: "没有匹配的格式",
             .noLibrarySelected: "Ibis 文献库",
             .noticeRestartAction: "重新启动以更新",
-            .ocrIdentity: "Windows 需要打包版 Ibis 才能识别图片。请手动输入搜索词。",
             .ocrLanguage: "请在 Windows 设置中安装适用于你的语言的文字识别功能，或手动输入搜索词。",
             .ocrUnavailable: "Windows 无法识别此图片。请手动输入搜索词。",
             .open: "打开 Ibis",
@@ -5182,7 +5171,6 @@ enum PickerWords {
             .syncAlertTitle: "文献库同步需要处理",
             .system: "跟随系统",
             .timedOut: "Ibis 未能及时响应。",
-            .tipTitle: "你知道吗？",
             .token: "引用：\u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "重试",
             .undo: "撤销",

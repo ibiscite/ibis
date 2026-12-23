@@ -950,6 +950,8 @@ rows! {
         PreviewText "preview/text": PreviewPageRequest => PreviewReply { action: PreviewText Direct, turn: Change, deadline: Read }
         /// Find matches in the next batch of pages.
         PreviewFind "preview/find": PreviewFindRequest => PreviewReply { action: PreviewFind Direct, turn: Change, deadline: Read }
+        /// Find where a printed page number leads.
+        PreviewGoTo "preview/go-to": PreviewGoToRequest => PreviewReply { action: PreviewGoTo Direct, turn: Change, deadline: Read }
         /// Select text or a region between two page points.
         PreviewSelect "preview/select": PreviewSelectRequest => PreviewReply { action: PreviewSelect Direct, turn: Change, deadline: Read }
         /// Cite, copy or open the current page or selection.

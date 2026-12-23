@@ -95,7 +95,14 @@ impl Work {
         let references = if problem.is_none() {
             self.engine.snapshot().ok().map(|snapshot| {
                 let count = crate::health::counts(&snapshot).values().sum();
-                self.words.counted("home-library-references", &[("count", count)])
+                let references = self.words.counted("home-library-references", &[("count", count)]);
+                match self.engine.unread_entries() {
+                    0 => references,
+                    unread => {
+                        let unread = self.words.counted("home-library-unread", &[("count", unread)]);
+                        format!("{references} · {unread}")
+                    }
+                }
             })
         } else {
             None
