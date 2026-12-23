@@ -37,7 +37,8 @@ final class PreviewReader: ObservableObject {
     @Published var query = ""
     @Published var showFind = false
     weak var findField: NSTextField?
-    @Published var showGo = false
+    /// Closing Go to Page also ends the search for a page.
+    @Published var showGo = false { didSet { if oldValue, !showGo { pageLookupTask?.cancel() } } }
     @Published var printed = "" {
         didSet { if printed != oldValue { goChoices = nil } }
     }
@@ -229,7 +230,6 @@ final class PreviewReader: ObservableObject {
             self.find(find, moveToFirst: request.handoff == nil)
         } else if reopening, request.handoff == nil, let printed = request.printed {
             self.printed = printed
-            showGo = true
             goToPrinted()
         }
         if let page = request.pendingCitation {
@@ -375,7 +375,9 @@ final class PreviewReader: ObservableObject {
                       self.printed.trimmingCharacters(in: .whitespacesAndNewlines) == label else { return }
                 switch found {
                 case .page(let page): self.goTo(page)
-                case .choose(let choices): self.goChoices = choices
+                case .choose(let choices):
+                    self.goChoices = choices
+                    self.showGo = true
                 }
             } catch {
                 if !Task.isCancelled { self?.status = pickerError(error) }

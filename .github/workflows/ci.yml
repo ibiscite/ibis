@@ -81,6 +81,14 @@ jobs:
         run: |
           cargo deny --locked check licenses
           cargo deny --locked --manifest-path native/linux/Cargo.toml check licenses
+      # Tests that need these fail here when one is missing.
+      - name: Install the tools the tests compare with
+        if: matrix.part == 'rust'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pandoc zsh fish
+          python3 scripts/pdfium.py linux-x64 --output "$RUNNER_TEMP/pdfium"
+          echo "IBIS_PDFIUM=$RUNNER_TEMP/pdfium/libpdfium.so" >> "$GITHUB_ENV"
       - run: scripts/dev.sh check ${{ matrix.part }}
       - name: Upload the checked engine replies
         if: matrix.part == 'rust'
@@ -115,6 +123,9 @@ jobs:
       - name: Build and run the native Mac tests
         timeout-minutes: 20
         run: scripts/dev.sh check native --skip-shell-replies
+      - name: Test the core's Mac code
+        timeout-minutes: 10
+        run: cargo test --locked -p ibis-native -p ibis-os -p ibis-sources
       # The native suite runs in parallel with Quick check. If this attempt's
       # capture is unavailable at replay time, the script captures locally.
       - name: Fetch checked engine replies from this attempt
@@ -136,7 +147,7 @@ jobs:
   windows:
     name: Build Windows
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -149,6 +160,8 @@ jobs:
       - name: Build Windows and check its contract, tray menus and picker commands
         shell: bash
         run: scripts/dev.sh check native
+      - name: Test the core's Windows code
+        run: cargo test --locked -p ibis-native -p ibis-native-ffi -p ibis-os -p ibis-sources
 
   linux:
     name: Build and test Linux

@@ -617,7 +617,7 @@ impl ZoteroSource {
         }
         resume.unwrap_or(start)
     }
-    fn publish_closed(
+    pub(crate) fn publish_closed(
         &mut self,
         snapshot: &closed::ClosedSnapshot,
         data: Option<&Path>,
@@ -3147,10 +3147,6 @@ mod tests {
     /// formats the same way.
     #[test]
     fn golden_items_read_from_a_closed_database_publish_the_local_api_records() {
-        if !cfg!(target_os = "macos") || std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
-            eprintln!("actual-reader goldens require disposable macOS CI; native local check skipped");
-            return;
-        }
         let fixture: Value =
             serde_json::from_str(include_str!("../../../fixtures/formatted/zotero/expected.json")).unwrap();
         let items = fixture["items"].as_array().unwrap().clone();
@@ -3160,7 +3156,7 @@ mod tests {
             &rusqlite::Connection::open(data.path().join("zotero.sqlite")).unwrap(),
             &items,
         );
-        let acquired = closed::ClosedReader::new(cache.path())
+        let acquired = closed::ClosedReader::for_fixture(cache.path())
             .read_selected(data.path(), vec![Library::User], Arc::new(|| false))
             .unwrap();
         let closed = ZoteroSource::default()
@@ -3182,11 +3178,7 @@ mod tests {
 
     #[test]
     #[allow(clippy::disallowed_methods)]
-    fn actual_closed_reader_matches_live_public_records_in_disposable_ci() {
-        if !cfg!(target_os = "macos") || std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
-            eprintln!("actual-reader parity requires disposable macOS CI; native local check skipped");
-            return;
-        }
+    fn a_closed_read_publishes_the_local_api_records() {
         let data = tempfile::tempdir().unwrap();
         let cache = tempfile::tempdir().unwrap();
         let db = rusqlite::Connection::open(data.path().join("zotero.sqlite")).unwrap();
@@ -3202,12 +3194,14 @@ mod tests {
         db.execute_batch("INSERT INTO items VALUES(17,1,'SYNTH002',1,1,'2020-01-01 00:00:00','2020-02-02 00:00:00'); INSERT INTO itemData VALUES(17,1,6);").unwrap();
         drop(db);
         let before = std::fs::read(data.path().join("zotero.sqlite")).unwrap();
-        let acquired = closed::ClosedReader::new(cache.path())
+        let acquired = closed::ClosedReader::for_fixture(cache.path())
             .read_selected(data.path(), vec![Library::User], Arc::new(|| false))
             .unwrap();
         // A completed source load must release its cache lease for another
         // process/reader, rather than retaining it for the app's lifetime.
-        closed::ClosedReader::new(cache.path()).read(data.path()).unwrap();
+        closed::ClosedReader::for_fixture(cache.path())
+            .read(data.path())
+            .unwrap();
         let mut closed = ZoteroSource::default();
         let closed_data = closed.publish_closed(&acquired, None, &|| false).unwrap().remove(0);
         let mut live = ZoteroSource::default();

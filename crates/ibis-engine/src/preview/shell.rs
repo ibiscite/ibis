@@ -440,12 +440,7 @@ impl Shell {
                         value: view.go_to(printed, count),
                     });
                 }
-                let work = PreviewWork::Inspect {
-                    start: 1,
-                    end: count,
-                    text: false,
-                };
-                (work, ReplyTo::GoTo(printed.to_owned()))
+                (PreviewWork::Shown, ReplyTo::GoTo(printed.to_owned()))
             }
             ShellMethod::PreviewSelect => {
                 let mut select: Select = decode(params)?;
@@ -922,7 +917,9 @@ impl Shell {
                     .as_ref()
                     .and_then(|places| places.reader_place(&source.place_key(), &info.revision));
                 view.offset = remembered.and_then(|(_, offset)| offset);
-                view.shown = info.shown.clone();
+                if let Some(labels) = info.shown.clone() {
+                    view.show(labels);
+                }
                 let (named, choose) = match requested.filter(|_| info.at.is_none()) {
                     Some(printed) => match view.go_to(&printed, info.pages) {
                         PreviewGoTo::Page { page } => (Some(page), None),
@@ -1111,13 +1108,9 @@ impl Shell {
                 }
                 Ok(reply)
             }
-            (ReplyTo::GoTo(printed), PreviewResult::Inspected(pages)) => {
+            (ReplyTo::GoTo(printed), PreviewResult::Shown(labels)) => {
                 let count = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
-                let mut shown = vec![None; count as usize];
-                for (page, _) in pages {
-                    shown[page.page as usize - 1] = page.label;
-                }
-                view.shown = Some(shown);
+                view.show(labels);
                 Ok(Reply::GoTo {
                     value: view.go_to(&printed, count),
                 })
@@ -1373,10 +1366,24 @@ impl View {
     /// Keeps a page that was read. A label it shares changes how those pages show.
     fn keep(&mut self, info: PageInfo) {
         if let Some(label) = &info.label {
-            let pages = self.labeled.entry(label.clone()).or_default();
-            self.renumbered |= pages.insert(info.page) && pages.len() > 1;
+            self.share(info.page, label);
         }
         self.pages.insert(info.page, info);
+    }
+
+    fn share(&mut self, page: u32, label: &str) {
+        let pages = self.labeled.entry(label.to_owned()).or_default();
+        self.renumbered |= pages.insert(page) && pages.len() > 1;
+    }
+
+    /// Keeps the number every page shows.
+    fn show(&mut self, labels: Vec<Option<String>>) {
+        for (page, label) in (1..).zip(&labels) {
+            if let Some(label) = label {
+                self.share(page, label);
+            }
+        }
+        self.shown = Some(labels);
     }
 
     /// Answers with a page, and keeps what the window now shows for it.

@@ -6863,6 +6863,11 @@
                 "help": null,
                 "hidden": false
               },
+              "elvish": {
+                "aliases": [],
+                "help": null,
+                "hidden": false
+              },
               "fish": {
                 "aliases": [],
                 "help": null,

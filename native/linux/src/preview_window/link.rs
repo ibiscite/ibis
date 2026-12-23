@@ -323,7 +323,25 @@ pub(super) async fn present(reader: Rc<Reader>, window: &adw::ApplicationWindow,
             {
                 error.to_string()
             }
-            _ => word("picker-native-request-failed"),
+            Err(_)
+            | Ok(
+                Reply::Link { .. }
+                | Reply::Linked { .. }
+                | Reply::Empty {}
+                | Reply::Started { .. }
+                | Reply::Cancelled {}
+                | Reply::Open { .. }
+                | Reply::Page { .. }
+                | Reply::Tile { .. }
+                | Reply::Outline { .. }
+                | Reply::Hits { .. }
+                | Reply::GoTo { .. }
+                | Reply::Text { .. }
+                | Reply::Selection { .. }
+                | Reply::Effect { .. }
+                | Reply::Keys { .. }
+                | Reply::Words { .. },
+            ) => word("picker-native-request-failed"),
         };
         if cancel {
             return false;

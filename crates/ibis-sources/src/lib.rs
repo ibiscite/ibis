@@ -372,5 +372,7 @@ impl ParsedLibrary {
     }
 }
 
+#[cfg(test)]
+mod shared_library_tests;
 pub mod zotero_source;
 pub mod zotero_web;
