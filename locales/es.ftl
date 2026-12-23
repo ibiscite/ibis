@@ -2720,6 +2720,11 @@ home-library-references = { $count ->
     [many] { $count } referencias
    *[other] { $count } referencias
 }
+home-library-unread = { $count ->
+    [one] No se puede leer una entrada
+    [many] No se pueden leer { $count } entradas
+   *[other] No se pueden leer { $count } entradas
+}
 home-library-checked-days = { $count ->
     [one] Comprobada ayer
     [many] Comprobada hace { $count } días

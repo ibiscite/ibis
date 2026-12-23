@@ -2655,6 +2655,9 @@ home-library-checked-today = 今日チェック済み
 home-library-references = { $count ->
    *[other] 参考文献 { $count } 件
 }
+home-library-unread = { $count ->
+   *[other] { $count } 件の項目を読み取れません
+}
 home-library-checked-days = { $count ->
    *[other] { $count } 日前にチェック済み
 }

@@ -2477,6 +2477,9 @@ home-library-checked-today = 今天已检查
 home-library-references = { $count ->
    *[other] { $count } 条参考文献
 }
+home-library-unread = { $count ->
+   *[other] { $count } 个条目无法读取
+}
 home-library-checked-days = { $count ->
    *[other] { $count } 天前已检查
 }
