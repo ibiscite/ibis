@@ -4227,18 +4227,11 @@ impl Picker {
                         && picker.input_revision.get() == input_revision
                         && !picker.composing.get()
                         && started.elapsed() < Duration::from_millis(PASTE_DEADLINE_MS);
-                    let copied = current
-                        && grant.editor.as_ref().is_none_or(|editor| editor.copy)
-                        && !text.contains('\0')
-                        && picker
-                            .search
-                            .clipboard()
-                            .set_content(Some(&citation_content(
-                                &text,
-                                grant.html.as_deref(),
-                                grant.rtf.as_deref(),
-                            )))
-                            .is_ok();
+                    let written =
+                        (current && grant.editor.as_ref().is_none_or(|editor| editor.copy) && !text.contains('\0'))
+                            .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))
+                            .filter(|content| picker.search.clipboard().set_content(Some(content)).is_ok());
+                    let copied = written.is_some();
                     let sent = grant.destination_send.is_some();
                     let accepted = copied || current && grant.plan.action == DeliveryAction::SendToEditor;
                     if accepted || sent {
@@ -4276,7 +4269,7 @@ impl Picker {
                         hid = true;
                         receipt_presentation = picker.presentation.get();
                     }
-                    if copied
+                    if let Some(content) = written
                         && pasting
                         && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
                     {
@@ -4292,6 +4285,7 @@ impl Picker {
                             .focus
                             .paste(
                                 &display,
+                                &content,
                                 keyboard.as_deref(),
                                 started + Duration::from_millis(PASTE_DEADLINE_MS),
                                 picker.keep_open.get(),

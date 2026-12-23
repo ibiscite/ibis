@@ -1027,13 +1027,33 @@ def x11_paste(binary):
                 output("xdotool", "windowminimize", "--sync", window)
                 editor_window = wait(lambda: output("xdotool", "search", "--onlyvisible", "--pid", str(writer.pid),
                                                     "--name", "^Invented editor$"), "the editor did not open")
+
+                def open_for_paste():
+                    output("xdotool", "windowactivate", "--sync", editor_window)
+                    subprocess.run([binary], env=environment, check=True, timeout=5)
+                    output("xdotool", "windowactivate", "--sync", window)
+                    frame = wait(lambda: named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker did not reopen")
+                    type_text("Synthetic signals")
+                    wait(lambda: named(frame, "Paste into the previous app", pyatspi.ROLE_PUSH_BUTTON),
+                         "the picker did not offer automatic paste into the captured X11 window")
+                    return frame
+
+                # Delay focus, not the engine. Another app takes the clipboard
+                # between the real write and the editor regaining the keyboard.
+                open_for_paste()
+                output("xdotool", "windowminimize", "--sync", editor_window)
+                key("Return")
+                wait(lambda: clipboard() == expected.encode(), "missing handoff citation")
+                replacement = b"replacement during handoff"
+                subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=replacement,
+                               check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
                 output("xdotool", "windowactivate", "--sync", editor_window)
-                subprocess.run([binary], env=environment, check=True, timeout=5)
-                output("xdotool", "windowactivate", "--sync", window)
-                frame = wait(lambda: named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker did not reopen")
-                type_text("Synthetic signals")
-                wait(lambda: named(frame, "Paste into the previous app", pyatspi.ROLE_PUSH_BUTTON),
-                     "the picker did not offer automatic paste into the captured X11 window")
+                time.sleep(1.6)  # Beyond the 1.5 s paste deadline.
+                assert clipboard() == replacement, "Ibis overwrote a newer copy"
+                assert not editor_text(), "Ctrl+V pasted the replacement instead of refusing"
+                print("A different clipboard owner during handoff left the editor empty.")
+
+                frame = open_for_paste()
                 before = clipboard()
                 key("ctrl+a")
                 type_text("zznosuchwork")
@@ -1247,7 +1267,7 @@ if __name__ == "__main__":
     parser.add_argument("binary", type=Path)
     parser.add_argument("--desktop", choices=("x11", "kde", "hyprland"), default="x11")
     parser.add_argument("--shortcut", help="the assigned Wayland shortcut, such as Meta+Shift+Y")
-    parser.add_argument("--paste", action="store_true", help="also grant and exercise Wayland paste")
+    parser.add_argument("--paste", action="store_true", help="test only X11 paste or also grant and exercise Wayland paste")
     parser.add_argument("--first-citation", action="store_true",
                         help="run Welcome, sample practice, and plain-editor delivery")
     args = parser.parse_args()
@@ -1268,6 +1288,9 @@ if __name__ == "__main__":
                 ["xclip", "-selection", "clipboard", "-in"], input="clipboard sentinel", text=True, check=True,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
             )
+            if args.paste:
+                x11_paste(build)
+                raise SystemExit(0)
             if not args.first_citation:
                 exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4", restart=True)
                 exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")

@@ -126,7 +126,18 @@ internal static class NativePaste
         PeerOpen open = _ => engineHoldsGrant();
         try
         {
+#if DEBUG
+            // The qualification editor must be able to replace the clipboard
+            // after focus returns but before the real native check runs.
+            string? gate = WindowsLoginItem.TestProfile ? Environment.GetEnvironmentVariable("IBIS_CHECK_HANDOFF") : null;
+            if (gate != null)
+                SpinWait.SpinUntil(() => !File.Exists(gate), 750);
+#endif
             var result = (Delivery)ibis_native_paste(receipt, Marshal.GetFunctionPointerForDelegate(open), 0);
+#if DEBUG
+            if (gate != null)
+                File.WriteAllText(gate + ".result", result.ToString());
+#endif
             return result switch
             {
                 Delivery.Pasted => new DeliveryEffectPasteSent(),
