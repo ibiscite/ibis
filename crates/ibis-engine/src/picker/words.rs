@@ -67,7 +67,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("commands", "picker-commands"),
         ("citationLabel", "picker-peek-citation"),
         ("peekKey", "picker-peek-key"),
-        ("tipTitle", "picker-tip-card-title"),
         ("copied", "picker-copied"),
         ("useOwnLibrary", "picker-use-own-library"),
         ("resetPosition", "picker-native-reset-position"),

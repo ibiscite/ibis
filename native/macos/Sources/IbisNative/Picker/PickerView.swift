@@ -53,12 +53,16 @@ struct PickerView: View {
                         .anchor(.emptyBody)
                         .anchor(.results)
                 }
+                Spacer(minLength: 0)
             } else if store.showsList {
+                // The layout gives the list what search and footer leave. A height worked out
+                // from their measured sizes could feed back into those sizes.
                 ResultsList(store: store)
-                    .frame(height: store.resultsHeight)
+                    .frame(minHeight: store.firstRowHeight, maxHeight: .infinity)
                     .anchor(.results)
+            } else {
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
             VStack(spacing: 0) {
                 // Outside the list, so a long list never scrolls the card away from its row.
                 if store.showsList, let row = store.flaggedRow, let flag = row.flag {
@@ -133,9 +137,6 @@ struct PickerView: View {
             if store.showsSearchOptions {
                 PickerSearchOptions(store: store, focus: $focusedControl)
             }
-            if let problem = store.clientProblem {
-                problemLine(problem)
-            }
             if let readsAs = store.readsAs, store.scopeSuggestions.isEmpty {
                 Text(readsAs).macTextStyle(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     .measured("readsAs")
@@ -162,34 +163,6 @@ struct PickerView: View {
             }
         }
         .padding(.bottom, scale.spacing)
-    }
-
-    private func problemLine(_ problem: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: scale.spacing) {
-            PickerIconLine(symbol: "exclamationmark.circle", name: "problem") {
-                VStack(alignment: .leading, spacing: scale.tightSpacing) {
-                    Text(problem)
-                    HStack {
-                        ForEach(store.screenRecordingFixes, id: \.self) { fix in
-                            let perform = { store.runFix(fix) }
-                            Button(PickerWords.text(fix == .useCopiedScreenshot ? .useCopiedScreenshot : .allowScreenRecording),
-                                   action: perform)
-                                .buttonStyle(.bordered)
-                                .pickerKeyboardFocus(activate: perform)
-                                .focused($focusedControl, equals: .clientFix(fix))
-                        }
-                    }
-                    .controlSize(scale.cardControlSize)
-                }
-                if let recovery = store.clientRecovery {
-                    Button(PickerWords.text(recovery.word), action: recovery.perform).buttonStyle(.bordered)
-                }
-            }
-            RowButton(symbol: "xmark", label: .dismissNotice, ink: .secondary, animatesSymbol: false,
-                      perform: store.dismissClientProblem)
-        }
-        .macTextStyle(.subheadline)
-        .padding(.horizontal, scale.inset)
     }
 
     private func highlightCard(_ highlight: PickerSuggestion) -> some View {
@@ -858,23 +831,6 @@ private struct EmptyStateView: View {
         case .noMatches: "magnifyingglass"
         case .newLibrary: "tray"
         }
-    }
-}
-
-/// The day's "Did you know?" tip: gone on typing, dismissed with one click.
-struct PickerTipCard: View {
-    let notice: PickerNotice
-    @ObservedObject var store: PickerStore
-
-    var body: some View {
-        PickerStateCard(symbol: "lightbulb", title: PickerWords.text(.tipTitle), line: notice.text,
-                        primary: notice.command.map { command in
-                            .init(title: notice.actionLabel ?? store.title(command), enabled: store.canRun(command)) {
-                                store.run(command)
-                            }
-                        },
-                        dismiss: { store.dismissNotice(notice) })
-            .onChange(of: notice.opening, initial: true) { _, _ in store.noticeShown(notice) }
     }
 }
 

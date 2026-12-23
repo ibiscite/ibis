@@ -507,7 +507,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let opening = size ?? openingSize(on: display)
         let next = placement.open(on: display, size: opening, header: MacLayout.initialHeight,
                                   restore: restore, inset: CGFloat(LayoutTokens.pickerInset),
-                                  placement: store.pickerPlacement, tallest: opening.height)
+                                  placement: store.pickerPlacement)
         store.limitHeight(to: next.height)
         setFrame(next, display: true)
     }
@@ -517,7 +517,6 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         guard shown, let display = placement.display else { return }
         let size = openingSize(on: display)
         let inset = CGFloat(LayoutTokens.pickerInset)
-        placement.allow(tallest: size.height, width: size.width, inset: inset)
         guard let next = placement.fit(frame, size: size, inset: inset) else { return }
         store.limitHeight(to: next.height)
         if frame != next { setFrame(next, display: true) }
