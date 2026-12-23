@@ -816,7 +816,7 @@ public sealed partial class PreviewWindow
             }
             uint physical = place.Page;
             ulong? selectionId = action is "copy" or "copy-with-citation" or "cite" or "share" ? selection?.Id : null;
-            var reply = await engine.ActionReply(opened.Doc, action, physical, TypedPages(action), selectionId, lifetime.Token);
+            var reply = await engine.ActionReply(opened.Doc, action, physical, new(pages.Text, filledPages), selectionId, lifetime.Token);
             if (lifetime.IsCancellationRequested || !opened.SameHandle(document))
                 return;
             if (reply is PreviewWireReplyLinked linked && linked.Doc == opened.Doc)

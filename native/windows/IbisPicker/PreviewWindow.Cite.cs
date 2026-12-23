@@ -10,7 +10,8 @@ public sealed partial class PreviewWindow
 {
     private readonly TextBox pages = new() { Width = 110, MaxLength = 128, VerticalAlignment = VerticalAlignment.Center };
     private readonly HyperlinkButton since = new() { Visibility = Visibility.Collapsed };
-    private string filledPages = "";
+    /// Null until the page has loaded.
+    private string? filledPages;
 
     private void AddPages()
     {
@@ -19,8 +20,7 @@ public sealed partial class PreviewWindow
         AutomationProperties.SetAutomationId(pages, "PreviewPages");
         ToolTipService.SetToolTip(since, Word("preview-since-cited"));
         AutomationProperties.SetHelpText(since, Word("preview-since-cited"));
-        since.Click += (_, _) => pages.Text = (string)since.Content;
-        pages.TextChanged += (_, _) => OfferSince();
+        since.Click += (_, _) => _ = RunAction("cite-through");
         Toolbar.PrimaryCommands.Add(new AppBarElementContainer
         {
             VerticalContentAlignment = VerticalAlignment.Center,
@@ -33,27 +33,14 @@ public sealed partial class PreviewWindow
 
     private void FillPages(bool again)
     {
-        string known = selection?.Pages ?? page?.Label ?? "";
-        if (again || pages.Text == filledPages)
-            pages.Text = known;
+        string? known = selection?.Pages ?? (page?.Page == place.Page ? page.Label ?? "" : null);
+        if (again || pages.Text == (filledPages ?? ""))
+            pages.Text = known ?? "";
         filledPages = known;
-        OfferSince();
-    }
-
-    /// The pages from the last citation through this one.
-    private void OfferSince()
-    {
+        // The pages from the last citation through this one.
         string? through = selection is null ? page?.Through : null;
         since.Content = through ?? "";
-        since.Visibility = through is null || through == pages.Text ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    /// Left out, the core cites the number it has.
-    private string? TypedPages(string action)
-    {
-        bool unread = selection is null && page?.Page != place.Page;
-        bool filled = pages.Text == filledPages && pages.Text.Length > 0;
-        return action is "cite" or "cite-through" or "copy-with-citation" && !unread && !filled ? pages.Text : null;
+        since.Visibility = through is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void AskPages(string problem)

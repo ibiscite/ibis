@@ -15,9 +15,9 @@ use ibis_core::contract::preview::{
 use ibis_engine::preview::PageInfo;
 use ibis_engine::preview::contract::{
     PreviewActRequest, PreviewAction as Action, PreviewCatalogueRequest, PreviewDocRequest, PreviewFindRequest,
-    PreviewGoTo, PreviewGoToRequest, PreviewOpenRequest, PreviewPageChoices, PreviewPageRequest, PreviewPlaceRequest,
-    PreviewPoint, PreviewReleaseRequest, PreviewReview, PreviewSelectRequest, PreviewSelectionMode,
-    PreviewTargetRequest,
+    PreviewGoTo, PreviewGoToRequest, PreviewOpenRequest, PreviewPageChoices, PreviewPageField, PreviewPageRequest,
+    PreviewPlaceRequest, PreviewPoint, PreviewReleaseRequest, PreviewReview, PreviewSelectRequest,
+    PreviewSelectionMode, PreviewTargetRequest,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -2121,7 +2121,7 @@ impl Reader {
             PreviewActRequest {
                 page: Some(self.place.get().page),
                 selection,
-                printed: self.typed_pages(action),
+                pages: Some(self.page_field()),
                 ..PreviewActRequest::new(doc, action)
             },
             false,

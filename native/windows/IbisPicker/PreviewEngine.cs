@@ -162,15 +162,15 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
             _ => throw InvalidReply(),
         };
 
-    internal async Task<PreviewWireEffect> Act(ulong doc, string action, uint? page, string? printed, ulong? selection,
+    internal async Task<PreviewWireEffect> Act(ulong doc, string action, uint? page, PreviewWirePageField? pages, ulong? selection,
         CancellationToken token, string? note = null, PreviewWireReview? review = null) =>
-        await ActionReply(doc, action, page, printed, selection, token, note, review) is PreviewWireReplyEffect result
+        await ActionReply(doc, action, page, pages, selection, token, note, review) is PreviewWireReplyEffect result
             ? result.Value : throw InvalidReply();
 
-    internal Task<PreviewWireReply> ActionReply(ulong doc, string action, uint? page, string? printed, ulong? selection,
+    internal Task<PreviewWireReply> ActionReply(ulong doc, string action, uint? page, PreviewWirePageField? pages, ulong? selection,
         CancellationToken token, string? note = null, PreviewWireReview? review = null) =>
         PreviewActAsync(new(PreviewWireActionConverter.Parse(action) ?? throw InvalidReply(),
-            doc, Page: page, Printed: printed, Selection: selection, Note: note, Review: review), token);
+            doc, Page: page, Pages: pages, Selection: selection, Note: note, Review: review), token);
 
     internal Task<PreviewWireReply> Link(PreviewWireLinkRequest request) =>
         PreviewLinkAsync(request, CancellationToken.None);

@@ -86,10 +86,10 @@ final class EngineClientTests: XCTestCase {
                 *'"action":"passages"'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"passages","pages":[],"text":""}}' ;;
                 *'"action":"resume"'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"added"}}' ;;
                 *'"doc":2'*) result='{"kind":"link","value":{"cancel_label":"Cancel","confirm_enabled":true,"confirm_label":"Link","count_label":"","create_enabled":true,"create_label":"Create","create_selected":true,"doc":2,"empty":"","query":"","rows":[],"search_label":"Find","title":"Link","turn":1}}' ;;
-                *'"printed":"xiv"'*)
+                *'"text":"xiv"'*)
                   touch remembered
                   result='{"kind":"effect","relabeled":[{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","indicator":"xiv","description":"Page xiv"}],"value":{"kind":"added"}}' ;;
-                *'"printed":"chap."'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"page","problem":"Not a page number"}}' ;;
+                *'"text":"chap."'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"page","problem":"Not a page number"}}' ;;
                 *) exit 6 ;;
               esac ;;
             *cancel.pdf*)
@@ -156,6 +156,11 @@ final class EngineClientTests: XCTestCase {
         reader.pages = "xiv-xv"
         reader.move(to: PreviewPlace(page: 8))
         XCTAssertEqual(reader.pages, "")
+        // Quick Look opens a page without a number here: it asks, and cites nothing yet.
+        reader.applyOpen(PreviewOpenRequest(target: request.target, asksPage: true), find: nil, reopening: true)
+        XCTAssertEqual(reader.pagesWanted, 2)
+        XCTAssertEqual(reader.status, PickerWords.text(.readerPrintedTip))
+        XCTAssertEqual(added, 1)
     }
 
     @MainActor

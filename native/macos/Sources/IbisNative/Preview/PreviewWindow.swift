@@ -26,7 +26,8 @@ final class PreviewReader: ObservableObject {
     }
     /// The page field beside Cite. What a person types stays until the page or the selection changes.
     @Published var pages = ""
-    private var filledPages = ""
+    /// Nil until the page has loaded.
+    private var filledPages: String?
     /// Goes up when Cite needs something typed there.
     @Published private(set) var pagesWanted = 0
     @Published private var savedMarks: [PreviewWireSelectionPage] = []
@@ -481,8 +482,8 @@ final class PreviewReader: ObservableObject {
     }
 
     private func fillPages(again: Bool = false) {
-        let known = selection?.pages ?? pageInfo[current.page]?.label ?? ""
-        if again || pages == filledPages { pages = known }
+        let known = selection?.pages ?? pageInfo[current.page].map { $0.label ?? "" }
+        if again || pages == (filledPages ?? "") { pages = known ?? "" }
         filledPages = known
     }
 
@@ -491,7 +492,7 @@ final class PreviewReader: ObservableObject {
         pagesWanted += 1
     }
 
-    /// The pages from the last citation through this one, for the page field.
+    /// The pages from the last citation through this one.
     var throughPages: String? { selection == nil ? pageInfo[current.page]?.through : nil }
 
     func cite() { act(.cite, withSelection: true) }
@@ -501,13 +502,11 @@ final class PreviewReader: ObservableObject {
         guard let document, actTask == nil, linking == nil else { return }
         let selected = withSelection ? selection?.id : mark
         let page = current.page
-        // Left out, the core cites the number it has. Quick Look has no field, so it always leaves it out.
-        let cites = [.cite, .citeThrough, .copyWithCitation].contains(action)
-        let filled = pages == filledPages && (!pages.isEmpty || (selection == nil && pageInfo[page] == nil))
-        let typed = cites && !compactOpening && !filled ? pages : nil
+        // Quick Look has no page field.
+        let field = compactOpening ? nil : PreviewWirePageField(filled: filledPages, text: pages)
         actTask = Task { [weak self, client] in
             do {
-                let reply = try await client.act(action, page: page, printed: typed,
+                let reply = try await client.act(action, page: page, field: field,
                                                   selection: selected, note: note, review: review, in: document.doc)
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 self.actTask = nil
@@ -655,7 +654,7 @@ final class PreviewReader: ObservableObject {
         if (window?.firstResponder as? NSTextInputClient)?.hasMarkedText() == true { return false }
         let modifiers = event.modifierFlags.intersection([.option, .shift, .command, .control])
         if showFind, !showGo, (event.keyCode == 36 || event.keyCode == 76),
-           (window?.firstResponder as? NSTextView)?.isFieldEditor == true,
+           let findField, (window?.firstResponder as? NSTextView)?.delegate === findField,
            modifiers.isEmpty || modifiers == .shift {
             stepMatch(modifiers == .shift ? -1 : 1)
             return true
@@ -982,8 +981,8 @@ private struct PreviewCitePages: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.gapTight) {
-            if let through = reader.throughPages, through != reader.pages {
-                Button(through) { reader.pages = through }
+            if let through = reader.throughPages {
+                Button(through) { reader.act(.citeThrough) }
                     .buttonStyle(.link)
                     .help(reader.word("since-cited"))
                     .accessibilityHint(reader.word("since-cited"))

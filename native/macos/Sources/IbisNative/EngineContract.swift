@@ -5479,8 +5479,8 @@ struct PreviewWireActRequest: Codable, Hashable, Sendable {
     let doc: UInt64
     let note: String?
     let page: UInt64?
+    let pages: PreviewWirePageField?
     let printPages: [UInt64]?
-    let printed: String?
     let review: PreviewWireReview?
     let selection: UInt64?
 
@@ -5489,8 +5489,8 @@ struct PreviewWireActRequest: Codable, Hashable, Sendable {
         case doc = "doc"
         case note = "note"
         case page = "page"
+        case pages = "pages"
         case printPages = "print_pages"
-        case printed = "printed"
         case review = "review"
         case selection = "selection"
     }
@@ -5861,6 +5861,11 @@ struct PreviewWirePageChoice: Codable, Hashable, Sendable {
 struct PreviewWirePageChoices: Codable, Hashable, Sendable {
     let choices: [PreviewWirePageChoice]
     let message: String
+}
+
+struct PreviewWirePageField: Codable, Hashable, Sendable {
+    let filled: String?
+    let text: String
 }
 
 struct PreviewWirePageReply: Codable, Hashable, Sendable {

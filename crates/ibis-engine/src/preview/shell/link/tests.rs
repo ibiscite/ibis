@@ -495,7 +495,11 @@ fn an_answer_sends_every_page_whose_number_it_changed() {
     assert_eq!(view.range(3, 3), None);
     // Once a page is cited, every other page can continue from it.
     view.labels = Some(vec![]);
-    view.cited(Some(1));
+    let made = Made {
+        start: Some(1),
+        learned: None,
+    };
+    view.cited(made, &mut f.context());
     changed(&mut view);
     let through = |view: &View| [1, 2, 3].map(|page| view.served[&page].through.clone());
     assert_eq!(
@@ -1266,7 +1270,10 @@ fn citing_through_keeps_the_start_and_a_typed_number_is_the_pages() {
     let mut call = |action, page, printed: Option<&str>| {
         let mut act = Act::new(1, action);
         act.page = Some(page);
-        act.printed = printed.map(Into::into);
+        act.pages = printed.map(|text| PreviewPageField {
+            text: text.into(),
+            filled: Some(String::new()),
+        });
         let params = serde_json::to_value(act).unwrap();
         match shell.call(ShellMethod::PreviewAct, params, f.context())? {
             Reply::Started { job } => {
@@ -1302,9 +1309,14 @@ fn citing_through_keeps_the_start_and_a_typed_number_is_the_pages() {
     assert!(refused(call(Action::CiteThrough, 8, None).unwrap()));
     let text = copied(call(Action::CiteThrough, 8, Some("viii")).unwrap());
     assert!(text.contains("pp. ii–viii"), "{text}");
-    // The same pages in the field are the same as citing through.
-    let text = copied(call(Action::Cite, 5, Some("ii-v")).unwrap());
-    assert!(text.contains("pp. ii–v"), "{text}");
+    // A quotation needs a page, and a number that was refused teaches nothing.
+    assert!(refused(call(Action::CopyWithCitation, 9, Some("")).unwrap()));
+    assert!(refused(call(Action::Cite, 9, None).unwrap()));
+    // A number read off the page can be corrected.
+    assert!(copied(call(Action::Cite, 8, Some("ix")).unwrap()).contains("p. ix"));
+    assert!(copied(call(Action::Cite, 8, None).unwrap()).contains("p. ix"));
+    assert!(copied(call(Action::Cite, 8, Some("viii")).unwrap()).contains("p. viii"));
+    assert!(copied(call(Action::Cite, 2, None).unwrap()).contains("p. ii"));
     let text = copied(call(Action::CiteThrough, 8, None).unwrap());
     assert!(text.contains("pp. ii–viii"), "{text}");
     // A citation that failed is not one to cite through from.
@@ -1318,4 +1330,49 @@ fn citing_through_keeps_the_start_and_a_typed_number_is_the_pages() {
     assert!(copied(call(Action::Cite, 5, None).unwrap()).contains("p. v"));
     let text = copied(call(Action::CiteThrough, 2, None).unwrap());
     assert!(text.contains("pp. ii–v"), "{text}");
+}
+
+#[test]
+fn the_pdfs_own_number_is_cited_as_printed_and_never_changed() {
+    let f = Fixture::new("");
+    let (mut view, _) = f.create();
+    Arc::make_mut(view.info.as_mut().unwrap()).pages = 2;
+    // Neither a verse nor an empty page.
+    view.labels = Some(vec![Some("V.5".into()), Some("P".into())]);
+    for (page, label) in [(1, "V.5"), (2, "P")] {
+        let mut act = Act::new(1, Action::Cite);
+        act.page = Some(page);
+        let text = copied(view.act(act.clone(), &mut f.context()).unwrap());
+        assert!(text.contains(&format!("p. {label}")), "{text}");
+        act.pages = Some(PreviewPageField {
+            text: "40".into(),
+            filled: Some(label.into()),
+        });
+        assert!(copied(view.act(act, &mut f.context()).unwrap()).contains("p. 40"));
+        assert_eq!(view.label(page).as_deref(), Some(label));
+    }
+}
+
+#[test]
+fn an_untouched_page_field_is_the_number_the_page_has() {
+    let typed = |text: &str, filled: Option<&str>| {
+        PreviewPageField {
+            text: text.into(),
+            filled: filled.map(Into::into),
+        }
+        .typed()
+        .map(str::to_owned)
+    };
+    for (text, filled) in [("", None), ("12", Some("12"))] {
+        assert_eq!(typed(text, filled), None);
+    }
+    for (text, filled) in [
+        ("13", None),
+        ("13", Some("12")),
+        ("13", Some("")),
+        ("", Some("12")),
+        ("", Some("")),
+    ] {
+        assert_eq!(typed(text, filled).as_deref(), Some(text));
+    }
 }

@@ -5383,8 +5383,8 @@ public sealed partial record PreviewWireActRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("page")] ulong? Page = null,
+    [property: JsonPropertyName("pages")] PreviewWirePageField? Pages = null,
     [property: JsonPropertyName("print_pages")] ulong[]? PrintPages = null,
-    [property: JsonPropertyName("printed")] string? Printed = null,
     [property: JsonPropertyName("review")] PreviewWireReview? Review = null,
     [property: JsonPropertyName("selection")] ulong? Selection = null);
 
@@ -5640,6 +5640,10 @@ public sealed partial record PreviewWirePageChoice(
 public sealed partial record PreviewWirePageChoices(
     [property: JsonPropertyName("choices"), JsonRequired] PreviewWirePageChoice[] Choices,
     [property: JsonPropertyName("message"), JsonRequired] string Message);
+
+public sealed partial record PreviewWirePageField(
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("filled")] string? Filled = null);
 
 public sealed partial record PreviewWirePageReply(
     [property: JsonPropertyName("description"), JsonRequired] string Description,
