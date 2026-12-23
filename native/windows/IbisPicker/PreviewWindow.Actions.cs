@@ -192,6 +192,7 @@ public sealed partial class PreviewWindow
             case "cite-page" when CanCite: _ = RunAction("cite"); break;
             case "cite-through-page" when CanCite: _ = CiteThrough(); break;
             case "sidebar": ToggleSidebar(); break;
+            case "print" when print.IsEnabled: _ = Print(); break;
             case "back": MoveHistory(back, forward); break;
             case "forward": MoveHistory(forward, back); break;
             default: return false;
@@ -204,7 +205,18 @@ public sealed partial class PreviewWindow
     private void ZoomTo(double factor)
     {
         zoom.ManualZoom();
-        Viewport.ChangeView(null, null, (float)Math.Clamp(factor, 0.25, 4), disableAnimation: true);
+        float to = (float)Math.Clamp(factor, 0.25, 4);
+        double middle = Viewport.ViewportWidth / 2;
+        ShowPlace((Viewport.HorizontalOffset + middle) / Viewport.ZoomFactor * to - middle, to);
+    }
+
+    private bool resizing;
+
+    /// <summary>Changes the size and keeps the reader at the same line of the same page.</summary>
+    private void ShowPlace(double x, float factor)
+    {
+        double y = (PageTop(place.Page) - PageGap + place.Y * DipPerMillipoint) * factor;
+        resizing = Viewport.ChangeView(Math.Max(0, x), Math.Max(0, y), factor, disableAnimation: true);
     }
 
     private void FitWidth()
@@ -212,9 +224,7 @@ public sealed partial class PreviewWindow
         if (page is null || document is null || Viewport.ViewportWidth <= 2 * PageGap)
             return;
         var factor = zoom.FitWidth(Viewport.ViewportWidth - 2 * PageGap, PageWidth(place.Page));
-        var y = (PageTop(place.Page) - PageGap + place.Y * DipPerMillipoint) * factor;
-        var x = Math.Max(0, (Strip.Width * factor - Viewport.ViewportWidth) / 2);
-        Viewport.ChangeView(x, Math.Max(0, y), factor, disableAnimation: true);
+        ShowPlace((Strip.Width * factor - Viewport.ViewportWidth) / 2, factor);
     }
 
     private void StepPage(int delta)

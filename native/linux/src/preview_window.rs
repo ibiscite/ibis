@@ -1306,6 +1306,7 @@ impl Reader {
                     reader.act_with_range(Action::Cite, reader.cited_page.get());
                 }
                 Some("sidebar") => reader.split.set_show_sidebar(!reader.split.shows_sidebar()),
+                Some("print") if reader.print.is_sensitive() => reader.print(),
                 Some("back") => reader.history(true),
                 Some("forward") => reader.history(false),
                 _ => match (key, modifiers) {

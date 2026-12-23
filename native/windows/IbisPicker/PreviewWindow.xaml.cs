@@ -550,6 +550,13 @@ public sealed partial class PreviewWindow : Window
                 _ = DrawTiles();
             return;
         }
+        // Several pages can fit after zooming out. The page being read stays the page.
+        if (resizing)
+        {
+            resizing = false;
+            _ = DrawTiles();
+            return;
+        }
 
         double offset = Viewport.VerticalOffset / Viewport.ZoomFactor + PageGap;
         uint number = PageAt(offset);

@@ -25,7 +25,18 @@ fn print_staging_keeps_the_open_bytes_and_releases_them_after_use() {
     let PreviewResult::Print(staged) = stage_print(&opened, &cancel).unwrap() else {
         panic!("expected a private print file");
     };
-    let staged_path = staged.path().to_owned();
+    let staged_path = staged.to_path_buf();
+    #[cfg(windows)]
+    {
+        // The Windows print dialog reads the file and lets nobody else write to it meanwhile.
+        use std::os::windows::fs::OpenOptionsExt as _;
+        const SHARE_READ: u32 = 1;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(SHARE_READ)
+            .open(&staged_path)
+            .unwrap();
+    }
     assert_eq!(std::fs::read(&staged_path).unwrap(), original);
     drop(staged);
     assert!(!staged_path.exists());
