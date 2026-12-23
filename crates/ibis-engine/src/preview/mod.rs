@@ -147,7 +147,10 @@ pub enum PreviewResult {
     Opened(Arc<PreviewDocument>),
     Page(PageInfo),
     Outline(Vec<Bookmark>),
-    Contents { entries: Vec<Bookmark>, inferred: bool },
+    Contents {
+        entries: Vec<Bookmark>,
+        inferred: bool,
+    },
     Text(PageText),
     Objects(Vec<ObjectBounds>),
     /// Closed, because Windows refuses to print a file that is still open for writing.
