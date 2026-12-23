@@ -150,6 +150,7 @@ pub enum PreviewResult {
     Contents { entries: Vec<Bookmark>, inferred: bool },
     Text(PageText),
     Objects(Vec<ObjectBounds>),
+    /// Closed, because Windows refuses to print a file that is still open for writing.
     Print(tempfile::TempPath),
     Tile(TileLease),
     Reading(PageInfo, Option<PageText>, String),
@@ -443,7 +444,6 @@ fn stage_print(bytes: &[u8], cancel: &Cancellation) -> Result<PreviewResult, Pre
         cancel.check()?;
         file.write_all(chunk).map_err(|_| PreviewError::Cache)?;
     }
-    // Windows reads the file only once nobody still holds it open for writing.
     Ok(PreviewResult::Print(file.into_temp_path()))
 }
 

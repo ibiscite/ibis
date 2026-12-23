@@ -650,8 +650,8 @@ final class PreviewReader: ObservableObject {
         case "zoom-reset": zoom = .fitWidth
         case "cite-page" where canCite: act(.cite)
         case "cite-through-page" where canCite: act(.cite, fromPage: citeAnchor)
-        case "print": act(.print)
         case "sidebar": columns = columns == .detailOnly ? .all : .detailOnly
+        case "print" where isReady: act(.print)
         case "back": history(next: false)
         case "forward": history(next: true)
         case "open-preview": return false

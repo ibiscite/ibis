@@ -225,7 +225,6 @@ pub(crate) fn preview_shortcuts_for(system: System) -> Vec<crate::preview::contr
             "preview-cite-through-page",
             format!("{main}+Shift+Return"),
         ),
-        ("print", "preview-print", format!("{main}+p")),
         (
             "sidebar",
             "preview-sidebar",
@@ -235,6 +234,7 @@ pub(crate) fn preview_shortcuts_for(system: System) -> Vec<crate::preview::contr
                 "Control+2".to_owned()
             },
         ),
+        ("print", "preview-print", format!("{main}+p")),
         ("back", "preview-back", "Alt+Left".to_owned()),
         ("forward", "preview-forward", "Alt+Right".to_owned()),
     ];

@@ -549,9 +549,10 @@ public sealed partial class PreviewWindow : Window
                 _ = DrawTiles();
             return;
         }
-        if (keepsPlace)
+        // Several pages can fit after zooming out. The page being read stays the page.
+        if (resizing)
         {
-            keepsPlace = false;
+            resizing = false;
             _ = DrawTiles();
             return;
         }

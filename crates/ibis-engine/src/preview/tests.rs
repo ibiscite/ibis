@@ -28,10 +28,14 @@ fn print_staging_keeps_the_open_bytes_and_releases_them_after_use() {
     let staged_path = staged.to_path_buf();
     #[cfg(windows)]
     {
-        // The Windows PDF reader shares the file for reading only.
+        // The Windows print dialog reads the file and lets nobody else write to it meanwhile.
         use std::os::windows::fs::OpenOptionsExt as _;
-        let reader = std::fs::OpenOptions::new().read(true).share_mode(1).open(&staged_path);
-        assert!(reader.is_ok());
+        const SHARE_READ: u32 = 1;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(SHARE_READ)
+            .open(&staged_path)
+            .unwrap();
     }
     assert_eq!(std::fs::read(&staged_path).unwrap(), original);
     drop(staged);

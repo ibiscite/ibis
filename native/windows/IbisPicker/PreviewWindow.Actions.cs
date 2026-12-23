@@ -194,8 +194,8 @@ public sealed partial class PreviewWindow
             case "zoom-reset": FitWidth(); break;
             case "cite-page" when CanCite: _ = RunAction("cite"); break;
             case "cite-through-page" when CanCite: _ = CiteThrough(); break;
-            case "print" when document is not null: _ = Print(); break;
             case "sidebar": ToggleSidebar(); break;
+            case "print" when print.IsEnabled: _ = Print(); break;
             case "back": MoveHistory(back, forward); break;
             case "forward": MoveHistory(forward, back); break;
             default: return false;
@@ -208,27 +208,28 @@ public sealed partial class PreviewWindow
     private void ZoomTo(double factor)
     {
         zoom.ManualZoom();
-        ScaleTo((float)Math.Clamp(factor, 0.25, 4));
+        float to = (float)Math.Clamp(factor, 0.25, 4);
+        double middle = Viewport.ViewportWidth / 2;
+        ShowPlace((Viewport.HorizontalOffset + middle) / Viewport.ZoomFactor * to - middle, to);
     }
 
-    // The next settled view only drew the same place at another size.
-    private bool keepsPlace;
+    private bool resizing;
 
-    /// <summary>Keep the place being read at the top, and the page centered.</summary>
-    private void ScaleTo(float factor)
+    /// <summary>Changes the size and keeps the reader at the same line of the same page.</summary>
+    private void ShowPlace(double x, float factor)
     {
-        if (pageTops.Length < 3)
+        if (document is null)
             return;
-        var y = (PageTop(place.Page) - PageGap + place.Y * DipPerMillipoint) * factor;
-        var x = Math.Max(0, (Strip.Width * factor - Viewport.ViewportWidth) / 2);
-        keepsPlace = Viewport.ChangeView(x, Math.Max(0, y), factor, disableAnimation: true);
+        double y = (PageTop(place.Page) - PageGap + place.Y * DipPerMillipoint) * factor;
+        resizing = Viewport.ChangeView(Math.Max(0, x), Math.Max(0, y), factor, disableAnimation: true);
     }
 
     private void FitWidth()
     {
         if (page is null || document is null || Viewport.ViewportWidth <= 2 * PageGap)
             return;
-        ScaleTo(zoom.FitWidth(Viewport.ViewportWidth - 2 * PageGap, PageWidth(place.Page)));
+        var factor = zoom.FitWidth(Viewport.ViewportWidth - 2 * PageGap, PageWidth(place.Page));
+        ShowPlace((Strip.Width * factor - Viewport.ViewportWidth) / 2, factor);
     }
 
     private void StepPage(int delta)
