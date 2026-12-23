@@ -32,9 +32,10 @@ while read -l line
 end"#;
 
 // Zsh completes only inside its line editor, so a widget runs in a pseudoterminal.
+// `-d` leaves out the computer's own setup, which can stop to ask a question.
 const ZSH: &str = r#"zmodload zsh/zpty
 answer() { local n=0; while [[ ! -s done ]] && ((n++ < 200)); do sleep 0.05; zpty -r -t z x; done; rm -f done }
-zpty -b z zsh -i; answer
+zpty -b z zsh -d -i; answer
 while IFS= read -r line; do
   print -rn -- "$line" > line; zpty -n -w z $'\C-X'; answer
   print -r -- "${(j:|:)${(f)"$(<found)"}}"
