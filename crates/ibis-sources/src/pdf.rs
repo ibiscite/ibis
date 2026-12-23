@@ -141,10 +141,6 @@ pub struct PdfDocument {
     pub pages: u32,
     /// Printed labels, when the file has a label tree.
     pub labels: Option<Vec<Option<String>>>,
-    /// The labels as the file has them, also those a citation cannot carry.
-    /// Only for the reader that asked. The saved index leaves them out.
-    #[serde(skip)]
-    pub all_labels: Option<Vec<Option<String>>>,
     pub text: Option<Vec<String>>,
 }
 impl std::fmt::Debug for PdfDocument {
@@ -855,7 +851,6 @@ pub fn checked(extracted: Extracted, labels_only: bool) -> Result<PdfDocument, R
     Ok(PdfDocument {
         revision,
         pages,
-        all_labels: extracted.labels.clone(),
         // A tree with no citable label says nothing a citation can use.
         labels: extracted
             .labels
