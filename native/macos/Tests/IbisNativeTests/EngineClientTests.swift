@@ -74,6 +74,8 @@ final class EngineClientTests: XCTestCase {
             *'"preview/page"'*)
               [ -e remembered ] || exit 5
               result='{"kind":"page","value":{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","indicator":"xiv","description":"Page xiv"}}' ;;
+            *'"preview/words"'*|*'"preview/keys"'*|*'"preview/outline"'*)
+              result='{"kind":"empty"}' ;;
             *loose.pdf*)
               result='{"kind":"open","value":{"doc":2,"identity":"loose","handle_key":"loose","cite_enabled":true,"link_label":"Link","pages":9,"title":"loose.pdf","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
             *'"preview/link"'*)
@@ -82,6 +84,7 @@ final class EngineClientTests: XCTestCase {
               case "$request" in *'"page":7'*) ;; *) exit 7 ;; esac
               ask='{"kind":"ask","page":7,"question":"What number is printed?"'
               case "$request" in
+                *'"action":"passages"'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"passages","pages":[],"text":""}}' ;;
                 *'"action":"resume"'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"added"}}' ;;
                 *'"doc":2'*) result='{"kind":"link","value":{"cancel_label":"Cancel","confirm_enabled":true,"confirm_label":"Link","count_label":"","create_enabled":true,"create_label":"Create","create_selected":true,"doc":2,"empty":"","query":"","rows":[],"search_label":"Find","title":"Link","turn":1}}' ;;
                 *'"action":"cite"'*) result='{"kind":"effect","relabeled":[],"value":'"$ask"'}}' ;;
@@ -109,6 +112,17 @@ final class EngineClientTests: XCTestCase {
         """#.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         return PreviewClient(engine: fixture.client(binary: helper))
+    }
+
+    @MainActor
+    func testACitationWaitingInTheQuickLookIsAskedForInANewWindow() async throws {
+        let fixture = try Fixture()
+        let client = try previewClient(fixture)
+        let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("atlas.pdf")), pendingCitation: 7)
+        let reader = PreviewReader(client: client, request: request, connectedPicker: { true })
+        reader.open()
+        try await eventually(observed: reader.status) { reader.prompt?.page == 7 }
+        reader.close()
     }
 
     @MainActor

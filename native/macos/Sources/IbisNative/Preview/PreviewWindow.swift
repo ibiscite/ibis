@@ -59,6 +59,7 @@ final class PreviewReader: ObservableObject {
     @Published var linking: PreviewLinkState?
     private var resumesAfterLink = false
     private var restoreTask: Task<Void, Never>?
+    private var marksTask: Task<Void, Never>?
     private var actTask: Task<Void, Never>?
     private var keys: [PreviewClient.Shortcut] = []
     @Published private var catalogue: [PreviewWireCommand] = []
@@ -132,7 +133,7 @@ final class PreviewReader: ObservableObject {
                 }
                 if !compact {
                     self.loadOutline()
-                    self.act(.passages, quiet: true)
+                    self.loadMarks()
                 }
                 self.applyOpen(self.takeOpenRequest(), find: self.initialQuery, reopening: false)
                 if document.linkLabel != nil {
@@ -172,6 +173,7 @@ final class PreviewReader: ObservableObject {
         selectTask?.cancel()
         actTask?.cancel()
         restoreTask?.cancel()
+        marksTask?.cancel()
         linking?.cancel()
         linking = nil
         cancelPage()
@@ -226,6 +228,30 @@ final class PreviewReader: ObservableObject {
         if let page = request.pendingCitation {
             // The engine asks again, now for this window.
             act(.cite, at: page)
+        }
+    }
+
+    /// Not through `act`, which would refuse the citation that opened this window.
+    private func loadMarks() {
+        guard let document else { return }
+        marksTask = Task { [weak self, client] in
+            do {
+                let reply = try await client.act(.passages, page: document.openAt.page, selection: nil, in: document.doc)
+                guard !Task.isCancelled, let self, self.document?.doc == document.doc,
+                      case .effect(_, .passages(let pages, _)) = reply else { return }
+                self.savedMarks = pages
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                self.report(error)
+            }
+        }
+    }
+
+    private func report(_ error: Error) {
+        if let failure = error as? PreviewFailure {
+            status = words[failure.error] ?? SettingsDeclaration.text(failure.error)
+        } else {
+            status = pickerError(error)
         }
     }
 
@@ -461,7 +487,7 @@ final class PreviewReader: ObservableObject {
     }
 
     func act(_ action: PreviewAction, withSelection: Bool = false, printed answer: String? = nil,
-             mark: UInt64? = nil, note: String? = nil, review: PreviewWireReview? = nil, quiet: Bool = false,
+             mark: UInt64? = nil, note: String? = nil, review: PreviewWireReview? = nil,
              at destination: Int? = nil) {
         guard let document, actTask == nil, linking == nil else { return }
         let selected = withSelection ? selection?.id : mark
@@ -485,16 +511,12 @@ final class PreviewReader: ObservableObject {
                     if unknown != self.current.page { self.move(to: PreviewPlace(page: unknown)) }
                     self.prompt = PagePrompt(page: unknown, question: question, problem: problem)
                 } else {
-                    await self.perform(effect, quiet: quiet || action == .highlight)
+                    await self.perform(effect, quiet: action == .highlight)
                 }
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 self.actTask = nil
-                if let failure = error as? PreviewFailure {
-                    self.status = self.words[failure.error] ?? SettingsDeclaration.text(failure.error)
-                } else {
-                    self.status = pickerError(error)
-                }
+                self.report(error)
             }
         }
     }

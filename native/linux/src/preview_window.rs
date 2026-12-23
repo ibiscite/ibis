@@ -2393,8 +2393,13 @@ impl Reader {
         });
         content.append(&row);
         self.page_prompt.replace(Some(row));
-        let button = save.clone();
-        entry.connect_activate(move |_| button.emit_clicked());
+        // The button holds the field, so the field must not hold the button.
+        let button = save.downgrade();
+        entry.connect_activate(move |_| {
+            if let Some(button) = button.upgrade() {
+                button.emit_clicked();
+            }
+        });
         let weak = Rc::downgrade(self);
         let field = entry.clone();
         save.connect_clicked(move |_| {
@@ -2423,6 +2428,10 @@ impl Reader {
             if let Some(slot) = self.flow.borrow().loaded.get(&value.page) {
                 slot.indicator.replace(value.indicator.clone());
                 slot.description.replace(value.description.clone());
+                slot.page.widget.update_property(&[
+                    gtk::accessible::Property::Label(&value.indicator),
+                    gtk::accessible::Property::Description(&value.description),
+                ]);
             }
             if value.page > 0 && value.page <= self.pages.n_items() {
                 self.pages.splice(value.page - 1, 1, &[&value.indicator]);

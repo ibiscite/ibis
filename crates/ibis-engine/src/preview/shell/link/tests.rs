@@ -417,15 +417,25 @@ fn an_answer_sends_every_page_whose_number_it_changed() {
             (page, info)
         })
         .collect();
-    view.answer(2, "52".into(), 9, &mut f.context());
-    let Reply::Effect { relabeled, .. } = view.relabel(effect(Effect::None {})) else {
-        panic!()
+    let changed = |view: &mut View| {
+        view.remember(2, Some("52".into()), &mut f.context());
+        let Reply::Effect { relabeled, .. } = view.relabel(effect(Effect::None {})) else {
+            panic!()
+        };
+        relabeled.into_iter().map(|p| (p.page, p.label)).collect::<Vec<_>>()
     };
-    let labels: Vec<_> = relabeled.iter().map(|p| (p.page, p.label.as_deref())).collect();
-    assert_eq!(labels, [(1, Some("51")), (2, Some("52")), (3, Some("53"))]);
+    for page in 1..=3 {
+        assert_eq!(view.serve(page, 9).unwrap().label, None);
+    }
+    let number = |page, label: &str| (page, Some(label.to_owned()));
+    assert_eq!(changed(&mut view), [number(1, "51"), number(2, "52"), number(3, "53")]);
     // The same answer changes nothing, and nothing is sent twice.
-    view.answer(2, "52".into(), 9, &mut f.context());
-    assert!(view.relabeled.is_empty());
+    assert_eq!(changed(&mut view), []);
+    // A PDF that numbers some of its pages is not counted, so a page shows
+    // no number exactly when citing it asks for one.
+    view.labels = Some(vec![Some("i".into()), None, None]);
+    assert_eq!(changed(&mut view), [number(1, "i"), (3, None)]);
+    assert_eq!(view.range(3, 3).2, Some(3));
 }
 
 #[test]
@@ -1186,18 +1196,18 @@ fn citing_through_keeps_the_start_and_resumes_after_each_printed_number() {
     shell.subscribe(Arc::new(move || tx.send(()).unwrap()));
     shell.session = Some(session);
     shell.views.insert(1, (handle, view));
-    let mut send = |action, page, printed: Option<&str>| {
+    let mut call = |action, page, printed: Option<&str>| {
         let mut act = Act::new(1, action);
-        act.page = page;
+        act.page = Some(page);
         act.printed = printed.map(Into::into);
         let params = serde_json::to_value(act).unwrap();
-        match shell.call(ShellMethod::PreviewAct, params, f.context()).unwrap() {
+        match shell.call(ShellMethod::PreviewAct, params, f.context())? {
             Reply::Started { job } => {
                 rx.recv_timeout(OPEN_TIME).unwrap();
                 assert_eq!(shell.ready(), [job]);
-                shell.finish(job, &mut f.context()).unwrap()
+                shell.finish(job, &mut f.context())
             }
-            reply => reply,
+            reply => Ok(reply),
         }
     };
     let asked = |reply| match reply {
@@ -1208,18 +1218,27 @@ fn citing_through_keeps_the_start_and_resumes_after_each_printed_number() {
         _ => panic!(),
     };
     // Nothing is cited yet, so this page is the start.
-    assert_eq!(asked(send(Action::CiteThrough, Some(2), None)), (2, false));
-    assert_eq!(asked(send(Action::AnswerPage, None, Some("page 2!"))), (2, true));
-    assert_eq!(asked(send(Action::AnswerPage, None, Some(" "))), (2, true));
-    assert!(copied(send(Action::AnswerPage, None, Some(" ii "))).contains("p. ii"));
-    assert_eq!(asked(send(Action::CiteThrough, Some(5), None)), (5, false));
-    let text = copied(send(Action::AnswerPage, None, Some("v")));
+    assert_eq!(asked(call(Action::CiteThrough, 2, None).unwrap()), (2, false));
+    assert_eq!(asked(call(Action::AnswerPage, 2, Some("page 2!")).unwrap()), (2, true));
+    assert_eq!(asked(call(Action::AnswerPage, 2, Some(" ")).unwrap()), (2, true));
+    assert!(copied(call(Action::AnswerPage, 2, Some(" ii ")).unwrap()).contains("p. ii"));
+    assert_eq!(asked(call(Action::CiteThrough, 5, None).unwrap()), (5, false));
+    // The number of another page answers nothing.
+    assert!(call(Action::AnswerPage, 2, Some("ii")).is_err());
+    let text = copied(call(Action::AnswerPage, 5, Some("v")).unwrap());
     assert!(text.contains("pp. ii–v"), "{text}");
-    assert_eq!(asked(send(Action::CiteThrough, Some(8), None)), (8, false));
-    let text = copied(send(Action::AnswerPage, None, Some("viii")));
+    assert_eq!(asked(call(Action::CiteThrough, 8, None).unwrap()), (8, false));
+    let text = copied(call(Action::AnswerPage, 8, Some("viii")).unwrap());
+    assert!(text.contains("pp. ii–viii"), "{text}");
+    // A citation that failed is not one to cite through from.
+    let away = f.file.with_extension("away");
+    fs::rename(&f.file, &away).unwrap();
+    assert!(call(Action::Cite, 5, None).is_err());
+    fs::rename(away, &f.file).unwrap();
+    let text = copied(call(Action::CiteThrough, 8, None).unwrap());
     assert!(text.contains("pp. ii–viii"), "{text}");
     // Citing one page starts over, and an earlier page can end the range.
-    assert!(copied(send(Action::Cite, Some(5), None)).contains("p. v"));
-    let text = copied(send(Action::CiteThrough, Some(2), None));
+    assert!(copied(call(Action::Cite, 5, None).unwrap()).contains("p. v"));
+    let text = copied(call(Action::CiteThrough, 2, None).unwrap());
     assert!(text.contains("pp. ii–v"), "{text}");
 }
