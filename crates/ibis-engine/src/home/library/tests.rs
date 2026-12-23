@@ -644,8 +644,7 @@ fn one_save_refreshes_a_warm_page_picker_document_and_command() {
         engine.snapshot().unwrap()
     };
     read(&picker, LibraryView::App);
-    let mut seen = None;
-    picker.refresh_committed(&w.settings, &mut seen).unwrap();
+    picker.refresh_committed(&w.settings).unwrap();
     read(&document, LibraryView::Document);
     read(&command, LibraryView::Command);
     let mut d = typed(&form(&w, Some(initial.item.clone()), None));
@@ -653,7 +652,7 @@ fn one_save_refreshes_a_warm_page_picker_document_and_command() {
     set(&mut d, "issued", "2024-02-29");
     save(&w, d);
     assert_eq!(row().title, "Changed river");
-    picker.refresh_committed(&w.settings, &mut seen).unwrap();
+    picker.refresh_committed(&w.settings).unwrap();
     for snapshot in [
         picker.snapshot().unwrap(),
         read(&document, LibraryView::Document),
@@ -663,6 +662,43 @@ fn one_save_refreshes_a_warm_page_picker_document_and_command() {
         assert_eq!(record.csl["title"], "Changed river");
         assert_eq!(record.csl["issued"], json!({"date-parts":[[2024,2,29]]}));
     }
+}
+
+#[test]
+fn a_reference_its_file_lost_is_offered_nowhere_unless_a_person_added_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let mut own = draft(None, &[("title", "River"), ("DOI", "10.5555/river")]);
+    own.item_type = "article-journal".into();
+    save(&w, own);
+    let [first, second] = ["first.bib", "second.bib"].map(|name| dir.path().join(name));
+    let lantern = "@book{lantern,title={Lantern}}";
+    let river = "@article{river,title={River},doi={10.5555/river}}";
+    let offered = |file: &Path, entries: &str| {
+        std::fs::write(file, entries).unwrap();
+        let source = LibrarySetting::Bibtex(file.to_owned());
+        std::fs::write(&w.settings, json!({"library":{"bibtex":file}}).to_string()).unwrap();
+        // A command reads the file before the app has recorded the change.
+        let shown = [LibraryView::Command, LibraryView::App, LibraryView::Command].map(|view| {
+            let engine = crate::Engine::new().unwrap().without_file_watches();
+            engine
+                .open_chosen(&w.settings, Some(&source), None, view, &crate::Cancellation::default())
+                .unwrap();
+            let snapshot = engine.snapshot().unwrap();
+            let records = snapshot.objects().iter().filter_map(|row| row.object.as_record());
+            records
+                .map(|record| field(record, "title").to_owned())
+                .collect::<BTreeSet<_>>()
+        });
+        let rows = read(&w, HomeLibraryQuery::default()).rows;
+        let page: BTreeSet<_> = rows.into_iter().map(|row| row.title).collect();
+        assert!(shown.iter().all(|titles| *titles == page), "{page:?} {shown:?}");
+        page.into_iter().collect::<Vec<_>>().join(", ")
+    };
+    assert_eq!(offered(&first, &format!("{lantern}{river}")), "Lantern, River");
+    assert_eq!(offered(&first, ""), "River");
+    assert_eq!(offered(&second, "@book{drift,title={Drift}}"), "Drift, River");
+    assert_eq!(offered(&first, lantern), "Drift, Lantern, River");
 }
 
 #[test]
