@@ -7,22 +7,14 @@ if (args is ["--activation"])
 
 // Run from the checkout root against the real private picker and an invented library.
 #if WINDOWS
-// Exercise the actual unpackaged entry points before either can touch desktop content.
+// Exercise the actual unpackaged entry point before it can touch desktop content.
 if (!WindowsLoginItem.HasPackageIdentity())
 {
-    foreach (bool copied in new[] { false, true })
-    {
-        try
-        {
-            if (copied) await ScreenSnip.ReadCopiedAsync(default);
-            else await ScreenSnip.ReadAsync(0, default);
-        }
-        catch (ScreenSnip.UnavailableException error) when (error.Word == (copied ? "ocrIdentity" : "snipUnavailable"))
-        {
-            continue;
-        }
+    bool explained = false;
+    try { await ScreenSnip.ReadAsync(0, default); }
+    catch (ScreenSnip.UnavailableException error) { explained = error.Word == "snipUnavailable"; }
+    if (!explained)
         throw new Exception("Unpackaged capture must explain the unavailable capability.");
-    }
 }
 #endif
 // Only the matching system result can authorize token redemption.

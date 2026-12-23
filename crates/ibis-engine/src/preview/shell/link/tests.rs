@@ -91,6 +91,7 @@ impl Fixture {
                 first: Err(RenderError::Page),
                 at: None,
                 hit: None,
+                shown: None,
             })),
             place: Some(PreviewPlace { page: 2, y: 317 }),
             labels: Some(vec![None, Some("xiv".into())]),
@@ -398,6 +399,33 @@ fn the_citation_that_asked_for_a_link_goes_on_once_it_is_made() {
     assert!(call(ShellMethod::PreviewAct, resume).is_err());
     let text = copied(call(ShellMethod::PreviewAct, cite).unwrap());
     assert!(text.contains("xiv"));
+}
+
+#[test]
+fn a_printed_page_leads_to_one_page_or_asks_which() {
+    let f = Fixture::new("");
+    let (mut view, _) = f.create();
+    let choices = |found: PreviewGoTo| {
+        let PreviewGoTo::Choose { value } = found else {
+            panic!("{found:?}")
+        };
+        value.choices.into_iter().map(|choice| choice.page).collect::<Vec<_>>()
+    };
+    // Neither "3" nor "Plate 2" can be cited, and both can be gone to.
+    let shown = ["xiv", "3", "3", "Plate 2"].map(|label| Some(label.to_owned()));
+    view.labels = Some(vec![shown[0].clone(), None, None, None]);
+    view.shown = Some(shown.to_vec());
+    assert_eq!(view.go_to(" XIV ", 4), PreviewGoTo::Page { page: 1 });
+    assert_eq!(view.go_to("plate 2", 4), PreviewGoTo::Page { page: 4 });
+    assert_eq!(choices(view.go_to("3", 4)), [2, 3]);
+    // Nothing is printed 4, but there is a fourth page. There is no ninth.
+    assert_eq!(choices(view.go_to("4", 4)), [4]);
+    assert!(choices(view.go_to("9", 4)).is_empty());
+    // Without labels the number a person read counts for the pages after it.
+    view.shown = Some(vec![None; 4]);
+    view.labels = Some(vec![]);
+    view.remember(2, Some("52".into()), &mut f.context());
+    assert_eq!(view.go_to("53", 4), PreviewGoTo::Page { page: 3 });
 }
 
 #[test]

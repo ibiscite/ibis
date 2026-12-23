@@ -1952,7 +1952,6 @@ picker-native-density = Densidad de las filas
 picker-native-search-from-screen = Buscar texto de la pantalla
 picker-native-snip-no-text = No se encontró texto en esa área.
 # Windows: the snipping overlay would not open.
-picker-native-ocr-identity = Para leer imágenes, Windows necesita la versión empaquetada de Ibis. Escribe tu búsqueda.
 picker-native-ocr-language = Instala el reconocimiento de texto para tu idioma en Configuración de Windows o escribe tu búsqueda.
 picker-native-ocr-unavailable = Windows no pudo leer esta imagen. Escribe tu búsqueda.
 picker-native-suggest-clipboard = Buscar una referencia en el portapapeles
@@ -2718,6 +2717,11 @@ home-library-references = { $count ->
     [one] Una referencia
     [many] { $count } referencias
    *[other] { $count } referencias
+}
+home-library-unread = { $count ->
+    [one] No se puede leer una entrada
+    [many] No se pueden leer { $count } entradas
+   *[other] No se pueden leer { $count } entradas
 }
 home-library-checked-days = { $count ->
     [one] Comprobada ayer
@@ -3618,11 +3622,11 @@ preview-inferred = Inferido
 preview-choose-file = Elegir PDF…
 preview-copied = Copiado
 preview-no-printed-page = Ninguna página de este PDF lleva impreso el número { $page }
+preview-several-printed-pages = Varias páginas llevan impreso el número { $page }
 preview-go-to-pdf-page = Ir a la página { $page } del PDF
 preview-shortcuts = En la vista previa
 preview-zoom = Zoom
 preview-pdf-page = Página { $page } del PDF
-preview-printed-not-found = Ninguna página de este PDF lleva impreso el número { $page }
 
 home-my-library = Mi biblioteca
 home-local-save = Guardar

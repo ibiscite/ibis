@@ -72,7 +72,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
             onCancelled: _ => throw new OperationCanceledException(),
             onEmpty: Keep, onFailure: failure => throw new PreviewFailure(failure),
             onLink: Keep, onLinked: Keep, onOpen: Keep, onPage: Keep, onTile: Keep,
-            onOutline: Keep, onHits: Keep, onText: Keep, onSelection: Keep,
+            onOutline: Keep, onHits: Keep, onGoTo: Keep, onText: Keep, onSelection: Keep,
             onEffect: Keep, onKeys: Keep, onWords: Keep);
     }
 
@@ -118,7 +118,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
                 doc.Anchor.Hit is { } hit && hit.Place != doc.Anchor.Place)
                 throw InvalidReply();
             return new(this, doc.Doc, doc.Identity, doc.HandleKey, doc.Title, doc.Authors, doc.Year, checked((uint)doc.Pages),
-                doc.First is { } first ? Page(first) : null, doc.RequestedMissing,
+                doc.First is { } first ? Page(first) : null, doc.Choose,
                 doc.Reference, doc.Anchor, doc.PeekOpenLabel, doc.Zotero, doc.LinkLabel, doc.CiteEnabled);
         }
         catch
@@ -141,11 +141,14 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
         await PreviewTextAsync(new(doc, page), token) is PreviewWireReplyText { Value: not null } result
             ? result.Value : throw InvalidReply();
 
-    internal async Task<WinPreviewFind> Find(ulong doc, string query, uint from, CancellationToken token,
-        PreviewWireFindMode mode = PreviewWireFindMode.Text) =>
-        await PreviewFindAsync(new(doc, mode, query, from), token) is PreviewWireReplyHits { Value: not null } result
+    internal async Task<WinPreviewFind> Find(ulong doc, string query, uint from, CancellationToken token) =>
+        await PreviewFindAsync(new(doc, query, from), token) is PreviewWireReplyHits { Value: not null } result
             ? new(result.Value.Hits.Select(Hit).ToArray(), checked((uint)result.Value.SearchedPages), result.Value.Done)
             : throw InvalidReply();
+
+    internal async Task<PreviewWireGoTo> GoTo(ulong doc, string printed, CancellationToken token) =>
+        await PreviewGoToAsync(new(doc, printed), token) is PreviewWireReplyGoTo { Value: not null } result
+            ? result.Value : throw InvalidReply();
 
     /// <summary>Null when a click lands on blank paper.</summary>
     internal async Task<WinPreviewSelection?> Select(ulong doc, WinPreviewPoint from, WinPreviewPoint to,

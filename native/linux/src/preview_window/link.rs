@@ -335,6 +335,7 @@ pub(super) async fn present(reader: Rc<Reader>, window: &adw::ApplicationWindow,
                 | Reply::Tile { .. }
                 | Reply::Outline { .. }
                 | Reply::Hits { .. }
+                | Reply::GoTo { .. }
                 | Reply::Text { .. }
                 | Reply::Selection { .. }
                 | Reply::Effect { .. }

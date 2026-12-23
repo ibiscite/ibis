@@ -89,6 +89,17 @@ pub struct PreviewDocument {
     pub first: Result<PageInfo, RenderError>,
     pub at: Option<u32>,
     pub hit: Option<contract::PreviewHit>,
+    /// The number each page shows, read when a printed page was asked for.
+    pub shown: Option<Vec<Option<String>>>,
+}
+
+/// The pages that show the number `printed`, whether or not a citation can carry it.
+pub(super) fn pages_shown<'a>(shown: &'a [Option<String>], printed: &str) -> impl Iterator<Item = u32> + 'a {
+    let printed = printed.trim().to_lowercase();
+    (1..)
+        .zip(shown)
+        .filter(move |(_, label)| label.as_ref().is_some_and(|label| label.to_lowercase() == printed))
+        .map(|(page, _)| page)
 }
 
 impl PreviewDocument {
@@ -140,6 +151,8 @@ pub enum PreviewWork {
     ReadPage(u32),
     /// The printed page numbers of a PDF with this many pages.
     Labels(u32),
+    /// The label of every page, whether or not a citation can carry it.
+    Shown,
     Inspect {
         start: u32,
         end: u32,
@@ -179,6 +192,7 @@ pub enum PreviewResult {
     Tile(TileLease),
     Reading(PageInfo, Option<PageText>, String),
     Labels(Vec<Option<String>>),
+    Shown(Vec<Option<String>>),
     Inspected(Vec<(PageInfo, Option<PageText>)>),
 }
 
@@ -268,26 +282,14 @@ impl Shared {
         let renderer = guard.as_mut().ok_or(PreviewError::Stale)?;
         let pages = renderer.pages();
         let first = page(renderer, 1, &stopped);
-        let at = printed.and_then(|printed| {
-            // The bounded labels-only child checks the entire number tree,
-            // including duplicates beyond the pages the user has seen.
-            let labels = ibis_sources::pdf::PdfReader::new(self.program.clone())
-                .snapshot_labels(document.snapshot.clone(), &stopped)
-                .ok()?
-                .labels?;
-            if labels.len() != pages as usize {
-                return None;
-            }
-            let mut matches = labels
-                .iter()
-                .enumerate()
-                .filter(|(_, v)| v.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(printed)));
-            let n = matches.next()?.0 as u32 + 1;
-            if matches.next().is_some() {
-                return None;
-            }
-            let display = page(renderer, n, &stopped).ok()?.label?;
-            display.eq_ignore_ascii_case(printed).then_some(n)
+        let shown = printed.and_then(|_| match renderer.call(Request::Labels, &stopped).ok()?.reply {
+            Reply::Labels(labels) => Some(labels),
+            _ => None,
+        });
+        cancel.check()?;
+        let at = printed.zip(shown.as_ref()).and_then(|(printed, shown)| {
+            let mut pages = pages_shown(shown, printed);
+            pages.next().filter(|_| pages.next().is_none())
         });
         let hit = quote.zip(at).and_then(|(quote, n)| {
             let Reply::Text(text) = renderer.call(Request::Text(n), &stopped).ok()?.reply else {
@@ -306,6 +308,7 @@ impl Shared {
                 first,
                 at,
                 hit,
+                shown,
             },
         ))
     }
@@ -440,6 +443,7 @@ impl Document {
                 return Ok(PreviewResult::Inspected(pages));
             }
             PreviewWork::Page(n) => Request::Page(n),
+            PreviewWork::Shown => Request::Labels,
             PreviewWork::Outline => Request::Outline,
             PreviewWork::Text(n) => Request::Text(n),
             PreviewWork::Objects(n) => Request::Objects(n),
@@ -466,6 +470,7 @@ impl Document {
         };
         Ok(match renderer.call(request, &stopped)?.reply {
             Reply::Page(info) => PreviewResult::Page(info),
+            Reply::Labels(labels) => PreviewResult::Shown(labels),
             Reply::Outline(outline) => PreviewResult::Outline(outline),
             Reply::Text(text) => PreviewResult::Text(text),
             Reply::Objects(objects) => PreviewResult::Objects(objects),

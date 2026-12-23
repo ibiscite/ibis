@@ -298,7 +298,7 @@ while reading an invented scanned PDF). Keep a citation with a locator staged.
 
 | Channel | Check | Expected |
 | --- | --- | --- |
-| ZIP without identity | Search from Screen, then Use Copied Screenshot with the invented image | Capture unavailable, then a separate message that recognition needs the packaged app. Typing still works. No overlay or inferred image. |
+| ZIP without identity | Search from Screen, then Use Copied Screenshot with the invented image | Capture unavailable, then the picker reads the copied image. Typing still works. No overlay or inferred image. |
 | MSIX | Choose **Search from screen** from the tray and snip the title and DOI | The picker searches the DOI alone and highlights *Lanterns at the Edge of Maps*. |
 | MSIX | From Notepad, open the picker and use **Search from screen** in Actions | Check the command name and shortcut. Snip the title across two lines. The picker hides during capture and reopens with the joined title and matching reference. |
 | MSIX | With an empty draft, check the clipboard after capture and press Return | The sentinel remains before Return. The picker offers **Paste into Notepad** and inserts `(Vale & Øster, 2024)` in the original Notepad window. |
@@ -306,7 +306,7 @@ while reading an invented scanned PDF). Keep a citation with a locator staged.
 | MSIX | Disable or remove Snipping Tool on the disposable device | Capture unavailable offers explicit Use Copied Screenshot. Read the known image with that button. |
 | MSIX | Repeat with no supported OCR language, then with a blank image and a working language | Missing recognition and no text give different messages. |
 | Both | Copy unrelated text and an unrelated image during the request | Neither becomes an automatic search. Ibis never restores or overwrites the newer copy. |
-| Both | Open an invented PDF, render a page and request recognition | Rendering works independently. Only an identified helper with a recognizer returns the known text. |
+| Both | Open an invented PDF, render a page and request recognition | Both work. Without a recognizer for the language, rendering still works and recognition says it is unavailable. |
 
 Verify the staged citation, locator and query after each cancellation or failure.
 Check that the blank-image notice is announced. Ibis reads the clipboard

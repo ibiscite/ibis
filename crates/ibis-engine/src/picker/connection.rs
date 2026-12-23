@@ -210,8 +210,7 @@ impl LibrarySession {
         Ok(Publication {
             engine,
             provider,
-            // One record waiting for review does not make the library unavailable.
-            available: warning.is_none_or(|warning| warning.reason == Some(ErrorReason::AdditionChanged)),
+            available: warning.is_none(),
         })
     }
 }
@@ -1218,6 +1217,7 @@ impl<'a> Connection<'a> {
             | ShellMethod::PreviewRelease
             | ShellMethod::PreviewText
             | ShellMethod::PreviewFind
+            | ShellMethod::PreviewGoTo
             | ShellMethod::PreviewSelect
             | ShellMethod::PreviewAct
             | ShellMethod::PreviewLink

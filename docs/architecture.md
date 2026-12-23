@@ -227,10 +227,16 @@ wraps these failures at the IPC boundary and tests every generated error schema.
 The Library inspector and editor use the same field list from the engine. On save, the engine checks the revision and patches the original record so unfamiliar fields and name parts survive edits.
 
 The app, picker, document add-ins and commands open the chosen source together
-with My Library. A file edit made in My Library wins until the file changes
-the same field, which needs review. Ibis never rewrites the source. Zotero
-supplies its fields and Ibis supplies the citation key. Only the app saves
-source changes. If the source is unavailable, saved records can still answer.
+with My Library. A correction made in My Library stays, and the file supplies
+every other field. Ibis never rewrites the source. Zotero supplies its fields
+and Ibis supplies the citation key. A file supplies the key too, unless a person
+chose another. Only the app saves source changes. If the source is unavailable,
+saved records can still answer.
+No entry can stop the others from being read. One that is broken or shares its
+key is left out, and a reference it was known by keeps what it last said. Two
+entries with one DOI are two references. An entry is matched to a reference by
+its contents, then its key, then its DOI, and a key whose DOI and title both
+change names a new reference.
 A reference its source no longer has is kept for the documents that cite it and
 offered nowhere, unless a person made it, merged it or took it out of the Trash.
 AI apps and desktop search see edits only on records linked to the granted

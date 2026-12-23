@@ -105,6 +105,13 @@ fn answer(pdfium: &Pdfium, doc: &PdfDocument, request: Request) -> Result<(Reply
     let reply = match request {
         Request::Open => return Err(RenderError::Damaged),
         Request::Page(n) => Reply::Page(Page::load(doc, n)?.info),
+        // A page that cannot be read has no label to show either.
+        Request::Labels => Reply::Labels(
+            doc.pages()
+                .as_range()
+                .map(|n| page::label(&doc.pages().get(n).ok()?))
+                .collect(),
+        ),
         Request::Text(n) => Reply::Text(Page::load(doc, n)?.text()?),
         Request::Objects(n) => Reply::Objects(Page::load(doc, n)?.objects()?),
         Request::Outline => Reply::Outline(page::outline(doc)?),
