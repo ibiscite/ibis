@@ -194,6 +194,7 @@ public sealed partial class PreviewWindow
             case "zoom-reset": FitWidth(); break;
             case "cite-page" when CanCite: _ = RunAction("cite"); break;
             case "cite-through-page" when CanCite: _ = CiteThrough(); break;
+            case "print" when document is not null: _ = Print(); break;
             case "sidebar": ToggleSidebar(); break;
             case "back": MoveHistory(back, forward); break;
             case "forward": MoveHistory(forward, back); break;
@@ -207,17 +208,27 @@ public sealed partial class PreviewWindow
     private void ZoomTo(double factor)
     {
         zoom.ManualZoom();
-        Viewport.ChangeView(null, null, (float)Math.Clamp(factor, 0.25, 4), disableAnimation: true);
+        ScaleTo((float)Math.Clamp(factor, 0.25, 4));
+    }
+
+    // The next settled view only drew the same place at another size.
+    private bool keepsPlace;
+
+    /// <summary>Keep the place being read at the top, and the page centered.</summary>
+    private void ScaleTo(float factor)
+    {
+        if (pageTops.Length < 3)
+            return;
+        var y = (PageTop(place.Page) - PageGap + place.Y * DipPerMillipoint) * factor;
+        var x = Math.Max(0, (Strip.Width * factor - Viewport.ViewportWidth) / 2);
+        keepsPlace = Viewport.ChangeView(x, Math.Max(0, y), factor, disableAnimation: true);
     }
 
     private void FitWidth()
     {
         if (page is null || document is null || Viewport.ViewportWidth <= 2 * PageGap)
             return;
-        var factor = zoom.FitWidth(Viewport.ViewportWidth - 2 * PageGap, PageWidth(place.Page));
-        var y = (PageTop(place.Page) - PageGap + place.Y * DipPerMillipoint) * factor;
-        var x = Math.Max(0, (Strip.Width * factor - Viewport.ViewportWidth) / 2);
-        Viewport.ChangeView(x, Math.Max(0, y), factor, disableAnimation: true);
+        ScaleTo(zoom.FitWidth(Viewport.ViewportWidth - 2 * PageGap, PageWidth(place.Page)));
     }
 
     private void StepPage(int delta)

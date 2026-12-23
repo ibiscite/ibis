@@ -225,6 +225,7 @@ pub(crate) fn preview_shortcuts_for(system: System) -> Vec<crate::preview::contr
             "preview-cite-through-page",
             format!("{main}+Shift+Return"),
         ),
+        ("print", "preview-print", format!("{main}+p")),
         (
             "sidebar",
             "preview-sidebar",

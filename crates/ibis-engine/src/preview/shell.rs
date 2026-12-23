@@ -69,7 +69,7 @@ struct View {
     leases: BTreeMap<u64, TileLease>,
     selection: Option<Selection>,
     reading: Option<Reading>,
-    print: Option<(u64, tempfile::NamedTempFile)>,
+    print: Option<(u64, tempfile::TempPath)>,
     labels: Option<Vec<Option<String>>>,
 }
 
@@ -962,7 +962,7 @@ impl Shell {
                 if view.print.is_some() {
                     return Err(ErrorCode::ResourceLimit.into());
                 }
-                let path = file.path().to_str().ok_or_else(unavailable)?.into();
+                let path = file.to_str().ok_or_else(unavailable)?.into();
                 view.print = Some((id, file));
                 Ok(effect(Effect::Print { path, lease: id }))
             }
@@ -2032,7 +2032,7 @@ mod tests {
         let PreviewResult::Print(file) = stage_print(&bytes, &cancel).unwrap() else {
             panic!()
         };
-        let path = file.path().to_path_buf();
+        let path = file.to_path_buf();
         let mut view = View {
             print: Some((8, file)),
             ..View::default()

@@ -549,6 +549,12 @@ public sealed partial class PreviewWindow : Window
                 _ = DrawTiles();
             return;
         }
+        if (keepsPlace)
+        {
+            keepsPlace = false;
+            _ = DrawTiles();
+            return;
+        }
 
         double offset = Viewport.VerticalOffset / Viewport.ZoomFactor + PageGap;
         uint number = PageAt(offset);

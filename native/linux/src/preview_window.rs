@@ -1386,6 +1386,7 @@ impl Reader {
                 Some("cite-through-page") if reader.cite.is_sensitive() => {
                     reader.act_with_range(Action::Cite, reader.cited_page.get());
                 }
+                Some("print") if reader.print.is_sensitive() => reader.print(),
                 Some("sidebar") => reader.split.set_show_sidebar(!reader.split.shows_sidebar()),
                 Some("back") => reader.history(true),
                 Some("forward") => reader.history(false),

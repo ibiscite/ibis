@@ -25,7 +25,14 @@ fn print_staging_keeps_the_open_bytes_and_releases_them_after_use() {
     let PreviewResult::Print(staged) = stage_print(&opened, &cancel).unwrap() else {
         panic!("expected a private print file");
     };
-    let staged_path = staged.path().to_owned();
+    let staged_path = staged.to_path_buf();
+    #[cfg(windows)]
+    {
+        // The Windows PDF reader shares the file for reading only.
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let reader = std::fs::OpenOptions::new().read(true).share_mode(1).open(&staged_path);
+        assert!(reader.is_ok());
+    }
     assert_eq!(std::fs::read(&staged_path).unwrap(), original);
     drop(staged);
     assert!(!staged_path.exists());
