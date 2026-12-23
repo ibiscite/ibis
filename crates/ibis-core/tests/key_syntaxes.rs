@@ -254,6 +254,7 @@ fn pandoc_reads_org_citations_as_the_same_picks() {
         .output()
         .is_ok_and(|output| output.status.success());
     if !available {
+        assert!(std::env::var_os("CI").is_none(), "pandoc is missing on GitHub");
         return;
     }
     let result = render("org-cite", |r| {

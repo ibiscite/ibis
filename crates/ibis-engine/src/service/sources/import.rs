@@ -352,6 +352,8 @@ impl LocalLibrary {
                 if matched.is_some() {
                     objects[index] = object;
                 } else {
+                    tx.execute("INSERT INTO source_items VALUES (?1, 0)", [&id])
+                        .map_err(unavailable)?;
                     objects.push(object);
                 }
             } else if private {
@@ -369,11 +371,28 @@ impl LocalLibrary {
             .into_iter()
             .map(|(i, external)| (objects[i].id().clone(), external))
             .collect();
-        // Gone from the source, or outside the libraries chosen now: Ibis
-        // keeps the record for documents that cite it, and stops offering it.
-        let mut index = 0..;
-        objects.retain(|_| !index.next().is_some_and(|index| bases.contains_key(&index)));
-        let mut snapshot = merge::snapshot(&tx, objects)?;
+        // Gone from the source, or outside the libraries chosen now. Only the
+        // app remembers it, so a command works it out again from this read.
+        let mut review = merge::Review::collect(&tx, &objects)?;
+        for id in refs.keys() {
+            if review.gone.remove(id) && keep {
+                tx.execute("UPDATE source_items SET gone=0 WHERE item=?1", [&id.key])
+                    .map_err(unavailable)?;
+            }
+        }
+        if !bases.is_empty() {
+            let mut imported = tx
+                .prepare("SELECT EXISTS(SELECT 1 FROM source_items WHERE item=?1)")
+                .map_err(unavailable)?;
+            for id in bases.keys().map(|&index| objects[index].id()) {
+                let imported: bool = imported.query_row([&id.key], |row| row.get(0)).map_err(unavailable)?;
+                if imported && review.gone.insert(id.clone()) && keep {
+                    tx.execute("UPDATE source_items SET gone=1 WHERE item=?1", [&id.key])
+                        .map_err(unavailable)?;
+                }
+            }
+        }
+        let mut snapshot = merge::offered(review, objects)?;
         if view == LibraryView::Reader {
             // Keep reviewed local redirects and the exact provider mapping.
             let active: HashSet<_> = refs.values().collect();
@@ -630,12 +649,16 @@ impl Engine {
     /// Take up what the Library saved since a picker read its source, so one
     /// record answers in both. The new publication retires a source read that
     /// began before it. `seen` is the last save this picker took up.
-    pub(crate) fn refresh_committed(&self, settings: &Path, seen: &mut Option<u64>) -> Result<(), EngineError> {
+    pub(crate) fn refresh_committed(&self, settings: &Path) -> Result<(), EngineError> {
         let root = crate::settings::library_root(settings)?;
-        let saved = self.shared.sources.recover_lock().watch.current(&root)?;
-        if saved.is_none() || saved == *seen {
-            return Ok(());
-        }
+        let saved = {
+            let mut registry = self.shared.sources.recover_lock();
+            let saved = registry.watch.current(&root)?;
+            if saved.is_none() || saved == registry.refreshed {
+                return Ok(());
+            }
+            saved
+        };
         let local = LocalLibrary::connect(&root)?;
         if let Some(shown) = self.state()?.libraries.get(&local.id) {
             let snapshot = merge::committed(&local.db, &local.id)?;
@@ -643,7 +666,7 @@ impl Engine {
                 self.publish_committed(&local.id, &snapshot, None, crate::sync::folder::health(&local.db)?)?;
             }
         }
-        *seen = saved;
+        self.shared.sources.recover_lock().refreshed = saved;
         Ok(())
     }
 
@@ -781,6 +804,24 @@ impl Engine {
             .map_or(Cow::Borrowed(parent), Cow::Owned)
     }
 
+    /// What the connected file lists for each of its references, by Library id.
+    pub(crate) fn listed_attachments(&self) -> BTreeMap<ItemRef, Vec<Attachment>> {
+        let registry = self.shared.sources.recover_lock();
+        let (Some(binding), Some(slot)) = (&registry.binding, registry.slots.values().next()) else {
+            return BTreeMap::new();
+        };
+        let local: HashMap<_, _> = binding.refs.iter().map(|(item, external)| (external, item)).collect();
+        let mut found = BTreeMap::<_, Vec<_>>::new();
+        for object in slot.loaded.snapshot.objects() {
+            if let LibraryObject::Attachment(file) = &object.object
+                && let Some(item) = file.parent.as_ref().and_then(|parent| local.get(parent))
+            {
+                found.entry((*item).clone()).or_default().push(file.clone());
+            }
+        }
+        found
+    }
+
     pub(crate) fn linked_file(&self, item: &ItemRef) -> Option<(PathBuf, SnapshotObject)> {
         let registry = self.shared.sources.recover_lock();
         let external = registry.binding.as_ref()?.refs.get(item)?;
@@ -885,8 +926,11 @@ mod tests {
         let cited = observe(2024);
         let corrected = observe(2025);
         assert_ne!(cited, corrected);
-        let kept = merge::committed(&library.db, &library.id).unwrap();
-        assert!(kept.get(&cited).is_some() && kept.get(&corrected).is_some());
+        let kept = read_objects(&library.db, &library.id).unwrap();
+        assert!([&cited, &corrected].iter().all(|id| kept.iter().any(|o| o.id() == *id)));
+        // Without its file too, only the corrected one is offered.
+        let offline = merge::committed(&library.db, &library.id).unwrap();
+        assert!(offline.get(&cited).is_none() && offline.get(&corrected).is_some());
     }
 
     #[test]

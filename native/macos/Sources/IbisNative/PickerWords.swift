@@ -943,6 +943,7 @@ enum PickerWord {
     case previewPageConfirmedLabel
     case previewPageFailed
     case previewPageLoading
+    case previewPageNotCitable
     case previewPagePdfLabel
     case previewPageText
     case previewPageThumbnail
@@ -1978,6 +1979,7 @@ enum PickerWords {
             .previewPageConfirmedLabel: "من رقم صفحة مطبوع أكّدته",
             .previewPageFailed: "تعذّر رسم هذه الصفحة",
             .previewPageLoading: "جارٍ رسم الصفحة…",
+            .previewPageNotCitable: "يتكوّن رقم الصفحة من 16 حرفًا أو رقمًا أو شرطة أو نقطة على الأكثر، مثل 12 أو xii أو A-3.",
             .previewPagePdfLabel: "من تسميات صفحات PDF",
             .previewPageText: "نص الصفحة",
             .previewPageThumbnail: "صورة مصغّرة للصفحة",
@@ -2945,8 +2947,9 @@ enum PickerWords {
             .previewPageConfirmedLabel: "From a printed page you confirmed",
             .previewPageFailed: "Couldn’t draw this page",
             .previewPageLoading: "Drawing page…",
+            .previewPageNotCitable: "A page number has up to 16 letters, digits, hyphens or periods, such as 12, xii or A-3.",
             .previewPagePdfLabel: "From the PDF’s page labels",
-            .previewPageText: "Page text",
+            .previewPageText: "Page Text",
             .previewPageThumbnail: "Page thumbnail",
             .previewPages: "Pages",
             .previewPassages: "Passages",
@@ -3912,6 +3915,7 @@ enum PickerWords {
             .previewPageConfirmedLabel: "De un número de página impreso que confirmaste",
             .previewPageFailed: "No se pudo dibujar esta página",
             .previewPageLoading: "Dibujando página…",
+            .previewPageNotCitable: "Un número de página tiene hasta 16 letras, cifras, guiones o puntos, como 12, xii o A-3.",
             .previewPagePdfLabel: "De las etiquetas de página del PDF",
             .previewPageText: "Texto de la página",
             .previewPageThumbnail: "Miniatura de página",
@@ -4879,6 +4883,7 @@ enum PickerWords {
             .previewPageConfirmedLabel: "確認した印刷ページ番号に基づく",
             .previewPageFailed: "このページを描画できませんでした",
             .previewPageLoading: "ページを描画しています…",
+            .previewPageNotCitable: "ページ番号には、12、xii、A-3 のように、文字、数字、ハイフン、ピリオドを16文字まで使えます。",
             .previewPagePdfLabel: "PDFのページラベルに基づく",
             .previewPageText: "ページのテキスト",
             .previewPageThumbnail: "ページのサムネイル",
@@ -5846,6 +5851,7 @@ enum PickerWords {
             .previewPageConfirmedLabel: "来自你确认的印刷页码",
             .previewPageFailed: "无法绘制此页",
             .previewPageLoading: "正在绘制页面…",
+            .previewPageNotCitable: "页码最多可包含 16 个字母、数字、连字符或句点，例如 12、xii 或 A-3。",
             .previewPagePdfLabel: "来自 PDF 页码标签",
             .previewPageText: "页面文本",
             .previewPageThumbnail: "页面缩略图",

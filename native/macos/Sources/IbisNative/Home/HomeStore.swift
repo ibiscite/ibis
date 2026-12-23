@@ -1045,6 +1045,7 @@ final class HomeStore: ObservableObject {
         case let .open(uri):
             if let url = URL(string: uri), NSWorkspace.shared.open(url) {}
             else { messages[destination] = PickerWords.text(.requestFailed) }
+        case let .read(item): openPreview?(item)
         case let .recordProblems(form):
             recordReply?(form)
         case let .libraryChanged(item, message):

@@ -1,6 +1,7 @@
 //! The on-demand engine is a separate process and shares its method contract with stdio.
 #![cfg(test)]
 
+mod agreement;
 mod maintenance_home;
 mod private_home;
 mod readiness;

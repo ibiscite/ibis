@@ -5,7 +5,7 @@ use crate::word;
 use adw::prelude::*;
 use gtk::{gio, glib};
 use ibis_core::contract::settings::{UpdateChannel, UpdatesRequest, UpdatesResult, UpdatesState};
-use ibis_engine::settings::declaration::{ChoiceStyle, Control, Row};
+use ibis_engine::settings::declaration::{ChoiceStyle, Control, Row, StatusEffect, StatusState, update_state};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -161,11 +161,20 @@ impl Updates {
     }
 
     fn pressed(self: &Rc<Self>) {
-        let shown = self.shown.borrow().clone();
-        match shown.as_ref().map(|shown| shown.state) {
-            Some(UpdatesState::Available | UpdatesState::Ready) => self.ask(UpdatesRequest::Install {}),
+        let state = self.shown.borrow().as_ref().map(|shown| shown.state);
+        match state.and_then(|state| effect(update_state(state.id()))) {
+            Some(StatusEffect::InstallUpdate) => self.ask(UpdatesRequest::Install {}),
+            Some(StatusEffect::RestartToUpdate) => {
+                if !self.busy.get() && !relaunch() {
+                    self.failed();
+                }
+            }
             _ => self.ask(UpdatesRequest::Check { now: true }),
         }
+    }
+
+    fn failed(&self) {
+        self.each(|status| status.row.set_subtitle(&word("picker-native-request-failed")));
     }
 
     fn ask(self: &Rc<Self>, request: UpdatesRequest) {
@@ -179,9 +188,11 @@ impl Updates {
             self.shown.borrow().as_ref().and_then(|shown| shown.version.clone()),
         ) {
             (UpdatesRequest::Install {}, Some(version)) => {
-                ibis_engine::catalogue::say(None, "settings-updates-downloading", &[("value", &version)])
+                ibis_engine::catalogue::say(None, update_state("downloading").text, &[("value", &version)])
             }
-            (UpdatesRequest::Check { .. } | UpdatesRequest::SetChannel { .. }, _) => word("settings-updates-checking"),
+            (UpdatesRequest::Check { .. } | UpdatesRequest::SetChannel { .. }, _) => {
+                word(update_state("checking").text)
+            }
             _ => String::new(),
         };
         if !waiting.is_empty() {
@@ -219,7 +230,7 @@ impl Updates {
                     let restart_failed = result.restart && !relaunch();
                     updates.show(result);
                     if restart_failed {
-                        updates.each(|status| status.row.set_subtitle(&word("picker-native-request-failed")));
+                        updates.failed();
                     }
                 }
                 failed => {
@@ -230,7 +241,7 @@ impl Updates {
                     if let Some(saved) = saved {
                         updates.show(saved);
                     }
-                    updates.each(|status| status.row.set_subtitle(&word("picker-native-request-failed")));
+                    updates.failed();
                 }
             }
         });
@@ -263,18 +274,16 @@ impl Updates {
             Some(at) => result.text.replace(ibis_engine::updates::TIME, &when(&at)),
             None => result.text.replace(ibis_engine::updates::TIME, ""),
         };
-        let label = word(match result.state {
-            UpdatesState::Available => "settings-updates-install",
-            UpdatesState::Ready => "settings-updates-install",
-            _ => "settings-updates-check-now",
-        });
+        let declared = update_state(result.state.id());
+        let label = declared.action.as_ref().map(|action| word(action.label));
+        let suggested = !matches!(effect(declared), None | Some(StatusEffect::CheckForUpdates));
         self.each(|status| {
             // A copy Nix or another package manager installed only says so.
             status.row.set_visible(result.available || result.managed_by.is_some());
-            status.press.set_visible(result.available);
+            status.press.set_visible(result.available && label.is_some());
             status.row.set_subtitle(&text);
-            status.press.set_label(&label);
-            if matches!(result.state, UpdatesState::Available | UpdatesState::Ready) {
+            status.press.set_label(label.as_deref().unwrap_or_default());
+            if suggested {
                 status.press.add_css_class("suggested-action");
             } else {
                 status.press.remove_css_class("suggested-action");
@@ -286,6 +295,10 @@ impl Updates {
         });
         *self.shown.borrow_mut() = Some(result);
     }
+}
+
+fn effect(state: &StatusState) -> Option<StatusEffect> {
+    state.action.as_ref().map(|action| action.id)
 }
 
 /// The time as GNOME's clock shows it today, or the date before that.

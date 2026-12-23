@@ -1264,14 +1264,14 @@ final class PickerTests: XCTestCase {
                 // while focus sits elsewhere.
                 store.run(command)
             } else {
-                // Tab in a typed search adds, so the walk starts at the citation.
+                // Tab in a typed search adds, so the walk starts at the citation. The message is above it.
                 try await panel.waitForFocus("search has focus before Tab") { search.hasFocus }
                 try await panel.focus(.citation)
-                var order: [PickerControl] = [.notice(.respondToNotice)]
-                if command == .dismissNotice { order.append(.notice(.dismissNotice)) }
+                var order: [PickerControl] = [.notice(.dismissNotice)]
+                if command == .respondToNotice { order.append(.notice(.respondToNotice)) }
                 for control in order {
-                    try send("\t", key: UInt16(kVK_Tab), to: panel)
-                    try await panel.waitForFocus("Tab reaches \(control)") {
+                    try send("\u{19}", key: UInt16(kVK_Tab), flags: .shift, to: panel)
+                    try await panel.waitForFocus("Shift+Tab reaches \(control)") {
                         panel.keyboardFocus?.wrappedValue == control && !search.hasFocus
                     }
                 }

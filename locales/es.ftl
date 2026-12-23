@@ -3599,6 +3599,7 @@ preview-use-printed-page = Usar para páginas cercanas
 preview-use-page = Usar para páginas cercanas
 preview-page-indicator = p. { $label } · página { $page } de { $count } del PDF
 preview-page-unknown = Página { $page } de { $count } del PDF · sin número impreso
+preview-page-not-citable = Un número de página tiene hasta 16 letras, cifras, guiones o puntos, como 12, xii o A-3.
 preview-page-uncitable = Página { $page } de { $count } del PDF · «{ $label }» · sin número impreso
 preview-page-duplicate = { " · " }también en la página { $page } del PDF
 preview-page-pdf-label = De las etiquetas de página del PDF

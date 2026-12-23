@@ -31,6 +31,9 @@ fn action_selection(action: Action, selection: Option<&Selection>) -> Option<u64
         Action::RestoreLink
         | Action::LinkReference
         | Action::Cite
+        | Action::CiteThrough
+        | Action::AnswerPage
+        | Action::Resume
         | Action::Open
         | Action::Zotero
         | Action::ReadPage
@@ -124,8 +127,8 @@ struct PageSlot {
     page: Rc<Page>,
     points_to_pixels: f64,
     width_millipoints: i32,
-    indicator: String,
-    description: String,
+    indicator: RefCell<String>,
+    description: RefCell<String>,
     text_loaded: Cell<bool>,
 }
 
@@ -211,12 +214,11 @@ struct Reader {
     page_revision: Cell<u64>,
     manual_width: Cell<Option<i32>>,
     selection: ReaderSelection,
-    cited_page: Cell<Option<u32>>,
     history: RefCell<(Vec<PreviewPlace>, Vec<PreviewPlace>)>,
     picker_updated: Box<dyn Fn()>,
     identity: RefCell<Option<ibis_core::contract::Fingerprint>>,
     follow_generation: Cell<u64>,
-    page_prompt: RefCell<Option<(gtk::Box, PreviewActRequest)>>,
+    page_prompt: RefCell<Option<gtk::Box>>,
     page_dialog: glib::WeakRef<adw::AlertDialog>,
 }
 
@@ -786,7 +788,6 @@ pub fn open(
         page_revision: Cell::new(0),
         manual_width: Cell::new(None),
         selection: ReaderSelection::default(),
-        cited_page: Cell::new(None),
         history: RefCell::default(),
         picker_updated: Box::new(picker_updated),
         identity: RefCell::default(),
@@ -949,7 +950,6 @@ impl Reader {
                                 doc,
                                 page: place.page,
                                 y: Some(place.y),
-                                printed: None,
                             },
                             || true,
                         )
@@ -1399,9 +1399,7 @@ impl Reader {
                     reader.reset_flow(reader.place.get());
                 }
                 Some("cite-page") if reader.cite.is_sensitive() => reader.act(Action::Cite),
-                Some("cite-through-page") if reader.cite.is_sensitive() => {
-                    reader.act_with_range(Action::Cite, reader.cited_page.get());
-                }
+                Some("cite-through-page") if reader.cite.is_sensitive() => reader.act(Action::CiteThrough),
                 Some("sidebar") => reader.split.set_show_sidebar(!reader.split.shows_sidebar()),
                 Some("print") if reader.print.is_sensitive() => reader.print(),
                 Some("back") => reader.history(true),
@@ -1511,22 +1509,24 @@ impl Reader {
             else {
                 return;
             };
+            // Before the picture: the number may change while that draws.
+            if current()
+                && let Some(label) = label.upgrade()
+            {
+                label.set_text(&meta.indicator);
+            }
             let longest = meta.width.max(meta.height).max(1) as u32;
             let scale = (144_000_000 / longest).clamp(1, 16_000);
             let tile = reader
                 .client
                 .texture_bytes(doc, number, scale, None, true, current)
                 .await;
-            if current() {
-                if let Some(label) = label.upgrade() {
-                    label.set_text(&meta.indicator);
-                }
-                if let Some(image) = image.upgrade()
-                    && let Ok((clip, bytes)) = tile
-                    && let Some(texture) = crate::preview_page::texture(clip, bytes)
-                {
-                    image.set_paintable(Some(&texture));
-                }
+            if current()
+                && let Some(image) = image.upgrade()
+                && let Ok((clip, bytes)) = tile
+                && let Some(texture) = crate::preview_page::texture(clip, bytes)
+            {
+                image.set_paintable(Some(&texture));
             }
         });
     }
@@ -1584,11 +1584,11 @@ impl Reader {
         let page = self.flow.borrow().loaded.get(&place.page).cloned();
         if let Some(slot) = page {
             let pending = self.scale_y.replace(slot.points_to_pixels) == 0.0;
-            self.indicator.set_label(&slot.indicator);
-            self.indicator.set_tooltip_text(Some(&slot.description));
+            self.indicator.set_label(&slot.indicator.borrow());
+            self.indicator.set_tooltip_text(Some(&slot.description.borrow()));
             if pending || previous.page != place.page || self.jump.get().is_some() {
                 self.indicator
-                    .announce(&slot.indicator, gtk::AccessibleAnnouncementPriority::Low);
+                    .announce(&slot.indicator.borrow(), gtk::AccessibleAnnouncementPriority::Low);
             }
             self.load_text(place.page, &slot);
         } else {
@@ -1770,8 +1770,8 @@ impl Reader {
             page,
             points_to_pixels,
             width_millipoints: meta.width,
-            indicator: meta.indicator,
-            description: meta.description,
+            indicator: RefCell::new(meta.indicator),
+            description: RefCell::new(meta.description),
             text_loaded: Cell::new(false),
         });
         {
@@ -1943,7 +1943,6 @@ impl Reader {
                             doc,
                             page: place.page,
                             y: Some(reader.place.get().y),
-                            printed: None,
                         },
                         || {
                             reader.open.get()
@@ -2165,17 +2164,12 @@ impl Reader {
     }
 
     fn act(self: &Rc<Self>, action: Action) {
-        self.act_with_range(action, None);
-    }
-
-    fn act_with_range(self: &Rc<Self>, action: Action, from_page: Option<u32>) {
         let Some(doc) = self.doc.get() else { return };
         let selection = action_selection(action, self.selection.value.borrow().as_ref());
         self.send_action(
             PreviewActRequest {
                 page: Some(self.place.get().page),
                 selection,
-                from_page,
                 ..PreviewActRequest::new(doc, action)
             },
             false,
@@ -2186,7 +2180,11 @@ impl Reader {
         let Some(doc) = self.doc.get() else { return };
         let proposing = matches!(
             params.action,
-            Action::LinkReference | Action::Cite | Action::CiteSelection | Action::CopyWithCitation
+            Action::LinkReference
+                | Action::Cite
+                | Action::CiteThrough
+                | Action::CiteSelection
+                | Action::CopyWithCitation
         ) && self.link.is_visible();
         if proposing && self.linking.replace(true) {
             return;
@@ -2212,17 +2210,22 @@ impl Reader {
                 reader.linking.set(false);
             }
             let action = params.action;
-            let page = params.page.unwrap_or_default();
             let effect = match result {
                 Ok(linked @ Reply::Linked { doc: id, .. }) if id == doc => return reader.apply_link(linked),
                 Ok(Reply::Link { value }) if value.doc == doc => {
                     reader.linking.set(true);
-                    link::present(reader.clone(), &window, *value).await;
+                    let resume = link::present(reader.clone(), &window, *value).await;
                     reader.linking.set(false);
+                    if resume {
+                        reader.act(Action::Resume);
+                    }
                     return;
                 }
                 _ if matches!(action, Action::RestoreLink) => return,
-                Ok(Reply::Effect { value }) => value,
+                Ok(Reply::Effect { value, relabeled }) => {
+                    reader.relabel(relabeled);
+                    value
+                }
                 Err(error)
                     if error
                         .get_ref()
@@ -2263,25 +2266,23 @@ impl Reader {
                     }
                 }
                 Effect::Copy { text, html, rtf } => {
-                    if matches!(action, Action::Cite) {
-                        reader.cited_page.set(Some(page));
-                    }
                     copy(&window.clipboard(), &text, html, rtf);
                     reader.say(&word("preview-copied"));
                 }
                 Effect::Added {} => {
-                    if matches!(action, Action::Cite) {
-                        reader.cited_page.set(Some(page));
-                    }
                     (reader.picker_updated)();
                 }
                 Effect::Uri { uri } => {
                     gtk::UriLauncher::new(&uri).launch(Some(&window), gio::Cancellable::NONE, |_| {})
                 }
                 Effect::File { path, name } => reader.share(&window, &path, &name, shared),
-                Effect::Ask { page: unknown } => {
+                Effect::Ask {
+                    page: unknown,
+                    question,
+                    problem,
+                } => {
                     if reader.follow_generation.get() == generation {
-                        reader.ask(unknown, params);
+                        reader.ask(unknown, &question, problem.as_deref());
                     }
                 }
                 Effect::None {} if matches!(action, Action::Zotero) => {
@@ -2356,24 +2357,32 @@ impl Reader {
         });
     }
 
-    fn take_prompt(&self) -> Option<PreviewActRequest> {
-        let (row, params) = self.page_prompt.take()?;
-        if let Some(parent) = row.parent().and_downcast::<gtk::Box>() {
+    fn take_prompt(&self) {
+        if let Some(row) = self.page_prompt.take()
+            && let Some(parent) = row.parent().and_downcast::<gtk::Box>()
+        {
             parent.remove(&row);
         }
-        Some(params)
     }
 
-    fn ask(self: &Rc<Self>, page: u32, params: PreviewActRequest) {
+    fn ask(self: &Rc<Self>, page: u32, question: &str, problem: Option<&str>) {
         self.take_prompt();
-        let prompt = word_with("preview-enter-printed-page", &[("page", &page.to_string())]);
+        // The number is read off that page, so it has to be in view.
+        if self.place.get().page != page {
+            self.navigate(PreviewPlace { page, y: 0 }, true);
+        }
         let row = gtk::Box::builder()
             .spacing(design::GAP_RELATED)
             .halign(gtk::Align::Center)
             .build();
-        let entry = gtk::Entry::builder().placeholder_text(&prompt).build();
-        entry.update_property(&[gtk::accessible::Property::Label(&prompt)]);
+        let label = gtk::Label::builder()
+            .label(problem.map_or_else(|| question.to_owned(), |problem| format!("{problem}\n{question}")))
+            .wrap(true)
+            .build();
+        let entry = gtk::Entry::new();
+        entry.update_property(&[gtk::accessible::Property::Label(&label.label())]);
         let save = gtk::Button::with_label(&word("preview-use-printed-page"));
+        row.append(&label);
         row.append(&entry);
         row.append(&save);
         let Some(content) = self.split.content().and_downcast::<gtk::Box>() else {
@@ -2385,37 +2394,55 @@ impl Reader {
             reader.take_prompt();
         });
         content.append(&row);
-        self.page_prompt.replace(Some((row.clone(), params)));
+        self.page_prompt.replace(Some(row));
+        // The button holds the field, so the field must not hold the button.
+        let button = save.downgrade();
+        entry.connect_activate(move |_| {
+            if let Some(button) = button.upgrade() {
+                button.emit_clicked();
+            }
+        });
         let weak = Rc::downgrade(self);
+        let field = entry.clone();
         save.connect_clicked(move |_| {
             let Some(reader) = weak.upgrade() else { return };
             let Some(doc) = reader.doc.get() else { return };
-            let printed = entry.text().trim().to_owned();
+            let printed = field.text().trim().to_owned();
             if printed.is_empty() {
                 return;
             }
-            let Some(params) = reader.take_prompt() else { return };
-            let generation = reader.follow_generation.get();
-            glib::spawn_future_local(async move {
-                let current = || reader.open.get() && reader.follow_generation.get() == generation;
-                let remembered: std::io::Result<Reply> = reader
-                    .client
-                    .request_preview_place(
-                        &PreviewPlaceRequest {
-                            doc,
-                            page,
-                            y: None,
-                            printed: Some(printed.to_string()),
-                        },
-                        current,
-                    )
-                    .await;
-                if matches!(remembered, Ok(Reply::Empty {})) && current() {
-                    reader.send_action(params, false);
-                }
-            });
+            reader.take_prompt();
+            reader.send_action(
+                PreviewActRequest {
+                    page: Some(page),
+                    printed: Some(printed),
+                    ..PreviewActRequest::new(doc, Action::AnswerPage)
+                },
+                false,
+            );
         });
-        let _ = row.first_child().map(|entry| entry.grab_focus());
+        entry.grab_focus();
+    }
+
+    /// Shows the page numbers an answer changed, in the page, footer and sidebar.
+    fn relabel(&self, pages: Vec<PageMeta>) {
+        for value in pages {
+            if let Some(slot) = self.flow.borrow().loaded.get(&value.page) {
+                slot.indicator.replace(value.indicator.clone());
+                slot.description.replace(value.description.clone());
+                slot.page.widget.update_property(&[
+                    gtk::accessible::Property::Label(&value.indicator),
+                    gtk::accessible::Property::Description(&value.description),
+                ]);
+            }
+            if value.page > 0 && value.page <= self.pages.n_items() {
+                self.pages.splice(value.page - 1, 1, &[&value.indicator]);
+            }
+            if self.place.get().page == value.page {
+                self.indicator.set_label(&value.indicator);
+                self.indicator.set_tooltip_text(Some(&value.description));
+            }
+        }
     }
 
     fn print(self: &Rc<Self>) {

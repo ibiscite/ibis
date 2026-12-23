@@ -567,8 +567,6 @@ pub struct Connection<'a> {
     engine: Engine,
     selection: Option<Selection>,
     retained_failure: Option<EngineError>,
-    /// The Library's last save taken up here.
-    library_seen: Option<u64>,
     /// For Settings: the last library read apart from the one open here, as
     /// a reference count or the reason the read failed. A failed open or a
     /// replacement Settings validated sets it; a successful open clears it.
@@ -646,7 +644,6 @@ impl<'a> Connection<'a> {
             settings,
             selection: None,
             retained_failure: None,
-            library_seen: None,
             checked: None,
             target: None,
             target_identity: None,
@@ -810,7 +807,8 @@ impl<'a> Connection<'a> {
         if matches!(
             result,
             Ok(PreviewReply::Effect {
-                value: PreviewEffect::Added {}
+                value: PreviewEffect::Added {},
+                ..
             })
         ) {
             self.keep();
@@ -1872,7 +1870,7 @@ impl<'a> Connection<'a> {
             }
             self.take_found(whole);
             if !selection.explicit {
-                self.engine.refresh_committed(&self.settings, &mut self.library_seen)?;
+                self.engine.refresh_committed(&self.settings)?;
             }
             self.start_check(&selection.source, whole);
         } else {
