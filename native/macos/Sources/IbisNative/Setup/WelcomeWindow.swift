@@ -39,9 +39,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
             close: { [weak self] in self?.close() }
         ))
         host.sizingOptions = []
-        let size = window.frame.size
-        window.contentViewController = host
-        window.setContentSize(size)
+        window.keepSize(showing: host)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -81,6 +79,9 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
     }
 
     func windowDidBecomeKey(_ notification: Notification) { refreshFacts() }
+
+    /// Skipping the practice page must not leave the shortcut off.
+    func windowWillClose(_ notification: Notification) { shortcuts.enableRegistration() }
 
     func windowDidResignKey(_ notification: Notification) { shortcuts.cancelRecording() }
     override func cancelOperation(_ sender: Any?) { close() }
