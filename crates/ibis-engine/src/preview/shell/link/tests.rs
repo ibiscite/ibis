@@ -1,10 +1,6 @@
 use super::*;
 use crate::{library::store::LocalLibrary, settings::LibrarySetting};
-use ibis_sources::pdf::PdfDetails;
-use ibis_sources::pdf::{
-    checked_details,
-    read_details::{details, invented_pdf_with_details},
-};
+use ibis_sources::pdf::{PdfDetails, Said, checked_details, invented::invented_pdf_with_details, read_details::stated};
 use std::fs;
 
 struct Fixture {
@@ -29,8 +25,9 @@ impl Fixture {
             engine.open_file_id(&path, &Cancellation::default()).unwrap();
         }
         let file = root.path().join("loose.pdf");
+        let pages = ["Cover", "East wind"];
         let bytes = invented_pdf_with_details(
-            &["Cover", "East wind"],
+            &pages,
             &[
                 ("Title", "Invented Tides"),
                 ("Author", "Ada Vale"),
@@ -38,7 +35,15 @@ impl Fixture {
             ],
             None,
         );
-        let details = checked_details(details(&bytes).unwrap()).unwrap();
+        let (info, xmp) = stated(&bytes);
+        let text = pages.map(String::from).to_vec();
+        let said = Said {
+            pages: 2,
+            info,
+            xmp,
+            text,
+        };
+        let details = checked_details(said).unwrap();
         fs::write(&file, bytes).unwrap();
         Self {
             root,

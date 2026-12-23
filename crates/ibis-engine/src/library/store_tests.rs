@@ -1,7 +1,10 @@
 use super::*;
 use crate::{Cancellation, library::identity::field_record, test_support::TestHome};
 use ibis_core::contract::{CitationRequest, events::Event};
-use ibis_sources::{pdf::read, reading::DocumentText};
+use ibis_sources::{
+    pdf::{Extracted, invented},
+    reading::DocumentText,
+};
 use serde_json::json;
 
 fn fields(title: &str) -> Csl {
@@ -18,7 +21,7 @@ fn manual_entry_cites_the_printed_page_and_exports_after_an_offline_move() {
     let mut local = LocalLibrary::open_in(&home.config_dir()).unwrap();
     let changes = local.engine().subscribe(|| {}).unwrap();
     changes.snapshot();
-    let bytes = read::invented_pdf(&["Cover", "The invented tide"], Some(&[(1, Some("D"), "", 37)]));
+    let bytes = invented::invented_pdf(&["Cover", "The invented tide"], Some(&[(1, Some("D"), "", 37)]));
     let saved = local.add(fields("Tides"), None, Some(&bytes)).unwrap();
     saved.published.unwrap();
     assert!(matches!(
@@ -53,7 +56,12 @@ fn manual_entry_cites_the_printed_page_and_exports_after_an_offline_move() {
     assert_eq!(local.engine().snapshot().unwrap(), before);
     let stored = local.pdf(&attachment.id).unwrap();
     assert_eq!(stored, bytes);
-    let text = DocumentText::from_pdf(pdf::checked(read::extract(&stored, false).unwrap(), false).unwrap());
+    let read = Extracted {
+        pages: 2,
+        labels: Some(vec![None, Some("37".into())]),
+        text: Some(vec!["Cover".into(), "The invented tide".into()]),
+    };
+    let text = DocumentText::from_pdf(pdf::checked(read, false).unwrap());
     let label = text.cite_page(2).unwrap();
     let mut request: CitationRequest = serde_json::from_value(json!({
         "items":[{"item":saved.item,"expected_cite":item.fingerprints.cite,"locator":{"term":"page","value":label}}],
@@ -174,7 +182,7 @@ fn concurrent_processes_and_interrupted_publication_recover_exactly_the_committe
 fn a_stale_snapshot_cannot_read_a_detached_pdf() {
     let home = TestHome::new().unwrap();
     let mut local = LocalLibrary::open_in(&home.config_dir()).unwrap();
-    let bytes = read::invented_pdf(&["Tides"], None);
+    let bytes = invented::invented_pdf(&["Tides"], None);
     local
         .add(fields("Tides"), None, Some(&bytes))
         .unwrap()
@@ -234,7 +242,7 @@ fn private_storage_refuses_links_and_replaced_bytes() {
     let mut local = LocalLibrary::open_in(&home.config_dir()).unwrap();
     let root = local.root.clone();
     let db = root.join("library.sqlite");
-    let bytes = read::invented_pdf(&["Invented"], None);
+    let bytes = invented::invented_pdf(&["Invented"], None);
     let saved = local.add(fields("Tides"), None, Some(&bytes)).unwrap();
     saved.published.unwrap();
     let blob = pdf_path(&root, &Fingerprint::of_bytes(&bytes)).unwrap();

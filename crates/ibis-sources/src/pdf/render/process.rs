@@ -253,6 +253,17 @@ pub struct Renderer {
     damaged: bool,
 }
 
+/// `IBIS_PDFIUM` as a child process gets it, which has no other environment.
+pub(in crate::pdf) fn library() -> Option<std::ffi::OsString> {
+    std::env::var_os("IBIS_PDFIUM").map(|path| {
+        if path.is_empty() {
+            path
+        } else {
+            std::path::absolute(path).unwrap_or_default().into_os_string()
+        }
+    })
+}
+
 impl Renderer {
     pub fn open(program: &Path, snapshot: Arc<Vec<u8>>, cancelled: &dyn Fn() -> bool) -> Result<Self, RenderError> {
         if snapshot.len() as u64 > super::super::MAX_FILE_BYTES {
@@ -260,13 +271,7 @@ impl Renderer {
         }
         let mut renderer = Self {
             program: program.to_owned(),
-            library: std::env::var_os("IBIS_PDFIUM").map(|path| {
-                if path.is_empty() {
-                    path
-                } else {
-                    std::path::absolute(path).unwrap_or_default().into_os_string()
-                }
-            }),
+            library: library(),
             snapshot,
             process: None,
             pages: 0,

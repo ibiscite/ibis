@@ -1,7 +1,7 @@
 use super::*;
 use crate::{Cancellation, test_support::TestHome};
 use ibis_core::contract::LibraryKind;
-use ibis_sources::pdf::read::invented_pdf;
+use ibis_sources::pdf::invented::invented_pdf;
 use serde_json::{Value, json};
 use std::io::Cursor;
 
