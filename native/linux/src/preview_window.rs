@@ -1509,6 +1509,12 @@ impl Reader {
             else {
                 return;
             };
+            // Before the picture: the number may change while that draws.
+            if current()
+                && let Some(label) = label.upgrade()
+            {
+                label.set_text(&meta.indicator);
+            }
             let longest = meta.width.max(meta.height).max(1) as u32;
             let scale = (144_000_000 / longest).clamp(1, 16_000);
             let tile = reader
@@ -1516,9 +1522,6 @@ impl Reader {
                 .texture_bytes(doc, number, scale, None, true, current)
                 .await;
             if current() {
-                if let Some(label) = label.upgrade() {
-                    label.set_text(&meta.indicator);
-                }
                 if let Some(image) = image.upgrade()
                     && let Ok((clip, bytes)) = tile
                     && let Some(texture) = crate::preview_page::texture(clip, bytes)
