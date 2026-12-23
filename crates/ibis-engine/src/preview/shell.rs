@@ -34,7 +34,7 @@ enum ReplyTo {
         library_file: Option<PathBuf>,
         standalone_file: Option<PathBuf>,
         peek: Option<u64>,
-        handoff: Option<Box<PreviewAnchor>>,
+        handoff: Option<Box<IssuedAnchor>>,
     },
     Page,
     Text,
@@ -94,6 +94,9 @@ pub(crate) struct Shell {
     last_peek: Option<IssuedAnchor>,
 }
 
+/// The place a Peek showed. Opening it in the Reader does not depend on the
+/// picker staying as it was: its window may close or refresh meanwhile.
+#[derive(Clone)]
 struct IssuedAnchor {
     item: ItemRef,
     picker: u64,
@@ -102,19 +105,13 @@ struct IssuedAnchor {
 }
 
 impl IssuedAnchor {
-    fn matches(
-        &self,
-        item: &ItemRef,
-        picker: u64,
-        library: &Option<Fingerprint>,
-        pdf: &Fingerprint,
-        anchor: &PreviewAnchor,
-    ) -> bool {
-        &self.item == item
-            && self.picker == picker
-            && &self.library == library
-            && &anchor.revision == pdf
-            && &self.anchor == anchor
+    fn issued(&self, item: &ItemRef, picker: u64, anchor: &PreviewAnchor) -> bool {
+        &self.item == item && self.picker == picker && &self.anchor == anchor
+    }
+
+    /// Whether the library and the PDF are still the ones the Peek read.
+    fn current(&self, library: &Option<Fingerprint>, pdf: &Fingerprint) -> bool {
+        &self.library == library && &self.anchor.revision == pdf
     }
 }
 
@@ -551,24 +548,23 @@ impl Shell {
             PreviewTarget::File(path) => Some(path.clone()),
             PreviewTarget::Item { .. } => None,
         };
-        let (mut printed, mut quote) = if let Some(revision) = open.peek {
-            let Some(ItemSelector::Id(id)) = &item else {
-                return Err(ErrorCode::BadInput.into());
-            };
-            cx.picker
-                .as_ref()
-                .ok_or(ErrorCode::BadInput)?
-                .peek_location(revision, id)?
-        } else {
-            (open.printed, None)
-        };
-        if open.handoff.is_some() {
-            if open.peek.is_none() {
-                return Err(ErrorCode::BadInput.into());
+        let (printed, quote, handoff) = match (open.peek, open.handoff) {
+            (Some(revision), handoff) => {
+                let Some(ItemSelector::Id(id)) = &item else {
+                    return Err(ErrorCode::BadInput.into());
+                };
+                if let Some(anchor) = handoff {
+                    let peek = self.last_peek.as_ref().filter(|p| p.issued(id, revision, &anchor));
+                    (None, None, Some(Box::new(peek.ok_or(ErrorCode::BadInput)?.clone())))
+                } else {
+                    let picker = cx.picker.as_ref().ok_or(ErrorCode::BadInput)?;
+                    let (printed, quote) = picker.peek_location(revision, id)?;
+                    (printed, quote, None)
+                }
             }
-            printed = None;
-            quote = None;
-        }
+            (None, Some(_)) => return Err(ErrorCode::BadInput.into()),
+            (None, None) => (open.printed, None, None),
+        };
         let view_kind = crate::LibraryView::app(open.library_file.is_some());
         let library = if item.is_some() && open.peek.is_none() {
             open.library_file
@@ -605,7 +601,7 @@ impl Shell {
                 title,
                 requested: printed,
                 peek: open.peek,
-                handoff: open.handoff.map(Box::new),
+                handoff,
                 item,
                 library_file,
                 standalone_file,
@@ -700,19 +696,16 @@ impl Shell {
             .and_then(|reply| reply.result);
         if let (ReplyTo::Open { peek, handoff, .. }, Ok(PreviewResult::Opened(info))) = (&pending.reply, &result) {
             let source = &info.source;
-            if peek.is_some_and(|revision| {
-                let Some(item) = source.reference.as_ref() else {
-                    return true;
-                };
-                !cx.picker
-                    .as_ref()
-                    .is_some_and(|picker| picker.peek_location(revision, item).is_ok())
-                    || handoff.as_ref().is_some_and(|anchor| {
-                        !self.last_peek.as_ref().is_some_and(|issued| {
-                            issued.matches(item, revision, &source.library_revision, &info.revision, anchor)
-                        })
-                    })
-            }) {
+            // A Peek still beside the picker belongs to the row it shows now.
+            if handoff.is_none()
+                && peek.is_some_and(|revision| {
+                    !source
+                        .reference
+                        .as_ref()
+                        .zip(cx.picker.as_ref())
+                        .is_some_and(|(item, picker)| picker.peek_location(revision, item).is_ok())
+                })
+            {
                 self.close(pending.doc);
                 return Ok(Reply::Cancelled {});
             }
@@ -816,13 +809,15 @@ impl Shell {
                     .map(|page| PreviewPlace { page, y: 0 })
                     .or(remembered_place)
                     .unwrap_or(PreviewPlace { page: 1, y: 0 });
-                let anchor = handoff.map(|value| *value).unwrap_or_else(|| PreviewAnchor {
+                let expanded = handoff.is_some();
+                let handoff = handoff.filter(|peek| peek.current(&source.library_revision, &info.revision));
+                let anchor = handoff.map(|peek| peek.anchor).unwrap_or_else(|| PreviewAnchor {
                     revision: info.revision.clone(),
                     place: info.hit.as_ref().map_or(at, |hit| hit.place),
                     quote: info.hit.as_ref().map(|hit| hit.snippet.clone()),
                     hit: info.hit.clone(),
                 });
-                if let (Some(picker), Some(item)) = (peek, &source.reference) {
+                if let (Some(picker), Some(item)) = (peek.filter(|_| !expanded), &source.reference) {
                     self.last_peek = Some(IssuedAnchor {
                         item: item.clone(),
                         picker,
@@ -2207,12 +2202,13 @@ mod tests {
             library: library.clone(),
             anchor: anchor.clone(),
         };
-        assert!(issued.matches(&item, 8, &library, &pdf, &anchor));
-        assert!(!issued.matches(&item, 9, &library, &pdf, &anchor));
-        assert!(!issued.matches(&item, 8, &None, &pdf, &anchor));
-        assert!(!issued.matches(&item, 8, &library, &Fingerprint::of_bytes(b"replacement"), &anchor));
+        assert!(issued.issued(&item, 8, &anchor));
+        assert!(!issued.issued(&item, 9, &anchor));
+        assert!(issued.current(&library, &pdf));
+        assert!(!issued.current(&None, &pdf));
+        assert!(!issued.current(&library, &Fingerprint::of_bytes(b"replacement")));
         anchor.place.page = 2;
-        assert!(!issued.matches(&item, 8, &library, &pdf, &anchor));
+        assert!(!issued.issued(&item, 8, &anchor));
     }
 
     #[test]

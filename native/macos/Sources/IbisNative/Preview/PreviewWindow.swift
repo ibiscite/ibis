@@ -39,6 +39,7 @@ final class PreviewReader: ObservableObject {
     @Published var zoom: PreviewCanvasZoom = .fitWidth
     @Published var query = ""
     @Published var showFind = false
+    @Published private(set) var findRequests = 0
     @Published var showGo = false
     @Published var printed = ""
     @Published private(set) var missedGo: String?
@@ -632,7 +633,9 @@ final class PreviewReader: ObservableObject {
             $0.id != "open-preview" && PickerActionKey($0.key)?.matches(character, modifiers: modifiers) == true
         }) else { return false }
         switch key.id {
-        case "find" where isReady: showFind = true
+        case "find" where isReady:
+            showFind = true
+            findRequests += 1
         case "find":
             if let window {
                 let message = error.map { word($0) } ?? word("loading")
@@ -792,8 +795,10 @@ private struct PreviewRoot: View {
             }
         }
         .onChange(of: reader.showFind) { _, showing in
-            finding = showing
-            if !showing { reader.find("") }
+            if !showing {
+                finding = false
+                reader.find("")
+            }
         }
         .alert(reader.word("print-page", [("page", String(reader.askedPage ?? reader.current.page))]), isPresented: Binding(
             // Both buttons dismiss the alert. Only the cancel button discards the request.
@@ -902,6 +907,9 @@ private struct PreviewRoot: View {
         HStack {
             TextField(reader.word("find"), text: $reader.query)
                 .focused($finding)
+                // Focus asked for before the field is in the window is lost.
+                .onAppear { finding = true }
+                .onChange(of: reader.findRequests) { finding = true }
                 .onSubmit { reader.stepMatch(1) }
                 .onChange(of: reader.query) { _, query in reader.find(query) }
             if reader.searching { ProgressView().controlSize(.small) }
