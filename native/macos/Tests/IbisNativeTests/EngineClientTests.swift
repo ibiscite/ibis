@@ -74,6 +74,14 @@ final class EngineClientTests: XCTestCase {
             *'"preview/page"'*)
               [ -e remembered ] || exit 5
               result='{"kind":"page","value":{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","indicator":"xiv","description":"Page xiv"}}' ;;
+            *loose.pdf*)
+              result='{"kind":"open","value":{"doc":2,"identity":"loose","handle_key":"loose","cite_enabled":true,"link_label":"Link","pages":9,"title":"loose.pdf","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
+            *'"preview/act"'*'"action":"resume"'*)
+              result='{"kind":"effect","relabeled":[],"value":{"kind":"added"}}' ;;
+            *'"preview/act"'*'"doc":2'*)
+              result='{"kind":"link","value":{"cancel_label":"Cancel","confirm_enabled":true,"confirm_label":"Link","count_label":"","create_enabled":true,"create_label":"Create","create_selected":true,"doc":2,"empty":"","query":"","rows":[],"search_label":"Find","title":"Link","turn":1}}' ;;
+            *'"preview/link"'*)
+              result='{"kind":"linked","doc":2,"reference":{"library":"atlas","key":"tides"},"resume":true,"title":"Tides","zotero":false}' ;;
             *'"preview/act"'*)
               case "$request" in *'"page":7'*) ;; *) exit 7 ;; esac
               ask='{"kind":"ask","page":7,"question":"What number is printed?"'
@@ -81,7 +89,7 @@ final class EngineClientTests: XCTestCase {
                 *'"action":"cite"'*) result='{"kind":"effect","relabeled":[],"value":'"$ask"'}}' ;;
                 *'"printed":"xiv"'*)
                   touch remembered
-                  result='{"kind":"effect","relabeled":[],"value":{"kind":"added"}}' ;;
+                  result='{"kind":"effect","relabeled":[{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","indicator":"xiv","description":"Page xiv"}],"value":{"kind":"added"}}' ;;
                 *'"action":"answer-page"'*) result='{"kind":"effect","relabeled":[],"value":'"$ask"',"problem":"Not a page number"}}' ;;
                 *) exit 6 ;;
               esac ;;
@@ -103,6 +111,28 @@ final class EngineClientTests: XCTestCase {
         """#.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         return PreviewClient(engine: fixture.client(binary: helper))
+    }
+
+    @MainActor
+    func testTheCitationGoesOnOnceItsPDFIsLinked() async throws {
+        let fixture = try Fixture()
+        let client = try previewClient(fixture)
+        let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("loose.pdf")))
+        var added = 0
+        let reader = PreviewReader(client: client, request: request, connectedPicker: { true }, citeAdded: { added += 1 })
+        reader.setDocument(try await client.open(request), compact: true)
+        reader.applyOpen(reader.takeOpenRequest(), find: nil, reopening: false)
+        reader.act(.cite)
+        try await eventually(observed: reader.status) { reader.linking != nil }
+        reader.linking?.send(.confirm, visibleTurn: 1)
+        try await eventually(observed: reader.status) { reader.linking == nil }
+        XCTAssertEqual(reader.document?.title, "Tides")
+        XCTAssertEqual(added, 0)
+        reader.linkClosed()
+        try await eventually(observed: reader.status) { added == 1 }
+        reader.linkClosed()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(added, 1)
     }
 
     @MainActor
