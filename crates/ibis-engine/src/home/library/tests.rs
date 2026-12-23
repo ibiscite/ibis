@@ -176,6 +176,86 @@ fn collection_deletion_keeps_works_and_only_confirmed_trash_can_be_purged() {
     .unwrap();
     assert_eq!(trash().total, 0);
 }
+/// The Library window and the picker answer the same words with the same references.
+#[test]
+fn the_window_and_the_picker_read_a_search_the_same_way() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let file = dir.path().join("invented.bib");
+    std::fs::write(&w.settings, json!({"library":{"bibtex":file}}).to_string()).unwrap();
+    std::fs::write(
+        &file,
+        "@book{lantern,title={Invented Lamp},year={2020},file={lamp.pdf},keywords={harbour},groups={Light}}\n\
+         @article{reef,title={Invented Reef},year={2024},doi={10.5555/reef}}\n\
+         @comment{jabref-meta: grouping:\n0 AllEntriesGroup:;\n1 StaticGroup:Light\\;0\\;1\\;\\;\\;\\;;\n}",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("lamp.pdf"), b"%PDF-1.4\ninvented").unwrap();
+    save(&w, draft(None, &[("title", "Invented River")]));
+    w.change_library(CreateCollection { name: "Water".into() }).unwrap();
+    let river = HomeLibraryQuery {
+        query: "river".into(),
+        ..Default::default()
+    };
+    let page = read(&w, river);
+    w.change_library(AddToCollection {
+        items: page.selection,
+        collection: page.collections[0].id.clone(),
+    })
+    .unwrap();
+    let mut session = crate::home::Session::default();
+    let request = HomeOverviewRequest {
+        language: Language::English,
+        library_file: None,
+    };
+    let overview = session.overview(request, w.engine.clone(), w.settings.clone()).unwrap();
+    assert_eq!(
+        (overview.problem, overview.references),
+        (None, Some("3 references".into()))
+    );
+    for (text, expected) in [
+        // One reference goes by this key.
+        ("invented", "River"),
+        ("invent", "Lamp Reef River"),
+        ("invented has:pdf", "Lamp"),
+        ("-has:pdf", "Reef River"),
+        ("has:doi", "Reef"),
+        ("type:book invented", "Lamp"),
+        ("y:>2021", "Reef"),
+        ("in:Water", "River"),
+        ("in:Light", "Lamp"),
+        ("#harbour", "Lamp"),
+        ("lib:invented", "Lamp Reef"),
+        ("https://doi.org/10.5555/reef", "Reef"),
+        ("in:nothing invented", ""),
+    ] {
+        let request = HomeBrowseRequest {
+            select_all: None,
+            language: Language::English,
+            query: HomeLibraryQuery {
+                query: text.into(),
+                ..Default::default()
+            },
+        };
+        let rows = session.browse.read(request, &w.settings).unwrap().rows;
+        let request = serde_json::from_value(json!({"query":text,"limit":50})).unwrap();
+        let hits = w.engine.search(&request, &Default::default()).unwrap().hits;
+        let names = |titles: Vec<String>| {
+            let names: BTreeSet<_> = titles.iter().map(|title| title.replace("Invented ", "")).collect();
+            names.into_iter().collect::<Vec<_>>().join(" ")
+        };
+        let picker = hits
+            .iter()
+            .map(|hit| field(hit.item.object.as_record().unwrap(), "title").to_owned());
+        assert_eq!(names(picker.collect()), expected, "the picker: {text}");
+        assert_eq!(
+            names(rows.into_iter().map(|row| row.title).collect()),
+            expected,
+            "the window: {text}"
+        );
+    }
+}
+
 #[test]
 fn a_pdf_listed_in_the_connected_file_shows_filters_and_opens() {
     let dir = tempfile::tempdir().unwrap();
@@ -856,6 +936,33 @@ fn the_library_says_how_many_entries_it_left_out() {
     let expected = [("home-library-references", 1), ("home-library-unread", 1)];
     let expected = expected.map(|(id, count)| w.words.counted(id, &[("count", count)]));
     assert_eq!(overview.references, Some(expected.join(" · ")));
+}
+
+#[test]
+fn a_deleted_entry_stays_away_when_the_library_saves_something_else() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, source, _) = edited_source(dir.path());
+    let picker = window(dir.path()).engine;
+    let open = || {
+        let opened = picker.open_chosen(&w.settings, Some(&source), None, LibraryView::App, &Default::default());
+        assert_eq!(opened, Ok(None));
+    };
+    open();
+    assert!(picker.snapshot().unwrap().has_key("tide"));
+    std::fs::write(dir.path().join("tide.bib"), "@book{lantern,title={Invented Lantern}}").unwrap();
+    open();
+    save(&w, draft(None, &[("title", "River")]));
+    picker.refresh_committed(&w.settings).unwrap();
+    let shown = picker.snapshot().unwrap();
+    assert!(shown.has_key("lantern") && !shown.has_key("tide"));
+    assert_eq!(
+        shown
+            .objects()
+            .iter()
+            .filter(|row| row.object.as_record().is_some())
+            .count(),
+        2
+    );
 }
 
 #[test]

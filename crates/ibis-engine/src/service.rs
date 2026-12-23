@@ -860,20 +860,12 @@ impl Engine {
         };
         let stop = || cancel.is_cancelled();
         let cancelled = || error(ErrorCode::Cancelled);
-        let parsed = ParsedQuery::parse(&request.query, &stop).ok_or_else(cancelled)?;
-        let jumped = state
-            .index
-            .exact_reference_hits(&request.query, base_scope, &stop)
-            .ok_or_else(cancelled)?;
-        let pasted = if jumped.is_empty() {
-            state
-                .index
-                .pasted_list_within(&request.query, base_scope, &stop)
-                .ok_or_else(cancelled)?
-        } else {
-            None
-        };
-        let filtered = query::filter_items(self, &state, &parsed, base_scope, cancel)?;
+        let query::Reading {
+            parsed,
+            jumped,
+            pasted,
+            allowed: filtered,
+        } = query::read(self, &state, &state.index, &request.query, base_scope, cancel)?;
         let scope = SearchScope {
             items: filtered.as_ref().or(base_scope.items),
             ..base_scope
