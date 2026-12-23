@@ -92,6 +92,7 @@ pub(super) fn sources(
 pub(super) struct Revisions<'a> {
     review: &'a merge::Review,
     extra: BTreeMap<String, Vec<Fingerprint>>,
+    projected: BTreeSet<String>,
 }
 impl<'a> Revisions<'a> {
     pub(super) fn new(
@@ -99,6 +100,7 @@ impl<'a> Revisions<'a> {
         review: &'a merge::Review,
         objects: &[LibraryObject],
     ) -> Result<Self, EngineError> {
+        let mut projected = BTreeSet::new();
         let mut extra = BTreeMap::<String, Vec<_>>::new();
         for object in objects {
             if let LibraryObject::Collection(c) = object
@@ -120,6 +122,9 @@ impl<'a> Revisions<'a> {
             let key: String = row.get(0).map_err(unavailable)?;
             for index in 1..=3 {
                 if let Some(value) = row.get::<_, Option<String>>(index).map_err(unavailable)? {
+                    if index == 3 {
+                        projected.insert(key.clone());
+                    }
                     extra
                         .entry(key.clone())
                         .or_default()
@@ -127,7 +132,15 @@ impl<'a> Revisions<'a> {
                 }
             }
         }
-        Ok(Self { review, extra })
+        Ok(Self {
+            review,
+            extra,
+            projected,
+        })
+    }
+
+    pub(super) fn key_only(&self, id: &ItemRef) -> bool {
+        self.projected.contains(&id.key)
     }
     pub(super) fn get(&self, id: &ItemRef) -> Result<Fingerprint, EngineError> {
         let rev = self.review.revision(id).ok_or_else(stale_edit)?;
@@ -140,6 +153,7 @@ impl<'a> Revisions<'a> {
 
 #[derive(Serialize, Deserialize)]
 enum Reverse {
+    Key(ItemRef, Vec<ibis_core::contract::CitationKey>, Vec<String>),
     Save(LibraryObject),
     Trash(ItemRef, bool),
     Split(ItemRef),
@@ -181,14 +195,16 @@ fn set_venue(csl: &mut Csl, value: &str) -> Result<(), EngineError> {
     Ok(())
 }
 impl Work {
-    pub(in crate::home) fn change_library(
-        &self,
-        change: HomeLibraryChange,
-    ) -> Result<(Option<ItemRef>, String), EngineError> {
+    pub(in crate::home) fn change_library(&self, change: HomeLibraryChange) -> Result<HomeResult, EngineError> {
         use HomeLibraryChange::*;
         let action = match &change {
-            Add { .. } => "home-add-reference",
-            Edit { .. } => "home-local-edit",
+            Save { draft } => {
+                if draft.original.is_some() {
+                    "home-local-edit"
+                } else {
+                    "home-add-reference"
+                }
+            }
             ImportFiles { .. } => "home-local-import",
             Trash { .. } => "home-local-move-to-trash",
             Restore { .. } => "home-local-restore",
@@ -214,7 +230,10 @@ impl Work {
         if let ImportFiles { paths } = change {
             let count = paths.len();
             let item = import_files(&mut local, paths, &self.cancel)?;
-            return Ok((item, message(count)));
+            return Ok(HomeResult::LibraryChanged {
+                item,
+                message: message(count),
+            });
         }
         let tx = local
             .db
@@ -277,51 +296,61 @@ impl Work {
         let deleting = matches!(change, DeleteCollection { .. });
         let trash = matches!(change, Trash { .. });
         match change {
-            Add {
-                ref title,
-                ref author,
-                ref year,
-                ref notes,
-                ref venue,
-                ref key,
-            }
-            | Edit {
-                ref title,
-                ref author,
-                ref year,
-                ref notes,
-                ref venue,
-                ref key,
-                ..
-            } => {
-                let prior = if let Edit {
-                    ref item, ref revision, ..
-                } = change
+            Save { draft } => {
+                let prior = draft
+                    .original
+                    .as_ref()
+                    .and_then(|o| objects.iter().find(|obj| obj.id() == &o.item))
+                    .cloned()
+                    .map(SnapshotObject::new)
+                    .transpose()
+                    .map_err(unavailable)?;
+                let record = prior.as_ref().and_then(|obj| obj.object.as_record());
+                let key_only = record.is_some_and(|r| revs.key_only(&r.id));
+                let mut form = Box::new(fields::form(self.words, record, Some(draft), None, key_only));
+                if let Some(original) = &form.original
+                    && (record.is_none() || check(&original.item, &original.revision).is_err())
                 {
-                    check(item, revision)?;
-                    let obj = objects.iter().find(|o| o.id() == item).ok_or_else(stale_edit)?;
-                    Some(SnapshotObject::new(obj.clone()).map_err(unavailable)?)
-                } else {
-                    None
+                    form.problem = Some(self.words.error(stale_edit()));
+                    return Ok(HomeResult::RecordProblems { form });
+                }
+                let Some((fields, key)) = fields::checked(&mut form, self.words, record) else {
+                    return Ok(HomeResult::RecordProblems { form });
                 };
-                let mut fields = edited_fields(
-                    prior.as_ref().and_then(|o| o.object.as_record()),
-                    title,
-                    author,
-                    year,
-                    notes,
-                )?;
-                set_venue(&mut fields, venue)?;
-                let key = text(key, 256)?;
-                let id = crate::library::store::save_in(
+                let saved = crate::library::store::save_in(
                     &tx,
                     &local.id,
                     &mut objects,
                     prior.as_ref().map(|o| (o.object.id(), &o.fingerprints.full)),
                     fields,
-                    (!key.is_empty()).then_some(key),
+                    key.as_deref(),
                     None,
-                )?;
+                );
+                let id = match saved {
+                    Ok(id) => id,
+                    Err(error) if error.code == ErrorCode::BadInput => {
+                        if error.reason == Some(ErrorReason::DuplicateKey) {
+                            if let Some(key) = form.fields.iter_mut().find(|f| f.id == fields::KEY) {
+                                key.problem = Some(self.words.get("record-duplicate-key"));
+                            }
+                        } else {
+                            form.problem = Some(self.words.error(error));
+                        }
+                        return Ok(HomeResult::RecordProblems { form });
+                    }
+                    Err(error) => return Err(error),
+                };
+                if let Some(prior) = prior {
+                    if key_only {
+                        let r = prior.object.as_record().ok_or_else(stale_edit)?;
+                        reverse.push(Reverse::Key(id.clone(), r.citation_keys.clone(), r.aliases.clone()));
+                    } else {
+                        reverse.push(Reverse::Save(prior.object));
+                    }
+                } else {
+                    affected.insert(id.clone());
+                    reverse.push(Reverse::Trash(id.clone(), true));
+                }
                 selected = Some(id);
             }
             Trash { .. } | Restore { .. } => {
@@ -365,14 +394,7 @@ impl Work {
                     if let LibraryObject::Record(r) = object
                         && ids.contains(&r.id)
                     {
-                        let projected: bool = tx
-                            .query_row(
-                                "SELECT EXISTS(SELECT 1 FROM source_links WHERE item=? AND projection IS NOT NULL)",
-                                [&r.id.key],
-                                |r| r.get(0),
-                            )
-                            .map_err(unavailable)?;
-                        if projected {
+                        if revs.key_only(&r.id) {
                             return Err(ErrorCode::BadInput.into());
                         }
                         if field(r, "container-title") == venue.trim() {
@@ -452,6 +474,15 @@ impl Work {
                 count = batch.count;
                 for action in batch.reverse {
                     match action {
+                        Reverse::Key(id, keys, aliases) => {
+                            let object = objects.iter_mut().find(|o| o.id() == &id).ok_or_else(stale_edit)?;
+                            let LibraryObject::Record(r) = object else {
+                                return Err(stale_edit());
+                            };
+                            r.citation_keys = keys;
+                            r.aliases = aliases;
+                            crate::library::store::save_projection(&tx, object)?;
+                        }
                         Reverse::Save(object) => merge::save(&tx, &object)?,
                         Reverse::Trash(id, value) => merge::decide_in(&tx, &review, &id, Decision::Trash(value))?,
                         Reverse::Split(id) => merge::decide_in(&tx, &review, &id, Decision::Redirect(None))?,
@@ -504,6 +535,9 @@ impl Work {
         let snapshot = merge::snapshot(&tx, after)?;
         tx.commit().map_err(unavailable)?;
         local.publish(snapshot)?;
-        Ok((selected, message(count)))
+        Ok(HomeResult::LibraryChanged {
+            item: selected,
+            message: message(count),
+        })
     }
 }

@@ -51,13 +51,13 @@ impl Home {
         self.settings(app, &value.to_string())
     }
 
-    fn edit(&self, file: &Path) {
+    fn populate(&self, file: Option<&Path>) {
         // A process of its own uses the same profile and identity key as the CLI.
         let output = self
             .home
             .command(std::env::current_exe().unwrap())
             .args(["--exact", "app_libraries::save_library_edits"])
-            .env("IBIS_TEST_EDIT", file)
+            .env("IBIS_TEST_EDIT", file.unwrap_or(Path::new("")))
             .output()
             .unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
@@ -86,6 +86,9 @@ fn save_library_edits() {
     };
     ibis_engine::identity::use_saved_key(true).unwrap();
     let mut library = ibis_engine::library::store::LocalLibrary::open().unwrap();
+    if file.is_empty() {
+        return;
+    }
     let loaded = ibis_sources::load_file(Path::new(&file)).unwrap();
     library.import(&loaded, &Default::default()).unwrap();
     let snapshot = library.engine().snapshot().unwrap();
@@ -129,7 +132,7 @@ fn the_library_chosen_in_the_app_is_read_when_none_is_named() {
     };
     let id = search("guide").0[0]["item"]["object"]["data"]["id"].clone();
     assert_eq!(id["key"], "record:lee2024");
-    home.edit(&library);
+    home.populate(Some(&library));
     assert_eq!(search("guide").0, json!([]));
     assert_eq!(search("atlas").0[0]["item"]["object"]["data"]["id"], id);
     assert_eq!(search("meteor").0.as_array().unwrap().len(), 1);
@@ -141,6 +144,10 @@ fn the_library_chosen_in_the_app_is_read_when_none_is_named() {
             .contains("Field Guide")
     );
     assert_eq!(std::fs::read_to_string(&library).unwrap(), BIB);
+    std::fs::write(&library, BIB.replace("Field Guide", "Source Revision")).unwrap();
+    let (edited, warning) = search("atlas");
+    assert_eq!(edited[0]["item"]["object"]["data"]["id"], id);
+    assert!(warning.contains("reference or library changed"), "{warning}");
     std::fs::write(&library, BIB.replace("2024}", "2031}")).unwrap();
     assert!(search("atlas").0.to_string().contains("2031"));
     std::fs::rename(&library, library.with_extension("moved")).unwrap();
@@ -172,7 +179,7 @@ fn the_platform_profile_supplies_the_mcp_library() {
     assert_eq!((status, code(&stdout).as_str()), (2, "usage"));
 
     home.choose(PROFILE, &library);
-    home.edit(&library);
+    home.populate(Some(&library));
     let mut child = home
         .command(&["mcp", "--app-libraries"])
         .stdin(Stdio::piped())
@@ -619,4 +626,19 @@ fn an_endnote_xml_in_app_settings_keeps_native_names_and_matches_supported_readi
         let output = run(&["call", "cite", "--params", &request, "--app-libraries"]);
         assert!(output["data"]["text"].as_str().unwrap().contains(family), "{output}");
     }
+}
+
+#[test]
+fn saved_only_requires_a_settings_file() {
+    let home = Home::new();
+    home.populate(Some(&home.library("invented.bib")));
+    assert_eq!(home.run(&["search", "atlas"]).0, 2);
+}
+
+#[test]
+fn saved_only_requires_a_record() {
+    let home = Home::new();
+    home.settings(PROFILE, r#"{"schema_version":2}"#);
+    home.populate(None);
+    assert_eq!(home.run(&["search", "atlas"]).0, 2);
 }

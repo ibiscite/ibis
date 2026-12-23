@@ -752,6 +752,10 @@ pub(crate) struct Base {
 }
 
 impl Base {
+    pub(crate) fn doi(&self) -> Option<String> {
+        ibis_core::identifier::csl_doi(&self.csl)
+    }
+
     pub(crate) fn of(record: &Record) -> Self {
         let mut csl = record.csl.clone();
         for field in ["id", "citation-key", "file"] {

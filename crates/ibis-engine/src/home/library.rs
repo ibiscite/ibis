@@ -306,25 +306,24 @@ pub(crate) struct Browse {
     pub(super) problem: Option<String>,
     pub(super) zotero: Option<crate::Engine>,
     local: Option<LocalLibrary>,
+    watch: crate::service::sources::LibraryWatch,
     cache: Option<Cache>,
 }
 struct Cache {
-    version: i64,
+    version: Option<u64>,
     objects: Vec<LibraryObject>,
     review: merge::Review,
     index: Option<SnapshotIndex>,
     order: Option<(HomeLibraryQuery, Vec<usize>)>,
 }
 impl Browse {
-    pub(crate) fn read(&mut self, request: HomeBrowseRequest, settings: &Path) -> Result<HomeLibraryView, EngineError> {
+    fn snapshot(&mut self, settings: &Path) -> Result<(rusqlite::Transaction<'_>, &mut Cache), EngineError> {
         if self.local.is_none() {
             self.local = Some(LocalLibrary::connect(&crate::settings::library_root(settings)?)?);
         }
         let library = self.local.as_ref().ok_or(ErrorCode::SourceUnavailable)?;
+        let version = self.watch.current(&crate::settings::library_root(settings)?)?;
         let read = library.db.unchecked_transaction().map_err(unavailable)?;
-        let version = read
-            .query_row("PRAGMA data_version", [], |r| r.get(0))
-            .map_err(unavailable)?;
         if self.cache.as_ref().is_none_or(|c| c.version != version) {
             let objects = read_objects(&read, &library.id)?;
             let review = merge::review_objects(&read, &library.id, &objects)?;
@@ -337,6 +336,14 @@ impl Browse {
             });
         }
         let cache = self.cache.as_mut().ok_or(ErrorCode::SourceUnavailable)?;
+        Ok((read, cache))
+    }
+
+    pub(crate) fn read(&mut self, request: HomeBrowseRequest, settings: &Path) -> Result<HomeLibraryView, EngineError> {
+        let connected = self.connected.clone();
+        let problem = self.problem.clone();
+        let zotero = self.zotero.clone();
+        let (read, cache) = self.snapshot(settings)?;
         let objects = &cache.objects;
         let review = &cache.review;
         let words = Words(request.language);
@@ -404,8 +411,8 @@ impl Browse {
             words,
             review,
             query.source.as_deref(),
-            &self.connected,
-            self.problem.as_deref(),
+            &connected,
+            problem.as_deref(),
         )?;
         let revisions = Revisions::new(&read, review, objects)?;
         let problem = query
@@ -497,7 +504,7 @@ impl Browse {
                     )
                 }),
                 HomeLibrarySort::Title => order.sort_by_cached_key(|&i| field(record(i), "title").to_lowercase()),
-                HomeLibrarySort::Author => order.sort_by_cached_key(|&i| fields(record(i)).1.to_lowercase()),
+                HomeLibrarySort::Author => order.sort_by_cached_key(|&i| summary(record(i)).1.to_lowercase()),
                 HomeLibrarySort::Year => order.sort_by_cached_key(|&i| {
                     std::cmp::Reverse(ibis_core::summary::issued_year(record(i).csl.get("issued")))
                 }),
@@ -523,11 +530,12 @@ impl Browse {
             vec![]
         };
         let row = |record: &Record, full: bool| {
-            let (title, author, year, notes) = fields(record);
+            let (title, author, year) = summary(record);
+            let origins = links.get(&record.id.key).cloned().unwrap_or_default();
             let has_pdf = pdfs.contains(&record.id);
             Ok::<_, EngineError>(HomeLibraryRow {
                 can_open: !query.trash
-                    && (has_pdf || crate::picker::session::palette::Links::can_open(record, self.zotero.as_ref())),
+                    && (has_pdf || crate::picker::session::palette::Links::can_open(record, zotero.as_ref())),
                 item: record.id.clone(),
                 revision: pair(record)?.revision,
                 title: if full {
@@ -539,10 +547,14 @@ impl Browse {
                 },
                 author: if full { author } else { capped(&author, 240) },
                 year,
-                notes: if full { notes } else { String::new() },
+                details: if full {
+                    fields::details(record, words, objects, review, &sources, &origins)
+                } else {
+                    vec![]
+                },
                 key: record.citation_key().ok().flatten().unwrap_or_default().to_owned(),
                 venue: field(record, "container-title").to_owned(),
-                sources: links.get(&record.id.key).cloned().unwrap_or_default(),
+                sources: origins,
                 has_pdf,
                 collections: membership.get(&record.id).cloned().unwrap_or_default(),
             })
@@ -614,7 +626,7 @@ impl Browse {
         })
     }
 }
-fn fields(record: &Record) -> (String, String, String, String) {
+fn summary(record: &Record) -> (String, String, String) {
     let summary = RecordSummary::of(|key| record.csl.get(key));
     (
         summary.title.unwrap_or_default(),
@@ -625,12 +637,6 @@ fn fields(record: &Record) -> (String, String, String, String) {
             .collect::<Vec<_>>()
             .join("; "),
         summary.year.unwrap_or_default(),
-        record
-            .csl
-            .get("note")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned(),
     )
 }
 
@@ -639,7 +645,6 @@ fn library_words(words: Words) -> HomeLibraryWords {
     HomeLibraryWords {
         filter: get("home-local-filter"),
         add_menu: get("verify-add"),
-        key: get("local-key"),
         venue: get("local-venue"),
         source: get("local-origin"),
         files: get("picker-row-files"),
@@ -665,7 +670,6 @@ fn library_words(words: Words) -> HomeLibraryWords {
         title: get("home-local-title"),
         author: get("home-local-author"),
         year: get("home-local-year"),
-        notes: get("home-local-notes"),
         cite: get("home-local-cite"),
         trash: get("home-local-trash"),
         move_to_trash: get("home-local-move-to-trash"),
@@ -700,72 +704,7 @@ fn text(value: &str, limit: usize) -> Result<&str, EngineError> {
     Ok(value)
 }
 
-fn edited_fields(
-    prior: Option<&Record>,
-    title: &str,
-    author: &str,
-    year: &str,
-    notes: &str,
-) -> Result<Csl, EngineError> {
-    let (title, author, year) = (text(title, 4096)?, text(author, 4096)?, text(year, 128)?);
-    text(notes, 64 * 1024)?;
-    if title.is_empty() {
-        return Err(ErrorCode::BadInput.into());
-    }
-    let mut csl = prior.map(|record| record.csl.clone()).unwrap_or_else(|| {
-        let mut csl = Csl::new();
-        csl.insert("type".into(), json!("article-journal"));
-        csl
-    });
-    let previous = prior.map(fields).unwrap_or_default();
-    for (key, unchanged, value) in [
-        ("title", title == previous.0, Some(json!(title))),
-        (
-            "author",
-            author == previous.1,
-            (!author.is_empty()).then(|| {
-                let kept = prior.and_then(|record| record.csl.get("author")?.as_array());
-                author
-                    .split(';')
-                    .filter_map(|name| {
-                        // The form shows "Avery Vale". A name left as it was keeps its parts.
-                        let same = kept.into_iter().flatten().find(|value| {
-                            let one = json!([value]);
-                            let shown = RecordSummary::of(|key| (key == "author").then_some(&one));
-                            shown.authors.first().is_some_and(|author| author.name == name.trim())
-                        });
-                        same.cloned().or_else(|| crate::online::typed_person(name))
-                    })
-                    .collect()
-            }),
-        ),
-        (
-            "issued",
-            year == previous.2,
-            (!year.is_empty()).then(|| {
-                year.parse::<i32>()
-                    .map_or_else(|_| json!({"literal":year}), |year| json!({"date-parts":[[year]]}))
-            }),
-        ),
-        (
-            "note",
-            notes == previous.3,
-            (!notes.trim().is_empty()).then(|| json!(notes)),
-        ),
-    ] {
-        if !unchanged {
-            match value {
-                Some(value) => {
-                    csl.insert(key.into(), value);
-                }
-                None => {
-                    csl.remove(key);
-                }
-            }
-        }
-    }
-    Ok(csl)
-}
+mod fields;
 
 fn stale_edit() -> EngineError {
     EngineError::because(ErrorCode::BadInput, ErrorReason::AdditionChanged)
@@ -811,7 +750,9 @@ fn import_files(
                 .ok_or(ErrorCode::BadInput)?;
             let stop = cancel.clone();
             let pdf = PdfReader::attachment_bytes(path, Arc::new(move || stop.is_cancelled())).map_err(unavailable)?;
-            let fields = edited_fields(None, title, "", "", "")?;
+            let mut fields = Csl::new();
+            fields.insert("type".into(), json!(fields::DEFAULT_TYPE));
+            fields.insert("title".into(), json!(text(title, 4096)?));
             selected = Some(local.add(fields, None, Some(&pdf))?.item);
         } else if names_a_library(path) {
             let mut source = inspect_import(path, &|| cancel.is_cancelled()).map_err(unavailable)?;

@@ -44,7 +44,10 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { store.library != nil }
 
         let title = "Invented marsh clocks"
-        store.changeLibrary(.add(author: "Rin Fen", key: "", notes: "", title: title, venue: "", year: "2025"))
+        let blank = try await store.recordForm(item: nil, draft: nil)
+        store.changeLibrary(.save(draft: RecordDraft(itemType: blank.itemType, original: nil,
+            people: [RecordPerson(name: .person(family: "Fen", given: "Rin"), origin: nil, role: .author)],
+            values: [RecordValue(id: "title", value: title), RecordValue(id: "issued", value: "2025")])))
         try await eventually { !store.busy && store.library?.selected?.title == title }
         let row = try XCTUnwrap(store.library?.selected)
 

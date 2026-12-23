@@ -465,9 +465,12 @@ public sealed partial class PickerWindow
         if (closing.IsCancellationRequested)
             return;
         bool firstSnapshot = savedSettings is null;
+        bool librariesChanged = savedSettings is null || !savedSettings.Libraries.SequenceEqual(state.Libraries);
+        if (librariesChanged && !firstSnapshot)
+            ibisWindow?.LibrarySourcesChanged();
         if (notificationArea is { } tray)
         {
-            if (savedSettings is null || !savedSettings.Libraries.SequenceEqual(state.Libraries))
+            if (librariesChanged)
                 tray.Library = state.TrayLibrary;
             tray.Paste = state.TrayPaste;
             tray.AiPaused = state.PauseAi;

@@ -411,23 +411,33 @@ const BUILT_IDS: [&str; 16] = [
     "word-pane-",
 ];
 
-/// The ids nothing asks for: no code outside tests names them, no message
-/// another part shows refers to them, and no code builds them.
-fn unused_messages() -> Vec<String> {
+/// What the engine, the command line and the shells ship, without inline tests.
+fn shipped_sources() -> Vec<(std::path::PathBuf, String)> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = shell_sources();
     for entry in std::fs::read_dir(root.join("crates")).unwrap().flatten() {
         walk(&entry.path().join("src"), &mut files);
     }
-    let id = regex::Regex::new(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)+|[a-z][a-z0-9]+").unwrap();
     let inline_tests = regex::Regex::new(r"\n#\[cfg\(test\)\]\nmod \w+ \{").unwrap();
+    files
+        .into_iter()
+        .map(|path| {
+            let mut source = std::fs::read_to_string(&path).unwrap();
+            if let Some(tests) = inline_tests.find(&source) {
+                source.truncate(tests.start());
+            }
+            (path, source)
+        })
+        .collect()
+}
+
+/// The ids nothing asks for: no code outside tests names them, no message
+/// another part shows refers to them, and no code builds them.
+fn unused_messages() -> Vec<String> {
+    let id = regex::Regex::new(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)+|[a-z][a-z0-9]+").unwrap();
     let mut asked = BTreeSet::new();
-    for path in files {
-        let source = std::fs::read_to_string(&path).unwrap();
-        let shipped = inline_tests
-            .find(&source)
-            .map_or(source.as_str(), |tests| &source[..tests.start()]);
-        for line in shipped.lines().filter(|line| !line.trim_start().starts_with("//")) {
+    for (_, source) in shipped_sources() {
+        for line in source.lines().filter(|line| !line.trim_start().starts_with("//")) {
             asked.extend(id.find_iter(line).map(|found| found.as_str().to_owned()));
         }
     }
@@ -483,6 +493,45 @@ fn every_message_is_asked_for() {
         unused.is_empty(),
         "Nothing shows these messages. Delete them from every file in locales/:\n{}",
         unused.join("\n")
+    );
+}
+
+/// A missing message shows its raw id. The Mac's picker asks through a
+/// generated enum, so its compiler checks this already.
+#[test]
+fn every_message_asked_for_by_name_exists() {
+    let messages: BTreeSet<&str> = ibis_engine::catalogue::SOURCE
+        .lines()
+        .filter_map(|line| line.split_once(" =").map(|(id, _)| id))
+        .collect();
+    let ask = regex::Regex::new(
+        r#"(?:\b(?:say|word|word_with|counted|count_in|pack_word|cli|Word|Text)|words?\.get|[^.\w](?:get|w)|\.button|Page::new)\(\s*(?:[\w.&]+,\s*)?"([a-z][a-z0-9]*(?:-[a-z0-9]+)+)""#,
+    )
+    .unwrap();
+    let mut asked = 0;
+    let mut missing = BTreeSet::new();
+    for (path, source) in shipped_sources() {
+        for found in ask.captures_iter(&source) {
+            asked += 1;
+            // The Mac's reader and Peek ask for its words without their shared start.
+            let id = if path.ends_with("Preview/PreviewWindow.swift") || path.ends_with("Picker/PeekPanel.swift") {
+                format!("preview-{}", &found[1])
+            } else {
+                found[1].to_owned()
+            };
+            if !messages.contains(id.as_str()) {
+                missing.insert(format!("{}: {id}", path.display()));
+            }
+        }
+    }
+    assert!(
+        asked > 1000,
+        "The check found only {asked} requests, so it no longer reads them"
+    );
+    assert!(
+        missing.is_empty(),
+        "locales/en-US.ftl lacks these, so people would see the raw id:\n{}",
+        missing.into_iter().collect::<Vec<_>>().join("\n")
     );
 }
 
