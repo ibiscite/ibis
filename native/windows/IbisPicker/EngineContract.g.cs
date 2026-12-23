@@ -4495,7 +4495,6 @@ public sealed partial record PickerNotice(
     [property: JsonPropertyName("id"), JsonRequired] ulong Id,
     [property: JsonPropertyName("kind"), JsonRequired] PickerNoticeKind Kind,
     [property: JsonPropertyName("opening"), JsonRequired] ulong Opening,
-    [property: JsonPropertyName("placement"), JsonRequired] PickerNoticePlacement Placement,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("action")] PickerNoticeAction? Action = null,
     [property: JsonPropertyName("action_label")] string? ActionLabel = null,
@@ -4568,34 +4567,6 @@ internal sealed class PickerNoticeKindConverter : JsonConverter<PickerNoticeKind
         (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown PickerNoticeKind");
 
     public override void Write(Utf8JsonWriter writer, PickerNoticeKind value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
-
-[JsonConverter(typeof(PickerNoticePlacementConverter))]
-public enum PickerNoticePlacement { Banner, Preview, Card }
-
-internal sealed class PickerNoticePlacementConverter : JsonConverter<PickerNoticePlacement>
-{
-    internal static PickerNoticePlacement? Parse(string? wire) => wire switch
-    {
-        "banner" => PickerNoticePlacement.Banner,
-        "preview" => PickerNoticePlacement.Preview,
-        "card" => PickerNoticePlacement.Card,
-        _ => null,
-    };
-
-    internal static string Wire(PickerNoticePlacement value) => value switch
-    {
-        PickerNoticePlacement.Banner => "banner",
-        PickerNoticePlacement.Preview => "preview",
-        PickerNoticePlacement.Card => "card",
-        _ => throw new JsonException($"Unknown PickerNoticePlacement {value}"),
-    };
-
-    public override PickerNoticePlacement Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown PickerNoticePlacement");
-
-    public override void Write(Utf8JsonWriter writer, PickerNoticePlacement value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
 
@@ -5014,7 +4985,6 @@ public sealed partial record PickerScreen(
     [property: JsonPropertyName("actions"), JsonRequired] PickerAction[] Actions,
     [property: JsonPropertyName("delivery_plan"), JsonRequired] DeliveryPlan DeliveryPlan,
     [property: JsonPropertyName("escape_steps"), JsonRequired] PickerEscapeStep[] EscapeSteps,
-    [property: JsonPropertyName("expanded"), JsonRequired] bool Expanded,
     [property: JsonPropertyName("filters"), JsonRequired] PickerFilter[] Filters,
     [property: JsonPropertyName("format_accessibility_label"), JsonRequired] string FormatAccessibilityLabel,
     [property: JsonPropertyName("format_name"), JsonRequired] string FormatName,
