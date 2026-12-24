@@ -98,7 +98,7 @@ pub struct PickerSession {
     /// The editor got this citation, or may have. It is never offered again.
     editor_has_it: bool,
     /// The citation that was waiting when an editor asked, until the next opening.
-    waiting: PickerDraft,
+    waiting: Option<PickerDraft>,
     practice: bool,
     presentation: PickerPresentation,
     prepared_reference_list: Option<std::sync::Arc<()>>,
@@ -347,7 +347,7 @@ impl PickerSession {
         state
     }
 
-    fn resume_citation(&mut self, engine: &Engine, resume: PickerResume) {
+    fn resume_citation(&mut self, engine: &Engine, mut resume: PickerResume) {
         self.resumed = resume.dismissed_for.and_then(|age| match age.as_secs() / 60 {
             0 => Some(crate::catalogue::say(self.language, "picker-native-resumed-now", &[])),
             minutes => catalogue::count_in(self.language, "picker-native-resumed-minutes", minutes as usize),
@@ -363,13 +363,16 @@ impl PickerSession {
                 Instant::now(),
             );
         }
-        self.restore_citation(engine, resume.waiting);
-        let waiting = (!self.added.is_empty()).then(|| {
-            self.save_selection_undo(Some(self.held.clone()));
-            self.undo.take()
-        });
+        let mut undo = None;
+        if let Some(waiting) = resume.citation.waiting.take() {
+            self.restore_citation(engine, *waiting);
+            if !self.added.is_empty() {
+                self.save_selection_undo(Some(self.held.clone()));
+                undo = self.undo.take();
+            }
+        }
         self.restore_citation(engine, resume.citation);
-        self.undo = waiting.flatten();
+        self.undo = undo;
     }
 
     /// What settings choose for this picker. Rows already found take other
@@ -577,7 +580,6 @@ impl PickerSession {
         };
         Some(PickerResume {
             citation: self.draft(),
-            waiting: std::mem::take(&mut self.waiting),
             query: self.reference_query().to_owned(),
             highlight: self.highlight.clone(),
             chosen: self.chosen.clone(),
@@ -624,6 +626,7 @@ impl PickerSession {
                 .collect(),
             keep_order: self.keep_order,
             held: self.format(),
+            waiting: None,
         }
     }
 
@@ -659,6 +662,7 @@ impl PickerSession {
     /// After a delivery or Start Over, there is no citation left to resume.
     pub fn delivered(&mut self) {
         self.editor_has_it = false;
+        self.waiting = None;
         self.held_return = None;
         self.prepared_reference_list = None;
         self.passive_since = None;
@@ -844,7 +848,11 @@ impl PickerSession {
         self.opened_for_editor && !self.editor_has_it && !self.added.is_empty()
     }
 
-    pub(super) fn keep_editor_citation(&mut self, waiting: PickerDraft) {
+    pub(super) fn waiting(&self) -> Option<&PickerDraft> {
+        self.waiting.as_ref()
+    }
+
+    pub(super) fn keep_editor_citation(&mut self, waiting: Option<PickerDraft>) {
         self.opened_for_editor = false;
         self.waiting = waiting;
     }

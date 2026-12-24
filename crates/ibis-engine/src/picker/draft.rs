@@ -29,6 +29,9 @@ pub struct PickerDraft {
     pub items: Vec<(ItemRef, PickerDetails)>,
     pub keep_order: bool,
     pub held: Option<String>,
+    /// The citation that was waiting when an editor asked for this one. Undo brings it back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<Box<PickerDraft>>,
 }
 
 impl PickerDraft {
@@ -103,8 +106,6 @@ impl Drafts {
 #[derive(Default)]
 pub struct PickerResume {
     pub(super) citation: PickerDraft,
-    /// The one it took the place of, for Undo.
-    pub(super) waiting: PickerDraft,
     pub(super) query: String,
     pub(super) highlight: Option<ItemRef>,
     pub(super) chosen: Option<ItemRef>,
@@ -143,6 +144,7 @@ impl PickerSession {
                 .collect(),
             keep_order: self.keeps_order(),
             held: self.held_format().map(str::to_owned),
+            waiting: self.waiting().cloned().map(Box::new),
         }
     }
 

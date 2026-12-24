@@ -652,6 +652,7 @@ impl Drop for Connection<'_> {
         self.stop_check();
         self.stop_loading();
         self.leave_editor();
+        self.keep_editor_citation();
     }
 }
 
@@ -1727,8 +1728,11 @@ impl<'a> Connection<'a> {
         if !self.session.has_unsent_editor_citation() {
             return;
         }
-        let waiting = self.drafts.load().map(|(draft, _)| draft);
-        self.session.keep_editor_citation(waiting.unwrap_or_default());
+        let waiting = self
+            .drafts
+            .load()
+            .map(|(draft, _)| PickerDraft { waiting: None, ..draft });
+        self.session.keep_editor_citation(waiting);
         self.keep();
     }
 
@@ -1864,7 +1868,6 @@ impl<'a> Connection<'a> {
             let mut current = self.session.take_resume(true).unwrap_or_default();
             if let Some(saved) = loading.opening.as_mut().and_then(|opening| opening.resume.take()) {
                 current.citation = saved.citation;
-                current.waiting = saved.waiting;
                 current.dismissed_for = saved.dismissed_for;
                 current.destination = saved.destination;
             }
