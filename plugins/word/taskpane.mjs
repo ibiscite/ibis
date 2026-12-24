@@ -714,7 +714,8 @@ export function mountPane(page, office, word, host, platform) {
   // Remove a preparatory quotation when the citation is refused before its write starts.
   async function writeDocument(command, values = {}, before, beginWrite = () => {}) {
     return withWord(async (doc) => {
-      const typed = before ? await (doc.quote ?? doc.type)(before, beginWrite) : null;
+      let taken = null;
+      const typed = before ? await (doc.quote ?? doc.type)(before, () => { taken = beginWrite(); }) : null;
       let writing = false;
       try {
         return await run(command, { style: newStyle(), defaultStyle: true, ...values }, doc, fields, () => {
@@ -722,21 +723,27 @@ export function mountPane(page, office, word, host, platform) {
           writing = true;
         });
       } catch (error) {
-        if (!writing) await typed?.remove();
+        if (!writing && typed) {
+          await typed.remove();
+          // The document is as it was, so the reason counts, not a doubt.
+          taken?.();
+        }
         throw error;
       }
     });
   }
 
-  // The write is done once Word has it. Word can hold its next answer until
-  // the pane is clicked again, so the list gets a moment to catch up and
-  // otherwise finishes on its own rather than keep the pane busy.
+  // A write is done once Word has it, whatever happens to the list after it:
+  // someone told that it failed does it again. Word can hold its next answer
+  // until the pane is clicked again, so the list gets a moment to catch up
+  // and otherwise finishes on its own rather than keep the pane busy.
+  function relist() {
+    return Promise.race([listCitations().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 2000))]);
+  }
   async function write(command, values = {}, before) {
     const result = await writeDocument(command, values, before);
     report(result);
-    const listing = listCitations();
-    listing.catch(() => {});
-    await Promise.race([listing, new Promise((resolve) => setTimeout(resolve, 2000))]);
+    await relist();
   }
 
   // The style menu shows the document's own style, and choosing another one
@@ -768,7 +775,7 @@ export function mountPane(page, office, word, host, platform) {
     if (!shownStyle || chosen === shownStyle || busy) return;
     void allowBulk().then((allowed) => allowed ? perform(style, async () => {
       const result = await withWord((doc) => run("refresh", { style: chosen, defaultStyle: false }, doc, fields));
-      await listCitations();
+      await relist();
       shownStyle = chosen;
       formatIn(chosen);
       report(result);
@@ -1030,10 +1037,10 @@ export function mountPane(page, office, word, host, platform) {
     });
     query.value = "";
     lead.renew();
-    await library.act({ intent: "start-over" });
-    formatIn(shownStyle ?? newStyle());
-    await listCitations();
     report(result);
+    await library.act({ intent: "start-over" }).catch(() => {});
+    formatIn(shownStyle ?? newStyle());
+    await relist();
   }
   // In PowerPoint and Excel, the works this file cites, at the cursor.
   const referenceList = get("reference-list");
@@ -1468,7 +1475,7 @@ export function mountPane(page, office, word, host, platform) {
     if (locale === shownLanguage || busy) return;
     void allowBulk().then((allowed) => allowed ? perform(language, async () => {
       const result = await withWord((doc) => run("language", { style: newStyle(), locale: locale || null }, doc, fields));
-      await listCitations();
+      await relist();
       report(result);
     }) : showLanguage(shownLanguage));
   });
@@ -1492,7 +1499,7 @@ export function mountPane(page, office, word, host, platform) {
       void allowBulk().then((allowed) => allowed ? perform(checkbox, async () => {
         try {
           const result = await withWord((doc) => run("document-options", { style: newStyle(), [option]: checked }, doc, fields));
-          await listCitations();
+          await relist();
           report(result);
         } finally {
           checkbox.checked = shownOptions[option] ?? saved;
@@ -1510,7 +1517,7 @@ export function mountPane(page, office, word, host, platform) {
     unlinkDialog.hide();
     void allowBulk().then((allowed) => allowed && perform(unlinkButton, async () => {
       await withWord(unlink);
-      await listCitations();
+      await relist();
       tell(words.unlinked);
     }, () => get("bibliography")));
   });
@@ -1692,7 +1699,7 @@ export function mountPane(page, office, word, host, platform) {
     const result = await withWord((doc) => citeClues(doc, found.scan, selected, fields, newStyle()));
     found = undefined;
     renderClues();
-    await listCitations();
+    await relist();
     const message = words.cluesCited(selected.length);
     tell(result.changed.length ? `${message} ${words.changed}` : message, result.changed.length ? "warning" : "info");
   }, () => find)));

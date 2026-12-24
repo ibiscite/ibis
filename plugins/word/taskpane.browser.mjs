@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: MIT
+// The real pane in Chromium, served by the built command with an invented
+// library, over the stand-in for Word that office.test.mjs uses.
+// PLAYWRIGHT names playwright-core's folder; without it these tests skip.
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+
+const playwright = process.env.PLAYWRIGHT;
+const skip = playwright ? false : "set PLAYWRIGHT to playwright-core's folder";
+const executable = process.env.IBIS;
+let folder, server, browser, standIn;
+
+before(async () => {
+  if (skip) return;
+  folder = await mkdtemp(join(tmpdir(), "ibis-word-pane-"));
+  await writeFile(join(folder, "refs.bib"), `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
+@article{fen2023, author = {Fen, Rowan}, title = {Clouds over invented hills}, journal = {Journal of Made-up Weather}, year = {2023}, volume = {4}, pages = {1--9}}
+`);
+  execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+    "-keyout", join(folder, "localhost-key.pem"), "-out", join(folder, "localhost.pem"), "-days", "2",
+    "-subj", "/CN=Ibis Word localhost", "-addext", "subjectAltName=DNS:localhost"], { stdio: "ignore" });
+  // The picker opens the app's own library, in a profile of its own.
+  const profile = join(folder, "config", "com.ibiscite.ibis.nightly");
+  await mkdir(profile, { recursive: true });
+  await writeFile(join(profile, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: join(folder, "refs.bib") } }));
+  const { IBIS_CONFIG_DIR: _, ...env } = process.env;
+  Object.assign(env, { HOME: folder, XDG_CONFIG_HOME: join(folder, "config"), XDG_CACHE_HOME: join(folder, ".cache"),
+    XDG_DATA_HOME: join(folder, "data"), XDG_RUNTIME_DIR: folder, IBIS_TEST_PROFILE: "1" });
+  server = spawn(executable, ["word", "serve", "--with-app", "--test-certificate", folder], { env, stdio: ["pipe", "pipe", "inherit"] });
+  await once(server.stdout, "data");
+  const source = await readFile(new URL("./office.test.mjs", import.meta.url), "utf8");
+  standIn = `const assert = Object.assign((ok, note) => { if (!ok) throw Error(note); }, {
+    ok(value, note) { if (!value) throw Error(note); },
+    equal(a, b, note) { if (a !== b) throw Error(note ?? a + " is not " + b); },
+    deepEqual(a, b) { if (JSON.stringify(a) !== JSON.stringify(b)) throw Error("not equal"); },
+    match(a, b) { if (!b.test(a)) throw Error("no match"); },
+  });
+  ${source.slice(source.indexOf("class Result {"), source.indexOf("function confirm(found"))}
+  const word = window.word = new Word();
+  window.Field = Field;
+  window.Word = { run: (work) => work(word.context) };
+  const HostType = { Word: "Word", PowerPoint: "PowerPoint", Excel: "Excel" };
+  const PlatformType = { PC: "PC", Mac: "Mac" };
+  window.Office = {
+    HostType, PlatformType, EventType: {},
+    context: { requirements: { isSetSupported: (name) => name === "WordApi" }, document: {} },
+    onReady: (ready) => ready({ host: "Word", platform: "PC" }),
+  };`;
+  const { chromium } = createRequire(import.meta.url)(playwright);
+  browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+});
+after(async () => {
+  if (!folder) return;
+  await browser?.close();
+  server?.kill();
+  await rm(folder, { recursive: true, force: true });
+});
+
+async function pane() {
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: "en-US" });
+  const page = await context.newPage();
+  await page.route("https://appsforoffice.microsoft.com/**", (route) => route.fulfill({ contentType: "text/javascript", body: `{${standIn}}` }));
+  await page.goto("https://localhost:37477/taskpane.html");
+  await page.locator("#insert").waitFor();
+  return page;
+}
+
+const texts = (page) => page.evaluate(() => word.texts());
+const status = async (page) => (await page.locator("#status").isVisible())
+  ? page.evaluate(() => `${document.querySelector("#status").getAttribute("intent")}: ${document.querySelector("#status-text").textContent}`) : "";
+const idle = (page) => page.waitForFunction(() => !document.querySelector("#views").inert && !document.querySelector("[data-busy]"));
+
+async function search(page, query) {
+  await page.locator("#query input").fill(query);
+  await page.locator("#results .choice").first().waitFor();
+  await page.waitForFunction(() => !document.querySelector("#insert").disabled);
+}
+async function cite(page, query) {
+  await search(page, query);
+  await page.locator("#query input").press("Enter");
+  await page.waitForTimeout(100);
+  await idle(page);
+}
+async function restyle(page, id) {
+  await page.locator("#tab-document").click();
+  await idle(page);
+  if (!await page.locator("#style").isVisible()) await page.locator("summary").click();
+  const input = page.locator("#style input");
+  await input.fill(id);
+  await input.press("Tab");
+  await page.waitForTimeout(200);
+  await idle(page);
+}
+
+// The stand-in refuses the read after the write, as Word does while a dialog
+// is open. The citation is in the document by then.
+test("a citation Word has is not reported as failed when only the list cannot be read", { skip }, async () => {
+  const page = await pane();
+  await page.evaluate(() => {
+    const { run } = Word;
+    Word.run = (work) => (word.main.length && !window.ready ? Promise.reject(Error("GeneralException")) : run(work));
+  });
+  await cite(page, "vale lanterns");
+  assert.deepEqual(await texts(page), ["(Vale, 2024)"]);
+  assert.doesNotMatch(await status(page), /^error/);
+});
+
+test("a quotation refused in a Zotero document names Zotero", { skip }, async () => {
+  const page = await pane();
+  await cite(page, "fen clouds");
+  await page.evaluate(() => {
+    const [field] = word.main;
+    field.code = field.code.replace(/urn:ibis:\w+/g, "http://zotero.org/users/1/items/INVENTED").replace(/"ibisManaged":true,?/, "");
+    word.caret = 1;
+  });
+  // Only the PDF's own answers are invented; this build has no PDF reader.
+  await page.route("**/rpc", async (route) => {
+    const answers = {
+      attachments: { attachments: [{ id: "a", media_type: "application/pdf", text: "available" }] },
+      find: { passages: [{ text: "The harbour was charted.", quote: "harbour", cite_page: "1", pdf_page: 1 }] },
+      quote: { quote: "The harbour was charted.", cite_page: "1" },
+    };
+    const data = answers[route.request().postDataJSON().method];
+    return data ? route.fulfill({ json: { ok: true, data } }) : route.continue();
+  });
+  await search(page, "vale lanterns");
+  await page.locator("#find-pdf").click();
+  await page.locator("#pdf-query input").fill("harbour");
+  await page.locator(".passage-actions fluent-button").nth(1).click();
+  await page.waitForTimeout(300);
+  await idle(page);
+  assert.deepEqual(await texts(page), ["(Fen, 2023)"]);
+  assert.match(await status(page), /Zotero manages these citations/);
+});
