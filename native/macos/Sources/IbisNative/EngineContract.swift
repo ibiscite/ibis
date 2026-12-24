@@ -1731,6 +1731,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case unpaywallEmailMissing = "unpaywall-email-missing"
     case onlineOffline = "online-offline"
     case onlineLimited = "online-limited"
+    case onlinePath = "online-path"
     case uploadSignIn = "upload-sign-in"
     case noLibraryChosen = "no-library-chosen"
     case zoteroSharingOff = "zotero-sharing-off"

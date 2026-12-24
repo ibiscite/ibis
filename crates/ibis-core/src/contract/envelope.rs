@@ -216,6 +216,8 @@ pub enum ErrorReason {
     OnlineLimited,
     OnlineNotFound,
     OnlineInput,
+    /// The text looks like the path of a file, and a path never goes online.
+    OnlinePath,
     OnlinePdf,
     OnlineZotero,
     OnlineBib,

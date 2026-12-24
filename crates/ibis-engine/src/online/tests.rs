@@ -1730,6 +1730,34 @@ fn verification_has_room_for_a_bibliography_and_reports_the_cutoff() {
 }
 
 #[test]
+fn a_title_that_looks_like_a_path_is_not_sent_and_says_why() {
+    use crate::service::verification::{VerificationProblem as Problem, VerificationStatus as Status};
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let request = crate::VerifyRequest {
+        text: r"Moss, T. (2024). thesis\Ada\private.".into(),
+        online: true,
+        search: true,
+        related: None,
+    };
+    let rows = engine
+        .verify(&request, &Cancellation::default())
+        .unwrap()
+        .value
+        .citations;
+    assert_eq!(rows[0].problems, [Problem::LooksLikePath]);
+    assert_eq!(rows[0].status, Status::NotChecked);
+    assert!(rows[0].checked.is_empty());
+    // Nor does any other question put to a catalogue.
+    let http = engine.online_http(&Cancellation::default()).unwrap();
+    let mut url = http.endpoint("https://api.crossref.org/works").unwrap();
+    url.query_pairs_mut().append_pair("query.title", r"thesis\Ada\private");
+    assert_eq!(http.get(&url, "*/*").unwrap_err(), super::path());
+    assert!(server.requests.lock().unwrap().is_empty());
+}
+
+#[test]
 fn verify_searches_titles_only_when_asked_and_flags_retractions() {
     use crate::service::verification::{VerificationProblem as Problem, VerificationSource as Source};
     let server = Server::new();

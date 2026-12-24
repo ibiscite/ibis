@@ -263,6 +263,7 @@ impl EngineError {
                 }
                 ErrorReason::OnlineNotFound
                 | ErrorReason::OnlineInput
+                | ErrorReason::OnlinePath
                 | ErrorReason::OnlineBib
                 | ErrorReason::OnlinePdf
                 | ErrorReason::ImportFormat => R::EditInput,
