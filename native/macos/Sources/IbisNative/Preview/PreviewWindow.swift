@@ -41,6 +41,8 @@ final class PreviewReader: ObservableObject {
     @Published var query = ""
     @Published var showFind = false
     weak var findField: NSTextField?
+    /// Whether a search still goes to its first match: not once the person went somewhere else.
+    private var jumpsToMatch = false
     /// The pages, which take the keyboard back when the find field goes.
     weak var pagesView: NSView?
     /// Closing Go to Page also ends the search for a page.
@@ -311,6 +313,7 @@ final class PreviewReader: ObservableObject {
 
     func move(to place: PreviewPlace, rememberFrom: Bool = true) {
         guard let document, (1...max(1, document.pages)).contains(place.page) else { return }
+        jumpsToMatch = false
         if rememberFrom, current != place {
             back.append(current)
             if back.count > 100 { back.removeFirst() }
@@ -336,6 +339,7 @@ final class PreviewReader: ObservableObject {
 
     func find(_ value: String, moveToFirst: Bool = false) {
         searchTask?.cancel()
+        jumpsToMatch = moveToFirst
         matches = []
         currentMatch = nil
         let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -350,7 +354,7 @@ final class PreviewReader: ObservableObject {
                     try Task.checkCancellation()
                     guard let self, self.document?.doc == document.doc else { return }
                     self.matches.append(contentsOf: result.hits)
-                    if moveToFirst, self.currentMatch == nil, !self.matches.isEmpty { self.chooseMatch(0) }
+                    if self.jumpsToMatch, !self.matches.isEmpty { self.chooseMatch(0) }
                     if result.done || result.searchedPages <= from { break }
                     from = result.searchedPages
                 } while !Task.isCancelled
@@ -904,6 +908,10 @@ private struct PreviewRoot: View {
                     .listStyle(.sidebar)
                     .onChange(of: reader.current.page, initial: true) { _, page in
                         if reader.sidebar == .pages { sidebar.scrollTo(page) }
+                    }
+                    .onChange(of: reader.sidebar) { _, shown in
+                        // The rows are there one turn later.
+                        if shown == .pages { DispatchQueue.main.async { sidebar.scrollTo(reader.current.page) } }
                     }
                 }
             }

@@ -391,7 +391,7 @@ pub fn peek(
                         Ok(Effect::Page { .. }) => expand(true),
                         Ok(Effect::Copy { text, html, rtf }) => copy(&parent.clipboard(), &text, html, rtf),
                         Ok(Effect::Uri { uri }) => {
-                            gtk::UriLauncher::new(&recovery.uri).launch(Some(&parent), gio::Cancellable::NONE, |_| {})
+                            gtk::UriLauncher::new(&uri).launch(Some(&parent), gio::Cancellable::NONE, |_| {})
                         }
                         Ok(Effect::None {}) if matches!(action, Action::Zotero) => {
                             if let Some(button) = button.upgrade() {

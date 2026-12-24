@@ -170,6 +170,12 @@ fn library_reach_and_standalone_local_file_checks_are_preserved() {
         engine.preview_snapshot(target(None), &cancel).unwrap_err(),
         PreviewError::File(TextAvailability::OutsideLibrary)
     );
+    // Ibis may not read it, and the person may still open it.
+    let tried = Mutex::default();
+    engine
+        .preview_snapshot_noting(target(None), &tried, &cancel)
+        .unwrap_err();
+    assert_eq!(tried.into_inner().unwrap().file, Some(external.canonicalize().unwrap()));
     let link = library.join("link.pdf");
     std::os::unix::fs::symlink(&external, &link).unwrap();
     assert!(engine.preview_snapshot(PreviewTarget::File(link), &cancel).is_err());

@@ -1,12 +1,24 @@
 //! Resolve a specific, readable attachment without running any text extractor.
 use super::*;
-use crate::preview::{PreviewAttachment, PreviewError, PreviewSource, PreviewTarget};
+use crate::picker::session::palette::Links;
+use crate::preview::{PreviewAttachment, PreviewError, PreviewSource, PreviewTarget, Tried};
 use ibis_sources::pdf::LocalPdf;
+use std::sync::Mutex;
 
 impl Engine {
     pub(crate) fn preview_snapshot(
         &self,
         target: PreviewTarget,
+        cancel: &Cancellation,
+    ) -> Result<(PreviewSource, Fingerprint, Vec<u8>), PreviewError> {
+        self.preview_snapshot_noting(target, &Mutex::default(), cancel)
+    }
+
+    /// [`Self::preview_snapshot`], noting what it finds as it goes.
+    pub(crate) fn preview_snapshot_noting(
+        &self,
+        target: PreviewTarget,
+        tried: &Mutex<Tried>,
         cancel: &Cancellation,
     ) -> Result<(PreviewSource, Fingerprint, Vec<u8>), PreviewError> {
         let stopped: Arc<dyn Fn() -> bool + Send + Sync> = {
@@ -19,6 +31,7 @@ impl Engine {
                 let path = std::path::absolute(path).map_err(|_| PreviewError::File(TextAvailability::NotLocal))?;
                 let title = path.file_name().and_then(|s| s.to_str()).map(String::from);
                 let identity = Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
+                tried.recover_lock().file = Some(path.clone());
                 (
                     path.clone(),
                     None,
@@ -52,7 +65,17 @@ impl Engine {
                 let LibraryObject::Record(record) = &parent.object else {
                     return Err(PreviewError::NoPdf);
                 };
+                let (title, authors, year) = reference_details(record);
+                *tried.recover_lock() = Tried {
+                    title: title.clone(),
+                    zotero: Links::reveal(self, &record.id, cancel),
+                    web: Links::web(self, &record.id),
+                    ..Tried::default()
+                };
                 let owner = self.owner(&state, parent)?;
+                if let Owner::File(library) = &owner {
+                    tried.recover_lock().library_file = Some(library.clone());
+                }
                 let revision = library_revision(&state, &record.id.library)?;
                 let locate = self.attachment_resolver(&owner, parent, Reach::Read, cancel)?;
                 let mut attachments = vec![];
@@ -86,6 +109,7 @@ impl Engine {
                     };
                     let slot = attachment_slot(parent, &listed, &revision);
                     let id = Fingerprint::of_bytes(format!("{}:{slot}", identity.as_str()).as_bytes());
+                    let found = location.clone().ok().flatten();
                     let file = match location {
                         Ok(Some(path)) => LocalPdf::open(&path, stopped.clone())
                             .map(|pdf| (path, pdf.stamp()))
@@ -115,6 +139,18 @@ impl Engine {
                         title: attachment_title(&listed.title),
                         availability,
                     });
+                    // The one that opens, or the first that did not: the failure speaks of it.
+                    if attachment.as_ref().map_or(
+                        selected.is_none() && (file.is_ok() || attachments.len() == 1),
+                        |wanted| wanted == &id,
+                    ) {
+                        let path = found.or_else(|| {
+                            // Ibis may not read a file outside the library's folder. The person may open it.
+                            let anywhere = self.attachment_resolver(&owner, parent, Reach::Open, cancel).ok()?;
+                            anywhere(&listed).ok().flatten()
+                        });
+                        tried.recover_lock().file = path.and_then(|path| ibis_sources::openable_file(&path));
+                    }
                     if attachment
                         .as_ref()
                         .map_or(selected.is_none() && file.is_ok(), |wanted| wanted == &id)
@@ -133,7 +169,6 @@ impl Engine {
                         PreviewError::NoPdf
                     });
                 };
-                let (title, authors, year) = reference_details(record);
                 (
                     path.clone(),
                     Some(stamp),

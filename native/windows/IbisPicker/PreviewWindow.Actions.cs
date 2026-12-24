@@ -28,6 +28,8 @@ public sealed partial class PreviewWindow
         if (document is not { } opened)
             return;
         ClearSidebarImages();
+        // Only the pages have one that is current. Contents and matches are just pressed.
+        SidebarItems.SelectionMode = SidebarMode.SelectedIndex == 1 ? ListViewSelectionMode.Single : ListViewSelectionMode.None;
         SidebarItems.ItemsSource = SidebarMode.SelectedIndex switch
         {
             0 => outline?.Entries.Select(entry => new PreviewNavigationRow(

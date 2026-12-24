@@ -67,7 +67,8 @@ pub(crate) struct Links {
 }
 
 impl Links {
-    fn reveal(engine: &Engine, item: &ItemRef, cancel: &Cancellation) -> Option<String> {
+    /// The reference itself in Zotero.
+    pub(crate) fn reveal(engine: &Engine, item: &ItemRef, cancel: &Cancellation) -> Option<String> {
         engine
             .zotero_link(
                 &ZoteroLinkRequest {

@@ -190,7 +190,7 @@ impl Task {
             let item = doc.source.reference.as_ref().ok_or_else(links::changed)?;
             let binding = Binding {
                 provider: engine.manager_counterpart(item),
-                zotero: reveal(engine, ItemSelector::Id(item.clone())),
+                zotero: Links::reveal(engine, item, &Cancellation::default()),
             };
             Ok(PreviewResult::Restored { doc, binding })
         };
