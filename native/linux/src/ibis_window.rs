@@ -344,6 +344,11 @@ impl IbisWindow {
             self.0.reviewing.take();
             self.0.library_file.replace(file);
             self.0.overview.take();
+            self.0.overview_stale.set(true);
+            if self.0.window.is_visible() && !self.0.busy.get() && self.0.section.get() == HomeSection::Library {
+                self.0.refresh();
+                self.0.render();
+            }
         }
     }
 
@@ -896,8 +901,9 @@ impl Home {
                 home.library_file.borrow().clone()
             };
             if matches!(work, HomeWork::Cited {} | HomeWork::CitedSinceOpening {}) {
-                let library = library.clone();
+                let (library, asked) = (library.clone(), library.clone());
                 match home.call(move |stream| stream.home_overview(library, false)).await {
+                    Ok(_) if asked != *home.library_file.borrow() => {}
                     Ok(overview) => {
                         home.overview_stale.set(overview.read_again_ms.is_some());
                         home.overview.replace(Some(overview));
@@ -1005,6 +1011,10 @@ impl Home {
                 return;
             }
             self.messages.borrow_mut()[slot(destination)] = Some(answer.status);
+            if matches!(work, HomeWork::LibraryChange { .. }) {
+                // Refused when the reference changed: show it as it is now.
+                self.library.stale.set(true);
+            }
             self.end(destination);
             return;
         };

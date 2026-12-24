@@ -613,13 +613,19 @@ impl Shell {
         if from_picker {
             open.library_file = None;
         }
+        // A reference added since the picker read its library is only in the saved one.
+        let added_since = cx.picker.is_some()
+            && !from_picker
+            && open.peek.is_none()
+            && open.library_file.is_none()
+            && matches!(item, Some(ItemSelector::Id(_)));
         let mut view = View::default();
         if item.is_none() {
             view.links = std::mem::take(&mut cx.links);
             if let Some(file) = open.library_file.take() {
                 view.links.selection = Some(LibrarySelection::file(file.into()));
             }
-        } else if open.peek.is_none() && open.library_file.is_some() {
+        } else if added_since || open.peek.is_none() && open.library_file.is_some() {
             view.explicit = Some(cx.engine.isolated()?);
         }
         let view_kind = crate::LibraryView::app(open.library_file.is_some());
@@ -633,7 +639,8 @@ impl Shell {
         };
         // A new Reader connection can have a saved Library but no linked
         // source. Peek already has the picker snapshot and must keep it.
-        let load_saved = open.peek.is_none() && cx.picker.is_none() && matches!(item, Some(ItemSelector::Id(_)));
+        let load_saved =
+            added_since || open.peek.is_none() && cx.picker.is_none() && matches!(item, Some(ItemSelector::Id(_)));
         let session = self.session.get_or_insert_with(|| pool.session(cx.engine));
         session.use_engine(view.explicit.as_ref().unwrap_or(cx.engine));
         let handle = session.view().map_err(|_| unavailable())?;
@@ -2526,6 +2533,10 @@ mod tests {
             let engine = choose(&bib, &tide("North Wind", ":far.pdf:PDF;:sea.pdf:PDF"));
             assert!(cite(engine).unwrap().contains("North Wind"));
             let engine = choose(&bib, &tide("North Wind", ":far.pdf:PDF;:notes.pdf:PDF"));
+            assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::FileChanging));
+            // Another file of its name took its place, in a folder that can't be reached.
+            std::os::unix::fs::symlink("new", root.path().join("new")).unwrap();
+            let engine = choose(&bib, &tide("North Wind", ":new/sea.pdf:PDF"));
             assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::FileChanging));
         }
         // The entry no longer has this PDF, so its pages say nothing here.

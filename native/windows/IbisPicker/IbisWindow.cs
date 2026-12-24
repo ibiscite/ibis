@@ -442,23 +442,10 @@ public sealed partial class IbisWindow : Window
 
     private bool CopyText(string text, string? html, string? rtf)
     {
-        try
-        {
-            var data = new DataPackage();
-            data.SetText(text);
-            if (html is not null)
-                data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
-            if (rtf is not null)
-                data.SetRtf(rtf);
-            Clipboard.SetContent(data);
-            Clipboard.Flush();
+        if (Copying.Put(text, html, rtf))
             return true;
-        }
-        catch (COMException)
-        {
-            ShowProblem(SettingsDeclaration.Text("requestFailed"));
-            return false;
-        }
+        ShowProblem(SettingsDeclaration.Text("requestFailed"));
+        return false;
     }
 
     private Task OpenReferenceAsync(ItemRef item) => RunAsync(async client =>

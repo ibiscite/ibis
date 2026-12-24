@@ -6093,6 +6093,39 @@ fn a_pdf_picked_through_a_link_is_the_real_file() {
     reader.close();
 }
 
+/// The picker keeps the library it read until it opens again.
+#[test]
+fn the_reader_knows_a_reference_that_was_added_while_the_picker_was_open() {
+    let home = Home::new();
+    let library = home.library();
+    let mut engine = intake_engine(&home);
+    let mut frames = shell_turn(&mut engine, "changes/subscribe", json!({}));
+    let mut picker = intake_engine(&home);
+    picker.call("library/open", json!({"language":"en-US","file":library}));
+    picker.call("changes/subscribe", json!({}));
+    let text = "@book{reed,title={Invented Reed}}";
+    let review = intake_job(
+        &mut engine,
+        &mut frames,
+        intake_change(json!({"action":"read-intake","paths":[],"text":text})),
+    );
+    let picks = json!([{"index":0}]);
+    let save = json!({"action":"save-intake","revision":review["review"]["revision"],"picks":picks});
+    let item = intake_job(&mut engine, &mut frames, intake_change(save))["item"].clone();
+    assert!(item.is_object(), "{item}");
+    let open = json!({"target":{"kind":"item","item":{"by":"id","value":item}}});
+    let job = picker.call("preview/open", open)["job"].clone();
+    let answer = loop {
+        let notice = read_response_frame(&mut picker.output).unwrap().unwrap();
+        if notice["params"]["event"]["job"] == job {
+            break notice["params"]["event"]["reply"].clone();
+        }
+    };
+    assert_eq!(answer["error"], "preview-error-no-pdf", "{answer}");
+    picker.close();
+    engine.close();
+}
+
 #[test]
 fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     let home = Home::new();

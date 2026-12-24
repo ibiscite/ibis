@@ -6,5 +6,5 @@
   {"shell": {"jsonrpc": "2.0", "id": 3, "method": "home/browse", "params": {"language": "en-US", "query": {"offset": 0, "query": "", "trash": false, "year": "2026"}}}},
   {"engine": {"jsonrpc": "2.0", "id": 3, "result": {"total": 1, "sources": [{"id": "$source", "problem": null}], "rows": [{"item": "$item", "key": "lantern", "revision": "$revision", "sources": ["$source"]}]}}},
   {"shell": {"jsonrpc": "2.0", "id": 4, "method": "home/browse", "params": {"language": "en-US", "select_all": true, "query": {"offset": 1, "query": "lantern", "trash": false, "source": "$source", "selected": "$item"}}}},
-  {"engine": {"jsonrpc": "2.0", "id": 4, "result": {"total": 1, "rows": [{"item": "$item", "key": "lantern", "revision": "$revision"}], "selected": {"title": "Invented Lantern"}, "selection": [{"item": "$item", "revision": "$revision"}]}}}
+  {"engine": {"jsonrpc": "2.0", "id": 4, "result": {"total": 1, "rows": [{"item": "$item", "revision": "$revision"}], "selected": {"title": "Invented Lantern"}, "selection": [{"item": "$item", "revision": "$revision"}]}}}
 ]}

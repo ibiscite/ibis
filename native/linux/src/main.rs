@@ -680,6 +680,20 @@ impl PickerApplication {
             }
         ));
         app.add_action(&cited);
+        // The Ibis window follows the picker's library: its commands change that file.
+        let library = gio::SimpleAction::new("library-changed", None);
+        library.connect_activate(glib::clone!(
+            #[weak(rename_to = state)]
+            self,
+            move |_, _| {
+                if let (Some(window), Some(picker)) =
+                    (state.ibis_window.borrow().as_ref(), state.window.borrow().as_ref())
+                {
+                    window.set_library_file(picker.picker.open_library());
+                }
+            }
+        ));
+        app.add_action(&library);
         app.set_accels_for_action("app.ibis-window", &["<Control><Shift>l"]);
         app.set_accels_for_action("app.shortcuts", &["<Control>question"]);
     }
@@ -960,9 +974,11 @@ impl PickerApplication {
                     .map(|entry| entry.row.id.clone())
                     .collect();
                 let shared = picker.share.take();
-                // The library open now, chosen in Settings or Welcome; else the file Ibis was opened with.
-                let file = (picker.library_file.borrow().clone()).or_else(|| picker.file.borrow().clone());
-                (draft, file, if references.is_empty() { shared } else { references })
+                (
+                    draft,
+                    picker.open_library(),
+                    if references.is_empty() { shared } else { references },
+                )
             }
             None => (Vec::new(), None, references),
         };
@@ -3272,6 +3288,11 @@ impl Picker {
         }
     }
 
+    /// The library open now, chosen in Settings or Welcome; else the file Ibis was opened with.
+    fn open_library(&self) -> Option<String> {
+        (self.library_file.borrow().clone()).or_else(|| self.file.borrow().clone())
+    }
+
     fn choose_source(self: &Rc<Self>, path: String) {
         self.choose_library_source(settings::LibraryChoice::File(path));
     }
@@ -4025,6 +4046,7 @@ impl Picker {
             picker.search.set_text("");
             picker.settings_saved(&saved);
         }
+        let _ = picker.search.activate_action("app.library-changed", None);
         picker.search.set_sensitive(true);
         picker.library_extensions.replace(opened.library_extensions);
         picker.locators.replace(opened.locators);

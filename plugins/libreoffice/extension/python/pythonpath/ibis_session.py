@@ -12,8 +12,10 @@ import subprocess
 import sys
 import threading
 
+import unohelper
 from com.sun.star.awt.MessageBoxButtons import BUTTONS_OK, BUTTONS_YES_NO, DEFAULT_BUTTON_NO
 from com.sun.star.awt.MessageBoxType import INFOBOX, QUERYBOX
+from com.sun.star.document import XUndoManagerListener
 from ibis_writer import Writer, WriterError
 # Ibis writes this module when it builds the add-on: the words shown in Writer,
 # in the person's Ibis language (the rest come from `ibis`), and the `ibis`
@@ -64,10 +66,41 @@ def frames(stream):
         yield json.loads(stream.read(size))
 
 
+class Step(unohelper.Base, XUndoManagerListener):
+    """One step in Edit › Undo. What stops partway goes back as a whole."""
+
+    def __init__(self, document, title):
+        self.manager = document.getUndoManager()
+        self.changed = False
+        self.manager.addUndoManagerListener(self)
+        self.manager.enterUndoContext(title)
+
+    def end(self, failed):
+        """What to say in the end, given what stopped the command, if anything."""
+        self.manager.leaveUndoContext()
+        self.manager.removeUndoManagerListener(self)
+        if failed and self.changed:
+            try:
+                self.manager.undo()
+                self.manager.clearRedo()
+            except Exception:
+                return "unfinished"
+        return failed
+
+    def leftContext(self, event):
+        # An empty step is cancelled instead, and one inside another goes back with it.
+        self.changed = event.UndoContextDepth == 0
+
+    def other(self, _):
+        pass
+
+    undoActionAdded = actionUndone = actionRedone = allActionsCleared = redoActionsCleared = resetAll = other
+    enteredContext = enteredHiddenContext = leftHiddenContext = cancelledContext = disposing = other
+
+
 def run(writer, command, *args, title="", **asked):
     """What Ibis made of the command: its outcome, or the key of what stopped it.
     `asked` answers the questions a command from the menu may have."""
-    document = writer.document
     actions = {
         "read": writer.read,
         "selected": writer.selected,
@@ -83,7 +116,7 @@ def run(writer, command, *args, title="", **asked):
     if ibis is None:
         return None, "no-ibis"
     done, failed = None, None
-    undo = None
+    step = None
     try:
         process = subprocess.Popen(
             [ibis, "libreoffice", "edit", command, *args], stdin=subprocess.PIPE,
@@ -95,11 +128,9 @@ def run(writer, command, *args, title="", **asked):
     try:
         for message in frames(process.stdout):
             if "action" in message:
-                if undo is None and message["action"] in ("placeholder", "convert", "write"):
+                if step is None and message["action"] in ("placeholder", "convert", "write"):
                     # A late insert gets no actions and leaves Undo alone.
-                    manager = document.getUndoManager()
-                    manager.enterUndoContext(title)
-                    undo = manager
+                    step = Step(writer.document, title)
                 action = actions[message.pop("action")]
                 try:
                     reply = {"result": action(**message)}
@@ -119,9 +150,9 @@ def run(writer, command, *args, title="", **asked):
                 done = message["done"]
                 break
         else:
-            failed = failed or "unfinished"
+            failed = failed or "failed"
     except Exception:
-        failed = "unfinished"
+        failed = "failed"
         process.kill()
     finally:
         try:
@@ -129,10 +160,10 @@ def run(writer, command, *args, title="", **asked):
         except OSError:
             pass
         if process.wait() != 0 and failed is None:
-            failed = "unfinished"
+            failed = "failed"
         watchdog.cancel()
-        if undo is not None:
-            undo.leaveUndoContext()
+        if step:
+            failed = step.end(failed)
     return done, failed
 
 
