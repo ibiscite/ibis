@@ -151,7 +151,7 @@ final class LibrarySourcesTests: XCTestCase {
         defer { watch.cancel() }
         func settle() async throws { try await Task.sleep(for: .milliseconds(50)) }
 
-        // Nothing is chosen yet: Ibis's own library is what an open window shows.
+        // Nothing is chosen yet.
         libraries.read(try await engine.readSettings())
         try await settle()
         XCTAssertEqual(changes, 0)

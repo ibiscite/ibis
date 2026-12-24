@@ -1283,7 +1283,7 @@ pub struct SettingsResult {
     /// link: it shows the word, dimmed, with a chevron, and opens its detail.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub row_states: Vec<SettingsRowState>,
-    /// No selected source and no records in the built-in library.
+    /// No library is chosen yet.
     pub first_run: bool,
     /// The email sent to Unpaywall, if one is set.
     pub unpaywall_email: Option<String>,

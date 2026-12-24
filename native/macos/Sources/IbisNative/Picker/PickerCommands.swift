@@ -101,7 +101,7 @@ extension PickerStore {
         case .settings: panel?.openSettings?()
         case .actions:
             if inPalette { send(.closePalette) }
-            else { send(.openPalette(target: focusedEdit)) }
+            else { openCommands() }
             focusSearch()
         case .keyboardHelp: keyboardHelpOpen.toggle()
         case .practice: startPractice()

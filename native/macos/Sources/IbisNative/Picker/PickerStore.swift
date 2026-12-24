@@ -1071,6 +1071,15 @@ final class PickerStore: ObservableObject {
         send(.type(query: text))
     }
 
+    /// Commands start with an empty Search at once: what is typed from here on looks for a command.
+    func openCommands() {
+        // A second press while they open must not take back what was typed since the first.
+        guard inFlight?.opensPalette != true, !outbox.contains(where: { $0.intent.opensPalette }) else { return }
+        let sent = inputs
+        send(.openPalette(target: focusedEdit))
+        if inputs != sent { query = "" }
+    }
+
     func runWhenOpened(_ command: PickerCommand) async {
         let generation = openingGeneration
         await openingTask?.value

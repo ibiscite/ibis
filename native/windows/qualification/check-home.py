@@ -126,9 +126,6 @@ class LibraryPage:
             raise ValueError(f"No menu named {button}")
         self.bar("LibraryAdd", *entries)
 
-    def filter(self, _shown, *entries):
-        self.bar("LibraryFilter", *entries)
-
     def act(self, *entries):
         self.open_menu(self.home, "MoreButton", *entries)
 
@@ -179,24 +176,12 @@ class LibraryPage:
     def sort(self, by):
         self.bar("LibrarySort", by)
 
-    def keep_search(self, name):
-        self.act(say("home-local-save-search"))
-        self.fill(say("home-local-name"), name)
-        self.save()
-
     def order(self, *titles):
         def listed():
             rows = [self.read("HomeLibraryRow", title=title) for title in titles]
             return all(row.get("found") for row in rows) and [row["top"] for row in rows] == sorted(row["top"] for row in rows)
 
         self.wait(listed, f"the order {', '.join(titles)}")
-
-    def merge(self, _keep, _other):
-        self.act(say("local-merge"))
-        self.save(say("local-merge"))  # The dialog offers to keep the one chosen first.
-
-    def restore(self):
-        self.bar("LibraryRestore")
 
     def row(self, title, *details):
         self.wait(lambda: (row := self.read("HomeLibraryRow", title=title)).get("found") and
@@ -223,19 +208,11 @@ class LibraryPage:
 
         self.wait(shown, f"the commands to be for {number} references")
 
-    def edit(self, title):
-        self.choose(title)
-        self.focus(self.home, "LibraryEdit")
-        self.keys(self.home, check.ENTER)
-
-    def back(self):
-        pass  # The details stand beside the list.
-
     def tool(self, name):
         self.bar("LibraryInfo")
         self.press(name)
 
-    def page_text(self, title):
+    def page_text(self, title, words):
         self.choose(title)
         self.bar("LibraryOpen")
 
@@ -247,27 +224,20 @@ class LibraryPage:
         self.reader = self.wait(opened, "the Reader")
         self.go(self.reader, id="MoreButton")
         self.go(self.reader, name=say("preview-page-text"))
+        self.wait(lambda: words in (self.page_words().get("text") or ""), f"{words} in Page Text")
 
     def go(self, window, **control):
         self.wait(lambda: self.look(window, focus=True, **control).get("focused"), f"keyboard focus on {control}")
         self.keys(window, check.ENTER)
 
-    def can_highlight(self):
-        save = self.look(self.reader, id="PrimaryButton")
-        return False if save.get("disabled") else True if save.get("name") == say("preview-highlight") else None
-
-    def select_text(self):
-        self.wait(lambda: self.look(self.reader, name=say("preview-page-text"), field=0, focus=True).get("focused"), "the page's text")
-        self.keys(self.reader, check.CTRL, 0x41)
+    def page_words(self):
+        return self.look(self.reader, name=say("preview-page-text"), field=0)
 
     def leave_reader(self):
         self.keys(self.reader, check.ESCAPE)
-        self.wait(lambda: self.can_highlight() is None, "Page Text to close")
+        self.wait(lambda: self.page_words().get("text") is None, "Page Text to close")
         self.keys(self.reader, 0x12, 0x73)  # Alt+F4
         self.wait(lambda: self.reader not in self.driver.windows(), "the Reader to close")
-
-    def library_file(self):
-        return next(self.folder.parent.rglob("library.sqlite"))  # Beside the home folder of this test profile.
 
     @contextmanager
     def engine_held(self):

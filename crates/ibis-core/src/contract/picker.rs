@@ -77,7 +77,7 @@ pub struct PickerOpenResult {
     pub revision: u64,
     /// The same Welcome decision as settings/read, suppressed for explicit files.
     pub first_run: bool,
-    /// The selected source or the built-in library.
+    /// The chosen library, if there is one.
     pub libraries: Vec<PickerLibrary>,
     pub status: Vec<PickerStatus>,
     pub format_scope: PickerFormatScope,

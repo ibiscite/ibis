@@ -227,7 +227,10 @@ impl People {
         let gone = actions
             .iter()
             .any(|action| action["refusal"]["cause"] == "library-missing");
-        (!rows.is_empty() || !gone).then_some(rows)
+        // What was read before the file went can still be cited, but only beside the message that it is gone.
+        let told = typed["status"].as_array().unwrap().iter();
+        let gone = gone || told.into_iter().any(|status| status["cause"] == "library-missing");
+        (!gone).then_some(rows)
     }
 
     fn launcher(&mut self) -> Shown {

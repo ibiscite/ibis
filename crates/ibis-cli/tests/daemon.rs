@@ -3703,8 +3703,8 @@ fn shell_replies_are_captured_for_the_shells() {
     let selected = &page["result"]["selection"][0]["item"];
     assert_eq!(*selected, page["result"]["rows"][0]["item"]);
     window.extend(browse);
-    let record = shell_turn(engine, "home/record", json!({"language":"en-US", "item":selected}));
-    assert_eq!(reply(&record)["result"]["original"]["item"], *selected);
+    let record = shell_turn(engine, "home/record", json!({"language":"en-US"}));
+    assert!(reply(&record)["result"]["fields"].is_array(), "{}", reply(&record));
     window.extend(record);
     window.extend(shell_turn(
         engine,
@@ -4423,12 +4423,12 @@ fn the_diagnostics_report_keeps_refusals_and_never_library_text() {
 
     let result = &report["result"];
     assert_eq!(result["engine"], "private", "{report}");
-    // The chosen file, and Ibis's own library that it is linked into.
+    // The chosen file, and nothing of Ibis's own.
     let kinds = result["sources"].as_array().unwrap().iter().map(|source| {
         assert_eq!(source["references"], 1, "{report}");
         source["kind"].as_str().unwrap()
     });
-    assert_eq!(kinds.collect::<Vec<_>>(), ["snapshot", "file"], "{report}");
+    assert_eq!(kinds.collect::<Vec<_>>(), ["file"], "{report}");
     assert_eq!(result["problems"][0]["method"], "picker/forms", "{report}");
     assert_ne!(result["problems"][0]["code"], "cancelled", "{report}");
     let raw = report.to_string();

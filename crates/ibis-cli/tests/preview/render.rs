@@ -186,6 +186,25 @@ fn tiles_are_bgra_and_meet_exactly_even_on_a_rotated_crop() {
     }
 }
 
+/// Zotero keeps a highlight in the PDF's own space, which knows no crop and no turned page.
+#[test]
+fn a_highlight_lands_on_its_words_even_on_a_rotated_crop() {
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let mut child = renderer(paper()).unwrap();
+    let outside = [0, 0, 10_000, 10_000];
+    for (n, expected) in [(2, (72_000, 72_000, 172_000, 92_000)), (5, (680_000, 60_000, 700_000, 160_000))] {
+        let marked = vec![[72_000, 700_000, 172_000, 720_000], outside];
+        let Reply::Places(places) = call(&mut child, Request::Places(n, marked)).reply else {
+            panic!()
+        };
+        let place = places[0];
+        assert_eq!((place.left, place.top, place.right, place.bottom), expected, "page {n}");
+        assert_eq!(places.len(), if n == 5 { 1 } else { 2 }, "page {n}");
+    }
+}
+
 #[test]
 fn nested_images_use_page_coordinates_and_respect_decode_limits() {
     use lopdf::{Document, Stream, dictionary};

@@ -874,10 +874,7 @@ impl<'a> Connection<'a> {
     /// How current the open references are: when Ibis last looked at their
     /// source and could read it. None while they are only an earlier read's.
     fn looked_at_source(&self) -> Option<SystemTime> {
-        let Some(source) = self.source() else {
-            // Ibis's own library, read from disk each time.
-            return Some(SystemTime::now());
-        };
+        let source = self.source()?;
         let open = self.engine.libraries().ok()?.libraries;
         match source {
             settings::LibrarySetting::Zotero(_) => self.looked,
