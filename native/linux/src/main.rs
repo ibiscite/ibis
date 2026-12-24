@@ -37,8 +37,8 @@ use ibis_core::contract::citation::{DisplayTree, Script};
 use ibis_core::contract::diagnostics::ShellFacts;
 use ibis_core::contract::home::{HomeReference, HomeSection};
 use ibis_core::contract::picker::{
-    DeliveryAction, DeliveryEffect, DeliveryId, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty, PickerAction,
-    PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest, PickerDelivery,
+    DeliveryAction, DeliveryEffect, DeliveryId, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty,
+    PickerAction, PickerActionId, PickerAdditionReview, PickerAnnouncement, PickerChangeFormatRequest, PickerDelivery,
     PickerDeliveryReceiptRequest, PickerDragRequest, PickerEditTarget, PickerEffect, PickerEmptyKind,
     PickerEnterAction, PickerEntry, PickerEscapeStep, PickerForm, PickerFormsRequest, PickerIntent,
     PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult, PickerPalette, PickerPeek,
@@ -3464,7 +3464,11 @@ impl Picker {
 
     /// Where a library is being chosen: Settings while it is in front, otherwise the picker.
     fn chooser_window(&self) -> Option<gtk::Window> {
-        match self.settings.get().filter(|view| view.is_visible() && !self.search.is_mapped()) {
+        match self
+            .settings
+            .get()
+            .filter(|view| view.is_visible() && !self.search.is_mapped())
+        {
             Some(view) => Some(view.window().clone().upcast()),
             None => self.search.root().and_downcast(),
         }
@@ -4403,10 +4407,12 @@ impl Picker {
                         Some(picker.clipboard_at_press.get()),
                         Some(picker.clipboard_changes.get()),
                     );
-                    let written =
-                        (current && untouched && grant.editor.as_ref().is_none_or(|editor| editor.copy) && !text.contains('\0'))
-                            .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))
-                            .filter(|content| picker.search.clipboard().set_content(Some(content)).is_ok());
+                    let written = (current
+                        && untouched
+                        && grant.editor.as_ref().is_none_or(|editor| editor.copy)
+                        && !text.contains('\0'))
+                    .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))
+                    .filter(|content| picker.search.clipboard().set_content(Some(content)).is_ok());
                     let copied = written.is_some();
                     let sent = grant.destination_send.is_some();
                     let accepted = copied || current && grant.plan.action == DeliveryAction::SendToEditor;
@@ -6753,7 +6759,11 @@ impl Picker {
         let (presentation, input) = (self.presentation.get(), self.input_revision.get());
         glib::timeout_add_local_once(Duration::from_millis(500), move || {
             if let Some(picker) = picker.upgrade()
-                && picker.stream.take().map(|stream| picker.stream.set(Some(stream))).is_none()
+                && picker
+                    .stream
+                    .take()
+                    .map(|stream| picker.stream.set(Some(stream)))
+                    .is_none()
                 && picker.presentation.get() == presentation
                 && picker.input_revision.get() == input
             {

@@ -522,7 +522,10 @@ impl Practice {
         let group = adw::PreferencesGroup::builder().visible(false).build();
         group.add(&more);
         controls.append(&group);
-        let done = heading(&text(words, onboarding.try_done_title), &text(words, onboarding.try_done));
+        let done = heading(
+            &text(words, onboarding.try_done_title),
+            &text(words, onboarding.try_done),
+        );
         let heading = gtk::Stack::builder()
             .transition_type(gtk::StackTransitionType::Crossfade)
             .build();
@@ -1018,7 +1021,11 @@ impl Recommended {
         for (row, preference) in &self.preferences {
             let value = state.preferences.value(preference.key);
             preference.confirm(&value);
-            set_state(&self.states, *row, RowState::from(matches!(value, PreferenceValue::Switch(true))));
+            set_state(
+                &self.states,
+                *row,
+                RowState::from(matches!(value, PreferenceValue::Switch(true))),
+            );
         }
         // The desktop holds Open at Login, so the switch's answer goes there.
         if let (Some(on), Some(login)) = (state.recommended_login, &self.login)
