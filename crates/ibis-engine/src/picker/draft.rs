@@ -4,10 +4,11 @@
 //!
 //! `picker-draft.json` holds the references added, their page, prefix,
 //! suffix and form, the kept order and a format used once. Never the typed
-//! search. It is removed once the citation is delivered or emptied, and is
-//! ignored when older than [`KEPT_FOR`].
+//! search. Each library has a citation of its own there, which is removed
+//! once it is delivered or emptied, and ignored when older than [`KEPT_FOR`].
 
 use super::session::PickerSession;
+use crate::settings::LibrarySetting;
 use crate::{Engine, request};
 use ibis_core::contract::picker::{PickerDetails, PickerRow};
 use ibis_core::contract::{ItemRef, PICKER_DRAFT_RETENTION_SECONDS};
@@ -20,7 +21,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const KEPT_FOR: Duration = Duration::from_secs(PICKER_DRAFT_RETENTION_SECONDS);
 const MAX_BYTES: u64 = 256 * 1024;
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// What a picker session keeps of its citation.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,8 +42,23 @@ impl PickerDraft {
 #[serde(deny_unknown_fields)]
 struct File {
     version: u32,
+    drafts: Vec<Saved>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Saved {
+    /// The library it was collected in. None before one is chosen.
+    library: Option<LibrarySetting>,
     at_ms: u64,
     draft: PickerDraft,
+}
+
+impl Saved {
+    fn age(&self) -> Option<Duration> {
+        let age = Duration::from_millis(now_ms().checked_sub(self.at_ms)?);
+        (age < KEPT_FOR && !self.draft.is_empty()).then_some(age)
+    }
 }
 
 /// The draft file of one picker profile.
@@ -58,19 +74,24 @@ impl Drafts {
         }
     }
 
-    /// Save `draft`, or remove the file when it is empty. Only one picker
-    /// is open at a time, so the last engine to write wins.
-    pub fn save(&self, draft: &PickerDraft) -> io::Result<()> {
-        if draft.is_empty() {
-            return match fs::remove_file(&self.path) {
-                Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-                _ => Ok(()),
-            };
+    /// Save the citation collected in `library`, or forget it when it is empty.
+    /// Only one picker is open at a time, so the last engine to write wins.
+    pub fn save(&self, library: Option<&LibrarySetting>, draft: &PickerDraft) -> io::Result<()> {
+        let mut drafts = self.read();
+        drafts.retain(|saved| saved.library.as_ref() != library);
+        if !draft.is_empty() {
+            drafts.push(Saved {
+                library: library.cloned(),
+                at_ms: now_ms(),
+                draft: draft.clone(),
+            });
+        }
+        if drafts.is_empty() {
+            return self.clear();
         }
         let json = serde_json::to_vec(&File {
             version: VERSION,
-            at_ms: now_ms(),
-            draft: draft.clone(),
+            drafts,
         })?;
         if json.len() as u64 > MAX_BYTES {
             return Err(io::ErrorKind::InvalidData.into());
@@ -81,8 +102,29 @@ impl Drafts {
         AtomicFile::new(&self.path, &json)?.replace()
     }
 
-    /// The saved draft, when there is a recent one Ibis wrote.
-    pub fn load(&self) -> Option<(PickerDraft, Duration)> {
+    /// Forget every library's citation.
+    pub fn clear(&self) -> io::Result<()> {
+        match fs::remove_file(&self.path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
+    /// The citation saved for `library`, when there is a recent one Ibis wrote.
+    pub fn load(&self, library: Option<&LibrarySetting>) -> Option<(PickerDraft, Duration)> {
+        let saved = self
+            .read()
+            .into_iter()
+            .find(|saved| saved.library.as_ref() == library)?;
+        let age = saved.age()?;
+        Some((saved.draft, age))
+    }
+
+    fn read(&self) -> Vec<Saved> {
+        self.read_file().unwrap_or_default()
+    }
+
+    fn read_file(&self) -> Option<Vec<Saved>> {
         if !fs::symlink_metadata(&self.path).ok()?.is_file() {
             return None;
         }
@@ -93,8 +135,7 @@ impl Drafts {
             .read_to_end(&mut bytes)
             .ok()?;
         let file: File = serde_json::from_slice(&bytes).ok()?;
-        let age = Duration::from_millis(now_ms().checked_sub(file.at_ms)?);
-        (file.version == VERSION && age < KEPT_FOR && !file.draft.is_empty()).then_some((file.draft, age))
+        (file.version == VERSION).then(|| file.drafts.into_iter().filter(|saved| saved.age().is_some()).collect())
     }
 }
 

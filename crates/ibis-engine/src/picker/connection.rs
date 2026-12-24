@@ -624,6 +624,10 @@ pub struct Connection<'a> {
     /// the connection keeps that language and refuses another.
     greeted: bool,
     drafts: Drafts,
+    /// The library the session's citation belongs to: the one last asked for, also when it could not be read.
+    citing: Option<settings::LibrarySetting>,
+    /// Citations that wait for the library they were collected in, and since when.
+    waiting: Vec<(Option<settings::LibrarySetting>, PickerResume, SystemTime)>,
     /// The Word pane keeps its citation on this connection only.
     memory_only_draft: bool,
     /// The citation last saved to `picker-draft.json`, and when, so typing
@@ -671,6 +675,8 @@ impl<'a> Connection<'a> {
             changes: None,
             access,
             drafts: Drafts::beside(&settings),
+            citing: None,
+            waiting: Vec::new(),
             memory_only_draft: false,
             settings,
             selection: None,
@@ -1841,18 +1847,22 @@ impl<'a> Connection<'a> {
             .as_ref()
             .is_some_and(|presentation| presentation.word_pane);
         let fresh = editor.is_none() && request.summoned.unwrap_or(!request.resume);
-        let before = self.loading.as_ref().map(|loading| &loading.selection);
-        if let Some(before) = before.or(self.selection.as_ref())
-            && selection.as_ref().is_some_and(|now| now.source != before.source)
-        {
-            self.session.forget_search();
+        let library = selection.as_ref().map(|selection| selection.source.clone());
+        let switched = self.citing != library;
+        if switched {
+            self.switch_citation(library.clone());
         }
+        let waiting = if editor.is_none() {
+            self.waiting_citation(library.as_ref(), fresh)
+                .filter(|_| request.resume)
+        } else {
+            None
+        };
         // The session owns the latest query. A pending draft follows a
         // continuing opening and is verified against the library it receives.
-        let pending = self
-            .loading
-            .as_mut()
-            .filter(|_| request.resume && (continuing_editor || (editor.is_none() && self.session.keeps_draft())));
+        let pending = self.loading.as_mut().filter(|_| {
+            request.resume && !switched && (continuing_editor || (editor.is_none() && self.session.keeps_draft()))
+        });
         let continuing_pending = pending.is_some();
         let mut resume = if let Some(loading) = pending {
             let mut current = self.session.take_resume(true).unwrap_or_default();
@@ -1866,10 +1876,12 @@ impl<'a> Connection<'a> {
             continuing_editor
                 .then(|| self.session.take_resume(request.resume))
                 .flatten()
-        } else if (self.selection.is_some() || self.session.has_library()) && self.session.keeps_draft() {
+        } else if waiting.is_some() {
+            waiting
+        } else if !switched && (self.selection.is_some() || self.session.has_library()) && self.session.keeps_draft() {
             self.session.take_resume(request.resume)
         } else if !self.memory_only_draft && request.resume && self.history().enabled(&self.settings) {
-            self.drafts.load().map(|(draft, age)| PickerResume {
+            self.drafts.load(library.as_ref()).map(|(draft, age)| PickerResume {
                 citation: draft,
                 dismissed_for: fresh.then_some(age),
                 ..PickerResume::default()
@@ -1892,7 +1904,7 @@ impl<'a> Connection<'a> {
             }
         }
         if !self.memory_only_draft && editor.is_none() && resume.is_none() {
-            let _ = self.drafts.save(&PickerDraft::default());
+            let _ = self.drafts.save(library.as_ref(), &PickerDraft::default());
         }
         if fresh {
             if let Ok((_, prior)) = self.owner().change(|saved| {
@@ -2228,6 +2240,7 @@ impl<'a> Connection<'a> {
         } else {
             opening.resume.take()
         };
+        let mut unread = None;
         // Each opening reads what settings choose for the picker.
         let choices = saved
             .cites()
@@ -2267,20 +2280,21 @@ impl<'a> Connection<'a> {
                 }
                 let ready = pending.ready();
                 pending.reference_list = reference_list;
-                if completing.is_some() {
-                    session.complete_library(engine, pending, resume.filter(|_| ready))
+                // A library that cannot be read empties no citation.
+                let resume = if ready || loading {
+                    resume
                 } else {
-                    session.open(
-                        engine,
-                        pending,
-                        scope.clone(),
-                        recent,
-                        language,
-                        resume.filter(|_| ready || loading),
-                    )
+                    unread = resume;
+                    None
+                };
+                if completing.is_some() {
+                    session.complete_library(engine, pending, resume)
+                } else {
+                    session.open(engine, pending, scope.clone(), recent, language, resume)
                 }
             },
         );
+        self.citation_waits(self.citing.clone(), unread);
         if let Some(revision) = completing {
             result.revision = revision;
         }
@@ -3177,6 +3191,44 @@ impl<'a> Connection<'a> {
         });
     }
 
+    /// A citation belongs to the library it was collected in. The one from before waits there with its
+    /// pages and order, and `library` starts with its own and an empty search.
+    fn switch_citation(&mut self, library: Option<settings::LibrarySetting>) {
+        let before = std::mem::replace(&mut self.citing, library);
+        // One whose library is still being read waits in that opening.
+        let citation = match self.loading.as_mut().and_then(|loading| loading.opening.as_mut()) {
+            Some(opening) => opening.resume.take(),
+            None if self.session.keeps_draft() => self.session.take_resume(true),
+            None => None,
+        };
+        self.citation_waits(before, citation);
+        self.session.forget_search();
+    }
+
+    fn citation_waits(&mut self, library: Option<settings::LibrarySetting>, citation: Option<PickerResume>) {
+        let Some(resume) = citation.filter(|resume| !resume.citation.is_empty()) else {
+            return;
+        };
+        let since = SystemTime::now() - resume.dismissed_for.unwrap_or_default();
+        self.waiting.retain(|(waits_for, ..)| *waits_for != library);
+        self.waiting.push((library, resume, since));
+    }
+
+    fn waiting_citation(&mut self, library: Option<&settings::LibrarySetting>, fresh: bool) -> Option<PickerResume> {
+        let place = self
+            .waiting
+            .iter()
+            .position(|(waits_for, ..)| waits_for.as_ref() == library)?;
+        let (_, resume, since) = self.waiting.remove(place);
+        let age = since.elapsed().ok().filter(|age| *age < super::DRAFT_KEPT_FOR)?;
+        Some(PickerResume {
+            citation: resume.citation,
+            destination: resume.destination,
+            dismissed_for: fresh.then_some(age),
+            ..PickerResume::default()
+        })
+    }
+
     /// Save the citation when it changed, for an engine that takes over.
     /// Nothing is kept while recent citations are off, and a
     /// file that cannot be written costs only that.
@@ -3188,7 +3240,8 @@ impl<'a> Connection<'a> {
         {
             return;
         }
-        let draft = if self.history().enabled(&self.settings) {
+        let enabled = self.history().enabled(&self.settings);
+        let draft = if enabled {
             self.session.draft()
         } else {
             PickerDraft::default()
@@ -3198,7 +3251,12 @@ impl<'a> Connection<'a> {
         });
         if !current {
             // A citation that wasn't written is tried again at the next turn.
-            self.saved = self.drafts.save(&draft).is_ok().then(|| (draft, Instant::now()));
+            let written = if enabled {
+                self.drafts.save(self.citing.as_ref(), &draft)
+            } else {
+                self.drafts.clear()
+            };
+            self.saved = written.is_ok().then(|| (draft, Instant::now()));
         }
     }
 }
@@ -3291,59 +3349,195 @@ mod tests {
             .unwrap();
     }
 
-    #[test]
-    fn a_library_switch_is_undone_by_the_picker_notice_that_says_it() {
-        use ibis_core::contract::settings::{SettingsChangeRequest, SettingsResult};
-        let home = crate::test_support::TestHome::new().unwrap();
-        let settings = home.path().join("settings.json");
-        let file = |name: &str, text: &str| {
-            let path = home.path().join(name);
+    /// Libraries in a home of their own, and what every picker opened there shares.
+    struct Switching {
+        home: crate::test_support::TestHome,
+        settings: PathBuf,
+        owners: Box<dyn Fn(PathBuf) -> Arc<Owner> + Sync>,
+        histories: Histories,
+        problems: Problems,
+        checks: Checks,
+        send: std::sync::mpsc::Sender<LibraryCompletion>,
+        loaded: std::sync::mpsc::Receiver<LibraryCompletion>,
+    }
+
+    impl Switching {
+        fn new() -> Self {
+            let home = crate::test_support::TestHome::new().unwrap();
+            let settings = home.path().join("settings.json");
+            let owner = Arc::new(Owner::open(settings.clone()));
+            let (send, loaded) = std::sync::mpsc::channel();
+            Self {
+                home,
+                settings,
+                owners: Box::new(move |_| owner.clone()),
+                histories: Histories::default(),
+                problems: Problems::default(),
+                checks: Checks::default(),
+                send,
+                loaded,
+            }
+        }
+
+        fn file(&self, name: &str, text: &str) -> String {
+            let path = self.home.path().join(name);
             std::fs::write(&path, text).unwrap();
             path.to_str().unwrap().to_owned()
-        };
-        let first = file("harbour.bib", "@book{atlas,title={Island Atlas},author={Vale, Ann}}");
-        let second = file("river.bib", "@book{delta,title={River Delta},author={Fen, Bo}}");
-        let empty = file("empty.bib", "");
-        std::fs::write(&settings, json!({"library":{"bibtex":first}}).to_string()).unwrap();
-        let owner = Arc::new(Owner::open(settings.clone()));
-        let (send, loaded) = std::sync::mpsc::channel();
-        let services = Services {
-            engine: &|| Ok(Engine::new()?.without_file_watches()),
-            settings: &|_| owner.clone(),
-            histories: &Histories::default(),
-            problems: &Problems::default(),
-            checks: &Checks::default(),
-            wake_changes: Arc::new(|| {}),
-            library_changed: Arc::new(move |completion| send.send(completion).unwrap()),
-        };
-        let mut picker = Connection::new(services, Access::Private { paste: false }, settings).unwrap();
-        let call = |picker: &mut Connection, method, args| match picker
-            .answer(method, &args, Instant::now(), |_| unreachable!())
-            .unwrap()
-        {
-            Turned::Reply(result) => result.unwrap(),
-            _ => unreachable!(),
-        };
-        // As each app opens it, while loading and when read.
-        let open = |picker: &mut Connection, reload: bool| -> (PickerState, PickerOpenResult) {
-            let request = json!({"language":"en-US","resume":true,"summoned":!reload,"reload":reload});
-            let reply = call(picker, ShellMethod::Open, request);
+        }
+
+        /// A picker as an app that just started has it.
+        fn picker(&self) -> Switcher<'_> {
+            let send = self.send.clone();
+            let services = Services {
+                engine: &|| Ok(Engine::new()?.without_file_watches()),
+                settings: &*self.owners,
+                histories: &self.histories,
+                problems: &self.problems,
+                checks: &self.checks,
+                wake_changes: Arc::new(|| {}),
+                library_changed: Arc::new(move |completion| send.send(completion).unwrap()),
+            };
+            let picker = Connection::new(services, Access::Private { paste: false }, self.settings.clone()).unwrap();
+            Switcher {
+                picker,
+                loaded: &self.loaded,
+            }
+        }
+    }
+
+    struct Switcher<'a> {
+        picker: Connection<'a>,
+        loaded: &'a std::sync::mpsc::Receiver<LibraryCompletion>,
+    }
+
+    impl Switcher<'_> {
+        fn call(&mut self, method: ShellMethod, args: Value) -> Value {
+            match self
+                .picker
+                .answer(method, &args, Instant::now(), |_| unreachable!())
+                .unwrap()
+            {
+                Turned::Reply(result) => result.unwrap(),
+                _ => unreachable!(),
+            }
+        }
+
+        /// As each app opens it, while loading and when read.
+        fn open(&mut self, reload: bool) -> (PickerState, PickerOpenResult) {
+            self.open_with(json!({"language":"en-US","resume":true,"summoned":!reload,"reload":reload}))
+        }
+
+        fn open_with(&mut self, request: Value) -> (PickerState, PickerOpenResult) {
+            let reply = self.call(ShellMethod::Open, request);
             let opening: PickerOpenResult = serde_json::from_value(reply.clone()).unwrap();
             let opened = if opening.libraries[0].condition == PickerLibraryCondition::Loading {
-                let read = loaded.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
-                picker.complete_library(read).unwrap()
+                let read = self.loaded.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+                self.picker.complete_library(read).unwrap()
             } else {
                 serde_json::from_value(reply).unwrap()
             };
             (opening.state, opened)
-        };
-        let act = |picker: &mut Connection, intent: PickerIntent| -> PickerState {
-            serde_json::from_value(call(picker, ShellMethod::Act, json!(intent))).unwrap()
-        };
-        let choose = |picker: &mut Connection, file: &str| -> SettingsResult {
-            let request = SettingsChangeRequest::ChooseFile { file: file.to_owned() };
-            serde_json::from_value(call(picker, ShellMethod::SettingsChange, json!(request))).unwrap()
-        };
+        }
+
+        fn act(&mut self, intent: PickerIntent) -> PickerState {
+            serde_json::from_value(self.call(ShellMethod::Act, json!(intent))).unwrap()
+        }
+
+        fn choose(&mut self, file: &str) {
+            let request = ibis_core::contract::settings::SettingsChangeRequest::ChooseFile { file: file.to_owned() };
+            self.call(ShellMethod::SettingsChange, json!(request));
+        }
+    }
+
+    fn cited(state: &PickerState) -> Vec<(String, Option<String>)> {
+        let added = state.citation.iter().filter(|entry| entry.added);
+        added
+            .map(|entry| (entry.row.title.clone(), entry.note.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn a_citation_waits_in_the_library_it_was_collected_in() {
+        for recent_citations in [true, false] {
+            let rig = Switching::new();
+            let harbour = "@book{atlas,title={Island Atlas},author={Vale, Ann}}\n@book{tide,title={Tide Tables},author={Moss, Cy}}";
+            let first = rig.file("harbour.bib", harbour);
+            let second = rig.file("river.bib", "@book{delta,title={River Delta},author={Fen, Bo}}");
+            let saved = json!({"library":{"bibtex":first},"recent_citations":recent_citations});
+            std::fs::write(&rig.settings, saved.to_string()).unwrap();
+            let mut picker = rig.picker();
+            picker.open(false);
+            let mut collect = |query: &str| {
+                picker.act(PickerIntent::Type { query: query.into() });
+                picker.act(PickerIntent::Add)
+            };
+            collect("moss 12");
+            let item = collect("vale 17").citation[1].row.id.clone();
+            let kept = cited(&picker.act(PickerIntent::Reorder {
+                item,
+                occurrence: None,
+                step: -1,
+            }));
+            assert_eq!(kept.len(), 2);
+            assert_eq!(kept[0], ("Island Atlas".into(), Some("p. 17".into())));
+
+            // Another library starts with a citation of its own, and Undo comes back to this one.
+            picker.choose(&second);
+            assert_eq!(cited(&picker.open(true).1.state), []);
+            picker.act(PickerIntent::Undo);
+            let back = picker.open(false).1.state;
+            assert_eq!(cited(&back), kept);
+            assert!(back.keep_order);
+
+            // So does choosing it, and neither citation writes over the other.
+            picker.choose(&second);
+            picker.open(true);
+            picker.act(PickerIntent::Type { query: "fen 13".into() });
+            let other = cited(&picker.act(PickerIntent::Add));
+            assert_eq!(other.len(), 1);
+            picker.choose(&first);
+            assert_eq!(cited(&picker.open(true).1.state), kept);
+
+            // A library that cannot be read for a while empties nothing.
+            let named = json!({"file":first,"language":"en-US","resume":true,"summoned":true});
+            std::fs::remove_file(&first).unwrap();
+            picker.choose(&second);
+            picker.open(true);
+            for _ in 0..2 {
+                let missing = picker.open_with(named.clone()).1;
+                assert!(missing.libraries[0].condition == PickerLibraryCondition::Missing);
+                assert_eq!(cited(&missing.state), []);
+            }
+            rig.file("harbour.bib", harbour);
+            picker.choose(&first);
+            assert_eq!(cited(&picker.open(true).1.state), kept);
+
+            // An engine that starts anew finds both.
+            if recent_citations {
+                drop(picker);
+                picker = rig.picker();
+                assert_eq!(cited(&picker.open(false).1.state), kept);
+            }
+            picker.choose(&second);
+            assert_eq!(cited(&picker.open(true).1.state), other);
+
+            // Start Over is for the open library alone.
+            picker.act(PickerIntent::StartOver);
+            picker.choose(&first);
+            assert_eq!(cited(&picker.open(true).1.state), kept);
+            picker.choose(&second);
+            assert_eq!(cited(&picker.open(true).1.state), []);
+        }
+    }
+
+    #[test]
+    fn a_library_switch_is_undone_by_the_picker_notice_that_says_it() {
+        let rig = Switching::new();
+        let first = rig.file("harbour.bib", "@book{atlas,title={Island Atlas},author={Vale, Ann}}");
+        let second = rig.file("river.bib", "@book{delta,title={River Delta},author={Fen, Bo}}");
+        let empty = rig.file("empty.bib", "");
+        std::fs::write(&rig.settings, json!({"library":{"bibtex":first}}).to_string()).unwrap();
+        let mut picker = rig.picker();
         let undoes = |state: &PickerState| {
             let notice = state.screen.notice.as_ref().expect("the switch is not said");
             assert_eq!(notice.text, "Library switched.");
@@ -3358,55 +3552,49 @@ mod tests {
             let notice = state.screen.notice.as_ref();
             assert!(notice.is_none_or(|notice| notice.kind != PickerNoticeKind::Undo));
         };
-        settled(&open(&mut picker, false).1.state);
+        settled(&picker.open(false).1.state);
 
         // An empty library: the picker offers to open it, and Undo beside that, also when summoned again.
         // The search from before stays with the library it was made in.
-        act(&mut picker, PickerIntent::Type { query: "atlas".into() });
-        choose(&mut picker, &empty);
+        picker.act(PickerIntent::Type { query: "atlas".into() });
+        picker.choose(&empty);
         for reload in [true, false] {
-            let (opening, opened) = open(&mut picker, reload);
+            let (opening, opened) = picker.open(reload);
             undoes(&opening);
             undoes(&opened.state);
             let screen = opened.state.screen.empty.expect("an empty library says so");
             assert_eq!(screen.primary.unwrap().id, PickerActionId::OpenSource);
         }
-        let undone = act(&mut picker, PickerIntent::Undo);
+        let undone = picker.act(PickerIntent::Undo);
         reopens(&undone);
         settled(&undone);
-        let (_, back) = open(&mut picker, false);
+        let (_, back) = picker.open(false);
         assert_eq!(back.libraries[0].file.as_deref(), Some(first.as_str()));
         settled(&back.state);
 
         // The newest change is the one Undo takes back, so the citation's own Undo never competes.
-        choose(&mut picker, &second);
-        undoes(&open(&mut picker, false).1.state);
+        picker.choose(&second);
+        undoes(&picker.open(false).1.state);
         // Undone in the middle of a search, the library from before starts with an empty one.
-        act(&mut picker, PickerIntent::Type { query: "delta".into() });
-        reopens(&act(&mut picker, PickerIntent::Undo));
-        let (_, back) = open(&mut picker, false);
+        picker.act(PickerIntent::Type { query: "delta".into() });
+        reopens(&picker.act(PickerIntent::Undo));
+        let (_, back) = picker.open(false);
         assert_eq!(back.libraries[0].file.as_deref(), Some(first.as_str()));
         assert_eq!(back.state.query, "");
-        choose(&mut picker, &second);
-        open(&mut picker, false);
-        act(&mut picker, PickerIntent::Type { query: "delta".into() });
-        let added = act(&mut picker, PickerIntent::Add);
+        picker.choose(&second);
+        picker.open(false);
+        picker.act(PickerIntent::Type { query: "delta".into() });
+        let added = picker.act(PickerIntent::Add);
         assert!(added.screen.notice.is_none() && added.can_undo);
-        let removed = act(&mut picker, PickerIntent::Undo);
+        let removed = picker.act(PickerIntent::Undo);
         assert!(removed.effect.is_none() && removed.citation.iter().all(|entry| !entry.added));
-        assert_eq!(
-            open(&mut picker, true).1.libraries[0].file.as_deref(),
-            Some(second.as_str())
-        );
+        assert_eq!(picker.open(true).1.libraries[0].file.as_deref(), Some(second.as_str()));
 
         // The command in the palette is the same Undo.
-        act(&mut picker, PickerIntent::Type { query: ">undo".into() });
+        picker.act(PickerIntent::Type { query: ">undo".into() });
         let press = json!({"intent":"enter","run_action":true});
-        let ran: PickerState = serde_json::from_value(call(&mut picker, ShellMethod::Act, press)).unwrap();
+        let ran: PickerState = serde_json::from_value(picker.call(ShellMethod::Act, press)).unwrap();
         reopens(&ran);
-        assert_eq!(
-            open(&mut picker, false).1.libraries[0].file.as_deref(),
-            Some(first.as_str())
-        );
+        assert_eq!(picker.open(false).1.libraries[0].file.as_deref(), Some(first.as_str()));
     }
 }

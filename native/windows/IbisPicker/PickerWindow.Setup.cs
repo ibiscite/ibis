@@ -769,7 +769,12 @@ public sealed partial class PickerWindow
             return null;
 
         if (showPicker && !AppWindow.IsVisible)
-            ShowPopup(forceForeground: true);
+        {
+            ShowPopup(forceForeground: true, openLibrary: false);
+            // Only a summon searches what is selected in the app behind.
+            capture = capture is null ? null : capture with { Selection = null, Clue = null };
+            OpenForTarget();
+        }
         else
         {
             if (showPicker && !formatOpen)

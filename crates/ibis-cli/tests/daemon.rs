@@ -1500,8 +1500,11 @@ const BRIDGE: &str = concat!(
 fn the_picker_reviews_assistant_output_before_insert_or_export() {
     let home = Home::new();
     let library = home.library();
+    // Chosen in an engine of its own: Undo of a switch comes before what an assistant offers.
+    let mut chooser = PrivateEngine::start(&home);
+    chooser.call("settings/change", json!({"operation":"choose-file","file":library}));
+    chooser.close();
     let mut picker = PrivateEngine::start(&home);
-    picker.call("settings/change", json!({"operation":"choose-file","file":library}));
     let mcp = |method, mut params: Value| {
         let mut child = home
             .command()
@@ -5851,7 +5854,7 @@ fn picker_fresh_resume_requires_recent_citations_and_an_unexpired_draft() {
         picker.close();
         let mut saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         if expired {
-            saved["at_ms"] = json!(1);
+            saved["drafts"][0]["at_ms"] = json!(1);
             std::fs::write(&path, saved.to_string()).unwrap();
         } else {
             std::fs::write(&settings, r#"{"schema_version":2,"recent_citations":false}"#).unwrap();

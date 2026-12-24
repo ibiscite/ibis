@@ -4232,7 +4232,7 @@ fn an_edit_saved_in_the_library_is_what_an_open_picker_finds_and_the_file_keeps_
 }
 
 #[test]
-fn a_citation_being_built_keeps_its_reference_when_the_library_switches() {
+fn a_citation_being_built_never_takes_the_same_key_from_another_library() {
     use crate::picker::connection::{Access, Checks, Connection, Histories, Services, Turned};
     use crate::{method::ShellMethod, settings};
     use std::{
@@ -4309,21 +4309,17 @@ fn a_citation_being_built_keeps_its_reference_when_the_library_switches() {
     open(&mut picker);
     assert_eq!(found(&mut picker), ["Lamp Tides"]);
     let state = act(&mut picker, PickerIntent::Type { query: String::new() });
-    let added: Vec<_> = state.citation.iter().filter(|row| row.added).collect();
-    assert_eq!(added.len(), 1);
+    assert!(
+        state.citation.iter().all(|row| !row.added),
+        "another library has a citation of its own"
+    );
+
+    choose(&first);
+    open(&mut picker);
     let state = act(&mut picker, PickerIntent::Preview);
+    assert_eq!(state.citation.iter().filter(|row| row.added).count(), 1);
     let shown = json!(state.screen.preview).to_string();
     assert!(shown.contains("Vale") && !shown.contains("Marlowe"), "{shown}");
-    // Its key now names the other book, so where keys are written it waits.
-    call(
-        &mut picker,
-        ShellMethod::Open,
-        json!({"language":"en-US","resume":true,"app":"code"}),
-    );
-    let state = act(&mut picker, PickerIntent::Preview);
-    assert!(state.screen.preview.is_none());
-    let shown = json!(state).to_string();
-    assert!(shown.contains("pandoc") && !shown.contains("@tide"));
 }
 
 /// Two references that tie on their last word, and one that `lantern, p` finds too.

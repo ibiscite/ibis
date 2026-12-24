@@ -23,10 +23,10 @@ fn a_citation_saved_by_one_engine_comes_back_in_another() -> io::Result<()> {
     assert!(draft.keep_order);
 
     let directory = tempfile::tempdir()?;
-    drafts_in(&directory).save(&draft)?;
+    drafts_in(&directory).save(None, &draft)?;
     let saved = fs::read_to_string(directory.path().join("picker-draft.json"))?;
     assert!(!saved.contains("vale 12"), "the typed search is never saved");
-    let loaded = drafts_in(&directory).load().map(|(draft, _)| draft);
+    let loaded = drafts_in(&directory).load(None).map(|(draft, _)| draft);
     assert_eq!(loaded.as_ref(), Some(&draft));
 
     let mut restarted = session(&engine, "apa");
@@ -270,17 +270,18 @@ fn an_empty_or_stale_draft_leaves_nothing_behind() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     let drafts = drafts_in(&directory);
     let path = directory.path().join("picker-draft.json");
-    drafts.save(&PickerDraft::default())?;
+    drafts.save(None, &PickerDraft::default())?;
     assert!(!path.exists());
 
-    let stale = r#"{"version":1,"at_ms":1,"draft":{"items":[],"keep_order":false,"held":null}}"#;
+    let stale =
+        r#"{"version":2,"drafts":[{"library":null,"at_ms":1,"draft":{"items":[],"keep_order":false,"held":null}}]}"#;
     fs::write(&path, stale)?;
-    assert_eq!(drafts.load(), None, "a draft older than ten minutes is ignored");
-    drafts.save(&PickerDraft::default())?;
+    assert_eq!(drafts.load(None), None, "a draft older than ten minutes is ignored");
+    drafts.save(None, &PickerDraft::default())?;
     assert!(!path.exists(), "a delivered or emptied citation removes the file");
 
     fs::write(&path, "not json")?;
-    assert_eq!(drafts.load(), None);
+    assert_eq!(drafts.load(None), None);
     Ok(())
 }
 
@@ -292,10 +293,10 @@ fn turning_recent_citations_off_removes_the_draft() -> io::Result<()> {
     act(&mut picker, &engine, json!({"intent":"add"}));
     let directory = tempfile::tempdir()?;
     let settings = directory.path().join("settings.json");
-    drafts_in(&directory).save(&picker.draft())?;
+    drafts_in(&directory).save(None, &picker.draft())?;
     crate::recents::clear_disabled(&settings)?;
     assert!(
-        drafts_in(&directory).load().is_some(),
+        drafts_in(&directory).load(None).is_some(),
         "Recent citations is on by default"
     );
     fs::write(&settings, r#"{"schema_version":2,"recent_citations":false}"#)?;

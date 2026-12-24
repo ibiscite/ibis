@@ -175,7 +175,8 @@ a runtime directory or socket that is not the person's own. The engine keeps the
 highlight in the picker's connection. A summon less than ten minutes after
 the window hides can resume the session. With Recent citations on, picker
 connections save added references and their details to `picker-draft.json`
-as they change. Shells ask for `resume: true, summoned: true` on a fresh
+as they change, one citation for each library: another library starts with its
+own, and coming back finds the one that waited. Shells ask for `resume: true, summoned: true` on a fresh
 opening. On a new connection, the engine restores a saved citation younger
 than ten minutes, resolves its references afresh and reports it through
 `state.resumed`. For a reconnect during the same opening, shells send

@@ -1228,9 +1228,11 @@ final class PickerStore: ObservableObject {
                     next = try await engine.act(intent)
                 }
                 guard !Task.isCancelled else { return }
-                // Undo took a library switch back. Typing since then changes nothing about that.
+                // Undo took a library switch back. What was typed since then is a search in that library.
                 if case .reopenLibrary? = next.effect, opening != nil {
+                    let typed = state?.query != query
                     useSavedLibrary()
+                    editedDuringOpen = typed
                     return
                 }
                 if let press = intent.press, press != inputs { continue }

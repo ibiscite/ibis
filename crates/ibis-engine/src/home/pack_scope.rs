@@ -50,7 +50,7 @@ impl Work {
                 let (draft, _) = saved
                     .portable
                     .recent_citations()
-                    .then(|| crate::picker::Drafts::beside(&self.settings).load())
+                    .then(|| crate::picker::Drafts::beside(&self.settings).load(saved.portable.library.as_ref()))
                     .flatten()
                     .ok_or_else(|| format!("{}\n{}", self.pack_summary(0, 0), self.words.get("home-no-draft")))?;
                 (
