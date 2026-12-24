@@ -213,7 +213,7 @@ public sealed partial class PickerWindow
         return window;
     }
 
-    private void OpenAddReference() => OpenIbisWindow()?.AddReference(text => LookUp(new PickerIntentLookupText(text)));
+    private void OpenAddReference() => OpenIbisWindow()?.AddReference();
 
     private void LookUp(PickerIntent lookup)
     {
