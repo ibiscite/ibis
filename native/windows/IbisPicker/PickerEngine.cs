@@ -610,7 +610,7 @@ internal sealed class PickerEngine : IDisposable
                 code.ValueKind != JsonValueKind.Number || !code.TryGetInt32(out int number))
                 throw InvalidResponse("refusal-code");
             var refusal = error.TryGetProperty("data", out var data)
-                ? data.Deserialize(EngineReader.For<ShellError>())
+                ? data.Deserialize(EngineContractJson.Default.ShellError)
                 : null;
             throw new PickerRequestException(number,
                 refusal ?? throw InvalidResponse("missing-refusal"));
@@ -630,7 +630,7 @@ internal sealed class PickerEngine : IDisposable
         {
             if (frame.GetProperty("method").GetString() != "ibis/changed")
                 throw InvalidResponse("notification");
-            var change = frame.GetProperty("params").Deserialize(EngineReader.For<Change>())
+            var change = frame.GetProperty("params").Deserialize(EngineContractJson.Default.Change)
                 ?? throw InvalidResponse("change");
             Apply(change, live: true);
             return;
