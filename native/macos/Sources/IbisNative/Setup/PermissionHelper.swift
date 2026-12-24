@@ -1,7 +1,8 @@
 import AppKit
 import CIbisNative
 
-/// Ask once at paste time. Manual recovery opens the system Accessibility list.
+/// The first ask, at a paste or from Settings, is macOS's own prompt: it puts
+/// Ibis in the Accessibility list. Later ones from Settings open that list.
 @MainActor
 final class PermissionHelper {
     static let shared = PermissionHelper()
@@ -29,6 +30,8 @@ final class PermissionHelper {
 
     func show(ifEnabled enabled: Bool = true) {
         guard enabled, !isShowing, !isGranted else { return }
+        // The list has no Ibis to turn on until macOS has asked once.
+        guard asked else { return showAtPaste() }
         let alert = Self.alert()
         isShowing = true
         recordAsked()
