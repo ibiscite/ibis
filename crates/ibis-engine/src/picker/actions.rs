@@ -47,6 +47,8 @@ pub(super) struct ScreenInput<'a> {
     pub citation_problem: Option<&'a PickerStatus>,
     pub keys: &'a std::collections::BTreeMap<PickerActionId, Vec<crate::keys::Binding>>,
     pub online: &'a [PickerActionId],
+    /// The citation keys the message asks about.
+    pub key_offer: Option<&'a ibis_core::contract::Fingerprint>,
     pub text_size: Size,
     pub surface: &'a Surface,
     pub size: PickerSize,
@@ -227,6 +229,9 @@ impl ScreenInput<'_> {
                             page: None,
                             run_action: true,
                         }))
+                    } else if id == SaveCitationKeys {
+                        let offer = self.key_offer.cloned();
+                        offer.map(|offer| Box::new(PickerIntent::SaveCitationKeys { offer }))
                     } else {
                         cmd.intent(selected, edit_target).map(Box::new)
                     },

@@ -4,8 +4,30 @@ use super::*;
 use ibis_sources::WarningCode;
 use std::collections::HashSet;
 
-/// A reference and the key it would take.
-pub(crate) type SuggestedKey = (ItemRef, String);
+/// A reference, as it read when it was offered the key it would take.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SuggestedKey {
+    item: ItemRef,
+    read: Fingerprint,
+    pub(crate) key: String,
+}
+
+/// Names an offer, so an answer to it is never taken for another.
+pub(crate) fn offer(keys: &[SuggestedKey]) -> Fingerprint {
+    let mut named = String::new();
+    for suggested in keys {
+        for part in [
+            suggested.item.library.as_str(),
+            &suggested.item.key,
+            suggested.read.as_str(),
+            &suggested.key,
+        ] {
+            named.push_str(part);
+            named.push('\0');
+        }
+    }
+    Fingerprint::of_bytes(named.as_bytes())
+}
 
 impl Engine {
     /// A key for each of `items`, in the pattern its library uses, or none when
@@ -28,24 +50,32 @@ impl Engine {
             if info.zotero.is_none() || info.warnings.iter().any(unread) {
                 return None;
             }
-            let record = snapshot.get(item)?.object.as_record()?;
+            let found = snapshot.get(item)?;
+            let record = found.object.as_record()?;
             if record.citation_key() != Ok(None) {
                 return None;
             }
             let used = |key: &str| {
-                taken.contains(&key.to_lowercase()) || keys.iter().any(|(_, other)| other.eq_ignore_ascii_case(key))
+                taken.contains(&key.to_lowercase()) || keys.iter().any(|other| other.key.eq_ignore_ascii_case(key))
             };
             let key = style.key(&CitableFields::new(record.csl.to_map()), used);
-            keys.push((item.clone(), key));
+            keys.push(SuggestedKey {
+                item: item.clone(),
+                read: found.fingerprints.cite.clone(),
+                key,
+            });
         }
         (!keys.is_empty()).then_some(keys)
     }
 
-    /// Save the keys the person agreed to. Nothing that has a key by now is touched.
-    pub(crate) fn save_keys(&self, keys: &[SuggestedKey], cancel: &Cancellation) -> Result<(), WriteError> {
+    /// Save the keys the person agreed to, all as offered or none: each item is
+    /// still the work it was, has no key by now, and nothing else took the key.
+    pub(crate) fn save_keys(&self, offered: &[SuggestedKey], cancel: &Cancellation) -> Result<(), WriteError> {
         let settings = self.write_settings()?;
-        let mut written = HashSet::new();
-        let saved = keys.iter().try_for_each(|(item, key)| {
+        // Each version first, then the library: what is read is that version or a
+        // later one, and Zotero refuses to write over a later one.
+        let mut writes = Vec::with_capacity(offered.len());
+        for SuggestedKey { item, key, .. } in offered {
             cancelled(cancel)?;
             let Destination::Zotero {
                 library, zotero, route, ..
@@ -54,12 +84,24 @@ impl Engine {
                 return Err(WriteProblem::LibraryKind.into());
             };
             let client = zotero::connect(&settings, &self.zotero_root(), &route, zotero)?;
-            let _writer = zotero::DirectWriter::open(&settings, &client, zotero)?;
-            client.set_citation_key(zotero, &item.key, key)?;
-            written.insert(library);
-            Ok(())
+            let version = client.keyless_version(zotero, &item.key)?;
+            writes.push((library, zotero, client, version, item, key));
+        }
+        let libraries: HashSet<LibraryId> = writes.iter().map(|(library, ..)| library.clone()).collect();
+        for library in &libraries {
+            self.reload_libraries(Some(library), cancel)
+                .map_err(|_| WriteProblem::ZoteroWrite)?;
+        }
+        let items: Vec<ItemRef> = offered.iter().map(|suggested| suggested.item.clone()).collect();
+        if self.suggest_keys(&items).as_deref() != Some(offered) {
+            return Err(WriteProblem::Changed.into());
+        }
+        let saved = writes.iter().try_for_each(|(_, zotero, client, version, item, key)| {
+            cancelled(cancel)?;
+            let _writer = zotero::DirectWriter::open(&settings, client, *zotero)?;
+            client.set_citation_key(*zotero, &item.key, *version, key)
         });
-        for library in &written {
+        for library in &libraries {
             let _ = self.reload_libraries(Some(library), &Cancellation::default());
         }
         saved

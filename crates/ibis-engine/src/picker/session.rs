@@ -1130,7 +1130,10 @@ impl PickerSession {
                     self.notice_tip = None;
                 }
             }
-            Online { command } => self.run_online(engine, command)?,
+            Online { command } if command != PickerActionId::SaveCitationKeys => self.run_online(engine, command)?,
+            // Only an answer that names the offer it saw saves keys.
+            Online { .. } => return Err(ErrorCode::BadInput.into()),
+            SaveCitationKeys { offer } => self.save_offered_keys(engine, &offer)?,
             LookupPdf { path } => self.lookup_pdf(engine, path.into())?,
             LookupText { text } => self.lookup_text(engine, text)?,
             LookupBibtex { path } => self.preview_bibtex(engine, path.into())?,
@@ -2664,6 +2667,7 @@ impl PickerSession {
             citation_problem: problem.as_ref(),
             keys: &self.choices.keys,
             online: &online,
+            key_offer: self.key_offer().as_ref(),
             sort: self.sort,
             text_size: self.choices.text_size,
             surface: &self.surface,
