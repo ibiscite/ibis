@@ -15,6 +15,7 @@ public sealed partial class WelcomeWindow : Window
     private List<WritingPlace> places = [];
     private readonly TextBlock sentence = new() { IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap };
     private readonly Button practice = new();
+    private readonly TextBlock library = new() { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
     private readonly TextBlock keyFormat = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock launcher = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Action openLibrary;
@@ -46,9 +47,13 @@ public sealed partial class WelcomeWindow : Window
             switch (step.Id)
             {
                 case OnboardingStepId.Library:
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(library,
+                        Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+                    panel.Children.Add(library);
                     AddButton(Words.File, () => chooseFile(this, Rows, null));
                     AddButton("settings-welcome-connect", connect);
                     AddButton(Words.Sample, () => { Show(index + 1); tryPractice(); });
+                    panel.Children.Add(Rows.FoundPanel());
                     break;
                 case OnboardingStepId.Practice:
                     panel.Children.Add(sentence);
@@ -112,6 +117,11 @@ public sealed partial class WelcomeWindow : Window
         }
         Rows.OnSaved = () =>
         {
+            if (Rows.Saved?.Libraries.FirstOrDefault() is { File: not null } chosen)
+            {
+                library.Text = $"{chosen.Name} · {chosen.Status}";
+                library.Visibility = Visibility.Visible;
+            }
             launcher.Text = Text(Rows.LiveShortcut is null ? "setup-open-without-shortcut" : Words.Home);
             var saved = Rows.Saved?.DefaultKeyFormat;
             var example = saved is null ? null : Words.Writing.FirstOrDefault(place => place.KeyFormat == saved)?.Example;
