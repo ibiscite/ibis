@@ -179,7 +179,9 @@ Peek returns them with the PDF. Verified page labels win over an offset.
 Every Return carries a new
 `DeliveryId`. Before granting a delivery, `ibis_engine::delivered` claims it in
 `deliveries.json` under a lock all processes share. A repeat of a recorded ID
-returns `already-delivered`, even after a restart. A held Word write stays
+returns `already-delivered`, even after a restart. The file is not
+flushed, because the person is waiting: it outlives the engine and the app, not
+a power cut. A held Word write stays
 unknown on disk until the engine receives its outcome.
 
 ## Data and identity
