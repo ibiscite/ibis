@@ -277,7 +277,7 @@ fn watched_path(path: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// The exact bytes and source identity seen by a completed load. Pass this to
-/// `SourceWatch::with_snapshot` to avoid parsing an unchanged source again.
+/// `SourceWatch::with_library` to avoid parsing an unchanged source again.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SourceSnapshot {
     source: PathBuf,
@@ -1103,20 +1103,8 @@ impl SourceWatch {
         })
     }
 
-    /// Check once after registration, but publish only if the source differs
-    /// from the completed load. Ordinary notifications reload after two identical reads.
-    pub fn with_snapshot(
-        path: &Path,
-        snapshot: SourceSnapshot,
-        mut changed: impl FnMut(Result<LoadedLibrary, SourceError>) + Send + 'static,
-    ) -> Result<Self, SourceError> {
-        Self::start(path, Some(snapshot), None, move |candidate| {
-            changed(candidate.map(|(loaded, _)| loaded));
-            None
-        })
-    }
-
-    /// Seed parsing with the already loaded model. The callback gets its exact
+    /// Check once after registration, but publish only if the source differs from
+    /// `observation`. Seed parsing with the already loaded model. The callback gets its exact
     /// source revision and returns the installed model, or None on rejection.
     pub fn with_library(
         path: &Path,

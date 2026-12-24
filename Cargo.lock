@@ -1234,6 +1234,7 @@ dependencies = [
  "html5ever",
  "ibis-core",
  "ibis-csl",
+ "ibis-engine",
  "ibis-os",
  "ibis-sources",
  "indexmap",

@@ -60,7 +60,7 @@ fn engine_with_pdf(pdf: Option<ibis_sources::pdf::PdfReader>) -> Result<Engine, 
         engine = engine.with_online_settings(path);
     }
     if let Some(pdf) = pdf {
-        engine = engine.with_pdf_index(pdf);
+        engine = engine.with_pdf_reader(pdf);
     }
     Ok(match std::env::current_exe() {
         Ok(program) => engine

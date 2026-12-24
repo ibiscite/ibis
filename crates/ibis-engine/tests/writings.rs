@@ -97,7 +97,10 @@ fn one_explicit_writing_controls_output_and_checks_its_bibliography() {
         serde_json::from_value::<ibis_engine::WritingCitation>(newer).unwrap(),
         result
     );
-    let ordinary = engine.cite_keys(&request, &Cancellation::default()).unwrap();
+    let ordinary = engine
+        .cite_keys_checked(&request, &Cancellation::default())
+        .unwrap()
+        .value;
     assert!(ordinary.text.contains("Vale"));
     let evidence = result.citation.receipt.as_ref().unwrap().project.as_ref().unwrap();
     assert!(!evidence.revision.is_empty());

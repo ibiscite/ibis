@@ -212,7 +212,7 @@ fn changes_before_watch_registration_are_still_loaded_even_at_the_same_size() {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let path = dir.path().join("library.bib");
     std::fs::write(&path, "@misc{old}").unwrap_or_else(|e| panic!("{e}"));
-    let (_, snapshot) = load_file_snapshot(&path, &|| false).unwrap_or_else(|e| panic!("{e}"));
+    let (loaded, snapshot) = load_file_snapshot(&path, &|| false).unwrap_or_else(|e| panic!("{e}"));
     let modified = std::fs::metadata(&path)
         .and_then(|m| m.modified())
         .unwrap_or_else(|e| panic!("{e}"));
@@ -223,8 +223,9 @@ fn changes_before_watch_registration_are_still_loaded_even_at_the_same_size() {
         .and_then(|f| f.set_modified(modified))
         .unwrap_or_else(|e| panic!("{e}"));
     let (tx, rx) = mpsc::channel();
-    let _watch = SourceWatch::with_snapshot(&path, snapshot, move |result| {
-        let _ = tx.send(result);
+    let _watch = SourceWatch::with_library(&path, Some(snapshot), loaded.snapshot, move |result| {
+        let _ = tx.send(result.map(|(loaded, _)| loaded));
+        None
     })
     .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(
@@ -321,8 +322,9 @@ fn a_library_opened_with_one_damaged_entry_keeps_refreshing() {
     assert_eq!(titles(&initial), ["Synthetic Lantern", "Other Synthetic Work"]);
     assert_eq!(initial.warnings.len(), 1);
     let (tx, rx) = mpsc::channel();
-    let watch = SourceWatch::with_snapshot(&path, observation, move |result| {
-        let _ = tx.send(result);
+    let watch = SourceWatch::with_library(&path, Some(observation), initial.snapshot.clone(), move |result| {
+        let _ = tx.send(result.map(|(loaded, _)| loaded));
+        None
     })
     .unwrap_or_else(|e| panic!("{e}"));
     // Unchanged bytes publish nothing.

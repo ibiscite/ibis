@@ -639,7 +639,7 @@ fn missing_windows_runners(source: &str) -> Vec<PickerActionId> {
     }
     // A bound command travels through one typed runner. Only native commands need a case.
     missing_runners(System::Windows, |command| {
-        if keys::engine_command(command) {
+        if ibis_engine::test_support::engine_runs(command) {
             return execute.contains("SubmitAct(intent,");
         }
         let variant = format!("{command:?}");
@@ -682,7 +682,7 @@ fn gnome_runs_every_available_picker_command() {
         runners.insert("Actions".into());
     }
     let missing = missing_runners(System::Linux, |command| {
-        if keys::engine_command(command) {
+        if ibis_engine::test_support::engine_runs(command) {
             return commands.contains("Input::Command(command)") && GNOME_PICKER.contains("action.intent.as_deref()");
         }
         runners.contains(&format!("{command:?}"))
@@ -701,7 +701,7 @@ fn mac_runs_every_available_picker_command() {
         .map(|variant| variant.trim().trim_start_matches('.').to_owned())
         .collect();
     let missing = missing_runners(System::Macos, |command| {
-        if keys::engine_command(command) {
+        if ibis_engine::test_support::engine_runs(command) {
             return run.contains("action(command)?.intent") && run.contains("send(intent)");
         }
         if command == PickerActionId::RespondToNotice {

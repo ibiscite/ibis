@@ -11,7 +11,7 @@ BibTeX arXiv eprints populate normalized search identifiers without changing CSL
 fields or citation fingerprints.
 
 `load_file_snapshot` also returns the initial observation for
-`SourceWatch::with_snapshot`. The watcher retains directory notifications,
+`SourceWatch::with_library`. The watcher retains directory notifications,
 rename-save and symlink handling, registration-gap recovery, coalescing and
 capped retries. A replacement requires two identical reads separated by a
 quiet interval. Errors leave installation of a replacement to the caller, which

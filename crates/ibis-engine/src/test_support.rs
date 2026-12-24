@@ -1,6 +1,8 @@
 //! Private homes for engine and CLI tests.
 
 use crate::agent_apps::Home;
+use ibis_core::contract::{ItemRef, picker::PickerActionId};
+use ibis_core::destination::{AppId, AppPaste, System};
 use std::ffi::OsStr;
 use std::io;
 use std::ops::{Deref, DerefMut};
@@ -27,6 +29,36 @@ pub fn has_program(program: &str) -> bool {
 /// The pinned PDFium library, by the rule of [`usable`].
 pub fn has_pdfium() -> bool {
     usable("PDFium (IBIS_PDFIUM)", std::env::var_os("IBIS_PDFIUM").is_some())
+}
+
+/// Choose how Ibis delivers into `app` as a person does: Ibis meets the app at
+/// a delivery, then Settings changes its row.
+pub fn choose_delivery(
+    grants: &crate::grants::Grants,
+    app: &AppId,
+    paste: AppPaste,
+    identity: Option<&str>,
+) -> io::Result<()> {
+    // Linux lists an app only by the name its capture gave.
+    let name = (app.system == System::Linux).then_some("Invented Editor");
+    grants.remember(app, identity, name);
+    grants.edit_delivery(app, Some(paste))
+}
+
+/// Count `items` as cited in `app`, as a delivery from the picker does.
+pub fn cited_in(settings: &Path, app: &AppId, items: &[ItemRef]) -> io::Result<()> {
+    use crate::recents::learning;
+    let context = learning::Context {
+        app: Some(app),
+        ..Default::default()
+    };
+    learning::record(settings, context, items)
+}
+
+/// Whether the engine runs a picker command, rather than the app itself.
+pub fn engine_runs(id: PickerActionId) -> bool {
+    use crate::picker::commands::{Run, command};
+    !matches!(command(id).run, Run::Native | Run::Link(_))
 }
 
 /// A scratch folder under its real path: macOS links /var, and Ibis never

@@ -51,6 +51,8 @@ with `-p`: Cargo then builds every outside package again. Use invented data. The
 mode runs the Zotero Quick Copy comparison before every release.
 For speed and long lists, `scripts/dev.sh library 10000` writes the same invented
 10,000 references on every machine. Try 100,000 too.
+After a large change, `node scripts/leftovers.mjs` lists core code only
+tests reach.
 
 CI, the scripts and test fixtures set `IBIS_TEST_PROFILE=1` for offline tests.
 Set `0` to try real lookups. `scripts/dev.sh shots` uses the real defaults offline.

@@ -246,7 +246,7 @@ fn duplicate_bibtex_keys_refuse_instead_of_pasting_the_first_entry() {
         "@article{work,title={First imagined river},year={2026}}\n@article{work,title={Second imagined river},year={2026}}",
     );
     let engine = Engine::from_snapshot(Arc::new(snapshot));
-    let result = engine.cite_keys(
+    let result = engine.cite_keys_checked(
         &KeyCitationRequest {
             keys: vec!["work".into()],
             output: OutputSpec::Csl { style: "apa".into() },
