@@ -294,8 +294,8 @@ public sealed partial class IbisWindow
             q.Pdf is null ? null : q.Pdf == HomeLibraryPdf.With ? w.WithPdf : w.WithoutPdf,
             items.Length > 1 ? items.Length.ToString() : null };
         LibrarySummary.Text = string.Join(" · ", filters.Where(f => f is not null));
-        if (view.CanUndo)
-            Command("LibraryUndo", w.Undo, Symbol.Undo, () => ChangeLibraryAsync(new HomeLibraryChangeUndo()), true);
+        if (view.Undo is { } undo)
+            Command("LibraryUndo", undo.Label, Symbol.Undo, () => ChangeLibraryAsync(new HomeLibraryChangeUndo(undo.Change)), true);
         Command("LibrarySaveSearch", w.SaveSearch, Symbol.Save, () => NameLibraryAsync(w, true));
         if (view.CanSelectAll)
             Command("LibrarySelectAll", w.SelectAll, Symbol.SelectAll, SelectAllLibraryAsync);

@@ -2296,9 +2296,20 @@ fn intake_reviews_one_folder_keeps_copies_and_undoes_the_batch() {
         let paper = papers.iter().find(|(title, _)| row["title"] == *title).unwrap();
         assert_eq!(opened(&home, &mut engine, &row["item"]), paper.1, "{row}");
     }
-    intake_job(&mut engine, &mut transcript, intake_change(json!({"action":"undo"})));
+    let undo = library_undo(&mut engine)["change"].clone();
+    intake_job(
+        &mut engine,
+        &mut transcript,
+        intake_change(json!({"action":"undo","change":undo})),
+    );
     assert_eq!(engine.call("home/browse", query)["total"], 0);
     engine.close();
+}
+
+/// What the Library page offers to take back.
+fn library_undo(engine: &mut PrivateEngine) -> Value {
+    let query = json!({"query":"","offset":0,"trash":false});
+    engine.call("home/browse", json!({"language":"en-US","query":query}))["undo"].clone()
 }
 
 #[test]
@@ -2347,17 +2358,35 @@ fn intake_replacement_assigns_a_new_id_preference_and_unlink_are_reversible() {
             .unwrap()["target"]
             .clone()
     };
+    assert!(
+        library_undo(&mut engine)["label"]
+            .as_str()
+            .unwrap()
+            .contains("Attach PDF")
+    );
     let file = target(&mut engine, "prefer");
     change(&mut engine, json!({"action":"prefer-pdf","file":file}));
+    // The same choice made again is another change, so a page that still shows the first cannot undo it.
+    let shown = library_undo(&mut engine)["change"].clone();
+    change(&mut engine, json!({"action":"undo","change":shown}));
+    change(&mut engine, json!({"action":"prefer-pdf","file":file}));
+    assert_ne!(library_undo(&mut engine)["change"], shown);
     assert_eq!(opened(&home, &mut engine, &item), bytes("Second"));
     std::fs::write(&another, bytes("Replacement")).unwrap();
     assert_eq!(install(&mut engine, &another, file.clone())["item"], item);
+    assert!(
+        library_undo(&mut engine)["label"]
+            .as_str()
+            .unwrap()
+            .contains("Replace PDF")
+    );
     let new = target(&mut engine, "unlink");
     assert_ne!(file["item"], new["item"]);
     assert_eq!(opened(&home, &mut engine, &item), bytes("Replacement"));
     change(&mut engine, json!({"action":"unlink-pdf","file":new}));
     assert_eq!(opened(&home, &mut engine, &item), bytes("First"));
-    change(&mut engine, json!({"action":"undo"}));
+    let undo = library_undo(&mut engine)["change"].clone();
+    change(&mut engine, json!({"action":"undo","change":undo}));
     assert_eq!(opened(&home, &mut engine, &item), bytes("Replacement"));
     engine.close();
 }

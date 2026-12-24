@@ -1466,7 +1466,9 @@ fn a_change_saved_as_cancel_arrives_is_reported_as_saved() {
     let session = &mut fixture.jobs;
     let mut finish = |id, saved: Result<HomeResult, String>| {
         let work = HomeWork::LibraryChange {
-            change: HomeLibraryChange::Undo {},
+            change: HomeLibraryChange::Undo {
+                change: Fingerprint::of_bytes(b"invented"),
+            },
         };
         session.next = id;
         session.state.recover_lock().last = Some(Job::new(

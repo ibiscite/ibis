@@ -667,7 +667,14 @@ impl Browse {
             sources,
             selection,
             total: count,
-            can_undo: undo(&read, &revisions)?.is_some(),
+            undo: undo(&read, &revisions)?.map(|(change, batch)| HomeLibraryUndo {
+                // "Attach PDF…" opened a window; taking it back does not.
+                label: words.with(
+                    "home-local-undo",
+                    &[("action", words.get(&batch.action).trim_end_matches('…'))],
+                ),
+                change,
+            }),
             selected,
             collections,
             saved_searches,
@@ -698,7 +705,6 @@ fn library_words(words: Words) -> HomeLibraryWords {
         venue: get("local-venue"),
         source: get("local-origin"),
         files: get("picker-row-files"),
-        undo: get("picker-undo"),
         merge: get("local-merge"),
         keep: get("local-keep"),
         preview: get("local-preview"),

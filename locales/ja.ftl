@@ -3571,6 +3571,7 @@ home-local-cite = 引用をコピー
 home-local-trash = ゴミ箱
 home-local-move-to-trash = ゴミ箱に移動
 home-local-restore = 復元
+home-local-undo = { $action }を取り消す
 home-local-collections = コレクション
 home-local-new-collection = 新規コレクション
 home-local-add-to-collection = コレクションに追加
