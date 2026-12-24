@@ -4428,6 +4428,111 @@ fn a_row_moved_to_stays_after_another_reference_and_an_author() {
     choose(&mut picker, &engine, &state, "Quartz census");
     let state = typed(&mut picker, &engine, "quartz; quartz; tide");
     assert_eq!(cited(&state), ["Quartz atlas", "Quartz census", "Tide tables"]);
+    // Taking the second one out again leaves the first as it was.
+    assert_eq!(cited(&typed(&mut picker, &engine, "quartz")), ["Quartz atlas"]);
+}
+
+#[test]
+fn each_reference_in_the_search_keeps_its_own_row() {
+    let book = |id: &str, title: &str| json!({"id":id, "title":title, "type":"book", "author":[{"family":"Vale","given":"Iris"}]});
+    let (_dir, engine) = library(vec![
+        book("one", "Quartz"),
+        book("two", "Quartz atlas"),
+        book("three", "Quartz census"),
+        book("four", "Quartz red; blue"),
+        book("five", "Quartz red; blue atlas"),
+        book("six", "Tide tables"),
+    ]);
+    // Each step types a whole search, then moves to a row when it names one.
+    let run = |picker: &mut PickerSession, steps: &[(&str, &str)]| {
+        let mut state = typed(picker, &engine, "");
+        for (text, title) in steps {
+            state = typed(picker, &engine, text);
+            if !title.is_empty() {
+                choose(picker, &engine, &state, title);
+                state = picker.refresh(&engine);
+            }
+        }
+        let mut titles: Vec<_> = state.citation.iter().map(|entry| entry.row.title.clone()).collect();
+        titles.sort();
+        titles
+    };
+    let (atlas, census) = ("Quartz atlas", "Quartz census");
+    for (steps, wanted) in [
+        // Spaces before the first word.
+        (
+            &[(" quartz", atlas), (" quartz; tide", "")][..],
+            &[atlas, "Tide tables"][..],
+        ),
+        // A semicolon in quotes belongs to the words, so the later choice counts.
+        (
+            &[
+                ("quartz", "Quartz red; blue atlas"),
+                ("quartz \"red; blue\"", "Quartz red; blue"),
+                ("quartz \"red; blue\"; tide", ""),
+            ],
+            &["Quartz red; blue", "Tide tables"],
+        ),
+        // Changing one reference leaves the others alone.
+        (
+            &[
+                ("quartz", atlas),
+                ("quartz; quartz", census),
+                ("quartz; quartz; tide", ""),
+                ("tide; quartz; tide", ""),
+            ],
+            &[census, "Tide tables"],
+        ),
+        (
+            &[("quartz", atlas), ("quartz; quartz", census), (" quartz", "")],
+            &[census],
+        ),
+        // Other words are another search.
+        (
+            &[("quartz", atlas), ("quartz; tide", ""), ("census; tide", "")],
+            &[census, "Tide tables"],
+        ),
+    ] {
+        let mut picker = session(&engine, "apa");
+        assert_eq!(run(&mut picker, steps), wanted, "{steps:?}");
+    }
+    // A row taken out of the citation is no longer the choice.
+    let mut picker = session(&engine, "apa");
+    let state = typed(&mut picker, &engine, "quartz");
+    choose(&mut picker, &engine, &state, census);
+    let item = picker.refresh(&engine).highlight.unwrap();
+    act(&mut picker, &engine, json!({"intent":"remove", "item":item}));
+    let state = typed(&mut picker, &engine, "quartz; tide");
+    assert!(state.citation.iter().all(|entry| entry.row.title != census));
+    // Closing and opening again within a moment keeps every choice.
+    let mut picker = session(&engine, "apa");
+    run(&mut picker, &[("quartz", atlas), ("quartz; tide", "")]);
+    picker.dismiss_at(std::time::SystemTime::now());
+    let resume = picker.take_resume(true);
+    assert!(resume.is_some());
+    let state = picker.open(
+        &engine,
+        ready_library(),
+        scope("apa"),
+        Vec::new(),
+        Language::English,
+        resume,
+    );
+    let titles: Vec<_> = state.citation.iter().map(|entry| entry.row.title.as_str()).collect();
+    assert_eq!(titles, [atlas, "Tide tables"]);
+}
+
+/// A choice inside a pasted list never hides that another key is missing.
+#[test]
+fn a_chosen_row_does_not_hide_a_missing_key() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let state = typed(&mut picker, &engine, "@fen2023 @nobody2020");
+    let title = titles(&state)[0].1.clone();
+    choose(&mut picker, &engine, &state, &title);
+    let state = typed(&mut picker, &engine, "@fen2023 @nobody2020; vale2024");
+    assert!(!state.status.is_empty(), "the missing key is named");
+    assert!(picker.blocked(), "nothing is cited until it is settled");
 }
 
 #[test]
