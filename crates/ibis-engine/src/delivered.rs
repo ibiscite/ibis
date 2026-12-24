@@ -31,6 +31,10 @@ struct Entry {
     owner: Option<Fingerprint>,
     at_ms: u64,
     settled: bool,
+    /// The collected citation this delivered, by its fingerprint. A saved copy
+    /// of it is not offered again once it may be in a document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    draft: Option<Fingerprint>,
     outcome: WriteOutcome,
 }
 
@@ -94,6 +98,16 @@ impl Deliveries {
     }
 
     pub(crate) fn record(&self, outcome: WriteOutcome, session: Option<&str>, settled: bool) -> io::Result<bool> {
+        self.enter(outcome, session, settled, None)
+    }
+
+    fn enter(
+        &self,
+        outcome: WriteOutcome,
+        session: Option<&str>,
+        settled: bool,
+        draft: Option<Fingerprint>,
+    ) -> io::Result<bool> {
         self.update(|file| {
             let owner = owner(session);
             // A retry that is refused cannot erase an earlier successful
@@ -118,6 +132,7 @@ impl Deliveries {
                 owner,
                 at_ms: now,
                 settled,
+                draft,
                 outcome,
             });
             let excess = file.entries.len().saturating_sub(MAX_KEPT);
@@ -126,8 +141,20 @@ impl Deliveries {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn claim(&self, id: &DeliveryId, target: WriteTarget, session: Option<&str>) -> io::Result<bool> {
-        self.record(
+        self.claim_collected(id, target, session, None)
+    }
+
+    /// Claim a delivery, of the collected citation `draft` if it is one.
+    pub(crate) fn claim_collected(
+        &self,
+        id: &DeliveryId,
+        target: WriteTarget,
+        session: Option<&str>,
+        draft: Option<Fingerprint>,
+    ) -> io::Result<bool> {
+        self.enter(
             WriteOutcome {
                 operation: id.clone().into(),
                 target,
@@ -137,6 +164,7 @@ impl Deliveries {
             },
             session,
             false,
+            draft,
         )
     }
 
@@ -154,8 +182,9 @@ impl Deliveries {
         self.amend(id, false, |outcome| outcome.effect = effect).map(drop)
     }
 
-    /// Whether a citation sent since `since` is in a document, or may be.
-    pub(crate) fn may_be_in_a_document_since(&self, since: SystemTime) -> bool {
+    /// Whether the citation collected as `draft` and saved at `since` is in a
+    /// document since then, or may be.
+    pub(crate) fn may_be_in_a_document(&self, draft: &Fingerprint, since: SystemTime) -> bool {
         let since = since.duration_since(UNIX_EPOCH).map_or(0, |at| at.as_millis() as u64);
         read(&self.path).is_ok_and(|file| {
             file.entries.iter().any(|entry| {
@@ -168,7 +197,7 @@ impl Deliveries {
                             | DeliveryEffect::Unknown { .. }
                     )
                 );
-                entry.at_ms >= since && may_be_in
+                entry.draft.as_ref() == Some(draft) && entry.at_ms >= since && may_be_in
             })
         })
     }

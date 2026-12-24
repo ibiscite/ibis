@@ -4639,7 +4639,7 @@ fn a_partial_or_dripping_ack_cannot_extend_the_grant() {
         let start = std::time::Instant::now();
         shell.call("picker/deliver", request);
         shell.input.write_all(b"Content-Length: 10000\r\n\r\n").unwrap();
-        let budget = ibis_engine::ShellMethod::Deliver.deadline().duration();
+        let budget = ibis_engine::Deadline::Ack.duration();
         wait_for("grant deadline", budget + Duration::from_secs(2), || {
             if drip {
                 let _ = shell.input.write_all(b" ");

@@ -139,23 +139,27 @@ fn only_a_citation_that_may_be_in_a_document_is_held_back() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     let deliveries = deliveries_in(&directory);
     let before = SystemTime::now() - Duration::from_secs(1);
-    assert!(deliveries.claim(&id('d'), WriteTarget::Document, None)?);
-    assert!(!deliveries.may_be_in_a_document_since(before));
+    let mark = |seed: char| Fingerprint::of_bytes(&[seed as u8]);
+    let claim = |seed| deliveries.claim_collected(&id(seed), WriteTarget::Document, None, Some(mark(seed)));
+    assert!(claim('d')?);
+    assert!(!deliveries.may_be_in_a_document(&mark('d'), before));
     deliveries.sending(&id('d'), true)?;
-    assert!(deliveries.may_be_in_a_document_since(before));
-    // What was collected after it is another citation.
-    assert!(!deliveries.may_be_in_a_document_since(SystemTime::now() + Duration::from_secs(1)));
+    assert!(deliveries.may_be_in_a_document(&mark('d'), before));
+    // What was collected and saved after it is another citation, even with the same papers.
+    assert!(!deliveries.may_be_in_a_document(&mark('d'), SystemTime::now() + Duration::from_secs(1)));
+    // Another citation was not delivered by it, such as one kept while an editor asked.
+    assert!(!deliveries.may_be_in_a_document(&mark('c'), before));
     deliveries.sending(&id('d'), false)?;
-    assert!(!deliveries.may_be_in_a_document_since(before));
+    assert!(!deliveries.may_be_in_a_document(&mark('d'), before));
     // Known by now, but the engine can end before it clears what was collected.
     for (seed, effect, held) in [
         ('e', DeliveryEffect::WriteFailed {}, false),
         ('f', DeliveryEffect::Copied { reason: None }, false),
         ('a', DeliveryEffect::PasteSent {}, true),
     ] {
-        assert!(deliveries.claim(&id(seed), WriteTarget::Document, None)?);
+        assert!(claim(seed)?);
         deliveries.finish(&id(seed), effect)?;
-        assert_eq!(deliveries.may_be_in_a_document_since(before), held, "{effect:?}");
+        assert_eq!(deliveries.may_be_in_a_document(&mark(seed), before), held, "{effect:?}");
     }
     Ok(())
 }

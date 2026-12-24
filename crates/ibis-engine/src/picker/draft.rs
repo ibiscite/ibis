@@ -10,7 +10,7 @@
 use super::session::PickerSession;
 use crate::{Engine, request};
 use ibis_core::contract::picker::{PickerDetails, PickerRow};
-use ibis_core::contract::{ItemRef, PICKER_DRAFT_RETENTION_SECONDS};
+use ibis_core::contract::{Fingerprint, ItemRef, PICKER_DRAFT_RETENTION_SECONDS};
 use ibis_os::atomic_file::AtomicFile;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -34,6 +34,12 @@ pub struct PickerDraft {
 impl PickerDraft {
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
+    }
+
+    /// Names this citation in the journal of deliveries, which holds no citation itself.
+    pub(crate) fn fingerprint(&self) -> Option<Fingerprint> {
+        let json = serde_json::to_vec(self).ok().filter(|_| !self.is_empty())?;
+        Some(Fingerprint::of_bytes(&json))
     }
 }
 

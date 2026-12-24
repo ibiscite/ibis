@@ -1865,8 +1865,10 @@ impl<'a> Connection<'a> {
         } else if !self.memory_only_draft && request.resume && self.history().enabled(&self.settings) {
             // A citation that may already be in a document is not offered again.
             let deliveries = crate::delivered::Deliveries::beside(&self.settings);
-            let unsent = |age: Duration| !deliveries.may_be_in_a_document_since(SystemTime::now() - age);
-            let saved = self.drafts.load().filter(|(_, age)| unsent(*age));
+            let saved = self.drafts.load().filter(|(draft, age)| {
+                let sent = |mark| deliveries.may_be_in_a_document(&mark, SystemTime::now() - *age);
+                !draft.fingerprint().is_some_and(sent)
+            });
             saved.map(|(draft, age)| PickerResume {
                 citation: draft,
                 dismissed_for: fresh.then_some(age),
@@ -2960,6 +2962,9 @@ impl<'a> Connection<'a> {
             request,
             delivery::Context {
                 session: self.changes.as_ref().map(|changes| changes.session()),
+                draft: (editor.is_none() && !self.memory_only_draft)
+                    .then(|| session.draft().fingerprint())
+                    .flatten(),
                 until,
                 system: crate::SYSTEM,
                 destination: target.map(|app| (app, self.target_identity.as_deref())),

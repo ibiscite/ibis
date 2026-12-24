@@ -9,7 +9,7 @@ use ibis_core::contract::picker::{
     PickerFix, WordInsertion, WordRefusal,
 };
 use ibis_core::contract::write::{WriteLookup, WriteResolution, WriteTarget};
-use ibis_core::contract::{ClipboardContent, ErrorCode, ItemRef, Language};
+use ibis_core::contract::{ClipboardContent, ErrorCode, Fingerprint, ItemRef, Language};
 use ibis_core::destination::{
     AppId, AppPaste, CitationHost, CopyReason, Decision, PASTE_DEADLINE_MS, PastePermission, System, Target,
     citation_host, decide, finds_in_app, lookup, paste_hazard,
@@ -24,6 +24,8 @@ type Destination<'a> = Option<(&'a AppId, Option<&'a str>)>;
 /// under both writer leases before an effect can paste.
 pub(super) struct Context<'a> {
     pub session: Option<&'a str>,
+    /// The collected citation, if this delivers one that is kept for a restart.
+    pub draft: Option<Fingerprint>,
     pub until: Instant,
     pub system: System,
     pub destination: Destination<'a>,
@@ -43,6 +45,7 @@ impl Default for Context<'_> {
     fn default() -> Self {
         Self {
             session: None,
+            draft: None,
             until: Instant::now() + crate::Deadline::Delivery.duration(),
             system: crate::SYSTEM,
             destination: None,
@@ -783,7 +786,7 @@ pub(super) fn deliver(
         };
         check_time()?;
         if !claims
-            .claim(&request.delivery, target, context.session)
+            .claim_collected(&request.delivery, target, context.session, context.draft.clone())
             .map_err(|_| ErrorCode::SourceUnavailable)?
         {
             return Err(ErrorCode::AlreadyDelivered.into());
