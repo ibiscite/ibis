@@ -426,7 +426,7 @@ fn extension() -> Vec<u8> {
 fn version() -> String {
     let version = ibis_core::VERSION;
     let release = version.find(['-', '+']).map_or(version, |end| &version[..end]);
-    format!("{release}.9")
+    format!("{release}.10")
 }
 
 /// LibreOffice's `soffice` here, if it is installed where its installers put it.
@@ -699,15 +699,20 @@ pub(crate) fn warm() {
 /// Send a citation into Writer and wait until `until` for Writer to take it.
 /// Writer having taken it does not prove the insertion. Only a citation that was
 /// never sent, or that Ibis took back, allows a normal paste.
-/// It refuses once another document came to the front after `pressed`.
+/// It refuses once another document came to the front after `pressed`. An add-on
+/// that starts only then compares how many windows LibreOffice had, 0 for unknown.
 pub fn cite(citation: &PickerWordCitation, pressed: Instant, until: Instant) -> Option<DestinationSend> {
     let program = program()?;
     if !ready() {
         return None;
     }
+    let windows = ibis_os::windows::libreoffice().unwrap_or(0);
     let pressed = now() - pressed.elapsed().as_millis() as u64;
     send(&requests()?, citation, until, |token| {
-        run(&program, &[script(&format!("insert({token},{pressed})")).as_str()])
+        run(
+            &program,
+            &[script(&format!("insert({token},{pressed},{windows})")).as_str()],
+        )
     })
 }
 
