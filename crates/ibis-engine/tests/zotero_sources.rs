@@ -1484,6 +1484,8 @@ fn a_stalled_selection_does_not_hold_another_pickers_check() {
         assert!(first.open(false).0);
         shared.connect_to(&other, |second| {
             assert!(second.open(false).0);
+            // The check of this opening is over before the paper is added.
+            second.inner.finish_check();
             *shared.server.added.lock().unwrap() = Some(harbour());
             shared.server.pause.store(true, Ordering::SeqCst);
             first.open(false);
