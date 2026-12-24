@@ -67,7 +67,8 @@ for key in sys.argv[1:]:
         def step(name, alone=False):
             yield lambda take: ran.append(name)
 
-        with patch.object(check, "matches", lambda app, look: look(app.picture)):
+        with patch.object(check, "matches", lambda app, look: look(app.picture)), \
+                patch.object(check, "refused_undo", lambda app, look, _: look(app.picture)):
             check.library(MagicMock(folder=self.root, **{"offered.side_effect": [True, True, False]}), step)
         self.assertEqual(tuple(ran), check.LIBRARY)
         self.assertNotIn("{", check.say("home-local-changed", count="1"))

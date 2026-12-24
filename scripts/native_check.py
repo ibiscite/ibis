@@ -14,12 +14,12 @@ from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARY = ("library-switch", "library-add", "library-edit", "library-import", "library-collection", "library-trash",
-           "library-found", "library-many", "matches")
+           "library-found", "library-many", "matches", "library-undo")
 STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", *LIBRARY, "settings", "quit")
 # The rows of the testers' table that steps are about. A step proves only part of its row, unless the row is in WHOLE.
 ROWS = {"welcome": "G1", "shortcut": "B1", "search": "B1", "cite": "B1", "undo": "B8", "library-switch": "G1", "library-add": "E1",
         "library-edit": "E1", "library-found": "E1", "library-import": "E2", "library-collection": "E4",
-        "library-trash": "E5", "library-many": "E5", "matches": "B1", "settings": "G2"}
+        "library-trash": "E5", "library-many": "E5", "matches": "B1", "library-undo": "E6", "settings": "G2"}
 WHOLE = {"E2", "E4", "E5"}
 
 # The words every app reads, so wording changes cannot strand a check.
@@ -34,6 +34,11 @@ _CATALOGUE = {
 
 def say(message, **args):
     return re.sub(r"\{ \$(\w+) \}", lambda match: args[match[1]], _CATALOGUE[message])
+
+
+def say_one(message):
+    """What a message with a count says for one."""
+    return re.search(rf"^{message} = .+\n *\[one\] (.+)$", _FTL, re.M)[1]
 
 
 class Unavailable(Exception):
@@ -142,6 +147,7 @@ def library(app, step):
     says which of them are shown, in order, chosen(citation) waits for that row's preview, and cited(seconds) is what Return
     delivered in that time, if anything. command(words) runs one of its commands, choose_library(file) answers the dialog,
     offered(*names) says whether one of these buttons is on screen, take(name) presses it, and to_library() goes back.
+    tool(name) runs a command on the library's own file, from the Library.
     """
     title, edited, collection = "Invented lamp survey", "Invented lantern census", "Invented shelf"
     tide, cafe, saved = "Invented tide tables", "Invented café ledger", "Invented harbour search"
@@ -152,16 +158,19 @@ def library(app, step):
     def changed(action, count=1):
         app.said(f"{say(action)} · {say('home-local-changed', count=str(count))}")
 
+    def switch_to(file):
+        app.picker()
+        app.command(say("picker-choose-library-menu"))
+        app.take(say("choice-library-file"))
+        app.choose_library(file)
+
     with step("library-switch", alone=True) as look:
         # Nothing is saved in Ibis yet, so another file without references leaves the picker empty.
         shelf = app.folder / "Invented empty shelf.bib"
         shelf.write_text("", encoding="utf-8")
-        switch, undo_switch = say("picker-choose-library-menu"), say("picker-undo")
+        undo_switch = say("picker-undo")
         opens = say("picker-native-open-library"), say("picker-open-named-source", name=shelf.stem)
-        app.picker()
-        app.command(switch)
-        app.take(say("choice-library-file"))
-        app.choose_library(shelf)
+        switch_to(shelf)
         until(lambda: app.offered(*opens), "Open Library in the empty picker")
         look(app.picture)
         until(lambda: app.offered(undo_switch), "Undo in the picker after switching the library")
@@ -323,6 +332,8 @@ def library(app, step):
         app.row("A quartz census")
     with step("matches") as look:
         matches(app, look)
+    with step("library-undo", alone=True) as look:
+        refused_undo(app, look, switch_to)
 
 
 def until(condition, description=None, seconds=15):
@@ -384,6 +395,34 @@ def matches(app, look):
         app.press_return()
         text = app.cited()
     assert text == cited[first], "Return did not cite the first of two equal matches"
+
+
+def refused_undo(app, look, switch_to):
+    """An Undo that would lose somebody else's edit is refused. Once the file is back, it works after all."""
+    file = app.folder / "Invented untidy.bib"
+    untidy = "@book{lamps, title = {Paper lanterns and DNA}, author = {Vale, Iris}, year = {2024}}\n"
+    file.write_text(untidy, encoding="utf-8")
+
+    def holds(text):
+        return until(lambda: file.read_text(encoding="utf-8") == text)
+
+    switch_to(file)
+    app.to_library()
+    app.search("DNA")
+    app.row("Paper lanterns and DNA")
+    app.tool(say("home-tidy-file"))
+    app.press(say_one("bib-change-apply"))
+    assert until(lambda: "{DNA}" in file.read_text(encoding="utf-8")), "Apply did not tidy the file"
+    tidied = file.read_text(encoding="utf-8")
+    edited_elsewhere = tidied + "@book{coast, title = {Invented coast}}\n"
+    file.write_text(edited_elsewhere, encoding="utf-8")
+    app.press(say("picker-undo"))
+    app.noted(say("reason-addition-changed"))
+    look(app.picture)
+    assert holds(edited_elsewhere), "Undo lost what somebody else wrote"
+    file.write_text(tidied, encoding="utf-8")
+    app.press(say("picker-undo"))
+    assert holds(untidy), "Undo did not restore the file"
 
 
 class Try:

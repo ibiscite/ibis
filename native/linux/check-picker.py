@@ -1107,6 +1107,8 @@ class LibraryPage:
 
         wait(typed, "the file dialog did not take the whole path")
         key("Return")
+        wait(lambda: subprocess.run(["xdotool", "search", "--onlyvisible", "--name", f"^{title}$"], capture_output=True).returncode,
+             "the file dialog did not close")
 
     def reviewed(self, title):
         wait(lambda: any(node.getState().contains(pyatspi.STATE_CHECKED)
@@ -1197,9 +1199,13 @@ class LibraryPage:
         subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before the citation", check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
 
+    def tool(self, name):
+        self.press(name)
+
     def to_library(self):
-        key("Escape")
-        output("xdotool", "windowactivate", "--sync", self.xid)
+        self.reopen()
+        key("ctrl+shift+l")
+        wait(lambda: output("xdotool", "getactivewindow") == self.xid, "the picker did not open the Library")
 
     def command(self, words):
         type_text(f">{words.lower()}")
