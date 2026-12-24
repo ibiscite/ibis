@@ -103,8 +103,10 @@ const WORDS = {
     "insertRow": "أدرج \u2068{citation}\u2069",
     "inserts": "يُدرج \u2068{citation}\u2069",
     "keyAdd": "أضف آخر",
+    "keyBrackets": "بين قوسين",
     "keyCancel": "إلغاء",
     "keyChanged": "استُبدل \u2068{old}\u2069 بـ \u2068{new}\u2069 في هذه الملاحظة.",
+    "keyFinish": "أنهِ الاستشهاد",
     "keyInsert": "أدرج",
     "keyLink": "اربط ملاحظته",
     "keyNarrative": "المؤلف في الجملة",
@@ -407,8 +409,10 @@ const WORDS = {
     "insertRow": "Insert \u2068{citation}\u2069",
     "inserts": "Inserts \u2068{citation}\u2069",
     "keyAdd": "add another",
+    "keyBrackets": "in brackets",
     "keyCancel": "cancel",
     "keyChanged": "Changed \u2068{old}\u2069 to \u2068{new}\u2069 in this note.",
+    "keyFinish": "finish the citation",
     "keyInsert": "insert",
     "keyLink": "link its note",
     "keyNarrative": "author in the sentence",
@@ -703,8 +707,10 @@ const WORDS = {
     "insertRow": "Insertar \u2068{citation}\u2069",
     "inserts": "Inserta \u2068{citation}\u2069",
     "keyAdd": "añadir otra referencia",
+    "keyBrackets": "entre corchetes",
     "keyCancel": "cancelar",
     "keyChanged": "Se cambió \u2068{old}\u2069 por \u2068{new}\u2069 en esta nota.",
+    "keyFinish": "terminar la cita",
     "keyInsert": "insertar",
     "keyLink": "enlazar su nota",
     "keyNarrative": "nombre en la frase",
@@ -997,8 +1003,10 @@ const WORDS = {
     "insertRow": "\u2068{citation}\u2069 を挿入",
     "inserts": "\u2068{citation}\u2069を挿入します。",
     "keyAdd": "もう1件追加",
+    "keyBrackets": "角括弧で囲む",
     "keyCancel": "キャンセル",
     "keyChanged": "このノートの \u2068{old}\u2069 を \u2068{new}\u2069 に変更しました。",
+    "keyFinish": "引用を完了",
     "keyInsert": "挿入",
     "keyLink": "ノートにリンク",
     "keyNarrative": "著者名を文中に表示",
@@ -1289,8 +1297,10 @@ const WORDS = {
     "insertRow": "插入 \u2068{citation}\u2069",
     "inserts": "将插入 \u2068{citation}\u2069",
     "keyAdd": "再添加一条",
+    "keyBrackets": "加方括号",
     "keyCancel": "取消",
     "keyChanged": "已将此笔记中的 \u2068{old}\u2069 改为 \u2068{new}\u2069。",
+    "keyFinish": "完成引用",
     "keyInsert": "插入",
     "keyLink": "链接其笔记",
     "keyNarrative": "作者在句中",
@@ -2705,6 +2715,14 @@ class KeySuggest extends EditorSuggest {
     this.asked = 0;
     this.ticket = {};
     this.limit = 12;
+    // Enter alone is Obsidian's own; it passes no key held with it.
+    for (const held of ["Shift", "Mod"]) {
+      this.scope?.register?.([held], "Enter", (event) => {
+        if (compositionKey(event)) return true;
+        this.suggestions?.useSelectedItem?.(event);
+        return false;
+      });
+    }
   }
 
   onTrigger(cursor, editor) {
@@ -2727,17 +2745,24 @@ class KeySuggest extends EditorSuggest {
     // Obsidian closes the list on any empty answer, even one for words since
     // replaced, so every answer is the newest search's.
     const asked = ++this.asked;
+    const open = openCitation(context.editor.getLine(context.start.line), context.start.ch, context.end.ch);
+    this.setInstructions?.([
+      { command: "↵", purpose: word("keyInsert") },
+      { command: "shift ↵", purpose: word("keyAdd") },
+      { command: `${MOD} ↵`, purpose: word(open ? "keyFinish" : "keyBrackets") },
+    ]);
     // A replaced answer waits for its replacement's, which may itself wait for a newer one.
-    const answer = this.find(context.query, asked, context.editor).then((found) => (asked === this.asked ? found : this.newest));
+    const answer = this.find(context, asked, open).then((found) => (asked === this.asked ? found : this.newest));
     this.newest = answer;
     return answer;
   }
 
-  async find(query, asked, editor) {
+  async find({ query, editor }, asked, open) {
     if (this.ticket.id) this.plugin.engine.cancel(this.ticket.id);
     this.ticket = {};
     try {
-      if (!query) return (await offered(this.plugin, editor?.getValue?.() || "")).slice(0, this.limit);
+      // Before anything is typed, the works this citation already holds are not offered again.
+      if (!query) return (await offered(this.plugin, editor.getValue?.() || "")).filter((item) => !open?.keys.includes(item.key)).slice(0, this.limit);
       await new Promise((resolve) => window.setTimeout(resolve, PAUSE_MS));
       if (asked !== this.asked) return [];
       return (await search(this.plugin, query, this.ticket, this.limit)).filter((item) => item.key);
@@ -2755,16 +2780,43 @@ class KeySuggest extends EditorSuggest {
     el.createDiv({ cls: "ibis-row-side" }).createSpan({ cls: "ibis-key", text: item.key });
   }
 
+  /**
+   * Enter writes the key where the trigger was typed. Shift+Enter also asks
+   * for the next reference of the same citation, and Mod+Enter writes a whole
+   * citation in brackets, or finishes the one the cursor is in.
+   */
   selectSuggestion(item, event) {
     const context = this.context;
     if (!context || !item.key || context.editor.cm?.composing || compositionKey(event)) return;
-    const text = `@${item.key}`;
-    context.editor.replaceRange(text, context.start, context.end);
-    const end = { line: context.start.line, ch: context.start.ch + text.length };
-    context.editor.setCursor(end);
-    this.chosen = { ...end, text: context.editor.getLine(end.line).slice(0, end.ch) };
+    const { editor, start } = context;
+    const held = event?.key === "Enter" && (event.shiftKey ? "add" : event.metaKey || event.ctrlKey ? "finish" : null);
+    const line = editor.getLine(start.line);
+    const open = openCitation(line, start.ch, context.end.ch);
+    // What the citation already holds after the cursor stays before its bracket.
+    const rest = held ? open?.rest || "" : "";
+    const next = held === "add" ? `; ${this.plugin.settings.trigger === "@@" ? "@@" : "@"}` : "";
+    const text = `${held && !open ? "[" : ""}@${item.key}${rest}${next}`;
+    const end = { line: start.line, ch: context.end.ch + rest.length + (held && open?.closed ? 1 : 0) };
+    const cursor = { line: start.line, ch: start.ch + text.length + (held === "finish" ? 1 : 0) };
+    editor.replaceRange(held ? `${text}]` : text, start, end);
+    editor.setCursor(cursor);
+    this.chosen = held === "add" ? null : { ...cursor, text: editor.getLine(cursor.line).slice(0, cursor.ch) };
     remember(this.plugin, [item]).catch(() => {});
   }
+}
+
+/**
+ * The square brackets around `from` on this line, or null outside any: the
+ * keys they hold, their text after `to`, and whether they close. A `[[` link
+ * is not one.
+ */
+function openCitation(line, from, to) {
+  const opening = /(?:^|[^[])\[([^[\]]*)$/u.exec(line.slice(0, from));
+  if (!opening) return null;
+  const closing = /^([^[\]]*)\]/u.exec(line.slice(to));
+  const rest = closing ? closing[1] : "";
+  const keys = [opening[1], rest].flatMap((text) => [...text.matchAll(/@/gu)].map(({ index }) => keyAt(text, index)?.key));
+  return { keys, rest, closed: !!closing };
 }
 
 /**
