@@ -1060,6 +1060,7 @@ impl Shell {
                 view.cited(made, cx);
                 Ok(view.relabel(*reply))
             }
+            (ReplyTo::Cite, PreviewResult::NoLink) => Err(view.unlink()),
             (ReplyTo::Change, result) => view.finish_link(pending.doc, cx, result),
             (ReplyTo::Link(act), result) => {
                 let reply = view.finish_link(pending.doc, cx, result)?;
@@ -1525,6 +1526,15 @@ impl View {
         }))
     }
 
+    /// The link no longer holds, so the next Cite asks.
+    fn unlink(&mut self) -> EngineError {
+        self.linked = None;
+        if let Some(info) = &mut self.info {
+            Arc::make_mut(info).source.reference = None;
+        }
+        links::changed()
+    }
+
     #[cfg(test)]
     fn act(&mut self, act: Act, cx: &mut Context<'_>) -> Result<Reply, EngineError> {
         match self.action(act, cx)? {
@@ -1532,6 +1542,7 @@ impl View {
             link::Turn::Work(task) => {
                 match task.run(cx.engine, &Cancellation::default(), Instant::now() + OPEN_TIME, || None)? {
                     PreviewResult::Cited(reply, _) => Ok(*reply),
+                    PreviewResult::NoLink => Err(self.unlink()),
                     _ => unreachable!(),
                 }
             }

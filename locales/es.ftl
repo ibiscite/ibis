@@ -3589,6 +3589,7 @@ preview-link-empty = No hay referencias que coincidan
 preview-link-missing = Este PDF estaba vinculado a «{ $title }», que Ibis ya no encuentra.
 preview-link-changed = Este PDF estaba vinculado a «{ $title }», cuya ficha ha cambiado.
 preview-link-unavailable = La biblioteca seleccionada no está disponible. Puedes seguir usando las referencias guardadas en Ibis.
+preview-link-file = Tiene este PDF
 preview-link-id = Coincide el identificador
 preview-link-title = Coincide el título
 preview-link-local = Biblioteca de Ibis
