@@ -1247,6 +1247,9 @@ class LibraryPage:
         key("ctrl+shift+l")
         wait(lambda: output("xdotool", "getactivewindow") == self.xid, "the picker did not open the Library")
 
+    def leave_library(self):
+        pass  # The steps after it read the clipboard.
+
     def library_again(self):
         output("xdotool", "windowactivate", "--sync", self.xid)
 

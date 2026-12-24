@@ -106,7 +106,7 @@ func controls(_ roots: [AXUIElement], _ roles: Set<String>, _ name: String = "")
 
 /// Ibis's own windows but the picker, and any menu open over them.
 func pages(_ app: AXUIElement) -> [AXUIElement] {
-    elements(app, kAXWindowsAttribute).filter { string($0, kAXTitleAttribute) != "Ibis, citation picker" }
+    elements(app, kAXWindowsAttribute).filter { string($0, kAXTitleAttribute) != pickerTitle }
         + elements(app, kAXChildrenAttribute).filter { string($0, kAXRoleAttribute) == kAXMenuRole }
 }
 
@@ -118,8 +118,9 @@ func press(_ element: AXUIElement) -> Bool {
     return result == .success || result == .cannotComplete
 }
 
+let pickerTitle = "Ibis, citation picker"
 let menuButtons: Set<String> = [kAXMenuButtonRole, kAXPopUpButtonRole]
-let keyCodes: [String: CGKeyCode] = ["a": 0, "g": 5, "y": 16, "return": 36, "delete": 51, "escape": 53, "down": 125]
+let keyCodes: [String: CGKeyCode] = ["a": 0, "g": 5, "y": 16, "w": 13, "return": 36, "delete": 51, "escape": 53, "down": 125]
 
 func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: [UniChar] = [], to target: pid_t? = nil) {
     let source = CGEventSource(stateID: .hidSystemState)
@@ -227,8 +228,21 @@ case "control":
     default: fail("usage")
     }
     let value = attribute(found[nth], kAXValueAttribute)
-    out(["found": true, "done": done, "focused": attribute(found[nth], kAXFocusedAttribute) as? Bool ?? false,
+    out(["found": true, "done": done, "enabled": attribute(found[nth], kAXEnabledAttribute) as? Bool ?? true, "focused": attribute(found[nth], kAXFocusedAttribute) as? Bool ?? false,
          "value": value as? String ?? (value as? NSNumber)?.stringValue ?? ""])
+case "picker-press":
+    // picker-press PID NAME: press that button in the picker.
+    guard arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }
+    let picker = elements(AXUIElementCreateApplication(target), kAXWindowsAttribute).filter {
+        string($0, kAXTitleAttribute) == pickerTitle
+    }
+    out(["done": controls(picker, [kAXButtonRole], arguments[2]).first.map(press) ?? false])
+case "raise":
+    // raise PID: bring Ibis's own window forward, not the picker.
+    guard arguments.count == 2, let target = pid_t(arguments[1]), let app = NSRunningApplication(processIdentifier: target),
+          let page = pages(AXUIElementCreateApplication(target)).first else { fail("usage") }
+    let raised = AXUIElementPerformAction(page, kAXRaiseAction as CFString) == .success
+    out(["done": app.activate() && raised])
 case "menu":
     // menu PID BUTTON ENTRY...: an entry with a menu of its own opens it for the next one.
     guard arguments.count >= 4, let target = pid_t(arguments[1]) else { fail("usage") }
@@ -306,7 +320,7 @@ case "picker-search":
           app.bundleURL?.resolvingSymlinksInPath().path == URL(fileURLWithPath: arguments[2]).resolvingSymlinksInPath().path
     else { out(["found": false]); break }
     let windows = elements(AXUIElementCreateApplication(target), kAXWindowsAttribute)
-        .filter { string($0, kAXTitleAttribute) == "Ibis, citation picker" }
+        .filter { string($0, kAXTitleAttribute) == pickerTitle }
     guard windows.count == 1 else { out(["found": false]); break }
     var stack = windows
     var fields: [AXUIElement] = []

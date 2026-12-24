@@ -148,6 +148,7 @@ def library(app, step):
     delivered in that time, if anything. command(words) runs one of its commands, choose_library(file) answers the dialog,
     offered(*names) says whether one of these buttons is on screen, take(name) presses it, to_library() goes
     back through the picker, and library_again() turns to the Library window that is still open.
+    leave_library() closes that window where the picker would otherwise cite into it. engine_held() keeps every answer back.
     tool(name) runs a command on the library's own file, from the Library.
     page_text(title) opens a paper's PDF and its Page Text, can_highlight() says whether Save Highlight can be pressed (None
     while it is not there), select_text() selects the text, and leave_reader() closes both.
@@ -352,6 +353,7 @@ def library(app, step):
         changed("home-local-move-to-trash", len(parcels) - 2)
         app.search("")
         app.row("A quartz census")
+    app.leave_library()
     with step("matches") as look:
         matches(app, look)
     with step("library-left", alone=True) as look:
@@ -504,8 +506,9 @@ class Try:
 
     @contextmanager
     def step(self, name, *, alone=False):
-        """One step. If the ones after it do not need it, it is `alone`: they still run after it failed. It gives `look(take)`, for the moment worth seeing. On a person's desktop `take(path)` saves
-        Ibis's own window alone. A step passes without its picture too."""
+        """One step. If the ones after it do not need it, it is `alone`: they still run after it failed. It gives
+        `look(take)`, for the moment worth seeing. On a person's desktop `take(path)` saves Ibis's own window
+        alone. A step passes without its picture too."""
         row = dict(id=name, result="fail", reason="interrupted")
         self.steps.append(row)
         self.save()
@@ -525,11 +528,11 @@ class Try:
             yield look
             row.update(result="pass")
             del row["reason"]
-        except AssertionError as error:
-            if not alone:
+        except Exception as error:
+            if not alone or isinstance(error, Unavailable):
                 raise
-            row["reason"] = "check-failed"
-            print(f"{self.report['system']} {name}: {error}", file=sys.stderr)
+            row["reason"] = "check-failed" if isinstance(error, AssertionError) else "error"
+            print(f"{self.report['system']} {name}: {type(error).__name__}: {error}", file=sys.stderr)
         finally:
             row["seconds"] = round(monotonic() - then, 3)
             if self.screen and row["result"] != "pass":
