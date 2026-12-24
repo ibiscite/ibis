@@ -164,7 +164,8 @@ proptest::proptest! {
                 },
                 2 => PickerIntent::Move { step: 1 },
                 3 => PickerIntent::Highlight { item },
-                _ => PickerIntent::Enter { seen: None, clicked: None, page: None, run_action: true },
+                _ => PickerIntent::Enter {
+ press: None, shown: None, variant: Default::default(), copy: false, seen: None, clicked: None, page: None, run_action: true },
             };
             if queue.last().is_some_and(|prior| intent.replaces_adjacent(prior)) {
                 queue.pop();
@@ -180,16 +181,6 @@ proptest::proptest! {
         }
         proptest::prop_assert_eq!(serde_json::to_value(queue).unwrap(), json!(expected));
     }
-}
-
-#[test]
-fn held_return_requires_its_own_answer_and_unchanged_input() {
-    use ibis_core::contract::picker::matches_held_return;
-    assert!(matches_held_return(7, 7, true, true));
-    assert!(!matches_held_return(0, 0, true, true));
-    assert!(!matches_held_return(7, 6, true, true));
-    assert!(!matches_held_return(7, 7, false, true));
-    assert!(!matches_held_return(7, 7, true, false));
 }
 
 #[test]
@@ -212,19 +203,24 @@ fn return_during_library_read_belongs_to_one_uninterrupted_search() {
         loading.library.as_mut().unwrap().condition = PickerLibraryCondition::Loading;
         picker.open(&engine, loading, scope("pandoc"), vec![], Language::English, None);
         act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
-        let early = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
-        assert!(!early.deliver && early.effect.is_none());
-        assert_eq!(early.held_return, Some(early.revision));
-        let repeat = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
-        assert!(!repeat.deliver && repeat.held_return.is_none());
+        for press in [3, 4] {
+            let early = act(
+                &mut picker,
+                &engine,
+                json!({"intent":"enter","press":press,"run_action":true}),
+            );
+            assert!(early.deliver.is_none() && early.effect.is_none());
+        }
         for intent in later {
-            assert!(!act(&mut picker, &engine, intent).deliver);
+            assert!(act(&mut picker, &engine, intent).deliver.is_none());
         }
         let ready = picker.complete_library(&engine, ready_library(), None);
-        assert_eq!(ready.deliver, deliver);
-        assert_eq!(ready.held_return, deliver.then_some(early.revision));
-        let later = picker.state(&engine);
-        assert!(!later.deliver && later.held_return.is_none());
+        assert_eq!(
+            ready.deliver.map(|deliver| deliver.press),
+            deliver.then_some(4),
+            "the last press"
+        );
+        assert!(picker.state(&engine).deliver.is_none());
     }
 }
 
@@ -244,22 +240,188 @@ fn return_on_a_visible_loading_snapshot_keeps_the_seen_row() {
     );
     let ready = picker.complete_library(&engine, ready_library(), None);
     assert!(!ready.citation_decided);
-    assert!(ready.deliver && ready.highlight.as_ref() == Some(&row));
+    assert!(ready.deliver.is_some() && ready.highlight.as_ref() == Some(&row));
+}
+
+#[test]
+fn a_press_delivers_only_what_the_screen_it_names_showed() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    let start = picker.state(&engine);
+    // "lanterms" is a guess: only a screen that showed the row may deliver it.
+    let shown = act(&mut picker, &engine, json!({"intent":"type","query":"lanterms"}));
+    let enter = |picker: &mut PickerSession, shown: u64, variant: &str| {
+        let (variant, copy) = variant
+            .strip_prefix("copied ")
+            .map_or((variant, false), |kind| (kind, true));
+        let press = json!({"intent":"enter","press":9,"shown":shown,"variant":variant,"copy":copy,"run_action":false});
+        act(picker, &engine, press)
+    };
+    assert!(
+        enter(&mut picker, start.revision, "primary").deliver.is_none(),
+        "an older search"
+    );
+    assert!(
+        enter(&mut picker, shown.revision + 100, "primary").deliver.is_none(),
+        "an unknown screen"
+    );
+    for (variant, intent) in [
+        ("primary", json!({"action":"return","shown":"copy","shown_reason":null})),
+        ("copy", json!({"action":"copy"})),
+        (
+            "bibliography",
+            json!({"action":"return-bibliography","shown":"copy","shown_reason":null}),
+        ),
+        ("copied primary", json!({"action":"copy"})),
+        ("copied bibliography", json!({"action":"copy-bibliography"})),
+    ] {
+        let state = enter(&mut picker, shown.revision, variant);
+        let (deliver, preview) = (state.deliver.unwrap(), state.screen.preview.unwrap());
+        assert_eq!((deliver.press, deliver.ticket), (9, preview.ticket), "{variant}");
+        let mut answered = serde_json::to_value(deliver.intent).unwrap();
+        if let Some(reason) = answered.get_mut("shown_reason") {
+            *reason = json!(null);
+        }
+        assert_eq!(answered, intent, "{variant}");
+    }
+    // Commands answers a delivery with the delivery itself, not with another command to run.
+    // Return copies here, so Commands has one row for both.
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    let row = session::palette::command_id(PickerActionId::Deliver);
+    let run = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","press":10,"copy":true,"clicked":row,"run_action":true}),
+    );
+    assert_eq!(run.deliver.unwrap().intent, DeliveryIntent::Copy {});
+    assert!(run.effect.is_none() && run.palette.is_none());
+}
+
+#[test]
+fn a_return_before_a_button_showed_follows_the_paste_setting() {
+    let (_dir, engine) = two_books();
+    let over_an_app = |paste_ready| {
+        let mut opening = ready_library();
+        opening.presentation.paste_ready = paste_ready;
+        opening
+    };
+    let mut picker = PickerSession::default();
+    let open = |picker: &mut PickerSession, paste_ready| {
+        picker.open(
+            &engine,
+            over_an_app(paste_ready),
+            scope("pandoc"),
+            vec![],
+            Language::English,
+            None,
+        )
+    };
+    let search = |picker: &mut PickerSession, query: &str| act(picker, &engine, json!({"intent":"type","query":query}));
+    let press = |picker: &mut PickerSession, shown: Option<u64>| {
+        let enter = json!({"intent":"enter","press":1,"shown":shown,"run_action":true});
+        act(picker, &engine, enter).deliver.unwrap().intent
+    };
+    let returns = |shown| DeliveryIntent::Return {
+        shown,
+        shown_reason: None,
+    };
+
+    // Nothing drawn yet: an app names no screen, or none it ever had.
+    for shown in [None, Some(0)] {
+        open(&mut picker, true);
+        search(&mut picker, "lanterns");
+        assert_eq!(press(&mut picker, shown), returns(DeliveryAction::Paste), "{shown:?}");
+    }
+    // A search without a match had no button either.
+    let missed = search(&mut picker, "qqqqq");
+    assert!(missed.screen.preview.is_none());
+    search(&mut picker, "lanterns");
+    assert_eq!(
+        press(&mut picker, Some(missed.revision)),
+        returns(DeliveryAction::Paste)
+    );
+
+    // A button that said Copy is taken at its word, whatever was searched since.
+    open(&mut picker, false);
+    let copies = search(&mut picker, "lanterns");
+    assert_eq!(copies.screen.delivery_plan.action, DeliveryAction::Copy);
+    search(&mut picker, "bridges");
+    assert_eq!(press(&mut picker, Some(copies.revision)), returns(DeliveryAction::Copy));
+    // The next opening owes it nothing, although an app may still name its screen.
+    act(&mut picker, &engine, json!({"intent":"dismiss"}));
+    open(&mut picker, true);
+    search(&mut picker, "lanterns");
+    assert_eq!(
+        press(&mut picker, Some(copies.revision)),
+        returns(DeliveryAction::Paste)
+    );
+}
+
+#[test]
+fn a_return_does_nothing_but_cite_until_the_screen_offers_more() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    let ready = picker.state(&engine);
+    let blocked = picker.open(
+        &engine,
+        PickerOpening::default(),
+        scope("pandoc"),
+        Vec::new(),
+        Language::English,
+        None,
+    );
+    assert!(matches!(blocked.screen.enter_action, Some(PickerEnterAction::Recovery)));
+    let enter = |shown: Option<u64>| json!({"intent":"enter","press":1,"shown":shown,"run_action":true});
+    for shown in [None, Some(ready.revision)] {
+        let early = act(&mut picker, &engine, enter(shown));
+        assert!(early.effect.is_none() && early.deliver.is_none(), "{shown:?}");
+        assert!(matches!(early.screen.enter_action, Some(PickerEnterAction::Recovery)));
+    }
+    let asked = act(&mut picker, &engine, enter(Some(blocked.revision)));
+    assert!(matches!(asked.effect, Some(PickerEffect::Run { .. })));
+}
+
+#[test]
+fn a_second_press_does_nothing_on_the_screen_the_first_one_opened() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    let commands = act(&mut picker, &engine, json!({"intent":"type","query":"settings"}));
+    let enter = |shown: u64| json!({"intent":"enter","press":9,"shown":shown,"run_action":true});
+    let run = act(&mut picker, &engine, enter(commands.revision));
+    assert!(run.effect.is_some() && run.palette.is_none());
+    // Both presses meant the command. The citation it uncovered was never on screen.
+    let second = act(&mut picker, &engine, enter(commands.revision));
+    assert!(second.deliver.is_none() && second.effect.is_none());
+    assert!(act(&mut picker, &engine, enter(second.revision)).deliver.is_some());
+
+    // What is typed next means itself, however old the screen still is.
+    act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    let commands = act(&mut picker, &engine, json!({"intent":"type","query":"settings"}));
+    act(&mut picker, &engine, enter(commands.revision));
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    assert!(act(&mut picker, &engine, enter(commands.revision)).deliver.is_some());
 }
 
 #[test]
 fn ordinary_return_resolves_recovery_and_survives_passive_notices() {
     let (_dir, engine) = two_books();
     let mut picker = PickerSession::default();
-    let enter = || PickerIntent::Enter {
+    let enter = |shown| PickerIntent::Enter {
+        press: None,
+        shown: Some(shown),
+        variant: Default::default(),
+        copy: false,
         seen: None,
         clicked: None,
         page: None,
         run_action: true,
     };
-    let screen = picker.state(&engine).screen;
-    let recovery = screen.empty.unwrap().primary.unwrap().id;
-    let state = picker.act(&engine, enter()).unwrap();
+    let shown = picker.state(&engine);
+    let recovery = shown.screen.empty.unwrap().primary.unwrap().id;
+    let state = picker.act(&engine, enter(shown.revision)).unwrap();
     assert!(matches!(state.effect, Some(PickerEffect::Run { action }) if action == recovery));
 
     let mut picker = session(&engine, "pandoc");
@@ -271,7 +433,7 @@ fn ordinary_return_resolves_recovery_and_survives_passive_notices() {
             },
         )
         .unwrap();
-    picker
+    let shown = picker
         .act(
             &engine,
             PickerIntent::NoticeContext {
@@ -280,11 +442,12 @@ fn ordinary_return_resolves_recovery_and_survives_passive_notices() {
                 crash_report: None,
             },
         )
-        .unwrap();
-    let decided = picker.act(&engine, enter()).unwrap();
-    assert!(decided.deliver);
+        .unwrap()
+        .revision;
+    let decided = picker.act(&engine, enter(shown)).unwrap();
+    assert!(decided.deliver.is_some());
     picker.delivery_closed();
-    assert!(!picker.act(&engine, enter()).unwrap().deliver);
+    assert!(picker.act(&engine, enter(shown)).unwrap().deliver.is_none());
 }
 
 #[test]
@@ -488,8 +651,8 @@ fn the_word_pane_is_granted_the_citation_as_word_fields_hold_it() {
                 intent: DeliveryIntent::Return {
                     shown: DeliveryAction::Copy,
                     shown_reason: None,
-                    refusal: None,
                 },
+                refusal: None,
                 delivery: format!("{:032x}", u8::from(word_pane)).try_into().unwrap(),
             },
             Context {
@@ -546,6 +709,7 @@ fn only_the_cited_file_can_withhold_picker_delivery() {
         ticket: preview.ticket,
         content_hash: preview.content_hash,
         intent: DeliveryIntent::Copy {},
+        refusal: None,
         delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
     };
     let old = act(&mut picker, &engine, json!({"intent":"type","query":"bridge"}));
@@ -1000,7 +1164,11 @@ fn page_menu_key_and_palette_follow_the_focused_occurrence_and_reject_stale_targ
             .flat_map(|section| &section.rows)
             .find(|row| row.command == Some(PickerActionId::Page))
             .unwrap();
-        let run = act(&mut picker, &engine, json!({"intent":"run-palette","item":command.id}));
+        let run = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"enter","run_action":true,"clicked":command.id}),
+        );
         assert!(matches!(
             run.effect,
             Some(PickerEffect::Run {
@@ -1226,6 +1394,7 @@ fn repeated_reference_occurrences_keep_their_pages_through_delivery() {
             ticket: preview.ticket,
             content_hash: preview.content_hash,
             intent: DeliveryIntent::Copy {},
+            refusal: None,
             delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
         },
         Context::default(),
@@ -1707,10 +1876,10 @@ fn enter_delivers_only_a_decided_citation_or_the_row_on_screen() {
     ]);
     let mut picker = session(&engine, "apa");
     let best = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
-    assert!(!best.deliver, "only enter answers with a delivery");
+    assert!(best.deliver.is_none(), "only enter answers with a delivery");
     let state = act(&mut picker, &engine, json!({"intent":"enter","run_action":false}));
     assert!(
-        state.deliver && state.screen.preview.is_some(),
+        state.deliver.is_some() && state.screen.preview.is_some(),
         "a best match delivers unseen"
     );
 
@@ -1719,32 +1888,35 @@ fn enter_delivers_only_a_decided_citation_or_the_row_on_screen() {
     let rows = tie.screen.sections.iter().flat_map(|section| &section.rows);
     let other = rows.map(|row| row.id.clone()).find(|id| *id != shown).unwrap();
     let state = act(&mut picker, &engine, json!({"intent":"enter","run_action":false}));
-    assert!(!state.deliver, "a guessed row nobody saw stays up to choose");
+    assert!(state.deliver.is_none(), "a guessed row nobody saw stays up to choose");
     let state = act(
         &mut picker,
         &engine,
         json!({"intent":"enter","seen":other,"run_action":false}),
     );
-    assert!(!state.deliver, "a different row was on screen");
+    assert!(state.deliver.is_none(), "a different row was on screen");
     let state = act(
         &mut picker,
         &engine,
         json!({"intent":"enter","seen":shown,"run_action":false}),
     );
-    assert!(state.deliver, "the row on screen delivers");
+    assert!(state.deliver.is_some(), "the row on screen delivers");
     let state = act(
         &mut picker,
         &engine,
         json!({"intent":"enter","seen":other,"clicked":other,"run_action":false}),
     );
-    assert!(!state.deliver, "a clicked row delivers only once it is the highlight");
+    assert!(
+        state.deliver.is_none(),
+        "a clicked row delivers only once it is the highlight"
+    );
     act(&mut picker, &engine, json!({"intent":"highlight","item":other}));
     let state = act(
         &mut picker,
         &engine,
         json!({"intent":"enter","seen":other,"clicked":other,"run_action":false}),
     );
-    assert!(state.deliver);
+    assert!(state.deliver.is_some());
 
     act(
         &mut picker,
@@ -1757,17 +1929,17 @@ fn enter_delivers_only_a_decided_citation_or_the_row_on_screen() {
         &engine,
         json!({"intent":"enter","page":page("9"),"run_action":false}),
     );
-    assert!(!state.deliver, "the citation no longer carries the Peek page");
+    assert!(state.deliver.is_none(), "the citation no longer carries the Peek page");
     let state = act(
         &mut picker,
         &engine,
         json!({"intent":"enter","page":page("12"),"run_action":false}),
     );
-    assert!(state.deliver);
+    assert!(state.deliver.is_some());
 
     act(&mut picker, &engine, json!({"intent":"type","query":">settings"}));
     let state = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
-    assert!(!state.deliver, "Return runs the highlighted command instead");
+    assert!(state.deliver.is_none(), "Return runs the highlighted command instead");
     assert!(state.palette.is_none() && state.effect.is_some());
 }
 
@@ -1819,7 +1991,7 @@ fn after_add_return_and_reference_actions_use_the_shelf_until_down_selects_a_vis
             .is_ok()
     );
     let enter = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
-    assert!(enter.deliver && enter.citation_decided);
+    assert!(enter.deliver.is_some() && enter.citation_decided);
     assert_eq!(enter.screen.preview.unwrap().text, "(Vale, 2024, p. 12)");
     let commands = act(&mut picker, &engine, json!({"intent":"open-palette"}));
     let command = commands
@@ -1829,7 +2001,11 @@ fn after_add_return_and_reference_actions_use_the_shelf_until_down_selects_a_vis
         .flat_map(|section| &section.rows)
         .find(|row| row.command == Some(PickerActionId::RowMenu))
         .unwrap();
-    let returned = act(&mut picker, &engine, json!({"intent":"run-palette","item":command.id}));
+    let returned = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","run_action":true,"clicked":command.id}),
+    );
     assert!(matches!(
         returned.effect,
         Some(PickerEffect::Run {
@@ -2061,6 +2237,10 @@ fn picker_primary_button_follows_return_across_screens() {
             .act(
                 &engine,
                 PickerIntent::Enter {
+                    press: None,
+                    shown: Some(state.revision),
+                    variant: Default::default(),
+                    copy: false,
                     seen: state.highlight.clone(),
                     clicked: None,
                     page: None,
@@ -2102,13 +2282,13 @@ fn picker_primary_button_follows_return_across_screens() {
     assert!(none.screen.enter_action.is_none());
     assert_eq!(primary_count(&none.screen), 0);
     let idle = press_return(&mut picker, &none);
-    assert!(!idle.deliver && idle.effect.is_none());
+    assert!(idle.deliver.is_none() && idle.effect.is_none());
 
     let results = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
     assert!(matches!(results.screen.enter_action, Some(PickerEnterAction::Deliver)));
     assert_eq!(primary_count(&results.screen), 1);
     let delivered = press_return(&mut picker, &results);
-    assert!(delivered.deliver && delivered.effect.is_none());
+    assert!(delivered.deliver.is_some() && delivered.effect.is_none());
 
     let palette = act(&mut picker, &engine, json!({"intent":"type","query":">settings"}));
     assert!(matches!(
@@ -2118,7 +2298,7 @@ fn picker_primary_button_follows_return_across_screens() {
     assert!(!palette.screen.show_action_row);
     assert_eq!(primary_count(&palette.screen), 0);
     let command = press_return(&mut picker, &palette);
-    assert!(!command.deliver && command.effect.is_some());
+    assert!(command.deliver.is_none() && command.effect.is_some());
 
     let blocked = picker.open(
         &engine,
@@ -2133,7 +2313,7 @@ fn picker_primary_button_follows_return_across_screens() {
     assert_eq!(primary_count(&blocked.screen), 1);
     let action = blocked.screen.empty.as_ref().unwrap().primary.as_ref().unwrap().id;
     let recovered = press_return(&mut picker, &blocked);
-    assert!(!recovered.deliver);
+    assert!(recovered.deliver.is_none());
     assert_eq!(recovered.effect, Some(PickerEffect::Run { action }));
 }
 
@@ -2150,7 +2330,7 @@ fn return_delivers_the_chosen_citation_when_the_next_search_has_no_matches() {
     assert!(matches!(state.screen.enter_action, Some(PickerEnterAction::Deliver)));
 
     let entered = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
-    assert!(entered.deliver && entered.effect.is_none());
+    assert!(entered.deliver.is_some() && entered.effect.is_none());
     assert_eq!(entered.screen.preview.unwrap().text, "(Vale, 2024)");
 }
 
@@ -2989,11 +3169,11 @@ fn power_search_agrees_with_the_picker_and_discovers_fields_and_actions() {
     let stale = act(
         &mut picker,
         &engine,
-        json!({"intent":"run-palette","item":item("lantern2019")}),
+        json!({"intent":"enter","run_action":true,"clicked":item("lantern2019")}),
     );
     assert_eq!(stale.query, ">open reference");
     assert!(stale.effect.is_none());
-    let state = act(&mut picker, &engine, json!({"intent":"run-palette"}));
+    let state = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
     assert_eq!(state.query, "lantern2019");
     assert!(state.palette.is_none());
     assert_eq!(
@@ -3014,7 +3194,7 @@ fn power_search_agrees_with_the_picker_and_discovers_fields_and_actions() {
             .iter()
             .any(|row| row.title.contains("Peek"))
     );
-    let state = act(&mut picker, &engine, json!({"intent":"run-palette"}));
+    let state = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
     assert!(state.reads_as.unwrap_or_default().contains("Amber Lantern"));
     assert_eq!(state.query, "lantern2019");
     assert!(state.palette.is_none());
@@ -3115,13 +3295,12 @@ fn bibliography_delivery_palette_requires_a_supported_shell_and_preview_entry() 
         let supported = matches!(crate::SYSTEM, System::Macos | System::Windows | System::Linux);
         assert_eq!(enabled(&palette), supported.then_some(has_entry));
         if supported && has_entry {
-            let run = act(&mut picker, &engine, json!({"intent":"run-palette"}));
-            assert_eq!(
-                run.effect,
-                Some(PickerEffect::Run {
-                    action: PickerActionId::DeliverBibliography
-                })
-            );
+            let run = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
+            assert!(run.effect.is_none());
+            assert!(matches!(
+                run.deliver.unwrap().intent,
+                DeliveryIntent::ReturnBibliography { .. }
+            ));
             assert!(run.screen.preview.unwrap().entry.is_some());
         }
     }
@@ -3422,7 +3601,11 @@ fn quick_look_follows_the_reference_from_results_to_shelf_and_commands() {
         .flat_map(|s| &s.rows)
         .find(|row| row.command == Some(PickerActionId::QuickLookPdf))
         .unwrap();
-    let run = act(&mut picker, &engine, json!({"intent":"run-palette","item":command.id}));
+    let run = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","run_action":true,"clicked":command.id}),
+    );
     assert_eq!(run.effect, effect);
     let palette = act(&mut picker, &engine, json!({"intent":"open-palette"}));
     let shortcut = palette
@@ -3458,7 +3641,7 @@ fn open_reference_resolves_a_pasted_identifier_without_a_library_hit_or_online_l
             "{query}"
         );
         if let Some(uri) = uri {
-            let state = act(&mut picker, &engine, json!({"intent":"run-palette"}));
+            let state = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
             assert_eq!(state.query, query);
             assert_eq!(
                 state.effect,
@@ -3770,7 +3953,7 @@ fn local_suggestions_are_unique_dismissible_and_leave_the_draft_intact() {
     let state = picker.act(&engine, PickerIntent::CiteSuggestion).unwrap();
     assert_eq!(state.citation.iter().filter(|row| row.added).count(), 2);
     assert!(state.suggestion.is_none());
-    assert!(!state.deliver);
+    assert!(state.deliver.is_none());
 }
 
 #[test]

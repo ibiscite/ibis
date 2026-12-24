@@ -44,7 +44,6 @@ public sealed partial class PickerWindow : Window
     private string inputQuery = "";
     /// An input method, such as Japanese or Chinese, is composing text that is not committed yet.
     private bool composing;
-    private PickerRequestException? searchRefusal;
     private long shownInputRevision = -1;
     private long inputRevision;
     private long libraryRevision;
@@ -354,9 +353,8 @@ public sealed partial class PickerWindow : Window
                 return;
             ConfirmOpening(opened);
             Search.IsEnabled = openedLibrary?.Condition == PickerLibraryCondition.Ready;
-            if ((shownState is null || opened.State.Revision > shownState.Revision) && opened.State.Query == inputQuery)
+            if (opened.State.Query == inputQuery)
                 ApplyReply(opened.State, source, inputRevision);
-            FinishHeldReturn();
             UpdateSettingsRows();
             if (welcomeWindow is not null || settingsWindow is not null)
                 Enqueue(current => ReadSetupSettings(current));
@@ -435,7 +433,6 @@ public sealed partial class PickerWindow : Window
     {
         composing = true;
         // Even a cancelled composition retires a Return already in flight.
-        heldReturn = null;
         if (!InputPending)
             shownInputRevision++;
         inputRevision++;
@@ -602,13 +599,13 @@ public sealed partial class PickerWindow : Window
         Hint(button, action);
     }
 
-    /// <summary>Alt with a click copies instead of pasting, as the button's tooltip says.</summary>
-    private void CopyClicked(object sender, RoutedEventArgs args) => SubmitCopy(copyOnly:
-        Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down));
+    /// <summary>A click with the modifiers that make Return copy also copies, as the button's tooltip says.</summary>
+    private void CopyClicked(object sender, RoutedEventArgs args) =>
+        Press(copy: PickerKeys.Pressed(Windows.System.VirtualKey.Enter, 0) is { } pressed &&
+            PickerKeys.Has(Action(PickerActionId.Copy)?.Keys, pressed));
 
     private long BeginInput()
     {
-        heldReturn = null;
         InvalidatePreview();
         return ++inputRevision;
     }
@@ -632,19 +629,9 @@ public sealed partial class PickerWindow : Window
             await ActInPractice(intent, source, input);
             return;
         }
-        // A refused search or move leaves the previous highlight in the engine. A queued
-        // Add and Toggle wait for a new search or a fresh reply.
-        if (searchRefusal is { } refused && intent is PickerIntentAdd or PickerIntentToggle or PickerIntentToggleHighlighted
-            or PickerIntentMove or PickerIntentHighlight)
-        {
-            await RecoverPicker(engine, source, input, refused);
-            return;
-        }
         try
         {
             var state = await engine.PickerActAsync(intent, closing.Token);
-            if (intent is PickerIntentType or PickerIntentScreenText or PickerIntentClearSearch or PickerIntentStartOver)
-                searchRefusal = null;
             ApplyReply(state, source, input);
             if (IsCurrent(source, input) && AppWindow.IsVisible)
             {
@@ -656,9 +643,6 @@ public sealed partial class PickerWindow : Window
         }
         catch (PickerRequestException refusal)
         {
-            if (intent is PickerIntentType or PickerIntentScreenText or PickerIntentClearSearch or PickerIntentStartOver
-                or PickerIntentMove or PickerIntentHighlight)
-                searchRefusal = refusal;
             await RecoverPicker(engine, source, input, refusal);
         }
     }
@@ -701,105 +685,77 @@ public sealed partial class PickerWindow : Window
         }
     }
 
+    /// <summary>Show what the engine kept after it refused an input, unless the person has typed since.
+    /// Whatever they pressed meanwhile meant the search that is going away.</summary>
     private async Task RecoverPicker(PickerEngine engine, long source, long input, PickerRequestException refusal)
     {
-        if (IsCurrent(source, input))
+        if (!IsCurrent(source, input))
+            return;
+        string refused = Search.Text;
+        var state = await engine.PickerFormatAsync(new(), closing.Token);
+        if (!IsCurrent(source, formatOpen ? input : inputRevision) || Search.Text != refused)
+            return;
+        ApplyReply(state, source, BeginInput());
+        if (formatOpen)
         {
-            // Restore the engine's query and controls if an optimistic edit was refused.
-            var state = await engine.PickerFormatAsync(new(), closing.Token);
-            ApplyReply(state, source, input);
-            if (IsCurrent(source, input))
-            {
-                searchRefusal = null;
-                if (formatOpen)
-                {
-                    FormatError.Message = refusal.Error.Text;
-                    FormatError.IsOpen = true;
-                }
-                else
-                    SetStatus(refusal.Error.Text);
-            }
+            FormatError.Message = refusal.Error.Text;
+            FormatError.IsOpen = true;
         }
+        else
+            SetStatus(refusal.Error.Text);
     }
 
-    private void SubmitCopy(bool copyOnly = false)
+    /// <summary>Return, the main button, or a clicked command. The engine knows what each screen showed and
+    /// decides whether this delivers, now or once the library is read.</summary>
+    private void Press(DeliveryVariant variant = DeliveryVariant.Primary, ItemRef? clicked = null, bool copy = false,
+        bool runAction = false, Control? origin = null)
     {
         if (Practicing)
         {
             CompletePractice();
             return;
         }
-        if (!Search.IsEnabled)
-            return;
-
-        long input = inputRevision;
-        long source = libraryRevision;
-        // The highlight counts as seen only when the rows shown are for the typed text.
-        var seen = InputPending ? null : shownState?.Highlight;
-        var shownPlan = shownState?.Screen.DeliveryPlan;
-        string query = inputQuery;
-        long? started = PickerEngine.TimingStart();
-        Enqueue(engine => Copy(engine, source, input, query, copyOnly, seen, shownPlan, started: started));
-    }
-
-    private async Task<bool> ValidateDeliveryInput(PickerEngine engine, long source, long input, string query)
-    {
-        // Recovery can restore the prior query without advancing the input revision.
-        if (composing || !IsCurrent(source, input) || query != inputQuery || !AppWindow.IsVisible)
-            return false;
-        if (searchRefusal is not { } refused)
-            return true;
-        await RecoverPicker(engine, source, input, refused);
-        return false;
-    }
-
-    private async Task Copy(PickerEngine engine, long source, long input, string query, bool copyOnly, ItemRef? seen,
-        DeliveryPlan? shownPlan, ItemRef? clicked = null, long? started = null)
-    {
-        if (!await ValidateDeliveryInput(engine, source, input, query))
-            return;
-        // The engine formats the citation and decides whether Enter delivers it: a decided
-        // citation, or one that cites the highlight already shown when Enter was pressed.
-        var answer = await engine.PickerActAsync(new PickerIntentEnter(RunAction: false, Clicked: clicked, Seen: seen), closing.Token);
-        ApplyReply(answer, source, input);
-        await DeliverEnter(engine, answer, source, input, shownPlan, copyOnly ? PickerActionId.Copy : PickerActionId.Deliver, started);
-    }
-
-    private (ulong Press, long Source, long Input, DeliveryPlan? Plan, PickerActionId Action, long? Started)? heldReturn;
-
-    private Task DeliverEnter(PickerEngine client, PickerState answer, long source, long input,
-        DeliveryPlan? plan, PickerActionId action, long? started)
-    {
-        if (answer.HeldReturn is { } press && IsCurrent(source, input))
+        // Return can arrive after the text changes but before TextChanged.
+        QueryChanged(Search, null);
+        long input = inputRevision, source = libraryRevision;
+        pressStarted = PickerEngine.TimingStart();
+        var intent = new PickerIntentEnter(RunAction: runAction, Clicked: clicked, Copy: copy, Press: (ulong)input,
+            Shown: shownState?.Revision, Variant: variant);
+        Enqueue(async engine =>
         {
-            heldReturn = (press, source, input, plan, action, started);
-            FinishHeldReturn();
-        }
-        return answer.Deliver && answer.Screen.Preview is { } selected
-            ? DeliverPreview(client, source, input, selected, plan, action, started)
-            : Task.CompletedTask;
+            if (composing || !AppWindow.IsVisible || !IsCurrent(source, input))
+                return;
+            try
+            {
+                var state = await engine.PickerActAsync(intent, closing.Token);
+                ApplyReply(state, source, input);
+                if (!IsCurrent(source, input) || !AppWindow.IsVisible)
+                    return;
+                if (state.Effect is PickerEffectRun { Action: var action })
+                    Run(action, origin);
+                else if (state.Effect is { } effect)
+                    await PerformEffect(effect);
+            }
+            catch (PickerRequestException refusal)
+            {
+                await RecoverPicker(engine, source, input, refusal);
+            }
+        });
     }
 
-    // The opening event and the Enter reply can reach the dispatcher in either order.
-    private void FinishHeldReturn()
-    {
-        if (heldReturn is not { } held || openedLibrary?.Condition == PickerLibraryCondition.Loading)
-            return;
-        heldReturn = null;
-        if (catalog?.State is { Screen.Preview: { } selected } state &&
-            NativePaste.MatchesHeldReturn(held.Press, state.HeldReturn ?? 0, state.Deliver, state.Query == Search.Text))
-            Enqueue(client => DeliverPreview(client, held.Source, held.Input, selected, held.Plan, held.Action, held.Started));
-    }
+    private long? pressStarted;
 
-    private async Task DeliverPreview(PickerEngine engine, long source, long input, PickerPreviewResult selected,
-        DeliveryPlan? shownPlan, PickerActionId action, long? started = null)
+    /// <summary>The engine answered a press with a delivery. Anything the person did since then retires it.</summary>
+    private async Task Deliver(PickerEngine engine, long source, PickerDelivery press)
     {
-        if (composing || !AppWindow.IsVisible || !IsCurrent(source, input) || preview?.Ticket != selected.Ticket)
+        long input = (long)press.Press;
+        if (composing || !AppWindow.IsVisible || !IsCurrent(source, input))
             return;
 
         InvalidatePreview();
         DeliveryReceipt? delivered;
         bool hidden = false;
+        bool reopen = false;
         bool heldForWord = false;
         bool toEditor = editorRequest is not null;
         // A summon since the engine opened retargets the picker: until it
@@ -807,18 +763,10 @@ public sealed partial class PickerWindow : Window
         bool sameCapture = !captureSuperseded && openedFor is not null && openedFor == capture;
         var openingCapture = sameCapture ? openedFor : null;
         CopyReason? refusal = sameCapture || toEditor ? null : CopyReason.TargetChanged;
-        var shown = shownPlan?.Action ?? DeliveryAction.Copy;
-        DeliveryIntent intent = action switch
-        {
-            PickerActionId.Copy => new DeliveryIntentCopy(),
-            PickerActionId.DeliverBibliography => new DeliveryIntentReturnBibliography(
-                Refusal: refusal, Shown: shown, ShownReason: shownPlan?.Reason),
-            _ => new DeliveryIntentReturn(Refusal: refusal, Shown: shown, ShownReason: shownPlan?.Reason),
-        };
         uint request = toEditor ? 0 : NativePaste.Begin(openingCapture);
         try
         {
-            delivered = await engine.DeliverAsync(selected, intent, grant =>
+            delivered = await engine.DeliverAsync(press, refusal, grant =>
             {
                 if (!active || !IsCurrent(source, input))
                     return 0;
@@ -849,12 +797,10 @@ public sealed partial class PickerWindow : Window
                     SetSearchText("");
                     ShowCitation(null);
                 }
-                if (pasting || sent || screen?.KeepOpen == true)
-                {
-                    // Delivery gives the captured window focus. A pinned picker comes back unfocused.
-                    hidden = true;
-                    HidePopup(returnFocus: true, forDelivery: true);
-                }
+                // Delivery gives the captured window focus.
+                hidden = true;
+                reopen = grant.Reopen;
+                HidePopup(returnFocus: true, forDelivery: true);
                 return receipt;
             }, receipt => Task.Run(() => NativePaste.Paste(receipt, () => engine.Running)), closing.Token,
             async (grant, token) =>
@@ -878,7 +824,7 @@ public sealed partial class PickerWindow : Window
                 // The receipt offers Copy after an explicit refusal. A failed check
                 // never writes to the clipboard and never sends Ctrl+V.
                 return new DeliveryEffectWriteFailed();
-            }, started);
+            }, pressStarted);
         }
         catch (PickerRequestException refusalReply)
         {
@@ -895,7 +841,7 @@ public sealed partial class PickerWindow : Window
         finally
         {
             editorDelivering = false;
-            if (hidden && IsCurrent(source, input))
+            if (reopen && IsCurrent(source, input))
                 ReopenPinnedPicker();
         }
 
@@ -943,12 +889,14 @@ public sealed partial class PickerWindow : Window
     /// <summary>The engine sent the rows and left the highlighted citation to format next.</summary>
     private bool PreviewPending => !Practicing && shownState?.Screen.PreviewPending == true;
 
-    private async void Enqueue(Func<PickerEngine, Task> turn, PickerIntent? intent = null)
+    private async void Enqueue(Func<PickerEngine, Task> turn, PickerIntent? intent = null, bool next = false)
     {
         if (engine is null || closing.IsCancellationRequested)
             return;
 
-        if (turns.Last is { } tail && tail.Value.Intent is { } previous && intent?.ReplacesAdjacent(previous) == true)
+        if (next)
+            turns.AddFirst((turn, intent));
+        else if (turns.Last is { } tail && tail.Value.Intent is { } previous && intent?.ReplacesAdjacent(previous) == true)
             tail.Value = (turn, intent);
         else
             turns.AddLast((turn, intent));
@@ -990,9 +938,16 @@ public sealed partial class PickerWindow : Window
     {
         if (closing.IsCancellationRequested || source != libraryRevision)
             return;
+        // The library's arrival can answer a press after a later reply is already drawn.
+        if (Practicing || shownState is not { } shown || state.Revision >= shown.Revision)
+            DrawReply(state, source, input, restoreQuery);
+        // The first turn after this reply, so nothing queued behind it changes what was shown.
+        if (state.Deliver is { } press)
+            Enqueue(client => Deliver(client, source, press), next: true);
+    }
 
-        if (!Practicing && shownState is { } shown && state.Revision < shown.Revision)
-            return;
+    private void DrawReply(PickerState state, long source, long input, bool restoreQuery)
+    {
         bool noticeOpened = false;
         if (IsCurrent(source, input))
         {
@@ -1039,7 +994,6 @@ public sealed partial class PickerWindow : Window
             ApplyFrame(state.Screen.Size);
             if (state.Screen.Addition?.Review is { } review)
                 _ = ReviewAddition(review, source, input);
-
         }
         AnnounceState(state, noticeOpened);
     }
@@ -1316,7 +1270,6 @@ public sealed partial class PickerWindow : Window
         SetMode(PickerMode.Results);
         ClosePeek();
         catalog = null;
-        searchRefusal = null;
         CancelResultAnnouncement();
         ClearResults();
         ShowCitation(null);

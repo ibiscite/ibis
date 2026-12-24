@@ -445,13 +445,30 @@ fn return_saves_the_reviewed_addition_and_offers_undo() {
     assert!(!addition.save_label.is_empty());
     assert!(std::fs::read_to_string(&path).unwrap().is_empty());
 
+    // Clicking a reference is about that reference, not about the addition beside it.
+    let clicked = act(PickerIntent::Enter {
+        press: None,
+        shown: None,
+        variant: Default::default(),
+        copy: false,
+        seen: None,
+        clicked: review.highlight.clone(),
+        page: None,
+        run_action: true,
+    });
+    assert!(clicked.screen.addition.is_some());
+
     let saved = act(PickerIntent::Enter {
+        press: None,
+        shown: Some(clicked.revision),
+        variant: Default::default(),
+        copy: false,
         seen: review.highlight,
         clicked: None,
         page: None,
         run_action: true,
     });
-    assert!(!saved.deliver && saved.screen.addition.is_none());
+    assert!(saved.deliver.is_none() && saved.screen.addition.is_none());
     assert!(matches!(saved.screen.enter_action, Some(PickerEnterAction::Deliver)));
     assert_eq!(saved.screen.notice.unwrap().command, Some(PickerActionId::UndoLookup));
     assert!(
@@ -1196,7 +1213,12 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
     };
     assert_eq!(state.palette.unwrap().action, Some(command));
     assert!(server.requests.lock().unwrap().is_empty());
-    let mut state = picker.act(&engine, PickerIntent::RunPalette { item: None }).unwrap();
+    let mut state = picker
+        .act(
+            &engine,
+            serde_json::from_value(serde_json::json!({"intent":"enter","run_action":true})).unwrap(),
+        )
+        .unwrap();
     assert_eq!(state.query, "10.5555/lanterns");
     assert!(state.palette.is_none());
     if command == PickerActionId::AddReference {

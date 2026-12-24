@@ -8,7 +8,7 @@ use crate::{Cancellation, Engine, outputs};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
 use ibis_core::destination::CopyReason;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Instant, SystemTime};
 
 use super::actions::ScreenInput;
@@ -88,7 +88,16 @@ pub struct PickerSession {
     pub(super) has_last_citation: bool,
     scope: Option<PickerFormatScope>,
     held: Option<String>,
-    held_return: Option<(u64, Option<ItemRef>)>,
+    held_return: Option<enter::Press>,
+    /// Presses made on screens before this revision mean nothing any more.
+    presses_from: u64,
+    /// The last screen before the picker last closed.
+    closed_at: u64,
+    /// Why the last search or move was refused. What was typed ahead of the
+    /// answer meant other rows, so it is refused too until the shell shows these.
+    pub(super) refused: Option<EngineError>,
+    /// The screens a press may still name, newest last.
+    shown: VecDeque<enter::Shown>,
     query: String,
     last_search: String,
     palette_source_query: String,
@@ -267,6 +276,9 @@ impl PickerSession {
             surface,
             notices,
             next_occurrence: self.next_occurrence,
+            // A reload keeps what is on screen; closing has emptied this.
+            shown: std::mem::take(&mut self.shown),
+            closed_at: self.closed_at,
             ..Self::default()
         };
         if ready {
@@ -301,14 +313,12 @@ impl PickerSession {
             self.offer_clue(engine, source, &text, expires);
             state = self.state(engine);
         }
-        if let Some((press, seen)) = self.held_return.take() {
-            state.held_return = Some(press);
-            // A reload can leave a snapshot visible. Respect its seen row,
-            // but never run a recovery button or command that just appeared.
-            state.deliver = self.opening.ready()
-                && Self::can_enter(&state, seen)
-                && state.screen.preview.is_some()
-                && matches!(state.screen.enter_action, Some(PickerEnterAction::Deliver));
+        if let Some(press) = self.held_return.take()
+            && self.opening.ready()
+            // Never run a recovery button or command that just appeared.
+            && matches!(state.screen.enter_action, Some(PickerEnterAction::Deliver))
+        {
+            state.deliver = Self::delivery(&state, press);
         }
         state
     }
@@ -395,6 +405,10 @@ impl PickerSession {
         self.presentation.word_pane
     }
 
+    pub(super) fn keep_open(&self) -> bool {
+        self.surface.keep_open
+    }
+
     pub(super) fn captured_name(&self) -> Option<&str> {
         self.presentation.target_name.as_deref()
     }
@@ -455,6 +469,9 @@ impl PickerSession {
     }
 
     pub(super) fn delivery_closed(&mut self) {
+        if !self.surface.keep_open {
+            self.forget_shown();
+        }
         self.surface.close();
         self.announcements = Default::default();
         self.delivered();
@@ -540,6 +557,8 @@ impl PickerSession {
 
     pub(super) fn dismiss_at(&mut self, now: SystemTime) {
         self.held_return = None;
+        self.refused = None;
+        self.forget_shown();
         self.surface.close();
         self.notices.shown(None, Instant::now());
         self.clear_suggestion();
@@ -834,10 +853,6 @@ impl PickerSession {
         Ok(None)
     }
 
-    fn can_enter(state: &PickerState, seen: Option<ItemRef>) -> bool {
-        state.citation_decided || (seen.is_some() && seen == state.highlight)
-    }
-
     pub(super) fn observe_input(&mut self, intent: &PickerIntent) {
         if !intent.is_passive()
             && !matches!(
@@ -850,6 +865,25 @@ impl PickerSession {
             )
         {
             self.held_return = None;
+        }
+    }
+
+    pub(super) fn chooses_rows(intent: &PickerIntent) -> bool {
+        use PickerIntent::*;
+        matches!(
+            intent,
+            Type { .. } | ScreenText { .. } | ClearSearch | StartOver | Move { .. } | Highlight { .. }
+        )
+    }
+
+    pub(super) fn after_refusal(&self, intent: &PickerIntent) -> Result<(), EngineError> {
+        use PickerIntent::*;
+        match (self.refused, intent) {
+            (
+                Some(refused),
+                Add | Toggle { .. } | ToggleHighlighted | Move { .. } | Highlight { .. } | Enter { .. },
+            ) => Err(refused),
+            _ => Ok(()),
         }
     }
 
@@ -930,6 +964,7 @@ impl PickerSession {
                 if !accepts_query(&query) {
                     return Err(ErrorCode::BadInput.into());
                 }
+                self.presses_from = 0;
                 self.clear_suggestion();
                 self.palette_feedback = None;
                 self.notice_tip = None;
@@ -1004,24 +1039,29 @@ impl PickerSession {
             }
             Preview => {}
             Enter {
-                seen,
-                clicked: None,
-                page: None,
-                ..
-            } if self.opening.loading() && self.palette_input().is_none() => {
-                let mut state = self.state(engine);
-                if self.held_return.is_none() {
-                    self.held_return = Some((state.revision, seen));
-                    state.held_return = Some(state.revision);
-                }
-                return Ok(state);
-            }
-            Enter {
+                press,
+                shown,
+                variant,
+                copy,
                 seen,
                 clicked,
                 page,
                 run_action,
-            } => return self.enter(engine, seen, clicked, page, run_action),
+            } => {
+                let Some(press) = self.press(press, shown, variant, copy, seen) else {
+                    return Ok(self.state(engine));
+                };
+                if self.opening.loading()
+                    && self.palette_input().is_none()
+                    && clicked.is_none()
+                    && page.is_none()
+                    && variant != DeliveryVariant::ReferenceList
+                {
+                    self.held_return = Some(press);
+                    return Ok(self.state(engine));
+                }
+                return self.enter(engine, press, clicked, page, run_action);
+            }
             Move { step } => {
                 if self.palette_input().is_some() {
                     self.palette_highlight = moved(&self.palette_rows, self.palette_highlight.as_ref(), step);
@@ -1036,10 +1076,6 @@ impl PickerSession {
             }
             Add if self.palette_input().is_none() => self.add_pending(engine, false)?,
             Add => {}
-            RunPalette { item } if self.palette_input().is_some() => {
-                return self.run_palette(engine, item.as_ref());
-            }
-            RunPalette { .. } => {}
             CiteSuggestion => {
                 self.expire_suggestion();
                 if let Some(card) = self.suggestion_card.take() {
@@ -1190,39 +1226,6 @@ impl PickerSession {
                 self.palette_feedback = None;
                 self.online.reset();
                 self.search(engine)?;
-            }
-            ReferenceList => {
-                let list = self.reference_list(engine).ok_or(ErrorCode::BadInput)?;
-                let kind = self.reference_list_kind().ok_or(ErrorCode::BadInput)?;
-                self.save_selection_undo(Some(self.held.clone()));
-                self.query.clear();
-                self.palette_from_key = false;
-                self.palette_feedback = None;
-                self.online.reset();
-                self.search(engine)?;
-                self.clear_selection();
-                let language = self.language;
-                let row_details = self.choices.details;
-                let rows = list
-                    .items
-                    .iter()
-                    .filter_map(|id| super::row(list.snapshot.get(id)?, language, row_details))
-                    .map(|row| {
-                        (
-                            row,
-                            PickerDetails {
-                                form: (kind == ReferenceListKind::Bibliography)
-                                    .then_some(CitationForm::BibliographyOnly),
-                                ..PickerDetails::default()
-                            },
-                        )
-                    });
-                if kind == ReferenceListKind::Bibtex {
-                    self.held = Some(REFERENCE_LIST_RECORDS.into());
-                }
-                self.replace_added(rows);
-                self.keep_order = false;
-                self.prepared_reference_list = Some(list.epoch);
             }
             AssistantOutput { .. } => return Err(ErrorCode::BadInput.into()),
             Dismiss => self.dismiss_at(SystemTime::now()),
@@ -2418,7 +2421,7 @@ impl PickerSession {
         let added_label = (added > 1)
             .then(|| crate::catalogue::count_in(language, "picker-native-reference-count", added))
             .flatten();
-        PickerState {
+        let state = PickerState {
             announcement: None,
             revision: self.revision,
             query: self.query.clone(),
@@ -2434,8 +2437,7 @@ impl PickerSession {
             effect: None,
             citation: entries,
             citation_decided,
-            held_return: None,
-            deliver: false,
+            deliver: None,
             keep_order,
             can_keep_order: self.can_keep_order(),
             can_undo: self.undo.is_some(),
@@ -2445,7 +2447,9 @@ impl PickerSession {
             format_held: self.held.is_some(),
             forms: if self.is_editor() { Vec::new() } else { self.forms() },
             status,
-        }
+        };
+        self.note_shown(&state);
+        state
     }
 }
 
