@@ -730,26 +730,28 @@ impl Engine {
 
     /// Take up what the Library saved since a picker read its source, so one
     /// record answers in both. The new publication retires a source read that
-    /// began before it. `seen` is the last save this picker took up.
-    pub(crate) fn refresh_committed(&self, settings: &Path) -> Result<(), EngineError> {
+    /// began before it. Says whether that changed what the engine shows.
+    pub(crate) fn refresh_committed(&self, settings: &Path) -> Result<bool, EngineError> {
         let root = crate::settings::library_root(settings)?;
         let saved = {
             let mut registry = self.shared.sources.recover_lock();
             let saved = registry.watch.current(&root)?;
             if saved.is_none() || saved == registry.refreshed {
-                return Ok(());
+                return Ok(false);
             }
             saved
         };
+        let mut published = false;
         let local = LocalLibrary::connect(&root)?;
         if let Some(shown) = self.state()?.libraries.get(&local.id) {
             let snapshot = merge::committed(&local.db, &local.id)?;
             if shown.revision != snapshot.fingerprints().full {
                 self.publish_committed(&local.id, &snapshot, None, crate::sync::folder::health(&local.db)?)?;
+                published = true;
             }
         }
         self.shared.sources.recover_lock().refreshed = saved;
-        Ok(())
+        Ok(published)
     }
 
     /// Finish a chosen opening, including reads staged behind the picker's

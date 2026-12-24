@@ -1199,7 +1199,10 @@ fn the_library_window_hears_of_references_another_opening_saved() {
             picker.inner.finish_check();
         });
         let (_, changed, problem, titles) = window.window(true);
-        assert!(problem.is_none() && titles.contains(&"Invented harbour charts".to_owned()), "{titles:?}");
+        assert!(
+            problem.is_none() && titles.contains(&"Invented harbour charts".to_owned()),
+            "{titles:?}"
+        );
         assert!(changed);
         assert!(!window.window(true).1);
     });

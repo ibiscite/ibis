@@ -1944,7 +1944,8 @@ impl<'a> Connection<'a> {
         if open {
             self.last_known = None;
             self.rows_changed |= self.take_found(true);
-            self.engine.refresh_committed(&self.settings)?;
+            // A check saves what it read before it reports, so the rows can arrive here first.
+            self.rows_changed |= self.engine.refresh_committed(&self.settings)?;
             if !request.again {
                 // Unlike a picker opening, a visit is rare enough to always read a changed file.
                 self.next_full = None;
