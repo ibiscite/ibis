@@ -551,7 +551,8 @@ on endsRaised(r, caret)
       set f to field n of r
       if content of field code of f does not contain "ZOTERO_ITEM" then return false
       set resultEnd to end of content of result range of f
-      if resultEnd + 1 is not caret then return false
+      -- Right after Ibis cites, Word's cursor is still before the field's own end.
+      if caret is less than resultEnd or caret is greater than resultEnd + 1 then return false
       return (superscript of font object of (result range of f)) is true
     end tell
   end try
