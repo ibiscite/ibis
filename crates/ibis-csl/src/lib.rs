@@ -116,7 +116,8 @@ struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            memory_bytes: 128 * 1024 * 1024,
+            // Chicago notes with 3,000 citations take about 200 MB the first time.
+            memory_bytes: 512 * 1024 * 1024,
             stack_bytes: MAX_JS_STACK_BYTES,
             input_bytes: 4 * 1024 * 1024,
             output_bytes: 4 * 1024 * 1024,

@@ -119,6 +119,40 @@ fn a_page_that_ibid_stands_for_counts_as_printed() {
 }
 
 #[test]
+fn a_citation_in_the_text_between_two_notes_does_not_hide_the_page_ibid_stands_for() {
+    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (snapshot, mut request) = sample();
+    let output = ibis_csl::ResolvedOutput::new("civilta-italiana", None).unwrap();
+    request.output = OutputSpec::Csl {
+        style: "civilta-italiana".into(),
+    };
+    request.items[0].locator = Some(Locator {
+        term: LocatorTerm::Page,
+        value: "7".into(),
+    });
+    request.items = vec![request.items[0].clone(); 3];
+    let clusters = [(0, 1), (1, 0), (2, 2)].map(|(index, note)| ibis_csl::Cluster {
+        items: vec![index],
+        note,
+        unsorted: false,
+    });
+    let answer = Formatter::new()
+        .unwrap()
+        .submit_document(&snapshot, &request, &output, &clusters)
+        .unwrap()
+        .wait_document(|_, _| ())
+        .unwrap();
+    let ibis_csl::DocumentAnswer::Formatted(formatted) = answer else {
+        panic!("{answer:?}")
+    };
+    let last: String = formatted.citations[2].iter().map(|run| run.text.as_str()).collect();
+    assert_eq!(
+        (last.as_str(), formatted.unprinted_locators.as_slice()),
+        ("Ibid.", [].as_slice())
+    );
+}
+
+#[test]
 fn document_bibliographies_validate_editor_lists_as_well_as_authors() {
     let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let snapshot = library(&[json!({
