@@ -2117,6 +2117,10 @@ mod tests {
             },
         )));
         home.window.present();
+        // Typed words are the search at once: a list drawn right after a key must not bring back the words from before.
+        home.busy.set(true);
+        assert_eq!(home.library_words_typed("DNA"), "DNA");
+        home.busy.set(false);
         home.library.reading.set(true);
         home.render();
         assert!(home.page.last_child().unwrap().is::<adw::PreferencesGroup>());

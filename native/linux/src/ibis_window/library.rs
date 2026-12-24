@@ -252,11 +252,18 @@ impl Home {
         });
     }
 
+    #[cfg(test)]
+    pub(super) fn library_words_typed(self: &Rc<Self>, words: &str) -> String {
+        self.library_widgets().search.set_text(words);
+        self.library.query.replace(HomeLibraryQuery::default()).query
+    }
+
     fn library_widgets(self: &Rc<Self>) -> Widgets {
         let root = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
         let search = gtk::SearchEntry::new();
         let weak = Rc::downgrade(self);
-        search.connect_search_changed(move |entry| {
+        // At once, not after GTK's pause: the list can be drawn again in between, with the words from before.
+        search.connect_changed(move |entry| {
             if let Some(h) = weak.upgrade()
                 && !h.library.updating_search.get()
             {
