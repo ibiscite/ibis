@@ -340,12 +340,12 @@ private struct HomeDocumentView: View {
                     }
                     if !report.findings.isEmpty {
                         Section(words.needsAttention) {
-                            if let action = report.batch, case let .add(entries, file, _) = action.target {
+                            if let action = report.batch, let batch = action.batch {
                                 LabeledContent {
                                     HomeActionButton(store: store, action: action)
                                 } label: {
-                                    Text(URL(fileURLWithPath: file).lastPathComponent)
-                                    Text(entries.map(\.key).joined(separator: ", "))
+                                    Text(batch.name)
+                                    Text(batch.entries)
                                 }
                                 if let review = store.inlineReview() {
                                     ReviewChangesView(store: store, review: review, words: ReviewChangesWords(words)).id(review.id)

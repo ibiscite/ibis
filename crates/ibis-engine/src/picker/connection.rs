@@ -1122,15 +1122,16 @@ impl<'a> Connection<'a> {
                 Ok(receipt)
             }),
             ShellMethod::Bib => answer::<shell_methods::Bib>(params, |request| {
-                let engine = self.home.addition_engine(&request)?;
-                let result = engine
+                let change = self.home.change(request)?;
+                let result = change
+                    .engine
                     .as_ref()
                     .unwrap_or(&self.engine)
-                    .bib(&request, &Cancellation::default())?;
-                if let Some(outcome) = result.outcome(&request) {
+                    .bib(&change.request, &Cancellation::default())?;
+                if let Some(outcome) = result.outcome(&change.request) {
                     self.record_write(outcome)?;
                 }
-                Ok(result)
+                Ok(change.reply(crate::home::Words(crate::catalogue::language()), result))
             }),
             ShellMethod::ProjectUndo => answer::<shell_methods::ProjectUndo>(params, |request| {
                 let store = crate::write::Proposals::beside(&self.settings);

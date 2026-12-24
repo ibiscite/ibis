@@ -6,8 +6,8 @@ mod requests;
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
 use ibis_core::contract::home::{
-    HomeBrowseRequest, HomeJobRequest, HomeJobState, HomeLibraryOverview, HomeLibraryQuery, HomeLibraryView, HomeModel,
-    HomeOverviewRequest, HomeReadRequest, HomeStartRequest, HomeWork,
+    HomeBrowseRequest, HomeChange, HomeChangeResult, HomeJobRequest, HomeJobState, HomeLibraryOverview,
+    HomeLibraryQuery, HomeLibraryView, HomeModel, HomeOverviewRequest, HomeReadRequest, HomeStartRequest, HomeWork,
 };
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryId, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId,
@@ -469,11 +469,8 @@ impl Stream {
         self.request_system_reference_change(change)
     }
 
-    /// Check, preview, make or undo a change to a `.bib` file.
-    pub fn bib(
-        &mut self,
-        request: &ibis_engine::request::BibRequest,
-    ) -> io::Result<ibis_engine::write::bibtools::BibResult> {
+    /// Preview, make or undo a change the window offers to a `.bib` file.
+    pub fn bib(&mut self, request: &HomeChange) -> io::Result<HomeChangeResult> {
         self.request_bib_run(request)
     }
 

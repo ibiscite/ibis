@@ -194,7 +194,7 @@ try
         is not HomeResultReport { Report.Saved: var saved } || saved != output || !File.Exists(output))
         throw new Exception("Missing reading list.");
 
-    // Pass the engine's nested fix straight back through the generated Bib request.
+    // Pass the offer in the engine's nested fix, then each reply's own request, straight back.
     string library = Path.Combine(home.FullName, "library.bib");
     string refs = Path.Combine(home.FullName, "refs.bib");
     string document = Path.Combine(home.FullName, "draft.tex");
@@ -204,13 +204,12 @@ try
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
     var job = await engine.RunHomeAsync(new HomeWorkOpenDocument(document), timeout.Token, library);
     if (job.Result is not HomeResultReport { Report: var report }
-        || report.Findings.Select(f => f.Action).SingleOrDefault(a => a?.Target is HomeTargetAdd)
-            is not { Target: HomeTargetAdd { Entries: [var entry] } add } action)
+        || report.Findings.Select(f => f.Action).SingleOrDefault(a => a?.Target is HomeTargetChange)
+            is not { Target: HomeTargetChange { Recheck: var recheck, Offer: var fix } } || recheck != document)
         throw new Exception($"Missing Add action in document report: {job.Status}");
-    var request = new BibRequestAdd([new CitedAs(new ItemSelectorId(entry.Item), entry.Key)], add.File, Revision: action.Revision);
-    if (await engine.BibRunAsync(request, token) is not BibResultPreview review
-        || await engine.BibRunAsync(request with { Apply = review.Changes.Confirm }, token) is not BibResultApplied { Undo: { } undo }
-        || await engine.BibRunAsync(new BibRequestUndo(add.File, undo), token) is not BibResultUndone)
+    if (await engine.BibRunAsync(new HomeChangeOffered(fix), token) is not HomeChangeResultPreview review
+        || await engine.BibRunAsync(review.Apply, token) is not HomeChangeResultApplied { Undo: { } undo }
+        || await engine.BibRunAsync(undo, token) is not HomeChangeResultUndone)
         throw new Exception("Expected Preview, Applied and Undone replies.");
     engine.Dispose();
     if (File.ReadAllBytes(pack.Path).Length == 0)
@@ -396,21 +395,27 @@ static void CheckTaggedReplies()
           "cancellable":false,"id":1,"running":false,"status":"Done","result":{
           "report":{"files":[],"message":"Check","findings":[
             {"kind":"citation","text":"Rename","action":{
-              "revision":1,"consent":"review","label":"Use new","label_id":"home-fix-rename","help":"Use new",
-              "target":{"after":"new","before":"old","from":"old","line":1,"path":"draft.tex","to":"new","command":"{{{fix}}}"}
+              "label":"Use new","label_id":"home-fix-rename","help":"Use new",
+              "line":{"before":"old","after":"new"},
+              "target":{"clears_report":true,"offer":{"revision":7,"number":2},"command":"{{{fix}}}"}
             }}
           ]},"outcome":"{{{outcome}}}"}},"kind":"job"}}
         """;
-    var change = JsonSerializer.Deserialize(Report("report", "rename"), EngineReader.For<Change>());
+    var change = JsonSerializer.Deserialize(Report("report", "run"), EngineReader.For<Change>());
     if (change?.Event is not EventJob { Job.Result: HomeResultReport {
-        Report.Findings: [{ Action.Target: HomeTargetRename { From: "old", To: "new" } }] } })
-        throw new Exception("Expected a nested rename with both tags last.");
+        Report.Findings: [{ Action: { Line.After: "new", Target: HomeTargetRun { Offer: { Revision: 7, Number: 2 } } } }] } })
+        throw new Exception("Expected a nested fix with both tags last.");
 
-    foreach (string json in new[] { """{"outcome":"checked","findings":[]}""", """{"findings":[],"outcome":"checked"}""" })
-        if (JsonSerializer.Deserialize(json, EngineMethods.BibRun.Reply) is not BibResultChecked { Findings: [] })
+    const string applied = """
+        "changes":{"presentation":"inline","file":"a.bib","summary":"","apply":"","destructive":false,"entries":[],"diff":"","confirm":"c"},
+        "undo":{"path":"a.bib","token":"t","action":"undo"}
+        """;
+    foreach (string json in new[] { $$"""{"outcome":"applied",{{applied}}}""", $$"""{{{applied}},"outcome":"applied"}""" })
+        if (JsonSerializer.Deserialize(json, EngineMethods.BibRun.Reply)
+            is not HomeChangeResultApplied { Undo: HomeChangeUndo { Path: "a.bib" } })
             throw new Exception("The position of the result tag changed the reply.");
 
-    foreach (string invalid in new[] { Report("unknown", "rename"), Report("report", "unknown") })
+    foreach (string invalid in new[] { Report("unknown", "run"), Report("report", "unknown") })
     {
         try { JsonSerializer.Deserialize(invalid, EngineReader.For<Change>()); }
         catch (JsonException) { continue; }

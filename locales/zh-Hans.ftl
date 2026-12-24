@@ -1629,6 +1629,7 @@ home-cited = 已引用
 home-choose-document = 选择文稿…
 home-drop-document = 将 Word、OpenDocument、Markdown、LaTeX 或 Quarto 文件拖放到这里。
 home-report-changed = 此报告已过时。请重新检查文档。
+home-bib-damaged-at = 无法读取第 { $line } 行的条目，Ibis 未更改文件。请修复后重试。
 home-check-document-help = 检查本文档的引文并查找问题。
 home-reveal-file-help = 在所在文件夹中选中文档。
 home-open-link-help = 在浏览器中打开链接。

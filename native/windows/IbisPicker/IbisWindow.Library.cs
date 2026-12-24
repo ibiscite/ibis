@@ -7,7 +7,7 @@ namespace IbisPicker;
 public sealed partial class IbisWindow
 {
     private HomeLibraryOverview? overview;
-    private string? BibFile => overview?.Actions.Select(action => action.Target).OfType<HomeTargetTidyFile>().FirstOrDefault()?.Path;
+    private string? BibFile => overview?.Bibliography;
 
     private async void LibraryRefreshClicked(object sender, RoutedEventArgs args) => await RunAsync(ReadLibraryAsync);
 
@@ -111,16 +111,22 @@ public sealed partial class IbisWindow
         LibraryReport.Visibility = Visibility.Visible;
         FrameworkElementAutomationPeer.CreatePeerForElement(LibraryReportMessage)
             ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-        if (report.FixesFile is { } path && report.Fixes is { Length: > 0 } fixes)
-            await PreviewAsync(client, apply => new BibRequestFix(path, Apply: apply, Set: fixes));
+        if (report.Fixes is { } fixes)
+            await PreviewAsync(client, fixes);
     }
 
-    private Task PreviewLibraryAsync(PickerEngine client, HomeAction action, BibRequestFix request)
+    private async Task PreviewLibraryAsync(PickerEngine client, HomeAction action, HomeOffer offer)
     {
         ClearLibraryReport();
         LibraryReportMessage.Text = action.Label;
         LibraryReportNote.Visibility = Visibility.Collapsed;
         LibraryReport.Visibility = Visibility.Visible;
-        return PreviewAsync(client, apply => request with { Apply = apply });
+        try { await PreviewAsync(client, offer); }
+        catch (PickerRequestException)
+        {
+            // This tool may no longer be on offer: read them again.
+            await ReadOverviewAsync(client);
+            throw;
+        }
     }
 }

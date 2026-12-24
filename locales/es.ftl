@@ -1287,6 +1287,7 @@ home-cited = Referencias citadas
 home-choose-document = Elegir documento…
 home-drop-document = Suelta aquí un archivo de Word, OpenDocument, Markdown, LaTeX o Quarto.
 home-report-changed = Este informe está desactualizado. Vuelve a comprobar el documento.
+home-bib-damaged-at = No se puede leer la entrada de la línea { $line }. Ibis deja el archivo intacto. Corrige la entrada y vuelve a intentarlo.
 home-check-document-help = Comprueba las citas y busca problemas en este documento.
 home-reveal-file-help = Selecciona el documento en su carpeta.
 home-open-link-help = Abre el enlace en el navegador.
