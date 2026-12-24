@@ -18,12 +18,15 @@ LIBRARY_NOTES = "An invented note about lantern light on orchard rows."
 
 def controls(driver, process, read):
     def owns_foreground(window):
-        return window and driver.foreground() == window and driver.owner(window) == process.pid
+        front = driver.foreground()
+        # An open menu can have a window of its own; the file dialog is one the window waits for.
+        menu = front != window and driver.kind(front) != "#32770" and driver.user32.GetAncestor(front, 3) == window
+        return window and (front == window or menu) and driver.owner(window) == process.pid
 
     def require_foreground(window):
         if not owns_foreground(window):
             front = driver.foreground()
-            whose = f"Ibis's {driver.title(front)!r}, not {driver.title(window)!r}," if driver.owner(front) == process.pid else driver.kind(front) or "no window"
+            whose = f"Ibis's {driver.title(front)!r} ({driver.kind(front)}), not {driver.title(window)!r}," if driver.owner(front) == process.pid else driver.kind(front) or "no window"
             raise check.Refused(f"The check stopped before acting on a window outside Ibis: {whose} was in front")
 
     def press(window, *keys):
