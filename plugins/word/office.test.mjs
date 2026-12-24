@@ -29,6 +29,17 @@ function ibis(params) {
   return fields(executable, ["--file", library], params);
 }
 
+const asked = new Map();
+
+/** Ibis's own answer, asked for once: a test that repeats a change starts no new process each time. */
+async function once(ask, params) {
+  const question = `${ask.name} ${JSON.stringify(params)}`;
+  if (!asked.has(question)) asked.set(question, await ask(params));
+  return structuredClone(asked.get(question));
+}
+const ibisOnce = (params) => once(ibis, params);
+const planOnce = (request) => once(placement, request);
+
 test("a bibliography mentioning ZOTERO_ITEM is never moved into a note", async () => {
   const fields = [{ id: "b1", code: ' ADDIN ZOTERO_BIBL {"custom":["ZOTERO_ITEM"]} CSL_BIBLIOGRAPHY ', note: 0 }];
   const doc = {
@@ -64,7 +75,8 @@ async function lookup(params) {
   return JSON.parse(stdout).data;
 }
 
-const document = (context) => wordDocument(context, (request) => call(executable, [], "placement", request));
+const placement = (request) => call(executable, [], "placement", request);
+const document = (context, plan = placement) => wordDocument(context, plan);
 
 // Word's object model, as far as office.mjs uses it. The main text is a list
 // of fields and note references; the selection is a place in that list.
@@ -1041,10 +1053,11 @@ test("a note someone writes in while Ibis plans the move is left alone", async (
 /** A document with two citations, one of them after a bracket, and a list, in APA. */
 async function cited() {
   const word = new Word();
+  const cite = (key) => run("insert", { style: "apa", key }, document(word.context, planOnce), ibisOnce);
   word.type("Lanterns light the way");
-  await apa(word, "insert", { key: "fen2023" });
+  await cite("fen2023");
   word.type(" and clouds gather (");
-  await apa(word, "insert", { key: "vale2024" });
+  await cite("vale2024");
   return word;
 }
 
@@ -1056,8 +1069,8 @@ test("a restyle that loses Ibis at any question leaves the document as it was", 
     const word = await cited();
     const before = word.texts();
     let left = answers;
-    const dying = (params) => left-- > 0 ? ibis(params) : Promise.reject(new Error("Ibis is gone"));
-    const done = run("refresh", NOTES, document(word.context), dying);
+    const dying = (params) => left-- > 0 ? ibisOnce(params) : Promise.reject(new Error("Ibis is gone"));
+    const done = run("refresh", NOTES, document(word.context, planOnce), dying);
     if (answers === 2) {
       await done; // One answer names the moves, the other is the whole change.
       assert.equal(word.main.filter((item) => item.notes).length, 2);
@@ -1076,7 +1089,7 @@ test("a restyle that Word stops at any point is undone, finished or says how to 
     const before = word.texts();
     let left = syncs;
     word.context.sync = async () => { if (left-- === 0) throw new Error("Word is busy"); };
-    const error = await run("refresh", NOTES, document(word.context), ibis).then(() => null, (error) => error);
+    const error = await run("refresh", NOTES, document(word.context, planOnce), ibisOnce).then(() => null, (error) => error);
     if (!error) {
       assert.equal(word.main.filter((item) => item.notes).length, 2);
       if (left >= 0) break;
