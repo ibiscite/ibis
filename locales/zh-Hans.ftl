@@ -3023,6 +3023,7 @@ mcp-error-citation-format = 此格式导出记录或 Zotero 标记。请选择�
 mcp-proposed-output = 提案正在 Ibis 选取器中等待用户审阅。
 mcp-error-paused = AI 访问已暂停。请在 Ibis 设置中恢复。
 mcp-error-search-disabled = 此助手的“搜索和引用”已关闭。
+mcp-error-outputs-disabled = 在 Ibis 设置中，此 AI 应用的“提议插入和导出”已关闭。
 mcp-error-keep-order = keep_order 必须为 true 或 false。
 mcp-error-quotation = quotation 必须为 true 或 false。
 mcp-error-omit-author = omit_author 必须为 true 或 false。

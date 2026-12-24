@@ -3338,6 +3338,7 @@ mcp-error-citation-format = يصدّر هذا التنسيق سجلات أو ع�
 mcp-proposed-output = ينتظر الاقتراح المراجعة في منتقي Ibis.
 mcp-error-paused = وصول الذكاء الاصطناعي متوقف مؤقتًا. استأنفه في إعدادات Ibis.
 mcp-error-search-disabled = البحث والاستشهاد معطّلان لهذا المساعد.
+mcp-error-outputs-disabled = «اقتراح الإدراجات والتصديرات» معطّل لتطبيق الذكاء الاصطناعي هذا في إعدادات Ibis.
 mcp-error-keep-order = يجب أن تكون قيمة keep_order إما true أو false.
 mcp-error-quotation = يجب أن تكون قيمة quotation إما true أو false.
 mcp-error-omit-author = يجب أن تكون قيمة omit_author إما true أو false.

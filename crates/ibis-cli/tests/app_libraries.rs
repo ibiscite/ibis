@@ -90,8 +90,7 @@ fn save_library_edits() {
         return;
     }
     let loaded = ibis_sources::load_file(Path::new(&file)).unwrap();
-    library.import(&loaded, &Default::default()).unwrap();
-    let snapshot = library.engine().snapshot().unwrap();
+    let snapshot = library.connected(&loaded).unwrap();
     let row = &snapshot.objects()[0];
     let mut fields = row.object.as_record().unwrap().csl.clone();
     fields.insert("title".into(), json!("Invented Star Atlas"));

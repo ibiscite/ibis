@@ -4,10 +4,11 @@
 use super::*;
 use crate::library::{
     identity::random_id,
-    merge::{self, Base, Offer},
+    merge::{self, Base, Offer, entry_name},
     store::{LocalLibrary, commit, read_objects, unavailable},
 };
 use ibis_core::identifier::record_doi;
+use ibis_core::same_paper::Description;
 use rusqlite::{TransactionBehavior, params};
 use std::collections::HashMap;
 
@@ -78,6 +79,8 @@ struct Entry<'a> {
     encoded: String,
     digest: String,
     doi: Option<String>,
+    /// All its fields, as `LoadedLibrary::entries` has them.
+    said: Option<&'a Fingerprint>,
 }
 
 /// How an entry is recognized as a reference Ibis already has, surest first.
@@ -98,6 +101,11 @@ enum Recognized {
     Rehomed,
     /// The same key and contents in a file that has moved.
     Moved,
+    /// The person's own reference was added from an entry that said the same in
+    /// every field, nothing was changed in Ibis since, and it answers to this key.
+    Same,
+    /// The same, under another key.
+    Alike,
     /// Two files can cite one work by two keys, so a reference from another
     /// file is only this one if it goes by the same key there.
     Doi,
@@ -112,11 +120,6 @@ fn replaced(base: &Base, record: &Record, entry: &Entry) -> bool {
             .is_some_and(|(old, new)| !old.eq_ignore_ascii_case(new))
     };
     changed(base.doi()) && changed(doi(record)) && base.title() != entry.incoming.title()
-}
-
-/// The name a `.bib` entry goes by, from the identity its reader gives it.
-fn entry_name(external: &str) -> &str {
-    external.strip_prefix("record:").unwrap_or(external)
 }
 
 /// The name the library remembers a chosen source by.
@@ -139,8 +142,8 @@ impl LocalLibrary {
         self.publish(merge::committed(&self.db, &self.id)?)
     }
 
-    #[cfg(test)]
-    pub(crate) fn connected(&mut self, source: &LoadedLibrary) -> Result<Snapshot, EngineError> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn connected(&mut self, source: &LoadedLibrary) -> Result<Snapshot, EngineError> {
         Ok(self
             .ingest(source, LibraryView::App, &Cancellation::default())?
             .snapshot)
@@ -160,7 +163,7 @@ impl LocalLibrary {
             let name = entry_name(external);
             source.cut_short || source.damaged_keys.contains_key(name) || source.duplicate_keys.contains_key(name)
         };
-        self.apply(&source.snapshot, file, view, unread, cancel)
+        self.apply(&source.snapshot, file, view, unread, &source.entries, cancel)
     }
 
     /// Only the app commits an observation. Read-only views include unimported rows.
@@ -170,6 +173,7 @@ impl LocalLibrary {
         file: Option<&LibraryId>,
         view: LibraryView,
         unread: impl Fn(&str) -> bool,
+        said: &HashMap<String, Fingerprint>,
         cancel: &Cancellation,
     ) -> Result<Imported, EngineError> {
         let private = file.is_none();
@@ -256,6 +260,18 @@ impl LocalLibrary {
                 }
             }
         }
+        // What the entry said that each of the person's own was added from.
+        let mut added: HashMap<usize, String> = HashMap::new();
+        if !private {
+            let mut stmt = tx.prepare("SELECT item, said FROM imported").map_err(unavailable)?;
+            let rows = stmt
+                .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))
+                .map_err(unavailable)?;
+            for row in rows {
+                let (item, said) = row.map_err(unavailable)?;
+                added.insert(*ids.get(&item).ok_or(ErrorCode::SourceUnavailable)?, said);
+            }
+        }
         // A reference from another source is away, so its keys are free here.
         let borrowed: HashMap<String, bool> = tx
             .prepare("SELECT item, gone FROM source_items")
@@ -297,8 +313,24 @@ impl LocalLibrary {
                 doi: (!private && view != LibraryView::Reader)
                     .then(|| doi(observed))
                     .flatten(),
+                said: said.get(&observed.id.key),
             });
         }
+        // The one that an entry can be. A merged one stays merged. One in the
+        // Trash is not in its way.
+        let mut own: HashMap<&str, Option<usize>> = HashMap::new();
+        for (&index, said) in &added {
+            let id = objects[index].id();
+            if !review.set_aside(id) || review.redirects.contains_key(id) {
+                own.entry(said).and_modify(|one| *one = None).or_insert(Some(index));
+            }
+        }
+        let mut saying: HashMap<&str, usize> = HashMap::new();
+        for said in entries.iter().filter_map(|entry| entry.said) {
+            *saying.entry(said.as_str()).or_default() += 1;
+        }
+        let mine = |object: &LibraryObject| !private && !borrowed.contains_key(&object.id().key);
+        let mine: Vec<bool> = objects.iter().map(mine).collect();
         let mut matched: Vec<Option<usize>> = vec![None; entries.len()];
         for way in [
             Recognized::Unchanged,
@@ -306,6 +338,8 @@ impl LocalLibrary {
             Recognized::Linked,
             Recognized::Rehomed,
             Recognized::Moved,
+            Recognized::Same,
+            Recognized::Alike,
             Recognized::Doi,
         ] {
             cancel.check()?;
@@ -335,6 +369,16 @@ impl LocalLibrary {
                         None => None,
                     },
                     Recognized::Moved => known(false, &id.key),
+                    Recognized::Same | Recognized::Alike => entry
+                        .said
+                        .filter(|said| matches!(way, Recognized::Same) || saying[said.as_str()] == 1)
+                        .and_then(|said| own.get(said.as_str()).copied().flatten())
+                        .filter(|index| {
+                            objects[*index].as_record().is_some_and(|record| {
+                                entry.incoming.is(record)
+                                    && (matches!(way, Recognized::Alike) || record.answers_to(entry_name(&id.key)))
+                            })
+                        }),
                     Recognized::Doi => {
                         let mut owners: Vec<_> = entry.doi.iter().filter_map(|doi| dois.get(doi)).flatten().collect();
                         owners.retain(|index| {
@@ -346,6 +390,12 @@ impl LocalLibrary {
                                         .get(*index)
                                         .is_some_and(|names| names.contains(entry_name(&id.key))))
                                 && !review.set_aside(objects[**index].id())
+                                // A book and its chapters can share a DOI. A
+                                // file that named it before may correct it.
+                                && (names.contains_key(*index)
+                                    || objects[**index].as_record().is_some_and(|record| {
+                                        !Description::of(&record.csl).contradicts(&Description::of(&entry.observed.csl))
+                                    }))
                         });
                         if owners.len() > 1 {
                             owners.retain(|index| !review.away.contains(objects[**index].id()));
@@ -353,12 +403,36 @@ impl LocalLibrary {
                         (owners.len() == 1).then(|| *owners[0])
                     }
                 };
-                if let Some(index) = found.filter(|index| !linked.contains_key(index)) {
+                // A person's own reference is the entry only while that says what
+                // it said when it was added. Where Ibis never knew that, or has
+                // lost it, the entry must show that it is the same work.
+                // A merged one is the entry only while that says the very same.
+                let still = |index: usize| {
+                    let merged = !private && review.redirects.contains_key(objects[index].id());
+                    if !mine[index] && !merged {
+                        return true;
+                    }
+                    if let Some(before) = added.get(&index) {
+                        return entry.said.is_some_and(|said| said.as_str() == before);
+                    }
+                    let exact = bases.get(&index) == Some(&entry.encoded)
+                        || matches!(way, Recognized::Renamed | Recognized::Moved);
+                    exact
+                        || !merged
+                            && objects[index].as_record().is_some_and(|record| {
+                                entry.incoming.is(record)
+                                    || doi(record).is_some_and(|own| Some(own) == doi(entry.observed))
+                                        && !Description::of(&record.csl)
+                                            .contradicts(&Description::of(&entry.observed.csl))
+                            })
+                };
+                if let Some(index) = found.filter(|index| !linked.contains_key(index) && still(*index)) {
                     linked.insert(index, id.clone());
                     *matched = Some(index);
                 }
             }
         }
+        let unnamed: HashSet<String> = HashSet::new();
         let mut fresh = Vec::new();
         for (entry, matched) in entries.into_iter().zip(matched) {
             cancel.check()?;
@@ -372,13 +446,20 @@ impl LocalLibrary {
             let mut record = if let Some(index) = matched {
                 let mut record = objects[index].as_record().ok_or(ErrorCode::SourceUnavailable)?.clone();
                 let base = bases.remove(&index);
+                let same = links.get(&observed.id) == Some(&index);
                 // In the Trash, merged or waiting for a choice. Its news is
-                // taken up once that is undone.
+                // taken up once that is undone. What a merged one goes by in
+                // the file finds the one that was kept.
                 if review.set_aside(&record.id) {
+                    if !private && !read_only && !same && review.redirects.contains_key(&record.id) {
+                        fresh.push((&observed.id, record.id.key, base.unwrap_or(encoded), None));
+                    }
                     continue;
                 }
-                unchanged = !private && base.as_ref() == Some(&encoded) && links.get(&observed.id) == Some(&index);
-                if let Some(base) = base.or_else(|| moved.remove(&(index, observed.id.key.clone())).flatten()) {
+                unchanged = !private && same && base.as_ref() == Some(&encoded);
+                if !mine[index]
+                    && let Some(base) = base.or_else(|| moved.remove(&(index, observed.id.key.clone())).flatten())
+                {
                     incoming.apply(&mut record, &serde_json::from_str(&base).map_err(unavailable)?);
                 }
                 record
@@ -398,7 +479,13 @@ impl LocalLibrary {
             if private {
                 keys.assign_shared(&mut record, observed)?;
             } else {
-                keys.assign(&mut record, observed, matched.and_then(|index| names.get(&index)))?;
+                // The person's own goes by the key it has.
+                let named = |index| names.get(&index).filter(|_| !mine[index]);
+                keys.assign(
+                    &mut record,
+                    observed,
+                    matched.map(|index| named(index).unwrap_or(&unnamed)),
+                )?;
             }
             let index = matched.unwrap_or(objects.len());
             if read_only {
@@ -487,6 +574,25 @@ impl LocalLibrary {
                 .map(|(_, &index)| objects[index].id().key.as_str())
                 .collect();
             let lost: HashSet<_> = bases.keys().map(|&index| objects[index].id().key.as_str()).collect();
+            // One of the person's own is no longer in the file once its entry is
+            // gone. If that said something else, it is not from there at all.
+            if keep && !private {
+                for (external, &index) in &links {
+                    let id = objects[index].id();
+                    if !refs.contains_key(id) && !borrowed.contains_key(&id.key) && !unread(&external.key) {
+                        tx.execute(
+                            "UPDATE source_links SET external=item WHERE source=?1 AND item=?2",
+                            params![external.library.as_str(), id.key],
+                        )
+                        .map_err(unavailable)?;
+                    }
+                }
+                tx.execute(
+                    "DELETE FROM source_links WHERE external=item AND item IN (SELECT item FROM imported)",
+                    [],
+                )
+                .map_err(unavailable)?;
+            }
             let mut away = BTreeSet::new();
             for (item, before) in borrowed {
                 let id = ItemRef {
@@ -508,7 +614,11 @@ impl LocalLibrary {
                 merge::connect(&tx, Some(file.map_or(merge::ZOTERO, LibraryId::as_str)))?;
             }
             // Again, because a saved entry changes who answers to a key.
-            merge::Review::reviewed(&tx, &objects, away)?
+            let here = refs.iter().map(|(id, external)| {
+                let name = if private { "" } else { entry_name(&external.key) };
+                (id.clone(), name.to_owned())
+            });
+            merge::Review::reviewed(&tx, &objects, away, here.collect())?
         };
         let mut command = CommandView::default();
         let mut snapshot = merge::offered(
@@ -603,13 +713,32 @@ impl CommandView {
             .filter(|row| !active.contains(row.object.id()))
             .map(|row| row.object.clone())
             .collect();
+        // A key finds the chosen library's own entry, also before the app has
+        // read it, as [`merge::Review`] decides afterwards.
+        let stated: HashSet<_> = rows
+            .iter()
+            .filter_map(LibraryObject::as_record)
+            .flat_map(|record| &record.citation_keys)
+            .map(|key| key.value.to_ascii_lowercase())
+            .collect();
         for row in local.objects() {
-            if view == LibraryView::Granted && !refs.contains_key(row.object.id()) {
+            let entry = refs.get(row.object.id());
+            let ours = entry.is_none();
+            if view == LibraryView::Granted && ours {
                 continue;
             }
-            rows.push(translate(row.object.clone(), |id| {
-                Some(refs.get(id).unwrap_or(id).clone())
-            }));
+            let mut object = translate(row.object.clone(), |id| Some(refs.get(id).unwrap_or(id).clone()));
+            // Also one from the file, by a key that this gives to another entry
+            // now. In Zotero two items can share one.
+            let name = entry.map(|entry| entry.key.strip_prefix("record:"));
+            if let LibraryObject::Record(record) = &mut object
+                && name != Some(None)
+            {
+                let free = |key: &str| name == Some(Some(key)) || !stated.contains(&key.to_ascii_lowercase());
+                record.citation_keys.retain(|key| free(&key.value));
+                record.aliases.retain(|key| free(key));
+            }
+            rows.push(object);
         }
         let snapshot = Snapshot::new(rows).map_err(unavailable)?;
         for original in source.objects() {
@@ -753,6 +882,15 @@ impl Engine {
             .unwrap_or_else(|| id.clone())
     }
 
+    /// What each entry of the open `.bib` said when it was read, by its key.
+    pub(crate) fn entries_said(&self) -> HashMap<String, Fingerprint> {
+        let registry = self.shared.sources.recover_lock();
+        let entries = registry.slots.values().flat_map(|slot| &slot.loaded.entries);
+        entries
+            .map(|(external, said)| (entry_name(external).to_owned(), said.clone()))
+            .collect()
+    }
+
     pub fn open_chosen(
         &self,
         settings: &Path,
@@ -869,7 +1007,7 @@ impl Engine {
             let before = others(&local)?;
             let imported = match slot {
                 Some(slot) => local.ingest(&slot.loaded, view, cancel)?,
-                None => local.apply(&provider(&state)?, None, view, |_| false, cancel)?,
+                None => local.apply(&provider(&state)?, None, view, |_| false, &HashMap::new(), cancel)?,
             };
             command = imported.command;
             let mut snapshot = imported.snapshot;
@@ -1156,10 +1294,7 @@ mod tests {
         let mut import = |first: &str, second: &str| {
             let text = format!("@book{{{first},title={{Tides}}}}\n@book{{{second},title={{Lanterns}}}}");
             std::fs::write(&path, text).unwrap();
-            library
-                .import(&ibis_sources::load_file(&path).unwrap(), &Cancellation::default())
-                .unwrap();
-            let shown = library.engine().snapshot().unwrap();
+            let shown = library.connected(&ibis_sources::load_file(&path).unwrap()).unwrap();
             [first, second].map(|key| {
                 let id = shown.unique_key_owner(key).unwrap();
                 let record = shown.get(id).unwrap().object.as_record().unwrap();
@@ -1181,16 +1316,12 @@ mod tests {
         let moved = home.path().join("new.bib");
         let import = |library: &mut LocalLibrary, path: &Path, title: &str| {
             std::fs::write(path, format!("@book{{tide,title={{{title}}},doi={{10.1234/tide}}}}")).unwrap();
-            library
-                .import(&ibis_sources::load_file(path).unwrap(), &Cancellation::default())
-                .unwrap();
+            library.connected(&ibis_sources::load_file(path).unwrap()).unwrap()
         };
-        import(&mut library, &original, "First");
-        let before = library.engine().snapshot().unwrap();
+        let before = import(&mut library, &original, "First");
         let id = before.unique_key_owner("tide").unwrap();
         std::fs::rename(&original, &moved).unwrap();
-        import(&mut library, &moved, "Revised");
-        let after = library.engine().snapshot().unwrap();
+        let after = import(&mut library, &moved, "Revised");
         assert_eq!(after.objects().len(), 1);
         assert_eq!(
             after.get(id).unwrap().object.as_record().unwrap().csl["title"],
@@ -1250,7 +1381,14 @@ mod tests {
         let mut read = |objects: Vec<LibraryObject>| {
             let seen = Snapshot::new(objects).unwrap();
             let library = library
-                .apply(&seen, None, LibraryView::App, |_| false, &Cancellation::default())
+                .apply(
+                    &seen,
+                    None,
+                    LibraryView::App,
+                    |_| false,
+                    &HashMap::new(),
+                    &Cancellation::default(),
+                )
                 .unwrap();
             library.snapshot
         };
@@ -1287,7 +1425,14 @@ mod tests {
             let external: Vec<_> = objects.iter().map(|object| object.id().clone()).collect();
             let seen = Snapshot::new(objects).unwrap();
             let read = library
-                .apply(&seen, None, LibraryView::App, |_| false, &Cancellation::default())
+                .apply(
+                    &seen,
+                    None,
+                    LibraryView::App,
+                    |_| false,
+                    &HashMap::new(),
+                    &Cancellation::default(),
+                )
                 .unwrap();
             assert_eq!(read.snapshot.objects().len(), external.len());
             let local = |external| {

@@ -3200,6 +3200,7 @@ mcp-error-citation-format = この形式はレコードかZoteroマーカーを�
 mcp-proposed-output = 提案はIbisピッカーでユーザーの確認を待っています。
 mcp-error-paused = AIアクセスは一時停止中です。Ibisの設定で再開してください。
 mcp-error-search-disabled = このアシスタントの検索と引用はオフです。
+mcp-error-outputs-disabled = このAIアプリの「引用の挿入や書き出しを提案」はIbisの設定でオフになっています。
 mcp-error-keep-order = keep_orderにはtrueまたはfalseを指定してください。
 mcp-error-quotation = quotationにはtrueまたはfalseを指定してください。
 mcp-error-omit-author = omit_authorにはtrueまたはfalseを指定してください。

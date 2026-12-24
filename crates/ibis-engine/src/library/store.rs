@@ -71,7 +71,7 @@ const TRIGGERS: [&str; 2] = ["highlights_go", "anchors_go"];
 
 /// Every table in the library. Nothing else creates one, so a new table has to
 /// say here whether a backup keeps it.
-pub(super) const TABLES: [(&str, Kept, &str); 14] = [
+pub(super) const TABLES: [(&str, Kept, &str); 15] = [
     (
         "preferred_pdfs",
         Kept::Rows,
@@ -122,6 +122,13 @@ pub(super) const TABLES: [(&str, Kept, &str); 14] = [
         "source_items",
         Kept::Sources,
         "item TEXT PRIMARY KEY NOT NULL REFERENCES objects(id) ON DELETE CASCADE, gone INTEGER NOT NULL",
+    ),
+    // What the `.bib` entry said that a person's own reference was added from, in
+    // all its fields. Its file may be chosen as the library later.
+    (
+        "imported",
+        Kept::Rows,
+        "item TEXT PRIMARY KEY NOT NULL REFERENCES objects(id) ON DELETE CASCADE, said TEXT NOT NULL",
     ),
     // The one source whose references show beside the person's own.
     (

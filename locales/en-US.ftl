@@ -3374,6 +3374,7 @@ cli-settings-key-unknown = Ibis has no setting called { $key }; use the key show
 cli-settings-value-invalid = { $key } can’t be set to { $value }; use a value that setting offers, such as true, false or null.
 mcp-error-paused = AI access is paused. Resume it in Ibis Settings.
 mcp-error-search-disabled = Search and cite is off for this assistant.
+mcp-error-outputs-disabled = “Propose inserts and exports” is off for this AI app in Ibis Settings.
 settings-library-include = Include in picker search
 settings-library-include-line = Search this saved library when opening Ibis.
 

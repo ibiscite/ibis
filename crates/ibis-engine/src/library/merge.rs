@@ -9,6 +9,7 @@ use ibis_core::contract::{
     CitationItem, CitationKey, CitationKeySource, Collection, EngineError, ErrorCode, ErrorReason, Fingerprint,
     ItemRef, LibraryId, LibraryObject, Record, Snapshot, SnapshotObject, Tag, usable_citation_key,
 };
+use ibis_core::same_paper::Description;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -352,6 +353,9 @@ pub struct Review {
     /// Gone from their source, or from one that is not connected. Ibis keeps
     /// them for the documents that cite them, and offers them nowhere.
     pub(crate) away: BTreeSet<ItemRef>,
+    /// What the connected source has, by the key each entry has in its file.
+    /// Zotero's have none here.
+    here: BTreeMap<ItemRef, String>,
     /// Who answers to a key that others also carry, as an old name or while
     /// they are away.
     owners: BTreeMap<String, ItemRef>,
@@ -383,15 +387,23 @@ impl Review {
 
     /// Reviewed as if `source` were connected.
     fn beside(db: &Connection, source: Option<&str>, objects: &[LibraryObject]) -> Result<Self> {
-        let away = away(db, source)?;
-        let ids = objects.iter().map(LibraryObject::id);
-        Self::reviewed(db, objects, ids.filter(|id| away.contains(&id.key)).cloned().collect())
+        let (away, here) = (away(db, source)?, here(db, source)?);
+        let ids = || objects.iter().map(LibraryObject::id);
+        let away = ids().filter(|id| away.contains(&id.key)).cloned().collect();
+        let here = ids().filter_map(|id| Some((id.clone(), here.get(&id.key)?.clone())));
+        Self::reviewed(db, objects, away, here.collect())
     }
 
-    /// Reviewed with what a read has just found to be away.
-    pub(crate) fn reviewed(db: &Connection, objects: &[LibraryObject], away: BTreeSet<ItemRef>) -> Result<Self> {
+    /// Reviewed with what a read has just found to be away, and to be `here`.
+    pub(crate) fn reviewed(
+        db: &Connection,
+        objects: &[LibraryObject],
+        away: BTreeSet<ItemRef>,
+        here: BTreeMap<ItemRef, String>,
+    ) -> Result<Self> {
         let mut review = Self {
             away,
+            here,
             ..Self::default()
         };
         let mut edges = BTreeMap::new();
@@ -495,17 +507,36 @@ impl Review {
                 }
             }
         }
+        let mut named: BTreeMap<String, BTreeSet<ItemRef>> = BTreeMap::new();
+        for (id, name) in review.here.iter().filter(|(_, name)| !name.is_empty()) {
+            let kept = review.redirects.get(id);
+            let name = name.to_ascii_lowercase();
+            if let Some(kept) = kept {
+                claims.entry(name.clone()).or_default().0.insert(kept.clone());
+            }
+            named.entry(name).or_default().insert(kept.unwrap_or(id).clone());
+        }
+        let connected = review.connected();
+        let nothing = BTreeSet::new();
         for (key, (mut owners, mut current)) in claims {
             if owners.len() < 2 {
                 continue;
             }
+            let named = named.get(key.as_str()).unwrap_or(&nothing) & &owners;
             // One that is away keeps its name while nothing here goes by it.
             for ids in [&mut owners, &mut current] {
                 if ids.iter().any(|id| !review.away.contains(id)) {
                     ids.retain(|id| !review.away.contains(id));
                 }
             }
-            let sole = [&owners, &current].into_iter().find(|ids| ids.len() == 1);
+            // An entry's key in the connected file finds that entry, whatever
+            // the person calls it. Of two that go by one key, it is the one in
+            // the connected source.
+            let mut chosen = current.clone();
+            chosen.retain(|id| connected.contains(id));
+            let sole = [&named, &owners, &current, &chosen]
+                .into_iter()
+                .find(|ids| ids.len() == 1);
             if let Some(owner) = sole.and_then(BTreeSet::first) {
                 review.owners.insert(key, owner.clone());
             } else if owners.is_disjoint(&review.away) {
@@ -516,6 +547,12 @@ impl Review {
             }
         }
         Ok(review)
+    }
+
+    /// What the connected source has, by the reference that was kept of each.
+    fn connected(&self) -> BTreeSet<ItemRef> {
+        let kept = |id| self.redirects.get(id).unwrap_or(id).clone();
+        self.here.keys().map(kept).collect()
     }
 
     /// What belonged to a merged reference belongs to the one that was kept.
@@ -602,6 +639,37 @@ fn away(db: &Connection, source: Option<&str>) -> Result<BTreeSet<String>> {
     rows.and_then(Iterator::collect).map_err(unavailable)
 }
 
+/// The name a `.bib` entry goes by, from the identity its reader gives it.
+pub(crate) fn entry_name(external: &str) -> &str {
+    external.strip_prefix("record:").unwrap_or(external)
+}
+
+/// What `source` has now, as [`Review::here`] says it. An entry that lost its
+/// key to another, or left its file, is linked under its own ID.
+fn here(db: &Connection, source: Option<&str>) -> Result<BTreeMap<String, String>> {
+    let mut rows = db
+        .prepare(
+            "SELECT item, iif(projection IS NULL, external, '') FROM source_links
+             WHERE iif(projection IS NULL, source, ?2) = ?1 AND external<>item AND item NOT IN (SELECT item FROM source_items WHERE gone)",
+        )
+        .map_err(unavailable)?;
+    let rows = rows.query_map(params![source.unwrap_or_default(), ZOTERO], |row| {
+        let external: String = row.get(1)?;
+        Ok((row.get(0)?, entry_name(&external).to_owned()))
+    });
+    rows.and_then(Iterator::collect).map_err(unavailable)
+}
+
+/// The key in the connected file of each reference that has an entry there.
+pub(crate) fn entries(db: &Connection, id: &LibraryId) -> Result<BTreeMap<ItemRef, String>> {
+    let found = here(db, connected(db)?.as_deref())?.into_iter();
+    let local = |key| ItemRef {
+        library: id.clone(),
+        key,
+    };
+    Ok(found.map(|(key, name)| (local(key), name)).collect())
+}
+
 /// A person claimed it, so no source takes it away. Whether it was gone from
 /// its source comes back, for [`disown`], or `None` when it was theirs already.
 pub(crate) fn own(db: &Connection, item: &str) -> Result<Option<bool>> {
@@ -661,6 +729,8 @@ pub(crate) fn offered(review: Review, mut objects: Vec<LibraryObject>, offer: Of
                 .entry(target)
                 .or_default()
                 .extend(record.lookup_keys().map(str::to_owned));
+            let named = review.here.get(&record.id).filter(|name| !name.is_empty());
+            aliases.entry(target).or_default().extend(named.cloned());
         }
     }
     objects.retain(|o| {
@@ -729,8 +799,9 @@ pub(crate) fn review(db: &Connection, id: &LibraryId) -> Result<Review> {
     inspect(db, id)
 }
 
-/// A key that cites `now`, and cited another work, `before`, in a source that
-/// is not connected. A document that has it may name the wrong one.
+/// A key that cites `now`, and cited another work, `before`: one in a source
+/// that is not connected, or one of the person's own that the connected source
+/// took it from. A document that has it may name the wrong one.
 pub(crate) struct ReusedKey {
     pub key: String,
     pub now: Record,
@@ -746,17 +817,18 @@ pub(crate) fn reused_keys(db: &Connection, id: &LibraryId) -> Result<Vec<ReusedK
         .filter_map(LibraryObject::as_record)
         .map(|record| (&record.id, record))
         .collect();
+    let connected = review.connected();
     let mut found = Vec::new();
-    for before in records
-        .values()
-        .filter(|r| review.away.contains(&r.id) && !review.set_aside(&r.id))
-    {
+    for before in records.values().filter(|r| !review.set_aside(&r.id)) {
+        let away = review.away.contains(&before.id);
+        let lost = |owner: &ItemRef| connected.contains(owner) && !connected.contains(&before.id);
         for key in before.lookup_keys() {
             let owner = review.owners.get(&key.to_ascii_lowercase());
             if let Some(now) = owner
-                .filter(|id| !review.away.contains(*id))
+                .filter(|id| !review.away.contains(*id) && (away || lost(id)))
                 .and_then(|id| records.get(id))
-                && !crate::write::same_work(now, before)
+                && (!crate::write::same_work(now, before)
+                    || Description::of(&now.csl).contradicts(&Description::of(&before.csl)))
             {
                 found.push(ReusedKey {
                     key: key.to_owned(),
@@ -994,6 +1066,13 @@ impl Base {
             identifiers: record.identifiers.clone(),
             added_at: record.added_at.clone(),
         }
+    }
+
+    /// Whether a saved reference says exactly this. When it was added is no fact
+    /// about the work.
+    pub(crate) fn is(&self, record: &Record) -> bool {
+        let saved = Self::of(record);
+        self.csl == saved.csl && self.identifiers == saved.identifiers && self.warnings == saved.warnings
     }
 
     pub(crate) fn title(&self) -> Option<String> {
