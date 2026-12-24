@@ -56,12 +56,12 @@ pub(super) fn local_path(file: gio::File) -> Option<String> {
 
 impl Home {
     pub(super) fn drop_paths(self: &Rc<Self>, paths: Vec<String>) -> bool {
-        let Some((imports, documents)) = self.model.borrow().as_ref().map(|model| {
-            (
-                model.library_import_extensions.clone(),
-                model.document_extensions.clone(),
-            )
-        }) else {
+        let Some(documents) = self
+            .model
+            .borrow()
+            .as_ref()
+            .map(|model| model.document_extensions.clone())
+        else {
             return false;
         };
         let accepts = |path: &str, extensions: &[String]| {
@@ -71,27 +71,28 @@ impl Home {
                     .any(|known| extension.eq_ignore_ascii_case(known.as_str()))
             })
         };
-        if self.section.get() == HomeSection::Library
-            && !paths.is_empty()
-            && paths.iter().all(|path| accepts(path, &imports))
-        {
-            self.import_paths(paths);
-            true
-        } else if let [path] = paths.as_slice()
+        if let [path] = paths.as_slice()
             && accepts(path, &documents)
         {
             self.open(path.clone());
+            true
+        } else if self.section.get() == HomeSection::Library && !paths.is_empty() {
+            self.import_paths(paths);
             true
         } else {
             false
         }
     }
 
-    fn import_paths(self: &Rc<Self>, paths: Vec<String>) {
+    pub(super) fn import_paths(self: &Rc<Self>, paths: Vec<String>) {
         if self.busy.get() {
             self.library.pending.borrow_mut().extend(paths);
         } else {
-            self.change_library(HomeLibraryChange::ImportFiles { paths });
+            self.change_library(HomeLibraryChange::ReadIntake {
+                target: None,
+                paths,
+                text: String::new(),
+            });
         }
     }
 
@@ -360,6 +361,12 @@ impl Home {
             w.found.remove(&child)
         }
         self.library_bar();
+        // The button that opened a form is gone after its save. The keyboard continues in the list.
+        if gtk::prelude::GtkWindowExt::focus(&self.window).is_none()
+            && let Some(list) = w.scroller.child()
+        {
+            list.grab_focus();
+        }
         if self.library.detail.get()
             && let Some(row) = &view.selected
             && query.selected.as_ref() == Some(&row.item)
@@ -395,6 +402,43 @@ impl Home {
                 } else {
                     line.set_subtitle(&property.value);
                 }
+                details.add(&line);
+            }
+            for action in &row.pdf_actions {
+                let line = adw::ActionRow::builder()
+                    .use_markup(false)
+                    .title(&action.label)
+                    .activatable(true)
+                    .build();
+                let weak = Rc::downgrade(self);
+                let action = action.clone();
+                line.connect_activated(move |_| {
+                    use ibis_core::contract::home::LibraryPdfOperation::*;
+                    let Some(home) = weak.upgrade() else { return };
+                    let file = action.target.clone();
+                    match action.operation {
+                        Unlink => home.change_library(HomeLibraryChange::UnlinkPdf { file }),
+                        Prefer => home.change_library(HomeLibraryChange::PreferPdf { file }),
+                        Choose => {
+                            let filter = gtk::FileFilter::new();
+                            filter.add_suffix("pdf");
+                            let dialog = gtk::FileDialog::builder()
+                                .title(&action.label)
+                                .default_filter(&filter)
+                                .build();
+                            let weak = weak.clone();
+                            dialog.open(Some(&home.window), gio::Cancellable::NONE, move |choice| {
+                                if let (Some(home), Some(path)) = (weak.upgrade(), choice.ok().and_then(local_path)) {
+                                    home.change_library(HomeLibraryChange::ReadIntake {
+                                        paths: vec![path],
+                                        text: String::new(),
+                                        target: Some(file),
+                                    });
+                                }
+                            });
+                        }
+                    }
+                });
                 details.add(&line);
             }
             self.page.append(&details);
@@ -518,8 +562,9 @@ impl Home {
         } else {
             named.map_or(&words.filter, |choice| &choice.title)
         };
-        w.menus
-            .append(&gtk::MenuButton::builder().label(showing).menu_model(&filters).build());
+        w.menus.append(&spoken(
+            gtk::MenuButton::builder().label(showing).menu_model(&filters).build(),
+        ));
 
         let order = gio::Menu::new();
         self.choices(
@@ -547,10 +592,38 @@ impl Home {
         let add = gio::Menu::new();
         command(
             &add,
+            "start-references",
+            &model.words.start_references,
+            view.can_add,
+            Box::new(|home| home.start_references()),
+        );
+        command(
+            &add,
             "add",
             &words.add,
             view.can_add,
             Box::new(|home| home.edit_library(None)),
+        );
+        command(
+            &add,
+            "paste",
+            &model.words.paste_to_add,
+            view.can_add,
+            Box::new(|home| home.intake_dialog(None)),
+        );
+        command(
+            &add,
+            "folder",
+            &model.words.choose_folder,
+            view.can_add,
+            Box::new(|home| {
+                let weak = Rc::downgrade(home);
+                gtk::FileDialog::new().select_folder(Some(&home.window), gio::Cancellable::NONE, move |picked| {
+                    if let (Some(home), Some(path)) = (weak.upgrade(), picked.ok().and_then(local_path)) {
+                        home.import_paths(vec![path]);
+                    }
+                });
+            }),
         );
         let (prompt, extensions) = (words.import_files.clone(), model.library_import_extensions.clone());
         command(
@@ -939,22 +1012,38 @@ impl Home {
         self.read_library();
     }
 
+    pub(super) fn import_label(&self) -> Option<String> {
+        self.library
+            .view
+            .borrow()
+            .as_ref()
+            .map(|v| v.words.import_files.clone())
+    }
+
     fn choose_import(self: &Rc<Self>, prompt: &str, extensions: &[String]) {
+        let weak = Rc::downgrade(self);
+        self.pick_files(prompt, extensions, move |paths| {
+            if let Some(home) = weak.upgrade() {
+                home.import_paths(paths);
+            }
+        });
+    }
+
+    pub(super) fn pick_files(&self, prompt: &str, extensions: &[String], picked: impl FnOnce(Vec<String>) + 'static) {
         let filter = gtk::FileFilter::new();
         for extension in extensions {
             filter.add_suffix(extension);
         }
         let dialog = gtk::FileDialog::builder().title(prompt).default_filter(&filter).build();
-        let home = Rc::downgrade(self);
         dialog.open_multiple(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
-            if let (Some(home), Ok(files)) = (home.upgrade(), chosen) {
+            if let Ok(files) = chosen {
                 let paths = files
                     .iter::<gio::File>()
                     .filter_map(Result::ok)
                     .filter_map(local_path)
                     .collect::<Vec<_>>();
                 if !paths.is_empty() {
-                    home.import_paths(paths);
+                    picked(paths);
                 }
             }
         });
@@ -991,7 +1080,15 @@ fn menu_button(icon: &str, name: &str, menu: &gio::Menu) -> gtk::MenuButton {
         .menu_model(menu)
         .build();
     shown.update_property(&[gtk::accessible::Property::Label(name)]);
-    shown
+    spoken(shown)
+}
+
+/// Names the menu's items for screen readers each time it opens.
+fn spoken(button: gtk::MenuButton) -> gtk::MenuButton {
+    if let Some(menu) = button.popover() {
+        menu.connect_map(|menu| crate::name_menu_items(menu.upcast_ref()));
+    }
+    button
 }
 
 fn filter_choices<'a>(

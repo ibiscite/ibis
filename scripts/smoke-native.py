@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Qualify the installed Mac picker with invented TextEdit and Terminal input."""
 import argparse
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 import json
 import math
@@ -15,6 +15,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+from native_check import library as library_steps, say
 
 
 class Unavailable(RuntimeError):
@@ -79,11 +81,14 @@ JOURNEY_PASTED = "As shown in (Example, 2026), sleep matters.\n"
 NATIVE_MAC_IDENTIFIER = "com.ibiscite.ibis.native"
 
 
-def journey_settings(shortcut):
+def journey_settings(shortcut, library):
     """The settings the journey starts from. The native Mac app is told the
     chord the journey presses, so the journey never depends on the default of
-    the build under test: an installed Nightly can predate a default change."""
+    the build under test: an installed Nightly can predate a default change.
+    The library is chosen here because Ibis searches one named at launch alone,
+    without its own references."""
     return json.dumps({"schema_version": 2, "update_checks": False, "paste": True,
+                       "library": {"bibtex": str(library)},
                        "shortcut": {"macos": shortcut}}).encode()
 
 COLLECTOR_TITLE = "ibis-journey-collector"
@@ -282,15 +287,119 @@ class MacOS:
             subprocess.run(["pkill", "-x", "TextEdit"], capture_output=True, timeout=10)
 
 
+class LibraryPage:
+    """The Ibis window's hands for the Library steps every system shares: native_check.library."""
+
+    fields = "AXTextField,AXTextArea"
+
+    def __init__(self, native, folder):
+        self.native, self.folder = native, folder
+        # The Mac has no default key for this window, so open it as a person would: from the picker's commands.
+        command = say("home-open")
+        native.helper("type", ">" + command)
+        wait_for(lambda: command in native.ibis_strings(), "the picker offers the Ibis window")
+        native.helper("key", "return")
+        wait_for(lambda: self.control("AXMenuButton,AXPopUpButton", say("verify-add"))["found"], "the Library opens")
+
+    def control(self, roles, name, nth=0, *action):
+        return self.native.helper("control", self.native.app.pid, roles, name, nth, *action)
+
+    def keys(self, *arguments):
+        """Post keys only while the Ibis window is in front, so they cannot reach another app."""
+        wait_for(lambda: self.native.front()["pid"] == self.native.app.pid, "the Ibis window in front")
+        self.native.helper(*arguments)
+
+    def press(self, name):
+        wait_for(lambda: self.control("AXButton", name, 0, "press").get("done"), f"{name} is available")
+
+    def menu(self, button, *entries):
+        wait_for(lambda: self.native.helper("menu", self.native.app.pid, button, *entries)["done"], f"{button} is available")
+
+    filter = menu
+
+    def act(self, *entries):
+        # One chosen reference shows its commands beside the list.
+        if len(entries) == 1:
+            self.press(*entries)
+        else:
+            self.menu(*entries)
+
+    def typing(self, field):
+        wait_for(lambda: self.control(self.fields, field).get("focused"), f"the keyboard starts in {field}")
+
+    def type(self, text):
+        self.keys("type", text)
+
+    def fill(self, field, text, nth=0):
+        wait_for(lambda: self.control(self.fields, field, nth, "focus").get("focused"), f"{field} takes the keyboard")
+        self.keys("key", "a", "cmd")
+        self.type(text)
+        wait_for(lambda: self.control(self.fields, field, nth).get("value") == text, f"{field} holds the typed text")
+
+    def save(self, button=None):
+        if button:
+            self.press(button)
+        else:
+            self.keys("key", "return")
+        wait_for(lambda: not self.control("AXSheet", "")["found"], "the form closes after saving")
+
+    def pick(self, file):
+        wait_for(lambda: self.control("AXSheet", "")["found"], "the file dialog opens")
+        self.keys("key", "g", "cmd", "shift")  # Go to Folder also takes a file's path.
+        time.sleep(1)
+        self.type(str(file))
+        time.sleep(1)
+        self.keys("key", "return")
+        time.sleep(1)
+        self.keys("key", "return")
+
+    def reviewed(self, title):
+        wait_for(lambda: self.control("AXCheckBox", title).get("value") == "1", f"the review offers {title}")
+
+    def rows(self):
+        return self.native.helper("rows", self.native.app.pid)["rows"]
+
+    def row(self, title, *details):
+        wait_for(lambda: any(title in row and all(word in " ".join(row) for word in details) for row in self.rows()),
+                 f"the list shows {title}")
+
+    def gone(self, title):
+        wait_for(lambda: (rows := self.rows()) and not any(title in row for row in rows), f"the list drops {title}")
+
+    def choose(self, title):
+        wait_for(lambda: self.native.helper("select-row", self.native.app.pid, title)["done"], f"{title} is selected")
+
+    def edit(self, title):
+        self.choose(title)
+        self.press(say("home-local-edit"))
+
+    def back(self):
+        pass  # The details stand beside the list.
+
+    def undo(self):
+        self.menu("0", say("picker-undo"))  # The toolbar menu is named by how many references are chosen.
+
+    def said(self, message):
+        wait_for(lambda: message in self.native.ibis_strings(), "the Library says what changed")
+
+    def found(self, words, title):
+        self.native.app.toggle()
+        wait_for(self.native.ibis_focused, "the picker opens over the Library")
+        self.native.key(self.native.select_all)
+        self.native.helper("type", words)
+        wait_for(lambda: shows(self.native.helper("strings", self.native.app.pid, self.native.picker_title)["strings"], title),
+                 f"the picker finds {title}")
+
+
 class MacApp:
     """Launch the staged bundle so it owns paste permission."""
 
-    def __init__(self, path, library, profile):
+    def __init__(self, path, profile):
         self.bundle = path
         self.profile = profile
         self.marker = str(app_executable(path).resolve())
         subprocess.run(["open", "-n", "--env", f"IBIS_CONFIG_DIR={profile}", str(path),
-                        "--args", "--file", str(library), "--show"], check=True, timeout=30)
+                        "--args", "--show"], check=True, timeout=30)
         self.pid = wait_for(self.running, "Ibis started through LaunchServices")[0]
 
     def running(self):
@@ -380,11 +489,11 @@ def journey_main(args):
         profile = folder / "profile"
         settings = profile / NATIVE_MAC_IDENTIFIER / "settings.json"
         settings.parent.mkdir(parents=True)
-        settings.write_bytes(journey_settings(args.shortcut))
+        settings.write_bytes(journey_settings(args.shortcut, library))
         native = MacOS(folder)
         editor, terminal = native.name, native.terminal
 
-        app = MacApp(args.app, library, profile)
+        app = MacApp(args.app, profile)
         native.app = app
         # Ibis shows its picker once it starts; wait for the library, then hide it.
         wait_for(native.ibis_focused, "the first picker has the keyboard", timeout=60)
@@ -501,6 +610,13 @@ def journey_main(args):
         assert terminal_unchanged(), "Bundled toggle sent keystrokes to the terminal"
         assert native.clipboard() == JOURNEY_CITATION, "Bundled toggle changed the copied citation"
         passed("bundled toggle opens, hides and reopens the picker in the same native app process")
+
+        @contextmanager
+        def step(name):
+            yield
+            passed(name)
+
+        library_steps(LibraryPage(native, folder), step)
         report["status"], exit_code = "passed", 0
     except Unavailable as error:
         report.update(status="unavailable", reason=str(error))

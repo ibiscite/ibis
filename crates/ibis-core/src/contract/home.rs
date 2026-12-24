@@ -108,6 +108,8 @@ pub struct HomeWords {
     pub include_pdfs: String,
     pub save_pack: String,
     pub start_references: String,
+    pub review_intake: String,
+    pub choose_folder: String,
     pub paste_to_add: String,
     pub reference_input: String,
     pub add_reference: String,
@@ -367,6 +369,9 @@ pub enum HomeResult {
         path: String,
         message: String,
     },
+    Intake {
+        review: IntakeReview,
+    },
     RecordProblems {
         form: Box<RecordForm>,
     },
@@ -463,6 +468,7 @@ pub struct HomeLibraryRow {
     pub year: String,
     pub details: Vec<RecordProperty>,
     pub has_pdf: bool,
+    pub pdf_actions: Vec<LibraryPdfAction>,
     pub collections: Vec<String>,
 }
 
@@ -703,9 +709,92 @@ pub enum HomeLibraryChange {
         name: String,
         query: HomeLibraryQuery,
     },
-    ImportFiles {
-        paths: Vec<String>,
+    PreferPdf {
+        file: HomeLibraryItem,
     },
+    UnlinkPdf {
+        file: HomeLibraryItem,
+    },
+    ReadIntake {
+        target: Option<HomeLibraryItem>,
+        paths: Vec<String>,
+        text: String,
+    },
+    /// Read the same inputs again, now asking online services about what only
+    /// a PDF or a search could name. The picks stay as they are.
+    LookUpIntake {
+        revision: u64,
+        picks: Vec<IntakePick>,
+    },
+    SaveIntake {
+        revision: u64,
+        picks: Vec<IntakePick>,
+    },
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct LibraryPdfAction {
+    pub label: String,
+    pub target: HomeLibraryItem,
+    pub operation: LibraryPdfOperation,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum LibraryPdfOperation {
+    Choose,
+    Prefer,
+    Unlink,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct IntakeReview {
+    pub revision: u64,
+    pub rows: Vec<IntakeRow>,
+    pub message: Option<String>,
+    /// Names the button that looks more up online. Nothing found in a PDF and
+    /// no pasted prose is sent before the person presses it.
+    pub look_up: Option<String>,
+    pub save: String,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum IntakeState {
+    /// Can be saved, and starts ticked.
+    Selected,
+    /// Can be saved, and starts unticked.
+    Available,
+    Unreadable,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct IntakeRow {
+    pub title: String,
+    pub state: IntakeState,
+    pub reason: String,
+    pub details: Vec<RecordProperty>,
+    pub choices: Vec<IntakeOption>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum IntakeChoice {
+    Fill,
+    Both,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct IntakeOption {
+    pub choice: IntakeChoice,
+    pub label: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IntakePick {
+    pub index: usize,
+    pub choice: Option<IntakeChoice>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

@@ -24,6 +24,7 @@ use tokio::sync::oneshot;
 
 mod document_tools;
 mod findings;
+mod intake_review;
 mod library;
 mod record_fields;
 pub(crate) use library::reference_rows;
@@ -33,7 +34,6 @@ mod share;
 pub struct Hooks {
     pub preview_reference: Box<dyn Fn(ItemRef, Option<String>)>,
     pub open_picker: Box<dyn Fn()>,
-    pub look_up_reference: Box<dyn Fn(String, Option<String>)>,
     pub use_library: Box<dyn Fn(String)>,
 }
 
@@ -102,7 +102,6 @@ struct Home {
     cancel: gtk::Button,
     page: gtk::Box,
     /// Kept across redraws so typing is never lost.
-    input: gtk::TextView,
     hooks: Hooks,
     model: RefCell<Option<HomeModel>>,
     section: Cell<HomeSection>,
@@ -116,8 +115,7 @@ struct Home {
     cited_refresh_pending: Cell<bool>,
     /// Cited lists only what was cited since Ibis opened, as Cited Since Opening asks.
     since_opening: Cell<bool>,
-    /// Add Reference asked for the input's focus; it takes it once the box is on screen.
-    focus_input: Cell<bool>,
+    pending_add: Cell<bool>,
     ai_additions: RefCell<Option<AiAdditionState>>,
     ai_offset: Cell<usize>,
     library: library::Browser,
@@ -138,8 +136,6 @@ struct Home {
     reviewing: RefCell<Option<Rc<InlineReview>>>,
     receipt: RefCell<Option<Receipt>>,
     pending_document: RefCell<Option<String>>,
-    paste_open: Cell<bool>,
-    input_blank: Cell<bool>,
     process: RefCell<Option<Process>>,
     stream: Cell<Option<Stream>>,
     /// Bumped when the window closes, so a late answer from its old connection is dropped.
@@ -227,6 +223,7 @@ impl IbisWindow {
         let sidebar = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::Browse)
             .css_classes(["navigation-sidebar"])
+            .tab_behavior(gtk::ListTabBehavior::Item)
             .build();
         sidebar.update_property(&[gtk::accessible::Property::Label(&word("picker-native-app"))]);
         let title = adw::WindowTitle::new(&word("picker-native-app"), "");
@@ -256,7 +253,6 @@ impl IbisWindow {
             job_status,
             cancel,
             page,
-            input: editor(),
             hooks,
             model: RefCell::default(),
             section: Cell::new(HomeSection::Library),
@@ -287,10 +283,8 @@ impl IbisWindow {
             reviewing: RefCell::default(),
             receipt: RefCell::default(),
             pending_document: RefCell::default(),
-            paste_open: Cell::new(false),
             since_opening: Cell::new(false),
-            focus_input: Cell::new(false),
-            input_blank: Cell::new(true),
+            pending_add: Cell::new(false),
             process: RefCell::default(),
             stream: Cell::new(None),
             generation: Cell::new(0),
@@ -333,8 +327,7 @@ impl IbisWindow {
     pub fn open_add_reference(&self) {
         let home = &self.0;
         home.library.detail.set(false);
-        home.paste_open.set(true);
-        home.focus_input.set(true);
+        home.pending_add.set(true);
         home.select(HomeSection::Library);
         home.render();
     }
@@ -469,12 +462,6 @@ impl Home {
                 button.set_sensitive(false);
             }
         });
-        let home = Rc::downgrade(self);
-        self.input.buffer().connect_changed(move |_| {
-            if let Some(home) = home.upgrade() {
-                home.input_changed();
-            }
-        });
         // Closing ends the window's connection, which stops its job.
         let home = Rc::downgrade(self);
         self.window.connect_close_request(move |_| {
@@ -524,6 +511,7 @@ impl Home {
             home.drop_paths(paths)
         });
         self.window.add_controller(drop);
+        self.intake_inputs();
         self.render();
     }
 
@@ -718,14 +706,6 @@ impl Home {
             self.section.set(HomeSection::ThisDocument);
             self.select_sidebar(HomeSection::ThisDocument);
             self.run(HomeWork::OpenDocument { path });
-        }
-    }
-
-    fn input_changed(self: &Rc<Self>) {
-        let blank = Self::text(&self.input).trim().is_empty();
-        if self.input_blank.replace(blank) != blank {
-            self.render();
-            self.input.grab_focus();
         }
     }
 
@@ -1116,6 +1096,12 @@ impl Home {
                     self.bibliographies.borrow_mut()[slot(destination)] = Some(Bibliography { text, html, rtf });
                 }
             }
+            HomeResult::Intake { review } => {
+                if let Some(dialog) = self.library.saving.take() {
+                    dialog.force_close();
+                }
+                self.intake_dialog(Some(review));
+            }
             HomeResult::RecordProblems { form } => {
                 if let Some(dialog) = self.library.saving.borrow().as_ref() {
                     dialog.set_sensitive(true);
@@ -1390,7 +1376,7 @@ impl Home {
         self.job.replace(None);
         let paths = self.library.pending.take();
         if !paths.is_empty() {
-            self.change_library(ibis_core::contract::home::HomeLibraryChange::ImportFiles { paths });
+            self.import_paths(paths);
         } else if let Some(path) = self.pending_document.take() {
             self.open(path);
         } else if self.section.get() != destination
@@ -1417,11 +1403,6 @@ impl Home {
     /// Draw the section from the window's state.
     fn render(self: &Rc<Self>) {
         let had_focus = GtkWindowExt::focus(&self.window).is_some_and(|focus| focus.is_ancestor(&self.page));
-        // The box gets a new frame on every draw, so the old one lets it go first.
-
-        if let Some(frame) = self.input.parent().and_downcast::<gtk::ScrolledWindow>() {
-            frame.set_child(gtk::Widget::NONE);
-        }
         let mut next = self.page.first_child();
         while let Some(child) = next {
             next = child.next_sibling();
@@ -1483,6 +1464,9 @@ impl Home {
         }
         if let Some(report) = &self.reports.borrow()[slot(section)] {
             self.report(model, &actions, report, false);
+        }
+        if section == HomeSection::Library && !self.busy.get() && self.pending_add.take() {
+            self.intake_dialog(None);
         }
         if had_focus && GtkWindowExt::focus(&self.window).is_none() {
             self.page.child_focus(gtk::DirectionType::TabForward);
@@ -1604,8 +1588,6 @@ impl Home {
         if let Some(review) = self.inline_review(model, None) {
             self.page.append(&review);
         }
-
-        self.reference_input(words);
     }
 
     fn document_list(self: &Rc<Self>, model: &HomeModel) {
@@ -1720,58 +1702,6 @@ impl Home {
             }
         } else {
             self.document_list(model);
-        }
-    }
-
-    fn reference_input(self: &Rc<Self>, words: &HomeWords) {
-        let line = buttons();
-        let start = button(&words.start_references, false);
-        self.on_click(&start, |home| home.start_references());
-        line.append(&start);
-        let paste = gtk::ToggleButton::builder()
-            .label(&words.paste_to_add)
-            .active(self.paste_open.get())
-            .build();
-        let home = Rc::downgrade(self);
-        paste.connect_toggled(move |paste| {
-            if let Some(home) = home.upgrade() {
-                home.paste_open.set(paste.is_active());
-                home.render();
-                if paste.is_active() {
-                    home.input.grab_focus();
-                }
-            }
-        });
-        line.append(&paste);
-        self.page.append(&line);
-        if self.paste_open.get() {
-            let holder = gtk::Box::builder()
-                .orientation(gtk::Orientation::Vertical)
-                .spacing(design::GAP_GROUP)
-                .build();
-            holder.append(&dim(&words.reference_input));
-            self.input
-                .update_property(&[gtk::accessible::Property::Label(&words.reference_input)]);
-            holder.append(&framed(&self.input, 72));
-            let lookup = button(&words.add_reference, true);
-            lookup.set_sensitive(!self.input_blank.get());
-            self.on_click(&lookup, |home| {
-                let input = Self::text(&home.input);
-                (home.hooks.look_up_reference)(input.trim().to_owned(), home.library_file.borrow().clone());
-            });
-            let actions = buttons();
-            actions.append(&lookup);
-            // With no file to add to, offer to start one.
-            if self.library_file.borrow().is_none() {
-                let start = button(&words.start_references, false);
-                self.on_click(&start, |home| home.start_references());
-                actions.append(&start);
-            }
-            holder.append(&actions);
-            self.page.append(&holder);
-            if self.focus_input.take() {
-                self.input.grab_focus();
-            }
         }
     }
 

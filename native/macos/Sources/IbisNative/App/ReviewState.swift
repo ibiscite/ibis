@@ -430,7 +430,6 @@ enum ReviewState: String, CaseIterable {
             }
             if self == .homeAdd {
                 store.openAddReference("@book{invented2026, title={Notes from an Imaginary Estuary}, author={Lee, Ada}, year={2026}}")
-                await waitFor("the selected library") { store.referenceTarget != nil }
                 await waitFor("the Add Reference sheet") {
                     window.attachedSheet?.isVisible == true && store.reviewSheet[.systemButton] != nil
                 }

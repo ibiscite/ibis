@@ -462,10 +462,10 @@ fn select_all_crosses_page_boundaries_and_never_silently_truncates() {
         })
         .collect::<String>();
     std::fs::write(&file, bib).unwrap();
-    w.change_library(ImportFiles {
-        paths: vec![file.to_str().unwrap().into()],
-    })
-    .unwrap();
+    let mut library = LocalLibrary::connect(&crate::settings::library_root(&w.settings).unwrap()).unwrap();
+    library
+        .import(&ibis_sources::inspect_import(&file, &|| false).unwrap(), &w.cancel)
+        .unwrap();
     let view = read(
         &w,
         HomeLibraryQuery {
@@ -1293,4 +1293,427 @@ fn projected_records_with_missing_titles_can_still_change_keys() {
     let after = stored(dir.path(), &id);
     assert!(!after.csl.contains_key("title"));
     assert_eq!(after.citation_key(), Ok(Some("shoal")));
+}
+
+fn pick(index: usize, choice: Option<IntakeChoice>) -> IntakePick {
+    IntakePick { index, choice }
+}
+
+fn review(work: &Work, change: HomeLibraryChange) -> IntakeReview {
+    let HomeResult::Intake { review } = work.change_library(change).unwrap() else {
+        panic!()
+    };
+    review
+}
+
+fn pasted(work: &Work, text: &str) -> IntakeReview {
+    let text = text.into();
+    review(
+        work,
+        ReadIntake {
+            target: None,
+            paths: vec![],
+            text,
+        },
+    )
+}
+
+/// Saves what the review starts with ticked, as pressing Save at once does.
+fn ticked(review: &IntakeReview) -> HomeLibraryChange {
+    let rows = review.rows.iter().enumerate();
+    SaveIntake {
+        revision: review.revision,
+        picks: rows
+            .filter(|(_, row)| row.state == IntakeState::Selected)
+            .map(|(i, row)| pick(i, row.choices.first().map(|option| option.choice)))
+            .collect(),
+    }
+}
+
+fn titles(review: &IntakeReview) -> Vec<&str> {
+    review.rows.iter().map(|row| row.title.as_str()).collect()
+}
+
+#[test]
+fn intake_mixes_sources_compares_without_writing_and_undoes_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    let folder = dir.path().join("incoming");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(
+        folder.join("a.bib"),
+        "@book{one,title={Invented delta},year=2026}\n@book{two,title={Invented lake}}",
+    )
+    .unwrap();
+    std::fs::write(folder.join("b.ris"), "TY  - JOUR\nTI  - Invented sky\nER  - \n").unwrap();
+    std::fs::write(folder.join("c.json"), "broken").unwrap();
+    std::fs::write(
+        folder.join("d.enw"),
+        "%0 Book\n%T Invented plain\n%A Marsh, Lee\n%D 2026\n%X Invented summary\n%K reeds\n\n",
+    )
+    .unwrap();
+    let proposed = || {
+        review(
+            &work,
+            ReadIntake {
+                target: None,
+                paths: vec![folder.display().to_string()],
+                text: "@book{third,title={Invented delta},publisher={Reed},year=2024}".into(),
+            },
+        )
+    };
+    let first = proposed();
+    assert_eq!(first.rows.len(), 6, "{}", json!(first.rows));
+    assert!(first.rows[5].state == IntakeState::Unreadable);
+    assert!(first.message.unwrap().contains("New: 5"));
+    assert!(
+        LocalLibrary::existing(&crate::settings::library_root(&work.settings).unwrap())
+            .unwrap()
+            .is_none()
+    );
+    let all = proposed();
+    let HomeResult::LibraryChanged { message, .. } = work.change_library(ticked(&all)).unwrap() else {
+        panic!()
+    };
+    assert_eq!(message, work.words.counted("intake-saved", &[("count", 5)]));
+    let page = read(&work, Default::default());
+    assert_eq!(page.total, 5);
+    let library = LocalLibrary::open_in(&crate::settings::library_root(&work.settings).unwrap()).unwrap();
+    let snapshot = library.engine().snapshot().unwrap();
+    let plain = page.rows.iter().find(|row| row.title == "Invented plain").unwrap();
+    let plain = snapshot.get(&plain.item).unwrap().object.as_record().unwrap();
+    assert_eq!(plain.csl.get("abstract").unwrap(), "Invented summary");
+    assert_eq!(plain.csl.get("keyword").unwrap(), "reeds");
+
+    // Missing details start ticked and change nothing already there.
+    let more = pasted(
+        &work,
+        "@article{another,title={Invented delta},year=2026,publisher={Reed}}",
+    );
+    assert!(more.rows[0].state == IntakeState::Selected && more.rows[0].choices[0].choice == IntakeChoice::Fill);
+    work.change_library(ticked(&more)).unwrap();
+    assert_eq!(read(&work, Default::default()).total, 5);
+    work.change_library(Undo {}).unwrap();
+    assert_eq!(read(&work, Default::default()).total, 5);
+
+    // With nothing to add, a saved work starts unticked and can only be saved apart.
+    let again = proposed();
+    assert!(again.rows[..5].iter().all(|row| row.state == IntakeState::Available));
+    assert_eq!(again.rows[0].choices.len(), 1);
+    work.change_library(SaveIntake {
+        revision: again.revision,
+        picks: vec![pick(0, Some(IntakeChoice::Both)), pick(1, Some(IntakeChoice::Both))],
+    })
+    .unwrap();
+    assert_eq!(read(&work, Default::default()).total, 7);
+    work.change_library(Undo {}).unwrap();
+    assert_eq!(read(&work, Default::default()).total, 5);
+}
+
+#[test]
+fn intake_reads_one_work_once_and_keeps_two_that_disagree_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    // The undated entry matches both dated ones, which are two works.
+    let text = "@book{a,title={Invented tides}}\n@book{b,title={Invented tides},year=2020}\n\
+        @book{c,title={Invented tides},year=2021}\n@book{d,title={Invented tides},year=2021,publisher={Reed}}";
+    let all = pasted(&work, text);
+    assert_eq!(titles(&all), ["Invented tides", "Invented tides"]);
+    assert!(all.rows.iter().all(|row| row.state == IntakeState::Selected));
+    work.change_library(ticked(&all)).unwrap();
+    let years = |page: &HomeLibraryView| page.rows.iter().map(|row| row.year.clone()).collect::<BTreeSet<_>>();
+    assert_eq!(years(&read(&work, Default::default())).len(), 2);
+
+    // The same identifier with another title: both are shown, one starts unticked.
+    let twice = pasted(
+        &work,
+        "@article{e,title={Invented Shores},eprinttype={arxiv},eprint={2301.12345}}\n\
+         @article{f,title={Invented Harbors},eprinttype={arxiv},eprint={2301.12345}}",
+    );
+    let repeat = twice
+        .rows
+        .iter()
+        .position(|row| row.state == IntakeState::Available)
+        .unwrap();
+    assert_eq!(twice.rows[repeat].title, "Invented Harbors");
+    assert!(twice.rows[1 - repeat].state == IntakeState::Selected);
+    work.change_library(SaveIntake {
+        revision: twice.revision,
+        picks: vec![pick(repeat, None)],
+    })
+    .unwrap();
+    let page = read(&work, Default::default());
+    assert_eq!(page.total, 3);
+    let library = LocalLibrary::open_in(&crate::settings::library_root(&work.settings).unwrap()).unwrap();
+    let snapshot = library.engine().snapshot().unwrap();
+    let harbor = page.rows.iter().find(|row| row.title == "Invented Harbors").unwrap();
+    let saved = snapshot.get(&harbor.item).unwrap().object.as_record().unwrap();
+    assert!(
+        saved
+            .identifiers
+            .iter()
+            .any(|id| id.kind == "arxiv" && id.value == "2301.12345")
+    );
+}
+
+#[test]
+fn intake_keeps_a_review_when_something_else_changes_and_names_a_taken_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    work.change_library(ticked(&pasted(&work, "@book{reed,title={Invented reeds}}")))
+        .unwrap();
+    let held = read(&work, Default::default()).rows[0].item.clone();
+    let add = "@book{reed,title={Invented sedges}}\n@book{more,title={Invented reeds},year=2026}";
+    // Another connection to the same Library, as another window or device has.
+    let other = window(dir.path());
+
+    let open = pasted(&work, add);
+    assert_eq!(titles(&open), ["Invented reeds", "Invented sedges"]);
+    assert!(open.rows[1].reason.contains(&work.words.get("intake-key")));
+    other
+        .change_library(ticked(&pasted(&other, "@book{x,title={Invented rushes}}")))
+        .unwrap();
+    other
+        .change_library(CreateCollection {
+            name: "Invented marsh".into(),
+        })
+        .unwrap();
+    let HomeResult::LibraryChanged { .. } = work.change_library(ticked(&open)).unwrap() else {
+        panic!("an unrelated change read the review again")
+    };
+    assert_eq!(read(&work, Default::default()).total, 3);
+
+    // A change to the very reference the review would fill does ask again.
+    let open = pasted(&work, "@book{y,title={Invented reeds},publisher={Reed}}");
+    other
+        .change_library(ticked(&pasted(
+            &other,
+            "@book{z,title={Invented reeds},publisher={Marsh}}",
+        )))
+        .unwrap();
+    let again = review(&work, ticked(&open));
+    assert!(again.message.is_some());
+    assert!(again.rows[0].state == IntakeState::Available);
+    assert!(read(&work, Default::default()).rows.iter().any(|row| row.item == held));
+}
+
+#[test]
+fn intake_changed_file_rolls_back_previous_rows_then_refreshes() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    let paths = ["a.bib", "b.bib"].map(|file| dir.path().join(file));
+    for (i, path) in paths.iter().enumerate() {
+        std::fs::write(path, format!("@book{{k{i},title={{Invented {i}}}}}")).unwrap();
+    }
+    let HomeResult::Intake { review } = work
+        .change_library(ReadIntake {
+            target: None,
+            paths: paths.iter().map(|p| p.display().to_string()).collect(),
+            text: String::new(),
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    std::fs::write(&paths[1], "@book{k1,title={Invented 2}}").unwrap();
+    let save = || SaveIntake {
+        revision: review.revision,
+        picks: vec![pick(0, None), pick(1, None)],
+    };
+    let HomeResult::Intake { review } = work.change_library(save()).unwrap() else {
+        panic!()
+    };
+    assert!(review.message.is_some());
+    assert_eq!(review.rows[1].title, "Invented 2");
+    assert_eq!(read(&work, Default::default()).total, 0);
+    work.change_library(save()).unwrap();
+    assert_eq!(read(&work, Default::default()).total, 2);
+    assert!(work.change_library(save()).is_err());
+    work.change_library(Undo {}).unwrap();
+    assert_eq!(read(&work, Default::default()).total, 0);
+}
+
+#[test]
+fn intake_keeps_every_decision_when_it_is_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    work.change_library(ticked(&pasted(&work, "@book{reed,title={Invented reeds}}")))
+        .unwrap();
+    let file = dir.path().join("more.bib");
+    let entries =
+        "@book{a,title={Invented reeds},year=2026}\n@book{b,title={Invented tides}}\n@book{c,title={Invented lakes}}";
+    std::fs::write(&file, entries).unwrap();
+    let open = review(
+        &work,
+        ReadIntake {
+            target: None,
+            paths: vec![file.display().to_string()],
+            text: String::new(),
+        },
+    );
+    assert_eq!(titles(&open), ["Invented reeds", "Invented tides", "Invented lakes"]);
+    // The first apart instead of filled in, the second left out.
+    let picks = vec![pick(0, Some(IntakeChoice::Both)), pick(2, None)];
+    std::fs::write(&file, format!("{entries}\n@book{{d,title={{Invented hills}}}}")).unwrap();
+    let again = review(
+        &work,
+        SaveIntake {
+            revision: open.revision,
+            picks,
+        },
+    );
+    let states: Vec<_> = again
+        .rows
+        .iter()
+        .map(|row| (row.title.as_str(), row.state == IntakeState::Selected))
+        .collect();
+    assert_eq!(
+        states,
+        [
+            ("Invented reeds", true),
+            ("Invented tides", false),
+            ("Invented lakes", true),
+            ("Invented hills", true)
+        ]
+    );
+    assert!(again.rows[0].choices[0].choice == IntakeChoice::Both);
+}
+
+#[test]
+fn intake_sends_no_prose_before_it_is_asked_and_takes_no_stated_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    std::fs::write(&work.settings, r#"{"online_actions":true}"#).unwrap();
+    let prose = pasted(&work, "An invented finding nobody has published");
+    assert!(prose.look_up.is_some());
+    assert_eq!(titles(&prose), ["An invented finding nobody has published"]);
+
+    work.change_library(ticked(&pasted(&work, "@book{x,title={Invented hills}}")))
+        .unwrap();
+    // The first would be given the key the second states.
+    work.change_library(ticked(&pasted(
+        &work,
+        "@book{x,title={Invented reeds},author={Marsh, Lee},year=2026}\n@book{marsh2026,title={Invented lakes}}",
+    )))
+    .unwrap();
+    let page = read(&work, Default::default());
+    let key = |title: &str| page.rows.iter().find(|row| row.title == title).unwrap().key.clone();
+    assert_eq!(key("Invented lakes"), "marsh2026");
+    assert_ne!(key("Invented reeds"), "x");
+}
+
+#[test]
+fn intake_offline_keeps_what_was_given_and_reads_a_case_here() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = window(dir.path());
+    std::fs::write(&work.settings, r#"{"online_actions":false}"#).unwrap();
+    let all = pasted(
+        &work,
+        "10.1234/invented\n9780306406157\narXiv:2301.12345\n12345678\nhttps://example.org/invented/page",
+    );
+    assert_eq!(all.rows.len(), 5);
+    let off = |row: &IntakeRow| row.reason.contains("Online actions are off");
+    assert!(all.rows.iter().all(off), "{}", json!(all.rows));
+    work.change_library(ticked(&all)).unwrap();
+    let page = read(&work, Default::default());
+    assert_eq!(page.total, 5);
+    let library = LocalLibrary::open_in(&crate::settings::library_root(&work.settings).unwrap()).unwrap();
+    let snapshot = library.engine().snapshot().unwrap();
+    assert!(snapshot.objects().iter().any(|object| {
+        let record = object.object.as_record();
+        record.is_some_and(|r| {
+            r.csl
+                .get("URL")
+                .is_some_and(|url| url == "https://example.org/invented/page")
+        })
+    }));
+    let case = pasted(&work, "Reed v. Marsh, 410 U.S. 113 (1973)");
+    assert!(!off(&case.rows[0]), "{}", json!(case.rows));
+    assert!(case.rows[0].details.len() > 2, "{}", json!(case.rows));
+}
+
+#[test]
+fn a_failed_intake_save_can_be_tried_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut work = window(dir.path());
+    let HomeResult::Intake { review } = work
+        .change_library(ReadIntake {
+            target: None,
+            paths: vec![],
+            text: "@book{reed,title={Invented reeds}}".into(),
+        })
+        .unwrap()
+    else {
+        panic!()
+    };
+    let save = |picks| SaveIntake {
+        revision: review.revision,
+        picks,
+    };
+    assert!(work.change_library(save(vec![pick(9, None)])).is_err());
+    assert_eq!(read(&work, Default::default()).total, 0);
+    // Neither does a review that was cancelled, or a file whose reading was.
+    work.cancel.cancel();
+    let again = ReadIntake {
+        target: None,
+        paths: vec![],
+        text: "Invented sedges".into(),
+    };
+    assert_eq!(work.change_library(again).err().unwrap().code, ErrorCode::Cancelled);
+    let stopped = intake::reread(&dir.path().join("invented.pdf"), &work).unwrap_err();
+    assert_eq!(stopped.code, ErrorCode::Cancelled);
+    work.cancel = Default::default();
+    work.change_library(save(vec![pick(0, None)])).unwrap();
+    assert_eq!(read(&work, Default::default()).total, 1);
+}
+
+/// What left with its source neither counts as saved nor holds its key.
+#[test]
+fn intake_adds_what_only_a_source_left_behind_has() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, source, tide) = edited_source(dir.path());
+    let open = |source: Option<&LibrarySetting>| {
+        std::fs::write(&w.settings, json!({"library":source}).to_string()).unwrap();
+        let engine = window(dir.path()).engine;
+        engine
+            .open_chosen(&w.settings, source, None, LibraryView::App, &Default::default())
+            .unwrap();
+    };
+    open(None);
+    let review = pasted(&w, SOURCE);
+    assert!(review.rows[0].state == IntakeState::Selected, "{}", json!(review.rows));
+    w.change_library(ticked(&review)).unwrap();
+    let page = read(&w, Default::default());
+    assert_eq!(page.rows.len(), 1);
+    assert_ne!(page.rows[0].item, tide);
+    assert_eq!(stored(dir.path(), &page.rows[0].item).citation_key(), Ok(Some("tide")));
+    // Both are in the Library when the source comes back.
+    open(Some(&source));
+    assert_eq!(read(&w, Default::default()).rows.len(), 2);
+}
+
+/// A merge hands the PDF over, so the review and the save must agree on it.
+#[test]
+fn intake_completes_a_merged_reference() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let mut local = LocalLibrary::open_in(dir.path()).unwrap();
+    let fields = serde_json::from_value(json!({"type":"book","title":"s2.0-main"})).unwrap();
+    drop(local.add(fields, None, Some(b"%PDF-1.4\ninvented")).unwrap());
+    save(&w, draft(None, &[("title", "River")]));
+    let page = read(&w, Default::default());
+    let kept = page.rows.iter().position(|row| row.title == "River").unwrap();
+    w.change_library(Merge {
+        keep: page.selection[kept].clone(),
+        retire: page.selection[1 - kept].clone(),
+    })
+    .unwrap();
+    let more = pasted(&w, "@book{river,title={River},publisher={Reed}}");
+    assert!(
+        more.rows[0].choices[0].choice == IntakeChoice::Fill,
+        "{}",
+        json!(more.rows)
+    );
+    w.change_library(ticked(&more)).unwrap();
+    assert_eq!(stored(dir.path(), &page.rows[kept].item).csl["publisher"], "Reed");
 }

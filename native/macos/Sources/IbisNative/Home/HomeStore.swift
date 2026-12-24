@@ -35,7 +35,7 @@ final class HomeStore: ObservableObject {
     @Published private(set) var busy = false
     @Published var addingReference = false
     @Published var referenceInput = ""
-    @Published private(set) var referenceTarget: String?
+    @Published private(set) var intake: IntakeReview?
     @Published private(set) var bibliographies: [HomeSection: Bibliography] = [:]
     @Published private var styles: [HomeSection: SettingsCatalogueOption] = [:]
     var style: SettingsCatalogueOption? {
@@ -126,8 +126,6 @@ final class HomeStore: ObservableObject {
     private let fileSharing = FileSharingPicker()
     private let useLibrary: (URL) -> Void
     private let dropPDF: (URL) -> Void
-    private let lookup: (String) -> Void
-    private var submittedReference: String?
     private var libraryFile: URL?
     private var draft: [ItemRef] = []
     private var task: Task<Void, Never>?
@@ -192,7 +190,7 @@ final class HomeStore: ObservableObject {
 
     init(engine: EngineClient, libraryFile: URL?, openPicker: @escaping () -> Void,
          useLibrary: @escaping (URL) -> Void,
-         dropPDF: @escaping (URL) -> Void, lookup: @escaping (String) -> Void,
+         dropPDF: @escaping (URL) -> Void,
          startHome: ((HomeStartRequest) async throws -> EngineClient.HomeJobs)? = nil,
          noteRecentDocument: ((URL) -> Void)? = nil) {
         self.engine = engine
@@ -206,7 +204,6 @@ final class HomeStore: ObservableObject {
         self.openPicker = openPicker
         self.useLibrary = useLibrary
         self.dropPDF = dropPDF
-        self.lookup = lookup
         recentDocuments = Self.recents()
     }
 
@@ -359,7 +356,7 @@ final class HomeStore: ObservableObject {
         let files = urls.filter(\.isFileURL)
         guard let file = files.first else { return }
         let documentExtensions = Set(model?.documentExtensions ?? [])
-        if let manuscript = files.first(where: { documentExtensions.contains($0.pathExtension.lowercased()) }) {
+        if (section != .library || files.count == 1), let manuscript = files.first(where: { documentExtensions.contains($0.pathExtension.lowercased()) }) {
             open(manuscript)
         } else if section == .library {
             importLibraryFiles(files)
@@ -368,16 +365,38 @@ final class HomeStore: ObservableObject {
         }
     }
 
+    func pdfAction(_ action: LibraryPdfAction) {
+        guard !busy else { return }
+        switch action.operation {
+        case .prefer: changeLibrary(.preferPdf(file: action.target))
+        case .unlink: changeLibrary(.unlinkPdf(file: action.target))
+        case .choose:
+            guard let window else { return }
+            let panel = NSOpenPanel()
+            panel.allowedContentTypes = [.pdf]
+            panel.prompt = action.label
+            panel.beginSheetModal(for: window) { [weak self] result in
+                if result == .OK, let url = panel.url {
+                    self?.changeLibrary(.readIntake(paths: [url.path], target: action.target, text: ""))
+                }
+            }
+        }
+    }
+
     func chooseLibraryFiles() {
+        chooseIntakeFiles { [weak self] in self?.importLibraryFiles($0) }
+    }
+
+    func chooseIntakeFiles(_ picked: @escaping ([URL]) -> Void) {
         guard let window, let words = library?.words, !busy else { return }
         let panel = NSOpenPanel()
         panel.prompt = words.importFiles
-        panel.canChooseDirectories = false
+        panel.canChooseDirectories = true
         panel.allowedContentTypes = (model?.libraryImportExtensions ?? [])
             .compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
         panel.allowsMultipleSelection = true
-        panel.beginSheetModal(for: window) { [weak self] result in
-            if result == .OK { self?.importLibraryFiles(panel.urls) }
+        panel.beginSheetModal(for: window.attachedSheet ?? window) { result in
+            if result == .OK { picked(panel.urls) }
         }
     }
 
@@ -385,7 +404,7 @@ final class HomeStore: ObservableObject {
         let paths = urls.filter(\.isFileURL).map(\.path)
         guard !paths.isEmpty else { return }
         if busy { pendingLibraryFiles.append(contentsOf: paths) }
-        else { changeLibrary(.importFiles(paths: paths)) }
+        else { changeLibrary(.readIntake(paths: paths, target: nil, text: "")) }
     }
 
     private var recordReply: ((RecordForm?) -> Void)?
@@ -789,27 +808,22 @@ final class HomeStore: ObservableObject {
 
     func openAddReference(_ input: String = "") {
         guard !addingReference else { return }
+        select(.library)
         referenceInput = input
-        referenceTarget = nil
+        intake = nil
         addingReference = true
-        Task {
-            let saved = libraryFile == nil ? try? await engine.readSettings() : nil
-            let selected = libraryFile ?? saved?.libraries.first?.file.map(URL.init(fileURLWithPath:))
-            if addingReference, let selected, selected.pathExtension.lowercased() == "bib" {
-                referenceTarget = selected.lastPathComponent
-            }
-        }
     }
 
-    func submitReference() {
-        let text = referenceInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        submittedReference = text
-        addingReference = false
-    }
-
-    func lookUpSubmittedReference() {
-        if let text = submittedReference.take() { lookup(text) }
+    func pasteIntake() -> Bool {
+        guard section == .library, !busy else { return false }
+        let board = NSPasteboard.general
+        if let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+           !files.isEmpty {
+            importLibraryFiles(files)
+        } else if let text = board.string(forType: .string), !text.isEmpty {
+            changeLibrary(.readIntake(paths: [], target: nil, text: text))
+        } else { return false }
+        return true
     }
 
     var needsPackPreview: Bool {
@@ -1045,10 +1059,15 @@ final class HomeStore: ObservableObject {
         case let .open(uri):
             if let url = URL(string: uri), NSWorkspace.shared.open(url) {}
             else { messages[destination] = PickerWords.text(.requestFailed) }
+        case let .intake(review):
+            intake = review
+            addingReference = true
         case let .read(item): openPreview?(item)
         case let .recordProblems(form):
             recordReply?(form)
         case let .libraryChanged(item, message):
+            addingReference = false
+            intake = nil
             recordReply?(nil)
             chosen = [:]
             librarySelection = item
@@ -1060,7 +1079,6 @@ final class HomeStore: ObservableObject {
             libraryFile = file
             overview = nil
             useLibrary(file)
-            if addingReference { referenceTarget = file.lastPathComponent }
             receipt = nil
             messages[destination] = message
         }
@@ -1105,7 +1123,7 @@ final class HomeStore: ObservableObject {
         } else if !pendingLibraryFiles.isEmpty {
             let paths = pendingLibraryFiles
             pendingLibraryFiles.removeAll()
-            changeLibrary(.importFiles(paths: paths))
+            changeLibrary(.readIntake(paths: paths, target: nil, text: ""))
         } else if let pendingCitedScope {
             self.pendingCitedScope = nil
             showCited(sinceOpening: pendingCitedScope)

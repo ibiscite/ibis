@@ -412,6 +412,13 @@ public sealed partial class IbisWindow : Window
 
     private void ReviewKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs args)
     {
+        if (args.Key == VirtualKey.V && !busy && ReferenceEquals(Navigation.SelectedItem, LibraryItem)
+            && PickerKeys.IsDown(VirtualKey.Control)
+            && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Navigation.XamlRoot) is not (TextBox or RichEditBox))
+        {
+            args.Handled = true;
+            PasteIntake();
+        }
         if (args.Key == VirtualKey.Escape && inlinePreview is not null && !busy)
         {
             ClearPreview();
@@ -557,21 +564,26 @@ public sealed partial class IbisWindow : Window
 
     private void DocumentDragOver(object sender, DragEventArgs args)
     {
-        if (model is not null && args.DataView.Contains(StandardDataFormats.StorageItems))
+        if (model is not null && (args.DataView.Contains(StandardDataFormats.StorageItems)
+            || ReferenceEquals(Navigation.SelectedItem, LibraryItem) && args.DataView.Contains(StandardDataFormats.Text)))
             args.AcceptedOperation = DataPackageOperation.Copy;
     }
 
     private async void DocumentDropped(object sender, DragEventArgs args)
     {
-        if (model is null || !args.DataView.Contains(StandardDataFormats.StorageItems))
+        if (model is null)
             return;
         var target = Navigation.SelectedItem;
         var deferral = args.GetDeferral();
         string[] paths = [];
+        string text = "";
         try
         {
-            paths = (await args.DataView.GetStorageItemsAsync()).OfType<StorageFile>()
-                .Select(file => file.Path).Where(path => path.Length > 0).ToArray();
+            if (args.DataView.Contains(StandardDataFormats.StorageItems))
+                paths = (await args.DataView.GetStorageItemsAsync()).Select(file => file.Path)
+                    .Where(path => path.Length > 0).ToArray();
+            else if (ReferenceEquals(target, LibraryItem) && args.DataView.Contains(StandardDataFormats.Text))
+                text = await args.DataView.GetTextAsync();
         }
         catch (OperationCanceledException) { }
         catch (COMException)
@@ -582,18 +594,19 @@ public sealed partial class IbisWindow : Window
         {
             deferral.Complete();
         }
-        if (paths.Length == 0 || closing.IsCancellationRequested)
+        if ((paths.Length == 0 && text.Length == 0) || closing.IsCancellationRequested)
             return;
         // Resolve against the destination at drop time even when the provider responds later.
         bool intoLibrary = ReferenceEquals(target, LibraryItem);
-        var references = intoLibrary ? paths.Where(IsLibraryDrop).ToArray() : Array.Empty<string>();
-        var documents = intoLibrary ? paths.Where(path => !IsLibraryDrop(path)).ToArray() : paths;
+        bool document = paths.Length == 1 && model.DocumentExtensions.Contains(
+            Path.GetExtension(paths[0]).TrimStart('.'), StringComparer.OrdinalIgnoreCase);
         await QueueFilesAsync(async client =>
         {
-            if (references.Length > 0)
-                await ApplyLibraryChangeAsync(client, new HomeLibraryChangeImportFiles(references));
-            foreach (var path in documents)
-                await OpenPathAsync(client, path);
+            if (intoLibrary && !document)
+                await IntakeReviewAsync(client, paths, text);
+            else
+                foreach (var path in paths)
+                    await OpenPathAsync(client, path);
         });
     }
 

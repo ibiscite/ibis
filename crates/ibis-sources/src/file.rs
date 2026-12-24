@@ -112,17 +112,19 @@ pub(crate) enum Format {
     Ris,
     Csv,
     Endnote,
+    Tagged,
 }
 
 /// Each format with the file names it goes by: the one place a format is named.
 /// Front ends take their chooser and drop lists from here. EndNote online saves
 /// RIS as `.txt`, but that name alone does not say a file is a library.
-const NAMES: [(Format, &[&str]); 5] = [
+const NAMES: [(Format, &[&str]); 6] = [
     (Format::Bibtex, &["bib", "bibtex", "biblatex"]),
     (Format::CslJson, &["json", "csljson"]),
     (Format::Ris, &["ris", "txt"]),
     (Format::Csv, &["csv"]),
     (Format::Endnote, &["xml"]),
+    (Format::Tagged, &["enw"]),
 ];
 
 impl Format {
@@ -135,6 +137,7 @@ impl Format {
     ) -> Result<crate::ParsedLibrary, SourceError> {
         Ok(match self {
             Self::CslJson => csl_json::load_str(library, text)?,
+            Self::Tagged => exported::ris::tagged(library, text, previous)?,
             Self::Ris => exported::ris::load(library, text, previous)?,
             Self::Csv => exported::csv::load(library, text, previous)?,
             Self::Endnote => crate::endnote::load_xml(library, text)?,
@@ -175,7 +178,7 @@ impl Format {
             ],
             Self::CslJson => &[BibliographicRecords, NativeCitationKeys, AttachmentText],
             // No citation keys and no attachments.
-            Self::Ris | Self::Csv | Self::Endnote => &[BibliographicRecords],
+            Self::Tagged | Self::Ris | Self::Csv | Self::Endnote => &[BibliographicRecords],
         }
     }
 
@@ -288,6 +291,11 @@ pub struct SourceSnapshot {
 impl SourceSnapshot {
     pub(crate) fn text(&self) -> Arc<String> {
         self.text.clone()
+    }
+
+    /// The bytes read.
+    pub fn size(&self) -> usize {
+        self.text.len()
     }
 
     /// What two observations compare, without keeping the text alive.
@@ -742,7 +750,7 @@ pub fn load_text(
                 crate::SourceCapability::BibliographicRecords,
                 crate::SourceCapability::NativeCitationKeys,
             ],
-            Format::Ris | Format::Csv | Format::Endnote => crate::SourceCapability::SNAPSHOT,
+            Format::Tagged | Format::Ris | Format::Csv | Format::Endnote => crate::SourceCapability::SNAPSHOT,
         },
         snapshot: Snapshot::new(objects).map_err(|_| SourceError::InvalidData)?,
         warnings: parsed.warnings,
@@ -1054,7 +1062,7 @@ fn plain_path(path: &Path) -> PathBuf {
 }
 
 #[cfg(windows)]
-pub(crate) fn plain_disk(path: &Path) -> PathBuf {
+pub fn plain_disk(path: &Path) -> PathBuf {
     use std::path::{Component, Prefix};
     let mut parts = path.components();
     if let Some(Component::Prefix(prefix)) = parts.next()
@@ -1070,7 +1078,7 @@ pub(crate) fn plain_disk(path: &Path) -> PathBuf {
 }
 
 #[cfg(not(windows))]
-pub(crate) fn plain_disk(path: &Path) -> PathBuf {
+pub fn plain_disk(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 

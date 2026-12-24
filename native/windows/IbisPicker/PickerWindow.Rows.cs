@@ -210,12 +210,5 @@ public sealed partial class PickerWindow
         return window;
     }
 
-    private void OpenAddReference() => OpenIbisWindow()?.AddReference(text =>
-    {
-        // Open for the saved library before asking the picker to look up the submitted text.
-        ShowPopup(forceForeground: true);
-        Enqueue(client => AppWindow.IsVisible && !opening && !Practicing
-            ? Act(client, new PickerIntentLookupText(text), libraryRevision, BeginInput())
-            : Task.CompletedTask);
-    });
+    private void OpenAddReference() => OpenIbisWindow()?.AddReference();
 }
