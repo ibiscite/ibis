@@ -34,6 +34,8 @@ pub(super) struct Context<'a> {
     pub refusal: Option<CopyReason>,
     /// The button said Word or Writer would get an editable citation.
     pub promised_editable: bool,
+    /// When Return was pressed, if the engine saw it.
+    pub entered: Option<Instant>,
     pub shares_references: bool,
     pub language: Language,
     pub editor: Option<PickerEditorDelivery>,
@@ -60,6 +62,7 @@ impl Default for Context<'_> {
             target_label: None,
             refusal: None,
             promised_editable: false,
+            entered: None,
             shares_references: false,
             language: Language::English,
             editor: None,
@@ -835,10 +838,11 @@ pub(super) fn deliver(
         // possible. Even an unconfirmed claim consumes the insertion.
         let destination_send = send_until.and_then(|until| match route {
             Write::Lyx(id) => citation_keys(engine, &items).and_then(|keys| crate::lyx::cite(&keys, id, until)),
-            Write::Writer => checked
-                .citation()
-                .word_citation()
-                .and_then(|citation| crate::libreoffice::cite(&citation, until)),
+            Write::Writer => checked.citation().word_citation().and_then(|citation| {
+                let whole = crate::Deadline::Delivery.duration();
+                let pressed = context.entered.or_else(|| context.until.checked_sub(whole));
+                crate::libreoffice::cite(&citation, pressed.unwrap_or(until), until)
+            }),
             Write::Word | Write::Pane { .. } | Write::Clipboard | Write::Editor => None,
         });
         if send_until.is_some() && destination_send.is_none() {
