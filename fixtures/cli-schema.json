@@ -3479,6 +3479,13 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "title": {
+                "description": "The title without formatting marks, for a list that shows plain text.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "typo": {
                 "description": "Some term matched only with one typo.",
                 "type": "boolean"
@@ -5252,6 +5259,13 @@
           },
           "source_health": {
             "$ref": "#/$defs/SourceHealth"
+          },
+          "title": {
+            "description": "The title without formatting marks, for a card that shows plain text.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -33759,6 +33773,13 @@
               },
               "source_health": {
                 "$ref": "#/$defs/SourceHealth"
+              },
+              "title": {
+                "description": "The title without formatting marks, for a card that shows plain text.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -39751,6 +39772,13 @@
                 "format": "uint32",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "title": {
+                "description": "The title without formatting marks, for a list that shows plain text.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "typo": {
                 "description": "Some term matched only with one typo.",

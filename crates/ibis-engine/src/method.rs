@@ -13,8 +13,8 @@ use crate::service::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
     HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, ProjectResult, QuoteResult, ReadResult,
-    ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult, StylesResult, ZoteroLinkResult, answers,
-    parameters,
+    ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult, Shown, StylesResult, ZoteroLinkResult,
+    answers, parameters,
 };
 use ibis_core::contract::actions::Confirmation;
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
@@ -23,7 +23,7 @@ use ibis_core::contract::home::*;
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::*;
 use ibis_core::contract::system_actions::*;
-use ibis_core::contract::{CitationRequest, CitationResult, EngineError, ErrorCode, FormDetails, SnapshotObject};
+use ibis_core::contract::{CitationRequest, CitationResult, EngineError, ErrorCode, FormDetails};
 use ibis_sources::SourceCapability;
 use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -463,7 +463,7 @@ rows! {
             facts: [ReadsApp, Repeatable],
         }
         /// One reference, by id or citation key, with what its library holds for it.
-        Show "show": ShowRequest => Checked<SnapshotObject> {
+        Show "show": ShowRequest => Checked<Shown> {
             action: Show Direct,
             agent: Search,
             deadline: Read,

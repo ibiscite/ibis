@@ -938,10 +938,13 @@ fn selected(
     let snapshot = engine.snapshot()?;
     let (item, check) = view::parse(reference, &snapshot, cancel)?;
     let found = engine.call::<methods::Show>(ShowRequest { item }, cancel)?.data;
-    if check.is_some_and(|check| !found.value.fingerprints.cite.as_str().starts_with(check)) {
+    if check.is_some_and(|check| !found.value.item.fingerprints.cite.as_str().starts_with(check)) {
         return Err(Refusal::bad(ToolProblem::StaleReference, &[]));
     }
-    Ok(found)
+    Ok(Checked {
+        value: found.value.item,
+        source_health: found.source_health,
+    })
 }
 
 fn cite_input() -> Value {
