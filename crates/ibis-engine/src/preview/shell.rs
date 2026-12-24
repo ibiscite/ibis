@@ -1250,8 +1250,10 @@ impl View {
             }
             Some(change) => {
                 let (change, name) = match change {
-                    Wire::EditNote { id, note } => (marks::Change::Note { id, note }, "preview-undo-highlight-note"),
-                    Wire::Delete { id } => (marks::Change::Delete { id }, "preview-undo-highlight-delete"),
+                    Wire::EditNote { id, note, seen } => {
+                        (marks::Change::Note { id, note, seen }, "preview-undo-highlight-note")
+                    }
+                    Wire::Delete { id, seen } => (marks::Change::Delete { id, seen }, "preview-undo-highlight-delete"),
                     Wire::Undo {} => return Err(ErrorCode::Internal.into()),
                 };
                 if let Some(back) = marks::change(cx.settings, &paper, change)? {
@@ -2290,13 +2292,13 @@ mod tests {
         assert_eq!((quotes(&all).len(), all.undo.as_deref()), (2, None));
 
         let id = &all.highlights[0].id;
-        let edited = json!({"kind":"edit-note","id":id,"note":"Kept"});
+        let edited = json!({"kind":"edit-note","id":id,"note":"Kept","seen":all.highlights[0].note});
         let shown = list(&mut moved, Some(edited), &cx).unwrap();
         assert_eq!(shown.highlights[0].note, "Kept");
         assert_eq!(shown.undo.as_deref(), Some("Undo Edit Note"));
         let shown = list(&mut moved, Some(json!({"kind":"undo"})), &cx).unwrap();
         assert_eq!((shown.highlights, shown.undo), (all.highlights.clone(), None));
-        let deleted = json!({"kind":"delete","id":id});
+        let deleted = json!({"kind":"delete","id":id,"seen":all.highlights[0].note});
         let shown = list(&mut moved, Some(deleted.clone()), &cx).unwrap();
         assert_eq!(quotes(&shown).len(), 1);
         // Another window can have deleted it first.
@@ -2517,6 +2519,15 @@ mod tests {
         assert!(cite(engine).unwrap().contains("North Wind"));
         let engine = choose(&bib, &tide("North Wind", files));
         assert!(cite(engine).unwrap().contains("North Wind"));
+        // Another of its PDFs can't be reached, which says nothing about this one.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("far.pdf", root.path().join("far.pdf")).unwrap();
+            let engine = choose(&bib, &tide("North Wind", ":far.pdf:PDF;:sea.pdf:PDF"));
+            assert!(cite(engine).unwrap().contains("North Wind"));
+            let engine = choose(&bib, &tide("North Wind", ":far.pdf:PDF;:notes.pdf:PDF"));
+            assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::FileChanging));
+        }
         // The entry no longer has this PDF, so its pages say nothing here.
         let engine = choose(&bib, &tide("North Wind", ":notes.pdf:PDF"));
         assert_eq!(cite(engine).unwrap_err().reason, Some(ErrorReason::FileChanging));

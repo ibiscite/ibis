@@ -489,26 +489,6 @@ impl PickerApplication {
         app.add_action(&quit);
         app.set_accels_for_action("app.quit", &["<Primary>q"]);
 
-        let dismiss = gio::SimpleAction::new("dismiss", None);
-        dismiss.connect_activate(glib::clone!(
-            #[weak]
-            app,
-            #[weak(rename_to = state)]
-            self,
-            move |_, _| {
-                let picker = state.window.borrow().clone();
-                if let Some(picker) = picker.filter(|picker| picker.window.is_visible() && picker.window.is_active()) {
-                    picker.picker.escape(&picker.window);
-                    return;
-                }
-                if let Some(window) = app.active_window() {
-                    window.close();
-                }
-            }
-        ));
-        app.add_action(&dismiss);
-        app.set_accels_for_action("app.dismiss", &["Escape"]);
-
         let settings = gio::SimpleAction::new("settings", None);
         settings.connect_activate(glib::clone!(
             #[weak(rename_to = state)]
@@ -609,66 +589,6 @@ impl PickerApplication {
         ));
         app.add_action(&diagnostics);
 
-        // Buttons the engine gives keys; each reply sets them (see `keys::ACTIONS`).
-        let choose = gio::SimpleAction::new("choose-library", None);
-        choose.connect_activate(glib::clone!(
-            #[weak(rename_to = state)]
-            self,
-            move |_, _| {
-                if let Some(window) = state.window.borrow().as_ref() {
-                    let button = &window.picker.choose_library;
-                    if button.is_visible() && button.is_sensitive() {
-                        button.emit_clicked();
-                    }
-                }
-            }
-        ));
-        app.add_action(&choose);
-        let peek = gio::SimpleAction::new("peek", None);
-        peek.connect_activate(glib::clone!(
-            #[weak(rename_to = state)]
-            self,
-            move |_, _| {
-                if let Some(window) = state.window.borrow().as_ref()
-                    && window.picker.search.is_mapped()
-                {
-                    window.picker.toggle_peek();
-                }
-            }
-        ));
-        app.add_action(&peek);
-        for (name, step) in [("larger-text", 1), ("smaller-text", -1), ("reset-text-size", 0)] {
-            let size = gio::SimpleAction::new(name, None);
-            size.connect_activate(glib::clone!(
-                #[weak(rename_to = state)]
-                self,
-                move |_, _| {
-                    if let Some(window) = state.window.borrow().as_ref()
-                        && window.picker.search.is_mapped()
-                    {
-                        if step == 0 {
-                            window.picker.save_text_size(TextSize::Default);
-                        } else {
-                            window.picker.step_text_size(step);
-                        }
-                    }
-                }
-            ));
-            app.add_action(&size);
-        }
-        let actions = gio::SimpleAction::new("actions", None);
-        actions.connect_activate(glib::clone!(
-            #[weak(rename_to = state)]
-            self,
-            move |_, _| {
-                if let Some(window) = state.window.borrow().as_ref()
-                    && window.picker.search.is_mapped()
-                {
-                    window.picker.toggle_commands(false);
-                }
-            }
-        ));
-        app.add_action(&actions);
         // Every picker key, grouped as Settings > Shortcuts groups them, on Ctrl+?.
         let shortcuts = gio::SimpleAction::new("shortcuts", None);
         shortcuts.connect_activate(glib::clone!(
@@ -2217,7 +2137,40 @@ impl Picker {
             shown_practice: Cell::new(false),
         });
         picker.bind();
+        picker.install_keys(app, &window);
         PickerWindow { window, picker }
+    }
+
+    /// Keys that work in this window only. The Reader and the main window have their own.
+    fn install_keys(self: &Rc<Self>, app: &adw::Application, window: &adw::ApplicationWindow) {
+        let add = |name: &str, run: fn(&Rc<Self>)| {
+            let action = gio::SimpleAction::new(name, None);
+            let picker = Rc::downgrade(self);
+            action.connect_activate(move |_, _| {
+                if let Some(picker) = picker.upgrade().filter(|picker| picker.search.is_mapped()) {
+                    run(&picker);
+                }
+            });
+            window.add_action(&action);
+        };
+        // Each reply sets the keys of these (see `keys::ACTIONS`).
+        add("choose-library", |picker| {
+            let button = &picker.choose_library;
+            if button.is_visible() && button.is_sensitive() {
+                button.emit_clicked();
+            }
+        });
+        add("peek", |picker| picker.toggle_peek());
+        add("actions", |picker| picker.toggle_commands(false));
+        add("larger-text", |picker| picker.step_text_size(1));
+        add("smaller-text", |picker| picker.step_text_size(-1));
+        add("reset-text-size", |picker| picker.save_text_size(TextSize::Default));
+        add("dismiss", |picker| {
+            if let Some(window) = picker.search.root().and_downcast::<adw::ApplicationWindow>() {
+                picker.escape(&window);
+            }
+        });
+        app.set_accels_for_action("win.dismiss", &["Escape"]);
     }
 
     fn start(self: &Rc<Self>, summoned: bool) {

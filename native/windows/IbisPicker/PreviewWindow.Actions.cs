@@ -176,8 +176,6 @@ public sealed partial class PreviewWindow
                 Viewport.Focus(FocusState.Programmatic);
             else if (FindBar.Visibility == Visibility.Visible)
                 HideFind();
-            else
-                Close();
         }
         else if (typing && args.Key == VirtualKey.Enter && CanCite)
         {

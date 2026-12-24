@@ -433,6 +433,11 @@
                 "type": "string"
               },
               {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -2317,6 +2322,11 @@
                 "type": "string"
               },
               {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -4194,6 +4204,11 @@
                 "type": "string"
               },
               {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -5557,6 +5572,11 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
               },
               {
@@ -7489,6 +7509,11 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
               },
               {
@@ -11960,6 +11985,11 @@
                 "type": "string"
               },
               {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -13450,6 +13480,11 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
               },
               {
@@ -16445,6 +16480,11 @@
                 "type": "string"
               },
               {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -18006,6 +18046,11 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
               },
               {
@@ -20707,6 +20752,11 @@
                 "type": "string"
               },
               {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -21850,6 +21900,11 @@
                 "type": "string"
               },
               {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -22953,6 +23008,11 @@
                 "type": "string"
               },
               {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -24015,6 +24075,11 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
               },
               {
@@ -25350,6 +25415,11 @@
                 "type": "string"
               },
               {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -26452,6 +26522,11 @@
                 "type": "string"
               },
               {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -27544,6 +27619,11 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
               },
               {
@@ -28705,6 +28785,11 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
               },
               {
@@ -29944,6 +30029,11 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
               },
               {
@@ -35992,6 +36082,11 @@
               {
                 "const": "file-changing",
                 "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
                 "type": "string"
               },
               {

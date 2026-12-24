@@ -1720,6 +1720,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case fileReadTimeout = "file-read-timeout"
     case onlineOnlyFile = "online-only-file"
     case fileChanging = "file-changing"
+    case highlightChanged = "highlight-changed"
     case filePermission = "file-permission"
     case linkRefused = "link-refused"
     case appMissing = "app-missing"
@@ -5686,21 +5687,22 @@ struct PreviewWireHighlight: Codable, Hashable, Sendable {
 }
 
 enum PreviewWireHighlightChange: Codable, Hashable, Sendable {
-    case editNote(id: String, note: String)
-    case delete(id: String)
+    case editNote(id: String, note: String, seen: String)
+    case delete(id: String, seen: String)
     case undo
 
     private enum CodingKeys: String, CodingKey {
         case kind = "kind"
         case id = "id"
         case note = "note"
+        case seen = "seen"
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .kind) {
-        case "edit-note": self = .editNote(id: try container.decode(String.self, forKey: .id), note: try container.decode(String.self, forKey: .note))
-        case "delete": self = .delete(id: try container.decode(String.self, forKey: .id))
+        case "edit-note": self = .editNote(id: try container.decode(String.self, forKey: .id), note: try container.decode(String.self, forKey: .note), seen: try container.decode(String.self, forKey: .seen))
+        case "delete": self = .delete(id: try container.decode(String.self, forKey: .id), seen: try container.decode(String.self, forKey: .seen))
         case "undo": self = .undo
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown PreviewWireHighlightChange")
         }
@@ -5709,13 +5711,15 @@ enum PreviewWireHighlightChange: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .editNote(id, note):
+        case let .editNote(id, note, seen):
             try container.encode("edit-note", forKey: .kind)
             try container.encode(id, forKey: .id)
             try container.encode(note, forKey: .note)
-        case let .delete(id):
+            try container.encode(seen, forKey: .seen)
+        case let .delete(id, seen):
             try container.encode("delete", forKey: .kind)
             try container.encode(id, forKey: .id)
+            try container.encode(seen, forKey: .seen)
         case .undo:
             try container.encode("undo", forKey: .kind)
         }

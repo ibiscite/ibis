@@ -1822,7 +1822,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StoreLocked, StoreUnavailable, StoreDenied, StoreAmbiguous, StoreFailed, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, LinkRefused, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroUpdateNeeded, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationChanged, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebUnfinished, SettingsInvalid }
+public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StoreLocked, StoreUnavailable, StoreDenied, StoreAmbiguous, StoreFailed, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, HighlightChanged, FilePermission, LinkRefused, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroUpdateNeeded, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationChanged, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebUnfinished, SettingsInvalid }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -1858,6 +1858,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "file-read-timeout" => ErrorReason.FileReadTimeout,
         "online-only-file" => ErrorReason.OnlineOnlyFile,
         "file-changing" => ErrorReason.FileChanging,
+        "highlight-changed" => ErrorReason.HighlightChanged,
         "file-permission" => ErrorReason.FilePermission,
         "link-refused" => ErrorReason.LinkRefused,
         "app-missing" => ErrorReason.AppMissing,
@@ -1942,6 +1943,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.FileReadTimeout => "file-read-timeout",
         ErrorReason.OnlineOnlyFile => "online-only-file",
         ErrorReason.FileChanging => "file-changing",
+        ErrorReason.HighlightChanged => "highlight-changed",
         ErrorReason.FilePermission => "file-permission",
         ErrorReason.LinkRefused => "link-refused",
         ErrorReason.AppMissing => "app-missing",
@@ -5556,9 +5558,11 @@ public sealed partial record PreviewWireHighlight(
 public abstract partial record PreviewWireHighlightChange;
 public sealed partial record PreviewWireHighlightChangeEditNote(
     [property: JsonPropertyName("id"), JsonRequired] string Id,
-    [property: JsonPropertyName("note"), JsonRequired] string Note) : PreviewWireHighlightChange;
+    [property: JsonPropertyName("note"), JsonRequired] string Note,
+    [property: JsonPropertyName("seen"), JsonRequired] string Seen) : PreviewWireHighlightChange;
 public sealed partial record PreviewWireHighlightChangeDelete(
-    [property: JsonPropertyName("id"), JsonRequired] string Id) : PreviewWireHighlightChange;
+    [property: JsonPropertyName("id"), JsonRequired] string Id,
+    [property: JsonPropertyName("seen"), JsonRequired] string Seen) : PreviewWireHighlightChange;
 public sealed partial record PreviewWireHighlightChangeUndo : PreviewWireHighlightChange;
 
 [JsonConverter(typeof(PreviewWireHighlightOwnerConverter))]
