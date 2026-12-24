@@ -126,6 +126,19 @@ impl Description {
             && names(&self.translators, &other.translators)
     }
 
+    /// Whether two entries of files a person joins are one paper, where a copy
+    /// may lack the DOI: one DOI, or one title in one year by the same people,
+    /// and nothing against it.
+    pub fn likely(&self, other: &Self) -> bool {
+        let alike = !self.title.is_empty()
+            && self.title == other.title
+            && self.year == other.year
+            && self.edition == other.edition
+            && !self.authors.is_empty()
+            && self.authors.len() == other.authors.len();
+        (alike || self.doi.is_some() && self.doi == other.doi) && !self.contradicts(other)
+    }
+
     /// Whether they are sure to be one paper: one DOI under one title, in one
     /// year and edition, by the same people, and nothing against it. A paper
     /// without an author, such as an editorial, is known by its pages.
