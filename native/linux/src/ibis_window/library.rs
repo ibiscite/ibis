@@ -327,7 +327,10 @@ impl Home {
         self.library.updating.set(true);
         // Commands act on what is chosen: never on a reference that is not in the list.
         let mut chosen = self.library.chosen.borrow_mut();
-        chosen.retain(|item, _| view.rows.iter().any(|r| r.item == *item));
+        chosen.retain(|item, revision| {
+            let row = view.rows.iter().find(|r| r.item == *item);
+            row.map(|r| revision.clone_from(&r.revision)).is_some()
+        });
         drop(chosen);
         let labels = view
             .rows

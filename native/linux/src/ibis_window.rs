@@ -1005,6 +1005,10 @@ impl Home {
                 return;
             }
             self.messages.borrow_mut()[slot(destination)] = Some(answer.status);
+            if matches!(work, HomeWork::LibraryChange { .. }) {
+                // Refused when the reference changed: show it as it is now.
+                self.library.stale.set(true);
+            }
             self.end(destination);
             return;
         };

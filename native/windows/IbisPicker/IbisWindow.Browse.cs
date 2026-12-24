@@ -498,7 +498,11 @@ public sealed partial class IbisWindow
     private async Task ApplyLibraryChangeAsync(PickerEngine client, HomeLibraryChange change)
     {
         if (await JobAsync(client, new HomeWorkLibraryChange(change)) is not HomeResultLibraryChanged changed)
+        {
+            // Refused when the reference changed: show it as it is now.
+            await ReadLibraryBrowseAsync(client);
             return;
+        }
         await LibraryChangedAsync(client, changed);
     }
 

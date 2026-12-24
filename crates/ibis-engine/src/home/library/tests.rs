@@ -218,11 +218,26 @@ fn collection_deletion_keeps_works_and_only_confirmed_trash_can_be_purged() {
         .is_err()
     );
     assert_eq!(trash().total, 2);
-    w.change_library(DeletePermanently {
-        items: trash().selection,
-        confirmed: true,
-    })
-    .unwrap();
+    // A note written while the question is open is not deleted unseen.
+    let asked = trash().selection;
+    let local = LocalLibrary::connect(&crate::settings::library_root(&w.settings).unwrap()).unwrap();
+    local
+        .db
+        .execute(
+            "INSERT INTO highlights VALUES ('note', ?1, ?2, 'slot', '{}')",
+            [asked[0].item.library.as_str(), &asked[0].item.key],
+        )
+        .unwrap();
+    let delete = |items| w.change_library(DeletePermanently { items, confirmed: true });
+    assert!(delete(asked).is_err());
+    let asked = trash().selection;
+    local
+        .db
+        .execute("UPDATE highlights SET data='{\"note\":\"longer\"}'", [])
+        .unwrap();
+    assert!(delete(asked).is_err());
+    assert_eq!(trash().total, 2);
+    delete(trash().selection).unwrap();
     assert_eq!(trash().total, 0);
 }
 /// The Library window and the picker answer the same words with the same references.

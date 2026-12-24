@@ -546,6 +546,9 @@ final class HomeStore: ObservableObject {
                 }
                 guard let self else { return }
                 libraryRows = rows
+                for row in rows where chosen[row.item] != nil {
+                    chosen[row.item] = HomeLibraryItem(item: row.item, revision: row.revision)
+                }
                 library = result
                 libraryReadError = nil
                 libraryLoading = false
@@ -1013,6 +1016,8 @@ final class HomeStore: ObservableObject {
             else { messages[destination] = answer.status }
             if destination == .thisDocument, document == nil { messages[section] = answer.status }
             end(section: destination)
+            // Refused when the reference changed: show it as it is now.
+            if case .libraryChange = work { readLibrary() }
             return
         }
         switch result {

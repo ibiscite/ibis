@@ -136,6 +136,25 @@ impl<'a> Revisions<'a> {
                 }
             }
         }
+        // Deleting a reference for good deletes its highlights, so a note
+        // written since the person looked is a change to it.
+        let mut stmt = db
+            .prepare("SELECT item, id, data FROM highlights WHERE item IS NOT NULL ORDER BY id")
+            .map_err(unavailable)?;
+        let mut rows = stmt.query([]).map_err(unavailable)?;
+        let trashed: BTreeSet<_> = review.trashed.iter().map(|item| item.key.as_str()).collect();
+        while let Some(row) = rows.next().map_err(unavailable)? {
+            let key: String = row.get(0).map_err(unavailable)?;
+            if !trashed.contains(key.as_str()) {
+                continue;
+            }
+            let id: String = row.get(1).map_err(unavailable)?;
+            let mark = row.get_ref(2).map_err(unavailable)?.as_bytes().map_err(unavailable)?;
+            extra
+                .entry(key)
+                .or_default()
+                .push(Fingerprint::of_bytes(&[id.as_bytes(), mark].concat()));
+        }
         Ok(Self {
             review,
             extra,
