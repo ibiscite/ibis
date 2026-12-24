@@ -224,6 +224,8 @@ pub enum ErrorReason {
     AiAddingDisabled,
     AdditionDuplicate,
     AdditionChanged,
+    /// The reference was deleted while a window still showed it.
+    ReferenceGone,
     ZoteroAddAuthorization,
     /// The upload service refused the sign-in token: it is wrong, expired or
     /// lacks the scope the upload needs.

@@ -234,6 +234,14 @@ case "control":
     let value = attribute(found[nth], kAXValueAttribute)
     out(["found": true, "done": done, "enabled": attribute(found[nth], kAXEnabledAttribute) as? Bool ?? true, "focused": attribute(found[nth], kAXFocusedAttribute) as? Bool ?? false,
          "value": value as? String ?? (value as? NSNumber)?.stringValue ?? ""])
+case "file-dialog":
+    // file-dialog PID [press]: the system's file dialog, known by its own identifiers, and its default button.
+    guard arguments.count == 2 || arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }
+    let app = AXUIElementCreateApplication(target)
+    let windows = elements(app, kAXWindowsAttribute)
+    let dialogs = (windows + controls(windows, [kAXSheetRole])).filter { string($0, kAXIdentifierAttribute) == "open-panel" }
+    let button = controls(dialogs, [kAXButtonRole]).first { string($0, kAXIdentifierAttribute) == "OKButton" }
+    out(["found": !dialogs.isEmpty, "done": arguments.count == 3 && button.map(press) == true])
 case "picker-press":
     // picker-press PID NAME: press that button in the picker.
     guard arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }

@@ -129,6 +129,40 @@ final class HomeWindowTests: XCTestCase {
     }
 
     @MainActor
+    func testWindowFollowsTheLibraryTheOthersChose() async throws {
+        let fixture = try Fixture()
+        _ = try fixture.identifyDaemon()
+        let old = fixture.root.appendingPathComponent("Old harbor.bib")
+        let untouched = "@book{o, title = {Invented harbor}, year = {2025}}\n"
+        try untouched.write(to: old, atomically: true, encoding: .utf8)
+        let store = HomeStore(engine: fixture.client(), libraryFile: old, openPicker: {},
+                              useLibrary: { _ in XCTFail("the library that was left came back") }, dropPDF: { _ in })
+        let window = HomeWindow(store: store, additions: nil) {}
+        defer { window.store.close() }
+        await store.load()
+        store.select(.library)
+        store.readOverview()
+        try await eventually { store.overview?.path == old.path && !store.busy }
+        let frame = window.window?.frame
+
+        let next = HomeStore(engine: fixture.client(), libraryFile: nil, openPicker: {},
+                             useLibrary: { _ in }, dropPDF: { _ in })
+        window.show(next)
+        XCTAssertTrue(window.store === next)
+        XCTAssertEqual(next.section, .library)
+        XCTAssertEqual(window.window?.frame, frame)
+        XCTAssertNil(next.overview)
+        try await eventually { next.overview != nil }
+        XCTAssertNotEqual(next.overview?.path, old.path)
+        // A dialog or file panel opened before the change can still answer to the earlier store.
+        XCTAssertTrue(store.busy)
+        store.refresh()
+        store.undoReceipt()
+        XCTAssertTrue(store.busy)
+        XCTAssertEqual(try String(contentsOf: old, encoding: .utf8), untouched)
+    }
+
+    @MainActor
     func testLibraryDropWaitsForRunningJobAndKeepsItsDestination() async throws {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()
