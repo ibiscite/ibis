@@ -103,6 +103,8 @@ impl Drafts {
 #[derive(Default)]
 pub struct PickerResume {
     pub(super) citation: PickerDraft,
+    /// The one it took the place of, for Undo.
+    pub(super) waiting: PickerDraft,
     pub(super) query: String,
     pub(super) highlight: Option<ItemRef>,
     pub(super) chosen: Option<ItemRef>,

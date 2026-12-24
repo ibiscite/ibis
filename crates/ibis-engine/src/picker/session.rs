@@ -95,6 +95,8 @@ pub struct PickerSession {
     opening: PickerOpening,
     /// An editor opening never replaces the ordinary draft, even after delivery.
     opened_for_editor: bool,
+    /// The citation that was waiting when an editor asked, until the next opening.
+    waiting: PickerDraft,
     practice: bool,
     presentation: PickerPresentation,
     prepared_reference_list: Option<std::sync::Arc<()>>,
@@ -359,7 +361,13 @@ impl PickerSession {
                 Instant::now(),
             );
         }
+        self.restore_citation(engine, resume.waiting);
+        let waiting = (!self.added.is_empty()).then(|| {
+            self.save_selection_undo(Some(self.held.clone()));
+            self.undo.take()
+        });
         self.restore_citation(engine, resume.citation);
+        self.undo = waiting.flatten();
     }
 
     /// What settings choose for this picker. Rows already found take other
@@ -567,6 +575,7 @@ impl PickerSession {
         };
         Some(PickerResume {
             citation: self.draft(),
+            waiting: std::mem::take(&mut self.waiting),
             query: self.reference_query().to_owned(),
             highlight: self.highlight.clone(),
             chosen: self.chosen.clone(),
@@ -822,6 +831,11 @@ impl PickerSession {
 
     pub(super) fn keeps_draft(&self) -> bool {
         !self.opened_for_editor
+    }
+
+    pub(super) fn keep_editor_citation(&mut self, waiting: PickerDraft) {
+        self.opened_for_editor = false;
+        self.waiting = waiting;
     }
 
     pub(super) fn answers_editor(&self, request: &super::editors::Request) -> bool {

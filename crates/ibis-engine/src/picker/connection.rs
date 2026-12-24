@@ -1721,6 +1721,17 @@ impl<'a> Connection<'a> {
         }
     }
 
+    /// What was collected for an editor that never got it is the person's citation
+    /// from here on. One that was waiting when the editor asked is an Undo away.
+    fn keep_editor_citation(&mut self) {
+        if self.session.keeps_draft() || self.session.draft().is_empty() {
+            return;
+        }
+        let waiting = self.drafts.load().map(|(draft, _)| draft);
+        self.session.keep_editor_citation(waiting.unwrap_or_default());
+        self.keep();
+    }
+
     fn end_editor_delivery(&mut self) {
         self.leave_editor();
         let loaded = self.owner().view();
@@ -1819,6 +1830,7 @@ impl<'a> Connection<'a> {
             .transpose()?;
         if !continuing_editor {
             self.leave_editor();
+            self.keep_editor_citation();
         }
         self.editor = editor.clone();
         self.session.clear_suggestion();
@@ -1852,6 +1864,7 @@ impl<'a> Connection<'a> {
             let mut current = self.session.take_resume(true).unwrap_or_default();
             if let Some(saved) = loading.opening.as_mut().and_then(|opening| opening.resume.take()) {
                 current.citation = saved.citation;
+                current.waiting = saved.waiting;
                 current.dismissed_for = saved.dismissed_for;
                 current.destination = saved.destination;
             }
@@ -2460,6 +2473,7 @@ impl<'a> Connection<'a> {
         if dismissing {
             self.preview_picker_open = false;
             self.leave_editor();
+            self.keep_editor_citation();
         }
         // What these intents teach or forget of answered notices is saved, so
         // the next launch remembers it too.
