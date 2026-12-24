@@ -486,7 +486,7 @@ pub(crate) fn resolve_with_added<'a>(
 ) -> Vec<(&'a SnapshotObject, bool)> {
     let mut picked: Vec<_> = ids
         .iter()
-        .filter_map(|id| snapshot.get(id))
+        .filter_map(|id| snapshot.listed(id))
         .filter(|object| matches!(object.object, LibraryObject::Record(_)))
         .take(3)
         .map(|object| (object, true))
