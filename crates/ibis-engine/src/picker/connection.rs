@@ -1503,7 +1503,13 @@ impl<'a> Connection<'a> {
         {
             self.services.problems.note(method.as_str(), *error);
         }
-        if self.selection.is_some() {
+        // Never from a file opened for one citation, nor while the chosen
+        // library could not be opened: the file would lose its references.
+        let whole = match &self.selection {
+            Some(selection) => !selection.explicit,
+            None => self.checked.is_none() && self.session.has_library(),
+        };
+        if whole && self.retained_failure.is_none() {
             crate::kept::check(&self.engine, self.owner().view().settings.device.kept_bib.as_deref());
         }
         Ok(Turned::Reply(result.map_err(|error| self.refusal(error))))

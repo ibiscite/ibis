@@ -141,7 +141,9 @@ fn write_if_same(
     limit: u64,
     cancel: &Cancellation,
 ) -> Result<(), EngineError> {
-    let staged = AtomicFile::new(path, after).map_err(|_| unavailable())?;
+    let staged = AtomicFile::new(path, after)
+        .and_then(AtomicFile::stored)
+        .map_err(|_| unavailable())?;
     if read_optional(path, limit, cancel)?.as_deref() != before {
         return Err(unavailable());
     }

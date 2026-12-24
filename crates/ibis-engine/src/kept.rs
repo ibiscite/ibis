@@ -7,14 +7,19 @@
 //! thread, one write at a time, the newest change last. The export is
 //! `export-bib` over every reference, so the file follows the same rules as
 //! `ibis bib export --to`: sorted by key, untouched when already current, and
-//! never written over a `.bib` that Ibis did not write.
-use crate::service::bibfile::{ExportBibRequest, keep_path};
+//! never written over a `.bib` that Ibis did not write or that someone changed
+//! since. While the picker is used the file is looked at again every minute: a
+//! write that failed is tried again, and a change someone made is noticed.
+use crate::service::bibfile::{ExportBibRequest, Owner, keep_path, owner, plain, replace_exactly};
 use crate::{Cancellation, Engine};
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
+use ibis_core::contract::change::ChangeSet;
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
+
+const AGAIN: Duration = Duration::from_secs(60);
 
 /// How the last write to a kept file went.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,6 +30,47 @@ pub struct Outcome {
     /// References left out: no citation key, or a key another has.
     pub left_out: usize,
     pub error: Option<EngineError>,
+    /// The file as someone changed it, for review.
+    pub(crate) changed: Option<Changed>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Changed {
+    /// From the file as it is to what Ibis would write, confirmed as one.
+    pub(crate) changes: ChangeSet,
+    theirs: Fingerprint,
+    ours: String,
+    references: usize,
+    left_out: usize,
+    /// The library it was compared with.
+    revision: String,
+}
+
+/// The last look at the file.
+struct Done {
+    file: PathBuf,
+    revision: String,
+    /// When to look at the file again though the library is the same.
+    due: Instant,
+    /// The file as a finished write left it.
+    left: Option<Stamp>,
+}
+
+type Stamp = (u64, SystemTime);
+
+fn stamp(file: &Path) -> Option<Stamp> {
+    let file = std::fs::metadata(file).ok()?;
+    Some((file.len(), file.modified().ok()?))
+}
+
+impl Done {
+    fn covers(&self, file: &Path, revision: &str, now: Instant) -> bool {
+        self.of(file, revision) && now < self.due
+    }
+
+    fn of(&self, file: &Path, revision: &str) -> bool {
+        self.file == file && self.revision == revision
+    }
 }
 
 struct Job {
@@ -35,8 +81,7 @@ struct Job {
 
 #[derive(Default)]
 struct Keeper {
-    /// The file and library snapshot written last, or tried last.
-    done: Option<(PathBuf, String)>,
+    done: Option<Done>,
     running: bool,
     /// The newest change while a write runs; it replaces an older one.
     waiting: Option<Job>,
@@ -61,12 +106,14 @@ pub fn check(engine: &Engine, file: Option<&Path>) {
     let Ok(snapshot) = engine.snapshot() else { return };
     let revision = snapshot.fingerprints().full.as_str().to_owned();
     let mut keeper = lock();
-    let same = |path: &Path, seen: &str| path == file && seen == revision;
-    if keeper.done.as_ref().is_some_and(|(path, seen)| same(path, seen))
+    if keeper
+        .done
+        .as_ref()
+        .is_some_and(|done| done.covers(file, &revision, Instant::now()))
         || keeper
             .waiting
             .as_ref()
-            .is_some_and(|job| same(&job.file, &job.revision))
+            .is_some_and(|job| job.file == file && job.revision == revision)
     {
         return;
     }
@@ -91,10 +138,31 @@ pub fn check(engine: &Engine, file: Option<&Path>) {
 
 fn run(mut job: Job) {
     loop {
-        let outcome = write(&job.engine, &job.file);
+        let left = lock()
+            .done
+            .as_ref()
+            .filter(|done| done.of(&job.file, &job.revision))
+            .and_then(|done| done.left);
+        let settled = left.is_some() && left == stamp(&job.file);
+        let fresh = (!settled).then(|| {
+            let before = outcome(&job.file).and_then(|outcome| outcome.changed);
+            attempt(&job.engine, &job.file, &job.revision, before)
+        });
+        let left = match &fresh {
+            Some(outcome) if outcome.error.is_some() => None,
+            Some(_) => stamp(&job.file),
+            None => left,
+        };
         let mut keeper = lock();
-        keeper.outcomes.insert(job.file.clone(), outcome);
-        keeper.done = Some((job.file, job.revision));
+        keeper.done = Some(Done {
+            file: job.file.clone(),
+            revision: job.revision,
+            due: Instant::now() + AGAIN,
+            left,
+        });
+        if let Some(outcome) = fresh {
+            keeper.outcomes.insert(job.file, outcome);
+        }
         match keeper.waiting.take() {
             Some(next) => job = next,
             None => {
@@ -107,6 +175,10 @@ fn run(mut job: Job) {
 
 /// Write every reference in the open libraries to `file` now.
 pub fn write(engine: &Engine, file: &Path) -> Outcome {
+    attempt(engine, file, "", None)
+}
+
+fn attempt(engine: &Engine, file: &Path, revision: &str, before: Option<Changed>) -> Outcome {
     let request = ExportBibRequest {
         items: Vec::new(),
         document: None,
@@ -115,21 +187,123 @@ pub fn write(engine: &Engine, file: &Path) -> Outcome {
         dialect: None,
         exporter: None,
     };
-    let at = SystemTime::now();
-    match engine.export_bib(&request, &Cancellation::default()) {
-        Ok(checked) => Outcome {
-            at,
-            references: checked.value.keys.len(),
-            left_out: checked.value.left_out.len(),
-            error: None,
-        },
-        Err(error) => Outcome {
-            at,
-            references: 0,
-            left_out: 0,
-            error: Some(error),
-        },
+    let cancel = Cancellation::default();
+    let mut outcome = Outcome {
+        at: SystemTime::now(),
+        references: 0,
+        left_out: 0,
+        error: None,
+        changed: None,
+    };
+    let theirs = std::fs::read(file).ok().filter(|bytes| owner(bytes) == Owner::Changed);
+    if let Some(theirs) = theirs {
+        match compare(engine, file, &theirs, revision, &request, before) {
+            Ok(changed) => {
+                outcome.error = Some(changed_since());
+                outcome.changed = Some(changed);
+            }
+            // Without Ibis's own version there is nothing to choose between.
+            Err(error) => outcome.error = Some(error),
+        }
+        return outcome;
     }
+    match engine.export_bib(&request, &cancel) {
+        Ok(checked) => {
+            outcome.references = checked.value.keys.len();
+            outcome.left_out = checked.value.left_out.len();
+        }
+        Err(error) => outcome.error = Some(error),
+    }
+    outcome
+}
+
+fn changed_since() -> EngineError {
+    EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationChanged)
+}
+
+fn compare(
+    engine: &Engine,
+    file: &Path,
+    theirs: &[u8],
+    revision: &str,
+    request: &ExportBibRequest,
+    before: Option<Changed>,
+) -> Result<Changed, EngineError> {
+    let print = Fingerprint::of_bytes(theirs);
+    // Nothing moved since the last look: the comparison still holds.
+    if let Some(before) = before.filter(|before| before.theirs == print && before.revision == revision) {
+        return Ok(before);
+    }
+    let ours = engine.compose_bib(request, &Cancellation::default())?.value;
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let was = plain(theirs);
+    let confirm = crate::write::bibtools::confirm(file, &was, &ours.bibtex);
+    Ok(Changed {
+        changes: crate::write::bibtools::change_set(&name, &was, &ours.bibtex, &[], confirm),
+        theirs: print,
+        references: ours.keys.len(),
+        left_out: ours.left_out.len(),
+        ours: ours.bibtex,
+        revision: revision.to_owned(),
+    })
+}
+
+/// Write Ibis's version over a file someone changed, exactly as compared,
+/// after a copy of theirs is safe next to it. The copy's path comes back.
+pub(crate) fn replace(file: &Path, confirm: &Fingerprint) -> Result<PathBuf, EngineError> {
+    let unwritable = || EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationUnwritable);
+    let changed = outcome(file)
+        .and_then(|outcome| outcome.changed)
+        .filter(|changed| changed.changes.confirm == *confirm)
+        .ok_or_else(changed_since)?;
+    let theirs = std::fs::read(file).map_err(|_| unwritable())?;
+    if Fingerprint::of_bytes(&theirs) != changed.theirs {
+        lock().done = None;
+        return Err(changed_since());
+    }
+    let copy = copy_beside(file, &theirs).map_err(|_| unwritable())?;
+    if let Err(error) = replace_exactly(file, &theirs, changed.ours.as_bytes()) {
+        let _ = std::fs::remove_file(&copy);
+        lock().done = None;
+        return Err(error);
+    }
+    let mut keeper = lock();
+    keeper.done = None;
+    keeper.outcomes.insert(
+        file.to_owned(),
+        Outcome {
+            at: SystemTime::now(),
+            references: changed.references,
+            left_out: changed.left_out,
+            error: None,
+            changed: None,
+        },
+    );
+    Ok(copy)
+}
+
+/// A copy next to `file` under the first free name; never over another file.
+fn copy_beside(file: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    use std::io::{Error, ErrorKind, Write};
+    let stem = file
+        .file_stem()
+        .ok_or(ErrorKind::InvalidInput)?
+        .to_string_lossy()
+        .into_owned();
+    for number in 1..1000 {
+        let copy = file.with_file_name(format!("{stem} (changed {number}).bib"));
+        let mut new = match std::fs::File::create_new(&copy) {
+            Err(failure) if failure.kind() == ErrorKind::AlreadyExists => continue,
+            new => new?,
+        };
+        if let Err(failure) = new.write_all(bytes).and_then(|()| new.sync_all()) {
+            drop(new);
+            let _ = std::fs::remove_file(&copy);
+            return Err(failure);
+        }
+        return Ok(copy);
+    }
+    Err(Error::from(ErrorKind::AlreadyExists))
 }
 
 /// How the last write to `file` in this process went.
@@ -138,7 +312,8 @@ pub fn outcome(file: &Path) -> Option<Outcome> {
 }
 
 /// Whether Ibis may keep `file`: an absolute `.bib` path in a folder that
-/// exists, either new or a file Ibis wrote. The path comes back as kept.
+/// exists, either new or a file Ibis wrote. One changed since is reviewed
+/// before it is written. The path comes back as kept.
 pub fn accepts(file: &Path) -> Result<PathBuf, EngineError> {
     let bib = file
         .extension()
@@ -148,17 +323,9 @@ pub fn accepts(file: &Path) -> Result<PathBuf, EngineError> {
     }
     let path = keep_path(file)?;
     let candidate = path.clone();
-    let ours = ibis_sources::inspect_io(move || {
-        use std::io::Read;
-        let marker = crate::service::bibfile::BIB_MARKER.as_bytes();
-        let mut start = Vec::with_capacity(marker.len());
-        match std::fs::File::open(&candidate) {
-            Ok(file) => file
-                .take(marker.len() as u64)
-                .read_to_end(&mut start)
-                .is_ok_and(|_| start.is_empty() || start == marker),
-            Err(failure) => failure.kind() == std::io::ErrorKind::NotFound,
-        }
+    let ours = ibis_sources::inspect_io(move || match std::fs::read(&candidate) {
+        Ok(bytes) => owner(&bytes) != Owner::Other,
+        Err(failure) => failure.kind() == std::io::ErrorKind::NotFound,
     })
     .ok_or(ErrorCode::SourceUnavailable)?;
     if !ours {
@@ -190,5 +357,78 @@ mod tests {
         let ours = folder.path().join("ours.bib");
         std::fs::write(&ours, crate::service::bibfile::BIB_MARKER).unwrap();
         assert!(accepts(&ours).is_ok());
+    }
+
+    /// The keeper belongs to the whole process, so this is one test: the person's
+    /// change is noticed though the library is the same, shown, and replaced
+    /// through Settings only as shown, with a copy of theirs left beside it.
+    #[test]
+    fn a_changed_file_is_noticed_shown_and_replaced_only_as_shown() {
+        use ibis_core::contract::settings::SettingsChangeRequest;
+        let folder = tempfile::tempdir().unwrap();
+        let library = folder.path().join("refs.bib");
+        std::fs::write(
+            &library,
+            "@book{delta,title={Invented Delta},year={2020}}\n@book{river,title={Invented River},year={2021}}\n",
+        )
+        .unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        engine
+            .dispatch(
+                crate::Method::Libraries,
+                &serde_json::json!({"action":"open-file","path":library}),
+                &Cancellation::default(),
+            )
+            .unwrap();
+        let file = accepts(&folder.path().join("kept.bib")).unwrap();
+        let look = || {
+            run(Job {
+                engine: engine.clone(),
+                file: file.clone(),
+                revision: "one".into(),
+            });
+            outcome(&file).unwrap()
+        };
+        assert_eq!(look().references, 2);
+        let ours = std::fs::read_to_string(&file).unwrap();
+        let theirs = format!(
+            "{}\n@book{{lake,\n  title = {{Invented Lake}}\n}}\n% a note to myself\n",
+            ours.replace("Invented Delta", "Corrected Delta")
+        );
+        std::fs::write(&file, &theirs).unwrap();
+        let seen = look();
+        assert_eq!(seen.error.unwrap().reason, Some(ErrorReason::DestinationChanged));
+        let changes = seen.changed.unwrap().changes;
+        let keys: Vec<_> = changes.entries.iter().map(|entry| entry.key.as_str()).collect();
+        assert_eq!(keys, ["delta", "lake"]);
+
+        let owner = crate::settings::Owner::open(folder.path().join("settings.json"));
+        let change = |request| crate::settings::native::change_settings(request, &owner, None, |_, _| unreachable!());
+        change(SettingsChangeRequest::KeepBib {
+            file: Some(file.to_string_lossy().into_owned()),
+        })
+        .unwrap();
+        let replace = || {
+            change(SettingsChangeRequest::ReplaceKeptBib {
+                confirm: changes.confirm.clone(),
+            })
+        };
+        // Changed again since it was shown: nothing moves and no copy is left.
+        std::fs::write(&file, format!("{theirs}\n")).unwrap();
+        assert_eq!(
+            replace().map(drop).unwrap_err().reason,
+            Some(ErrorReason::DestinationChanged)
+        );
+        let first = folder.path().join("kept (changed 1).bib");
+        assert!(!first.exists());
+        std::fs::write(&file, &theirs).unwrap();
+        std::fs::write(&first, "mine").unwrap();
+        replace().unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), ours);
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), "mine");
+        let copy = std::fs::read_to_string(folder.path().join("kept (changed 2).bib")).unwrap();
+        assert_eq!(copy, theirs);
+        let done = outcome(&file).unwrap();
+        assert_eq!((done.references, done.error), (2, None));
     }
 }

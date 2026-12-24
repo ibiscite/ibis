@@ -276,6 +276,9 @@ pub enum ErrorReason {
     /// Something is already where a pack of references was to be written;
     /// Ibis never replaces it.
     DestinationExists,
+    /// Ibis wrote the `.bib` there and someone changed it since; Ibis never
+    /// replaces their work.
+    DestinationChanged,
     /// A pack of references could not be written there: the place is not an
     /// absolute path, its folder is missing or read-only, or the disk is full.
     DestinationUnwritable,

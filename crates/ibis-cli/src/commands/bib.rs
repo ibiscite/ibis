@@ -119,7 +119,7 @@ pub(super) fn declare_bib(subcommand: Command) -> Command {
                  .bib file with --from, keeping what a manuscript cites (--document).\n\
                  From open libraries, entries are sorted by citation key and keep the key the library\n\
                  gives them, so the same references always give the same file. Running again changes\n\
-                 nothing, a changed file is replaced all at once, and only a file Ibis wrote is replaced.\n\
+                 nothing, a changed file is replaced all at once, and only a file Ibis wrote and nobody changed is replaced.\n\
                  The file keeps its dialect, or follows the manuscript and selected libraries. Choose\n\
                  classic BibTeX with --bibtex or biblatex with --biblatex. Without --to, the entries are printed.\n\
                  While Zotero runs with Better BibTeX, Zotero references' entries come from Better BibTeX,\n\

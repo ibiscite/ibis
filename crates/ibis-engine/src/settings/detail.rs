@@ -1469,14 +1469,21 @@ fn kept_bib(saved: &SettingsResult) -> Page {
     } else {
         row = row.value(say("settings-kept-bib-waiting"));
     }
-    Page::new(
-        "settings-kept-bib",
-        vec![
-            row,
-            Row::new("stop", say("settings-kept-bib-stop-line"))
-                .button("settings-kept-bib-stop", change(Change::KeepBib { file: None })),
-        ],
-    )
+    let stop = Row::new("stop", say("settings-kept-bib-stop-line"))
+        .button("settings-kept-bib-stop", change(Change::KeepBib { file: None }));
+    let mut rows = vec![row];
+    if let Some(changed) = crate::kept::outcome(path).and_then(|outcome| outcome.changed) {
+        let confirm = changed.changes.confirm;
+        rows.push(
+            Row::new("changed", say("settings-kept-bib-review"))
+                .value(changed.changes.summary)
+                .help(say("settings-kept-bib-replace-line"))
+                .button("settings-kept-bib-replace", change(Change::ReplaceKeptBib { confirm }))
+                .button("settings-open-folder", Effect::Reveal { path: file.to_owned() }),
+        );
+    }
+    rows.push(stop);
+    Page::new("settings-kept-bib", rows)
 }
 
 fn kept_bib_outcome(outcome: &crate::kept::Outcome) -> String {
@@ -1491,6 +1498,7 @@ fn kept_bib_outcome(outcome: &crate::kept::Outcome) -> String {
     };
     let id = match error.reason {
         Some(ErrorReason::DestinationExists) => "settings-kept-bib-not-ours",
+        Some(ErrorReason::DestinationChanged) => "settings-kept-bib-changed",
         Some(ErrorReason::ZoteroNeedsOpening) => "settings-kept-bib-open-zotero",
         Some(ErrorReason::DestinationUnwritable) => "settings-kept-bib-unwritable",
         _ => "settings-kept-bib-failed",

@@ -1734,6 +1734,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case quoteMultiplePages = "quote-multiple-pages"
     case pageImagesUnavailable = "page-images-unavailable"
     case destinationExists = "destination-exists"
+    case destinationChanged = "destination-changed"
     case destinationUnwritable = "destination-unwritable"
     case documentCitations = "document-citations"
     case noDocumentCitations = "no-document-citations"
@@ -6495,6 +6496,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case chooseFile(file: String)
     case chooseZotero
     case keepBib(file: String?)
+    case replaceKeptBib(confirm: Fingerprint)
     case restoreNightly
     case resetAll
     case resetPage(page: SettingsPageId)
@@ -6552,6 +6554,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case app = "app"
         case choice = "choice"
         case file = "file"
+        case confirm = "confirm"
         case page = "page"
         case row = "row"
         case paused = "paused"
@@ -6589,6 +6592,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "choose-file": self = .chooseFile(file: try container.decode(String.self, forKey: .file))
         case "choose-zotero": self = .chooseZotero
         case "keep-bib": self = .keepBib(file: try container.decodeIfPresent(String.self, forKey: .file))
+        case "replace-kept-bib": self = .replaceKeptBib(confirm: try container.decode(Fingerprint.self, forKey: .confirm))
         case "restore-nightly": self = .restoreNightly
         case "reset-all": self = .resetAll
         case "reset-page": self = .resetPage(page: try container.decode(SettingsPageId.self, forKey: .page))
@@ -6673,6 +6677,9 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case let .keepBib(file):
             try container.encode("keep-bib", forKey: .operation)
             try container.encodeIfPresent(file, forKey: .file)
+        case let .replaceKeptBib(confirm):
+            try container.encode("replace-kept-bib", forKey: .operation)
+            try container.encode(confirm, forKey: .confirm)
         case .restoreNightly:
             try container.encode("restore-nightly", forKey: .operation)
         case .resetAll:

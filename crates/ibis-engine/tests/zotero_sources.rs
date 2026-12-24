@@ -1603,12 +1603,11 @@ fn a_kept_bib_takes_better_bibtexs_own_entries_while_it_answers_and_never_flips_
     assert_eq!(bbt["better_bibtex"], true);
     assert_eq!(bbt["keys"], json!(["Synthetic2026"]));
     let text = std::fs::read_to_string(&kept).unwrap();
-    assert_eq!(
-        text,
+    assert!(text.starts_with(
         "% Kept by Ibis. Rewritten from your library; edit the library instead.\n\
-         % Zotero entries written by Better BibTeX, with its settings.\n\
-         \n@book{Synthetic2026,\n  title = {Written by Better BibTeX},\n}\n"
-    );
+         % Zotero entries written by Better BibTeX, with its settings.\n% "
+    ));
+    assert!(text.ends_with("\n\n@book{Synthetic2026,\n  title = {Written by Better BibTeX},\n}\n"));
     // Better BibTeX away: the kept file waits rather than change style.
     *server.better_bibtex_export.lock().unwrap() = None;
     let waiting = export(json!({"items":item,"destination":kept})).unwrap_err();

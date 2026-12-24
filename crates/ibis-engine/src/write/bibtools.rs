@@ -185,7 +185,7 @@ fn name(path: &Path) -> String {
 }
 
 /// Names exactly this change to this file.
-pub(super) fn confirm(path: &Path, before: &str, after: &str) -> Fingerprint {
+pub(crate) fn confirm(path: &Path, before: &str, after: &str) -> Fingerprint {
     bib::token(path, before, after)
 }
 
