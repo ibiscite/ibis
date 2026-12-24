@@ -14,7 +14,7 @@ the list.
 - While Search is empty, small tools sit at its trailing end, such as **Search from Screen** and choosing a library. They go once typing starts, so Search never changes width. The Clear button leaves the draft alone.
 - Finished filters such as `author:`, `year:`, `type:` and `in:` show as removable chips on the Mac. There the last `in:`, `#` or `lib:` word offers completions from the library: Tab reaches one and Return inserts it. The syntax is in [the command line guide](../cli.md#commands).
 - **Search from Screen** reads a drawn box on this device and puts the title or DOI in the search. It picks the likeliest title: lines that continue one another count as one, and the most title-like run wins over labels such as "Notes:". Colons on screen are dropped, so they never read as search syntax. On the Mac, Ibis hides its windows while you draw; without Screen Recording access, take a screenshot to the clipboard and choose **Use Copied Screenshot**. On Linux, the screenshot portal takes the whole screen, the person drags over the text, and Ibis deletes the portal's file. Escape cancels.
-- **Selected words start the search** on the Mac: a short selection in an app that can receive a paste opens as the search, all selected, so typing replaces it. It never replaces a resumed draft ([delivery](delivery.md#copying-and-pasting)).
+- **Selected words start the search** on the Mac: a short selection in an app that can receive a paste opens as the search, all selected, so typing replaces it. It replaces an older search, never the citation ([delivery](delivery.md#copying-and-pasting)).
 
 ## Results
 
@@ -80,7 +80,7 @@ Built in `ibis-core`, so every client shares them.
 
 ## Building a citation
 
-- ⇧↩ or ⌘-click adds or removes the highlighted reference. In a search with matches ready to add, Tab adds them and clears the search. In an empty search, ⌫ removes the last one added.
+- ⇧↩ adds the highlighted reference, or every reference a finished search names, and clears the search for the next one. It never removes. ⌘-click adds or removes. Tab only moves. In an empty search, ⌫ removes the last one added.
 - The card shows exactly what Return delivers, and a count when it holds several. It stays, in secondary ink, while a search catches up, and it survives a search with no matches.
 - An early Return waits for the results and runs once.
 - **Keep My Order** turns on when a person moves a reference in a style that sorts, and is in Commands. Keys always keep the order. `ibis cite --keep-order` matches.
@@ -95,6 +95,10 @@ Built in `ibis-core`, so every client shares them.
 
 ## Keys
 
+The four Enter keys mean the same everywhere in Ibis: Enter cites, Shift+Enter
+adds and keeps going, ⌘/Ctrl+Enter opens the paper, and ⌥/Alt+Enter cites
+differently. In the citation details, ⌥/Alt+Enter goes back to Search.
+
 `contract/picker_commands.rs` holds every command and its default keys. All of
 them can be changed in Settings › Shortcuts, and no default takes a key people
 type with, such as Ctrl+Alt on Windows and Linux.
@@ -103,10 +107,12 @@ type with, such as Ctrl+Alt on Windows and Linux.
 | --- | --- | --- |
 | Open Ibis | ⇧⌘Y | Ctrl+Shift+Y |
 | Deliver the citation | ↩ | Enter |
-| Copy the citation | ⌥↩ | Ctrl+Shift+C or Alt+Enter |
-| Add or remove the reference | ⇧↩ | Shift+Enter |
+| Add the reference and search for the next | ⇧↩ | Shift+Enter |
+| Open the paper | ⌘↩ | Ctrl+Enter |
+| Cite differently: page, words around it, name in the text | ⌥↩ or ⌘L | Alt+Enter or Ctrl+L |
+| Copy the citation, when no text is selected | ⌘C | Ctrl+C |
+| Copy the bibliography entry | ⇧⌘C | Ctrl+Shift+C |
 | Deliver a visible row | ⌘1 to ⌘9 | Alt+1 to Alt+9 |
-| Page of the current reference | ⌘L | Ctrl+L |
 | Citation details | ⌘I | In Commands |
 | Peek | ⌘Y | Alt+P or Ctrl+I (F9 on Linux) |
 | Format | ⇧⌘F | Ctrl+Shift+F |
@@ -127,7 +133,7 @@ type with, such as Ctrl+Alt on Windows and Linux.
 
 - **Opening**: on the display of the window being written in, centred, with the search row a quarter of the way down. Its size and place hold until it closes, unless the person asks for another size. On Wayland the compositor decides.
 - **Moving** (Mac): drag the header to remember a position for that display. **Reset Picker Position** in Commands forgets it. If the saved place no longer fits, or its display is gone, the picker centres. Settings › General can open it in a corner instead.
-- **Clicking away** hides Ibis and keeps the draft for ten minutes: the references, their details and order, and a one-time format. A delivery or Start Over clears it. The stay-open cases are in [the shared rules](../patterns.md#rules).
+- **Clicking away or Escape** hides Ibis and keeps the draft for ten minutes: the references, their details and order, and a one-time format. A delivery or **Start Over**, in Commands and the citation’s own menu, clears it, and Undo brings back what Start Over cleared. A citation of several references says how many on the button, so one kept from before is never inserted unseen. The stay-open cases are in [the shared rules](../patterns.md#rules).
 - **Keep Window Open** in Commands keeps the picker beside the document. It returns after a delivery without taking the keyboard, and a pin shows in the action row.
 - **Dropping a file** (Mac): a library file opens as the library, and a PDF is looked up.
 - Ibis never opens by itself, and hidden Ibis does no polling.
@@ -136,7 +142,7 @@ type with, such as Ctrl+Alt on Windows and Linux.
 ## Native macOS app
 
 - Search, titles, card words and hints share one text column. The search mark, row and card symbols and the citation's beak share one icon column. Clear, row actions and dismiss buttons share a trailing column. Text Size scales all of them together.
-- The beak leads the citation in a Liquid Glass card right above the action row, so a message that leaves never moves it. Click it, press ⌘I, or Tab to it and press Return, to open the [citation details](inspector-and-reader.md#citation-details) in place.
+- The beak leads the citation in a Liquid Glass card right above the action row, so a message that leaves never moves it. Click it, press ⌥↩ or ⌘I, or Tab to it and press Return, to open the [citation details](inspector-and-reader.md#citation-details) in place.
 - The format list sits beside its sample at the same picker width, one line per format, ending on a whole line.
 - The keyboard guide has two columns, cut only between groups. It scrolls within the picker.
 - Standard opens 640 by 432 pt, whatever it shows, and keeps a 16 pt margin on the display. A short display takes room from the list first. **Larger Picker** in Commands lasts until the picker hides.

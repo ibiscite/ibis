@@ -2,6 +2,7 @@
 import ctypes
 from contextlib import contextmanager
 from ctypes import wintypes
+import os
 
 
 class Unavailable(RuntimeError):
@@ -27,6 +28,13 @@ class INPUT(ctypes.Structure):
         _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT)]
     _anonymous_ = ("input",)
     _fields_ = [("type", wintypes.DWORD), ("input", _Input)]
+
+
+class PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("pid", wintypes.DWORD),
+                ("heap", ctypes.c_size_t), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
+                ("parent", wintypes.DWORD), ("priority", wintypes.LONG), ("flags", wintypes.DWORD),
+                ("file", wintypes.WCHAR * 260)]
 
 
 @contextmanager
@@ -66,10 +74,15 @@ def process_job():
             kernel32.CloseHandle(job)
 
 
+class Stopped(SystemExit):
+    """A window that no check opened is in front, perhaps a person's. The whole run ends, whatever step it is in."""
+
+
 class Windows:
     """Visible top-level windows, their owners and titles, and keyboard input."""
 
     def __init__(self):
+        self.started = {os.getpid()}  # Programs this check started. Add those that Windows starts for it, such as Word.
         user32 = self.user32 = ctypes.WinDLL("user32", use_last_error=True)
         HWND, UINT = wintypes.HWND, wintypes.UINT
         self.Visitor = ctypes.WINFUNCTYPE(wintypes.BOOL, HWND, wintypes.LPARAM)
@@ -81,6 +94,7 @@ class Windows:
                 (user32.GetWindowTextW, [HWND, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
                 (user32.GetClassNameW, [HWND, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
                 (user32.IsWindowVisible, [HWND], wintypes.BOOL),
+                (user32.IsIconic, [HWND], wintypes.BOOL),
                 (user32.GetForegroundWindow, [], HWND),
                 (user32.SetForegroundWindow, [HWND], wintypes.BOOL),
                 (user32.SetWindowPos, [HWND, HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, UINT], wintypes.BOOL),
@@ -170,6 +184,8 @@ class Windows:
             current = wintypes.POINT()
             if (self.user32.GetCursorPos(ctypes.byref(current)) and (current.x, current.y) == (point.x, point.y) and
                     self.user32.GetAncestor(self.user32.WindowFromPoint(current), 2) == window):
+                if not self.ours(window):
+                    raise Stopped("Stopped, no click sent: this check did not open the window")
                 click = (INPUT * 2)()
                 for item, flag in zip(click, (0x0002, 0x0004)):  # LEFTDOWN, LEFTUP
                     item.mi = MOUSEINPUT(0, 0, 0, flag, 0, 0)
@@ -178,6 +194,48 @@ class Windows:
             if self.user32.GetCursorPos(ctypes.byref(current)) and (current.x, current.y) == (point.x, point.y):
                 self.user32.SetCursorPos(cursor.x, cursor.y)
 
+    def ours(self, window):
+        """Whether this check, or a program it started, opened the window."""
+        pid = self.owner(window) if window else 0
+        if pid in self.started:
+            return True
+        parents, entry = {}, PROCESSENTRY32W(ctypes.sizeof(PROCESSENTRY32W))
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        snapshot = wintypes.HANDLE(kernel32.CreateToolhelp32Snapshot(2, 0))  # TH32CS_SNAPPROCESS
+        more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            parents[entry.pid] = entry.parent
+            more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+        kernel32.CloseHandle(snapshot)
+        line = []
+        while pid and pid not in line:
+            line.append(pid)
+            pid = parents.get(pid)
+            if pid in self.started:
+                self.started.update(line)
+                return True
+        return False
+
+    def behind(self, front):
+        """The window a person sees behind `front`'s program: Ibis's picker cites into it."""
+        order = self.windows()
+        for window in order[order.index(front) + 1:] if front in order else ():
+            cloaked = wintypes.DWORD()
+            ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(window), 14, ctypes.byref(cloaked), 4)
+            if (self.title(window) and not cloaked.value and not self.user32.IsIconic(window) and
+                    self.owner(window) != self.owner(front) and self.kind(window) not in ("Progman", "WorkerW", "Shell_TrayWnd")):
+                return window
+        return None
+
+    def require_ours(self, *, cites=False):
+        """Every key and click passes here. Nothing ever goes to a window the check did not open."""
+        front = self.foreground()
+        if not self.ours(front):
+            raise Stopped("Stopped, no key sent: a window this check did not open is in front")
+        if cites and (window := self.behind(front)) and not self.ours(window):
+            raise Stopped("Stopped, no key sent: Return would cite into a window this check did not open")
+
     def message(self, window, message, wparam=0, lparam=0):
         result = ctypes.c_size_t()
         # SMTO_ABORTIFHUNG: a hung window fails the call instead of the run.
@@ -185,8 +243,10 @@ class Windows:
             raise RuntimeError("A window did not answer")
         return result.value
 
-    def send(self, keys, unicode=False):
-        """Send (virtual key or character, key up) pairs through SendInput."""
+    def send(self, keys, unicode=False, runs=False):
+        """Send (virtual key or character, key up) pairs through SendInput. `runs`: this Return runs a command and cites nothing."""
+        returns = (0x0D, False) in keys and not unicode
+        self.require_ours(cites=returns and not runs and self.title(self.foreground()) == "Ibis Picker")
         inputs = (INPUT * len(keys))()
         for item, (code, up) in zip(inputs, keys):
             item.type = 1  # INPUT_KEYBOARD
@@ -221,15 +281,19 @@ class Notepad:
             self.stop()
             raise
 
-    def matches(self, suffix=""):
+    def added(self):
+        """What stands after the original text, or None while Notepad is not in front or the original changed."""
         d = self.driver
         if self.process.poll() is not None or d.owner(self.window) != self.process.pid or d.owner(self.edit) != self.process.pid:
             raise RuntimeError("Lost the owned Notepad document")
         if d.foreground() != self.window or self.path.stem not in d.title(self.window):
-            return False
+            return None
         text = ctypes.create_unicode_buffer(512)
         d.message(self.edit, 0x000D, len(text), ctypes.addressof(text))  # WM_GETTEXT
-        return text.value == self.original + suffix
+        return text.value.removeprefix(self.original) if text.value.startswith(self.original) else None
+
+    def matches(self, suffix=""):
+        return self.added() == suffix
 
     def press(self, *keys, suffix=""):
         if not self.matches(suffix):

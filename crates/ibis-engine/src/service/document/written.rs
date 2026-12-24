@@ -9,9 +9,9 @@
 
 use super::super::formatting::formatter_error;
 use super::super::{Cancellation, Engine};
-use super::format::{affix, office_request};
+use super::format::{affix, office_request, suffix, within_document};
 use super::{Scanned, select_cited};
-use ibis_core::contract::{CitationError, CitationForm, CitationItem, DisplayRun, EngineError};
+use ibis_core::contract::{CitationForm, CitationItem, DisplayRun, EngineError};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -65,8 +65,7 @@ impl Engine {
                 let Ok(selected) = select_cited(&scanned.state, cite, cited.scan) else {
                     break;
                 };
-                let (Ok(prefix), Ok(suffix)) = (affix(&cite.prefix, cited.scan), affix(&cite.suffix, cited.scan))
-                else {
+                let (Ok(prefix), Ok(suffix)) = (affix(&cite.prefix, cited.scan), suffix(cite, cited.scan)) else {
                     break;
                 };
                 items.push((
@@ -88,7 +87,7 @@ impl Engine {
             candidates.push(whole.then_some(items));
         }
         let count: usize = candidates.iter().flatten().map(Vec::len).sum();
-        ibis_core::citation::check_item_limit(count).map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
+        within_document(count)?;
         let snapshot = scanned.state.index.snapshot();
         // A citation the style refuses is written plainer or left out, and the rest written again.
         loop {
@@ -132,6 +131,7 @@ impl Engine {
                 office_request(style, locale, items),
                 &clusters,
                 cancel,
+                &mut |_, _| (),
             )?;
             match answer {
                 ibis_csl::DocumentAnswer::Formatted(formatted) => {

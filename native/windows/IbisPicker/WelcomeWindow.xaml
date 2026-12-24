@@ -9,8 +9,33 @@
             <DataTemplate x:Key="WelcomeActionLabel">
                 <TextBlock Text="{Binding}" TextWrapping="Wrap" />
             </DataTemplate>
+            <!-- A line of someone's document. The accent marks what Ibis puts in. -->
+            <DataTemplate x:Key="WelcomeSentence">
+                <TextBlock Style="{StaticResource BodyLargeTextBlockStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                    ><Run /><Run Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" /><Run /></TextBlock>
+            </DataTemplate>
+            <Style x:Key="WelcomeQuiet" TargetType="TextBlock">
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Style>
+            <Style x:Key="WelcomeCard" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="{ThemeResource OverlayCornerRadius}" />
+                <Setter Property="Padding" Value="{StaticResource GapSectionInset}" />
+            </Style>
+            <Style x:Key="WelcomeBird" TargetType="BitmapIcon">
+                <Setter Property="Foreground" Value="{ThemeResource PickerMarkBrush}" />
+                <Setter Property="HorizontalAlignment" Value="Left" />
+            </Style>
+            <Style x:Key="WelcomeSymbol" TargetType="FontIcon">
+                <Setter Property="HorizontalAlignment" Value="Left" />
+                <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+            </Style>
         </Grid.Resources>
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -20,26 +45,44 @@
                 <ImageIconSource ImageSource="ms-appx:///Assets/Window.ico" />
             </TitleBar.IconSource>
         </TitleBar>
-        <Grid Grid.Row="1">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
-            <TextBlock x:Name="Progress" Margin="{StaticResource WelcomeFooterInset}"
-                       AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
-            <ScrollViewer x:Name="PageScroll" Grid.Row="1"
-                          HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Padding="{StaticResource WelcomePageInset}" Spacing="{StaticResource GapRelated}">
-                    <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}"
-                               AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap" />
-                    <TextBlock x:Name="Line" TextWrapping="Wrap" />
-                    <ContentControl x:Name="StepRows" HorizontalContentAlignment="Stretch" IsTabStop="False" />
+        <TextBlock x:Name="Progress" Grid.Row="1" Margin="{StaticResource WelcomePageInset}"
+                   Style="{StaticResource CaptionTextBlockStyle}"
+                   AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+        <!-- Only text too large for the screen makes the middle scroll; the buttons stay below it. Both sides
+             start one page gap under the step's number, so nothing moves from step to step or as a choice adds rows. -->
+        <ScrollViewer x:Name="PageScroll" Grid.Row="2"
+                      HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+            <Grid x:Name="Sides" ColumnSpacing="{StaticResource GapPage}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="Beside" />
+                    <ColumnDefinition x:Name="Controls" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="{StaticResource GapGroup}" VerticalAlignment="Top">
+                    <ContentControl x:Name="Hero" VerticalContentAlignment="Bottom" IsTabStop="False" AutomationProperties.AccessibilityView="Raw" />
+                    <Grid>
+                        <StackPanel Spacing="{StaticResource GapGroup}">
+                            <TextBlock x:Name="Heading" Style="{StaticResource TitleTextBlockStyle}"
+                                       AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap" />
+                            <TextBlock x:Name="Line" Style="{StaticResource WelcomeQuiet}" />
+                        </StackPanel>
+                        <!-- What practice says before or after the citation, whichever isn't shown. The taller
+                             of the two keeps the room, so the ticked steps stay where they are. -->
+                        <StackPanel x:Name="Unsaid" Spacing="{StaticResource GapGroup}" Opacity="0" IsHitTestVisible="False">
+                            <TextBlock x:Name="UnsaidHeading" Style="{StaticResource TitleTextBlockStyle}"
+                                       AutomationProperties.AccessibilityView="Raw" TextWrapping="Wrap" />
+                            <TextBlock x:Name="UnsaidLine" Style="{StaticResource WelcomeQuiet}"
+                                       AutomationProperties.AccessibilityView="Raw" />
+                        </StackPanel>
+                    </Grid>
+                    <ContentControl x:Name="StepShown" HorizontalContentAlignment="Stretch" IsTabStop="False" />
                     <InfoBar x:Name="Status" Severity="Error" IsClosable="False"
                              AutomationProperties.LiveSetting="Polite" />
                 </StackPanel>
-            </ScrollViewer>
-        </Grid>
-        <Border Grid.Row="2" BorderThickness="0,1,0,0"
+                <ContentControl x:Name="StepRows" Grid.Column="1" VerticalAlignment="Top"
+                                HorizontalContentAlignment="Stretch" IsTabStop="False" />
+            </Grid>
+        </ScrollViewer>
+        <Border Grid.Row="3" BorderThickness="0,1,0,0"
                 BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
             <local:PickerFooter Margin="{StaticResource WelcomeFooterInset}">
                 <Button x:Name="Back" Click="GoBack" ContentTemplate="{StaticResource WelcomeActionLabel}" />

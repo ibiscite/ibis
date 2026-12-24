@@ -25,18 +25,21 @@ while the installed app is open. They share the picker, and cites fall back to
    "Not Opened" prompt. Time from download to Welcome: under 2 minutes.
 3. With a fresh test profile, check that My Library is usable behind Welcome.
    Opening or closing the guide must not request access or start login.
-   Capture the three steps at large text and a narrow width in both themes.
-   Keep Back, step count and Close reachable while scrolling.
-   - On step 1, cancel the file chooser. Try Go to Library. Reopen from Help.
-   - On step 2, use Paste Here to Try, search for Shannon, add a work with
-     Tab, then press Enter. Check the actual citation in the sentence and
+   Capture the four steps at large text and a narrow width in both themes.
+   Nothing scrolls at the usual text size. Keep Back, step count and Close
+   reachable while scrolling at larger ones.
+   - On step 1, cancel the file chooser. Close, then reopen from Help: it
+     returns to the step you left.
+   - On step 2, use Try It, search for Shannon, add a second
+     work, then press Enter. Check the actual citation in the sentence and
      capture it. Check the clipboard, history, documents and library are
      unchanged. Try again, then Back. Repeat using Skip Practice.
    - On step 3, pick Markdown before LaTeX and check the resulting key format.
-     Compare shortcut and login with the OS. Change history and Online Actions.
-     Close, reopen and check the saved values in Settings. Try no writing
-     choices and no shortcut. Follow the launcher hint. Start Citing opens
-     the normal picker.
+     Try no writing choices.
+   - On step 4, turn Recommended on, then off, and check that every row is back
+     as it was. Compare shortcut and login with the OS. Close, reopen and check
+     the saved values in Settings. Try no shortcut and follow the launcher hint.
+     Add Your First Paper opens the Library.
 4. Deny shortcut, login, screen and paste access when explicitly requested.
    Verify the effective state and a usable fallback. On Mac open Accessibility
    in System Settings, return without granting, then grant and return. Check
@@ -61,7 +64,7 @@ what it held before.
 
 Then, on each system:
 
-- Two references in one citation (Tab adds, Return inserts).
+- Two references in one citation (Shift+Return adds, Return inserts).
 - On Ubuntu, the format follows the app in front: Pandoc keys in VS Code or
   Obsidian, BibLaTeX keys in TeXstudio, formatted text in LibreOffice.
 - A page locator (`p. 12`) and a prefix.
@@ -85,13 +88,16 @@ Then, on each system:
    says Ready.
 2. Open Word. Click Ibis on the Home tab (or the References tab). If it is not
    there, open it once from Add-ins > Developer Add-ins.
-3. Cite tab: search, Return inserts a live field. Tab between two searches
+3. Cite tab: search, Return inserts a live field. Shift+Return between two searches
    makes one citation of both. A Zotero highlight from the last 10 minutes
    shows as a card; with an empty search, Return cites it.
 4. Document tab: the count matches the citations. Insert Bibliography, then
    the button reads Go to Bibliography and goes there.
 5. Document Preferences: change the style; every citation and the bibliography
-   restyle. With Track Changes on, Ibis asks first.
+   restyle. With Track Changes on, this is not tracked and Ibis says so, and
+   tracking stays on. A citation inserted meanwhile, or one whose page or
+   source changed, can be rejected, also after a change to a note style and
+   back.
 6. Edit a citation's text by hand, Refresh: Ibis keeps or offers to restore it.
 7. Save the .docx, open it on a computer with Zotero's Word plugin: Zotero
    reads and refreshes the citations.
@@ -110,8 +116,8 @@ With the test Zotero profile:
 - A group library and a library of 5,000 or more items: search stays instant.
 - Change a key in Better BibTeX: the next search shows the new key.
 - Add an item in Zotero: it shows in Ibis within a few seconds.
-- Over Zotero, Return opens the PDF or shows the item; search finds
-  collections, highlights and notes.
+- Over Zotero, Return copies the citation, because Zotero has nowhere to paste
+  it, and says so. Cmd or Ctrl+Return opens the PDF or shows the item.
 
 ## 5. Ibis window and library tools
 

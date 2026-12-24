@@ -17,7 +17,7 @@ final class PickerScreenTests: XCTestCase {
         }, writeCitation: { grant in
             grants.append(grant)
             return 1
-        }, nativePasteDecision: { _, _, _ in IbisCopyOnly })
+        }, nativePasteDecision: { _, _ in IbisCopyOnly })
         defer { store.dismiss() }
 
         func openWriter() async throws {
@@ -147,7 +147,7 @@ final class PickerScreenTests: XCTestCase {
         let engine = fixture.client()
         _ = try await engine.setPreference(.previewPanel, .boolean(true))
         let store = PickerStore(engine: engine, file: fixture.library,
-                                nativePasteDecision: { _, _, _ in IbisNoTarget })
+                                nativePasteDecision: { _, _ in IbisNoTarget })
         store.present(app: nil)
         defer { store.dismiss() }
         try await eventually { store.settled && store.libraryReady }
@@ -199,7 +199,7 @@ final class PickerScreenTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library,
-                                nativePasteDecision: { _, _, _ in IbisPasted })
+                                nativePasteDecision: { _, _ in IbisPasted })
         store.performNoticeOffer = { _ in }
         store.present(app: fixture.opening.app, name: "Invented Writer", pid: 42)
         defer { store.dismiss() }
@@ -227,11 +227,8 @@ final class PickerScreenTests: XCTestCase {
         store.add()
         store.type("bridges")
         try await eventually { store.settled && store.highlight != nil && store.added.count == 1 }
-        store.toggleHighlighted()
-        try await eventually { store.settled && store.added.count == 2 }
-        XCTAssertEqual(store.query, "bridges")
-        store.clearSearch()
-        try await eventually { store.settled && store.query.isEmpty }
+        store.add()
+        try await eventually { store.settled && store.added.count == 2 && store.query.isEmpty }
         XCTAssertFalse(store.sections.contains { $0.kind == .chosen }, "Chosen references stay in the citation card, not a list.")
         XCTAssertTrue(holding().isSuperset(of: [.citation, .delivery]))
         store.type("zzznevermatched")

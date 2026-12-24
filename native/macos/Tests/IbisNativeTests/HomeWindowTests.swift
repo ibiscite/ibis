@@ -94,6 +94,77 @@ final class HomeWindowTests: XCTestCase {
     }
 
     @MainActor
+    func testSelectAllShowsEveryReferenceItChoosesAndANewerClickWins() async throws {
+        let fixture = try Fixture()
+        _ = try fixture.identifyDaemon()
+        let store = HomeStore(engine: fixture.client(), libraryFile: nil, openPicker: {},
+                              useLibrary: { _ in }, dropPDF: { _ in })
+        defer { store.close() }
+        await store.load()
+        try await eventually { store.library != nil }
+        let file = fixture.root.appendingPathComponent("Invented parcels.bib")
+        try (0..<320).map { "@book{p\($0), title = {Invented parcel \($0)}, year = {2025}}\n" }.joined()
+            .write(to: file, atomically: true, encoding: .utf8)
+        store.select(.library)
+        store.drop([file])
+        try await eventually { store.intake != nil && !store.busy }
+        let review = try XCTUnwrap(store.intake)
+        store.changeLibrary(.saveIntake(picks: review.rows.enumerated().map { index, row in
+            IntakePick(choice: row.choices.first?.choice, index: UInt64(index))
+        }, revision: review.revision))
+        try await eventually { !store.busy && !store.libraryLoading && store.library?.total == 320 }
+        XCTAssertEqual(store.libraryRows.count, 300)
+        // A row that moves onto the next page while the library grows is shown once.
+        XCTAssertEqual(HomeStore.appending(Array(store.libraryRows.suffix(2)), to: store.libraryRows).count, 300)
+
+        store.selectAllLibraryItems()
+        let clicked = try XCTUnwrap(store.libraryRows.first?.item)
+        store.selectLibraryItems([clicked, store.libraryRows[1].item])
+        try await eventually { !store.libraryLoading }
+        XCTAssertEqual(store.chosen.count, 2)
+
+        store.selectAllLibraryItems()
+        try await eventually { !store.libraryLoading && store.chosen.count == 320 }
+        XCTAssertEqual(Set(store.libraryRows.map(\.item)), Set(store.chosen.keys))
+    }
+
+    @MainActor
+    func testWindowFollowsTheLibraryTheOthersChose() async throws {
+        let fixture = try Fixture()
+        _ = try fixture.identifyDaemon()
+        let old = fixture.root.appendingPathComponent("Old harbor.bib")
+        let untouched = "@book{o, title = {Invented harbor}, year = {2025}}\n"
+        try untouched.write(to: old, atomically: true, encoding: .utf8)
+        let store = HomeStore(engine: fixture.client(), libraryFile: old, openPicker: {},
+                              useLibrary: { _ in XCTFail("the library that was left came back") }, dropPDF: { _ in })
+        let window = HomeWindow(store: store, additions: nil) {}
+        defer { window.store.close() }
+        await store.load()
+        store.select(.library)
+        store.readOverview()
+        try await eventually { store.overview?.path == old.path && !store.busy }
+        let frame = window.window?.frame
+
+        let next = HomeStore(engine: fixture.client(), libraryFile: nil, openPicker: {},
+                             useLibrary: { _ in }, dropPDF: { _ in })
+        let content = window.window?.contentViewController
+        window.show(next)
+        XCTAssertTrue(window.store === next)
+        XCTAssertTrue(window.window?.contentViewController === content)
+        XCTAssertEqual(next.section, .library)
+        XCTAssertEqual(window.window?.frame, frame)
+        XCTAssertNil(next.overview)
+        try await eventually { next.overview != nil }
+        XCTAssertNotEqual(next.overview?.path, old.path)
+        // A dialog or file panel opened before the change can still answer to the earlier store.
+        XCTAssertTrue(store.busy)
+        store.refresh()
+        store.undoReceipt()
+        XCTAssertTrue(store.busy)
+        XCTAssertEqual(try String(contentsOf: old, encoding: .utf8), untouched)
+    }
+
+    @MainActor
     func testLibraryDropWaitsForRunningJobAndKeepsItsDestination() async throws {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()
@@ -116,11 +187,10 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertEqual(requests.count, 1)
 
         held.continuation.yield(HomeJobState(cancellable: false, id: 42, openedDocument: nil,
-                                            result: .libraryChanged(item: nil, message: ""), running: false, status: ""))
+                                            result: .libraryChanged(item: nil, message: "", undo: nil), running: false, status: ""))
         held.continuation.finish()
         try await eventually { requests.count == 2 && !store.busy }
         XCTAssertEqual(requests.last?.work, .libraryChange(change: .readIntake(paths: [fixture.library.path], target: nil, text: "")))
-        XCTAssertNil(requests.last?.libraryFile)
         XCTAssertEqual(store.section, .addedByAi)
     }
 
@@ -360,6 +430,13 @@ final class HomeWindowTests: XCTestCase {
         store.applyReview(review)
         store.applyReview(review)
         try await eventually { store.receipt != nil && !store.busy }
+        // Someone else changed the file, so Undo is refused. It stays, and works once the file is as Ibis left it.
+        let corrected = try Data(contentsOf: library)
+        try (corrected + Data("\n% A note by hand\n".utf8)).write(to: library)
+        store.undoReceipt()
+        try await eventually { store.messages[.cited] != nil && !store.busy }
+        XCTAssertNotNil(store.receipt)
+        try corrected.write(to: library)
         store.undoReceipt()
         try await eventually { store.receipt == nil && !store.busy }
     }

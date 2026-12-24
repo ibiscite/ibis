@@ -141,6 +141,33 @@ fn failed_or_busy_writes_never_report_an_unsaved_writing() {
 }
 
 #[test]
+fn settings_chosen_at_the_same_moment_are_all_saved() {
+    let choices = [
+        ("appearance", "dark"),
+        ("density", "compact"),
+        ("text_size", "larger"),
+        ("show_tips", "false"),
+        ("small_surprises", "false"),
+        // Not what the system starts with, which is not saved.
+        ("paste", if cfg!(target_os = "linux") { "true" } else { "false" }),
+        ("learn_search", "false"),
+        ("recent_citations", "false"),
+    ];
+    let home = Home::new();
+    std::thread::scope(|scope| {
+        let runs = choices.map(|(key, value)| scope.spawn(|| home.run(&["settings", "set", key, value])));
+        for run in runs {
+            let (code, said, _) = run.join().unwrap();
+            assert_eq!(code, 0, "{said}");
+        }
+    });
+    let saved: Value = serde_json::from_slice(&std::fs::read(home.settings()).unwrap()).unwrap();
+    for (key, value) in choices {
+        assert_eq!(saved[key].to_string().trim_matches('"'), value, "{saved}");
+    }
+}
+
+#[test]
 fn a_known_wrong_work_key_is_refused() {
     let home = Home::new();
     let library = home.0.path().join("library.bib");

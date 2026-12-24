@@ -27,9 +27,8 @@ use ibis_engine::catalogue;
 use ibis_engine::settings::declaration::{
     Action, Binding, ChoiceStyle, Condition, Control, Declaration, Hit, Native, PageId, Row, RowId, WritingApp,
 };
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::rc::Rc;
 
 pub struct Settings {
@@ -47,7 +46,6 @@ pub struct Settings {
     file: Option<(adw::ActionRow, String)>,
     editor: Option<Rc<EditorRow>>,
     unpaywall_email: Option<Rc<UnpaywallEmailRow>>,
-    settings_act: Rc<dyn Fn(SettingsAct)>,
     updates: Rc<updates::Updates>,
     /// The dim state words beside rows that open a page of their own.
     states: Vec<(RowId, gtk::Label)>,
@@ -63,16 +61,18 @@ pub enum SettingsAct {
     OpenFile,
     Reset,
     ClearHistory,
-    Undo(u64),
     SetEditorEndpoint(bool),
     SetUnpaywallEmail(Option<String>),
     Read,
+    ChooseLibrary,
     ReloadLibrary,
     Diagnostics,
 }
 
 pub enum LibraryChoice {
     File(String),
+    /// Only My Library, without another one beside it.
+    Mine,
     Zotero,
     /// The previous Nightly's Zotero choice, offered once.
     PreviousZotero,
@@ -201,12 +201,6 @@ fn failed(window: Option<&adw::Window>) {
     dialog.present(Some(window));
 }
 
-#[derive(Default)]
-struct FileOptions {
-    extensions: Vec<String>,
-    folder: Option<gio::File>,
-}
-
 impl Settings {
     pub fn new(
         parent: &adw::ApplicationWindow,
@@ -228,9 +222,10 @@ impl Settings {
             .height_request(crate::layout_tokens::SETTINGS_MIN_HEIGHT as i32)
             .build();
         window.set_application(parent.application().as_ref());
+        crate::keys::close_on_escape(&window);
 
         let select_preference: Rc<dyn Fn(Preference, PreferenceValue)> = Rc::new(select_preference);
-        let select = Rc::new(select);
+        let select: Rc<dyn Fn(LibraryChoice)> = Rc::new(select);
         let mut shortcut = None;
         let mut library = None;
         let search_grants = crate::system_search::grants();
@@ -315,11 +310,19 @@ impl Settings {
                             shortcut = Some(rendered.clone());
                             rendered
                         }
-                        Control::Library => {
-                            let view = LibraryRow::new(row, &declaration.words, {
-                                let select = Rc::clone(&select);
-                                move |path| select(path)
-                            });
+                        Control::Library { choose } => {
+                            let act = settings_act.clone();
+                            let view = LibraryRow::new(row, &declaration.words, Rc::clone(&select));
+                            let button = gtk::Button::builder()
+                                .label(&declaration.words[choose])
+                                .valign(gtk::Align::Center)
+                                .build();
+                            button.connect_clicked(move |_| act(SettingsAct::ChooseLibrary));
+                            view.row.add_suffix(&button);
+                            view.row.set_activatable_widget(Some(&button));
+                            // A screen reader hears what it does, not the row's title again.
+                            button.reset_relation(gtk::AccessibleRelation::LabelledBy);
+                            button.update_property(&[gtk::accessible::Property::Label(&declaration.words[choose])]);
                             let rendered = view.row.clone();
                             inline_pages.push(view.found.clone());
                             library = Some(view);
@@ -392,7 +395,7 @@ impl Settings {
                                 }
                             ) =>
                         {
-                            login::row(row, &declaration.words, &window, Rc::new(|_| {}))
+                            login::row(row, &declaration.words, &window, Rc::new(|_, _| {}))
                         }
                         Control::Integration { app } => integration_row(app, row, &declaration.words, &window),
                         _ if let Binding::Native { key } = &row.binding
@@ -529,7 +532,7 @@ impl Settings {
                     if row.id == RowId::SearchLibrary {
                         place(search_grants.upcast_ref());
                     }
-                    if matches!(row.control, Control::Library)
+                    if matches!(row.control, Control::Library { .. })
                         && let Some(library) = &library
                     {
                         place(library.problem.upcast_ref());
@@ -582,7 +585,6 @@ impl Settings {
             file,
             editor,
             unpaywall_email,
-            settings_act,
             updates,
             states,
             portal,
@@ -650,6 +652,14 @@ impl Settings {
         self.window.is_visible()
     }
 
+    pub fn window(&self) -> &adw::Window {
+        &self.window
+    }
+
+    pub fn toasts(&self) -> &adw::ToastOverlay {
+        &self.toast
+    }
+
     pub fn copy_diagnostics(&self, text: &str) {
         self.window.clipboard().set_text(text);
         self.toast
@@ -673,17 +683,6 @@ impl Settings {
     }
 
     pub fn saved(&self, state: &SettingsResult) {
-        if let Some(undo) = &state.reset_undo {
-            let toast = adw::Toast::builder()
-                .title(undo.text.as_str())
-                .button_label(undo.label.as_str())
-                .timeout(undo.seconds)
-                .build();
-            let token = undo.token;
-            let settings_act = Rc::clone(&self.settings_act);
-            toast.connect_button_clicked(move |_| settings_act(SettingsAct::Undo(token)));
-            self.toast.add_toast(toast);
-        }
         for preference in &self.preferences {
             preference.confirm(&state.preferences.value(preference.key));
             if let Some(key) = preference.depends_on
@@ -959,68 +958,26 @@ impl PasteAccess {
 pub struct LibraryRow {
     row: adw::ActionRow,
     problem: adw::ActionRow,
-    files: Rc<RefCell<FileOptions>>,
     /// Libraries other reference managers have open, each one click away.
-    pub found: adw::PreferencesGroup,
+    found: adw::PreferencesGroup,
     found_rows: RefCell<Vec<(String, adw::ActionRow)>>,
-    welcome_file: OnceCell<adw::ActionRow>,
     select: Rc<dyn Fn(LibraryChoice)>,
 }
 
 impl LibraryRow {
-    fn new(row: &Row, words: &BTreeMap<&'static str, String>, select: impl Fn(LibraryChoice) + 'static) -> Self {
+    fn new(row: &Row, words: &BTreeMap<&'static str, String>, select: Rc<dyn Fn(LibraryChoice)>) -> Self {
         let row = action_row(row, words);
         row.set_subtitle(&word("library-checking"));
         Self {
             row,
             problem: adw::ActionRow::builder().use_markup(false).visible(false).build(),
-            files: Rc::default(),
             found: adw::PreferencesGroup::builder()
                 .title(word("settings-found-title"))
                 .visible(false)
                 .build(),
             found_rows: RefCell::default(),
-            welcome_file: OnceCell::new(),
-            select: Rc::new(select),
+            select,
         }
-    }
-
-    fn welcome_file(
-        &self,
-        window: &adw::Window,
-        title: &str,
-        words: &BTreeMap<&'static str, String>,
-    ) -> adw::ActionRow {
-        let row = adw::ActionRow::builder()
-            .title(words.get(title).cloned().unwrap_or_else(|| word(title)))
-            .activatable(true)
-            .build();
-        let files = Rc::clone(&self.files);
-        let select = Rc::clone(&self.select);
-        let problem = self.problem.clone();
-        row.connect_activated(glib::clone!(
-            #[weak]
-            window,
-            #[weak]
-            problem,
-            move |_| {
-                problem.set_visible(false);
-                let files = files.borrow();
-                let select = Rc::clone(&select);
-                choose_file(
-                    &window,
-                    &files.extensions,
-                    files.folder.as_ref(),
-                    move |choice| match choice {
-                        FileChoice::Selected(path) => select(LibraryChoice::File(path)),
-                        FileChoice::Dismissed => {}
-                        FileChoice::Unavailable => show_problem(&problem, "settings-choice-failed"),
-                    },
-                );
-            }
-        ));
-        let _ = self.welcome_file.set(row.clone());
-        row
     }
 
     /// One row per found library with a Use button; the chosen one goes.
@@ -1070,14 +1027,7 @@ impl LibraryRow {
             |library| format!("{} · {}", library.name, library.status),
         );
         let file = saved.and_then(|library| library.file.as_deref());
-        self.files.replace(FileOptions {
-            extensions: state.library_extensions.clone(),
-            folder: file.and_then(|path| Path::new(path).parent()).map(gio::File::for_path),
-        });
         self.row.set_subtitle(&name);
-        if let Some(row) = self.welcome_file.get() {
-            row.set_subtitle(if file.is_some() { &name } else { "" });
-        }
         self.row.set_tooltip_text(file);
         self.problem.set_visible(false);
         self.show_found(state);
@@ -1087,9 +1037,6 @@ impl LibraryRow {
     pub fn reject(&self, text: &str) {
         self.problem.set_title(text);
         self.problem.set_visible(true);
-        if let Some(row) = self.welcome_file.get().filter(|row| row.is_mapped()) {
-            row.grab_focus();
-        }
     }
 
     fn unavailable(&self) {
@@ -1280,7 +1227,7 @@ impl KeyRows {
         let pressed = gtk::EventControllerKey::new();
         pressed.set_propagation_phase(gtk::PropagationPhase::Capture);
         let weak = Rc::downgrade(&keys);
-        pressed.connect_key_pressed(move |_, key, _, state| {
+        pressed.connect_key_pressed(move |_, key, code, state| {
             let Some(keys) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
@@ -1294,6 +1241,7 @@ impl KeyRows {
             if key == gdk::Key::Escape && modifiers.is_empty() {
                 keys.record(None);
             } else {
+                let key = crate::keys::latin(key, code, modifiers);
                 keys.change(command, Some(crate::keys::binding(key, modifiers)));
             }
             glib::Propagation::Stop
@@ -1416,7 +1364,10 @@ impl PreferenceRow {
                 style: ChoiceStyle::Segmented,
                 ..
             } => {
-                let group = adw::ToggleGroup::builder().valign(gtk::Align::Center).build();
+                let group = adw::ToggleGroup::builder()
+                    .valign(gtk::Align::Center)
+                    .can_shrink(false)
+                    .build();
                 for option in options {
                     group.add(
                         adw::Toggle::builder()
@@ -1465,7 +1416,7 @@ impl PreferenceRow {
                 }
             }
             Control::Shortcut { .. }
-            | Control::Library
+            | Control::Library { .. }
             | Control::Detail { .. }
             | Control::Status { .. }
             | Control::Integration { .. }
@@ -1592,6 +1543,20 @@ pub enum FileChoice {
     Unavailable,
 }
 
+/// The files a dialog offers. GNOME shows the filter's name.
+pub fn files_named(extensions: &[impl AsRef<str>]) -> gtk::FileFilter {
+    let filter = gtk::FileFilter::new();
+    for extension in extensions {
+        filter.add_suffix(extension.as_ref());
+    }
+    let names: Vec<_> = extensions
+        .iter()
+        .map(|extension| format!("*.{}", extension.as_ref()))
+        .collect();
+    filter.set_name(Some(&names.join(", ")));
+    filter
+}
+
 pub fn choose_file(
     parent: &impl IsA<gtk::Window>,
     extensions: &[String],
@@ -1604,11 +1569,7 @@ pub fn choose_file(
         .build();
     dialog.set_initial_folder(folder);
     if !extensions.is_empty() {
-        let filter = gtk::FileFilter::new();
-        filter.set_name(Some(&word("app-tray-library")));
-        for extension in extensions {
-            filter.add_suffix(extension);
-        }
+        let filter = files_named(extensions);
         let filters = gio::ListStore::new::<gtk::FileFilter>();
         filters.append(&filter);
         dialog.set_filters(Some(&filters));

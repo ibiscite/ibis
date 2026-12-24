@@ -189,6 +189,13 @@ pub enum ErrorReason {
     OnlineOnlyFile,
     /// The library file changed while it was read: it is still being saved.
     FileChanging,
+    /// The PDF was replaced since this window opened it.
+    PdfChanged,
+    /// A project can't have this name: another has it, or it is empty, too
+    /// long or has characters no one can see.
+    ProjectName,
+    /// The highlight's note was changed in another window or app since it was shown.
+    HighlightChanged,
     /// The operating system did not let Ibis open the library file.
     FilePermission,
     /// The path goes through a link Ibis can't follow: it leaves this
@@ -214,12 +221,16 @@ pub enum ErrorReason {
     OnlineLimited,
     OnlineNotFound,
     OnlineInput,
+    /// The text looks like the path of a file, and a path never goes online.
+    OnlinePath,
     OnlinePdf,
     OnlineZotero,
     OnlineBib,
     AiAddingDisabled,
     AdditionDuplicate,
     AdditionChanged,
+    /// The reference was deleted while a window still showed it.
+    ReferenceGone,
     ZoteroAddAuthorization,
     /// The upload service refused the sign-in token: it is wrong, expired or
     /// lacks the scope the upload needs.
@@ -279,6 +290,9 @@ pub enum ErrorReason {
     /// Something is already where a pack of references was to be written;
     /// Ibis never replaces it.
     DestinationExists,
+    /// Ibis wrote the `.bib` there and someone changed it since; Ibis never
+    /// replaces their work.
+    DestinationChanged,
     /// A pack of references could not be written there: the place is not an
     /// absolute path, its folder is missing or read-only, or the disk is full.
     DestinationUnwritable,
@@ -315,6 +329,9 @@ pub enum ErrorReason {
     /// The app's settings file isn't valid JSON or isn't a settings file
     /// this version reads; Settings shows it and can reset it.
     SettingsInvalid,
+    /// The app's settings couldn't be read or saved for a moment, such as
+    /// while another Ibis saves them. Nothing changed.
+    SettingsUnavailable,
 }
 
 /// A fixed database identifier, never a name supplied by an untrusted source.

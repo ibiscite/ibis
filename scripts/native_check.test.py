@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
+import importlib.util
 import json
 import os
 import subprocess
@@ -64,11 +65,17 @@ for key in sys.argv[1:]:
         ran = []
 
         @contextmanager
-        def step(name):
-            yield
-            ran.append(name)
+        def step(name, alone=False):
+            yield lambda take: ran.append(name)
 
-        check.library(MagicMock(folder=self.root), step)
+        with patch.object(check, "matches", lambda app, look: look(app.picture)), \
+                patch.object(check, "refused_undo", lambda app, look, _: look(app.picture)), \
+                patch.object(check, "left_library", lambda app, look, _: look(app.picture)), \
+                patch.object(check, "dropped", lambda app, look, _: look(app.picture)), \
+                patch.object(check, "sleep"):
+            check.library(MagicMock(folder=self.root, **{"library_file.return_value": ":memory:",
+                                             "offered.side_effect": [True, True, False],
+                                             "can_highlight.side_effect": [False, False, True]}), step)
         self.assertEqual(tuple(ran), check.LIBRARY)
         self.assertNotIn("{", check.say("home-local-changed", count="1"))
 
@@ -94,8 +101,50 @@ for key in sys.argv[1:]:
         self.assertEqual(run(check.STEPS, KeyboardInterrupt("private")), 1)
         self.assertEqual(run(check.STEPS, FileNotFoundError("private")), 1)
         self.assertEqual(run(check.STEPS, check.Unavailable("private")), 2)
+
+        def goes_on(env, step):
+            for name in check.STEPS:
+                with step(name, alone=True):
+                    assert name != "library-many", "Took references nobody saw"
+
+        self.assertEqual(check.run("test", "test", [Path(__file__)], goes_on, output=self.result), 1)
+        report = json.loads(self.result.read_text())
+        self.assertFalse(check.passed(report))
+        self.assertEqual([row["id"] for row in report["steps"] if row["result"] != "pass"], ["library-many"])
         for ids in ([], check.STEPS[:-1], check.STEPS[1:], check.STEPS + ("quit",)):
             self.assertEqual(run(ids), 1)
+
+    def test_by_hand(self):
+        check.tried("E6", "fail", "no caret", folder=self.root)
+        check.tried("E6", "pass", folder=self.root)
+        with self.assertRaises(SystemExit):
+            check.tried("E7", "fail", folder=self.root)
+        file, = self.root.glob("*-by-hand.json")
+        self.assertEqual({name: row["result"] for name, row in json.loads(file.read_text()).items()}, {"E6": "pass"})
+
+    def test_windows_keys_stay_in_our_windows(self):
+        """No key leaves the helper while a window the check did not open is in front, or while Return would cite into one."""
+        spec = importlib.util.spec_from_file_location("win32", check.ROOT / "native/windows/qualification/win32.py")
+        win32 = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(win32)
+        driver = win32.Windows.__new__(win32.Windows)  # No real window or key.
+        titles = {1: "Ibis Picker", 2: "IbisOrchard.txt - Notepad", 3: "A person's page"}
+        driver.user32 = MagicMock()
+        driver.user32.SendInput.side_effect = lambda count, *_: count
+        driver.title, driver.ours = titles.get, lambda window: window in (1, 2)
+        ret = [(0x0D, False), (0x0D, True)]
+        for front, behind, runs, sent in ((1, 2, False, True), (2, 3, False, True), (1, None, False, True), (1, 3, True, True),
+                                          (1, 3, False, False), (3, None, False, False), (0, None, True, False)):
+            driver.user32.SendInput.reset_mock()
+            driver.foreground, driver.behind = lambda front=front: front, lambda _, behind=behind: behind
+            with self.subTest(front=front, behind=behind, runs=runs):
+                if sent:
+                    driver.send(ret, runs=runs)
+                else:
+                    self.assertRaises(win32.Stopped, driver.send, ret, runs=runs)
+                self.assertEqual(driver.user32.SendInput.called, sent)
+        self.assertRaises(win32.Stopped, driver.text, "invented")
+        self.assertFalse(issubclass(win32.Stopped, Exception), "A step must not swallow it")
 
 
 if __name__ == "__main__":

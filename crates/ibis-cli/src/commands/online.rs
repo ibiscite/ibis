@@ -11,10 +11,15 @@ pub(super) fn declare_lookup(method: Method, subcommand: Command) -> Command {
 
 pub(super) fn lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let Run { args, .. } = run;
-    Ok(Step::Ask(
-        json!({"identifier": args.get_one::<String>("identifier").map_or("", String::as_str),
-    "pdf": chosen(args, "pdf")?, "style": args.get_one::<String>("style")}),
-    ))
+    let given = args.get_one::<String>("identifier").map_or("", String::as_str);
+    // The person typed this path here, so it is their choice of file.
+    let (identifier, cff) = if given.to_ascii_lowercase().ends_with(".cff") && !given.contains("://") {
+        ("", Some(real(std::path::Path::new(given))?))
+    } else {
+        (given, None)
+    };
+    Ok(Step::Ask(json!({"identifier": identifier, "cff": cff,
+    "pdf": chosen(args, "pdf")?, "style": args.get_one::<String>("style")})))
 }
 
 pub(super) fn declare_archive_link(method: Method, subcommand: Command) -> Command {

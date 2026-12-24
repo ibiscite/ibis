@@ -2,11 +2,9 @@
 //! year and the first word of the title that is not a short function word,
 //! as `taylor2026signals`. Letters are folded to ASCII and lowercased; parts
 //! a reference lacks are left out. A key a file already uses, in any letter
-//! case, gets the first free suffix `a` to `z`, then `aa` to `zz`.
+//! case, gets a free suffix: `a` to `z`, then `aa`, `ab` and on, as long as it takes.
 use ibis_core::citable::CitableFields;
-use ibis_core::contract::{
-    CitationKey, CitationKeySource, EngineError, ErrorCode, LibraryObject, Record, usable_citation_key,
-};
+use ibis_core::contract::{CitationKey, CitationKeySource, EngineError, LibraryObject, Record, usable_citation_key};
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
@@ -19,8 +17,7 @@ const SHORT_WORDS: [&str; 32] = [
 ];
 
 /// The key a new entry with `fields` takes, never one `taken` says is used.
-/// `None` only when every suffix is taken.
-pub fn citation_key(fields: &CitableFields, taken: impl Fn(&str) -> bool) -> Option<String> {
+pub fn citation_key(fields: &CitableFields, taken: impl Fn(&str) -> bool) -> String {
     KeyStyle::default().key(fields, taken)
 }
 
@@ -88,21 +85,46 @@ impl KeyStyle {
             .is_some_and(|suffix| suffix.len() <= 2 && suffix.bytes().all(|byte| byte.is_ascii_lowercase()))
     }
 
-    pub(crate) fn key(self, fields: &CitableFields, taken: impl Fn(&str) -> bool) -> Option<String> {
+    pub(crate) fn key(self, fields: &CitableFields, taken: impl Fn(&str) -> bool) -> String {
         available(Parts::of(fields).base(self), taken)
     }
 }
 
-fn available(base: String, taken: impl Fn(&str) -> bool) -> Option<String> {
+fn available(base: String, taken: impl Fn(&str) -> bool) -> String {
     if !taken(&base) {
-        return Some(base);
+        return base;
     }
-    let base = base.as_str();
-    let letters = || (b'a'..=b'z').map(char::from);
-    letters()
-        .map(|letter| format!("{base}{letter}"))
-        .chain(letters().flat_map(|first| letters().map(move |second| format!("{base}{first}{second}"))))
-        .find(|key| !taken(key))
+    let key = |number| format!("{base}{}", suffix(number));
+    if let Some(key) = (0..26).map(key).find(|key| !taken(key)) {
+        return key;
+    }
+    // Thousands of references can share a base, as with no author and no
+    // year, so go on in growing steps and then halve back to a free one.
+    let (mut used, mut free) = (25, 26);
+    while taken(&key(free)) {
+        (used, free) = (free, free * 2);
+    }
+    while free - used > 1 {
+        let middle = used + (free - used) / 2;
+        if taken(&key(middle)) {
+            used = middle;
+        } else {
+            free = middle;
+        }
+    }
+    key(free)
+}
+
+/// `a` to `z`, then `aa`, `ab` and on.
+fn suffix(mut number: usize) -> String {
+    let mut letters = Vec::new();
+    loop {
+        letters.push(char::from(b'a' + (number % 26) as u8));
+        if number < 26 {
+            return letters.iter().rev().collect();
+        }
+        number = number / 26 - 1;
+    }
 }
 
 struct Parts {
@@ -216,6 +238,8 @@ pub(crate) struct ImportKeys {
     /// Keys of references that are away. A source can still name another work
     /// by one, but Ibis never hands one out: a document may cite it.
     away: std::collections::HashSet<String>,
+    /// Keys the works still to come state. Only they take them.
+    stated: std::collections::HashSet<String>,
 }
 
 impl ImportKeys {
@@ -227,6 +251,10 @@ impl ImportKeys {
         self.away.extend(record.lookup_keys().map(str::to_ascii_lowercase));
     }
 
+    pub(crate) fn expect(&mut self, key: &str) {
+        self.stated.insert(key.to_ascii_lowercase());
+    }
+
     pub(crate) fn taken(&self, key: &str) -> bool {
         self.used.contains(&key.to_ascii_lowercase())
     }
@@ -234,9 +262,9 @@ impl ImportKeys {
     fn generate(&self, record: &mut Record) -> Result<(), EngineError> {
         let fields = CitableFields::new(record.csl.to_map());
         let value = citation_key(&fields, |key| {
-            self.taken(key) || self.away.contains(&key.to_ascii_lowercase())
-        })
-        .ok_or(ErrorCode::ResourceLimit)?;
+            let held = |keys: &std::collections::HashSet<_>| keys.contains(&key.to_ascii_lowercase());
+            self.taken(key) || held(&self.away) || held(&self.stated)
+        });
         Self::set(record, value);
         Ok(())
     }
@@ -289,11 +317,29 @@ impl ImportKeys {
             }
         }
         for claim in observed.lookup_keys().filter(|key| usable_citation_key(key)) {
-            if !record.answers_to(claim) && !self.taken(claim) {
+            let expected = self.stated.contains(&claim.to_ascii_lowercase());
+            if !record.answers_to(claim) && !self.taken(claim) && !expected {
                 record.aliases.push(claim.to_owned());
             }
         }
         self.reserve(record);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn a_free_key_is_found_among_thousands_that_share_a_base() {
+        let mut keys = HashSet::new();
+        for _ in 0..20_000 {
+            let key = available("untitled".to_owned(), |key| keys.contains(key));
+            assert!(usable_citation_key(&key) && keys.insert(key));
+        }
+        let first = ["", "a", "z", "aa", "zz", "aaa"];
+        assert!(first.iter().all(|suffix| keys.contains(&format!("untitled{suffix}"))));
     }
 }

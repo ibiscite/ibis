@@ -3,12 +3,19 @@
 a document is opened or saved (Jobs.xcu): a Word file's fields become Writer's
 marks in the open document, and are fields again in the Word file it saves."""
 
+from html import unescape
+from itertools import count
+from pathlib import Path
+import re
+import shutil
+from zipfile import BadZipFile, ZipFile
+
+import uno
 import unohelper
-from com.sun.star.document import XDocumentEventListener
 from com.sun.star.lang import XServiceInfo
 from com.sun.star.task import XJob
 from ibis_build import FORMATS, WORDS
-from ibis_session import Lent, message_box, run
+from ibis_session import Lent, message_box, once, run
 from ibis_writer import Writer, from_word, has_marks, says_marks
 
 NAME = "org.ibiscite.ibis.Files"
@@ -21,38 +28,71 @@ def shown(context, document):
         return
     # Opening is no change of the person's to save or undo.
     modified = document.isModified()
-    run(Writer(document), "to-writer")
+    _, failed = run(Writer(document), "to-writer")
+    # Writer counts laying out the converted text as a change. Asked for the
+    # pages it does so now, not at some later moment.
+    document.getCurrentController().PageCount
     document.getUndoManager().clear()
     document.setModified(modified)
-    if not modified:
-        document.addDocumentEventListener(FirstLayout())
-
-
-class FirstLayout(unohelper.Base, XDocumentEventListener):
-    """Writer lays the converted text out later, and counts that as a change."""
-
-    def documentEventOccured(self, event):
-        if event.EventName == "OnLayoutFinished":
-            event.Source.removeDocumentEventListener(self)
-            if not event.Source.getUndoManager().isUndoPossible():
-                event.Source.setModified(False)
-
-    def disposing(self, source):
-        pass
+    if failed:
+        message_box(context, document, WORDS["file-kept"])
 
 
 def saving(context, document):
     if format_of(document) == "word" and says_marks(document):
-        lent[document.RuntimeUID] = Lent(document)
+        held = lent[document.RuntimeUID] = Lent(document)
+        # Writer writes the file now whatever happened, over the last one that was live.
+        losing = ["ZOTERO_"] if held.failed else [sign(code) for code in held.left]
+        held.beside = keep(document, losing) if losing else None
+
+
+def sign(code):
+    """What tells a field from the others in a file, however the program that wrote it did."""
+    found = re.search(r'"citationID":"[^"]+"', code)
+    return found[0] if found else "ZOTERO_BIBL" if "ZOTERO_BIBL" in code else code.strip()
+
+
+def is_live(path, signs):
+    """Whether a Word file holds any of these citations as fields."""
+    try:
+        with ZipFile(path) as file:
+            parts = [file.read(name).decode(errors="replace") for name in file.namelist()
+                     if name.startswith("word/") and name.endswith(".xml")]
+    except BadZipFile:
+        parts = [re.sub(r"[\r\n]", "", path.read_bytes().decode("latin-1"))]
+    # Word cuts a long code into pieces.
+    texts = [unescape(text) for part in parts for text in (part, re.sub(r"<[^>]*>", "", part))]
+    return any(sign in text for sign in signs for text in texts)
+
+
+def keep(document, losing):
+    """A copy of the document's file beside it, if any the save is `losing` are live there."""
+    try:
+        path = Path(uno.fileUrlToSystemPath(document.getURL()))
+        if not is_live(path, losing):
+            return None
+        for number in count(1):
+            beside = path.with_name(f"{path.stem} (live citations{f' {number}' if number > 1 else ''}){path.suffix}")
+            if not beside.exists():
+                shutil.copy2(path, beside)
+                return beside if is_live(beside, losing) else None
+    except Exception:  # It is not on this computer, or its folder takes no new file.
+        return None
 
 
 def saved(context, document, modified=False):
     held = lent.pop(document.RuntimeUID, None)
     if held is None:
+        # Said when the person chose the format too, but not for a file that came in it.
+        if not modified and format_of(document) is None and has_marks(document) and once(document, "format-plain"):
+            message_box(context, document, WORDS["format-plain"])
         return
-    held.give_back(modified)
-    if held.failed and not modified:
-        message_box(context, document, WORDS["word-plain"])
+    unfinished = held.give_back(modified)
+    if (held.failed or held.left) and not modified:
+        beside = f"\n\n{WORDS['word-beside']}\n{held.beside}" if held.beside else ""
+        message_box(context, document, WORDS["word-plain" if held.failed else "word-held"] + beside)
+    elif unfinished:
+        message_box(context, document, WORDS["unfinished"])
 
 
 def saved_as(context, document):
@@ -61,9 +101,13 @@ def saved_as(context, document):
     if kept == "word" and says_marks(document):
         document.store()
     elif kept == "writer" and from_word(document):
-        run(Writer(document), "to-writer", title=WORDS["step-refresh"])
-        document.store()
+        _, failed = run(Writer(document), "to-writer", title=WORDS["step-refresh"])
+        if failed:
+            message_box(context, document, WORDS["file-kept"])
+        else:
+            document.store()
     elif kept is None and (has_marks(document) or from_word(document)):
+        once(document, "format-plain")
         message_box(context, document, WORDS["format-plain"])
 
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { bibliographyEditor, engineCall, TimedOut, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { citationValues, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, pickerEdit, pickerSession as engineSession } from "./session.mjs";
+import { NothingAdded, cardLead, citationValues, citesCard, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, addsReference, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -37,6 +37,7 @@ const words = {
   terms: Object.fromEntries(servedTerms),
   picker: pickerWords,
   restyled: (title) => fill("restyled", { title }),
+  restyledTracked: (title) => fill("restyledTracked", { title }),
   addTip: (key) => fill("addTip", { key }),
   remove: (title) => fill("remove", { title }),
   clueLocator: ({ term, value }) => term === "page" ? fill("printedPage", { page: value }) : `${(words.terms[term] ?? term).toLowerCase()} ${value}`,
@@ -53,11 +54,14 @@ const words = {
     "unreadable-prefs": served.refusalUnreadablePrefs,
     "unreadable-field": served.refusalUnreadableField,
     "zotero-confirmation": served.refusalZoteroConfirmation,
+    "second-bibliography": served.refusalSecondBibliography,
     "same-id": served.refusalSameId,
     reference: served.refusalReference,
     citation: served.refusalCitation,
     "locator-not-printed": served.refusalLocatorNotPrinted,
     "style-cannot-write": served.refusalStyleCannotWrite,
+    stalled: served.refusalStalled,
+    "too-large": served.refusalTooLarge,
   },
   citedTimes: (count) => fill("citedTimes", { count }),
   copied: (format, count) => fill("copied", { format, count }),
@@ -375,9 +379,14 @@ export function mountPane(page, office, word, host, platform) {
 
   function errorMessage(error) {
     if (error?.unconfirmed) return words.picker.unconfirmed;
+    if (error instanceof NothingAdded) return words.nothingAdded;
     if (!(error instanceof WordActionError)) return error?.message || words.wordError;
     if (error.word === "emptyLeft") return words.emptyLeft(errorMessage(error.cause));
-    if (error.word === "actionFieldsRefused") return words.refusals[error.values.reason] ?? words.didNotFinish;
+    if (error.word === "actionFieldsRefused") {
+      const message = words.refusals[error.values.reason] ?? words.didNotFinish;
+      const { citation } = error.values;
+      return citation ? fill("refusalNamed", { message, citation }) : message;
+    }
     return fill(error.word, error.values);
   }
 
@@ -489,7 +498,7 @@ export function mountPane(page, office, word, host, platform) {
 
   // The picker's search, rows and keys over one engine session. The Cite
   // view and Swap's search for a replacement draw the same rows.
-  function pickerView(session, box, list, empty, { enter, add, choose, shown }) {
+  function pickerView(session, box, list, empty, { enter, add, choose, shown, card }) {
     const input = box.control;
     session.onLibraryChange(render, failed);
     input.setAttribute("role", "combobox");
@@ -512,7 +521,9 @@ export function mountPane(page, office, word, host, platform) {
       }
     });
     const upToDate = () => session.idle() && state?.query === (input.value ?? "");
+    let openPaper = null;
     function showActions(row, option) {
+      openPaper = null;
       const menu = row && state.screen.row_menus.find(menu => menu.items.some(item => sameItem(item, row.id)));
       actions.replaceChildren();
       actions.hidden = !menu && !(choose && row);
@@ -540,6 +551,7 @@ export function mountPane(page, office, word, host, platform) {
         control.setAttribute("size", "small");
         control.type = "button";
         control.prepend(icon(copy ? "copy" : "document-pdf", "start"));
+        if (!copy) openPaper ??= control;
         actions.append(control);
       }
       if (choose) {
@@ -549,11 +561,19 @@ export function mountPane(page, office, word, host, platform) {
         actions.append(swap);
       }
     }
-    const highlighted = () => shownRows.find(({ row }) => sameItem(row.id, state?.highlight))?.row ?? null;
+    // While the card above the results leads, no row looks chosen.
+    let leading = false;
+    const highlighted = () => (leading ? null : shownRows.find(({ row }) => sameItem(row.id, state?.highlight))?.row ?? null);
+    function choseRow() {
+      if (!leading) return;
+      card.end();
+      render(state);
+    }
     function render(next) {
       if (!next || !input.isConnected) return next;
       state = next;
       const { screen } = state;
+      leading = Boolean(card?.show(state));
       const chosen = new Map(state.citation.filter(({ added }) => added).map((entry) => [JSON.stringify(entry.row.id), entry]));
       shownRows = [];
       list.replaceChildren(...screen.sections.filter(({ rows }) => rows.length).map(({ kind, rows }, at) => {
@@ -566,7 +586,7 @@ export function mountPane(page, office, word, host, platform) {
           const node = element("fluent-option", "choice");
           node.id = `${list.id}-${shownRows.length}`;
           node.setAttribute("aria-describedby", heading.id);
-          const current = sameItem(row.id, state.highlight);
+          const current = !leading && sameItem(row.id, state.highlight);
           node.selected = current;
           const entry = chosen.get(JSON.stringify(row.id));
           pickerRow(node, row, { added: Boolean(entry), note: entry?.note, highlighted: current });
@@ -576,6 +596,7 @@ export function mountPane(page, office, word, host, platform) {
             event.stopPropagation();
             if (busy) return;
             input.focus({ preventScroll: true });
+            card?.end();
             void act({ intent: "highlight", item: row.id }).catch(failed);
           });
           // A double-click cites the row, as in the desktop pickers.
@@ -591,8 +612,8 @@ export function mountPane(page, office, word, host, platform) {
       }));
       list.hidden = !shownRows.length;
       input.setAttribute("aria-expanded", String(shownRows.length > 0));
-      const current = shownRows.find(({ row }) => sameItem(row.id, state.highlight))?.node;
-      input.ariaActiveDescendantElement = current ?? null;
+      const current = leading ? null : shownRows.find(({ row }) => sameItem(row.id, state.highlight))?.node;
+      input.ariaActiveDescendantElement = leading ? card.button : current ?? null;
       showActions(highlighted(), current);
       current?.scrollIntoView({ block: "nearest" });
       // Why nothing is listed, and the lookups the engine offers when nothing matches.
@@ -608,7 +629,7 @@ export function mountPane(page, office, word, host, platform) {
       }
       empty.hidden = !nothing && !lookups.length;
       clear.hidden = !input.value;
-      shown?.(state, highlighted());
+      shown?.(state, highlighted(), leading);
       return state;
     }
     const act = (intent) => session.act(intent).then(render);
@@ -625,38 +646,45 @@ export function mountPane(page, office, word, host, platform) {
     watchQuery(input, () => {
       clear.hidden = !input.value;
       if (status.getAttribute("intent") === "error") tell("");
+      card?.end();
       void session.type(input.value ?? "").then(render, failed);
     });
     input.addEventListener("keydown", (event) => {
-      if (busy) return;
+      const key = resultKey(event);
+      if (key === "open" || key === "nothing") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (busy || key === "nothing" || !upToDate()) return;
+        if (openPaper) openPaper.click();
+        else if (leading || highlighted()) showError(Error(words.pdfOpenFailed));
+        return;
+      }
       if (event.key === "Enter" && event.repeat && !event.isComposing && event.keyCode !== 229) {
         event.preventDefault();
         return;
       }
-      const key = resultKey(event);
-      const edit = add && pickerEdit(event, state?.screen, input.value, state?.query);
-      if (edit) {
+      if (busy) return;
+      if (add && addsReference(event, state?.screen)) {
         event.preventDefault();
         event.stopPropagation();
-        if (event.repeat || edit === "disabled") return;
-        if (edit === "add") add();
-        else {
-          input.select();
-          void act({ intent: edit }).catch(failed);
-        }
+        if (!event.repeat) add();
       } else if (key === "commands" && !actions.hidden) {
         event.preventDefault();
         actions.firstElementChild.focus();
       } else if (key === "choose") {
         event.preventDefault();
         event.stopPropagation();
-        if (add && (event.metaKey || event.ctrlKey)) add();
-        else if (choose) {
+        if (choose) {
           if (upToDate() && highlighted()) choose(highlighted());
         } else enter?.();
       } else if (key?.intent === "move" && shownRows.length) {
         event.preventDefault();
-        void act(key).catch(failed);
+        // The first arrow goes from the card to the row below it.
+        if (leading) choseRow();
+        else {
+          card?.end();
+          void act(key).catch(failed);
+        }
       } else if (key === "clear" && input.value) {
         event.preventDefault();
         void clearQuery().catch(failed);
@@ -678,22 +706,38 @@ export function mountPane(page, office, word, host, platform) {
     };
   }
 
-  function report({ written, kept, changed, unresolved, outdated }) {
+  function report({ written, kept, listKept, changed, unresolved, outdated, damaged }) {
+    // One is swapped, and the next one still stops the document.
+    if (damaged !== undefined) {
+      return tell(fill("refusalNamed", { message: words.refusals["unreadable-field"], citation: damaged }), "warning");
+    }
     const parts = [words.writeResult(written)];
-    if (kept.length) parts.push(words.kept(kept.length));
+    const citationsKept = kept.length - Number(Boolean(listKept));
+    if (citationsKept) parts.push(words.kept(citationsKept));
+    if (listKept) parts.push(words.listEdited);
     if (changed.length) parts.push(words.changed);
     // A citation that appears in the document needs no banner.
     if (outdated) parts.push(words.libraryKept);
-    if (unresolved) parts.push(words.embeddedKept);
+    if (unresolved) parts.push(unresolved);
     const warn = outdated || unresolved || kept.length || changed.length;
     if (written && !warn) return tell("");
     tell(parts.join(" "), warn ? "warning" : "info");
   }
 
+  // The same after a change of the whole document's look, which the person
+  // asked for by name: what it left alone matters more than that it is done.
+  function reportLook(result, done) {
+    report(result);
+    const { kept, changed, unresolved, outdated, unprinted } = result;
+    if (kept.length || changed.length || unresolved || outdated) return;
+    tell(unprinted ? `${done} ${words.unprinted}` : done, unprinted ? "warning" : "info");
+  }
+
   // Remove a preparatory quotation when the citation is refused before its write starts.
   async function writeDocument(command, values = {}, before, beginWrite = () => {}) {
     return withWord(async (doc) => {
-      const typed = before ? await (doc.quote ?? doc.type)(before, beginWrite) : null;
+      let taken = null;
+      const typed = before ? await (doc.quote ?? doc.type)(before, () => { taken = beginWrite(); }) : null;
       let writing = false;
       try {
         return await run(command, { style: newStyle(), defaultStyle: true, ...values }, doc, fields, () => {
@@ -701,21 +745,27 @@ export function mountPane(page, office, word, host, platform) {
           writing = true;
         });
       } catch (error) {
-        if (!writing) await typed?.remove();
+        if (!writing && typed) {
+          await typed.remove();
+          // The document is as it was, so the reason counts, not a doubt.
+          taken?.();
+        }
         throw error;
       }
     });
   }
 
-  // The write is done once Word has it. Word can hold its next answer until
-  // the pane is clicked again, so the list gets a moment to catch up and
-  // otherwise finishes on its own rather than keep the pane busy.
+  // A write is done once Word has it, whatever happens to the list after it:
+  // someone told that it failed does it again. Word can hold its next answer
+  // until the pane is clicked again, so the list gets a moment to catch up
+  // and otherwise finishes on its own rather than keep the pane busy.
+  function relist() {
+    return Promise.race([listCitations().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 2000))]);
+  }
   async function write(command, values = {}, before) {
     const result = await writeDocument(command, values, before);
     report(result);
-    const listing = listCitations();
-    listing.catch(() => {});
-    await Promise.race([listing, new Promise((resolve) => setTimeout(resolve, 2000))]);
+    await relist();
   }
 
   // The style menu shows the document's own style, and choosing another one
@@ -737,22 +787,26 @@ export function mountPane(page, office, word, host, platform) {
     // on the Document tab can beat; the field then shows the selected option.
     if (style.control) style.control.value = option.text;
   }
-  async function readStyle() {
-    showStyle(await withWord(documentStyle));
+  function readStyle(settings) {
+    showStyle(documentStyle(settings));
     formatIn(shownStyle ?? newStyle());
   }
   style.addEventListener("change", () => {
     const chosen = newStyle();
     if (!shownStyle) formatIn(chosen);
     if (!shownStyle || chosen === shownStyle || busy) return;
-    void allowBulk().then((allowed) => allowed ? perform(style, async () => {
-      const result = await withWord((doc) => run("refresh", { style: chosen, defaultStyle: false }, doc, fields));
-      await listCitations();
-      shownStyle = chosen;
-      formatIn(chosen);
-      report(result);
-      if (!result.changed.length) tell(words.restyled(style.control.value), "info");
-    }) : showStyle(shownStyle));
+    void perform(style, async () => {
+      try {
+        const result = await withWord((doc) => run("refresh", { style: chosen, defaultStyle: false }, doc, fields));
+        shownStyle = chosen;
+        formatIn(chosen);
+        reportLook(result, (result.tracked ? words.restyledTracked : words.restyled)(style.control.value));
+      } catch (error) {
+        showStyle(shownStyle);
+        throw error;
+      }
+      await relist();
+    });
   });
 
   const insert = get("insert");
@@ -766,11 +820,10 @@ export function mountPane(page, office, word, host, platform) {
   const more = get("more");
   const options = get("options");
   const omitAuthor = get("omit-author");
-  const commandKey = platform === office.PlatformType.Mac ? "⌘" : "Ctrl";
-  addButton.title = words.addTip(commandKey);
+  addButton.title = words.addTip("Shift");
   get("start-keys").replaceChildren(
     ...parts("startInsert", { key: element("kbd", null, "Enter") }), page.createElement("br"),
-    ...parts("startAdd", { key: element("kbd", null, `${commandKey}+Enter`) }),
+    ...parts("startAdd", { key: element("kbd", null, "Shift+Enter") }),
   );
   // The works this document already cites, one click from citing again, as in Zotero's citation dialog.
   function showCited(listed) {
@@ -830,7 +883,7 @@ export function mountPane(page, office, word, host, platform) {
   // The engine's citation: what Return cites, and the references added to it.
   const preview = get("preview");
   const notes = get("picker-notes");
-  function showCitation(state, highlighted) {
+  function showCitation(state, highlighted, leading) {
     const tokens = new Map(state.screen.tokens.map((token) => [JSON.stringify(token.item), token]));
     const added = state.citation.filter((entry) => entry.added);
     get("basket-items").replaceChildren(...added.map(({ row, details, occurrence, note }) => {
@@ -852,9 +905,9 @@ export function mountPane(page, office, word, host, platform) {
       return item;
     }));
     get("basket").hidden = !added.length;
-    const text = state.screen.preview?.text ?? state.screen.shown_preview?.text ?? "";
+    const text = (leading ? state.suggestion.citation : state.screen.preview?.text ?? state.screen.shown_preview?.text) ?? "";
     preview.textContent = text;
-    preview.hidden = !text || !state.citation.length;
+    preview.hidden = !text || !(leading || state.citation.length);
     const { notice } = state.screen;
     const said = [...state.status, ...(state.screen.preview?.warnings ?? [])].map(({ text: line }) => line);
     notes.replaceChildren(...[...new Set(said)].filter(Boolean).map((line) => statusNote(line)));
@@ -864,8 +917,9 @@ export function mountPane(page, office, word, host, platform) {
     if (undo) notes.append(button(null, undo.label, () => void library.act({ intent: "online", command: "undo-lookup" }).catch(showError)));
     notes.hidden = !notes.childElementCount;
     showPickerActions(state.screen, insert, addButton);
+    if (leading) insert.disabled = addButton.disabled = false;
     offerPdf(highlighted);
-    showSuggestion(state);
+    showSuggestion(state, leading);
     reviewAddition(state);
   }
   // A reference found online is saved to the library only after this review, as in the desktop pickers.
@@ -898,9 +952,10 @@ export function mountPane(page, office, word, host, platform) {
   // A passage just highlighted in Zotero's reader, ready to cite with its page.
   const suggestion = get("suggestion");
   const citeSuggestion = get("suggestion-cite");
-  function showSuggestion(state) {
+  function showSuggestion(state, leading) {
     const card = state.query ? null : state.suggestion;
     suggestion.hidden = !card;
+    suggestion.classList.toggle("leading", leading);
     if (card) {
       get("suggestion-title").textContent = card.title || words.untitled;
       const excerpt = get("suggestion-excerpt");
@@ -910,7 +965,23 @@ export function mountPane(page, office, word, host, platform) {
       citeSuggestion.textContent = card.action_label;
     }
   }
-  citeSuggestion.addEventListener("click", () => void perform(citeSuggestion, () => library.act({ intent: "cite-suggestion" }), () => query.control));
+  const lead = cardLead();
+  // Adds the card's reference, or nothing when Ibis holds another card by now.
+  async function addCard(card) {
+    let state = await library.act({ intent: "cite-suggestion" });
+    if (!citesCard(state, card)) return false;
+    const details = chosenDetails();
+    if (details) {
+      const entry = state.citation.find(({ added }) => added);
+      state = await library.act({ intent: "details", target: entry.edit_target, details: { ...entry.details, ...details } });
+      clearDetails();
+    }
+    return true;
+  }
+  citeSuggestion.addEventListener("click", () => void perform(citeSuggestion, () => {
+    lead.end();
+    return library.act({ intent: "cite-suggestion" });
+  }, () => query.control));
   const opening = () => ({
     app: officeApp(office, host, platform),
     file: null,
@@ -924,9 +995,10 @@ export function mountPane(page, office, word, host, platform) {
   });
   const cite = pickerSession(opening);
   const library = pickerView(cite, query, results, get("search-empty"), {
-    enter: (clicked) => void perform(insert, () => insertCitation(null, clicked)),
+    enter: (clicked) => void perform(insert, () => insertChosen(clicked)),
     add: () => addToCitation(),
     shown: showCitation,
+    card: { show: lead.show, end: lead.end, button: citeSuggestion },
   });
   // Add stages every pending reference. The options panel applies to the highlighted work.
   async function addHighlighted() {
@@ -943,7 +1015,10 @@ export function mountPane(page, office, word, host, platform) {
     return state;
   }
   function addToCitation() {
-    void perform(addButton, addHighlighted, () => query.control);
+    void perform(addButton, () => {
+      const card = lead.take();
+      return card ? addCard(card) : card === null ? addHighlighted() : undefined;
+    }, () => query.control);
   }
   addButton.addEventListener("click", addToCitation);
   more.addEventListener("click", () => {
@@ -954,6 +1029,13 @@ export function mountPane(page, office, word, host, platform) {
   // The picker formats in the document's style, or the one chosen here for a document without one.
   function formatIn(id) {
     if (id && id !== library.state()?.format) void library.act({ intent: "use-format", id }).catch(() => {});
+  }
+  // Return cites what looks chosen: the card while it leads, or else the reference.
+  async function insertChosen(clicked = null) {
+    if (clicked) lead.end();
+    const card = lead.take();
+    if (card === null) return insertCitation(null, clicked);
+    if (card && await addCard(card)) await insertCitation();
   }
   // Return as in the desktop pickers: the engine checks the citation and
   // grants it as Word's citation fields hold it, the pane writes it, then
@@ -981,17 +1063,18 @@ export function mountPane(page, office, word, host, platform) {
         });
     });
     query.value = "";
-    await library.act({ intent: "start-over" });
-    formatIn(shownStyle ?? newStyle());
-    await listCitations();
+    lead.renew();
     report(result);
+    await library.act({ intent: "start-over" }).catch(() => {});
+    formatIn(shownStyle ?? newStyle());
+    await relist();
   }
   // In PowerPoint and Excel, the works this file cites, at the cursor.
   const referenceList = get("reference-list");
   referenceList.addEventListener("click", () => void perform(referenceList, () => write("bibliography")));
   get("insert-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    if (!insert.disabled) void perform(insert, () => insertCitation(), () => query.control);
+    if (!insert.disabled) void perform(insert, () => insertChosen(), () => query.control);
   });
 
   // A reference's PDF, searched for words to cite or quote with their page,
@@ -1263,7 +1346,11 @@ export function mountPane(page, office, word, host, platform) {
         toggle.focus({ preventScroll: true });
         return;
       }
-      void perform(save, () => write("revise", { field: citation.id, original: citation, revisions }),
+      const [{ item, locator }] = revisions;
+      if (citation.damaged && !item) return showError(Error(words.refusals["unreadable-field"]));
+      // Nothing is left in a damaged citation to revise.
+      const change = citation.damaged ? ["edit", { references: [{ id: item, locator }] }] : ["revise", { revisions }];
+      void perform(save, () => write(change[0], { field: citation.id, original: citation, ...change[1] }),
         () => get(toggle.id) ?? get("document-more"));
     });
     row.append(form);
@@ -1307,7 +1394,7 @@ export function mountPane(page, office, word, host, platform) {
     const surveyed = await withWord(survey);
     const { caret, citations: listed, bibliography: shownBibliography, others } = surveyed;
     const lost = await citationsLost(surveyed, fields).catch(() => false);
-    const review = await reviewCitations(listed, rpc);
+    const settings = await reviewCitations("word", surveyed, rpc);
     if (revision !== listingRevision) return;
     showBibliography(shownBibliography, listed.length);
     // Another manager's citations stay as they are: only that app can update them.
@@ -1315,12 +1402,20 @@ export function mountPane(page, office, word, host, platform) {
     get("other-citations").hidden = !otherNotes.length;
     get("other-citations").replaceChildren(...otherNotes.map((line) => statusNote(line)));
     get("citation-count").textContent = listed.length ? new Intl.NumberFormat(paneLanguage).format(listed.length) : "";
+    const cautionList = get("list-edited");
+    cautionList.hidden = !settings.list?.issues.length;
+    if (!cautionList.hidden) {
+      const restore = button("subtle", words.restore, () => void perform(restore,
+        () => write("restore", { field: surveyed.list.id, original: surveyed.list }), () => bibliographyButton));
+      restore.setAttribute("size", "small");
+      cautionList.replaceChildren(statusNote(words.listEdited), restore);
+    }
     // Long documents read best under their own headings.
     const { headings, under } = listed.length ? await withWord((doc) => doc.sections()) : { headings: [] };
     showCited(listed);
-    await readStyle();
-    await readLanguage();
-    await readDocumentOptions();
+    readStyle(settings);
+    showLanguage(documentLanguage(settings) ?? "");
+    readDocumentOptions(settings);
     await settled();
     if (revision !== listingRevision || (atCaret && closeEditor)) return;
     unlinkArea.hidden = !listed.length;
@@ -1351,7 +1446,7 @@ export function mountPane(page, office, word, host, platform) {
       if (titles.length) copy.append(element("span", "row-meta", titles.join(" · ")));
       toggle.append(copy);
       row.append(toggle);
-      const { issues, actions } = review[index];
+      const { issues, actions } = settings.fields[index];
       if (issues.length) {
         const caution = element("div", "caution");
         const note = statusNote(issues.map(id => words[id]).join(" · "));
@@ -1386,8 +1481,6 @@ export function mountPane(page, office, word, host, platform) {
     if (atCaret) citationList.querySelector("[data-open]")?.scrollIntoView({ block: "nearest" });
   }
 
-  // A rewrite of every citation under Track Changes leaves a tracked change
-  // in each; the person says first whether that is wanted.
   function confirmChange(id) {
     const dialog = get(`${id}-dialog`);
     const confirm = get(`${id}-confirm`);
@@ -1403,31 +1496,33 @@ export function mountPane(page, office, word, host, platform) {
       dialog.show();
     });
   }
-  function allowBulk() {
-    return withWord((doc) => doc.tracking()).catch(() => false).then((tracked) => !tracked || confirmChange("tracked"));
-  }
 
   // Zotero keeps the citation language with the style in the document.
   const language = get("language");
   let shownLanguage = "";
-  async function readLanguage() {
-    shownLanguage = (await withWord(documentLanguage)) ?? "";
+  function showLanguage(locale) {
+    shownLanguage = locale;
     for (const option of language.options) option.selected = option.value === shownLanguage;
   }
   language.addEventListener("change", () => {
     const locale = language.value ?? "";
     if (locale === shownLanguage || busy) return;
-    void allowBulk().then((allowed) => allowed ? perform(language, async () => {
-      const result = await withWord((doc) => run("language", { style: newStyle(), locale: locale || null }, doc, fields));
-      await listCitations();
-      report(result);
-    }) : readLanguage());
+    void perform(language, async () => {
+      try {
+        report(await withWord((doc) => run("language", { style: newStyle(), locale: locale || null }, doc, fields)));
+        shownLanguage = locale;
+      } catch (error) {
+        showLanguage(shownLanguage);
+        throw error;
+      }
+      await relist();
+    });
   });
 
   const optionControls = page.querySelectorAll("[data-document-option]");
   let shownOptions = {};
-  async function readDocumentOptions() {
-    shownOptions = await withWord(documentOptions);
+  function readDocumentOptions(settings) {
+    shownOptions = documentOptions(settings);
     for (const checkbox of optionControls) checkbox.checked = shownOptions[checkbox.dataset.documentOption];
   }
   for (const checkbox of optionControls) {
@@ -1440,30 +1535,37 @@ export function mountPane(page, office, word, host, platform) {
         checkbox.checked = saved;
         return;
       }
-      void allowBulk().then((allowed) => allowed ? perform(checkbox, async () => {
+      void perform(checkbox, async () => {
         try {
           const result = await withWord((doc) => run("document-options", { style: newStyle(), [option]: checked }, doc, fields));
-          await listCitations();
+          shownOptions = { ...shownOptions, [option]: checked };
+          await relist();
           report(result);
         } finally {
           checkbox.checked = shownOptions[option] ?? saved;
         }
-      }) : (checkbox.checked = saved));
+      });
     });
   }
 
   const unlinkButton = get("unlink");
   const unlinkArea = get("unlink-area");
   const unlinkDialog = get("unlink-dialog");
-  unlinkButton.addEventListener("click", () => unlinkDialog.show());
+  unlinkButton.addEventListener("click", () => {
+    // Nobody can review it afterwards, so the person hears that first.
+    void withWord((doc) => doc.tracking?.()).catch(() => false).then((tracked) => {
+      get("unlink-tracked").hidden = !tracked;
+      unlinkDialog.show();
+    });
+  });
   get("unlink-cancel").addEventListener("click", () => unlinkDialog.hide());
   get("unlink-confirm").addEventListener("click", () => {
     unlinkDialog.hide();
-    void allowBulk().then((allowed) => allowed && perform(unlinkButton, async () => {
+    void perform(unlinkButton, async () => {
       await withWord(unlink);
-      await listCitations();
+      await relist();
       tell(words.unlinked);
-    }, () => get("bibliography")));
+    }, () => get("bibliography"));
   });
 
   const moreActions = get("document-more");
@@ -1488,18 +1590,18 @@ export function mountPane(page, office, word, host, platform) {
 
   get("edit-bibliography").addEventListener("click", () => void perform(moreActions, async () => {
     const review = await writeDocument("review-bibliography");
+    // Words changed in the text would be lost with the first entry changed here.
+    if (review.listKept) return tell(words.listEdited, "warning");
     if (!review.entries.length) return tell(words.noUpdates);
     const editor = get("entry-editor");
-    bibliographyEditor(editor, review, words, values => void allowBulk().then(allowed =>
-      allowed && perform(moreActions, async () => {
-        await write("edit-bibliography", values);
-        editor.replaceChildren();
-      })));
+    bibliographyEditor(editor, review, words, values => void perform(moreActions, async () => {
+      await write("edit-bibliography", values);
+      editor.replaceChildren();
+    }));
   }));
-  get("refresh-library").addEventListener("click", () => void allowBulk().then((allowed) =>
-    allowed && perform(moreActions, () => write("refresh", { currentLibrary: true }), () => moreActions)));
-  get("refresh").addEventListener("click", () => void allowBulk().then((allowed) =>
-    allowed && perform(moreActions, () => write("refresh", { confirmZotero: () => confirmChange("zotero") }), () => moreActions)));
+  get("refresh-library").addEventListener("click", () => void perform(moreActions, () => write("refresh", { currentLibrary: true }), () => moreActions));
+  get("refresh").addEventListener("click", () => void perform(moreActions,
+    () => write("refresh", { confirmZotero: () => confirmChange("zotero") }), () => moreActions));
   bibliographyButton.addEventListener("click", () => void perform(bibliographyButton, async () => {
     if (bibliographyField && await withWord((doc) => doc.reveal(bibliographyField))) return;
     await write("bibliography");
@@ -1630,7 +1732,7 @@ export function mountPane(page, office, word, host, platform) {
     // The list and its count say what was found.
     if (!found.matches.length) tell(words.noClues);
   }));
-  citeAll.addEventListener("click", () => void allowBulk().then((allowed) => allowed && perform(citeAll, async () => {
+  citeAll.addEventListener("click", () => void perform(citeAll, async () => {
     const selected = selectedClues().map(({ index, picks, references }) => ({
       index,
       references: references.map(({ candidates, locator, prefix }, at) => ({
@@ -1643,10 +1745,10 @@ export function mountPane(page, office, word, host, platform) {
     const result = await withWord((doc) => citeClues(doc, found.scan, selected, fields, newStyle()));
     found = undefined;
     renderClues();
-    await listCitations();
+    await relist();
     const message = words.cluesCited(selected.length);
     tell(result.changed.length ? `${message} ${words.changed}` : message, result.changed.length ? "warning" : "info");
-  }, () => find)));
+  }, () => find));
 
   function open(tab) {
     if (busy || !tab || tab === activeTab) return;
@@ -1680,6 +1782,7 @@ export function mountPane(page, office, word, host, platform) {
   page.defaultView.addEventListener("focus", () => {
     if (busy || query.value || !pdfPanel.hidden || Date.now() - reopened < 2000 || !cite.idle()) return;
     reopened = Date.now();
+    lead.renew();
     void cite.reopen().then(async (state) => {
       await settled();
       library.render(state);

@@ -142,7 +142,8 @@ fn resolves_the_exact_attachment_without_extraction_and_refuses_replacements() {
     )
     .unwrap();
     engine.open_file_id(&path, &cancel).unwrap();
-    assert_eq!(read_other().unwrap_err(), PreviewError::Stale);
+    // An open window's name for a PDF still finds it, wherever it is listed.
+    assert_eq!(read_other().unwrap().0.path, new.path);
     let (reordered, reordered_revision, bytes) = engine.preview_snapshot(target(None), &cancel).unwrap();
     assert_eq!(reordered.identity, new.identity);
     assert_eq!(reordered_revision, revision);
@@ -170,6 +171,12 @@ fn library_reach_and_standalone_local_file_checks_are_preserved() {
         engine.preview_snapshot(target(None), &cancel).unwrap_err(),
         PreviewError::File(TextAvailability::OutsideLibrary)
     );
+    // Ibis may not read it, and the person may still open it.
+    let tried = Mutex::default();
+    engine
+        .preview_snapshot_noting(target(None), &tried, &cancel)
+        .unwrap_err();
+    assert_eq!(tried.into_inner().unwrap().file, Some(external.canonicalize().unwrap()));
     let link = library.join("link.pdf");
     std::os::unix::fs::symlink(&external, &link).unwrap();
     assert!(engine.preview_snapshot(PreviewTarget::File(link), &cancel).is_err());
@@ -261,6 +268,14 @@ fn eviction_counts_bytes_and_a_lease_survives_retirement() {
 }
 
 #[test]
+fn a_test_profile_clears_what_an_earlier_run_left() {
+    let left = tempfile::Builder::new().prefix("ibis-tiles-").tempdir().unwrap().keep();
+    std::fs::write(left.join("owner"), []).unwrap();
+    let _cache = cache::Cache::new(16).unwrap();
+    assert!(!left.exists());
+}
+
+#[test]
 fn recovery_removes_abandoned_tiles_but_preserves_live_decoders() {
     let root = crate::test_support::scratch().unwrap();
     let new_cache = || cache::Cache::new_in(16, Some(root.path())).unwrap();
@@ -308,7 +323,7 @@ fn terminal_replies_reject_missing_fields_and_unknown_tags() {
         json!({"kind":"open","value":{"doc":3}}),
         json!({"kind":"page","value":{"page":4}}),
         json!({"kind":"selection","value":{"id":1}}),
-        json!({"kind":"failure","error":"preview-error-slow"}),
+        json!({"kind":"failure","message":"This PDF took too long to open"}),
         json!({"kind":"tile","value":{"lease":1}}),
         json!({"kind":"outline","value":{"inferred":false}}),
         json!({"kind":"effect","value":{"kind":"uri"}}),

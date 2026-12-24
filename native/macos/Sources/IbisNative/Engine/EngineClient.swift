@@ -81,11 +81,11 @@ final class EngineClient: @unchecked Sendable {
     /// What sends the paste a granted delivery wrote: the system's, or the Demo's own document.
     private let nativePaste: NativePaste
     private let frontApp: @MainActor @Sendable () -> String?
-    private let insertWord: (@Sendable (PickerWordCitation, String?) -> WordPane.Insertion)?
+    private let insertWord: (@Sendable (PickerWordCitation, String?) -> WordInsertion)?
 
     init(binary: URL, configuration: URL? = nil, nativePaste: @escaping NativePaste = ibis_native_paste,
          frontApp: @escaping @MainActor @Sendable () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier },
-         insertWord: (@Sendable (PickerWordCitation, String?) -> WordPane.Insertion)? = nil,
+         insertWord: (@Sendable (PickerWordCitation, String?) -> WordInsertion)? = nil,
          relay: EngineRelay? = nil) {
         self.binary = binary
         self.configuration = configuration
@@ -744,8 +744,7 @@ final class EngineClient: @unchecked Sendable {
                     let receipt = DispatchQueue.main.sync { socket.peerIsOpen && ContinuousClock.now < socket.deadline ? write(grant) : 0 }
                     let pasting = grant.plan.action == .paste
                     let held = receipt == WordPane.held
-                    var automationDenied = false
-                    var unconfirmedWord = false
+                    var word: WordInsertion?
                     var result: IbisDelivery? = receipt == 0 || held ? nil
                         : (pasting ? Self.paste(receipt, on: socket, native: self.nativePaste) : IbisCopied)
                     if !held { effectAt = Diagnostics.timingStart() }
@@ -767,26 +766,22 @@ final class EngineClient: @unchecked Sendable {
                         return nil
                     }
                     if held, let deadline = heldUntil, let citation = grant.word {
-                        let insertion: WordPane.Insertion
+                        let insertion: WordInsertion
                         if ContinuousClock.now >= deadline || !socket.peerIsOpen {
-                            insertion = .refused
+                            insertion = .refused(reason: .failed)
                         } else if let insert = self.insertWord {
                             // Demo binds the disposable document itself.
                             let front = DispatchQueue.main.sync { self.frontApp()?.lowercased() }
-                            insertion = front == app?.lowercased() ? insert(citation, self.lastOpening?.file) : .refused
+                            insertion = front == app?.lowercased() ? insert(citation, self.lastOpening?.file) : .refused(reason: .notInFront)
                         } else if let destination = DispatchQueue.main.sync(execute: wordDestination) {
                             insertion = WordPane.insert(citation, binary: self.binary, configuration: self.configuration,
                                                         destination: destination, until: deadline)
                         } else {
-                            insertion = .refused
+                            insertion = .refused(reason: .notInFront)
                         }
                         effectAt = Diagnostics.timingStart()
-                        switch insertion {
-                        case .written: result = IbisPasted
-                        case .unconfirmed: unconfirmedWord = true
-                        case .refused, .denied:
-                            automationDenied = insertion == .denied
-                        }
+                        word = insertion
+                        if case .written = insertion { result = IbisPasted }
                     }
                     self.deliveries.record(app: app, result: result)
                     let effect: DeliveryEffect
@@ -794,7 +789,7 @@ final class EngineClient: @unchecked Sendable {
                         effect = .destinationSent(copied: receipt != 0, send: sent)
                     } else {
                         switch result {
-                        case nil where unconfirmedWord: effect = .unknown(uncertainty: .wordField)
+                        case nil where word == .unconfirmed: effect = .unknown(uncertainty: .wordField)
                         case nil: effect = .writeFailed
                         case IbisPasted: effect = held ? .wordInserted : .pasteSent
                         case let result?:
@@ -802,7 +797,7 @@ final class EngineClient: @unchecked Sendable {
                         }
                     }
                     return PickerDeliveryReceiptRequest(delivery: request.delivery, effect: effect,
-                                                        wordAutomationDenied: automationDenied)
+                                                        word: word)
                 }()
                 guard let facts else {
                     guard heldUntil != nil else { return nil } // Editor completion.
@@ -817,25 +812,30 @@ final class EngineClient: @unchecked Sendable {
                     return receipt
                 } catch {
                     self.socket = nil
-                    // Only read the durable result. Never resend the grant or receipt.
-                    let recovery = self.separateConnection()
-                    if let link = try? recovery.connect(restoring: false),
-                       let reply = try? recovery.exchange(WriteLookupMethod.self, lookup, on: link),
-                       let receipt = reply.receipt {
-                        return receipt
-                    }
+                    if let receipt = self.recordedReceipt(lookup) { return receipt }
                     return DeliveryReceipt.disconnected(facts.effect, held: heldUntil != nil)
                 }
             } catch let error as Rejected {
                 self.deliveries.record(app: app, result: nil)
+                if error.data.code == .timedOut, let receipt = self.recordedReceipt(lookup) { return receipt }
                 if error.data.code == .alreadyDelivered || error.data.code == .timedOut { throw error }
                 throw LinkError.changed
             } catch {
                 self.deliveries.record(app: app, result: nil)
                 self.socket = nil
+                // No grant came, but the engine may already have sent the citation into an app.
+                if let receipt = self.recordedReceipt(lookup) { return receipt }
                 throw error
             }
         }
+    }
+
+    /// What the engine recorded about a delivery whose answer was lost. Only read, never resend.
+    private func recordedReceipt(_ lookup: WriteLookup) -> DeliveryReceipt? {
+        let recovery = separateConnection()
+        guard let link = try? recovery.connect(restoring: false),
+              let reply = try? recovery.exchange(WriteLookupMethod.self, lookup, on: link) else { return nil }
+        return reply.receipt
     }
 
     typealias NativePaste = (UInt32, UnsafeMutableRawPointer?, (@convention(c) (UnsafeMutableRawPointer?) -> Bool)?) -> IbisDelivery

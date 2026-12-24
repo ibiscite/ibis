@@ -678,6 +678,7 @@ mod tests {
         assert_eq!(actions(&state), [Action::AllowPaste, Action::PausePaste(true)]);
         state.granted = true;
         let append = ProjectAppendUndo {
+            file: "atlas.bib".into(),
             project: "Atlas".into(),
             title: "Undo Atlas".into(),
             token: ibis_core::contract::Fingerprint::of_bytes(b"Atlas"),
@@ -726,6 +727,7 @@ mod tests {
     #[test]
     fn stale_dbus_click_cannot_undo_a_new_append_in_the_same_row() {
         let append = |bytes: &[u8]| ProjectAppendUndo {
+            file: "atlas.bib".into(),
             project: "Atlas".into(),
             title: "Undo Atlas".into(),
             token: ibis_core::contract::Fingerprint::of_bytes(bytes),

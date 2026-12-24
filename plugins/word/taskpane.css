@@ -142,6 +142,11 @@ fluent-listbox.rows { border: 0; box-shadow: none; min-inline-size: 0; grid-temp
 }
 .suggestion-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 /* Leading, the card holds the highlight Return cites; the row below waits unhighlighted. */
+.suggestion.leading {
+  background: var(--colorNeutralBackground1Selected);
+  outline: var(--strokeWidthThick) solid var(--colorBrandStroke1);
+  outline-offset: -2px;
+}
 .getting-started {
   display: grid;
   justify-items: center;
@@ -298,7 +303,7 @@ kbd {
 /* Unlink sits apart, below a divider: it cannot be undone from the pane. */
 .unlink-area { display: grid; justify-items: start; padding-block-start: 8px; border-block-start: 1px solid var(--colorNeutralStroke2); }
 .view-header h2 .count { font-weight: var(--fontWeightRegular); margin-inline-start: 4px; }
-#unlink-dialog p, #tracked-dialog p { color: var(--colorNeutralForeground2); }
+#unlink-dialog p { color: var(--colorNeutralForeground2); }
 .section { display: grid; gap: 4px; }
 .section + .section, .citation + .section { margin-block-start: 8px; }
 .section-title {

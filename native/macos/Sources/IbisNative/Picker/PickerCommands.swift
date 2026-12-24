@@ -40,6 +40,9 @@ extension PickerStore {
 
     func title(_ id: PickerActionId) -> String { action(id)?.label ?? "" }
 
+    /// The citation's own commands, as the engine lists them.
+    var citationCommands: [PickerAction] { screen?.actions.filter { $0.citationMenu && $0.enabled } ?? [] }
+
     var noticeCommands: [PickerActionId] {
         guard let notice = engineNotice else { return [] }
         return [notice.command, notice.dismissible ? .dismissNotice : nil].compactMap { $0 }
@@ -71,7 +74,7 @@ extension PickerStore {
         case .searchFromScreen: searchFromScreen()
         case .respondToNotice: return false
         case .dismissNotice: if let notice = engineNotice { dismissNotice(notice) }
-        case .toggle: toggleHighlighted()
+        case .openReference: send(.openReference(item: focusedEdit?.item))
         case .page: edit(focusedEdit ?? action(command)?.editTarget)
         case .citationDetails: openCitationDetails()
         case .peek:
@@ -113,7 +116,7 @@ extension PickerStore {
         case .wordBibliography, .wordRefresh, .wordRestyle:
             // The command works on Word's document, so the picker gives Word back the keyboard.
             let format = state?.format
-            dismiss()
+            panel?.dismiss()
             WordPane.shared.document(command, format: format) { NoticeHUD.shared.show($0) }
         case .allowPaste: PermissionHelper.shared.show()
         case .allowFileAccess: Self.openPrivacy("Privacy_FilesAndFolders")

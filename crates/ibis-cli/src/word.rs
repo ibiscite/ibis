@@ -303,6 +303,7 @@ fn edit(
 ) -> Result<ExitCode, Failure> {
     use document::{Command, Outcome};
     let (name, action) = args.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
+    use ibis_core::contract::picker::WordInsertion;
     use ibis_core::contract::{Locator, LocatorTerm};
     use ibis_engine::{FieldCite, request::ItemSelector};
     let mut style = action.get_one::<String>("style").cloned();
@@ -370,7 +371,11 @@ fn edit(
             .collect();
         libraries.check_keys(&keys)?;
     }
-    let mut fields = |request: &ibis_engine::FieldsRequest| libraries.fields(request);
+    let mut fields = |request: &ibis_engine::FieldsRequest| {
+        libraries
+            .fields(request, &mut |_, _| ())
+            .map_err(|_| document::Problem::Engine)
+    };
     let target = with_app.then(|| action.get_one::<PathBuf>("document")).flatten();
     #[cfg(target_os = "macos")]
     let word = desktop::Word::front(
@@ -395,14 +400,24 @@ fn edit(
     };
     let outcome =
         match word.and_then(|mut word| document::run(&mut word, command, style.as_deref(), restyle, &mut fields)) {
-            // The app needs an explicit refusal to authorize a fallback.
-            Err(problem) if with_app => {
-                app_outcome(output, &problem)?;
-                return Ok(ExitCode::Findings);
+            // The app puts what happened, unread, in the picker's receipt.
+            result if with_app => {
+                let (insertion, code) = match result {
+                    Ok(Outcome::Written { changed, edited, .. }) => {
+                        (WordInsertion::Written { changed, edited }, ExitCode::Ok)
+                    }
+                    Err(problem) => (problem.insertion(), ExitCode::Findings),
+                };
+                serde_json::to_writer(&mut *output, &insertion)
+                    .map_err(std::io::Error::from)
+                    .and_then(|()| writeln!(output))
+                    .and_then(|()| output.flush())
+                    .map_err(|_| unavailable("Ibis could not write to the terminal."))?;
+                return Ok(code);
             }
             outcome => outcome.map_err(|problem| unavailable(&problem.sentence()))?,
         };
-    let written = if json || with_app {
+    let written = if json {
         serde_json::to_string(&outcome)
             .map_err(|_| EngineError::new(ErrorCode::Internal))
             .map(|line| writeln!(output, "{line}"))?
@@ -413,6 +428,7 @@ fn edit(
                 changed,
                 unresolved,
                 outdated,
+                tracked,
                 ..
             } => {
                 let done = match name {
@@ -426,11 +442,11 @@ fn edit(
                             output,
                             "Could not read the library. Kept the document's reference details."
                         )?;
-                    } else if unresolved > 0 {
-                        writeln!(
-                            output,
-                            "Kept the document's details for {unresolved} citation(s) missing from the library."
-                        )?;
+                    } else if let Some(unresolved) = unresolved {
+                        writeln!(output, "{unresolved}")?;
+                    }
+                    if restyle && tracked {
+                        writeln!(output, "Track Changes doesn't show this.")?;
                     }
                     if kept + changed == 0 {
                         return Ok(());
@@ -662,46 +678,28 @@ impl<'a> Libraries<'a> {
 
     /// Picker grants carry the app's stable IDs, not the provider handles
     /// exposed by the command line. Read a fresh committed view only on
-    /// explicit refresh, never for a named source.
-    fn committed_fields(
-        &self,
-        request: &ibis_engine::FieldsRequest,
-    ) -> Option<Result<ibis_engine::FieldsResult, EngineError>> {
-        let own = request.current_library
-            && self.defaults == Defaults::App
-            && self.matches.is_some_and(|args| !names_source(args));
-        own.then(|| {
-            if let Some(library) = current_library() {
-                return library.document_fields(request, &Cancellation::default());
-            }
-            // Ibis's saved copy can be older than the document, which keeps its own details.
-            let mut kept = request.clone();
-            kept.current_library = false;
-            let mut answer = self.engine.document_fields(&kept, &Cancellation::default())?;
-            if let ibis_engine::FieldsResult::Refreshed(answer) = &mut answer {
-                answer.outdated = true;
-            }
-            Ok(answer)
-        })
-    }
-
+    /// explicit refresh, never for a named source. `moved` hears how far it is.
     pub(crate) fn fields(
         &self,
         request: &ibis_engine::FieldsRequest,
-    ) -> Result<ibis_engine::FieldsResult, document::Problem> {
-        if let Some(answer) = self.committed_fields(request) {
-            return answer.map_err(|_| document::Problem::Engine);
-        }
-        if !request.needs_library() {
-            return self
-                .engine
-                .document_fields(request, &Cancellation::default())
-                .map_err(|_| document::Problem::Engine);
-        }
-        let data = self
-            .call(&json!({ "method": "fields", "params": request }))
-            .map_err(|_| document::Problem::Engine)?;
-        serde_json::from_value(data).map_err(|_| document::Problem::Engine)
+        moved: &mut dyn FnMut(u32, u32),
+    ) -> Result<ibis_engine::FieldsResult, Refusal> {
+        let cancel = Cancellation::default();
+        let own = request.current_library
+            && self.defaults == Defaults::App
+            && self.matches.is_some_and(|args| !names_source(args));
+        let answer = if own {
+            match current_library() {
+                Some(library) => library.document_fields_moving(request, &cancel, moved),
+                None => self.engine.embedded_fields(request, &cancel, moved),
+            }
+        } else if request.needs_library() {
+            let data = self.call(&json!({ "method": "fields", "params": request }))?;
+            return serde_json::from_value(data).map_err(|_| refuse("500 Internal Server Error", "reply"));
+        } else {
+            self.engine.document_fields_moving(request, &cancel, moved)
+        };
+        answer.map_err(|_| refuse(BAD, "engine-request"))
     }
 
     pub(crate) fn call(&self, call: &Value) -> Result<Value, Refusal> {
@@ -862,20 +860,6 @@ fn serve_status(output: &mut impl Write, status: &str) -> Result<ExitCode, Failu
     Ok(ExitCode::Ok)
 }
 
-/// `--with-app`: a stop the app acts on, as one line it can read.
-#[cfg(any(target_os = "macos", windows))]
-fn app_outcome(output: &mut impl Write, problem: &document::Problem) -> Result<(), Failure> {
-    let outcome = match problem {
-        #[cfg(target_os = "macos")]
-        document::Problem::Automation => "automation",
-        document::Problem::ChangeUnconfirmed => "unconfirmed",
-        _ => "refused",
-    };
-    writeln!(output, "{}", json!({ "outcome": outcome }))
-        .and_then(|()| output.flush())
-        .map_err(|_| unavailable("Ibis could not write to the terminal."))
-}
-
 fn unavailable(message: &str) -> Failure {
     Failure::new(ErrorCode::SourceUnavailable, message)
 }
@@ -1022,7 +1006,14 @@ fn only<'a>(request: &httparse::Request<'_, 'a>, name: &str) -> Option<&'a [u8]>
     values.next().is_none().then_some(value)
 }
 
-fn json_body(reader: &mut impl io::BufRead, request: &httparse::Request<'_, '_>) -> Result<Value, Refusal> {
+/// A document sends all its citations at once.
+const MAX_DOCUMENT_BYTES: usize = protocol::MAX_RESPONSE_BYTES;
+
+fn json_body(
+    reader: &mut impl io::BufRead,
+    request: &httparse::Request<'_, '_>,
+    limit: usize,
+) -> Result<Value, Refusal> {
     if !only(request, "content-type").is_some_and(|kind| kind.eq_ignore_ascii_case(b"application/json")) {
         return Err(refuse("415 Unsupported Media Type", "content-type"));
     }
@@ -1039,11 +1030,11 @@ fn json_body(reader: &mut impl io::BufRead, request: &httparse::Request<'_, '_>)
     let length = std::str::from_utf8(length)
         .ok()
         .and_then(|len| len.parse::<usize>().ok())
-        .filter(|&len| len <= protocol::MAX_REQUEST_BYTES)
+        .filter(|&len| len <= limit)
         .ok_or_else(|| refuse("413 Content Too Large", "size"))?;
     let mut body = vec![0; length];
     reader.read_exact(&mut body).map_err(|_| refuse(BAD, "transport"))?;
-    protocol::parse_json(&body).map_err(|_| refuse(BAD, "json"))
+    protocol::parse_json_with_limit(&body, limit).map_err(|_| refuse(BAD, "json"))
 }
 
 fn pane_call(libraries: &Libraries<'_>, call: &Value) -> Result<Value, Refusal> {
@@ -1051,20 +1042,12 @@ fn pane_call(libraries: &Libraries<'_>, call: &Value) -> Result<Value, Refusal> 
         Some("fields") => {
             let request: ibis_engine::FieldsRequest =
                 serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
-            if let Some(answer) = libraries.committed_fields(&request) {
-                serde_json::to_value(answer.map_err(|_| refuse(BAD, "engine-request"))?)
-                    .map_err(|_| refuse(BAD, "reply"))?
-            } else if request.needs_library() {
-                libraries.call(call)?
-            } else {
-                let answer = libraries.fields(&request).map_err(|_| refuse(BAD, "engine-request"))?;
-                serde_json::to_value(answer).map_err(|_| refuse(BAD, "reply"))?
-            }
+            serde_json::to_value(libraries.fields(&request, &mut |_, _| ())?).map_err(|_| refuse(BAD, "reply"))?
         }
         Some("field-review") => {
-            let fields: Vec<ibis_engine::Field> =
+            let request: ibis_engine::ReviewRequest =
                 serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
-            json!(fields.iter().map(ibis_engine::Field::review).collect::<Vec<_>>())
+            json!(request.answer())
         }
         Some("placement") => {
             let request = serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
@@ -1129,7 +1112,7 @@ fn response(
     if only("x-ibis-server").is_some_and(|served| served != server_id().as_bytes()) {
         return Err(refuse("409 Conflict", "restarted"));
     }
-    let call = json_body(reader, &request)?;
+    let call = json_body(reader, &request, MAX_DOCUMENT_BYTES)?;
     if call["method"] == "changes" {
         *changes = Some(libraries.shells.follow(&call["params"])?);
         return Ok(None);

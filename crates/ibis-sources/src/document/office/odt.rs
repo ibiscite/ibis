@@ -292,6 +292,8 @@ fn walk(
     let mut in_automatic = false;
     let mut styled = false;
     let mut swallow: Option<usize> = None;
+    // The live citations around this place, by their marks' names.
+    let mut live: Vec<(String, usize)> = Vec::new();
     loop {
         let event = events.next()?;
         if let Event::Text(_) | Event::GeneralRef(_) | Event::CData(_) = &event
@@ -358,6 +360,19 @@ fn walk(
                             if let Some(out) = out.as_deref() {
                                 write = !out.plan.removes(paragraph, at, piece.len())?;
                             }
+                        }
+                    }
+                    b"text:reference-mark-start" if out.is_none() => {
+                        if let Some(mark) = events.attribute(element, "text:name")?
+                            && let Some(which) = frames.show(&mark)?
+                        {
+                            live.push((mark, which));
+                        }
+                    }
+                    b"text:reference-mark-end" if !live.is_empty() => {
+                        let mark = events.attribute(element, "text:name")?.unwrap_or_default();
+                        if let Some(open) = live.iter().position(|(name, _)| *name == mark) {
+                            frames.shown(live.remove(open).1);
                         }
                     }
                     b"office:automatic-styles" => {

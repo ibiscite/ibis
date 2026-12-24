@@ -2,8 +2,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
-using Windows.System;
 
 namespace IbisPicker;
 
@@ -20,7 +18,7 @@ internal sealed class CitationDetailsEditor
     internal PickerEditTarget Target { get; }
     internal StackPanel Content { get; } = new() { Width = 300, Spacing = DesignTokens.GapRelated };
 
-    internal CitationDetailsEditor(PickerEntry entry, PickerLocator[] locators, Action<PickerDetails> changed, Action close)
+    internal CitationDetailsEditor(PickerEntry entry, PickerLocator[] locators, Action<PickerDetails> changed)
     {
         Target = entry.EditTarget;
         details = entry.Details;
@@ -31,7 +29,7 @@ internal sealed class CitationDetailsEditor
         Content.Children.Add(title);
 
         locatorKind.ItemsSource = locators;
-        locatorKind.SelectedItem = locators.FirstOrDefault(option => option.Term == (details.Locator?.Term ?? LocatorTerm.Page));
+        locatorKind.SelectedItem = locators.FirstOrDefault(option => option.Term == entry.LocatorKind);
         AutomationProperties.SetName(locatorKind, SettingsDeclaration.Text("locatorType"));
         locatorValue.Text = details.Locator?.Value ?? "";
         SetLocatorName();
@@ -60,14 +58,6 @@ internal sealed class CitationDetailsEditor
         {
             if (!showingForms && form.SelectedItem is PickerForm choice)
                 Update(details with { Form = choice.Form == CitationForm.Normal ? null : choice.Form });
-        };
-        Content.PreviewKeyDown += (_, args) =>
-        {
-            if (args.Key == VirtualKey.Enter && FocusManager.GetFocusedElement(Content.XamlRoot) is TextBox)
-            {
-                args.Handled = true;
-                close();
-            }
         };
     }
 

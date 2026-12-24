@@ -16,24 +16,28 @@
 //! same request again after a partial write finishes it.
 
 mod codec;
+mod works;
 
 use super::super::formatting::formatter_error;
 use super::super::{Cancellation, Engine, error, select};
-use super::format::office_request;
+use super::format::{office_request, within_document};
+use super::placement::{CitationPlace, MoveStep, numbers_after, plan_moves};
 use super::{Problem as KeyProblem, key_problem};
 pub(crate) use crate::library::identity::field_record;
 use crate::request::ItemSelector;
 use codec::*;
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::{
-    CitationError, CitationForm, CitationItem, DisplayRun, EngineError, ErrorCode, LibraryId, LibraryObject, Locator,
-    LocatorTerm, Script, TextRun,
+    CitationError, CitationForm, CitationItem, DisplayRun, EngineError, ErrorCode, ItemRef, LibraryId, LibraryObject,
+    Locator, LocatorTerm, Script, TextRun,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 use std::hash::{BuildHasher, Hasher};
+use works::Works;
 
 /// The most fields one request may hold.
 pub const MAX_FIELDS: usize = 10_000;
@@ -68,9 +72,22 @@ pub struct FieldsRequest {
     #[serde(default)]
     pub prefs: Option<String>,
     /// A CSL style id from `styles` to write the document in. Needed when the
-    /// document has no preferences; otherwise it changes the document's style.
+    /// document has none yet; otherwise it changes the document's style.
     #[serde(default)]
     pub style: Option<String>,
+    /// `style` is only for a document that has none yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub default_style: bool,
+    /// A language tag to write the citations in; empty, the style's own.
+    /// Absent, the document keeps the language it has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locale: Option<String>,
+    /// Where the citations an answer named in `move_fields` stand in this same
+    /// document, in document order. The answer then holds the `steps` that move
+    /// them, and its edits are for the document as those leave it: nothing is
+    /// left to ask once the document has begun to change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub places: Option<Vec<CitationPlace>>,
     /// Every Zotero field, a note's where its reference mark is.
     #[schemars(length(max = 10000))]
     pub fields: Vec<Field>,
@@ -102,6 +119,17 @@ pub struct Field {
     /// The number of the footnote or endnote holding the field; 0 in the text.
     #[serde(default)]
     pub note: u32,
+    /// The note is an endnote.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub endnote: bool,
+    /// It stands where no note can, as in a header or a caption's frame, so
+    /// it stays in the text in every style.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed: bool,
+    /// Its text holds more than a citation can say, such as a part marked as
+    /// deleted or a note. Neither the text nor its place changes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
     /// What the field is to become: a citation of these references, or the
     /// bibliography. Absent, it stays what it is and is refreshed.
     #[serde(default)]
@@ -126,13 +154,43 @@ pub enum FieldSet {
     },
     /// Lock the existing result without rewriting its runs.
     Keep,
-    /// Restore the formatted text using the references carried by the citation.
+    /// Restore the formatted text using the references carried by the citation,
+    /// or the bibliography over what was changed in it by hand. Entries worded
+    /// through `EditBibliography` stay.
     Restore,
 }
 
-/// Review uses the stored code and visible result, even without a library or a usable style.
+/// A document to look over: its preferences as stored, and its citations.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewRequest {
+    app: FieldsApp,
+    prefs: Option<String>,
+    fields: Vec<Field>,
+}
+
+/// What a document's citations need, from their stored codes and visible
+/// text alone: it asks for no library and no usable style.
 #[derive(Serialize)]
-pub struct FieldReview {
+pub struct Review {
+    /// The preferences the citations are written in, which are not the stored
+    /// ones after an Undo.
+    prefs: Option<String>,
+    fields: Vec<FieldReview>,
+}
+
+impl ReviewRequest {
+    pub fn answer(&self) -> Review {
+        let codes = self.fields.iter().map(|field| field.code.as_str());
+        Review {
+            prefs: settled(self.app, self.prefs.as_deref(), codes),
+            fields: self.fields.iter().map(Field::review).collect(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct FieldReview {
     issues: Vec<&'static str>,
     actions: Vec<FieldSet>,
 }
@@ -149,15 +207,70 @@ fn kept_reason(properties: &Value, text: &str) -> Option<KeptReason> {
     }
 }
 
+/// Why Ibis leaves the bibliography as it is.
+fn bibliography_kept(json: &Value, text: &str) -> Option<KeptReason> {
+    // Never guess how to rewrite another editor's custom entries.
+    if ["uncited", "omitted", "custom"].iter().any(|key| {
+        json.get(key)
+            .is_some_and(|value| !value.as_array().is_some_and(Vec::is_empty))
+    }) {
+        Some(KeptReason::CustomBibliography)
+    } else if json
+        .get("ibisText")
+        .is_some_and(|previous| previous != &bibliography_digest(text))
+    {
+        Some(KeptReason::Edited)
+    } else {
+        None
+    }
+}
+
 impl Field {
-    pub fn review(&self) -> FieldReview {
+    fn sets_locator(&self) -> bool {
+        matches!(
+            self.set,
+            Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) | FieldSet::Revise { locator: Some(_), .. })
+        )
+    }
+
+    /// Whether the person changed its text by hand, which `Restore` takes back.
+    pub fn corrected(&self) -> bool {
+        !self.held && self.review().issues.contains(&"manual")
+    }
+
+    fn damaged(&self) -> bool {
+        self.code.contains(CITATION) && self.review().issues.contains(&"missing")
+    }
+
+    /// Whether what is asked of this field gives it a reference again. A new
+    /// citation's field has nothing in it yet to repair.
+    fn repaired(&self) -> bool {
+        let new = matches!(Read::parse(&self.code), Some(Read::Citation { json, .. })
+            if json.is_empty());
+        !new && matches!(
+            self.set,
+            Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) | FieldSet::Revise { item: Some(_), .. })
+        ) && self.damaged()
+    }
+
+    fn review(&self) -> FieldReview {
         let mut review = FieldReview {
             issues: Vec::new(),
             actions: Vec::new(),
         };
-        let Some(Read::Citation { json, .. }) = Read::parse(&self.code) else {
-            review.issues.push("missing");
-            return review;
+        let json = match Read::parse(&self.code) {
+            Some(Read::Citation { json, .. }) => json,
+            Some(Read::Bibliography { json, .. }) => {
+                if bibliography_kept(&json, &self.text) == Some(KeptReason::Edited) {
+                    review.issues.push("manual");
+                    review.actions.push(FieldSet::Restore);
+                }
+                return review;
+            }
+            None => {
+                review.issues.push("missing");
+                return review;
+            }
         };
         let missing = json.get("citationItems").and_then(Value::as_array).is_none_or(|items| {
             items.is_empty()
@@ -206,7 +319,7 @@ pub struct FieldCite {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum FieldsResult {
-    Refreshed(FieldsAnswer),
+    Refreshed(Box<FieldsAnswer>),
     Refused(FieldsRefusal),
 }
 
@@ -218,11 +331,18 @@ pub struct FieldsAnswer {
     /// The style writes notes: put a new citation in the text into a new
     /// footnote. `move_fields` names those a restyle puts on the other side.
     pub notes: bool,
-    /// On refresh, measure where only these citations stand and ask
-    /// `placement` how each moves to the side named by `notes`, then read the
-    /// new field order before applying any edits.
+    /// The style cites with raised numbers, which stand right after their word.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub raised: bool,
+    /// Citations on the other side of the text than `notes` asks. Before
+    /// writing anything, measure where they stand and ask again with `places`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub move_fields: Vec<String>,
+    /// Carry these out in order, then write the edits. Last place first, so no
+    /// step moves a place still to come. The fields keep their order, and a
+    /// citation no step names stays where it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<MoveStep>,
     /// The heading a new bibliography goes under, as the style's kind of list
     /// is usually called, in the document's language when Ibis speaks it.
     pub bibliography_heading: String,
@@ -230,9 +350,18 @@ pub struct FieldsAnswer {
     pub edits: Vec<FieldEdit>,
     /// Fields left as they are, and why.
     pub kept: Vec<KeptField>,
-    /// Field IDs and zero-based citation positions kept on embedded data.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub unresolved: BTreeMap<String, Vec<usize>>,
+    /// Names the references the library did not match, which keep the details
+    /// the document carries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unresolved: Option<String>,
+    /// Fields whose page or other locator this style does not print. The
+    /// field keeps it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unprinted: Vec<String>,
+    /// Damaged citations left alone while another one was cited anew. The rest
+    /// of the document waits too: the last one's repair settles it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub damaged: Vec<String>,
     /// The current library could not be read, so the document's own details were used.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outdated: bool,
@@ -286,6 +415,8 @@ pub enum KeptReason {
     DontUpdate,
     /// The bibliography was edited in Zotero (entries added, left out or rewritten).
     CustomBibliography,
+    /// Its text holds more than Ibis can write again ([`Field::held`]).
+    Held,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -301,16 +432,38 @@ pub enum FieldsRefusal {
     UnreadablePrefs,
     /// A field's code could not be read.
     UnreadableField(String),
+    /// The document has a bibliography, and one list serves all of it.
+    SecondBibliography,
     /// Two fields share one id.
     SameId(String),
     /// A reference the libraries cannot give.
     Reference { field: String, problem: KeyProblem },
     /// The style cannot cite this field's reference this way.
     Citation { field: String, problem: CitationError },
-    /// The style printed this field's citation without its locator.
+    /// The style would print the citation this field was asked to become
+    /// without its locator.
     LocatorNotPrinted(String),
     /// The style could not write the document's citations as a whole.
     StyleCannotWrite,
+    /// Writing the citations stood still, so Ibis stopped.
+    Stalled,
+    /// The document cites more than Ibis can write at once.
+    TooLarge,
+}
+
+impl FieldsRequest {
+    /// The other damaged citations of a document whose damaged citation is
+    /// being repaired. They would refuse the repair, and each the other's.
+    fn damaged_beside_a_repair(&self) -> Vec<String> {
+        if !self.fields.iter().any(Field::repaired) {
+            return Vec::new();
+        }
+        let others = self
+            .fields
+            .iter()
+            .filter(|field| field.set.is_none() && field.damaged());
+        others.map(|field| field.id.clone()).collect()
+    }
 }
 
 impl Engine {
@@ -329,21 +482,60 @@ impl Engine {
 
     /// Refresh a document's Zotero fields, inserting and changing citations as asked.
     pub fn document_fields(&self, request: &FieldsRequest, cancel: &Cancellation) -> Result<FieldsResult, EngineError> {
+        self.document_fields_moving(request, cancel, &mut |_, _| ())
+    }
+
+    /// [`Self::document_fields`]; `moved` hears how much is written, out of how much.
+    pub fn document_fields_moving(
+        &self,
+        request: &FieldsRequest,
+        cancel: &Cancellation,
+        moved: &mut dyn FnMut(u32, u32),
+    ) -> Result<FieldsResult, EngineError> {
         cancel.check()?;
         if request.fields.len() > MAX_FIELDS {
-            return Err(error(ErrorCode::ResourceLimit));
+            return Ok(FieldsResult::Refused(FieldsRefusal::TooLarge));
         }
-        match refresh(self, request, cancel)? {
-            Ok(answer) => Ok(FieldsResult::Refreshed(answer)),
+        let damaged = request.damaged_beside_a_repair();
+        let mut request = Cow::Borrowed(request);
+        if !damaged.is_empty() {
+            request.to_mut().fields.retain(|field| !damaged.contains(&field.id));
+        }
+        match refresh(self, &request, !damaged.is_empty(), cancel, moved)? {
+            Ok(mut answer) => {
+                answer.damaged = damaged;
+                Ok(FieldsResult::Refreshed(Box::new(answer)))
+            }
             Err(refusal) => Ok(FieldsResult::Refused(refusal)),
         }
     }
+
+    /// Answer a refresh from a library that could not be read now. A saved copy
+    /// can be older than the document, so the document keeps its own details.
+    pub fn embedded_fields(
+        &self,
+        request: &FieldsRequest,
+        cancel: &Cancellation,
+        moved: &mut dyn FnMut(u32, u32),
+    ) -> Result<FieldsResult, EngineError> {
+        let mut request = request.clone();
+        request.current_library = false;
+        let mut result = self.document_fields_moving(&request, cancel, moved)?;
+        if let FieldsResult::Refreshed(answer) = &mut result {
+            answer.outdated = true;
+        }
+        Ok(result)
+    }
 }
 
+/// Only the fields with an operation change while `waits`, as they do when the
+/// document delays its updates.
 fn refresh(
     engine: &Engine,
     request: &FieldsRequest,
+    waits: bool,
     cancel: &Cancellation,
+    moved: &mut dyn FnMut(u32, u32),
 ) -> Result<Result<FieldsAnswer, FieldsRefusal>, EngineError> {
     let operations = request.fields.iter().filter_map(|field| field.set.as_ref());
     let review = operations
@@ -353,18 +545,20 @@ fn refresh(
     if (request.current_library && count != 0) || (review && count != 1) {
         return Err(error(ErrorCode::BadInput));
     }
-    let prefs = match (&request.prefs, &request.style) {
-        (Some(xml), style) if !xml.is_empty() => {
-            let Some(prefs) = Prefs::read(xml, request.app, style.as_deref()) else {
-                return Ok(Err(FieldsRefusal::UnreadablePrefs));
-            };
-            prefs
-        }
-        (_, Some(style)) => Prefs::new(style, request.app),
-        _ => return Ok(Err(FieldsRefusal::NoStyle)),
+    let codes = request.fields.iter().map(|field| field.code.as_str());
+    let settled = settled(request.app, request.prefs.as_deref(), codes);
+    let unstyled = settled.is_none();
+    let (xml, style) = match (settled, request.style.as_deref()) {
+        (Some(xml), style) => (xml, style.filter(|_| !request.default_style)),
+        (None, Some(style)) => (Prefs::fresh(style, request.app, &random_id(8)), None),
+        (None, None) => return Ok(Err(FieldsRefusal::NoStyle)),
+    };
+    let locale = request.locale.as_deref();
+    let Some(prefs) = Prefs::read(&xml, request.app, Some(Change { style, locale })) else {
+        return Ok(Err(FieldsRefusal::UnreadablePrefs));
     };
     let lost = request.app == FieldsApp::Word && request.fields.is_empty() && prefs.from_writer;
-    let resolved = match ibis_csl::ResolvedOutput::new(&prefs.style, prefs.locale.as_deref()) {
+    let resolved = match ibis_csl::ResolvedOutput::new(&prefs.written.style, prefs.written.locale.as_deref()) {
         Ok(resolved) => resolved.with_document_options(prefs.options),
         // What happened to the citations matters more than their style.
         Err(ibis_csl::FormatError::UnsupportedStyle | ibis_csl::FormatError::InvalidLocale) if lost => {
@@ -375,11 +569,12 @@ fn refresh(
             }));
         }
         Err(ibis_csl::FormatError::UnsupportedStyle | ibis_csl::FormatError::InvalidLocale) => {
-            return Ok(Err(FieldsRefusal::UnknownStyle(prefs.style)));
+            return Ok(Err(FieldsRefusal::UnknownStyle(prefs.written.style)));
         }
         Err(failure) => return Err(formatter_error(failure)),
     };
-    let notes = ibis_csl::Formatter::style_writes_notes(&prefs.style).map_err(formatter_error)?;
+    let notes = ibis_csl::Formatter::style_writes_notes(&prefs.written.style).map_err(formatter_error)?;
+    let raised = ibis_csl::Formatter::style_raises_numbers(&prefs.written.style).map_err(formatter_error)?;
 
     let mut ids = HashSet::new();
     let mut citation_ids = HashSet::new();
@@ -401,6 +596,15 @@ fn refresh(
             }
             _ => match Read::parse(&field.code) {
                 Some(read) => read,
+                // A damaged citation has nothing left to keep when it is cited anew.
+                None if matches!(field.set, Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)))
+                    && field.code.contains(CITATION) =>
+                {
+                    Read::Citation {
+                        json: Map::new(),
+                        suffix: String::new(),
+                    }
+                }
                 None => return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone()))),
             },
         };
@@ -422,6 +626,9 @@ fn refresh(
             }
             json.insert("ibisManaged".into(), Value::Bool(true));
         }
+        if let Read::Citation { json, .. } = &mut read {
+            prefs.written.mark(json)?;
+        }
         reads.push(read);
     }
 
@@ -438,17 +645,29 @@ fn refresh(
             _ => 0,
         })
         .sum();
-    ibis_core::citation::check_item_limit(wanted).map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
+    if within_document(wanted).is_err() {
+        return Ok(Err(FieldsRefusal::TooLarge));
+    }
+    let bibliographies = reads
+        .iter()
+        .filter(|read| matches!(read, Read::Bibliography { .. }))
+        .count();
     let mut fresh: BTreeMap<String, Value> = BTreeMap::new();
     for (field, read) in request.fields.iter().zip(&mut reads) {
         cancel.check()?;
         let Some(set) = &field.set else {
             continue;
         };
+        if *set == FieldSet::Bibliography && bibliographies > 1 {
+            return Ok(Err(FieldsRefusal::SecondBibliography));
+        }
         if matches!(set, FieldSet::Bibliography | FieldSet::EditBibliography(_)) {
             if !matches!(read, Read::Bibliography { .. }) {
                 return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
             }
+            continue;
+        }
+        if matches!((set, &*read), (FieldSet::Restore, Read::Bibliography { .. })) {
             continue;
         }
         let Read::Citation { json, .. } = read else {
@@ -466,19 +685,32 @@ fn refresh(
         }
     }
 
+    let places = request.places.as_deref().unwrap_or_default();
+    let steps = plan_moves(notes, raised, places);
+    let numbers = numbers_after(&request.fields, places, &steps);
+
     let current = request.current_library.then(|| engine.state()).transpose()?;
-    let mut unresolved = BTreeMap::<String, Vec<usize>>::new();
+    let mut unresolved: BTreeMap<String, String> = BTreeMap::new();
     let mut redirects = BTreeMap::new();
-    // The works the document cites, one record each, by their first URI.
     let library = LibraryId::digest(b"references a document carries");
-    let mut works: Vec<Value> = Vec::new();
-    let mut by_uri: BTreeMap<String, usize> = BTreeMap::new();
+    let mut works = Works::new(
+        reads
+            .iter()
+            .filter_map(|read| match read {
+                Read::Bibliography { json, .. } => json.get("ibisEntries")?.as_object(),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|(uri, words)| Some((uri.clone(), words.as_str()?.to_owned())))
+            .collect(),
+    );
     let mut item_uris = Vec::with_capacity(wanted);
+    let mut item_works = Vec::with_capacity(wanted);
     let mut items = Vec::new();
     let mut clusters = Vec::new();
     let mut cited: Vec<Option<usize>> = Vec::with_capacity(reads.len());
     let mut move_fields = Vec::new();
-    for (field, read) in request.fields.iter().zip(&mut reads) {
+    for ((field, read), note) in request.fields.iter().zip(&mut reads).zip(&numbers) {
         cancel.check()?;
         let Read::Citation { json, .. } = read else {
             cited.push(None);
@@ -486,7 +718,12 @@ fn refresh(
         };
         // A citation beside prose in a note belongs to that sentence in every
         // in-text style, so citations leave their notes only with a note style.
-        if count == 0 && (field.note != 0) != notes && (notes || prefs.left_notes) {
+        if count == 0
+            && !field.fixed
+            && !field.held
+            && (field.note != 0) != notes
+            && (notes || unstyled || prefs.left_notes)
+        {
             move_fields.push(field.id.clone());
         }
         // A copied citation keeps its own identity.
@@ -502,7 +739,7 @@ fn refresh(
         json.insert("citationID".into(), Value::String(id));
         let mut cluster = ibis_csl::Cluster {
             items: Vec::new(),
-            note: field.note,
+            note: *note,
             unsorted: json
                 .get("properties")
                 .and_then(|properties| properties.get("unsorted"))
@@ -515,22 +752,22 @@ fn refresh(
         if list.is_empty() {
             return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
         }
-        ibis_core::citation::check_item_limit(items.len() + list.len())
-            .map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
-        for (index, entry) in list.iter_mut().enumerate() {
+        for entry in list.iter_mut() {
             let Some(mut uri) = first_uri(entry) else {
                 return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
             };
             if let Some(state) = &current {
-                if let Some((record, linked)) = state.document_record(&uri)
-                    && entry.get("uris").and_then(Value::as_array).is_none_or(|uris| {
-                        uris.iter().all(|u| {
-                            u.as_str()
-                                .and_then(|s| state.document_record(s))
-                                .is_some_and(|(r, _)| r.id == record.id)
-                        })
-                    })
-                {
+                if state.outdated(state.document_record(&uri).map(|(record, _)| &record.id)) {
+                    return Ok(match engine.embedded_fields(request, cancel, moved)? {
+                        FieldsResult::Refreshed(answer) => Ok(*answer),
+                        FieldsResult::Refused(refusal) => Err(refusal),
+                    });
+                }
+                let uris = entry.get("uris").and_then(Value::as_array);
+                let uris = uris.map_or(vec![uri.as_str()], |uris| {
+                    uris.iter().filter_map(Value::as_str).collect()
+                });
+                if let Ok((record, linked)) = state.cited_work(uris) {
                     let (live, mut data) = field_record(record)?;
                     if linked {
                         // A link is not a merge. Keep the source identity usable
@@ -548,25 +785,54 @@ fn refresh(
                     }
                     entry["itemData"] = Value::Object(data);
                 } else {
-                    unresolved.entry(field.id.clone()).or_default().push(index);
+                    let title = entry["itemData"]["title"].as_str().map(str::trim);
+                    let name = title.filter(|title| !title.is_empty()).unwrap_or(&field.text);
+                    let name = name.to_owned();
+                    unresolved.entry(uri.clone()).or_insert(name);
                 }
             }
-            let Some(cite) = read_cite(entry, &uri, &library, &mut works, &mut by_uri, &fresh) else {
+            let Some((cite, work)) = read_cite(entry, &uri, &library, &mut works, &fresh) else {
                 return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
             };
             item_uris.push(uri);
+            item_works.push(work);
             cluster.items.push(items.len());
             items.push(cite);
         }
         cited.push(Some(clusters.len()));
         clusters.push(cluster);
     }
+    let joined = works.join();
+    let mut placed = clusters
+        .iter()
+        .zip(request.fields.iter().zip(&cited).filter(|(_, cited)| cited.is_some()));
+    if let Some((_, (field, _))) =
+        placed.find(|(cluster, _)| cluster.items.iter().any(|item| joined[item_works[*item]].is_none()))
+    {
+        return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
+    }
+    for (item, work) in items
+        .iter_mut()
+        .zip(item_works.iter().filter_map(|cited| joined[*cited]))
+    {
+        item.item.key = format!("record:w{work}");
+    }
+    works.settle(&mut fresh);
+
+    let mut unprinted = Vec::new();
+    if request.places.is_some() {
+        let measured: HashSet<_> = places.iter().flat_map(|place| &place.ids).collect();
+        if measured != move_fields.iter().collect() {
+            return Err(error(ErrorCode::BadInput));
+        }
+        move_fields.clear();
+    }
 
     let formatted = if clusters.is_empty() {
         None
     } else {
-        let snapshot = match ibis_sources::request_records(&library, &works) {
-            Ok(read) if read.records.len() == works.len() => {
+        let snapshot = match ibis_sources::request_records(&library, works.records()) {
+            Ok(read) if read.records.len() == works.records().len() => {
                 ibis_core::contract::Snapshot::new(read.records.into_iter().map(LibraryObject::Record).collect())
                     .map_err(|_| error(ErrorCode::Internal))?
             }
@@ -577,22 +843,24 @@ fn refresh(
                 )));
             }
         };
-        let answer = engine.render_office(
+        let answer = match engine.render_office(
             &snapshot,
             &resolved,
-            office_request(&prefs.style, prefs.locale.as_deref(), items),
+            office_request(&prefs.written.style, prefs.written.locale.as_deref(), items),
             &clusters,
             cancel,
-        )?;
+            moved,
+        ) {
+            Err(failure) if failure.code == ErrorCode::TimedOut => return Ok(Err(FieldsRefusal::Stalled)),
+            Err(failure) if failure.code == ErrorCode::ResourceLimit => return Ok(Err(FieldsRefusal::TooLarge)),
+            answer => answer?,
+        };
         let field_of = |item: usize| {
             let cluster = clusters.iter().position(|cluster| cluster.items.contains(&item))?;
             let field = cited.iter().position(|cited| *cited == Some(cluster))?;
             Some(request.fields[field].id.clone())
         };
         match answer {
-            ibis_csl::DocumentAnswer::Formatted(formatted) if formatted.unprinted_locators.is_empty() => {
-                Some(formatted)
-            }
             ibis_csl::DocumentAnswer::Refused(refused) => {
                 return Ok(Err(refused
                     .first()
@@ -604,13 +872,32 @@ fn refresh(
                     })
                     .unwrap_or(FieldsRefusal::StyleCannotWrite)));
             }
-            ibis_csl::DocumentAnswer::Formatted(formatted) => {
-                let field = formatted
-                    .unprinted_locators
-                    .first()
-                    .and_then(|item| field_of(*item))
-                    .ok_or_else(|| error(ErrorCode::Internal))?;
-                return Ok(Err(FieldsRefusal::LocatorNotPrinted(field)));
+            ibis_csl::DocumentAnswer::Formatted(mut formatted) => {
+                if request.app == FieldsApp::GoogleDocs {
+                    // Docs drops these from what it inserts, and Ibis marks
+                    // its text there by length.
+                    let kept = |c: char| !matches!(c, '\0'..='\u{8}' | '\u{c}'..='\u{1f}' | '\u{e000}'..='\u{f8ff}');
+                    let entries = formatted.entries.iter_mut();
+                    for run in entries
+                        .flat_map(|entry| entry.margin.iter_mut().chain(&mut entry.content))
+                        .chain(formatted.citations.iter_mut().flatten())
+                    {
+                        run.text.retain(kept);
+                    }
+                }
+                // A page just asked for must show. One the document already has
+                // stays in its citation, for a style that prints it.
+                for item in &formatted.unprinted_locators {
+                    let field = field_of(*item).ok_or_else(|| error(ErrorCode::Internal))?;
+                    let asked = request.fields.iter().find(|each| each.id == field);
+                    if asked.is_some_and(Field::sets_locator) {
+                        return Ok(Err(FieldsRefusal::LocatorNotPrinted(field)));
+                    }
+                    if !unprinted.contains(&field) {
+                        unprinted.push(field);
+                    }
+                }
+                Some(formatted)
             }
         }
     };
@@ -623,11 +910,11 @@ fn refresh(
 
     // During an insertion or revision, leave the other fields untouched.
     // An explicit refresh has no set operations and settles the whole document.
-    let delayed = prefs.delay_updates && count != 0;
+    let delayed = (waits || prefs.delay_updates) && count != 0;
     let mut edits = Vec::new();
     let mut kept = Vec::new();
     let mut entries = Vec::new();
-    for ((field, read), cited) in request.fields.iter().zip(reads).zip(cited) {
+    for (((field, read), cited), note) in request.fields.iter().zip(reads).zip(cited).zip(numbers) {
         cancel.check()?;
         let defer = delayed && field.set.is_none();
         if (review || defer) && field.set.is_none() && fresh.is_empty() {
@@ -656,7 +943,11 @@ fn refresh(
                     Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) | FieldSet::Restore)
                 );
                 let old_plain = old.get("plainCitation").and_then(Value::as_str);
-                let kept_as = kept_reason(&old, &field.text);
+                let kept_as = if field.held {
+                    Some(KeptReason::Held)
+                } else {
+                    kept_reason(&old, &field.text)
+                };
                 if defer || kept_as.is_some() {
                     if let Some(reason) = kept_as {
                         kept.push(keep(reason));
@@ -692,7 +983,7 @@ fn refresh(
                     && field.text == plain
                     && properties.get("formattedCitation").and_then(Value::as_str) == Some(rtf(runs).as_str());
                 properties.insert("plainCitation".into(), Value::String(plain.clone()));
-                properties.insert("noteIndex".into(), json!(field.note));
+                properties.insert("noteIndex".into(), json!(note));
                 json.insert("properties".into(), Value::Object(properties));
                 json.entry("schema").or_insert_with(|| json!(SCHEMA));
                 let code = citation_code(request.app, &json, &suffix)?;
@@ -713,22 +1004,22 @@ fn refresh(
                 }
             }
             Read::Bibliography { mut json, suffix } => {
-                // Never guess how to rewrite another editor's custom entries.
-                let protected = if ["uncited", "omitted", "custom"].iter().any(|key| {
-                    json.get(key)
-                        .is_some_and(|value| !value.as_array().is_some_and(Vec::is_empty))
-                }) {
-                    Some(KeptReason::CustomBibliography)
-                } else if json
-                    .get("ibisText")
-                    .is_some_and(|previous| previous != &bibliography_digest(&field.text))
-                {
-                    Some(KeptReason::Edited)
+                let changes = match &field.set {
+                    Some(FieldSet::EditBibliography(changes)) => Some(changes),
+                    _ => None,
+                };
+                let looks = changes.is_some_and(BTreeMap::is_empty);
+                let protected = if field.held {
+                    Some(KeptReason::Held)
                 } else {
-                    None
+                    bibliography_kept(&json, &field.text)
+                        .filter(|reason| *reason != KeptReason::Edited || field.set != Some(FieldSet::Restore))
                 };
                 if let Some(reason) = protected {
                     kept.push(keep(reason));
+                }
+                // Its entries can be looked at while the list itself is kept.
+                if protected.is_some_and(|reason| reason != KeptReason::Edited || !looks) {
                     if convert {
                         edits.push(FieldEdit {
                             id: field.id.clone(),
@@ -758,10 +1049,6 @@ fn refresh(
                 }
                 let mut paragraphs = Vec::new();
                 let mut hanging_indent = false;
-                let changes = match &field.set {
-                    Some(FieldSet::EditBibliography(changes)) => Some(changes),
-                    _ => None,
-                };
                 let mut applied = 0;
                 if let Some(formatted) = &formatted {
                     hanging_indent = formatted.hanging_indent;
@@ -770,7 +1057,12 @@ fn refresh(
                         if !runs.is_empty() {
                             runs.push(plain_run("\t"));
                         }
-                        if let Some(uri) = item.and_then(|i| item_uris.get(i)) {
+                        if let Some(cited) = item.and_then(|i| item_uris.get(i)) {
+                            // Changed words may be filed under another URI of the work.
+                            let uri = works
+                                .uris(cited)
+                                .find(|uri| overrides.contains_key(*uri))
+                                .unwrap_or(cited);
                             if let Some(change) = changes.and_then(|changes| changes.get(uri)) {
                                 applied += 1;
                                 if let Some(text) = change {
@@ -782,7 +1074,7 @@ fn refresh(
                                     overrides.remove(uri);
                                 }
                             }
-                            if changes.is_some_and(BTreeMap::is_empty) {
+                            if looks {
                                 let original = entry.content.iter().map(|run| run.text.as_str()).collect();
                                 entries.push((uri.clone(), original, overrides.get(uri).cloned()));
                             }
@@ -798,7 +1090,7 @@ fn refresh(
                         paragraphs.push(runs);
                     }
                 }
-                if changes.is_some_and(BTreeMap::is_empty) {
+                if looks {
                     continue;
                 }
                 if changes.is_some_and(|changes| applied != changes.len() || paragraphs.is_empty()) {
@@ -831,25 +1123,42 @@ fn refresh(
         }
     }
     let language = prefs
+        .written
         .locale
         .as_deref()
         .map(|locale| ibis_core::contract::Language::negotiate([locale]));
     Ok(Ok(FieldsAnswer {
         lost,
-        bibliography_heading: bibliography_heading(Some(&prefs.style), notes, language),
+        bibliography_heading: bibliography_heading(Some(&prefs.written.style), notes, language),
         // Refreshing doesn't take away what tells that they were lost.
         prefs: match &request.prefs {
             Some(unchanged) if lost && request.style.is_none() => unchanged.clone(),
             _ => prefs.xml,
         },
         notes,
+        raised,
         move_fields,
+        steps,
         edits,
         kept,
-        unresolved,
+        unresolved: unmatched(unresolved.into_values().collect()),
+        unprinted,
+        damaged: Vec::new(),
         outdated: false,
         entries,
     }))
+}
+
+/// Names the first few of the references no library matched, and counts the rest.
+fn unmatched(mut names: Vec<String>) -> Option<String> {
+    const NAMED: usize = 5;
+    names.sort();
+    let (named, rest) = names.split_at(names.len().min(NAMED));
+    let titles = named.join("; ");
+    if titles.is_empty() {
+        return None;
+    }
+    crate::catalogue::counted("document-unmatched", &[("titles", &titles)], &[("more", rest.len())])
 }
 
 /// What a style's list of references is usually called: Works Cited for MLA,
@@ -1040,16 +1349,61 @@ fn field_item(
 }
 
 impl super::State {
+    /// The one reference every known address of a cited work leads to, and
+    /// whether the document keeps those addresses, as another reader needs them.
+    pub(super) fn cited_work<'a>(
+        &self,
+        uris: impl IntoIterator<Item = &'a str>,
+    ) -> Result<(&ibis_core::contract::Record, bool), super::Problem> {
+        let mut found: Option<&ibis_core::contract::Record> = None;
+        let mut keep = false;
+        for uri in uris {
+            let Some((record, linked)) = self.document_record(uri) else {
+                keep = true;
+                continue;
+            };
+            if found.replace(record).is_some_and(|other| other.id != record.id) {
+                return Err(super::Problem::Ambiguous);
+            }
+            keep |= linked;
+        }
+        Ok((found.ok_or(super::Problem::Missing)?, keep))
+    }
+
     /// Resolve against one publication, including the source handles of
-    /// actively linked records. Never look up a citation key or a title.
+    /// actively linked records and Zotero's own item addresses. Never look up
+    /// a citation key or a title.
     fn document_record(&self, uri: &str) -> Option<(&ibis_core::contract::Record, bool)> {
         let snapshot = self.index.snapshot();
         if let Some(record) = snapshot.cited_record(uri) {
             return Some((record, false));
         }
+        if let Some((origin, key)) = ibis_core::zotero::item_uri(uri) {
+            let found = super::zotero_item(self, origin, key).ok()?;
+            return Some((found.object.as_record()?, true));
+        }
         let source = format!("id:{}", uri.strip_prefix("urn:ibis:")?);
         let local = self.desktop_refs.get(&source)?;
         Some((snapshot.get(local)?.object.as_record()?, true))
+    }
+
+    /// Whether the library a cited reference comes from could not be read
+    /// again. A reference that isn't found, or whose source isn't known, may
+    /// come from any that failed.
+    fn outdated(&self, id: Option<&ItemRef>) -> bool {
+        let failed = |library: &LibraryId| {
+            self.libraries
+                .get(library)
+                .is_some_and(|info| info.refresh_error.is_some())
+        };
+        let known = |id: &&ItemRef| {
+            let kind = self.libraries.get(&id.library).map(|info| info.kind);
+            kind != Some(ibis_core::contract::LibraryKind::Snapshot)
+        };
+        match id.map(|id| self.counterpart(id)).filter(known) {
+            Some(source) => failed(&source.library),
+            None => self.libraries.keys().any(failed),
+        }
     }
 }
 
@@ -1087,15 +1441,19 @@ fn read_locator(entry: &Map<String, Value>) -> Option<Option<Locator>> {
     };
     let term = match entry.get("label") {
         None => LocatorTerm::Page,
-        Some(label) => label_term(label.as_str()?)?,
+        Some(label) => LocatorTerm::labelled(label.as_str()?)?,
     };
     Some(Some(Locator { term, value }))
 }
 
 impl Field {
-    /// The CSL style a document's stored preferences name.
-    pub fn document_style(prefs: &str, app: FieldsApp) -> Option<String> {
-        Prefs::read(prefs, app, None).map(|prefs| prefs.style)
+    /// The CSL style a document is written in.
+    pub fn document_style<'a>(
+        app: FieldsApp,
+        prefs: Option<&str>,
+        codes: impl Iterator<Item = &'a str>,
+    ) -> Option<String> {
+        Prefs::read(&settled(app, prefs, codes)?, app, None).map(|prefs| prefs.written.style)
     }
 
     /// The same citations as `app` stores them, for a document going from one
@@ -1139,36 +1497,24 @@ impl Field {
     }
 }
 
-/// One citation item as the formatter reads it, its work recorded once.
+/// One citation item as the formatter reads it, and its number in `works`,
+/// which names its record once every citation is read.
 fn read_cite(
     entry: &Value,
     uri: &str,
     library: &LibraryId,
-    works: &mut Vec<Value>,
-    by_uri: &mut BTreeMap<String, usize>,
+    works: &mut Works,
     fresh: &BTreeMap<String, Value>,
-) -> Option<CitationItem> {
+) -> Option<(CitationItem, usize)> {
     let entry = entry.as_object()?;
-    let work = match by_uri.get(uri) {
-        Some(work) => *work,
-        None => {
-            let Some(Value::Object(data)) = fresh.get(uri).or_else(|| entry.get("itemData")) else {
-                return None;
-            };
-            let mut data = data.clone();
-            data.insert("id".into(), Value::String(format!("w{}", works.len())));
-            works.push(Value::Object(data));
-            by_uri.insert(uri.to_owned(), works.len() - 1);
-            works.len() - 1
-        }
-    };
+    let work = works.cited(uri, entry, fresh);
     let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
     let flag = |key: &str| entry.get(key).and_then(Value::as_bool).unwrap_or(false);
     let locator = read_locator(entry)?;
-    Some(CitationItem {
+    let item = CitationItem {
         item: ibis_core::contract::ItemRef {
             library: library.clone(),
-            key: format!("record:w{work}"),
+            key: String::new(),
         },
         expected_cite: None,
         form: flag("author-only").then_some(CitationForm::AuthorOnly),
@@ -1178,7 +1524,8 @@ fn read_cite(
         suppress_author: flag("suppress-author"),
         annotation: None,
         expected_annotation_cite: None,
-    })
+    };
+    Some((item, work))
 }
 
 /// Letters and digits, as Zotero's own ids are.
@@ -1240,10 +1587,6 @@ fn label_name(term: LocatorTerm) -> String {
             .and_then(|value| value.as_str().map(str::to_owned))
             .unwrap_or_else(|| "page".into()),
     }
-}
-
-fn label_term(label: &str) -> Option<LocatorTerm> {
-    serde_json::from_value(Value::String(label.trim().replace(' ', "-"))).ok()
 }
 
 /// Runs as the RTF Zotero keeps in `formattedCitation`.

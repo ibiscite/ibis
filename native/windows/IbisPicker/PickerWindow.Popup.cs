@@ -162,6 +162,7 @@ public sealed partial class PickerWindow
             targetWindow = foreground;
         PlacePopup(foreground);
         AppWindow.IsShownInSwitchers = true;
+        showing++;
         AppWindow.Show();
         if (savedSettings is { } saved && welcomeWindow is null)
             UseOpeningShortcut(saved.Shortcut ?? OpeningShortcut.Default);
@@ -414,9 +415,9 @@ public sealed partial class PickerWindow
     /// crosses input queues, so hiding the picker alone does not mean Word is ready.</summary>
     private async Task<bool> ReturnToWordAsync()
     {
-        var showing = capture;
+        var delivered = capture;
         nint word = targetWindow;
-        if (captureSuperseded || showing?.Target is null || showing != openedFor ||
+        if (captureSuperseded || delivered?.Target is null || delivered != openedFor ||
             word == 0 || word == Handle || !AppWindow.IsVisible)
             return false;
 
@@ -428,7 +429,7 @@ public sealed partial class PickerWindow
         while (true)
         {
             await Task.Delay(20);
-            if (closing.IsCancellationRequested || capture != showing || AppWindow.IsVisible)
+            if (closing.IsCancellationRequested || capture != delivered || AppWindow.IsVisible)
                 return false;
             nint foreground = GetForegroundWindow();
             if (foreground == word)
@@ -628,7 +629,7 @@ public sealed partial class PickerWindow
                     RunTrayChange(async client =>
                     {
                         var result = await client.UndoProjectAppendAsync(append, closing.Token);
-                        if (notificationArea?.ProjectAppend == append)
+                        if (result.Undone && notificationArea?.ProjectAppend == append)
                             notificationArea.ProjectAppend = null;
                         return result.Message;
                     });
@@ -656,19 +657,8 @@ public sealed partial class PickerWindow
                     if (await client.SystemActionAsync(request, closing.Token)
                         is not SystemActionResultCitation result)
                         return SettingsDeclaration.Text("requestFailed");
-                    try
-                    {
-                        var data = new DataPackage();
-                        data.SetText(result.Citation.Text);
-                        if (result.Citation.Html is { } html)
-                            data.SetHtmlFormat(HtmlFormatHelper.CreateHtmlFormat(html));
-                        if (result.Citation.Rtf is { } rtf)
-                            data.SetRtf(rtf);
-                        Clipboard.SetContent(data);
-                        Clipboard.Flush();
-                        return null;
-                    }
-                    catch (COMException) { return SettingsDeclaration.Text("requestFailed"); }
+                    return Copying.Put(result.Citation.Text, result.Citation.Html, result.Citation.Rtf)
+                        ? null : SettingsDeclaration.Text("requestFailed");
                 });
                 break;
             case NotificationArea.Command.Help when selection.Help is { } help:

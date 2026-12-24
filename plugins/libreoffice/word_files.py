@@ -2,15 +2,19 @@
 # Drive a private, headless Writer that has the Ibis add-on through opening,
 # changing and saving Word files, and print what each document then holds.
 
+from contextlib import suppress
 import json
 from pathlib import Path
 import re
 import sys
+import time
 import xml.etree.ElementTree as ElementTree
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from writer import office, property_value
-from com.sun.star.text.ControlCharacter import PARAGRAPH_BREAK  # noqa: E402 (writer loads UNO)
+import unohelper  # noqa: E402 (writer loads UNO)
+from com.sun.star.document import XDocumentEventListener  # noqa: E402
+from com.sun.star.text.ControlCharacter import PARAGRAPH_BREAK  # noqa: E402
 from ibis_writer import CITATION, Writer, everything, fields_from_word, iterate, read_prefs, set_code
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -138,6 +142,19 @@ def comments(document):
                   if field.supportsService("com.sun.star.text.textfield.Annotation"))
 
 
+class Events(unohelper.Base, XDocumentEventListener):
+    """What Writer says happens to its documents."""
+
+    def __init__(self):
+        self.said = []
+
+    def documentEventOccured(self, event):
+        self.said.append(event.EventName)
+
+    def disposing(self, source):
+        pass
+
+
 def main():
     sys.stdin.reconfigure(encoding="utf-8")
     request = json.loads(sys.stdin.read())
@@ -147,7 +164,7 @@ def main():
     def step(name, value):
         said[name] = value
 
-    with office(request["soffice"], request["profile"]) as (desktop, _):
+    with office(request["soffice"], request["profile"]) as (desktop, context):
         def load(path):
             return desktop.loadComponentFromURL(path.as_uri(), "_blank", 0, (property_value("Hidden", True),))
 
@@ -159,11 +176,19 @@ def main():
                 f"vnd.sun.star.script:ibis.oxt|python|ibis.py${name}?language=Python&location=user:uno_packages",
             ).invoke((), (), ())
 
+        events = Events()
+        broadcaster = context.getValueByName("/singletons/com.sun.star.frame.theGlobalEventBroadcaster")
+        broadcaster.addDocumentEventListener(events)
         for name, fixture in request["documents"].items():
             path = folder / f"{name}.docx"
             word_file(path, fixture)
+            events.said.clear()
             document = load(path)
             step(f"{name} opened", holds(document))
+            until = time.monotonic() + 60
+            while "OnLayoutFinished" not in events.said and time.monotonic() < until:
+                time.sleep(0.05)
+            step(f"{name} opening", list(events.said))
             # Writer itself brings a field back from Undo without its code.
             whole = document.getText().createTextCursor()
             whole.gotoEndOfParagraph(True)
@@ -253,6 +278,47 @@ def main():
                 step(f"{name} long refreshed", [*told, holds(document)])
                 document.store()
             document.close(True)
+
+            # The window waits for all of a read or a change, and never longer: also when a
+            # step fails, and when something else holds the window.
+            if name == "ibis-notes":
+                document = load(folder / f"{name}.odt")
+                document.RecordChanges = True
+                told, reading = [], []
+                for held in (False, True):
+                    if held:
+                        document.lockControllers()
+                    writer = Writer(document)
+
+                    def fails(*_):
+                        told.append([document.hasControllersLocked(), document.RecordChanges])
+                        if len(told) % 3 == 2:
+                            raise ValueError
+
+                    def reads(fields=writer.each_field):
+                        reading.append(document.hasControllersLocked())
+                        return fields()
+
+                    writer.write, writer.each_field = fails, reads
+                    edits = [{**field, "expect": field["code"]} for field in writer.read()["fields"]]
+                    with suppress(ValueError):
+                        writer.apply(None, edits)
+                    told.append([document.hasControllersLocked(), document.RecordChanges])
+                document.unlockControllers()
+                told.append([document.hasControllersLocked(), document.RecordChanges])
+                # `ibis_build` is only in the add-on that Ibis built.
+                sys.path.append(str(next((folder / "profile").rglob("ibis_build.py")).parent))
+                from ibis_session import run as session
+                writer, asked = Writer(document), []
+
+                def looks(read=writer.read):
+                    asked.append(document.hasControllersLocked())
+                    return read()
+
+                writer.read = looks
+                _, failed = session(writer, "refresh", title="Refresh")
+                step("waits", [told, all(reading), bool(asked) and all(asked), failed, document.hasControllersLocked()])
+                document.close(True)
 
             # What Ibis itself changes in a Word file goes back into it.
             document = load(path)

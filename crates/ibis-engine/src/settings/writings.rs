@@ -11,7 +11,6 @@ pub const MAX_WRITINGS: usize = 64;
 pub const MAX_NAME: usize = 80;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct Writing {
     pub name: String,
     #[serde(with = "format")]
@@ -19,15 +18,23 @@ pub struct Writing {
     pub format: OutputSpec,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bibliography: Option<PathBuf>,
+    /// Whether `bibliography` is the real file, with the links to it already
+    /// followed. A path written by hand or by an older Ibis is followed once.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub allow_append: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub append_to_bibliography: Option<bool>,
+    pub followed: bool,
+    /// Whether Ibis adds references to `bibliography`: the ones cited, and
+    /// the ones an AI app proposes and the person confirms.
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub append_to_bibliography: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Writing {
     pub fn appends(&self) -> bool {
-        self.bibliography.is_some() && self.append_to_bibliography.unwrap_or(true)
+        self.bibliography.is_some() && self.append_to_bibliography
     }
 }
 
@@ -150,6 +157,23 @@ fn chosen(bibliography: Option<PathBuf>) -> Result<Option<PathBuf>, WritingError
         .map_err(|_| WritingError::Invalid)
 }
 
+/// Follow the links of every saved place that was never followed, as the
+/// person chose it. A file that is not there now is left for the next time.
+pub(super) fn follow(settings: &mut Settings) -> bool {
+    let mut changed = false;
+    for writing in settings.device.writings.iter_mut().filter(|writing| !writing.followed) {
+        if let Some(real) = writing.bibliography.as_deref().and_then(|path| Chosen::file(path).ok())
+            && let there = real.clone()
+            && ibis_sources::inspect_io(move || there.is_file()) == Some(true)
+        {
+            writing.bibliography = Some(real.into());
+            writing.followed = true;
+            changed = true;
+        }
+    }
+    changed
+}
+
 pub fn create(
     settings: &mut Settings,
     name: String,
@@ -160,9 +184,9 @@ pub fn create(
     let writing = Writing {
         name,
         format,
+        followed: bibliography.is_some(),
         bibliography,
-        allow_append: false,
-        append_to_bibliography: None,
+        append_to_bibliography: true,
     };
     let mut proposed = settings.device.writings.clone();
     proposed.push(writing.clone());
@@ -190,11 +214,29 @@ pub fn rename(settings: &mut Settings, name: &str, new_name: String) -> Result<W
     }
     Ok(renamed)
 }
+/// What a change does to a project's `.bib`.
+pub enum Bibliography {
+    Keep,
+    Clear,
+    /// The person chose this file now. Only this follows a link.
+    Choose(PathBuf),
+}
+
+impl Bibliography {
+    pub fn given(path: Option<PathBuf>, clear: bool) -> Self {
+        match path {
+            _ if clear => Self::Clear,
+            Some(path) => Self::Choose(path),
+            None => Self::Keep,
+        }
+    }
+}
+
 pub fn update(
     settings: &mut Settings,
     name: &str,
     format: OutputSpec,
-    bibliography: Option<PathBuf>,
+    bibliography: Bibliography,
     append: Option<bool>,
 ) -> Result<Writing, WritingError> {
     let mut proposed = settings.device.writings.clone();
@@ -202,20 +244,17 @@ pub fn update(
         .iter_mut()
         .find(|writing| writing.name == name)
         .ok_or(WritingError::NotFound)?;
-    // A form sends the place it has along with any other change. Alone, it is
-    // the person choosing the file again, so its links are followed anew.
-    let other = writing.format != format || append.is_some_and(|on| writing.append_to_bibliography != Some(on));
-    let bibliography = if other && writing.bibliography == bibliography {
-        bibliography
-    } else {
-        chosen(bibliography)?
+    let place = match bibliography {
+        Bibliography::Keep => None,
+        Bibliography::Clear => Some(None),
+        Bibliography::Choose(path) => Some(chosen(Some(path))?),
     };
     writing.format = format;
-    if writing.bibliography != bibliography {
-        writing.allow_append = false;
+    if let Some(place) = place {
+        writing.followed = place.is_some();
+        writing.bibliography = place;
     }
-    writing.bibliography = bibliography;
-    writing.append_to_bibliography = append.or(writing.append_to_bibliography);
+    writing.append_to_bibliography = append.unwrap_or(writing.append_to_bibliography);
     let updated = writing.clone();
     validate(&proposed)?;
     settings.device.writings = proposed;
@@ -232,10 +271,11 @@ pub(super) fn set_append(settings: &mut Settings, name: &str, enabled: bool) -> 
     if enabled && project.bibliography.is_none() {
         return Err(WritingError::Invalid);
     }
-    if enabled {
+    if enabled && !project.followed {
         project.bibliography = chosen(project.bibliography.take())?;
+        project.followed = true;
     }
-    project.allow_append = enabled;
+    project.append_to_bibliography = enabled;
     Ok(())
 }
 pub fn remove(settings: &mut Settings, name: &str) -> Result<Writing, WritingError> {

@@ -31,7 +31,7 @@ impl Session {
             .run(prepared, limits, control);
         if reused && matches!(result, Err(FormatError::ResourceLimit)) && control.error().is_none() {
             // A warm session may have less headroom than a fresh one. Retry once
-            // within the original cancellation/deadline and the same hard limits.
+            // within the original cancellation and the same hard limits.
             *session = None;
             *session = Some(Self::new(limits, control)?);
             return session
@@ -62,6 +62,7 @@ impl Session {
                             crate::catalog::locale_xml(&tag).ok().flatten()
                         })?,
                     )?;
+                    ctx.eval::<(), _>(include_str!("remember.js"))?;
                     ctx.eval::<(), _>(include_str!("bridge.js"))?;
                     // Snapshot trusted presentation data before any reference is supplied.
                     let table: String = ctx.eval("JSON.stringify(CSL.SUPERSCRIPTS)")?;
@@ -90,7 +91,7 @@ impl Session {
         }
         install_interrupt(&self.runtime, control);
         let json = self
-            .render(prepared)
+            .render(prepared, control)
             .map_err(|error| control.error().unwrap_or(error.public()))?;
         if let Some(error) = control.error() {
             return Err(error);
@@ -108,9 +109,12 @@ impl Session {
             eprintln!("CSL failure phase=output class=validation");
         })
     }
-    fn render(&self, prepared: &Prepared) -> Result<String, JsFailure> {
+    fn render(&self, prepared: &Prepared, control: &Control) -> Result<String, JsFailure> {
         self.context.with(|ctx| {
             let rendered = (|| {
+                let progress = control.progress.clone();
+                let moved = Function::new(ctx.clone(), move |done, total| progress.moved(done, total))?;
+                ctx.globals().set("__ibisMoved", moved)?;
                 let function: Function = ctx.globals().get("__ibisFormat")?;
                 let value = ctx.json_parse(prepared.json.as_bytes())?;
                 function.call::<_, String>((value, prepared.xml.as_ref(), prepared.kind.includes_rtf()))
@@ -205,12 +209,13 @@ fn install_interrupt(runtime: &Runtime, control: &Control) {
 mod tests {
     use super::*;
     use std::sync::{Arc, atomic::AtomicBool};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
     fn control() -> Control {
         Control {
             cancel: Arc::new(AtomicBool::new(false)),
             stopping: Arc::new(AtomicBool::new(false)),
-            deadline: Instant::now() + Duration::from_secs(5),
+            progress: Arc::default(),
+            patience: Duration::from_secs(5),
         }
     }
     fn apa() -> std::sync::Arc<str> {
@@ -292,7 +297,7 @@ mod tests {
             let limits = Limits::default();
             let mut control = control();
             let session = Session::new(&limits, &control).unwrap();
-            control.deadline = Instant::now() + Duration::from_millis(5);
+            control.patience = Duration::from_millis(5);
             install_interrupt(&session.runtime, &control);
             let interrupted = session.context.with(|ctx| {
                 let error = ctx.eval::<(), _>("while(true){} ").unwrap_err();
@@ -300,6 +305,8 @@ mod tests {
             });
             assert_eq!(interrupted, JsFailure::Interrupted);
             assert!(matches!(control.error(), Some(FormatError::TimedOut)));
+            control.patience = Duration::from_secs(5);
+            assert!(control.error().is_none());
             drop(session);
             let fresh = Session::new(&limits, &super::tests::control()).unwrap();
             assert_eq!(fresh.context.with(|ctx| ctx.eval::<i32, _>("1+1")).unwrap(), 2);

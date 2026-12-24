@@ -3,28 +3,23 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deadlineMs } from "./deadlines.generated.mjs";
 import { replacesAdjacentPickerInput } from "./picker-inputs.generated.mjs";
-import { copyText, resultKey, watchQuery, paneRequest, pickerEdit, pickerSession } from "./session.mjs";
+import { cardLead, citesCard, copyText, resultKey, watchQuery, paneRequest, addsReference, pickerSession } from "./session.mjs";
 
-test("Tab stages a completed search and Shift+Return only toggles a highlighted work", () => {
-  const toggle = { id: "toggle", enabled: false, keys: [{ key: "Return", modifiers: ["shift"] }] };
-  const screen = { typed_add: { key: "Tab", modifiers: [] }, actions: [toggle] };
-  const tab = { key: "Tab", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
-  const enter = { ...tab, key: "Enter" };
-  assert.equal(pickerEdit(tab, screen, "vale p12;", "vale p12;"), "add");
-  assert.equal(pickerEdit(tab, screen, " "), null);
-  assert.equal(pickerEdit(tab, { actions: [] }, "missing"), null);
-  assert.equal(pickerEdit({ ...tab, shiftKey: true }, screen, "vale"), null);
-  assert.equal(pickerEdit(enter, screen, "vale"), null);
-  assert.equal(pickerEdit({ ...enter, shiftKey: true }, screen, "vale;"), "disabled");
-  toggle.enabled = true;
-  assert.equal(pickerEdit({ ...enter, shiftKey: true }, screen, "vale; fen"), "toggle-highlighted");
+test("Shift+Return adds, and Tab and Return keep their own jobs", () => {
+  const screen = { add_key: { key: "Return", modifiers: ["shift"] } };
+  const enter = { key: "Enter", shiftKey: true, ctrlKey: false, altKey: false, metaKey: false };
+  assert.ok(addsReference(enter, screen));
+  assert.ok(!addsReference({ ...enter, isComposing: true }, screen));
+  assert.ok(!addsReference({ ...enter, shiftKey: false }, screen));
+  assert.ok(!addsReference({ ...enter, ctrlKey: true }, screen));
+  assert.ok(!addsReference({ ...enter, key: "Tab", shiftKey: false }, screen));
+  assert.ok(!addsReference(enter, {}), "Commands add nothing");
 });
 
-test("Tab while a search is delayed stages just the new result once", async () => {
+test("Shift+Return while a search is delayed stages just the new result once", async () => {
   const delay = Promise.withResolvers();
   const staged = [];
   let highlight = "vale";
-  const screen = { actions: [], pending_typed_add: { key: "Tab", modifiers: [] } };
   const session = pickerSession(() => ({}), async (_, { frame }) => {
     if (frame.method === "library/open") return { jsonrpc: "2.0", id: frame.id, result: opening("ready", 1) };
     if (frame.params.intent === "type") {
@@ -35,10 +30,6 @@ test("Tab while a search is delayed stages just the new result once", async () =
   }, "unavailable");
   await session.open();
   const search = session.type("fen");
-  const tab = { key: "Tab", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
-  assert.equal(pickerEdit(tab, screen, "fen", "missing"), "add");
-  assert.equal(pickerEdit(tab, screen, "missing", "missing"), null);
-  assert.equal(pickerEdit(tab, screen, " ", "missing"), null);
   const add = session.act({ intent: "add" });
   delay.resolve();
   await Promise.all([search, add]);
@@ -95,11 +86,11 @@ test("typing over selected text cannot replace the query a queued edit acts on",
   const session = pickerSession(() => ({}), call, "unavailable");
   await Promise.all([
     session.type("v"), session.type("vale"), session.act({ intent: "move", step: 1 }),
-    session.act({ intent: "toggle-highlighted" }), session.type("fen"),
+    session.act({ intent: "add" }), session.type("fen"),
   ]);
   assert.deepEqual(sent, [
     { intent: "type", query: "vale" }, { intent: "move", step: 1 },
-    { intent: "toggle-highlighted" }, { intent: "type", query: "fen" },
+    { intent: "add" }, { intent: "type", query: "fen" },
   ]);
 });
 
@@ -227,9 +218,49 @@ test("the grant and held write each spend one deadline, including their final fr
     clock += deadlineMs["picker/delivery-receipt"];
     beginWrite();
     writes += 1;
-  }), { code: "timed-out" });
+  }), { code: "nothing-added" });
   assert.equal(writes, 1);
   assert.equal(budgets["picker/delivery-receipt"], undefined);
+});
+
+test("a citation that takes too long writes nothing, says so and stays in the picker", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let clock = 0;
+  const opened = [];
+  const receipts = [];
+  const call = async (_, { session, frame, acknowledge }) => {
+    if (acknowledge) return null;
+    if (frame.method === "library/open") opened.push(session);
+    if (frame.method === "picker/delivery-receipt") receipts.push(frame.params.effect);
+    return { jsonrpc: "2.0", id: frame.id, result: frame.method === "library/open" ? opening("ready", 1) : { word: {} } };
+  };
+  const session = pickerSession(() => ({ language: "en-US" }), call, "unavailable", { now: () => clock });
+  let formatted;
+  let late;
+  const started = Promise.withResolvers();
+  const sent = session.deliver({ delivery: "e".repeat(32) }, async (_, beginWrite) => {
+    started.resolve();
+    await new Promise((resolve) => { formatted = resolve; });
+    try {
+      beginWrite();
+      late = "written";
+    } catch (error) {
+      late = error.code;
+      throw error;
+    }
+  });
+  const refused = assert.rejects(sent, { code: "nothing-added" });
+  await started.promise;
+  // The timer can fire a moment before the clock agrees that the time is over.
+  t.mock.timers.tick(deadlineMs["picker/delivery-receipt"]);
+  await refused;
+  assert.deepEqual(receipts, [{ outcome: "write-failed" }]);
+  formatted();
+  await new Promise(setImmediate);
+  assert.equal(late, "timed-out");
+  // The next try goes to the same session, which still holds the citation.
+  await session.act({ intent: "enter" });
+  assert.equal(opened.length, 1);
 });
 
 test("RPC and the change stream cannot follow redirects or leave the pane origin", (t) => {
@@ -259,6 +290,74 @@ test("result navigation leaves composition, native Copy and Office Undo alone", 
     [{ key: "z", metaKey: true }, null], [{ key: "z", ctrlKey: true }, null],
     [{ key: "c", ctrlKey: true }, null], [{ key: "c", metaKey: true }, null],
   ]) assert.deepEqual(resultKey(event), action);
+});
+
+test("Command and Ctrl with Return open the paper once and never reach Word", () => {
+  for (const [held, action] of [
+    [{ ctrlKey: true }, "open"], [{ metaKey: true }, "open"],
+    [{ ctrlKey: true, repeat: true }, "nothing"], [{ metaKey: true, repeat: true }, "nothing"],
+    [{ ctrlKey: true, shiftKey: true }, "nothing"], [{ ctrlKey: true, altKey: true }, null],
+    [{ ctrlKey: true, isComposing: true }, null],
+  ]) assert.equal(resultKey({ key: "Enter", ...held }), action, JSON.stringify(held));
+});
+
+test("a passage just highlighted in Zotero is what Return cites until the person chooses something else", () => {
+  let time = 0;
+  const vale = { item: { key: "vale" }, page: "p. 42", excerpt: "An invented passage" };
+  const fen = { ...vale, item: { key: "fen" } };
+  const state = { query: "", citation: [{ added: false }], suggestion: vale };
+  const look = (card, change) => {
+    const leads = card.show({ ...state, ...change });
+    time += 1000;
+    return leads;
+  };
+
+  const lead = cardLead(() => time);
+  assert.equal(look(lead, { suggestion: null }), false);
+  assert.equal(look(lead), true);
+  assert.equal(lead.take(), vale);
+  assert.equal(lead.take(), null, "one press cites it once");
+  lead.renew();
+  assert.equal(look(lead), false, "the same card does not come back to the top");
+  assert.equal(look(lead, { suggestion: fen }), true);
+
+  // An arrow, typing or a click on a row.
+  lead.end();
+  assert.equal(look(lead, { suggestion: fen }), false);
+  assert.equal(lead.take(), null);
+  assert.equal(look(lead, { suggestion: vale }), false, "a later card leaves a chosen row chosen");
+
+  for (const change of [{ query: "fen" }, { citation: [{ added: true }] }, { suggestion: null }]) {
+    const other = cardLead(() => time);
+    assert.equal(look(other), true);
+    assert.equal(look(other, change), false, JSON.stringify(change));
+    assert.equal(other.take(), null);
+  }
+});
+
+test("a card that came up as Return was pressed goes in only with the next press, and nothing in its place", () => {
+  let time = 1000;
+  const card = { item: { key: "vale" }, page: "p. 42", excerpt: "An invented passage" };
+  const state = { query: "", citation: [], suggestion: null };
+  const lead = cardLead(() => time);
+  lead.show(state);
+  time += 5000;
+  assert.equal(lead.show({ ...state, suggestion: card }), true);
+  time += 100;
+  assert.equal(lead.take(), undefined);
+  time += 400;
+  assert.equal(lead.take(), card);
+
+  // The engine may hold a newer card than the one on screen.
+  const cites = (key, value) => citesCard({ citation: [
+    { added: false, row: { id: card.item }, details: {} },
+    { added: true, row: { id: { key } }, details: value ? { locator: { term: "page", value } } : {} },
+  ] }, card);
+  assert.equal(cites("vale", "42"), true);
+  assert.equal(cites("vale", "2"), false);
+  assert.equal(cites("vale", null), false);
+  assert.equal(cites("fen", "42"), false);
+  assert.equal(citesCard({ citation: [] }, card), false);
 });
 
 test("search only receives the committed IME text in either WebView event order", () => {

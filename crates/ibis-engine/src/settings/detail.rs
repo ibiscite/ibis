@@ -66,6 +66,7 @@ pub(crate) fn read(
             | Target::CitationLocale {}
             | Target::PinnedStyles {}
             | Target::AppFormat { .. }
+            | Target::ProjectFormat { .. }
     );
     let mut page = match request.target {
         Target::Library {} => library(&saved, &ibis_sources::zotero_source::better_bibtex()),
@@ -121,35 +122,9 @@ pub(crate) fn read(
             settings_catalogue_with(SettingsCatalogueRequest::Styles { query: query.clone() }, priority())?,
         ),
         Target::CustomStyles {} => custom_styles(&saved),
-        Target::Projects {} => Page::new(
-            "settings-projects",
-            saved
-                .projects
-                .iter()
-                .map(|project| {
-                    let mut row = Row::new(&project.name, &project.name);
-                    row.value = project.format.as_ref().map(|format| format.label.clone());
-                    row.help.clone_from(&project.bibliography);
-                    if project.bibliography.is_some() {
-                        row.controls.push(Control::Toggle {
-                            on: project.allow_append,
-                            action: Some(change(Change::SetProjectAppend {
-                                name: project.name.clone(),
-                                enabled: !project.allow_append,
-                            })),
-                        });
-                        row.help = Some(
-                            [
-                                project.bibliography.as_deref().unwrap_or_default(),
-                                &crate::catalogue::say(None, "settings-project-append", &[]),
-                            ]
-                            .join(" · "),
-                        );
-                    }
-                    row
-                })
-                .collect(),
-        ),
+        Target::Projects {} => projects(&saved),
+        Target::Project { name } => project(&saved, &name)?,
+        Target::ProjectFormat { name } => project_formats(&saved, name, query.clone())?,
         Target::Remembered {} => remembered(&saved, None)?,
         Target::RememberedApp { app } => remembered(&saved, Some(app))?,
         Target::AppFormat { app } => app_formats(&saved, app, query.clone())?,
@@ -883,6 +858,111 @@ fn custom_styles(saved: &SettingsResult) -> Page {
     Page::new("settings-custom-styles", rows)
 }
 
+fn projects(saved: &SettingsResult) -> Page {
+    let mut rows: Vec<_> = saved
+        .projects
+        .iter()
+        .map(|project| {
+            let mut row = Row::new(&project.name, &project.name).button(
+                "settings-connection-open",
+                navigate(Target::Project {
+                    name: project.name.clone(),
+                }),
+            );
+            row.value = project.format.as_ref().map(|format| format.label.clone());
+            row.help.clone_from(&project.bibliography);
+            row
+        })
+        .collect();
+    let mut add = Row::new("add", crate::catalogue::say(None, "settings-project-name", &[]))
+        .help(crate::catalogue::say(None, "settings-projects-line", &[]));
+    add.controls.push(Control::ProjectName {
+        existing: None,
+        name: String::new(),
+        label: crate::catalogue::say(None, "settings-project-add", &[]),
+    });
+    rows.push(add);
+    Page::new("settings-projects", rows)
+}
+
+/// One project. Every row saves by itself, so nothing waits for a Save button.
+fn project(saved: &SettingsResult, name: &str) -> Result<Page, EngineError> {
+    let project = found_project(saved, name)?;
+    let words = |id| crate::catalogue::say(None, id, &[]);
+    let mut title = Row::new("name", words("settings-project-name"));
+    title.controls.push(Control::ProjectName {
+        existing: Some(name.to_owned()),
+        name: name.to_owned(),
+        label: words("settings-project-save"),
+    });
+    let target = Target::ProjectFormat { name: name.to_owned() };
+    let mut format = Row::new("format", words("settings-project-format")).button("settings-choose", navigate(target));
+    format.value = project.format.as_ref().map(|format| format.label.clone());
+    let mut file = Row::new("bibliography", words("settings-project-bibliography"));
+    file.value.clone_from(&project.bibliography);
+    if file.value.is_some() {
+        let clear = Change::SetProjectFile {
+            name: name.to_owned(),
+            file: None,
+        };
+        file = file.button("settings-project-clear-bibliography", change(clear));
+    }
+    file = file.button(
+        "settings-project-choose-bibliography",
+        Effect::PickProjectFile { name: name.to_owned() },
+    );
+    let mut rows = vec![title, format, file];
+    if project.bibliography.is_some() {
+        let on = project.append_to_bibliography;
+        let turn = Change::SetProjectAppend {
+            name: name.to_owned(),
+            enabled: !on,
+        };
+        rows.push(Row::new("append", words("settings-project-append-bibliography")).toggle(on, Some(change(turn))));
+    }
+    rows.push(Row::new("remove", words("settings-project-remove")).button(
+        "settings-project-remove",
+        Effect::Change {
+            request: Change::RemoveProject { name: name.to_owned() },
+            return_to_parent: true,
+        },
+    ));
+    let mut page = Page::new("settings-projects", rows);
+    page.title = name.to_owned();
+    Ok(page)
+}
+
+fn found_project<'a>(saved: &'a SettingsResult, name: &str) -> Result<&'a SettingsProject, EngineError> {
+    let project = saved.projects.iter().find(|project| project.name == name);
+    Ok(project.ok_or(ErrorCode::NotFound)?)
+}
+
+fn project_formats(saved: &SettingsResult, name: String, query: Option<String>) -> Result<Page, EngineError> {
+    let now = found_project(saved, &name)?
+        .format
+        .as_ref()
+        .map(|format| format.id.as_str());
+    let rows = settings_catalogue_with(SettingsCatalogueRequest::AppFormats { query }, now)?
+        .options
+        .into_iter()
+        .map(|option| {
+            Row::new(&option.id, option.label)
+                .current(now == Some(option.id.as_str()))
+                .button(
+                    "settings-detail-select",
+                    Effect::Change {
+                        request: Change::SetProjectFormat {
+                            name: name.clone(),
+                            format: option.id,
+                        },
+                        return_to_parent: true,
+                    },
+                )
+        })
+        .collect();
+    Ok(Page::new("settings-project-format", rows).search("settings-list-search"))
+}
+
 fn app_formats(saved: &SettingsResult, app: AppId, query: Option<String>) -> Result<Page, EngineError> {
     let format = saved
         .app_formats
@@ -1278,7 +1358,7 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
                 .key(&format!("ai_grants.{id}.adding_denied"))
                 .toggle(
                     app.adding_enabled,
-                    (!result.paused).then(|| {
+                    (!result.paused && app.search_enabled).then(|| {
                         change(Change::SetAiAdding {
                             app: id.to_owned(),
                             enabled: !app.adding_enabled,
@@ -1311,7 +1391,7 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
                 .key(&format!("ai_grants.{id}.outputs_denied"))
                 .toggle(
                     app.outputs_enabled,
-                    (app.managed && !result.paused).then(|| {
+                    (app.managed && !result.paused && app.search_enabled).then(|| {
                         change(Change::SetAiOutputs {
                             app: id.to_owned(),
                             enabled: !app.outputs_enabled,
@@ -1341,7 +1421,7 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
         rows.extend(
             app.libraries
                 .iter()
-                .map(|library| attachment_row(&result, library, Some(id), app.managed)),
+                .map(|library| attachment_row(&result, library, Some(id), app.managed && app.search_enabled)),
         );
         rows.push(
             Row::new("highlights", crate::catalogue::say(None, "ai-apps-highlights", &[]))
@@ -1350,7 +1430,7 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
                 .key(&format!("ai_grants.{id}.highlights"))
                 .toggle(
                     app.highlights_enabled,
-                    (app.managed && !result.paused).then(|| {
+                    (app.managed && !result.paused && app.search_enabled).then(|| {
                         change(Change::SetAiHighlights {
                             app: id.to_owned(),
                             enabled: !app.highlights_enabled,
@@ -1459,24 +1539,34 @@ fn kept_bib(saved: &SettingsResult) -> Page {
         .map_or_else(|| file.to_owned(), |name| name.to_string_lossy().into_owned());
     let mut row = Row::new("file", name).button("settings-kept-bib-change", choose);
     row.help = path.parent().map(|folder| folder.display().to_string());
-    if let Some(outcome) = crate::kept::outcome(path) {
-        row.timestamp = outcome
-            .at
-            .duration_since(std::time::UNIX_EPOCH)
-            .ok()
-            .map(|since| since.as_secs());
-        row = row.value(kept_bib_outcome(&outcome));
-    } else {
+    let outcome = crate::kept::outcome(path);
+    let at = outcome
+        .as_ref()
+        .map(|outcome| outcome.at)
+        .or_else(|| crate::kept::written(path));
+    row.timestamp = at
+        .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|since| since.as_secs());
+    if let Some(outcome) = &outcome {
+        row = row.value(kept_bib_outcome(outcome));
+    } else if at.is_none() {
         row = row.value(say("settings-kept-bib-waiting"));
     }
-    Page::new(
-        "settings-kept-bib",
-        vec![
-            row,
-            Row::new("stop", say("settings-kept-bib-stop-line"))
-                .button("settings-kept-bib-stop", change(Change::KeepBib { file: None })),
-        ],
-    )
+    let stop = Row::new("stop", say("settings-kept-bib-stop-line"))
+        .button("settings-kept-bib-stop", change(Change::KeepBib { file: None }));
+    let mut rows = vec![row];
+    if let Some(changed) = outcome.and_then(|outcome| outcome.changed) {
+        let confirm = changed.changes.confirm;
+        rows.push(
+            Row::new("changed", say("settings-kept-bib-review"))
+                .value(changed.changes.summary)
+                .help(say("settings-kept-bib-replace-line"))
+                .button("settings-kept-bib-replace", change(Change::ReplaceKeptBib { confirm }))
+                .button("settings-open-folder", Effect::Reveal { path: file.to_owned() }),
+        );
+    }
+    rows.push(stop);
+    Page::new("settings-kept-bib", rows)
 }
 
 fn kept_bib_outcome(outcome: &crate::kept::Outcome) -> String {
@@ -1491,6 +1581,7 @@ fn kept_bib_outcome(outcome: &crate::kept::Outcome) -> String {
     };
     let id = match error.reason {
         Some(ErrorReason::DestinationExists) => "settings-kept-bib-not-ours",
+        Some(ErrorReason::DestinationChanged) => "settings-kept-bib-changed",
         Some(ErrorReason::ZoteroNeedsOpening) => "settings-kept-bib-open-zotero",
         Some(ErrorReason::DestinationUnwritable) => "settings-kept-bib-unwritable",
         _ => "settings-kept-bib-failed",

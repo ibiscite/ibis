@@ -95,7 +95,9 @@ struct PickerCitationShelf: View {
             if store.canOpenCitationDetails, let preview {
                 Button(PickerWords.text(.copyCitation)) { store.deliver(.copy) }
                 if preview.entry != nil { Button(PickerWords.text(.copyEntry)) { store.deliver(.bibliography, copy: true) } }
+                Divider()
             }
+            CitationCommands(store: store)
         }
     }
 
@@ -167,7 +169,7 @@ struct PickerCitationDetails: View {
         .onAppear { if store.editing == nil { referencesFocused = true } }
         .onChange(of: store.editing) { _, item in if item == nil { referencesFocused = true } }
         .onChange(of: store.citation.isEmpty) { _, empty in if empty { store.closeCitationDetails() } }
-        .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .delete, .deleteForward, .return, .space],
+        .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, Self.backspace, .deleteForward, .return, .space],
                     phases: .down) {
             referenceKey($0)
         }
@@ -181,17 +183,22 @@ struct PickerCitationDetails: View {
 
     private var references: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if store.action(.keepOrder)?.enabled == true {
-                let kept = store.action(.keepOrder)?.checked == true
+            if store.citationCommands.contains(where: { $0.id == .keepOrder || $0.id == .startOver }) {
                 HStack {
-                    Text(PickerWords.text(kept ? .orderKept : .orderStyle))
-                        .macTextStyle(.subheadline).foregroundStyle(.secondary)
+                    if let keepOrder = store.action(.keepOrder), keepOrder.enabled {
+                        Text(PickerWords.text(keepOrder.checked == true ? .orderKept : .orderStyle))
+                            .macTextStyle(.subheadline).foregroundStyle(.secondary)
+                    }
                     Spacer()
-                    Toggle(store.title(.keepOrder), isOn: Binding(
-                        get: { store.action(.keepOrder)?.checked == true }, set: { _ in store.run(.keepOrder) }
-                    ))
-                    .toggleStyle(.checkbox)
-                    .disabled(!store.canRun(.keepOrder))
+                    Menu {
+                        CitationCommands(store: store)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel(store.title(.citationDetails))
                 }
                 .padding(.leading, scale.titleInset)
                 .padding(.trailing, scale.inset)
@@ -244,12 +251,17 @@ struct PickerCitationDetails: View {
         referencesFocused = true
     }
 
+    /// What the Delete key sends. SwiftUI's `.delete` is another character that no key press matches.
+    private static let backspace = KeyEquivalent("\u{7F}")
+
     private func referenceKey(_ press: KeyPress) -> KeyPress.Result {
         let items = targets
         guard referencesFocused, store.editing == nil, let item = currentReference,
               let index = items.firstIndex(of: item) else { return .ignored }
         let backwards = press.key == .upArrow || press.key == .leftArrow
-        if press.modifiers == .option, press.key != .return, press.key != .space {
+        // A keyboard marks its arrows and Forward Delete as function keys; only held keys count here.
+        let held = press.modifiers.intersection([.command, .option, .shift, .control])
+        if held == .option, press.key != .return, press.key != .space {
             // ⌥ with an arrow moves the reference within the citation.
             guard store.entry(item)?.added == true, [.upArrow, .downArrow, .leftArrow, .rightArrow].contains(press.key) else {
                 return .ignored
@@ -258,14 +270,14 @@ struct PickerCitationDetails: View {
             store.reorder(item, by: backwards ? -1 : 1)
             return .handled
         }
-        guard press.modifiers.isEmpty else { return .ignored }
+        guard held.isEmpty else { return .ignored }
         switch press.key {
         case .return, .space:
             // Starting the editor replaces the focused reference list's responder.
             DispatchQueue.main.async {
                 if store.citationDetailsOpen, store.editing == nil { store.edit(item) }
             }
-        case .delete, .deleteForward:
+        case Self.backspace, .deleteForward:
             guard store.entry(item)?.added == true else { return .ignored }
             remove(item)
         default:
@@ -282,8 +294,8 @@ struct PickerCitationDetailsFooter: View {
 
     var body: some View {
         let delivers = store.screen?.enterAction == .deliver
-        let copies = store.optionHeld || store.screen?.deliveryPlan.action == .copy
-        let canDeliver = store.canRun(store.optionHeld ? .copy : .deliver)
+        let copies = store.screen?.deliveryPlan.action == .copy
+        let canDeliver = store.canRun(.deliver)
         HStack(spacing: scale.spacing) {
             // Back to the search, where the next reference joins this citation.
             Button {
@@ -314,6 +326,20 @@ struct PickerCitationDetailsFooter: View {
         .controlSize(scale.footerControlSize)
         .padding(.horizontal, scale.inset)
         .padding(.vertical, scale.rowInset)
+    }
+}
+
+private struct CitationCommands: View {
+    @ObservedObject var store: PickerStore
+
+    var body: some View {
+        ForEach(store.citationCommands, id: \.id) { command in
+            if let checked = command.checked {
+                Toggle(command.label, isOn: Binding(get: { checked }, set: { _ in store.run(command.id) }))
+            } else {
+                Button(command.label) { store.run(command.id) }
+            }
+        }
     }
 }
 

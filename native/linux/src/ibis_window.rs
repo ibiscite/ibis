@@ -9,8 +9,8 @@ use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::home::{
     HomeChange, HomeChangeResult, HomeCitedGroup, HomeCitedScope, HomeDocument, HomeExport, HomeJobState,
-    HomeLibraryOverview, HomeModel, HomeOffer, HomePackOptions, HomePackSource, HomeReference, HomeReport, HomeResult,
-    HomeSection, HomeWords, HomeWork,
+    HomeLibraryChange, HomeLibraryOverview, HomeModel, HomeOffer, HomePackOptions, HomePackSource, HomeReference,
+    HomeReport, HomeResult, HomeSection, HomeWords, HomeWork,
 };
 use ibis_core::contract::picker::PickerIntent;
 use ibis_core::contract::system_actions::{AiAdditionDecision, AiAdditionState, SystemReferenceChange};
@@ -27,6 +27,7 @@ mod findings;
 mod intake_review;
 mod library;
 mod record_fields;
+use library::Run;
 pub(crate) use library::reference_rows;
 mod share;
 
@@ -58,6 +59,7 @@ struct Bibliography {
     rtf: Option<String>,
 }
 
+#[derive(Clone)]
 enum Undo {
     Manuscript { path: String, token: Fingerprint },
     Bib { undo: HomeChange, recheck: Option<String> },
@@ -91,10 +93,15 @@ struct Home {
     title: adw::WindowTitle,
     choose: gtk::Button,
     refresh: gtk::Button,
-    busy_bar: gtk::Box,
+    share: gtk::Button,
+    /// In the header, so that what is on the page stays where it is.
+    spinner: gtk::Spinner,
+    /// Below the page: what a longer job is doing, and Cancel.
+    job_bar: gtk::Box,
     job_status: gtk::Label,
     cancel: gtk::Button,
     page: gtk::Box,
+    toast: adw::ToastOverlay,
     /// Kept across redraws so typing is never lost.
     hooks: Hooks,
     model: RefCell<Option<HomeModel>>,
@@ -236,13 +243,16 @@ impl IbisWindow {
             .css_classes(["dim-label"])
             .build();
         let cancel = gtk::Button::new();
-        let busy_bar = gtk::Box::builder().spacing(design::GAP_GROUP).visible(false).build();
-        busy_bar.append(&gtk::Spinner::builder().spinning(true).build());
-        busy_bar.append(&job_status);
-        busy_bar.append(&cancel);
+        let job_bar = gtk::Box::builder().css_classes(["toolbar"]).visible(false).build();
+        job_bar.append(&job_status);
+        job_bar.append(&cancel);
         let page = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(design::GAP_SECTION)
+            .margin_top(design::GAP_PAGE)
+            .margin_bottom(design::GAP_PAGE)
+            .margin_start(design::GAP_PAGE)
+            .margin_end(design::GAP_PAGE)
             .build();
         let home = Rc::new(Home {
             window,
@@ -250,10 +260,13 @@ impl IbisWindow {
             title,
             choose,
             refresh,
-            busy_bar,
+            share: gtk::Button::from_icon_name("send-to-symbolic"),
+            spinner: gtk::Spinner::builder().spinning(true).visible(false).build(),
+            job_bar,
             job_status,
             cancel,
             page,
+            toast: adw::ToastOverlay::new(),
             hooks,
             model: RefCell::default(),
             section: Cell::new(HomeSection::Library),
@@ -337,11 +350,20 @@ impl IbisWindow {
         home.render();
     }
 
-    pub fn set_library_file(&self, file: Option<String>) {
-        if self.0.library_file.borrow().as_ref() != file.as_ref() {
+    /// `read` says that this library was still being read when the window last asked for it.
+    pub fn set_library_file(&self, file: Option<String>, read: bool) {
+        let other = self.0.library_file.borrow().as_ref() != file.as_ref();
+        if other {
             self.0.reviewing.take();
             self.0.library_file.replace(file);
             self.0.overview.take();
+        }
+        if other || read {
+            self.0.overview_stale.set(true);
+            if self.0.window.is_visible() && !self.0.busy.get() && self.0.section.get() == HomeSection::Library {
+                self.0.refresh();
+                self.0.render();
+            }
         }
     }
 
@@ -370,33 +392,40 @@ impl Home {
         ));
         let header = adw::HeaderBar::builder().title_widget(&self.title).build();
         header.pack_start(&self.choose);
-        let share = gtk::Button::from_icon_name("send-to-symbolic");
+        header.pack_start(&self.spinner);
+        let share = &self.share;
         let title = word("home-share-action");
         share.set_tooltip_text(Some(&title));
         share.update_property(&[gtk::accessible::Property::Label(&title)]);
-        self.on_click(&share, |home| {
-            let items = home.draft.borrow().clone();
-            home.share_options(HomePackSource::Draft { items }, None);
+        self.on_click(share, |home| {
+            if let Some((source, style)) = home.shown() {
+                home.share_options(source, style);
+            }
         });
-        header.pack_end(&share);
+        let menu = gio::Menu::new();
+        for (id, action) in [
+            ("shortcuts-command-settings", "app.settings"),
+            ("picker-keyboard-help", "app.shortcuts"),
+            ("onboarding-title", "app.welcome"),
+            ("settings-about", "app.about"),
+        ] {
+            menu.append(Some(&word(id)), Some(action));
+        }
+        header.pack_end(&library::menu_button(
+            "open-menu-symbolic",
+            &word("picker-native-main-menu"),
+            &menu,
+        ));
+        header.pack_end(share);
         header.pack_end(&self.refresh);
-        let body = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(design::GAP_SECTION)
-            .margin_top(design::GAP_PAGE)
-            .margin_bottom(design::GAP_PAGE)
-            .margin_start(design::GAP_PAGE)
-            .margin_end(design::GAP_PAGE)
-            .build();
-        body.append(&self.busy_bar);
-        body.append(&self.page);
         let content = adw::ToolbarView::new();
         content.add_top_bar(&header);
+        content.add_bottom_bar(&self.job_bar);
         content.set_content(Some(
             &gtk::ScrolledWindow::builder()
                 .hscrollbar_policy(gtk::PolicyType::Never)
                 .vexpand(true)
-                .child(&adw::Clamp::builder().maximum_size(720).child(&body).build())
+                .child(&adw::Clamp::builder().maximum_size(720).child(&self.page).build())
                 .build(),
         ));
         let split = adw::NavigationSplitView::builder()
@@ -423,14 +452,9 @@ impl Home {
         ));
         narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
         self.window.add_breakpoint(narrow);
-        self.window.set_content(Some(&split));
+        self.toast.set_child(Some(&split));
+        self.window.set_content(Some(&self.toast));
 
-        let navigation = split.downgrade();
-        self.sidebar.connect_row_activated(move |_, _| {
-            if let Some(split) = navigation.upgrade() {
-                split.set_show_content(true);
-            }
-        });
         let home = Rc::downgrade(self);
         let content = split.downgrade();
         self.sidebar.connect_row_activated(move |_, _| {
@@ -553,20 +577,7 @@ impl Home {
             match home.call(|stream| stream.home_model()).await {
                 Ok(model) => {
                     home.sidebar.remove_all();
-                    let keys = gtk::ShortcutController::new();
-                    keys.set_scope(gtk::ShortcutScope::Managed);
-                    for (index, row) in model.sections.iter().enumerate() {
-                        let window = Rc::downgrade(&home);
-                        let section = row.section;
-                        keys.add_shortcut(gtk::Shortcut::new(
-                            gtk::ShortcutTrigger::parse_string(&format!("<Control>{}", index + 1)),
-                            Some(gtk::CallbackAction::new(move |_, _| {
-                                if let Some(home) = window.upgrade() {
-                                    home.select(section);
-                                }
-                                glib::Propagation::Stop
-                            })),
-                        ));
+                    for row in &model.sections {
                         let line = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_GROUP);
                         line.append(&gtk::Image::from_icon_name(icon(row.section)));
                         let title = if row.section == HomeSection::ThisDocument {
@@ -579,7 +590,6 @@ impl Home {
                         item.update_property(&[gtk::accessible::Property::Label(title)]);
                         home.sidebar.append(&item);
                     }
-                    home.window.add_controller(keys);
                     home.choose.set_tooltip_text(Some(&model.words.choose_document));
                     home.choose
                         .update_property(&[gtk::accessible::Property::Label(&model.words.choose_document)]);
@@ -668,9 +678,7 @@ impl Home {
         }
         let destination = HomeSection::AddedByAi;
         self.messages.borrow_mut()[slot(destination)] = None;
-        if change.is_some() {
-            self.ai_additions.take();
-        }
+        let authorizing = matches!(change, Some(SystemReferenceChange::AuthorizeZoteroAdds {}));
         self.render();
         let home = self.clone();
         glib::spawn_future_local(async move {
@@ -684,6 +692,9 @@ impl Home {
                 .await;
             match result {
                 Ok(state) => {
+                    if authorizing && let Some(text) = &state.zotero_status {
+                        home.say(text, None);
+                    }
                     crate::tray::set_ai_additions(&state);
                     home.ai_additions.replace(Some(state));
                     home.ai_offset.set(offset);
@@ -723,10 +734,7 @@ impl Home {
             return;
         }
         let (prompt, extensions) = model;
-        let filter = gtk::FileFilter::new();
-        for extension in &extensions {
-            filter.add_suffix(extension);
-        }
+        let filter = crate::settings::files_named(&extensions);
         let filters = gio::ListStore::new::<gtk::FileFilter>();
         filters.append(&filter);
         let dialog = gtk::FileDialog::builder()
@@ -789,6 +797,23 @@ impl Home {
                 home.render();
             }
         }
+    }
+
+    /// What was done, for a moment, over any page. `offer` is what the person can do next.
+    fn say(self: &Rc<Self>, text: &str, offer: Option<(&str, Run)>) {
+        let toast = adw::Toast::builder().title(text).use_markup(false).build();
+        if let Some((label, run)) = offer {
+            toast.set_button_label(Some(label));
+            let home = Rc::downgrade(self);
+            toast.connect_button_clicked(move |_| {
+                if let Some(home) = home.upgrade() {
+                    run(&home);
+                }
+            });
+        }
+        // A newer result replaces an older one instead of waiting behind it.
+        self.toast.dismiss_all();
+        self.toast.add_toast(toast);
     }
 
     fn reveal(self: &Rc<Self>, path: &str) {
@@ -888,18 +913,13 @@ impl Home {
             if generation != home.generation.get() {
                 return;
             }
-            let library = if matches!(work, HomeWork::LibraryChange { .. })
-                || destination == HomeSection::Library
-                    && matches!(work, HomeWork::CopyCitation { .. } | HomeWork::OpenReference { .. })
-            {
-                None
-            } else {
-                home.library_file.borrow().clone()
-            };
+            let library = home.library_file.borrow().clone();
             if matches!(work, HomeWork::Cited {} | HomeWork::CitedSinceOpening {}) {
-                let library = library.clone();
-                match home.call(move |stream| stream.home_overview(library)).await {
+                let (library, asked) = (library.clone(), library.clone());
+                match home.call(move |stream| stream.home_overview(library, false)).await {
+                    Ok(_) if asked != *home.library_file.borrow() => {}
                     Ok(overview) => {
+                        home.overview_stale.set(overview.read_again_ms.is_some());
                         home.overview.replace(Some(overview));
                     }
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
@@ -1005,9 +1025,16 @@ impl Home {
                 return;
             }
             self.messages.borrow_mut()[slot(destination)] = Some(answer.status);
+            if matches!(work, HomeWork::LibraryChange { .. }) {
+                // Refused when the reference changed: show it as it is now.
+                self.library.stale.set(true);
+            }
             self.end(destination);
             return;
         };
+        if matches!(work, HomeWork::UndoRename { .. }) {
+            self.receipt.take();
+        }
         let say = |text: String| self.messages.borrow_mut()[slot(destination)] = Some(text);
         // A library check contributes one preview for its file.
         let fixes = match &result {
@@ -1024,13 +1051,20 @@ impl Home {
                 }
                 return;
             }
+            HomeResult::Report { report } if matches!(work, HomeWork::ExportReferences { .. }) => {
+                let shown = self
+                    .model
+                    .borrow()
+                    .as_ref()
+                    .map(|model| model.words.reveal_file.clone());
+                let offer = report.saved.zip(shown.as_deref()).map(|(path, label)| {
+                    let run: Run = Box::new(move |home| home.reveal(&path));
+                    (label, run)
+                });
+                self.say(&report.message, offer);
+            }
             HomeResult::Report { report }
-                if matches!(
-                    work,
-                    HomeWork::ExportDocument { .. }
-                        | HomeWork::ExportReferences { .. }
-                        | HomeWork::FinishDocument { .. }
-                ) =>
+                if matches!(work, HomeWork::ExportDocument { .. } | HomeWork::FinishDocument { .. }) =>
             {
                 self.output_reports.borrow_mut()[slot(destination)] = Some(report);
             }
@@ -1092,7 +1126,10 @@ impl Home {
                 self.window
                     .clipboard()
                     .set_content(Some(&crate::citation_content(&text, html.as_deref(), rtf.as_deref())))
-                    .map_or_else(|_| say(word("picker-native-request-failed")), |()| say(message));
+                    .map_or_else(
+                        |_| say(word("picker-native-request-failed")),
+                        |()| self.say(&message, None),
+                    );
             }
             HomeResult::Bibliography { text, html, rtf } => {
                 if (destination != HomeSection::Cited || !self.cited_refresh_pending.get()) && !text.trim().is_empty() {
@@ -1111,14 +1148,24 @@ impl Home {
                     self.draw_record(dialog, *form);
                 }
             }
-            HomeResult::LibraryChanged { item, message } => {
+            HomeResult::LibraryChanged { item, message, undo } => {
                 if let Some(dialog) = self.library.saving.take() {
                     dialog.force_close();
                 }
-                say(message);
-                self.library.chosen.borrow_mut().clear();
-                self.library.query.borrow_mut().selected = item;
+                // Said with its Undo once the changed list is here.
+                self.library.done.replace(Some((message, undo)));
+                let same_works = matches!(
+                    work,
+                    HomeWork::LibraryChange {
+                        change: HomeLibraryChange::CreateCollection { .. } | HomeLibraryChange::SaveSearch { .. }
+                    }
+                );
+                if !same_works {
+                    self.library.chosen.borrow_mut().clear();
+                    self.library.query.borrow_mut().selected = item;
+                }
                 self.library.stale.set(true);
+                self.overview_stale.set(true);
             }
             HomeResult::Open { uri } => {
                 gtk::UriLauncher::new(&uri).launch(Some(&self.window), gio::Cancellable::NONE, self.launch_result());
@@ -1311,8 +1358,11 @@ impl Home {
         if self.busy.get() {
             return;
         }
-        let Some(receipt) = self.receipt.take() else { return };
-        match receipt.undo {
+        // A refused Undo stays on offer. One that worked takes its row away.
+        let Some(undo) = self.receipt.borrow().as_ref().map(|receipt| receipt.undo.clone()) else {
+            return;
+        };
+        match undo {
             Undo::Manuscript { path, token } => {
                 self.run_in(HomeWork::UndoRename { path, token }, HomeSection::ThisDocument);
             }
@@ -1324,6 +1374,7 @@ impl Home {
                 glib::spawn_future_local(async move {
                     if let Some(result) = home.bib(undo, destination).await {
                         if matches!(result, HomeChangeResult::Undone {}) {
+                            home.receipt.take();
                             home.bib_changed(changed, recheck, destination);
                         } else {
                             home.end(destination);
@@ -1360,9 +1411,9 @@ impl Home {
     }
 
     fn show_busy(&self) {
-        self.busy_bar.set_visible(self.busy.get());
         let job = self.job.borrow();
-        self.cancel.set_visible(job.is_some());
+        self.spinner.set_visible(self.busy.get());
+        self.job_bar.set_visible(self.busy.get() && job.is_some());
         self.job_status
             .set_label(job.as_ref().map_or("", |job| job.status.as_str()));
         self.cancel
@@ -1381,6 +1432,7 @@ impl Home {
             }
         }
         self.show_busy();
+        self.share.set_sensitive(self.shown().is_some());
         let section = self.section.get();
         self.refresh.set_visible(matches!(
             section,
@@ -1416,7 +1468,13 @@ impl Home {
             self.title.set_title(&row.title);
         }
         if let Some(message) = &self.messages.borrow()[slot(section)] {
-            self.page.append(&dim(message));
+            self.page.append(
+                &adw::Banner::builder()
+                    .title(message)
+                    .use_markup(false)
+                    .revealed(true)
+                    .build(),
+            );
         }
         if let Some(receipt) = self.receipt.borrow().as_ref() {
             self.page.append(&self.receipt_row(&model.words, receipt));
@@ -1675,6 +1733,33 @@ impl Home {
         }
     }
 
+    /// What Share in the header sends: what the window shows, or nothing.
+    fn shown(&self) -> Option<(HomePackSource, Option<HomeSection>)> {
+        let section = self.section.get();
+        let selection =
+            |items: Vec<ItemRef>, style| (!items.is_empty()).then_some((HomePackSource::Selection { items }, style));
+        let draft = || {
+            let items = self.draft.borrow().clone();
+            (!items.is_empty()).then_some((HomePackSource::Draft { items }, None))
+        };
+        self.model.borrow().as_ref()?;
+        match section {
+            HomeSection::Library if self.library.query.borrow().trash => None,
+            HomeSection::Library => selection(self.library.ids(), None),
+            HomeSection::Cited => selection(self.cited_items(), Some(section)),
+            HomeSection::ThisDocument => match self.document.borrow().as_ref() {
+                Some(document) => {
+                    let reports = self.reports.borrow();
+                    let tools = reports[slot(section)].as_ref()?.tools.as_deref()?;
+                    let pack = tools.pack.clone().filter(|_| tools.path == document.path)?;
+                    Some((pack, Some(section)))
+                }
+                None => draft(),
+            },
+            HomeSection::AddedByAi => draft(),
+        }
+    }
+
     fn cited_items(&self) -> Vec<ItemRef> {
         self.scopes
             .borrow()
@@ -1905,69 +1990,88 @@ impl Home {
     fn additions_section(self: &Rc<Self>) {
         let state = self.ai_additions.borrow();
         let Some(state) = state.as_ref() else { return };
-        self.page.append(&label(&state.label));
+        let authorize = state.authorize_zotero.then(|| {
+            let authorize = button(&word("ai-add-zotero-authorize"), true);
+            authorize.add_css_class("pill");
+            authorize.set_halign(gtk::Align::Center);
+            self.on_click(&authorize, |home| {
+                home.read_ai_additions(
+                    home.ai_offset.get(),
+                    Some(SystemReferenceChange::AuthorizeZoteroAdds {}),
+                );
+            });
+            authorize
+        });
+        if state.count == 0 {
+            let status = adw::StatusPage::builder()
+                .icon_name(icon(HomeSection::AddedByAi))
+                .title(&state.label)
+                .vexpand(true)
+                .build();
+            status.set_description(state.zotero_status.as_deref());
+            status.set_child(authorize.as_ref());
+            self.page.append(&status);
+            return;
+        }
+        let group = adw::PreferencesGroup::builder().title(&state.label).build();
+        group.set_description(state.zotero_status.as_deref());
         if let Some(request) = &state.confirmation {
-            self.page.append(&label(&request.title));
-            self.page.append(&label(&request.explanation));
-            let line = buttons();
+            let line = adw::ActionRow::builder()
+                .title(&request.title)
+                .subtitle(&request.explanation)
+                .use_markup(false)
+                .build();
             let id = request.id.clone();
-            line.append(
+            line.add_suffix(
                 &self.addition_button("ai-add-confirm-yes", move || AiAdditionDecision::Add { id: id.clone() }),
             );
             let id = request.id.clone();
-            line.append(
+            line.add_suffix(
                 &self.addition_button("ai-add-confirm-no", move || AiAdditionDecision::DontAdd {
                     id: id.clone(),
                 }),
             );
-            self.page.append(&line);
+            group.add(&line);
         }
         if let Some(batch) = state.keep_all.clone() {
-            let keep_all = self.addition_button("ai-add-keep-all", move || batch.clone());
-            keep_all.set_halign(gtk::Align::Start);
-            self.page.append(&keep_all);
+            group.set_header_suffix(Some(&self.addition_button("ai-add-keep-all", move || batch.clone())));
         }
-        if !state.unreviewed.is_empty() {
-            let group = adw::PreferencesGroup::new();
-            for entry in &state.unreviewed {
-                let row = adw::ActionRow::builder()
-                    .title(&entry.title)
-                    .subtitle(&entry.detail)
-                    .use_markup(false)
-                    .build();
-                let id = entry.id.clone();
-                row.add_suffix(
-                    &self.addition_button("ai-add-keep", move || AiAdditionDecision::Keep { id: id.clone() }),
-                );
-                let id = entry.id.clone();
-                let remove = button(&word("ai-add-remove"), false);
-                remove.set_valign(gtk::Align::Center);
-                let (title, detail) = (entry.title.clone(), entry.detail.clone());
-                self.on_click(&remove, move |home| {
-                    let dialog = adw::AlertDialog::new(Some(&title), Some(&detail));
-                    dialog.set_heading_use_markup(false);
-                    dialog.set_body_use_markup(false);
-                    dialog.add_responses(&[("cancel", &word("writing-cancel")), ("remove", &word("ai-add-remove"))]);
-                    dialog.set_default_response(Some("cancel"));
-                    dialog.set_close_response("cancel");
-                    dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
-                    let (home, id) = (home.clone(), id.clone());
-                    glib::spawn_future_local(async move {
-                        if dialog.choose_future(Some(&home.window)).await == "remove" {
-                            let decision = AiAdditionDecision::Remove { id };
-                            home.read_ai_additions(
-                                home.ai_offset.get(),
-                                Some(SystemReferenceChange::ReviewAiAddition { decision }),
-                            );
-                        }
-                    });
+        for entry in &state.unreviewed {
+            let row = adw::ActionRow::builder()
+                .title(&entry.title)
+                .subtitle(&entry.detail)
+                .use_markup(false)
+                .build();
+            let id = entry.id.clone();
+            row.add_suffix(&self.addition_button("ai-add-keep", move || AiAdditionDecision::Keep { id: id.clone() }));
+            let id = entry.id.clone();
+            let remove = button(&word("ai-add-remove"), false);
+            remove.set_valign(gtk::Align::Center);
+            let (title, detail) = (entry.title.clone(), entry.detail.clone());
+            self.on_click(&remove, move |home| {
+                let dialog = adw::AlertDialog::new(Some(&title), Some(&detail));
+                dialog.set_heading_use_markup(false);
+                dialog.set_body_use_markup(false);
+                dialog.add_responses(&[("cancel", &word("writing-cancel")), ("remove", &word("ai-add-remove"))]);
+                dialog.set_default_response(Some("cancel"));
+                dialog.set_close_response("cancel");
+                dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+                let (home, id) = (home.clone(), id.clone());
+                glib::spawn_future_local(async move {
+                    if dialog.choose_future(Some(&home.window)).await == "remove" {
+                        let decision = AiAdditionDecision::Remove { id };
+                        home.read_ai_additions(
+                            home.ai_offset.get(),
+                            Some(SystemReferenceChange::ReviewAiAddition { decision }),
+                        );
+                    }
                 });
-                remove.add_css_class("destructive-action");
-                row.add_suffix(&remove);
-                group.add(&row);
-            }
-            self.page.append(&group);
+            });
+            remove.add_css_class("destructive-action");
+            row.add_suffix(&remove);
+            group.add(&row);
         }
+        self.page.append(&group);
         let line = buttons();
         for (offset, text) in [
             (state.previous, "ai-add-review-previous"),
@@ -1979,18 +2083,11 @@ impl Home {
                 line.append(&page);
             }
         }
-        if state.authorize_zotero {
-            let authorize = button(&word("ai-add-zotero-authorize"), false);
-            self.on_click(&authorize, |home| {
-                home.read_ai_additions(
-                    home.ai_offset.get(),
-                    Some(SystemReferenceChange::AuthorizeZoteroAdds {}),
-                );
-            });
-            line.append(&authorize);
-        }
         if line.first_child().is_some() {
             self.page.append(&line);
+        }
+        if let Some(authorize) = authorize {
+            self.page.append(&authorize);
         }
     }
 }
@@ -1998,6 +2095,56 @@ impl Home {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn opening_library_and_empty_additions_keep_native_rows_and_permission_state() {
+        adw::init().unwrap();
+        let app = adw::Application::builder()
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let home = IbisWindow::new(
+            &app,
+            Hooks {
+                preview_reference: Box::new(|_, _| unreachable!()),
+                open_picker: Box::new(|| unreachable!()),
+                look_up: Box::new(|_, _| unreachable!()),
+                use_library: Box::new(|_| unreachable!()),
+            },
+        )
+        .0;
+        home.model.replace(Some(ibis_engine::home::model(
+            ibis_core::contract::home::HomeReadRequest {
+                language: ibis_engine::catalogue::language(),
+            },
+        )));
+        home.window.present();
+        home.library.reading.set(true);
+        home.render();
+        assert!(home.page.last_child().unwrap().is::<adw::PreferencesGroup>());
+        home.section.set(HomeSection::AddedByAi);
+        for authorize in [true, false] {
+            let status = (!authorize).then(|| word("ai-add-zotero-authorized"));
+            home.ai_additions.replace(Some(AiAdditionState {
+                label: word("ai-add-reviewed"),
+                count: 0,
+                previous: None,
+                next: None,
+                unreviewed: vec![],
+                keep_all: None,
+                confirmation: None,
+                receipt: None,
+                authorize_zotero: authorize,
+                zotero_status: status.clone(),
+            }));
+            home.render();
+            let page = home.page.first_child().and_downcast::<adw::StatusPage>().unwrap();
+            assert_eq!(page.child().is_some(), authorize);
+            assert_eq!(page.description().unwrap_or_default(), status.unwrap_or_default());
+        }
+        home.window.destroy();
+    }
 
     #[test]
     fn export_menu_preserves_the_engine_order_and_save_details() {

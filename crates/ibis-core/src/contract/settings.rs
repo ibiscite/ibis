@@ -642,14 +642,19 @@ pub struct SettingsAiLibrary {
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "operation", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsChangeRequest {
-    SaveProject {
+    /// Make a project with this name, or give an existing one another name.
+    NameProject {
         existing: Option<String>,
         name: String,
+    },
+    SetProjectFormat {
+        name: String,
         format: String,
-        bibliography: Option<String>,
-        #[serde(default)]
-        clear_bibliography: bool,
-        append_to_bibliography: Option<bool>,
+    },
+    /// The `.bib` the person chose for a project now; none takes it away.
+    SetProjectFile {
+        name: String,
+        file: Option<String>,
     },
     RemoveProject {
         name: String,
@@ -681,10 +686,17 @@ pub enum SettingsChangeRequest {
         file: String,
     },
     ChooseZotero {},
+    /// Leave the chosen library, so only My Library stays open.
+    UseMyLibrary {},
     /// Keep a `.bib` of the open libraries at this absolute path, current
     /// as they change; none stops. An existing file must be one Ibis wrote.
     KeepBib {
         file: Option<String>,
+    },
+    /// Someone changed the kept `.bib`: keep a copy of it next to it and write
+    /// Ibis's own version, exactly as compared.
+    ReplaceKeptBib {
+        confirm: Fingerprint,
     },
     RestoreNightly {},
     /// Put every setting back as it came, keeping the library, this
@@ -764,6 +776,12 @@ pub enum SettingsChangeRequest {
     /// place that takes keys sets the key format; nothing else changes.
     ChooseWritingPlaces {
         places: Vec<WritingPlace>,
+    },
+    /// Turn on the settings Welcome recommends, or put back the ones that
+    /// turned on. `login` is Open at Login now, which the shell holds.
+    UseRecommended {
+        on: bool,
+        login: bool,
     },
     SetCitationLocale {
         locale: Option<String>,
@@ -854,6 +872,12 @@ pub enum SettingsDetailTarget {
     PinnedStyles {},
     CustomStyles {},
     Projects {},
+    Project {
+        name: String,
+    },
+    ProjectFormat {
+        name: String,
+    },
     Remembered {},
     RememberedApp {
         app: crate::destination::AppId,
@@ -924,6 +948,14 @@ pub enum SettingsDetailControl {
         label: String,
         purpose: SettingsEntryPurpose,
     },
+    /// One line of plain text that starts as `name`. Send what was typed as
+    /// SettingsChangeRequest::NameProject, and go back when `existing` is set:
+    /// its page is known by the old name.
+    ProjectName {
+        existing: Option<String>,
+        name: String,
+        label: String,
+    },
 }
 
 /// What text typed in a Settings entry is for.
@@ -977,6 +1009,10 @@ pub enum SettingsDetailAction {
     },
     PickFile {
         purpose: SettingsFilePurpose,
+    },
+    /// Ask for a `.bib`, then send SettingsChangeRequest::SetProjectFile.
+    PickProjectFile {
+        name: String,
     },
     InstallUserPath {
         directory: String,
@@ -1107,14 +1143,20 @@ pub struct SettingsLibrarySources {
 pub struct SettingsLibrarySource {
     pub id: SettingsLibrarySourceId,
     pub label: String,
+    /// What choosing it means, for Welcome's rows.
+    pub line: String,
+    /// Found here while no other library is in use: Welcome lists it before the found files.
+    pub first: bool,
 }
 
-/// What a Choose Library button does. `zotero` and `previous-zotero` send
+/// What a Choose Library button does. `my-library` sends `UseMyLibrary`,
+/// offered while another library is chosen. `zotero` and `previous-zotero` send
 /// `ChooseZotero` and `RestoreNightly`; `zotero-web` opens the zotero.org
 /// detail page; `file` opens the system's file chooser.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum SettingsLibrarySourceId {
+    MyLibrary,
     PreviousZotero,
     Zotero,
     ZoteroWeb,
@@ -1254,6 +1296,9 @@ pub struct SettingsResult {
     /// Library sheet on every system. Only a discovery read fills it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub library_sources: Option<SettingsLibrarySources>,
+    /// What Open at Login should now be. Only `use-recommended` answers it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recommended_login: Option<bool>,
     pub file: SettingsFile,
     pub version: String,
     pub about_links: Vec<AboutLink>,
@@ -1269,7 +1314,6 @@ pub struct SettingsResult {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsProject {
-    pub allow_append: bool,
     pub name: String,
     pub format: Option<SettingsCatalogueOption>,
     /// The bibliography's file name for display.

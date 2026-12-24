@@ -28,7 +28,7 @@ pub fn scan_id(value: &str) -> Option<(Library, &str)> {
     valid_item_key(key).then_some((library, key))
 }
 
-fn valid_item_key(key: &str) -> bool {
+pub(crate) fn valid_item_key(key: &str) -> bool {
     key.len() == 8
         && key
             .bytes()
@@ -70,7 +70,6 @@ pub fn affix_runs(mut text: &str) -> Option<RichText> {
     Some(runs)
 }
 
-#[cfg(feature = "documents")]
 pub(super) fn read_marker(mut text: &str, start: usize) -> Option<super::marker::Found> {
     use super::marker::{Found, MAX_MARKER_BYTES, Marker, MarkerProblem};
     let mut end = start;
@@ -136,6 +135,7 @@ pub(super) fn read_marker(mut text: &str, start: usize) -> Option<super::marker:
             locator,
             suffix: suffix.to_owned(),
             suppress_author: label.starts_with('-'),
+            ..Cite::default()
         });
         text = &inner[close + 1..];
     }
@@ -145,6 +145,7 @@ pub(super) fn read_marker(mut text: &str, start: usize) -> Option<super::marker:
         narrative: false,
         scan: true,
         cites,
+        keys: Vec::new(),
     }))
 }
 

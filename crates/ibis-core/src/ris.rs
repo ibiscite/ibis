@@ -105,6 +105,7 @@ pub fn record(fields: &CitableFields) -> Result<String, ExportError> {
         }
         Kind::Webpage => scalar(&mut output, csl, "container-title", "T2"),
         Kind::Generic | Kind::Manuscript | Kind::Report | Kind::Thesis => {
+            scalar(&mut output, csl, "container-title", "T2");
             scalar(&mut output, csl, "genre", "M3");
             scalar(&mut output, csl, "number", "AN");
         }
@@ -136,6 +137,10 @@ pub fn record(fields: &CitableFields) -> Result<String, ExportError> {
     // Zotero fills absent access-date parts with January or day one on import.
     for (name, tag, complete) in [("issued", "DA", false), ("accessed", "Y2", true)] {
         if let Some(date) = csl.get(name).and_then(|value| date(value, complete)) {
+            // EndNote takes the year from its own tag.
+            if tag == "DA" {
+                field(&mut output, "PY", &date[..4]);
+            }
             field(&mut output, tag, &date);
         }
     }
@@ -186,8 +191,8 @@ fn words(parts: [Option<&str>; 2]) -> String {
         .join(" ")
 }
 
-fn page_range(value: &str) -> Option<(&str, &str)> {
-    let (start, end) = value.split_once(['-', '–', '—'])?;
+pub(crate) fn page_range(value: &str) -> Option<(&str, &str)> {
+    let (start, end) = value.split_once("--").or_else(|| value.split_once(['-', '–', '—']))?;
     let page = |part: &str| {
         part.bytes().all(|byte| byte.is_ascii_alphanumeric()) && part.bytes().any(|byte| byte.is_ascii_digit())
     };

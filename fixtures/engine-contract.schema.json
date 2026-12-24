@@ -1299,6 +1299,21 @@
           "const": "file-changing"
         },
         {
+          "description": "The PDF was replaced since this window opened it.",
+          "type": "string",
+          "const": "pdf-changed"
+        },
+        {
+          "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+          "type": "string",
+          "const": "project-name"
+        },
+        {
+          "description": "The highlight's note was changed in another window or app since it was shown.",
+          "type": "string",
+          "const": "highlight-changed"
+        },
+        {
           "description": "The operating system did not let Ibis open the library file.",
           "type": "string",
           "const": "file-permission"
@@ -1347,6 +1362,16 @@
           "description": "The online service is limiting requests for now.",
           "type": "string",
           "const": "online-limited"
+        },
+        {
+          "description": "The text looks like the path of a file, and a path never goes online.",
+          "type": "string",
+          "const": "online-path"
+        },
+        {
+          "description": "The reference was deleted while a window still showed it.",
+          "type": "string",
+          "const": "reference-gone"
         },
         {
           "description": "The upload service refused the sign-in token: it is wrong, expired or\nlacks the scope the upload needs.",
@@ -1474,6 +1499,11 @@
           "const": "destination-exists"
         },
         {
+          "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+          "type": "string",
+          "const": "destination-changed"
+        },
+        {
           "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
           "type": "string",
           "const": "destination-unwritable"
@@ -1537,6 +1567,11 @@
           "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
           "type": "string",
           "const": "settings-invalid"
+        },
+        {
+          "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
+          "type": "string",
+          "const": "settings-unavailable"
         }
       ]
     },
@@ -2823,7 +2858,6 @@
             "changed",
             "folder-changed",
             "key-taken",
-            "no-free-key",
             "damaged",
             "repeated",
             "unreadable",

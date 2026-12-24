@@ -363,13 +363,16 @@ pub enum HomeResult {
     LibraryChanged {
         message: String,
         item: Option<ItemRef>,
+        /// Takes back this change. The Library's own Undo is for the newest
+        /// one, which another window may have made since.
+        undo: Option<HomeLibraryUndo>,
     },
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HomeBrowseRequest {
-    /// Return revision pairs for every match, up to 1,000.
+    /// Choose every match, up to 1,000: the rows and the revision pairs are then of all of them, from one reading.
     pub select_all: Option<bool>,
     pub language: Language,
     pub query: HomeLibraryQuery,
@@ -421,12 +424,21 @@ pub struct HomeLibraryItem {
     pub revision: Fingerprint,
 }
 
+/// The change Undo takes back. Sending its name means a newer change is never
+/// taken back in its place.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeLibraryUndo {
+    pub change: Fingerprint,
+    pub label: String,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct HomeLibraryView {
     pub years: Vec<String>,
     pub sources: Vec<HomeLibrarySource>,
     pub total: usize,
-    pub can_undo: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo: Option<HomeLibraryUndo>,
     pub selection: Vec<HomeLibraryItem>,
     pub can_select_all: bool,
     pub can_add: bool,
@@ -451,6 +463,8 @@ pub struct HomeLibraryRow {
     pub title: String,
     pub author: String,
     pub year: String,
+    /// What tells this reference from another of its title, on one line.
+    pub told_apart: String,
     pub details: Vec<RecordProperty>,
     pub has_pdf: bool,
     pub pdf_actions: Vec<LibraryPdfAction>,
@@ -471,7 +485,6 @@ pub struct HomeLibraryWords {
     pub venue: String,
     pub source: String,
     pub files: String,
-    pub undo: String,
     pub merge: String,
     pub keep: String,
     pub preview: String,
@@ -669,7 +682,9 @@ pub enum HomeLibraryChange {
         keep: HomeLibraryItem,
         retire: HomeLibraryItem,
     },
-    Undo {},
+    Undo {
+        change: Fingerprint,
+    },
     CreateCollection {
         name: String,
     },
@@ -788,6 +803,9 @@ pub struct HomeOverviewRequest {
     pub language: Language,
     /// The library the window works on, when the shell chose one.
     pub library_file: Option<String>,
+    /// Asked because of `read_again_ms`, so nothing is read anew.
+    #[serde(default)]
+    pub again: bool,
 }
 
 /// A source problem leaves the overview visible without actionable rows.
@@ -808,6 +826,11 @@ pub struct HomeLibraryOverview {
     /// Why it cannot be read now, or that none is chosen.
     pub problem: Option<String>,
     pub actions: Vec<HomeAction>,
+    /// The library is still being read and this says what was last known.
+    /// Ask with `again` after this many milliseconds.
+    pub read_again_ms: Option<u32>,
+    /// What `home/browse` answers may have changed since the last overview.
+    pub rows_changed: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

@@ -67,6 +67,8 @@ pub struct Suggestions {
     /// Works not checked online: past the limit for one run, after the
     /// service asked Ibis to slow down, or when it could not answer.
     pub not_checked: usize,
+    /// Works whose title looks like the path of a file, which is never sent.
+    pub held_back: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -108,7 +110,7 @@ fn records(engine: &Engine, target: CheckScope, cancel: &Cancellation) -> Result
             }
             ((*engine.snapshot()?).clone(), library)
         }
-        CheckScope::Bib { path } => (super::bib_snapshot(&path)?, None),
+        CheckScope::Bib { path } => (super::bib_snapshot(engine, &path, cancel)?, None),
         CheckScope::One { .. } | CheckScope::Manuscript { .. } => return Err(input()),
     };
     let mut records = Vec::new();
@@ -243,6 +245,7 @@ fn suggestions(
     issues: Vec<IdentifierIssue>,
     online: bool,
     not_checked: usize,
+    held_back: usize,
 ) -> Answer<Suggestions> {
     let diff = changes
         .iter()
@@ -272,8 +275,13 @@ fn suggestions(
     }
     if !online {
         text.push(word("review-offline", &[]));
-    } else if not_checked > 0 {
-        text.push(word("review-not-checked", &[("count", &not_checked.to_string())]));
+    } else {
+        let left_out = [("review-not-checked", not_checked), ("review-held-back", held_back)];
+        let told = left_out
+            .iter()
+            .filter(|(_, count)| *count > 0)
+            .filter_map(|(id, count)| crate::catalogue::counted(id, &[], &[("count", *count)]));
+        text.extend(Some(told.collect::<Vec<_>>().join(" ")).filter(|line| !line.is_empty()));
     }
     if !diff.is_empty() {
         text.push(diff.trim_end().to_owned());
@@ -286,6 +294,7 @@ fn suggestions(
             diff,
             online,
             not_checked,
+            held_back,
         },
         text.join("\n"),
         findings,
@@ -307,7 +316,7 @@ pub(crate) fn identifiers(engine: &Engine, request: CheckOnlineRequest, cancel: 
     let mut issues = Vec::new();
     let mut asked = 0;
     let mut limited = false;
-    let mut not_checked = 0;
+    let (mut not_checked, mut held_back) = (0, 0);
     for record in &records {
         cancel.check()?;
         let fields = record.csl.to_map();
@@ -367,8 +376,12 @@ pub(crate) fn identifiers(engine: &Engine, request: CheckOnlineRequest, cancel: 
                             changes.extend(suggest(record, Map::from_iter([("DOI".into(), json!(doi))]), reason));
                         }
                         Ok(None) => {}
-                        Err(Limited) => {
-                            limited = true;
+                        Err(error) if error.reason == Some(ErrorReason::OnlinePath) => {
+                            asked -= 1;
+                            held_back += 1;
+                        }
+                        Err(error) => {
+                            limited |= error.reason == Some(ErrorReason::OnlineLimited);
                             not_checked += 1;
                         }
                     }
@@ -376,7 +389,7 @@ pub(crate) fn identifiers(engine: &Engine, request: CheckOnlineRequest, cancel: 
             }
         }
     }
-    suggestions(changes, issues, http.is_some(), not_checked)
+    suggestions(changes, issues, http.is_some(), not_checked, held_back)
 }
 
 /// `doi` as `raw` wrote it, keeping the publisher's capitals, when `raw` holds it.
@@ -444,7 +457,7 @@ pub(crate) fn names(engine: &Engine, request: CheckOnlineRequest, cancel: &Cance
             ));
         }
     }
-    suggestions(changes, Vec::new(), true, not_checked)
+    suggestions(changes, Vec::new(), true, not_checked, 0)
 }
 
 /// Whether `short` is `full` written with initials, or empty.

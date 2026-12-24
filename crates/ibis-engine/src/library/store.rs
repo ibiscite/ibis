@@ -40,6 +40,19 @@ pub(crate) fn unavailable(_: impl std::fmt::Debug) -> EngineError {
     error(ErrorCode::SourceUnavailable)
 }
 
+/// The end of every change to the library. The journal goes last, which is when
+/// the change is made; only then is its folder flushed. When just that fails, on
+/// a full disk or a drive that went away, the change is there, so it is not
+/// called a failure: the person would make it twice.
+pub(crate) fn commit(tx: rusqlite::Transaction<'_>) -> Result<()> {
+    match tx.commit() {
+        Err(rusqlite::Error::SqliteFailure(why, _)) if why.extended_code == rusqlite::ffi::SQLITE_IOERR_DIR_FSYNC => {
+            Ok(())
+        }
+        done => done.map_err(unavailable),
+    }
+}
+
 /// What a backup does with a table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kept {
@@ -52,6 +65,9 @@ pub(super) enum Kept {
     /// Belongs to this computer, to a connection or to one undo.
     Here,
 }
+
+/// What `create` adds beside the tables.
+const TRIGGERS: [&str; 2] = ["highlights_go", "anchors_go"];
 
 /// Every table in the library. Nothing else creates one, so a new table has to
 /// say here whether a backup keeps it.
@@ -144,13 +160,7 @@ impl LocalLibrary {
     }
 
     pub(crate) fn data_root() -> Result<PathBuf> {
-        Ok(match std::env::var_os("IBIS_CONFIG_DIR") {
-            Some(path) => PathBuf::from(path),
-            None => directories::BaseDirs::new()
-                .ok_or(ErrorCode::SourceUnavailable)?
-                .data_local_dir()
-                .to_owned(),
-        })
+        paths::data_dir().ok_or_else(|| ErrorCode::SourceUnavailable.into())
     }
 
     /// Welcome only needs to know whether this profile already holds a record.
@@ -195,6 +205,16 @@ impl LocalLibrary {
         Ok(Some(db))
     }
 
+    /// Its id, without making one.
+    pub(crate) fn own_id(base: &Path) -> Result<Option<LibraryId>> {
+        let Some(db) = Self::existing(base)? else {
+            return Ok(None);
+        };
+        let id = db.query_row("SELECT id FROM library", [], |r| r.get::<_, String>(0));
+        let id = id.optional().map_err(unavailable)?;
+        id.map(|id| LibraryId::new(&id).map_err(unavailable)).transpose()
+    }
+
     pub(crate) fn open_in(base: &Path) -> Result<Self> {
         let mut library = Self::connect(base)?;
         library.refresh()?;
@@ -223,40 +243,15 @@ impl LocalLibrary {
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )
         .map_err(unavailable)?;
-        db.execute_batch("PRAGMA synchronous=EXTRA; PRAGMA trusted_schema=OFF;")
+        // A large save must not keep readers out before it commits, as SQLite
+        // would once its cache is full.
+        db.execute_batch("PRAGMA synchronous=EXTRA; PRAGMA cache_spill=OFF; PRAGMA trusted_schema=OFF;")
             .map_err(unavailable)?;
-        let tx = db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(unavailable)?;
-        for (name, _, columns) in TABLES {
-            tx.execute_batch(&format!("CREATE TABLE IF NOT EXISTS {name} ({columns})"))
-                .map_err(unavailable)?;
-        }
-        // A highlight can also belong to a reference that only a source has,
-        // so its row can't point at `objects` and cascade, and a restore
-        // writes the tables in any order.
-        tx.execute_batch(
-            "CREATE TRIGGER IF NOT EXISTS highlights_go AFTER DELETE ON objects
-             BEGIN DELETE FROM highlights WHERE item=old.id; END;
-             CREATE TRIGGER IF NOT EXISTS anchors_go AFTER DELETE ON highlights
-             BEGIN DELETE FROM anchors WHERE highlight=old.id; END",
-        )
-        .map_err(unavailable)?;
-        let id = match tx
-            .query_row("SELECT id FROM library", [], |r| r.get::<_, String>(0))
-            .optional()
-            .map_err(unavailable)?
-        {
+        let id = match standing(&db)? {
             Some(id) => id,
-            None => {
-                let id = random_id()?;
-                tx.execute("INSERT INTO library VALUES (1, ?, ?)", [&id, &random_id()?])
-                    .map_err(unavailable)?;
-                id
-            }
+            None => create(&mut db)?,
         };
         let id = LibraryId::new(&id).map_err(unavailable)?;
-        tx.commit().map_err(unavailable)?;
         Ok(Self {
             db,
             id,
@@ -313,7 +308,7 @@ impl LocalLibrary {
         let mut objects = read_objects(&tx, &self.id)?;
         let item = save_in(&tx, &self.id, &mut objects, edit, fields, key, pdf)?;
         let snapshot = merge::snapshot(&tx, objects)?;
-        tx.commit().map_err(unavailable)?;
+        commit(tx)?;
         Ok(Saved {
             item,
             published: self.publish(snapshot),
@@ -432,6 +427,58 @@ pub(crate) fn read_objects(db: &Connection, library: &LibraryId) -> Result<Vec<L
         objects.push(object);
     }
     Ok(objects)
+}
+
+/// The Library's id once all its tables stand. Reading them never waits for
+/// a save in another window.
+fn standing(db: &Connection) -> Result<Option<String>> {
+    let mut names = db.prepare("SELECT name FROM sqlite_schema").map_err(unavailable)?;
+    let names = names
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(unavailable)?;
+    let names: std::collections::BTreeSet<String> = names.collect::<rusqlite::Result<_>>().map_err(unavailable)?;
+    let mut wanted = TABLES.iter().map(|(name, ..)| *name).chain(TRIGGERS);
+    if !wanted.all(|name| names.contains(name)) {
+        return Ok(None);
+    }
+    db.query_row("SELECT id FROM library", [], |row| row.get(0))
+        .optional()
+        .map_err(unavailable)
+}
+
+fn create(db: &mut Connection) -> Result<String> {
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(unavailable)?;
+    for (name, _, columns) in TABLES {
+        tx.execute_batch(&format!("CREATE TABLE IF NOT EXISTS {name} ({columns})"))
+            .map_err(unavailable)?;
+    }
+    // A highlight can also belong to a reference that only a source has,
+    // so its row can't point at `objects` and cascade, and a restore
+    // writes the tables in any order.
+    tx.execute_batch(
+        "CREATE TRIGGER IF NOT EXISTS highlights_go AFTER DELETE ON objects
+         BEGIN DELETE FROM highlights WHERE item=old.id; END;
+         CREATE TRIGGER IF NOT EXISTS anchors_go AFTER DELETE ON highlights
+         BEGIN DELETE FROM anchors WHERE highlight=old.id; END",
+    )
+    .map_err(unavailable)?;
+    let id = match tx
+        .query_row("SELECT id FROM library", [], |r| r.get::<_, String>(0))
+        .optional()
+        .map_err(unavailable)?
+    {
+        Some(id) => id,
+        None => {
+            let id = random_id()?;
+            tx.execute("INSERT INTO library VALUES (1, ?, ?)", [&id, &random_id()?])
+                .map_err(unavailable)?;
+            id
+        }
+    };
+    commit(tx)?;
+    Ok(id)
 }
 
 fn private_database(path: &Path, _root: &Path) -> io::Result<()> {

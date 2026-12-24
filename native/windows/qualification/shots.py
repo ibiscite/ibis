@@ -130,7 +130,7 @@ def capture(executable, scenario, theme, output, module, driver, document):
                 if empty and (not state.get("EmptyPrimary") or not state.get("EmptySecondary")
                               or state.get("preview") != "unavailable"):
                     return False
-                # Tab clears the results. The shelf gains a count badge only with the second item.
+                # Shift+Enter clears the search. The shelf gains a count badge only with the second item.
                 if chosen is not None and chosen > 1 and state.get("references") != chosen:
                     return False
                 return True
@@ -141,7 +141,7 @@ def capture(executable, scenario, theme, output, module, driver, document):
 
             if identifier == "welcome":
                 window = show_window(driver, process, "Welcome to Ibis")
-                for step, action in enumerate(("WelcomeNext", "WelcomeSkip", None), 1):
+                for step, action in enumerate(("WelcomeNext", "WelcomeSkip", "WelcomeNext", None), 1):
                     wait(process, lambda: read(window, action="ReadWelcome").get("step") == step,
                          f"Welcome step {step}")
                     name = "welcome" if step == 1 else f"welcome-{step}"
@@ -161,7 +161,7 @@ def capture(executable, scenario, theme, output, module, driver, document):
                     previous = read(window).get("preview") if count > 1 else None
                     search(term)
                     wait(process, lambda: search_is(term, ready=True, stale=previous), f"the citation preview for {term}")
-                    press(check.TAB)
+                    press(check.SHIFT, check.ENTER)
                     wait(process, lambda: search_is("", chosen=count), f"{count} chosen references")
                 for term in scenario.get("queries", [scenario.get("query", "")]):
                     if term:

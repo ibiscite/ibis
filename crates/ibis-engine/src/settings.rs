@@ -38,7 +38,7 @@ use serde_json::Value;
 use thiserror::Error;
 
 use ibis_core::destination::System;
-use ibis_os::atomic_file::{AtomicFile, create_numbered, open_private, sync_directory};
+use ibis_os::atomic_file::{AtomicFile, create_numbered, lock_within, open_private, sync_directory};
 
 /// Version of the settings format this build reads and writes.
 pub const SCHEMA_VERSION: u32 = 2;
@@ -733,6 +733,7 @@ impl Portable {
             commands_in_search: self.commands_in_search(),
             remember_search: self.remember_search(),
             citation_locale: self.citation_locale.clone(),
+            plain_references: self.bibliography_format() == BibliographyFormat::PlainText,
             word_fields: self.word_fields(),
             show_tips: self.show_tips(),
             details: crate::picker::RowDetails {
@@ -775,8 +776,8 @@ pub enum SettingsError {
 }
 
 impl From<SettingsError> for ibis_core::contract::EngineError {
-    /// The code, and for a file that doesn't read, the reason that sends the
-    /// person to Settings rather than "The input isn't valid".
+    /// The code, and the reason, which names the settings: the code alone says
+    /// that the input isn't valid or that a library couldn't be read.
     fn from(error: SettingsError) -> Self {
         let code = error.code();
         match error {
@@ -784,7 +785,10 @@ impl From<SettingsError> for ibis_core::contract::EngineError {
                 Self::because(code, ibis_core::contract::ErrorReason::SettingsInvalid)
             }
             SettingsError::Backup(inner) => (*inner).into(),
-            _ => code.into(),
+            SettingsError::Busy | SettingsError::Changed | SettingsError::Unreadable(_) => {
+                Self::because(code, ibis_core::contract::ErrorReason::SettingsUnavailable)
+            }
+            SettingsError::NewerVersion(_) => code.into(),
         }
     }
 }
@@ -823,6 +827,8 @@ pub struct Loaded {
     pub primary_read: PrimaryRead,
     /// Recovery provenance from the same read, even if the backup equals defaults.
     pub from_backup: bool,
+    /// Links to a project's file were followed by this read; the next write keeps that.
+    followed: bool,
 }
 
 macro_rules! interface_preferences {
@@ -978,6 +984,21 @@ pub fn load(path: &Path) -> Loaded {
 /// Load the observation already captured by the owner, without rereading a
 /// primary that an editor may have changed since its fingerprint was taken.
 fn load_bytes(path: &Path, primary: io::Result<Vec<u8>>) -> Loaded {
+    let mut loaded = parse_bytes(path, primary);
+    loaded.followed = writings::follow(&mut loaded.settings);
+    loaded
+}
+
+/// Keep the real places of project files whose links were never followed, so
+/// a link pointed elsewhere from now on takes no project along.
+pub(crate) fn keep_followed(path: &Path) {
+    if load(path).followed {
+        // Unsaved, the links are followed again by the next read.
+        let _ = transaction(path, |_| Ok::<_, SettingsError>(()));
+    }
+}
+
+fn parse_bytes(path: &Path, primary: io::Result<Vec<u8>>) -> Loaded {
     let primary = primary
         .and_then(|bytes| String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error)));
     let (primary_read, primary) = match primary {
@@ -996,6 +1017,7 @@ fn load_bytes(path: &Path, primary: io::Result<Vec<u8>>) -> Loaded {
             problem: None,
             primary_read,
             from_backup: false,
+            followed: false,
         },
         Err(problem) => {
             let backup_path = backup_path(path);
@@ -1017,6 +1039,7 @@ fn load_bytes(path: &Path, primary: io::Result<Vec<u8>>) -> Loaded {
                 problem,
                 primary_read,
                 from_backup,
+                followed: false,
             }
         }
     }
@@ -1042,7 +1065,7 @@ fn ensure_file(path: &Path) -> Result<(), SettingsError> {
             value["$schema"] = Value::from(EDITOR_SCHEMA);
             let json = json_bytes(&value)?;
             let target = fs::canonicalize(path)?;
-            let replacement = AtomicFile::new(&target, &json)?;
+            let replacement = owner::writing(|| AtomicFile::new(&target, &json)?.stored())?;
             if before != snapshot(path) {
                 return Err(SettingsError::Changed);
             }
@@ -1150,8 +1173,12 @@ fn snapshot(path: &Path) -> Snapshot {
     read_regular_bytes(path).map_err(|error| error.kind())
 }
 
+/// A save flushes a few small files. A turn in [`Owner`] waits longer than this.
+const WRITER_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// One process owns the writer section, including direct saves outside a queue.
-/// Only another process can make the stable side-file lock refuse immediately.
+/// Another process saving waits its turn too, and only one that holds the lock
+/// for longer than [`WRITER_WAIT`], as a suspended one does, makes it refuse.
 /// The empty lock file stays in place: removing it would split the lock domain.
 pub(super) fn writer_lock(path: &Path) -> Result<WriterLock, SettingsError> {
     static WRITER: Mutex<()> = Mutex::new(());
@@ -1189,12 +1216,12 @@ pub(super) fn writer_lock(path: &Path) -> Result<WriterLock, SettingsError> {
         _ => {}
     }
     let file = open_private(&lock)?;
-    let acquired = file.try_lock();
+    let acquired = lock_within(&file, WRITER_WAIT);
     #[cfg(test)]
     writer_attempted();
-    acquired.map_err(|error| match error {
-        fs::TryLockError::WouldBlock => SettingsError::Busy,
-        fs::TryLockError::Error(error) => SettingsError::Unreadable(error),
+    acquired.map_err(|error| match error.kind() {
+        io::ErrorKind::WouldBlock => SettingsError::Busy,
+        _ => SettingsError::Unreadable(error),
     })?;
     HOLDING.set(true);
     Ok(WriterLock { file, _local: local })
@@ -1302,7 +1329,7 @@ fn write_settings_checked(
         _ => path.to_path_buf(),
     };
     write_editor_schema(path)?;
-    let replacement = AtomicFile::new(&target, &json)?;
+    let replacement = owner::writing(|| AtomicFile::new(&target, &json)?.stored())?;
     if *expected != snapshot(path) {
         return Err(SettingsError::Changed);
     }
@@ -1467,7 +1494,7 @@ fn transaction_with_backup<T, E: From<SettingsError>>(
         return Err(SettingsError::Changed.into());
     }
     validate_settings(&changed).map_err(E::from)?;
-    if changed != current {
+    if changed != current || loaded.followed {
         write_settings_checked(path, &changed, false, &before, keep_backup).map_err(E::from)?;
     }
     Ok((changed, result))
@@ -1570,6 +1597,23 @@ mod tests {
             Some(false)
         );
         Ok(())
+    }
+
+    #[test]
+    fn a_save_waits_for_the_save_of_another_process() {
+        let directory = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let path = directory.path().join("settings.json");
+        // A second handle stands in for the other process: the system keeps them apart too.
+        let other = open_private(&path.with_extension("json.lock")).unwrap_or_else(|error| panic!("{error}"));
+        other.try_lock().unwrap_or_else(|error| panic!("{error}"));
+        let held = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(other);
+        });
+        update(&path, |settings| settings.portable.text_size = Some(TextSize::Larger))
+            .unwrap_or_else(|error| panic!("{error}"));
+        held.join().unwrap_or_else(|_| panic!("the other save"));
+        assert_eq!(load(&path).settings.portable.text_size, Some(TextSize::Larger));
     }
 
     #[test]

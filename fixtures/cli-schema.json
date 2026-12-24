@@ -433,6 +433,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -480,6 +495,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -608,6 +633,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -670,6 +700,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -2312,6 +2347,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -2359,6 +2409,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -2487,6 +2547,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -2549,6 +2614,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -4184,6 +4254,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -4231,6 +4316,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -4359,6 +4454,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -4421,6 +4521,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -5545,6 +5650,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -5592,6 +5712,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -5720,6 +5850,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -5782,6 +5917,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -7472,6 +7612,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -7519,6 +7674,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -7647,6 +7812,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -7709,6 +7879,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -8790,9 +8965,16 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "cff": {
+            "description": "Read this local `CITATION.cff` file. Nothing is looked up online.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "identifier": {
             "default": "",
-            "description": "Identifier, software package (`pypi:NAME`, `cran:NAME`, `npm:NAME`, `github:OWNER/REPO`, a Zenodo record\nor a `CITATION.cff` path), Wikidata QID, public URL, legal citation, pasted reference, title or search text.\nUse either this or a PDF.",
+            "description": "Identifier, software package (`pypi:NAME`, `cran:NAME`, `npm:NAME`, `github:OWNER/REPO` or a Zenodo\nrecord), Wikidata QID, public URL, legal citation, pasted reference, title or search text.\nNever a file: a file goes in a field of its own, which AI apps do not have.",
             "type": "string"
           },
           "pdf": {
@@ -10565,6 +10747,12 @@
           "diff": {
             "type": "string"
           },
+          "held_back": {
+            "description": "Works whose title looks like the path of a file, which is never sent.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "issues": {
             "items": {
               "$ref": "#/$defs/IdentifierIssue"
@@ -10587,7 +10775,8 @@
           "issues",
           "diff",
           "online",
-          "not_checked"
+          "not_checked",
+          "held_back"
         ],
         "title": "Suggestions",
         "type": "object"
@@ -10895,6 +11084,12 @@
           "diff": {
             "type": "string"
           },
+          "held_back": {
+            "description": "Works whose title looks like the path of a file, which is never sent.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "issues": {
             "items": {
               "$ref": "#/$defs/IdentifierIssue"
@@ -10917,7 +11112,8 @@
           "issues",
           "diff",
           "online",
-          "not_checked"
+          "not_checked",
+          "held_back"
         ],
         "title": "Suggestions",
         "type": "object"
@@ -11928,6 +12124,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -11975,6 +12186,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -12103,6 +12324,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -12165,6 +12391,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -13416,6 +13647,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -13463,6 +13709,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -13591,6 +13847,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -13653,6 +13914,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -15482,7 +15748,6 @@
                   "changed",
                   "folder-changed",
                   "key-taken",
-                  "no-free-key",
                   "damaged",
                   "repeated",
                   "unreadable",
@@ -16121,6 +16386,12 @@
               "kind": {
                 "$ref": "#/$defs/ManuscriptKind"
               },
+              "live": {
+                "description": "How many of them Word or Writer keeps up to date.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
               "set_offers": {
                 "items": {
                   "$ref": "#/$defs/SetOffer"
@@ -16142,6 +16413,7 @@
             "required": [
               "kind",
               "citations",
+              "live",
               "keys",
               "findings",
               "complete",
@@ -16160,6 +16432,10 @@
             "additionalProperties": false,
             "description": "One reference in a citation, with what the document wrote around it.",
             "properties": {
+              "comma": {
+                "description": "The document writes a comma before `suffix`.",
+                "type": "boolean"
+              },
               "key": {
                 "type": "string"
               },
@@ -16209,6 +16485,13 @@
                   }
                 ],
                 "description": "Just after the citation's last character, so `place` to `end` is the\nwhole citation. None where places count paragraphs (Word, OpenDocument)."
+              },
+              "live": {
+                "description": "The text it shows, for a citation Word or Writer keeps up to date. Each\nkey is then the reference's own, or its title when no library has it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "narrative": {
                 "description": "The author is part of the sentence (`@key`, `\\textcite`).",
@@ -16404,6 +16687,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -16451,6 +16749,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -16579,6 +16887,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -16641,6 +16954,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -16910,7 +17228,8 @@
             "oneOf": [
               {
                 "enum": [
-                  "invalid-scan"
+                  "invalid-scan",
+                  "damaged-field"
                 ],
                 "type": "string"
               },
@@ -17963,6 +18282,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -18010,6 +18344,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -18138,6 +18482,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -18200,6 +18549,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -18867,6 +19221,11 @@
                 "type": "string"
               },
               {
+                "const": "looks-like-path",
+                "description": "The title looks like a file's path, so it was not sent.",
+                "type": "string"
+              },
+              {
                 "const": "limit-reached",
                 "description": "This request's limit of online checks was reached first.",
                 "type": "string"
@@ -19521,6 +19880,19 @@
                 "type": "object"
               },
               {
+                "description": "Word or Writer keeps citations of this document up to date.",
+                "properties": {
+                  "reason": {
+                    "const": "live-citations",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
                 "description": "The style writes notes; this version writes in-text citations.",
                 "properties": {
                   "reason": {
@@ -19833,7 +20205,8 @@
             "oneOf": [
               {
                 "enum": [
-                  "invalid-scan"
+                  "invalid-scan",
+                  "damaged-field"
                 ],
                 "type": "string"
               },
@@ -20036,6 +20409,11 @@
               {
                 "const": "locator",
                 "description": "A braced locator that is not one, such as `{about here}`.",
+                "type": "string"
+              },
+              {
+                "const": "damaged-field",
+                "description": "A citation Word or Writer keeps up to date, with damaged details.",
                 "type": "string"
               },
               {
@@ -20656,6 +21034,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -20703,6 +21096,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -20831,6 +21234,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -20893,6 +21301,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -21794,6 +22207,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -21841,6 +22269,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -21969,6 +22407,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -22031,6 +22474,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -22892,6 +23340,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -22939,6 +23402,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -23067,6 +23540,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -23129,6 +23607,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -23952,6 +24435,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -23999,6 +24497,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -24127,6 +24635,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -24189,6 +24702,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -25279,6 +25797,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -25326,6 +25859,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -25454,6 +25997,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -25516,6 +26064,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -26376,6 +26929,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -26423,6 +26991,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -26551,6 +27129,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -26613,6 +27196,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -27466,6 +28054,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -27513,6 +28116,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -27641,6 +28254,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -27703,6 +28321,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -28622,6 +29245,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -28669,6 +29307,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -28797,6 +29445,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -28859,6 +29512,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -29856,6 +30514,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -29903,6 +30576,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -30031,6 +30714,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -30093,6 +30781,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -30742,6 +31435,43 @@
       "palette": [],
       "params": {
         "$defs": {
+          "CitationPlace": {
+            "additionalProperties": false,
+            "description": "A citation in the text, or all the citations that would leave one note.",
+            "properties": {
+              "before": {
+                "description": "The text before the citation, or before its note's reference mark, in\nthe same paragraph. The last two characters are enough. U+0002 stands\nfor a note's reference mark.",
+                "type": "string"
+              },
+              "ids": {
+                "description": "The fields' ids, in the order they read.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "notes_before": {
+                "description": "How many footnotes stand before it in the document.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "outside": {
+                "default": null,
+                "description": "What the note says outside these citations. Absent in the text, and\nfor a note that holds anything but text and these citations, or whose\nown words an editor cannot tell from them: such a note stays.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ids",
+              "before",
+              "notes_before"
+            ],
+            "type": "object"
+          },
           "Field": {
             "additionalProperties": false,
             "properties": {
@@ -30749,6 +31479,18 @@
                 "default": "",
                 "description": "The field's code as stored; empty for a field just inserted.",
                 "type": "string"
+              },
+              "endnote": {
+                "description": "The note is an endnote.",
+                "type": "boolean"
+              },
+              "fixed": {
+                "description": "It stands where no note can, as in a header or a caption's frame, so\nit stays in the text in every style.",
+                "type": "boolean"
+              },
+              "held": {
+                "description": "Its text holds more than a citation can say, such as a part marked as\ndeleted or a note. Neither the text nor its place changes.",
+                "type": "boolean"
               },
               "id": {
                 "description": "The client's name for the field, echoed in its edit.",
@@ -30936,7 +31678,7 @@
               },
               {
                 "const": "restore",
-                "description": "Restore the formatted text using the references carried by the citation.",
+                "description": "Restore the formatted text using the references carried by the citation,\nor the bibliography over what was changed in it by hand. Entries worded\nthrough `EditBibliography` stay.",
                 "type": "string"
               }
             ]
@@ -31135,6 +31877,10 @@
             "description": "Explicitly resolve the manuscript against the open library. Ordinary\nrefreshes and delivery grants use only the records they carry.",
             "type": "boolean"
           },
+          "default_style": {
+            "description": "`style` is only for a document that has none yet.",
+            "type": "boolean"
+          },
           "fields": {
             "description": "Every Zotero field, a note's where its reference mark is.",
             "items": {
@@ -31142,6 +31888,23 @@
             },
             "maxItems": 10000,
             "type": "array"
+          },
+          "locale": {
+            "description": "A language tag to write the citations in; empty, the style's own.\nAbsent, the document keeps the language it has.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "places": {
+            "description": "Where the citations an answer named in `move_fields` stand in this same\ndocument, in document order. The answer then holds the `steps` that move\nthem, and its edits are for the document as those leave it: nothing is\nleft to ask once the document has begun to change.",
+            "items": {
+              "$ref": "#/$defs/CitationPlace"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "prefs": {
             "default": null,
@@ -31153,7 +31916,7 @@
           },
           "style": {
             "default": null,
-            "description": "A CSL style id from `styles` to write the document in. Needed when the\ndocument has no preferences; otherwise it changes the document's style.",
+            "description": "A CSL style id from `styles` to write the document in. Needed when the\ndocument has none yet; otherwise it changes the document's style.",
             "type": [
               "string",
               "null"
@@ -31313,6 +32076,13 @@
                 "description": "The heading a new bibliography goes under, as the style's kind of list\nis usually called, in the document's language when Ibis speaks it.",
                 "type": "string"
               },
+              "damaged": {
+                "description": "Damaged citations left alone while another one was cited anew. The rest\nof the document waits too: the last one's repair settles it.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "edits": {
                 "description": "What to write into each field that changes, in document order.",
                 "items": {
@@ -31355,7 +32125,7 @@
                 "type": "boolean"
               },
               "move_fields": {
-                "description": "On refresh, measure where only these citations stand and ask\n`placement` how each moves to the side named by `notes`, then read the\nnew field order before applying any edits.",
+                "description": "Citations on the other side of the text than `notes` asks. Before\nwriting anything, measure where they stand and ask again with `places`.",
                 "items": {
                   "type": "string"
                 },
@@ -31373,17 +32143,30 @@
                 "description": "The preferences to store; in Word, in 255-character pieces\n`ZOTERO_PREF_1`, `ZOTERO_PREF_2`, …, with any later pieces removed.",
                 "type": "string"
               },
-              "unresolved": {
-                "additionalProperties": {
-                  "items": {
-                    "format": "uint",
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  "type": "array"
+              "raised": {
+                "description": "The style cites with raised numbers, which stand right after their word.",
+                "type": "boolean"
+              },
+              "steps": {
+                "description": "Carry these out in order, then write the edits. Last place first, so no\nstep moves a place still to come. The fields keep their order, and a\ncitation no step names stays where it is.",
+                "items": {
+                  "$ref": "#/$defs/MoveStep"
                 },
-                "description": "Field IDs and zero-based citation positions kept on embedded data.",
-                "type": "object"
+                "type": "array"
+              },
+              "unprinted": {
+                "description": "Fields whose page or other locator this style does not print. The\nfield keeps it.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "unresolved": {
+                "description": "Names the references the library did not match, which keep the details\nthe document carries.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -31471,6 +32254,19 @@
                 "type": "object"
               },
               {
+                "description": "The document has a bibliography, and one list serves all of it.",
+                "properties": {
+                  "reason": {
+                    "const": "second-bibliography",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
                 "description": "Two fields share one id.",
                 "properties": {
                   "detail": {
@@ -31546,7 +32342,7 @@
                 "type": "object"
               },
               {
-                "description": "The style printed this field's citation without its locator.",
+                "description": "The style would print the citation this field was asked to become\nwithout its locator.",
                 "properties": {
                   "detail": {
                     "type": "string"
@@ -31567,6 +32363,32 @@
                 "properties": {
                   "reason": {
                     "const": "style-cannot-write",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Writing the citations stood still, so Ibis stopped.",
+                "properties": {
+                  "reason": {
+                    "const": "stalled",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The document cites more than Ibis can write at once.",
+                "properties": {
+                  "reason": {
+                    "const": "too-large",
                     "type": "string"
                   }
                 },
@@ -31608,6 +32430,57 @@
                 "const": "custom-bibliography",
                 "description": "The bibliography was edited in Zotero (entries added, left out or rewritten).",
                 "type": "string"
+              },
+              {
+                "const": "held",
+                "description": "Its text holds more than Ibis can write again ([`Field::held`]).",
+                "type": "string"
+              }
+            ]
+          },
+          "MoveStep": {
+            "description": "One move. The field keeps its code and the text it shows; the answer's edits\nthen rewrite it unless a person changed its wording.",
+            "oneOf": [
+              {
+                "description": "Into a new footnote where the citation stands, taking away the text\n`remove` right before it.",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "remove": {
+                    "type": "string"
+                  },
+                  "step": {
+                    "const": "to-note",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step",
+                  "id",
+                  "remove"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "To where their note's reference mark stands, each after its `before`\ntext. The note and its mark go.",
+                "properties": {
+                  "citations": {
+                    "items": {
+                      "$ref": "#/$defs/SpacedCitation"
+                    },
+                    "type": "array"
+                  },
+                  "step": {
+                    "const": "to-text",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step",
+                  "citations"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -31615,7 +32488,8 @@
             "oneOf": [
               {
                 "enum": [
-                  "invalid-scan"
+                  "invalid-scan",
+                  "damaged-field"
                 ],
                 "type": "string"
               },
@@ -31743,6 +32617,21 @@
               "superscript"
             ],
             "type": "string"
+          },
+          "SpacedCitation": {
+            "properties": {
+              "before": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "before",
+              "id"
+            ],
+            "type": "object"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -31785,40 +32674,11 @@
       "palette": [],
       "params": {
         "$defs": {
-          "CitationPlace": {
-            "additionalProperties": false,
-            "description": "A citation in the text, or all the citations that would leave one note.",
-            "properties": {
-              "before": {
-                "description": "The text before the citation, or before its note's reference mark, in\nthe same paragraph. The last two characters are enough. U+0002 stands\nfor a note's reference mark.",
-                "type": "string"
-              },
-              "ids": {
-                "description": "The fields' ids, in the order they read.",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "outside": {
-                "default": null,
-                "description": "What the note says outside these citations. Absent in the text, and\nfor a note that holds anything but text and these citations, or whose\nown words an editor cannot tell from them: such a note stays.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "ids",
-              "before"
-            ],
-            "type": "object"
-          },
           "WordInsertion": {
             "oneOf": [
               {
                 "additionalProperties": false,
+                "description": "`raised` as the answer that formats it says.",
                 "properties": {
                   "code": {
                     "type": "string"
@@ -31829,6 +32689,10 @@
                   "kind": {
                     "const": "citation",
                     "type": "string"
+                  },
+                  "raised": {
+                    "default": false,
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -31946,121 +32810,25 @@
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "description": "What an editor asks before it changes where something stands.",
-        "oneOf": [
-          {
-            "additionalProperties": false,
-            "description": "Put something new at the selection.",
-            "properties": {
-              "at": {
-                "$ref": "#/$defs/WordPlacement"
-              },
-              "insert": {
-                "$ref": "#/$defs/WordInsertion"
-              },
-              "kind": {
-                "const": "insert",
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind",
-              "at",
-              "insert"
-            ],
-            "type": "object"
+        "additionalProperties": false,
+        "description": "What an editor asks before it puts something new at the selection.",
+        "properties": {
+          "at": {
+            "$ref": "#/$defs/WordPlacement"
           },
-          {
-            "additionalProperties": false,
-            "description": "Move the citations a `fields` answer names in `move_fields`: into notes,\nor out of them into the text. Places in document order.",
-            "properties": {
-              "kind": {
-                "const": "move",
-                "type": "string"
-              },
-              "notes": {
-                "type": "boolean"
-              },
-              "places": {
-                "items": {
-                  "$ref": "#/$defs/CitationPlace"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "kind",
-              "notes",
-              "places"
-            ],
-            "type": "object"
+          "insert": {
+            "$ref": "#/$defs/WordInsertion"
           }
+        },
+        "required": [
+          "at",
+          "insert"
         ],
-        "title": "PlacementRequest"
+        "title": "PlacementRequest",
+        "type": "object"
       },
       "result": {
         "$defs": {
-          "MoveStep": {
-            "description": "One move. The field keeps its code and the text it shows; the refresh that\nfollows rewrites it unless a person changed its wording.",
-            "oneOf": [
-              {
-                "description": "Into a new footnote where the citation stands, taking away the text\n`remove` right before it.",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "remove": {
-                    "type": "string"
-                  },
-                  "step": {
-                    "const": "to-note",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "step",
-                  "id",
-                  "remove"
-                ],
-                "type": "object"
-              },
-              {
-                "description": "To where their note's reference mark stands, each after its `before`\ntext. The note and its mark go.",
-                "properties": {
-                  "citations": {
-                    "items": {
-                      "$ref": "#/$defs/SpacedCitation"
-                    },
-                    "type": "array"
-                  },
-                  "step": {
-                    "const": "to-text",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "step",
-                  "citations"
-                ],
-                "type": "object"
-              }
-            ]
-          },
-          "SpacedCitation": {
-            "properties": {
-              "before": {
-                "type": "string"
-              },
-              "id": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "before",
-              "id"
-            ],
-            "type": "object"
-          },
           "WordStep": {
             "oneOf": [
               {
@@ -32159,53 +32927,22 @@
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "description": "The steps for a [`PlacementRequest`] of the same kind.",
-        "oneOf": [
-          {
+        "additionalProperties": false,
+        "properties": {
+          "steps": {
+            "default": null,
             "description": "Absent when nothing can be put at the selection.",
-            "properties": {
-              "kind": {
-                "const": "insert",
-                "type": "string"
-              },
-              "steps": {
-                "default": null,
-                "items": {
-                  "$ref": "#/$defs/WordStep"
-                },
-                "type": [
-                  "array",
-                  "null"
-                ]
-              }
+            "items": {
+              "$ref": "#/$defs/WordStep"
             },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "description": "Last place first, so no step moves a place still to come. A citation\nnamed by no step stays where it is.",
-            "properties": {
-              "kind": {
-                "const": "move",
-                "type": "string"
-              },
-              "steps": {
-                "items": {
-                  "$ref": "#/$defs/MoveStep"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "kind",
-              "steps"
-            ],
-            "type": "object"
+            "type": [
+              "array",
+              "null"
+            ]
           }
-        ],
-        "title": "PlacementResult"
+        },
+        "title": "PlacementResult",
+        "type": "object"
       }
     },
     {
@@ -34557,6 +35294,12 @@
               "kind": {
                 "$ref": "#/$defs/ManuscriptKind"
               },
+              "live": {
+                "description": "How many of them Word or Writer keeps up to date.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
               "set_offers": {
                 "items": {
                   "$ref": "#/$defs/SetOffer"
@@ -34578,6 +35321,7 @@
             "required": [
               "kind",
               "citations",
+              "live",
               "keys",
               "findings",
               "complete",
@@ -35051,6 +35795,10 @@
             "additionalProperties": false,
             "description": "One reference in a citation, with what the document wrote around it.",
             "properties": {
+              "comma": {
+                "description": "The document writes a comma before `suffix`.",
+                "type": "boolean"
+              },
               "key": {
                 "type": "string"
               },
@@ -35100,6 +35848,13 @@
                   }
                 ],
                 "description": "Just after the citation's last character, so `place` to `end` is the\nwhole citation. None where places count paragraphs (Word, OpenDocument)."
+              },
+              "live": {
+                "description": "The text it shows, for a citation Word or Writer keeps up to date. Each\nkey is then the reference's own, or its title when no library has it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "narrative": {
                 "description": "The author is part of the sentence (`@key`, `\\textcite`).",
@@ -35899,6 +36654,21 @@
                 "type": "string"
               },
               {
+                "const": "pdf-changed",
+                "description": "The PDF was replaced since this window opened it.",
+                "type": "string"
+              },
+              {
+                "const": "project-name",
+                "description": "A project can't have this name: another has it, or it is empty, too\nlong or has characters no one can see.",
+                "type": "string"
+              },
+              {
+                "const": "highlight-changed",
+                "description": "The highlight's note was changed in another window or app since it was shown.",
+                "type": "string"
+              },
+              {
                 "const": "file-permission",
                 "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
@@ -35946,6 +36716,16 @@
               {
                 "const": "online-limited",
                 "description": "The online service is limiting requests for now.",
+                "type": "string"
+              },
+              {
+                "const": "online-path",
+                "description": "The text looks like the path of a file, and a path never goes online.",
+                "type": "string"
+              },
+              {
+                "const": "reference-gone",
+                "description": "The reference was deleted while a window still showed it.",
                 "type": "string"
               },
               {
@@ -36074,6 +36854,11 @@
                 "type": "string"
               },
               {
+                "const": "destination-changed",
+                "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+                "type": "string"
+              },
+              {
                 "const": "destination-unwritable",
                 "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
                 "type": "string"
@@ -36136,6 +36921,11 @@
               {
                 "const": "settings-invalid",
                 "description": "The app's settings file isn't valid JSON or isn't a settings file\nthis version reads; Settings shows it and can reset it.",
+                "type": "string"
+              },
+              {
+                "const": "settings-unavailable",
+                "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
                 "type": "string"
               }
             ]
@@ -36248,6 +37038,13 @@
                 "description": "The heading a new bibliography goes under, as the style's kind of list\nis usually called, in the document's language when Ibis speaks it.",
                 "type": "string"
               },
+              "damaged": {
+                "description": "Damaged citations left alone while another one was cited anew. The rest\nof the document waits too: the last one's repair settles it.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "edits": {
                 "description": "What to write into each field that changes, in document order.",
                 "items": {
@@ -36290,7 +37087,7 @@
                 "type": "boolean"
               },
               "move_fields": {
-                "description": "On refresh, measure where only these citations stand and ask\n`placement` how each moves to the side named by `notes`, then read the\nnew field order before applying any edits.",
+                "description": "Citations on the other side of the text than `notes` asks. Before\nwriting anything, measure where they stand and ask again with `places`.",
                 "items": {
                   "type": "string"
                 },
@@ -36308,17 +37105,30 @@
                 "description": "The preferences to store; in Word, in 255-character pieces\n`ZOTERO_PREF_1`, `ZOTERO_PREF_2`, …, with any later pieces removed.",
                 "type": "string"
               },
-              "unresolved": {
-                "additionalProperties": {
-                  "items": {
-                    "format": "uint",
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  "type": "array"
+              "raised": {
+                "description": "The style cites with raised numbers, which stand right after their word.",
+                "type": "boolean"
+              },
+              "steps": {
+                "description": "Carry these out in order, then write the edits. Last place first, so no\nstep moves a place still to come. The fields keep their order, and a\ncitation no step names stays where it is.",
+                "items": {
+                  "$ref": "#/$defs/MoveStep"
                 },
-                "description": "Field IDs and zero-based citation positions kept on embedded data.",
-                "type": "object"
+                "type": "array"
+              },
+              "unprinted": {
+                "description": "Fields whose page or other locator this style does not print. The\nfield keeps it.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "unresolved": {
+                "description": "Names the references the library did not match, which keep the details\nthe document carries.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -36406,6 +37216,19 @@
                 "type": "object"
               },
               {
+                "description": "The document has a bibliography, and one list serves all of it.",
+                "properties": {
+                  "reason": {
+                    "const": "second-bibliography",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
                 "description": "Two fields share one id.",
                 "properties": {
                   "detail": {
@@ -36481,7 +37304,7 @@
                 "type": "object"
               },
               {
-                "description": "The style printed this field's citation without its locator.",
+                "description": "The style would print the citation this field was asked to become\nwithout its locator.",
                 "properties": {
                   "detail": {
                     "type": "string"
@@ -36502,6 +37325,32 @@
                 "properties": {
                   "reason": {
                     "const": "style-cannot-write",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Writing the citations stood still, so Ibis stopped.",
+                "properties": {
+                  "reason": {
+                    "const": "stalled",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The document cites more than Ibis can write at once.",
+                "properties": {
+                  "reason": {
+                    "const": "too-large",
                     "type": "string"
                   }
                 },
@@ -36802,6 +37651,19 @@
                 "properties": {
                   "reason": {
                     "const": "no-markers",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Word or Writer keeps citations of this document up to date.",
+                "properties": {
+                  "reason": {
+                    "const": "live-citations",
                     "type": "string"
                   }
                 },
@@ -37527,6 +38389,11 @@
               {
                 "const": "custom-bibliography",
                 "description": "The bibliography was edited in Zotero (entries added, left out or rewritten).",
+                "type": "string"
+              },
+              {
+                "const": "held",
+                "description": "Its text holds more than Ibis can write again ([`Field::held`]).",
                 "type": "string"
               }
             ]
@@ -38404,7 +39271,7 @@
             "type": "object"
           },
           "MoveStep": {
-            "description": "One move. The field keeps its code and the text it shows; the refresh that\nfollows rewrites it unless a person changed its wording.",
+            "description": "One move. The field keeps its code and the text it shows; the answer's edits\nthen rewrite it unless a person changed its wording.",
             "oneOf": [
               {
                 "description": "Into a new footnote where the citation stands, taking away the text\n`remove` right before it.",
@@ -39095,52 +39962,21 @@
             "type": "object"
           },
           "PlacementResult": {
-            "description": "The steps for a [`PlacementRequest`] of the same kind.",
-            "oneOf": [
-              {
+            "additionalProperties": false,
+            "properties": {
+              "steps": {
+                "default": null,
                 "description": "Absent when nothing can be put at the selection.",
-                "properties": {
-                  "kind": {
-                    "const": "insert",
-                    "type": "string"
-                  },
-                  "steps": {
-                    "default": null,
-                    "items": {
-                      "$ref": "#/$defs/WordStep"
-                    },
-                    "type": [
-                      "array",
-                      "null"
-                    ]
-                  }
+                "items": {
+                  "$ref": "#/$defs/WordStep"
                 },
-                "required": [
-                  "kind"
-                ],
-                "type": "object"
-              },
-              {
-                "description": "Last place first, so no step moves a place still to come. A citation\nnamed by no step stays where it is.",
-                "properties": {
-                  "kind": {
-                    "const": "move",
-                    "type": "string"
-                  },
-                  "steps": {
-                    "items": {
-                      "$ref": "#/$defs/MoveStep"
-                    },
-                    "type": "array"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "steps"
-                ],
-                "type": "object"
+                "type": [
+                  "array",
+                  "null"
+                ]
               }
-            ]
+            },
+            "type": "object"
           },
           "Problem": {
             "description": "Front ends receive this same shape, without pre-rendered words.",
@@ -39170,7 +40006,8 @@
             "oneOf": [
               {
                 "enum": [
-                  "invalid-scan"
+                  "invalid-scan",
+                  "damaged-field"
                 ],
                 "type": "string"
               },
@@ -40315,6 +41152,11 @@
                 "type": "string"
               },
               {
+                "const": "damaged-field",
+                "description": "A citation Word or Writer keeps up to date, with damaged details.",
+                "type": "string"
+              },
+              {
                 "const": "too-long",
                 "description": "More text than one reading may spend; nothing after it was read.",
                 "type": "string"
@@ -40962,6 +41804,12 @@
               "diff": {
                 "type": "string"
               },
+              "held_back": {
+                "description": "Works whose title looks like the path of a file, which is never sent.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
               "issues": {
                 "items": {
                   "$ref": "#/$defs/IdentifierIssue"
@@ -40984,7 +41832,8 @@
               "issues",
               "diff",
               "online",
-              "not_checked"
+              "not_checked",
+              "held_back"
             ],
             "type": "object"
           },
@@ -41273,6 +42122,11 @@
               {
                 "const": "author-mismatch",
                 "description": "The first author's family name differs.",
+                "type": "string"
+              },
+              {
+                "const": "looks-like-path",
+                "description": "The title looks like a file's path, so it was not sent.",
                 "type": "string"
               },
               {
@@ -41773,7 +42627,6 @@
                   "changed",
                   "folder-changed",
                   "key-taken",
-                  "no-free-key",
                   "damaged",
                   "repeated",
                   "unreadable",

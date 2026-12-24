@@ -11,14 +11,30 @@ use objc2_app_kit::NSRunningApplication;
 use super::super::capture::{OldCitation, SHORT_SELECTION, SelectedText, Selection};
 use super::diagnostics;
 
-const LIMIT: Duration = Duration::from_millis(50);
-// Authorization/clipboard/security are refreshed before these adjacent reads. Do not let a
-// slow provider turn that final snapshot into another long stale interval. Three sequential
-// reads share 15 ms (5 ms each on average), still inside the whole query's 50 ms bound.
-const TAIL_LIMIT: Duration = Duration::from_millis(15);
+/// How long one identity query may take, and its last three reads together.
+#[derive(Clone, Copy)]
+struct Budget {
+    whole: Duration,
+    tail: Duration,
+}
+
+/// Opening the picker. A busy app can need 30 ms for a single answer, and
+/// without the answer the picker can only copy. Nothing is written here and
+/// the paste proves it all again, so the last reads need no limit of their own.
+const OPENING: Budget = Budget {
+    whole: Duration::from_millis(100),
+    tail: Duration::from_millis(100),
+};
+/// Just before the paste. Authorization, clipboard and security are refreshed
+/// before the last reads, so a slow app must not turn them into another long
+/// stale interval.
+const PASTING: Budget = Budget {
+    whole: Duration::from_millis(50),
+    tail: Duration::from_millis(15),
+};
 /// The selection read at opening: a slower app opens with an empty search,
-/// inside the opening budget, and the final read answers instead.
-const SELECTION_LIMIT: Duration = Duration::from_millis(30);
+/// and the final read answers instead.
+const SELECTION_LIMIT: Duration = Duration::from_millis(60);
 /// The read just before the paste. It decides whether the paste happens, so a
 /// busy app gets longer, still well inside the 250 ms post limit.
 const FINAL_SELECTION_LIMIT: Duration = Duration::from_millis(60);
@@ -308,8 +324,8 @@ fn proved_control<P: Provider>(
 
 fn capture_query<P: Provider>(provider: &P, pid: i32, eligible: bool) -> Result<Identity<P::Element>, CopyReason> {
     let started = provider.elapsed();
-    let deadline = provider.now() + LIMIT;
-    let result = query(provider, pid, deadline, None, || Ok(()));
+    let deadline = provider.now() + OPENING.whole;
+    let result = query(provider, pid, deadline, OPENING, None, || Ok(()));
     if !eligible || !matches!(result, Err(CopyReason::PasteUnavailable)) {
         return result;
     }
@@ -318,7 +334,8 @@ fn capture_query<P: Provider>(provider: &P, pid: i32, eligible: bool) -> Result<
             .elapsed()
             .checked_sub(started)
             .ok_or(CopyReason::PasteUnavailable)?;
-        LIMIT
+        OPENING
+            .whole
             .checked_sub(age)
             .filter(|time| !time.is_zero())
             .ok_or(CopyReason::PasteUnavailable)
@@ -330,7 +347,14 @@ fn capture_query<P: Provider>(provider: &P, pid: i32, eligible: bool) -> Result<
     // Enabling AX never repairs partial evidence. Recreate the system element
     // and run every owner/relation/focus check under the ORIGINAL total budget.
     let budget = remaining()?;
-    query(provider, pid, deadline.min(provider.now() + budget), None, || Ok(()))
+    query(
+        provider,
+        pid,
+        deadline.min(provider.now() + budget),
+        OPENING,
+        None,
+        || Ok(()),
+    )
 }
 
 /// The capture, or why it failed in the person’s words.
@@ -366,6 +390,7 @@ fn query<P: Provider>(
     provider: &P,
     pid: i32,
     deadline: Instant,
+    budget: Budget,
     proved: Option<&P::Element>,
     before_final_read: impl FnOnce() -> Result<(), CopyReason>,
 ) -> Result<Identity<P::Element>, CopyReason> {
@@ -375,11 +400,11 @@ fn query<P: Provider>(
             .elapsed()
             .checked_sub(started)
             .ok_or(CopyReason::PasteUnavailable)?;
-        if provider.now() >= deadline || age >= LIMIT {
+        if provider.now() >= deadline || age >= budget.whole {
             diagnostics::stage("ax.query_timeout");
             Err(CopyReason::PasteUnavailable)
         } else {
-            Ok(LIMIT - age)
+            Ok(budget.whole - age)
         }
     };
     available()?;
@@ -442,7 +467,8 @@ fn query<P: Provider>(
             .elapsed()
             .checked_sub(tail_started)
             .ok_or(CopyReason::PasteUnavailable)?;
-        let remaining = TAIL_LIMIT
+        let remaining = budget
+            .tail
             .checked_sub(age)
             .filter(|remaining| !remaining.is_zero())
             .ok_or(CopyReason::PasteUnavailable);
@@ -541,9 +567,19 @@ mod tests {
     use std::cell::{Cell, RefCell};
 
     #[test]
+    fn a_busy_app_can_still_be_pasted_into_but_not_on_a_stale_last_read() {
+        let busy = || Fake {
+            sleep_on_last: Duration::from_millis(30),
+            ..Fake::new()
+        };
+        assert!(capture_query(&busy(), 42, false).is_ok());
+        assert!(matches!(busy().query(), Err(CopyReason::PasteUnavailable)));
+    }
+
+    #[test]
     fn a_same_process_surface_change_refuses_before_reading_selected_text() -> Result<(), CopyReason> {
         let fake = Fake::selecting("invented selection");
-        let original = query(&fake, 42, fake.now() + LIMIT, None, || Ok(()))?;
+        let original = query(&fake, 42, fake.now() + PASTING.whole, PASTING, None, || Ok(()))?;
         fake.surface.set(Some(200));
         assert!(matches!(
             opening_selection(&fake, 42, true, fake.now() + SELECTION_LIMIT, Some(&original)),
@@ -646,7 +682,7 @@ mod tests {
         }
 
         fn query(&self) -> Result<u32, CopyReason> {
-            query(self, 42, self.now() + LIMIT, None, || Ok(())).map(|identity| identity.surface)
+            query(self, 42, self.now() + PASTING.whole, PASTING, None, || Ok(())).map(|identity| identity.surface)
         }
     }
 
@@ -830,7 +866,8 @@ mod tests {
         let fake = Fake::selecting("smith 2020");
         let proved = proved_control(&fake, 42, &opened, fake.now() + FINAL_SELECTION_LIMIT);
         assert_eq!(proved, Ok(Some(1000)));
-        let last_read = |fake: &Fake| query(fake, 42, fake.now() + LIMIT, Some(&1000), || Ok(())).map(|_| ());
+        let last_read =
+            |fake: &Fake| query(fake, 42, fake.now() + PASTING.whole, PASTING, Some(&1000), || Ok(())).map(|_| ());
         // A page moves focus to another field in the same window just after the check.
         fake.focused_element.set(2000);
         assert_eq!(last_read(&fake), Err(CopyReason::PasteUnavailable));

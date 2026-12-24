@@ -67,12 +67,89 @@ fn document_citations_require_processor_evidence_of_a_locator() {
     let answer = formatter
         .submit_document(&snapshot, &request, &output, &[first_cluster()])
         .unwrap()
-        .wait_document()
+        .wait_document(|_, _| ())
         .unwrap();
     let ibis_csl::DocumentAnswer::Formatted(formatted) = answer else {
         panic!("{answer:?}")
     };
     assert_eq!(formatted.unprinted_locators, vec![0]);
+}
+
+#[test]
+fn a_page_that_ibid_stands_for_counts_as_printed() {
+    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (snapshot, mut request) = sample();
+    request.output = OutputSpec::Csl {
+        style: "civilta-italiana".into(),
+    };
+    request.items.push(request.items[0].clone());
+    let clusters = [0, 1].map(|index| ibis_csl::Cluster {
+        items: vec![index],
+        note: index as u32 + 1,
+        unsorted: false,
+    });
+    let formatter = Formatter::new().unwrap();
+    // The second has no next digit or letter to compare with.
+    for page in ["7", "\u{667}"] {
+        for item in &mut request.items {
+            item.locator = Some(Locator {
+                term: LocatorTerm::Page,
+                value: page.into(),
+            });
+        }
+        let answer = formatter
+            .submit_document(
+                &snapshot,
+                &request,
+                &ibis_csl::ResolvedOutput::new("civilta-italiana", None).unwrap(),
+                &clusters,
+            )
+            .unwrap()
+            .wait_document(|_, _| ())
+            .unwrap();
+        let ibis_csl::DocumentAnswer::Formatted(formatted) = answer else {
+            panic!("{answer:?}")
+        };
+        let second: String = formatted.citations[1].iter().map(|run| run.text.as_str()).collect();
+        assert_eq!(
+            (second.as_str(), formatted.unprinted_locators.as_slice()),
+            ("Ibid.", [].as_slice())
+        );
+    }
+}
+
+#[test]
+fn a_citation_in_the_text_between_two_notes_does_not_hide_the_page_ibid_stands_for() {
+    let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (snapshot, mut request) = sample();
+    let output = ibis_csl::ResolvedOutput::new("civilta-italiana", None).unwrap();
+    request.output = OutputSpec::Csl {
+        style: "civilta-italiana".into(),
+    };
+    request.items[0].locator = Some(Locator {
+        term: LocatorTerm::Page,
+        value: "7".into(),
+    });
+    request.items = vec![request.items[0].clone(); 3];
+    let clusters = [(0, 1), (1, 0), (2, 2)].map(|(index, note)| ibis_csl::Cluster {
+        items: vec![index],
+        note,
+        unsorted: false,
+    });
+    let answer = Formatter::new()
+        .unwrap()
+        .submit_document(&snapshot, &request, &output, &clusters)
+        .unwrap()
+        .wait_document(|_, _| ())
+        .unwrap();
+    let ibis_csl::DocumentAnswer::Formatted(formatted) = answer else {
+        panic!("{answer:?}")
+    };
+    let last: String = formatted.citations[2].iter().map(|run| run.text.as_str()).collect();
+    assert_eq!(
+        (last.as_str(), formatted.unprinted_locators.as_slice()),
+        ("Ibid.", [].as_slice())
+    );
 }
 
 #[test]
@@ -91,7 +168,7 @@ fn document_bibliographies_validate_editor_lists_as_well_as_authors() {
         formatter
             .submit_document(&snapshot, &request, &output, &[first_cluster()])
             .unwrap()
-            .wait_document()
+            .wait_document(|_, _| ())
             .unwrap(),
         ibis_csl::DocumentAnswer::Refused(vec![(0, CitationError::UnsupportedForm)])
     );
@@ -108,7 +185,7 @@ fn a_document_citing_only_a_sparse_record_is_refused_for_missing_details() {
         formatter
             .submit_document(&snapshot, &request, &output, &[first_cluster()])
             .unwrap()
-            .wait_document()
+            .wait_document(|_, _| ())
             .unwrap(),
         ibis_csl::DocumentAnswer::Refused(vec![(0, CitationError::MissingDetails)])
     );
@@ -130,7 +207,7 @@ fn document_narrative_authors_allow_complete_bibliography_editor_lists() {
         .unwrap()
         .submit_document(&snapshot, &request, &output, &[first_cluster()])
         .unwrap()
-        .wait_document()
+        .wait_document(|_, _| ())
         .unwrap();
     let ibis_csl::DocumentAnswer::Formatted(formatted) = answer else {
         panic!("{answer:?}")
@@ -762,6 +839,7 @@ fn document_disambiguation_uses_bibliography_order_across_separate_citations() {
         items: vec![index],
         ..first_cluster()
     });
+    let mut told = Vec::new();
     let formatted = Formatter::new()
         .unwrap()
         .submit_document(
@@ -771,8 +849,9 @@ fn document_disambiguation_uses_bibliography_order_across_separate_citations() {
             &clusters,
         )
         .unwrap()
-        .wait_document()
+        .wait_document(|done, total| told.push((done, total)))
         .unwrap();
+    assert_eq!(told.last(), Some(&(5, 5)), "three citations and two entries");
     let ibis_csl::DocumentAnswer::Formatted(formatted) = formatted else {
         panic!("{formatted:?}")
     };
@@ -939,25 +1018,25 @@ fn explicitly_literal_year_suffixes_keep_era_names_in_date_order() {
     }
 }
 
+/// How slow the formatter is, counted in a fixed piece of other work timed right beside it. A slow
+/// or busy computer slows both, so only a slower formatter goes over a limit.
 #[test]
 fn formatter_measurement_gate() {
     let _guard = FORMAT_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     use std::io::Write;
     use std::time::{Duration, Instant};
-    let formatter = Formatter::new().unwrap();
-    let (snapshot, request) = sample();
-    let started = Instant::now();
-    formatter.format(&snapshot, &request).unwrap();
-    let cold = started.elapsed();
-    let mut warm = Vec::new();
-    for _ in 0..10 {
+    fn timed<T>(work: impl FnOnce() -> T) -> (T, Duration) {
         let started = Instant::now();
-        formatter.format(&snapshot, &request).unwrap();
-        warm.push(started.elapsed());
+        let done = work();
+        (done, started.elapsed())
     }
-    warm.sort_unstable();
-    let p95 = warm[9];
-    let bases: Vec<serde_json::Value> = serde_json::from_str(include_str!("reference-cases.json")).unwrap();
+    let cases = include_str!("reference-cases.json");
+    let yardstick = || {
+        for _ in 0..850 {
+            std::hint::black_box(serde_json::from_str::<serde_json::Value>(cases).unwrap());
+        }
+    };
+    let bases: Vec<serde_json::Value> = serde_json::from_str(cases).unwrap();
     let items: Vec<_> = (0..100)
         .map(|index| {
             let mut item = bases[index % bases.len()].clone();
@@ -966,32 +1045,42 @@ fn formatter_measurement_gate() {
         })
         .collect();
     let bibliography = library(&items);
-    let request = selection(&bibliography, "apa", true);
-    // The fastest of up to three runs: a busy computer slows a run, while a
-    // slow formatter slows them all.
-    let mut batch = Duration::MAX;
-    for _ in 0..3 {
-        let started = Instant::now();
-        let result = formatter.format(&bibliography, &request).unwrap();
-        batch = batch.min(started.elapsed());
+    let everything = selection(&bibliography, "apa", true);
+    let (snapshot, one) = sample();
+    // The first preview, a later one, and a bibliography of 100, each with its limit.
+    let limits = [12.0, 1.5, 75.0];
+    let mut best = [f64::MAX; 3];
+    // The best of up to five rounds: other work can still slow one half of a round.
+    for _ in 0..5 {
+        let before = timed(yardstick).1;
+        let formatter = Formatter::new().unwrap();
+        let cold = timed(|| formatter.format(&snapshot, &one).unwrap()).1;
+        let warm = (0..10)
+            .map(|_| timed(|| formatter.format(&snapshot, &one).unwrap()).1)
+            .max()
+            .unwrap();
+        let (result, batch) = timed(|| formatter.format(&bibliography, &everything).unwrap());
         assert!(result.copy_content(100).is_some());
-        if batch <= Duration::from_secs(10) {
-            break;
+        let unit = before.max(timed(yardstick).1).as_secs_f64();
+        // Direct stdout makes the measurement visible in existing Cargo CI logs.
+        writeln!(
+            std::io::stdout(),
+            "CSL measurement {}: yardstick={:.0}ms cold={}ms warm-one-slowest={}ms bibliography-100={}ms",
+            std::env::consts::OS,
+            unit * 1000.0,
+            cold.as_millis(),
+            warm.as_millis(),
+            batch.as_millis()
+        )
+        .unwrap();
+        for (best, took) in best.iter_mut().zip([cold, warm, batch]) {
+            *best = best.min(took.as_secs_f64() / unit);
+        }
+        if best.iter().zip(limits).all(|(best, limit)| *best <= limit) {
+            return;
         }
     }
-    // Direct stdout makes the measurement visible in existing Cargo CI logs.
-    writeln!(
-        std::io::stdout(),
-        "CSL measurement {}: cold={}ms warm-one-p95={}ms bibliography-100={}ms",
-        std::env::consts::OS,
-        cold.as_millis(),
-        p95.as_millis(),
-        batch.as_millis()
-    )
-    .unwrap();
-    assert!(cold <= Duration::from_secs(2), "cold formatter exceeded 2s");
-    assert!(p95 <= Duration::from_millis(250), "warm preview exceeded 250ms");
-    assert!(batch <= Duration::from_secs(10), "100-entry bibliography exceeded 10s");
+    panic!("the formatter took {best:.1?} times the yardstick, over {limits:?}");
 }
 
 #[test]

@@ -655,16 +655,22 @@ fn a_pasted_reference_or_cff_file_is_looked_up_while_online_actions_is_off() {
     let engine = server.engine(folder.path(), false);
     let cff = folder.path().join("CITATION.cff");
     std::fs::write(&cff, "title: Lantern Kit\nversion: 1\n").unwrap();
-    for identifier in [
-        cff.display().to_string(),
-        "@book{vale2024, title={Invented Lanterns}, author={Vale, Ann}, year={2024}}".into(),
+    for params in [
+        json!({ "cff": cff }),
+        json!({ "identifier": "@book{vale2024, title={Invented Lanterns}, author={Vale, Ann}, year={2024}}" }),
     ] {
-        let found = dispatch(&engine, Method::Lookup, json!({ "identifier": identifier }));
+        let found = dispatch(&engine, Method::Lookup, params);
         assert!(
             found["citation"].as_str().is_some_and(|text| text.contains("Lantern")),
             "{found}"
         );
     }
+    // A path sent as text opens nothing.
+    assert!(
+        engine
+            .dispatch(Method::Lookup, &json!({ "identifier": cff }), &Cancellation::default())
+            .is_err()
+    );
     assert!(server.requests.lock().unwrap().is_empty());
 }
 
@@ -1724,6 +1730,70 @@ fn verification_has_room_for_a_bibliography_and_reports_the_cutoff() {
 }
 
 #[test]
+fn a_check_of_identifiers_says_which_titles_it_held_back_and_which_failed() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("refs.bib");
+    std::fs::write(
+        &path,
+        "@book{a, year=2024, title={drafts/Ada/private.pdf}}\n@book{b, year=2024, title={Invented pause}}",
+    )
+    .unwrap();
+    let target = json!({"target":{"scope":"bib","path":path}});
+    let reply = engine
+        .dispatch(Method::CheckIdentifiers, &target, &Cancellation::default())
+        .unwrap();
+    assert_eq!(
+        (&reply.data["held_back"], &reply.data["not_checked"]),
+        (&json!(1), &json!(1))
+    );
+    let last = reply.text.unwrap().lines().last().unwrap().to_owned();
+    assert!(
+        last.starts_with("One work ") && last.contains("One title wasn’t sent"),
+        "{last}"
+    );
+}
+
+#[test]
+fn a_title_that_looks_like_a_path_is_not_sent_and_says_why() {
+    use crate::service::verification::{VerificationProblem as Problem, VerificationStatus as Status};
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let request = crate::VerifyRequest {
+        text: r"Moss, T. (2024). thesis\Ada\private.".into(),
+        online: true,
+        search: true,
+        related: None,
+    };
+    let rows = engine
+        .verify(&request, &Cancellation::default())
+        .unwrap()
+        .value
+        .citations;
+    assert_eq!(rows[0].problems, [Problem::LooksLikePath]);
+    assert_eq!(rows[0].status, Status::NotChecked);
+    assert!(rows[0].checked.is_empty());
+    // The author and year around it hide none.
+    let spaced = crate::VerifyRequest {
+        text: "Moss, T. (2024). my drafts/secret plan.pdf.\nMoss, T. (2023). drafts/Ada/private.pdf.\nMoss, T. (2022). drafts/Ada/private.pdf tomorrow. Invented Press.".into(),
+        ..request
+    };
+    let rows = engine.verify(&spaced, &Cancellation::default()).unwrap().value;
+    assert_eq!(rows.citations.len(), 3);
+    for row in rows.citations {
+        assert_eq!(row.problems, [Problem::LooksLikePath], "{}", row.citation);
+    }
+    // Nor does any other question put to a catalogue.
+    let http = engine.online_http(&Cancellation::default()).unwrap();
+    let mut url = http.endpoint("https://api.crossref.org/works").unwrap();
+    url.query_pairs_mut().append_pair("query.title", r"thesis\Ada\private");
+    assert_eq!(http.get(&url, "*/*").unwrap_err(), super::path());
+    assert!(server.requests.lock().unwrap().is_empty());
+}
+
+#[test]
 fn verify_searches_titles_only_when_asked_and_flags_retractions() {
     use crate::service::verification::{VerificationProblem as Problem, VerificationSource as Source};
     let server = Server::new();
@@ -2138,7 +2208,11 @@ fn an_addition_to_no_named_library_goes_to_the_one_open_library_that_takes_addit
     });
     let preview = dispatch(&engine, Method::AddLookup, add.clone());
     let place = preview["preview"]["changes"]["file"].as_str().unwrap();
-    assert_eq!(std::path::Path::new(place), made.canonicalize().unwrap());
+    assert_eq!(
+        // Windows keeps its temporary folder in the home folder, which is shown as `~`.
+        crate::settings::resolve_path(place, std::env::home_dir().as_deref()),
+        ibis_sources::plain_disk(&made.canonicalize().unwrap())
+    );
     let mut confirmed = add.clone();
     confirmed["confirm"] = preview["preview"]["changes"]["confirm"].clone();
     let added = dispatch(&engine, Method::AddLookup, confirmed);

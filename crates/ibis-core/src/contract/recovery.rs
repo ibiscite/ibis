@@ -251,7 +251,9 @@ impl EngineError {
                 ErrorReason::MissingFile | ErrorReason::LinkRefused => R::LocateFile,
                 ErrorReason::FileReadTimeout => R::Retry,
                 ErrorReason::OnlineOnlyFile => R::DownloadFile,
-                ErrorReason::FileChanging | ErrorReason::FilePermission => R::Retry,
+                ErrorReason::FileChanging | ErrorReason::FilePermission | ErrorReason::HighlightChanged => R::Retry,
+                ErrorReason::PdfChanged => R::Close,
+                ErrorReason::ProjectName => R::RenameProject,
                 ErrorReason::AppMissing | ErrorReason::NotIbis | ErrorReason::PageImagesUnavailable => R::UpgradeIbis,
                 ErrorReason::NoAnswer => R::Retry,
                 ErrorReason::SettingsReadTimeout
@@ -263,6 +265,7 @@ impl EngineError {
                 }
                 ErrorReason::OnlineNotFound
                 | ErrorReason::OnlineInput
+                | ErrorReason::OnlinePath
                 | ErrorReason::OnlineBib
                 | ErrorReason::OnlinePdf
                 | ErrorReason::ImportFormat => R::EditInput,
@@ -270,7 +273,7 @@ impl EngineError {
                 ErrorReason::AiAddingDisabled | ErrorReason::ZoteroAddAuthorization | ErrorReason::UploadSignIn => {
                     R::ReviewSettings
                 }
-                ErrorReason::AdditionDuplicate => R::SearchReferences,
+                ErrorReason::AdditionDuplicate | ErrorReason::ReferenceGone => R::SearchReferences,
                 ErrorReason::AdditionChanged => R::ReviewLibrary,
                 ErrorReason::NoLibraryChosen => R::ChooseLibrary,
                 ErrorReason::ZoteroSharingOff => R::OpenZoteroSharingHelp,
@@ -290,6 +293,7 @@ impl EngineError {
                 | ErrorReason::QuoteMultiplePages
                 | ErrorReason::QuoteNeedsPdf => R::EditInput,
                 ErrorReason::DestinationExists
+                | ErrorReason::DestinationChanged
                 | ErrorReason::DestinationUnwritable
                 | ErrorReason::DocumentCitations
                 | ErrorReason::NoDocumentCitations => R::EditInput,
@@ -307,6 +311,7 @@ impl EngineError {
                 | ErrorReason::StoreFailed => R::ReviewSettings,
                 ErrorReason::ZoteroWebUnfinished => R::Retry,
                 ErrorReason::SettingsInvalid => R::ReviewSettings,
+                ErrorReason::SettingsUnavailable => R::Retry,
             };
             return RecoveryInfo::new(&format!("reason-{}", name(reason)), recovery);
         }

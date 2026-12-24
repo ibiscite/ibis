@@ -8,9 +8,10 @@
 //! ignored when older than [`KEPT_FOR`].
 
 use super::session::PickerSession;
+use crate::delivered::Deliveries;
 use crate::{Engine, request};
-use ibis_core::contract::picker::PickerDetails;
-use ibis_core::contract::{ItemRef, PICKER_DRAFT_RETENTION_SECONDS};
+use ibis_core::contract::picker::{PickerDetails, PickerRow};
+use ibis_core::contract::{Fingerprint, ItemRef, PICKER_DRAFT_RETENTION_SECONDS};
 use ibis_os::atomic_file::AtomicFile;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -34,6 +35,12 @@ pub struct PickerDraft {
 impl PickerDraft {
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
+    }
+
+    /// Names this citation in the journal of deliveries, which holds no citation itself.
+    pub(crate) fn fingerprint(&self) -> Option<Fingerprint> {
+        let json = serde_json::to_vec(self).ok().filter(|_| !self.is_empty())?;
+        Some(Fingerprint::of_bytes(&json))
     }
 }
 
@@ -81,6 +88,14 @@ impl Drafts {
         AtomicFile::new(&self.path, &json)?.replace()
     }
 
+    /// The saved draft that may be offered again: not one that is in a document, or may be.
+    pub(super) fn unsent(&self, deliveries: &Deliveries) -> Option<(PickerDraft, Duration)> {
+        self.load().filter(|(draft, age)| {
+            let sent = |mark| deliveries.may_be_in_a_document(&mark, SystemTime::now() - *age);
+            !draft.fingerprint().is_some_and(sent)
+        })
+    }
+
     /// The saved draft, when there is a recent one Ibis wrote.
     pub fn load(&self) -> Option<(PickerDraft, Duration)> {
         if !fs::symlink_metadata(&self.path).ok()?.is_file() {
@@ -104,10 +119,24 @@ impl Drafts {
 pub struct PickerResume {
     pub(super) citation: PickerDraft,
     pub(super) query: String,
+    /// The next key replaces the search: nobody typed it in this opening.
+    pub(super) query_offered: bool,
     pub(super) highlight: Option<ItemRef>,
     pub(super) chosen: Option<ItemRef>,
+    pub(super) typed: Vec<super::session::Typed>,
     pub(super) dismissed_for: Option<Duration>,
     pub(super) destination: Option<ibis_core::destination::AppId>,
+}
+
+impl PickerResume {
+    /// What the search shows while the library is still being read. The rest waits for it.
+    pub(super) fn while_loading(&self) -> Self {
+        Self {
+            query: self.query.clone(),
+            typed: self.typed.clone(),
+            ..Self::default()
+        }
+    }
 }
 
 impl From<PickerDraft> for PickerResume {
@@ -119,36 +148,62 @@ impl From<PickerDraft> for PickerResume {
     }
 }
 
+/// A reference of the kept citation that the open library doesn't have, and its place there.
+#[derive(Clone)]
+pub(super) struct Missing {
+    place: usize,
+    item: ItemRef,
+    details: PickerDetails,
+}
+
 impl PickerSession {
-    /// The citation as a draft to save.
+    /// The citation as a draft to save, with what the open library doesn't have.
     pub fn draft(&self) -> PickerDraft {
+        let mut items: Vec<_> = self
+            .added()
+            .map(|(row, details)| (row.id.clone(), details.clone()))
+            .collect();
+        for missing in self.missing() {
+            let place = missing.place.min(items.len());
+            items.insert(place, (missing.item.clone(), missing.details.clone()));
+        }
         PickerDraft {
-            items: self
-                .added()
-                .map(|(row, details)| (row.id.clone(), details.clone()))
-                .collect(),
+            items,
             keep_order: self.keeps_order(),
             held: self.held_format().map(str::to_owned),
         }
     }
 
-    /// Take back a saved citation in a new opening and redraw. A reference
-    /// the open library no longer has is left out; the others are read afresh.
+    /// Take back a saved citation in a new opening and redraw. Each reference is
+    /// read afresh, a merged one where it went. One the open library doesn't
+    /// have stays in the draft, and the picker says so.
     pub(super) fn restore_citation(&mut self, engine: &Engine, draft: PickerDraft) {
-        let items = draft
-            .items
-            .into_iter()
-            .filter_map(|(id, details)| {
-                let item = engine
-                    .show(&request::ShowRequest {
-                        item: request::ItemSelector::Id(id),
-                    })
-                    .ok()?;
-                Some((super::row(&item, self.language(), self.choices().details)?, details))
-            })
-            .collect();
-        self.restored(items, draft.keep_order, draft.held);
+        let (mut found, mut missing) = (Vec::<(PickerRow, PickerDetails)>::new(), Vec::new());
+        for (place, (item, details)) in draft.items.into_iter().enumerate() {
+            let row = located(engine, &item)
+                .and_then(|item| {
+                    let item = request::ItemSelector::Id(item);
+                    engine.show(&request::ShowRequest { item }).ok()
+                })
+                .and_then(|item| super::row(&item, self.language(), self.choices().details));
+            match row {
+                // Two that became one are cited once.
+                Some(row) if found.iter().any(|(kept, with)| kept.id == row.id && *with == details) => {}
+                Some(row) => found.push((row, details)),
+                None => missing.push(Missing { place, item, details }),
+            }
+        }
+        self.restored(found, missing, draft.keep_order, draft.held);
     }
+}
+
+/// The reference `item` names in the open library today.
+pub(super) fn located(engine: &Engine, item: &ItemRef) -> Option<ItemRef> {
+    let snapshot = engine.snapshot().ok()?;
+    let row = snapshot
+        .resolve_record(item)
+        .or_else(|| snapshot.resolve_record(&engine.linked_reference(item)))?;
+    Some(row.object.id().clone())
 }
 
 fn now_ms() -> u64 {

@@ -135,15 +135,15 @@ fn picker_turn(params: &Value) -> bool {
         }
         Some(ShellMethod::Deliver) => p["intent"]["action"] == "return",
         Some(ShellMethod::DeliveryReceipt) => {
-            p["word_automation_denied"] != true
+            p["word"].is_null()
                 && serde_json::from_value(p["effect"].clone())
                     .is_ok_and(|effect| ibis_engine::picker::connection::held_effect(true, effect))
         }
         Some(ShellMethod::Act) => match p["intent"].as_str() {
             Some("enter") => p["run_action"] == false,
             Some(
-                "type" | "add" | "toggle-highlighted" | "move" | "highlight" | "clear-search" | "start-over"
-                | "use-format" | "details" | "remove",
+                "type" | "add" | "move" | "highlight" | "clear-search" | "start-over" | "use-format" | "details"
+                | "remove",
             ) => true,
             _ => false,
         },
@@ -179,7 +179,7 @@ fn handle(
             Ok(Value::Null)
         }
         (Some("POST"), Some("/pair")) => {
-            if json_body(reader, &request)? != json!({}) {
+            if json_body(reader, &request, protocol::MAX_REQUEST_BYTES)? != json!({}) {
                 return Err(denied());
             }
             let token = pairing
@@ -204,7 +204,7 @@ fn handle(
             if !pairing.accepts(origin, authorization).map_err(unreadable)? {
                 return Err(refuse("401 Unauthorized", "token"));
             }
-            let call = json_body(reader, &request)?;
+            let call = json_body(reader, &request, super::MAX_DOCUMENT_BYTES)?;
             // Reading the body can outlive a grant. Recheck before dispatch.
             if !pairing.accepts(origin, authorization).map_err(unreadable)? {
                 return Err(refuse("401 Unauthorized", "token"));
@@ -428,7 +428,7 @@ mod tests {
     fn size_and_framing_are_checked_before_allocating() {
         let raw = request("/pair", "", "{}");
         let send = |s: &str| send_request(s, &fresh().1, &Mutex::default());
-        let too_big = format!("Length: {}", protocol::MAX_REQUEST_BYTES + 1);
+        let too_big = format!("Length: {}", super::super::MAX_DOCUMENT_BYTES + 1);
         assert_eq!(send(&raw.replace("Length: 2", &too_big)), Err("size"));
         assert_eq!(
             send(&request("/pair", "Transfer-Encoding: chunked\r\n", "{}")),
@@ -451,7 +451,6 @@ mod tests {
         };
         for footnote in [false, true] {
             let steps = send(json!({"method":"placement", "params":{
-                "kind":"insert",
                 "at":{"selection":"caret","paragraph":{"text":"A"},"preceding":"A","outline":[]},
                 "insert":{"kind":"citation","code":"invented","footnote":footnote}
             }}))

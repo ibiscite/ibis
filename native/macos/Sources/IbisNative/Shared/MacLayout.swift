@@ -8,12 +8,10 @@ enum MacLayout {
     static let appIconWidth: CGFloat = 56
     static let initialHeight = DesignTokens.gapPage * 2
     static let popoverWidth = CGFloat(LayoutTokens.pickerFormatPopover)
-    /// The bird above Welcome's title, a step larger than About's.
-    static let welcomeMark = appIconWidth + 2 * DesignTokens.gapRelated
+    /// The bird in About.
+    static let aboutMark = appIconWidth + 2 * DesignTokens.gapRelated
     /// Welcome's preferred opening size.
     static let welcomeSize = CGSize(width: CGFloat(LayoutTokens.welcomeWidth), height: CGFloat(LayoutTokens.welcomeHeight))
-    /// The illustration on Welcome's light steps, the intro and the last.
-    static let welcomeHero = 2 * appIconWidth
     /// The bird's own colour, for Welcome's illustrations.
     static let welcomeInk = Color.ibisInk
     /// The soft wash of the bird's colour behind Welcome's hero.

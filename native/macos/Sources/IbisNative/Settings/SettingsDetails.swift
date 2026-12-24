@@ -191,11 +191,9 @@ struct SettingsDetailContents: View {
                 button
             }
         case let .toggle(action, on):
-            Toggle(label, isOn: Binding(get: { on }, set: { _ in
+            BareSwitch(label, isOn: Binding(get: { on }, set: { _ in
                 if let action { perform(action) }
             }))
-            .labelsHidden()
-            .toggleStyle(.switch)
             .disabled(action == nil)
         case let .choice(options, selected):
             Picker(label, selection: Binding(get: { selected }, set: { id in
@@ -211,6 +209,11 @@ struct SettingsDetailContents: View {
                 perform(.change(request: .enter(purpose: purpose, text: text), returnToParent: false))
             }
             .id(purpose)
+        case let .projectName(existing, title, name):
+            SettingsProjectName(label: label, title: title, name: name) { typed in
+                perform(.change(request: .nameProject(existing: existing, name: typed), returnToParent: existing != nil))
+            }
+            .id(name)
         }
     }
 
@@ -230,6 +233,7 @@ struct SettingsDetailContents: View {
         case let .openLink(url):
             if let url = URL(string: url) { NSWorkspace.shared.open(url) }
         case let .pickFile(purpose): model.pickFile(purpose)
+        case let .pickProjectFile(name): model.pickProjectFile(name)
         case let .installUserPath(directory): model.apply(.installCli(directory: directory))
         }
     }
@@ -277,6 +281,36 @@ private struct SettingsDetailEntry: View {
     }
 }
 
+private struct SettingsProjectName: View {
+    let label: String
+    let title: String
+    let name: String
+    let submit: (String) -> Void
+    @State private var text = ""
+
+    private var typed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        HStack {
+            TextField(label, text: $text)
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .frame(minWidth: 180)
+                .onSubmit(send)
+            Button(title, action: send)
+                .disabled(typed.isEmpty || typed == name)
+        }
+        .onAppear { text = name }
+    }
+
+    private func send() {
+        let typed = typed
+        guard !typed.isEmpty, typed != name else { return }
+        if name.isEmpty { text = "" }
+        submit(typed)
+    }
+}
+
 /// The About bird: a click makes it hop and tells one ibis fact, the next one each time.
 private struct AboutBird: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -290,7 +324,7 @@ private struct AboutBird: View {
             hops += 1
             showing = true
         } label: {
-            MacBrandMark(size: MacLayout.welcomeMark)
+            MacBrandMark(size: MacLayout.aboutMark)
                 .keyframeAnimator(initialValue: Hop(), trigger: hops) { mark, hop in
                     mark.rotationEffect(.degrees(hop.tilt), anchor: .bottom).offset(y: hop.lift)
                 } keyframes: { _ in

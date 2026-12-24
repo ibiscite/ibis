@@ -4,7 +4,8 @@
 use super::{Proposals, Target, WriteError, WriteProblem, bib};
 use crate::Cancellation;
 use crate::chosen::Chosen;
-use ibis_core::contract::Fingerprint;
+use ibis_core::contract::{Fingerprint, TextKind};
+use std::ops::Range;
 use std::path::Path;
 
 /// Manuscripts whose citations are plain text Ibis can rewrite in place.
@@ -22,52 +23,45 @@ pub(crate) fn target(path: &Path) -> Result<Target, WriteError> {
     Target::standing(Chosen::saved(path))
 }
 
-fn key_char(c: char) -> bool {
-    c.is_alphanumeric() || "_-:./+'".contains(c)
+/// Where a manuscript's text cites each key, read as the check that found the
+/// key reads it: never its words, comments or code.
+pub(crate) fn keys(path: &Path, text: &str, cancel: &Cancellation) -> Vec<Range<usize>> {
+    TextKind::of(path).map_or_else(Vec::new, |kind| {
+        ibis_core::syntax::manuscript::keys(kind, text, &|| cancel.is_cancelled())
+    })
 }
 
-/// `line` (counted from 1) with each whole `from` key written as `to`, or
-/// `None` when the line does not cite `from`.
-pub(crate) fn renamed_line(line: &str, from: &str, to: &str) -> Option<String> {
-    if from.is_empty() {
-        return None;
-    }
-    let mut out = String::with_capacity(line.len());
-    let mut rest = line;
-    let mut found = false;
-    while let Some(at) = rest.find(from) {
-        let before = rest[..at].chars().next_back();
-        let after = rest[at + from.len()..].chars().next();
-        let whole = before.is_none_or(|c| !key_char(c)) && after.is_none_or(|c| !key_char(c));
-        out.push_str(&rest[..at]);
-        out.push_str(if whole { to } else { from });
-        found |= whole;
-        rest = &rest[at + from.len()..];
-    }
-    out.push_str(rest);
-    found.then_some(out)
+/// One line with a key changed where it is cited.
+pub(crate) struct Renamed {
+    /// The line in the text, without its line break.
+    pub line: Range<usize>,
+    pub after: String,
+    /// Where on the line the first change is.
+    pub at: usize,
 }
 
-/// The manuscript's text with `from` written as `to` on `line`.
-pub(crate) fn renamed(text: &str, line: usize, from: &str, to: &str) -> Option<String> {
-    let mut out = String::with_capacity(text.len() + to.len());
-    let mut changed = false;
-    for (index, piece) in text.split_inclusive('\n').enumerate() {
-        if index + 1 == line {
-            let (body, end) = piece
-                .strip_suffix("\r\n")
-                .map(|body| (body, "\r\n"))
-                .or_else(|| piece.strip_suffix('\n').map(|body| (body, "\n")))
-                .unwrap_or((piece, ""));
-            let new = renamed_line(body, from, to)?;
-            out.push_str(&new);
-            out.push_str(end);
-            changed = true;
-        } else {
-            out.push_str(piece);
-        }
+/// `line` of `text` (counted from 1) with `to` for each `from` it cites, whose
+/// `keys` stand there. `None` when the line does not cite `from`.
+pub(crate) fn renamed(text: &str, keys: &[Range<usize>], line: usize, from: &str, to: &str) -> Option<Renamed> {
+    let mut lines = text.split_inclusive('\n');
+    let start: usize = lines.by_ref().take(line.checked_sub(1)?).map(str::len).sum();
+    let body = lines.next()?;
+    let body = body.strip_suffix('\n').unwrap_or(body);
+    let line = start..start + body.strip_suffix('\r').unwrap_or(body).len();
+    let mut cited = keys
+        .iter()
+        .filter(|key| line.start <= key.start && key.end <= line.end && &text[(*key).clone()] == from)
+        .peekable();
+    let at = cited.peek()?.start - line.start;
+    let mut after = String::with_capacity(line.len() + to.len());
+    let mut done = line.start;
+    for key in cited {
+        after.push_str(&text[done..key.start]);
+        after.push_str(to);
+        done = key.end;
     }
-    changed.then_some(out)
+    after.push_str(&text[done..line.end]);
+    Some(Renamed { line, after, at })
 }
 
 /// Write `from` as `to` on `line` of the manuscript, keeping the earlier
@@ -87,7 +81,9 @@ pub(crate) fn rename_key(
     if Fingerprint::of_bytes(before.as_bytes()) != *original {
         return Err(WriteProblem::Changed.into());
     }
-    let after = renamed(&before, line, from, to).ok_or(WriteProblem::Changed)?;
+    let change = renamed(&before, &keys(path, &before, cancel), line, from, to).ok_or(WriteProblem::Changed)?;
+    let mut after = before.clone();
+    after.replace_range(change.line, &change.after);
     bib::replace(store, &target, &before, &after, cancel)
 }
 
@@ -101,34 +97,48 @@ pub(crate) fn undo(
     let target = target(path)?;
     let _lock = store.lock()?;
     let current = bib::read(path)?;
-    let backup = store.latest_backup(&target, &current)?.ok_or(WriteProblem::Changed)?;
-    let before = bib::read(&backup)?;
-    if bib::token(&backup, &before, &current) != *token {
-        return Err(WriteProblem::Changed.into());
-    }
-    bib::replace(store, &target, &current, &before, cancel).map(|_| ())
+    let (backup, before, ()) = store.replaced_by(&target, |backup, before| {
+        (bib::token(backup, before, &current) == *token).then_some(())
+    })?;
+    bib::put_back(store, &target, &current, &backup, &before, cancel)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn change(name: &str, text: &str, line: usize, to: &str) -> Option<String> {
+        let keys = keys(Path::new(name), text, &Cancellation::default());
+        let change = renamed(text, &keys, line, "lantern2025", to)?;
+        assert!(change.after[change.at..].starts_with(to));
+        let mut after = text.to_owned();
+        after.replace_range(change.line, &change.after);
+        Some(after)
+    }
+
     #[test]
-    fn only_whole_keys_on_the_named_line_are_renamed() {
+    fn only_the_cited_key_on_the_named_line_is_renamed() {
+        // In Markdown a paragraph is one line, words and citations alike.
+        let text = "The lantern2025 file, [see lantern2025 in @lantern2025; @{lantern2025}] `@lantern2025`.\r\n[@lantern2025]\n";
         assert_eq!(
-            renamed_line(r"see \cite{lantern2025, vale2026}", "lantern2025", "lantern2026").as_deref(),
-            Some(r"see \cite{lantern2026, vale2026}")
+            change("a.md", text, 1, "x").as_deref(),
+            Some("The lantern2025 file, [see lantern2025 in @x; @{x}] `@lantern2025`.\r\n[@lantern2025]\n")
         );
-        assert_eq!(renamed_line("[@lantern2025a]", "lantern2025", "x"), None);
+        assert_eq!(change("a.md", text, 3, "x"), None);
+        assert_eq!(change("a.md", "The lantern2025 file [@lantern2025a].", 1, "x"), None);
         assert_eq!(
-            renamed_line("[@lantern2025]; @lantern2025", "lantern2025", "x").as_deref(),
-            Some("[@x]; @x")
+            change(
+                "a.tex",
+                r"\label{lantern2025} \cite{lantern2025, vale2026} % lantern2025",
+                1,
+                "lantern2026"
+            )
+            .as_deref(),
+            Some(r"\label{lantern2025} \cite{lantern2026, vale2026} % lantern2025")
         );
-        let text = "first [@a]\r\nsecond [@a]\n";
         assert_eq!(
-            renamed(text, 2, "a", "b").as_deref(),
-            Some("first [@a]\r\nsecond [@b]\n")
+            change("a.typ", "lantern2025 @lantern2025 #cite(<lantern2025>)", 1, "x").as_deref(),
+            Some("lantern2025 @x #cite(<x>)")
         );
-        assert_eq!(renamed(text, 3, "a", "b"), None);
     }
 }

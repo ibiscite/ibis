@@ -167,9 +167,10 @@ typealias PreviewAction = PreviewWireAction
 typealias PreviewEffect = PreviewWireEffect
 
 struct PreviewFailure: Error {
-    let error: String
+    let message: String
+    let noPdf: Bool
     let title: String
-    let recoveryUri: String?
+    let recovery: PreviewWireRecovery?
     let retry: Bool
 }
 
@@ -187,8 +188,8 @@ struct PreviewClient: Sendable {
     }
 
     private static func check(_ reply: PreviewWireReply) throws -> PreviewWireReply {
-        if case .failure(let error, let recoveryUri, let retry, let title) = reply {
-            throw PreviewFailure(error: error, title: title, recoveryUri: recoveryUri, retry: retry)
+        if case .failure(let message, let noPdf, let recovery, let retry, let title) = reply {
+            throw PreviewFailure(message: message, noPdf: noPdf, title: title, recovery: recovery, retry: retry)
         }
         if case .cancelled = reply { throw CancellationError() }
         return reply

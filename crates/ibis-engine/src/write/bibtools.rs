@@ -9,7 +9,7 @@
 pub use super::files::RenamedFile;
 pub use super::saved::FreePdf;
 use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib, files, saved};
-use crate::chosen::{Chosen, NamedByApp};
+use crate::chosen::Chosen;
 use crate::request::{BibRequest, EntryFields, KeyPattern, PersonName};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
@@ -186,7 +186,7 @@ fn name(path: &Path) -> String {
 }
 
 /// Names exactly this change to this file.
-pub(super) fn confirm(path: &Path, before: &str, after: &str) -> Fingerprint {
+pub(crate) fn confirm(path: &Path, before: &str, after: &str) -> Fingerprint {
     bib::token(path, before, after)
 }
 
@@ -427,7 +427,7 @@ fn key_findings(path: &Path, text: &str) -> Vec<Finding> {
         .map(|(key, fields)| Finding {
             code: FindingCode::KeyPattern,
             line: None,
-            with: style.key(&fields, |_| false).into_iter().collect(),
+            with: vec![style.key(&fields, |_| false)],
             key: Some(key),
             field: None,
         })
@@ -451,10 +451,7 @@ fn renames(path: &Path, file: &BibFile<'_>, style: KeyStyle) -> Result<Vec<(Stri
     }
     let mut renames = Vec::new();
     for (key, fields) in pending {
-        let new = style
-            .key(fields, |candidate| taken.contains(&candidate.to_lowercase()))
-            .ok_or(WriteProblem::NoFreeKey)
-            .map_err(|_| bad_input())?;
+        let new = style.key(fields, |candidate| taken.contains(&candidate.to_lowercase()));
         taken.insert(new.to_lowercase());
         if new != key {
             renames.push((key, new));
@@ -602,12 +599,11 @@ fn readable<'t>(path: &Path, text: &'t str, skipped: &mut Vec<Skipped>) -> std::
 }
 
 impl Engine {
-    /// [`BibRequest::Check`] for a path an AI app names, by the rule of
-    /// [`Engine::named_by_app`].
-    pub fn check_named_bib(&self, path: &NamedByApp, cancel: &Cancellation) -> Result<Vec<Finding>, EngineError> {
+    /// The bytes of the `.bib` a request names, and where they were read.
+    pub(crate) fn asked_bib(&self, path: &Path, cancel: &Cancellation) -> Result<(PathBuf, Vec<u8>), EngineError> {
         cancel.check()?;
-        bib_path(path.as_named())?;
-        let (path, chosen) = self.named_by_app(path);
+        let (path, chosen) = self.asked(path)?;
+        let path = bib_path(&path)?;
         let bytes = if chosen {
             read_bytes(&path)?
         } else {
@@ -625,7 +621,7 @@ impl Engine {
             })?
         };
         cancel.check()?;
-        Ok(findings(&path, &bytes))
+        Ok((path, bytes))
     }
 
     /// Answer one [`BibRequest`].
@@ -633,9 +629,9 @@ impl Engine {
         cancel.check()?;
         match request {
             BibRequest::Check { path } => {
-                let path = bib_path(path)?;
+                let (path, bytes) = self.asked_bib(path, cancel)?;
                 Ok(BibResult::Checked {
-                    findings: findings(&path, &read_bytes(&path)?),
+                    findings: findings(&path, &bytes),
                 })
             }
             BibRequest::Undo { path, token } => {
@@ -1319,6 +1315,67 @@ mod tests {
         assert_eq!(read("refs.bib").as_deref(), Some(LINKED));
         assert_eq!(read("papers/scan_001.pdf").as_deref(), Some("atlas"));
         assert_eq!(read("papers/Lee 2026 - An Invented Atlas 2.pdf"), None);
+    }
+
+    #[test]
+    fn several_changes_are_undone_one_after_another() {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let dir = real(&dir);
+        let path = dir.join("refs.bib");
+        let entry = |file: &str| format!("@article{{lee2026,\n  title = {{Atlas}},\n  file = {{{file}}},\n}}\n");
+        let texts = [
+            entry("scan.pdf"),
+            format!("% first\n{}", entry("scan.pdf")),
+            format!("% first\n{}", entry("Atlas.pdf")),
+            format!("% first\n{}", entry("Atlas.pdf;free.pdf")),
+            format!("% first, fourth\n{}", entry("Atlas.pdf;free.pdf")),
+            format!("% first, fourth, last\n{}", entry("Atlas.pdf;free.pdf")),
+        ];
+        std::fs::write(&path, &texts[0]).unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(dir.join("scan.pdf"), "atlas").unwrap_or_else(|error| panic!("{error}"));
+        let free = tempfile::NamedTempFile::new_in(&dir).unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(free.path(), "free").unwrap_or_else(|error| panic!("{error}"));
+        let renamed = [RenamedFile {
+            key: "lee2026".into(),
+            from: "scan.pdf".into(),
+            to: "Atlas.pdf".into(),
+        }];
+        let saved = FreePdf {
+            key: "lee2026".into(),
+            url: String::new(),
+            to: "free.pdf".into(),
+            version: None,
+            license: None,
+        };
+        let store = Proposals::beside(&dir.join("settings.json"));
+        let cancel = Cancellation::default();
+        let alongside = [
+            Alongside::Renamed(&[]),
+            Alongside::Renamed(&renamed),
+            Alongside::Saved(vec![(saved, free)]),
+            Alongside::Renamed(&[]),
+            Alongside::Renamed(&[]),
+        ];
+        let undos: Vec<_> = texts
+            .windows(2)
+            .zip(alongside)
+            .map(|(pair, alongside)| {
+                write(&store, &path, &pair[0], &pair[1], false, alongside, &cancel)
+                    .unwrap_or_else(|error| panic!("{error:?}"))
+            })
+            .collect();
+        for (at, undo) in undos.iter().enumerate().rev() {
+            // An earlier change waits for the later one to be undone.
+            if let Some(earlier) = at.checked_sub(1) {
+                assert!(bib::undo(&store, &path, &undos[earlier], &cancel).is_err());
+            }
+            bib::undo(&store, &path, undo, &cancel).unwrap_or_else(|error| panic!("{at}: {error:?}"));
+            assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), texts[at]);
+            assert_eq!(dir.join("free.pdf").exists(), at > 2);
+            assert_eq!(dir.join("Atlas.pdf").exists(), at > 1);
+            assert_eq!(dir.join("scan.pdf").exists(), at <= 1);
+            assert!(bib::undo(&store, &path, undo, &cancel).is_err());
+        }
     }
 
     #[test]

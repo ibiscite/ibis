@@ -1,7 +1,7 @@
 //! Classify a single reference before deciding what, if anything, goes online.
 use super::{
     LookupRequest, http, input, legal, lookup_arxiv, lookup_crossref, lookup_open_library, lookup_openalex,
-    lookup_pubmed, lookup_websites, lookup_wikidata, normalize_record, software,
+    lookup_pubmed, lookup_websites, lookup_wikidata, normalize_record, path, place, software,
 };
 use crate::service::reading::Said;
 use crate::{Cancellation, Engine};
@@ -19,12 +19,13 @@ pub(crate) fn accepts_text(text: &str) -> bool {
     let text = text.trim_start_matches('\u{feff}').trim();
     text.len() <= MAX_INPUT
         && (pasted_format(text).is_some()
-            || software::parse(text).is_some()
-            || lookup_wikidata::parse(text).is_some()
-            || parse_lookup(text).is_some()
-            || web_address(text).is_some()
-            || search_text(text)
-            || crate::service::verification::is_reference(text))
+            || !place::is(text)
+                && (software::parse(text).is_some()
+                    || lookup_wikidata::parse(text).is_some()
+                    || parse_lookup(text).is_some()
+                    || web_address(text).is_some()
+                    || search_text(text)
+                    || crate::service::verification::is_reference(text)))
 }
 
 // A supplied page keeps its exact path and fragment. Bare identifiers without
@@ -58,7 +59,7 @@ fn search_text(text: &str) -> bool {
         && text.len() <= 512
         && text.chars().any(char::is_alphabetic)
         && !text.contains("://")
-        && !text.starts_with(['/', '\\', '~', '>', ':'])
+        && !text.starts_with(['>', ':'])
         && !text.starts_with("www.")
         && !text.chars().any(|c| c.is_control() && !c.is_whitespace())
         && !["doi:", "isbn:", "pmid:", "arxiv:", "wikidata:"].iter().any(|prefix| {
@@ -75,6 +76,12 @@ pub(crate) fn named(
     cancel: &Cancellation,
 ) -> Result<Option<(Value, Option<String>)>, EngineError> {
     let text = request.identifier.trim_start_matches('\u{feff}').trim();
+    if let Some(cff) = &request.cff {
+        if !text.is_empty() || request.pdf.is_some() {
+            return Err(input());
+        }
+        return software::cff_file(cff).map(|record| Some((record, None)));
+    }
     if let Some(pdf) = &request.pdf {
         if !text.is_empty() {
             return Err(input());
@@ -88,17 +95,16 @@ pub(crate) fn named(
     if let Some(format) = pasted_format(text) {
         return pasted(format, text).map(|record| Some((record, None)));
     }
+    if place::is(text) {
+        return Err(path());
+    }
     if let Some(found) = catalogue(engine, text, cancel) {
         cancel.check()?;
         return found.map(|record| Some((record, None)));
     }
     // Before identifiers and links: a Zenodo DOI or a GitHub link names software.
-    if let Some(source) = software::parse(text) {
-        let record = match source {
-            software::Source::Cff(path) => software::cff_file(&path)?,
-            software::Source::Package { name, read } => read(&engine.online_http(cancel)?, &name)?,
-        };
-        return Ok(Some((record, None)));
+    if let Some(software::Package { name, read }) = software::parse(text) {
+        return read(&engine.online_http(cancel)?, &name).map(|record| Some((record, None)));
     }
     if let Some(digits) = lookup_openalex::id(text) {
         return lookup_openalex::by_id(&engine.online_http(cancel)?, digits).map(Some);
@@ -136,6 +142,7 @@ pub(crate) fn record(
     if let Some(found) = crate::service::verification::pasted_reference(engine, text, cancel) {
         return found.map(|record| (record, None));
     }
+    place::may_leave(text)?;
     if !search_text(text) || legal::is_bare(text) {
         return Err(input());
     }
@@ -390,5 +397,67 @@ impl http::Http {
             "pmid" => lookup_pubmed::record(self, &id.value, cancel),
             _ => Err(input()),
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_path_is_never_sent_whichever_system_it_is_from() {
+    let engine = Engine::new().unwrap();
+    let ask = |text: &str| {
+        let request = LookupRequest {
+            related: None,
+            identifier: text.into(),
+            pdf: None,
+            cff: None,
+            style: None,
+        };
+        // Online actions are off, so whatever is about to be sent says that instead.
+        record(&engine, &request, &Cancellation::default()).unwrap_err()
+    };
+    for path in [
+        r"C:\Users\ada\thesis\CITATION.cff",
+        r"c:\Users\ada\secret plan.pdf",
+        "C:/Users/ada/CITATION.cff",
+        r#""C:\Users\ada\secret plan.pdf""#,
+        r"\\server\ada\secret plan",
+        "//server/ada/secret plan",
+        "/home/ada/secret plan",
+        "/home/ada/10.1234/secret.pdf",
+        "'/Users/ada/secret plan.pdf'",
+        "~/secret plan",
+        r"~\secret plan",
+        "~ada/secret plan",
+        "./secret plan",
+        "../ada/secret plan",
+        "file:///home/ada/secret%20plan.pdf",
+        "file:///home/ada/10.1234/secret.pdf",
+        "FILE://server/ada/secret.pdf",
+        "<file:///C:/Users/ada/secret.pdf>",
+        "file:/home/ada/secret.pdf",
+        "project/CITATION.cff",
+        "CITATION.cff",
+        "my thesis/secret plan.pdf",
+        r"thesis\refs.bib",
+        r"thesis\Ada\private.txt",
+        "Vale, A. (2020). C:/Users/ada/secret plan. Invented Press.",
+        r"open C:\Users\ada\secret now",
+        "open /home/ada/secret now",
+        "open file:///home/ada/secret now",
+        "secret plan\n/home/ada/secret plan",
+    ] {
+        assert_eq!(ask(path), super::path(), "{path}");
+    }
+    for asked in [
+        "Invented lanterns",
+        "TCP/IP and other lanterns",
+        "Lanterns and/or tides, 1931/32",
+        "A history of the .bib and .pdf file",
+        "10.1234/secret.pdf",
+        "https://example.org/home/ada/lanterns.pdf",
+        "C: a language for lanterns",
+    ] {
+        assert_eq!(ask(asked), super::off(), "{asked}");
+        assert!(accepts_text(asked), "{asked}");
     }
 }

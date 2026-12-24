@@ -14,8 +14,9 @@ use crate::{Defaults, Failure};
 use clap::{Arg, ArgMatches, Command};
 use ibis_core::contract::{EngineError, ErrorCode, ExitCode};
 use ibis_engine::libreoffice::{State, Status, status};
-use ibis_engine::{CitationPlace, Engine, FieldsApp, MoveStep, libreoffice, protocol};
+use ibis_engine::{CitationPlace, Engine, FieldsApp, MoveStep, WordInsertion, citation_spaces, libreoffice, protocol};
 use serde_json::{Value, json};
+use std::cell::RefCell;
 use std::io::{BufRead, Write};
 
 pub(super) fn command() -> Command {
@@ -38,6 +39,7 @@ pub(super) fn command() -> Command {
                 .subcommand(Command::new("restyle"))
                 .subcommand(Command::new("locator"))
                 .subcommand(Command::new("refresh").about("Every citation and bibliography brought up to date"))
+                .subcommand(Command::new("restore").about("The same, also what the person changed by hand"))
                 .subcommand(Command::new("refresh-library").about("The same, with details from the current library"))
                 .subcommand(Command::new("to-word").about("Citations as Word's fields, while Writer saves a Word file"))
                 .subcommand(Command::new("to-writer").about("Citations from a Word file as Writer's own marks")),
@@ -64,6 +66,7 @@ pub(super) fn run(
             Ok(ExitCode::Ok)
         }
         Some(("edit", edit)) => {
+            let output = RefCell::new(output);
             let (name, params) = edit.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
             let answer = change(
                 engine,
@@ -73,7 +76,7 @@ pub(super) fn run(
                 params,
                 &mut Writer {
                     input,
-                    output,
+                    output: &output,
                     placed: None,
                 },
             );
@@ -81,7 +84,7 @@ pub(super) fn run(
                 Ok(outcome) => json!({ "done": outcome }),
                 Err(problem) => json!({ "failed": sentence(problem) }),
             };
-            protocol::write_frame(output, &line).map_err(|_| EngineError::new(ErrorCode::Internal))?;
+            protocol::write_frame(*output.borrow_mut(), &line).map_err(|_| EngineError::new(ErrorCode::Internal))?;
             Ok(if answer.is_ok() {
                 ExitCode::Ok
             } else {
@@ -150,10 +153,10 @@ fn change(
                 })
                 .collect();
             // The list starts on the document's own style, so Apply alone changes nothing.
-            let current = writer.read()?.prefs.map(|prefs| {
-                let current = ibis_engine::Field::document_style(&prefs, FieldsApp::Libreoffice);
-                choices.iter().position(|(_, style)| Some(style) == current.as_ref())
-            });
+            let snapshot = writer.read()?;
+            let codes = snapshot.fields.iter().map(|field| field.code.as_str());
+            let current = ibis_engine::Field::document_style(FieldsApp::Libreoffice, snapshot.prefs.as_deref(), codes)
+                .map(|current| choices.iter().position(|(_, style)| *style == current));
             let index = writer.choose(
                 "step-restyle",
                 "style",
@@ -170,7 +173,20 @@ fn change(
         _ => Edit::Refresh,
     };
     let libraries = Libraries::new(engine, matches, defaults);
-    let mut fields = |request: &ibis_engine::FieldsRequest| libraries.fields(request);
+    let output = writer.output;
+    let mut fields = |request: &ibis_engine::FieldsRequest| {
+        let mut request = request.clone();
+        if name == "restore" {
+            for field in &mut request.fields {
+                field.set = field.corrected().then_some(ibis_engine::FieldSet::Restore);
+            }
+        }
+        // Nobody to hear it is no reason to stop.
+        let mut moved = |done, total| {
+            let _ = protocol::write_frame(&mut *output.borrow_mut(), &json!({ "moved": [done, total] }));
+        };
+        libraries.fields(&request, &mut moved).map_err(|_| Problem::Engine)
+    };
     document::run_in(
         writer,
         FieldsApp::Libreoffice,
@@ -184,7 +200,8 @@ fn change(
 /// The open Writer document, through the add-on on the other end of the pipes.
 struct Writer<'a, R, W> {
     input: &'a mut R,
-    output: &'a mut W,
+    /// Shared with the word of how far the citations are.
+    output: &'a RefCell<W>,
     /// The empty field placed for this command, where the cursor goes after.
     placed: Option<String>,
 }
@@ -245,15 +262,15 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
     }
 
     fn ask(&mut self, request: Value) -> Result<Value, Problem> {
-        protocol::write_frame(self.output, &request).map_err(|_| Problem::Word(None))?;
+        protocol::write_frame(&mut *self.output.borrow_mut(), &request).map_err(|_| Problem::Word(None))?;
         let mut reply = protocol::read_response_frame(self.input)
             .ok()
             .flatten()
             .ok_or(Problem::Word(None))?;
         match reply.get("error").and_then(Value::as_str) {
-            Some(key @ ("selection" | "paragraph" | "field-changed" | "cancelled" | "read-only")) => {
-                Err(Problem::Refused(key.into()))
-            }
+            Some(
+                key @ ("selection" | "not-in-citation" | "paragraph" | "field-changed" | "cancelled" | "read-only"),
+            ) => Err(Problem::Refused(key.into())),
             Some(_) => Err(Problem::Word(None)),
             None => reply.get_mut("result").map(Value::take).ok_or(Problem::Word(None)),
         }
@@ -277,15 +294,32 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
         Ok(Snapshot::new("writer".to_owned(), pieces, fields))
     }
 
-    fn placeholder(&mut self, code: &str, footnote: bool, heading: Option<&str>) -> Result<String, Problem> {
-        let name = code.trim().trim_start_matches("ADDIN ");
-        let placed = self.ask(json!({
-            "action": "placeholder",
-            "name": name,
-            "bibliography": name.starts_with("ZOTERO_BIBL"),
-            "footnote": footnote,
-            "heading": heading,
-        }))?;
+    fn placeholder(&mut self, insert: WordInsertion) -> Result<String, Problem> {
+        let name = |code: &str| code.trim().trim_start_matches("ADDIN ").to_owned();
+        let placed = match insert {
+            WordInsertion::Bibliography { code, heading } => json!({
+                "action": "placeholder",
+                "name": name(&code),
+                "bibliography": true,
+                "footnote": false,
+                "heading": heading,
+            }),
+            WordInsertion::Citation { code, footnote, raised } => {
+                let before = self.ask(json!({ "action": "preceding" }))?;
+                let after = self.ask(json!({ "action": "following" }))?;
+                let text = |beside: &Value| beside.as_str().unwrap_or_default().to_owned();
+                let (space, space_after) = citation_spaces(&text(&before), &text(&after), raised);
+                json!({
+                    "action": "placeholder",
+                    "name": name(&code),
+                    "bibliography": false,
+                    "footnote": footnote,
+                    "space": space,
+                    "space_after": space_after,
+                })
+            }
+        };
+        let placed = self.ask(placed)?;
         let id = placed.as_str().ok_or(Problem::Word(None))?.to_owned();
         self.placed = Some(id.clone());
         Ok(id)
@@ -326,15 +360,21 @@ fn sentence(problem: &Problem) -> String {
         Problem::Refused(reason)
             if matches!(
                 reason.as_str(),
-                "selection" | "paragraph" | "field-changed" | "cancelled" | "read-only" | "no-citation"
+                "selection"
+                    | "not-in-citation"
+                    | "paragraph"
+                    | "field-changed"
+                    | "cancelled"
+                    | "read-only"
+                    | "no-citation"
             ) =>
         {
             reason.clone()
         }
-        Problem::Word(_) | Problem::ChangeUnconfirmed => "unfinished".to_owned(),
         Problem::NoDocument => "open-first".to_owned(),
         Problem::Changed | Problem::Switched => "field-changed".into(),
         Problem::Refused(reason) => format!("refusal-{reason}"),
-        _ => "unfinished".into(),
+        // The add-on takes back whatever a stopped edit had changed.
+        _ => "failed".into(),
     }
 }

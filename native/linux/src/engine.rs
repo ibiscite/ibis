@@ -132,6 +132,8 @@ pub enum Turn {
     SetEditorEndpoint(bool),
     /// Where the person writes, from Welcome; the first that takes keys sets the key format.
     ChooseWritingPlaces(Vec<ibis_core::contract::settings::WritingPlace>),
+    /// Welcome's Recommended switch, and Open at Login as the desktop has it.
+    UseRecommended(bool, bool),
     SetUnpaywallEmail(Option<String>),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
@@ -143,6 +145,7 @@ pub enum Turn {
     NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
     ChooseZotero,
+    UseMyLibrary,
     RestoreNightly,
     Discover,
     Edit(PickerIntent),
@@ -256,6 +259,10 @@ impl Stream {
                 .request_settings_change(&SettingsChangeRequest::ChooseWritingPlaces { places })
                 .map(Box::new)
                 .map(Reply::Settings),
+            Turn::UseRecommended(on, login) => self
+                .request_settings_change(&SettingsChangeRequest::UseRecommended { on, login })
+                .map(Box::new)
+                .map(Reply::Settings),
             Turn::SetUnpaywallEmail(email) => self
                 .request_settings_change(&SettingsChangeRequest::SetUnpaywallEmail { email })
                 .map(Box::new)
@@ -279,10 +286,6 @@ impl Stream {
                 .request_settings_change(&SettingsChangeRequest::PauseAi { paused })
                 .map(Box::new)
                 .map(Reply::Settings),
-            Turn::UndoReset(token) => self
-                .request_settings_change(&SettingsChangeRequest::UndoReset { token })
-                .map(Box::new)
-                .map(Reply::Settings),
             Turn::InputUsed(action, mouse) => self.act(&PickerIntent::InputUsed { action, mouse }),
             Turn::NoticeShown(opening, prompt) => self.act(&PickerIntent::NoticeFeedback {
                 opening,
@@ -295,11 +298,18 @@ impl Stream {
                 self.previous_zotero = result.previous_nightly_zotero.is_some();
                 Ok(Reply::Settings(Box::new(result)))
             }
-            Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::RestoreNightly => {
+            // Undo can bring back another library, so the picker opens it here too.
+            Turn::ChooseLibrary(_)
+            | Turn::ChooseZotero
+            | Turn::UseMyLibrary
+            | Turn::RestoreNightly
+            | Turn::UndoReset(_) => {
                 let request = match turn {
                     Turn::ChooseLibrary(file) => SettingsChangeRequest::ChooseFile { file },
                     Turn::ChooseZotero => SettingsChangeRequest::ChooseZotero {},
+                    Turn::UseMyLibrary => SettingsChangeRequest::UseMyLibrary {},
                     Turn::RestoreNightly => SettingsChangeRequest::RestoreNightly {},
+                    Turn::UndoReset(token) => SettingsChangeRequest::UndoReset { token },
                     _ => unreachable!(),
                 };
                 let saved = self.request_settings_change(&request)?;
@@ -423,11 +433,13 @@ impl Stream {
         })
     }
 
-    /// The Library page the window starts on with no document.
-    pub fn home_overview(&mut self, library_file: Option<String>) -> io::Result<HomeLibraryOverview> {
+    /// The Library page the window starts on with no document. `again` asks
+    /// what a read the last one spoke of has found.
+    pub fn home_overview(&mut self, library_file: Option<String>, again: bool) -> io::Result<HomeLibraryOverview> {
         self.request_home_overview(&HomeOverviewRequest {
             language: catalogue::language(),
             library_file,
+            again,
         })
     }
 
@@ -436,8 +448,7 @@ impl Stream {
         append: &ibis_core::contract::picker::ProjectAppendUndo,
     ) -> io::Result<ibis_core::contract::picker::ProjectUndoResult> {
         self.request_picker_project_undo(&ibis_core::contract::picker::ProjectUndoRequest {
-            project: append.project.clone(),
-            token: append.token.clone(),
+            append: append.clone(),
             language: catalogue::language(),
         })
     }

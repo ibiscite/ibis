@@ -125,7 +125,7 @@ def picture(window, out, appearance, state):
 
 
 def capture_welcome(desktop, pid, out, appearance):
-    """Capture the three steps of the optional Welcome guide."""
+    """Capture the four steps of the optional Welcome guide, before and after practice."""
     title = check.say("onboarding-title")
     welcome = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME),
                          "the Welcome window did not open")
@@ -133,12 +133,36 @@ def capture_welcome(desktop, pid, out, appearance):
         lambda: check.output("xdotool", "search", "--all", "--onlyvisible", "--pid", str(pid), "--name", f"^{title}$"),
         "the Welcome X11 window did not map").splitlines()[0]
     check.output("xdotool", "windowactivate", "--sync", window)
-    for page, next_step in enumerate(("settings-welcome-try-citation", "settings-welcome-skip-practice", "settings-welcome-finish"), 1):
-        progress = check.say("onboarding-progress", value=str(page), count="3")
+
+    def step(page, heading):
+        progress = check.say("onboarding-progress", value=str(page), count="4")
         check.wait(lambda: check.named(welcome, progress), f"Welcome did not reach step {page}")
-        picture(window, out, appearance, "welcome" if page == 1 else f"welcome-{page}")
-        if page < 3:
-            check.click(welcome, check.say(next_step))
+        check.wait(lambda: check.named(welcome, check.say(heading)), f"Welcome did not show step {page}")
+
+    step(1, "onboarding-title")
+    check.wait(lambda: check.named(welcome, check.say("choice-library-file")), "Welcome did not list the ways to a library")
+    picture(window, out, appearance, "welcome")
+    check.click(welcome, check.say("settings-welcome-try-citation"))
+    step(2, "settings-welcome-try-title")
+    picture(window, out, appearance, "welcome-2")
+    check.try_practice(desktop, welcome)
+    check.key("Return")
+    check.wait(lambda: check.named(welcome, check.say("settings-welcome-try-done")), "the practice citation did not land")
+    check.wait(lambda: not check.showing_picker(desktop), "the practice picker stayed open")
+    check.output("xdotool", "windowactivate", "--sync", window)
+    picture(window, out, appearance, "welcome-2-done")
+    check.press(welcome, "settings-welcome-moves-title")
+    check.wait(lambda: check.named(welcome, check.say("settings-welcome-tip-several")), "the other moves did not show")
+    picture(window, out, appearance, "welcome-2-more")
+    check.click(welcome, check.say("onboarding-next"))
+    step(3, "settings-welcome-writing-title")
+    picture(window, out, appearance, "welcome-3")
+    check.press(welcome, "settings-welcome-writing-word")
+    check.wait(lambda: check.named(welcome, check.say("settings-welcome-writing-word-line")), "Welcome did not follow the choice")
+    picture(window, out, appearance, "welcome-3-word")
+    check.click(welcome, check.say("onboarding-next"))
+    step(4, "settings-welcome-settings-title")
+    picture(window, out, appearance, "welcome-4")
 
 
 def open_format_chooser(frame, query, citation):
@@ -702,7 +726,7 @@ def capture(binary, scenario, appearance, out):
                 elif scenario in (HOME_CITED, SETTINGS_CITATION_HISTORY):
                     window, frame = open_home(binary, environment, app, window, desktop)
                     check.output("xdotool", "windowactivate", "--sync", window)
-                    check.key("ctrl+2")
+                    check.key("ctrl+3")
                     check.wait(lambda: check.named(frame, "Writing Desk") and check.named(frame, CITED_TITLE),
                                "Cited did not show the saved reference under its editor")
                     check.wait(lambda: check.named(frame, check.say("home-export-references")),

@@ -638,6 +638,18 @@
               "type": "string"
             },
             {
+              "const": "pdf-changed",
+              "type": "string"
+            },
+            {
+              "const": "project-name",
+              "type": "string"
+            },
+            {
+              "const": "highlight-changed",
+              "type": "string"
+            },
+            {
               "const": "file-permission",
               "type": "string"
             },
@@ -675,6 +687,14 @@
             },
             {
               "const": "online-limited",
+              "type": "string"
+            },
+            {
+              "const": "online-path",
+              "type": "string"
+            },
+            {
+              "const": "reference-gone",
               "type": "string"
             },
             {
@@ -778,6 +798,10 @@
               "type": "string"
             },
             {
+              "const": "destination-changed",
+              "type": "string"
+            },
+            {
               "const": "destination-unwritable",
               "type": "string"
             },
@@ -827,6 +851,10 @@
             },
             {
               "const": "settings-invalid",
+              "type": "string"
+            },
+            {
+              "const": "settings-unavailable",
               "type": "string"
             }
           ]
@@ -2574,6 +2602,18 @@
               "type": "string"
             },
             {
+              "const": "pdf-changed",
+              "type": "string"
+            },
+            {
+              "const": "project-name",
+              "type": "string"
+            },
+            {
+              "const": "highlight-changed",
+              "type": "string"
+            },
+            {
               "const": "file-permission",
               "type": "string"
             },
@@ -2611,6 +2651,14 @@
             },
             {
               "const": "online-limited",
+              "type": "string"
+            },
+            {
+              "const": "online-path",
+              "type": "string"
+            },
+            {
+              "const": "reference-gone",
               "type": "string"
             },
             {
@@ -2714,6 +2762,10 @@
               "type": "string"
             },
             {
+              "const": "destination-changed",
+              "type": "string"
+            },
+            {
               "const": "destination-unwritable",
               "type": "string"
             },
@@ -2763,6 +2815,10 @@
             },
             {
               "const": "settings-invalid",
+              "type": "string"
+            },
+            {
+              "const": "settings-unavailable",
               "type": "string"
             }
           ]
@@ -3419,6 +3475,10 @@
             },
             {
               "const": "author-mismatch",
+              "type": "string"
+            },
+            {
+              "const": "looks-like-path",
               "type": "string"
             },
             {
@@ -5826,6 +5886,11 @@
             "diff": {
               "type": "string"
             },
+            "held_back": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
             "issues": {
               "items": {
                 "$ref": "#/$defs/IdentifierIssue"
@@ -5846,7 +5911,8 @@
             "issues",
             "diff",
             "online",
-            "not_checked"
+            "not_checked",
+            "held_back"
           ],
           "title": "Suggestions"
         },
@@ -6163,6 +6229,11 @@
             "diff": {
               "type": "string"
             },
+            "held_back": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
             "issues": {
               "items": {
                 "$ref": "#/$defs/IdentifierIssue"
@@ -6183,7 +6254,8 @@
             "issues",
             "diff",
             "online",
-            "not_checked"
+            "not_checked",
+            "held_back"
           ],
           "title": "Suggestions"
         },
@@ -6312,7 +6384,7 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Propose a reference for a saved project's append-enabled .bib file. Use the exact project name and a ref from search. The user confirms in Ibis.",
+    "description": "Propose a reference for a saved project's .bib file, unless its owner turned additions off. Use the exact project name and a ref from search. The user confirms in Ibis.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

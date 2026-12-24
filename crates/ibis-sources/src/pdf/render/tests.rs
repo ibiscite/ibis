@@ -39,8 +39,9 @@ fn rejects_oversize_truncated_misdirected_or_inconsistent_replies() {
 #[test]
 fn malformed_or_blocked_children_are_stopped_and_reaped() {
     use nix::{errno::Errno, sys::wait::waitpid, unistd::Pid};
-    let started = Instant::now();
-    let run = |script: &str, memory, cancelled: &dyn Fn() -> bool, expected| {
+    // Each child sleeps longer than nextest lets a test run, so one that is not
+    // stopped fails the test without a time limit a busy computer would miss.
+    let run = |script: &str, memory, limit, cancelled: &dyn Fn() -> bool, expected| {
         let mut command = Command::new("/bin/sh");
         command.env_clear().args(["-c", script]);
         let mut process = Process::start(&mut command, memory).unwrap();
@@ -49,7 +50,7 @@ fn malformed_or_blocked_children_are_stopped_and_reaped() {
             &Request::Open,
             &vec![0; 2 * 1024 * 1024],
             0,
-            Instant::now() + Duration::from_millis(350),
+            Instant::now() + limit,
             cancelled,
         );
         assert!(
@@ -59,23 +60,31 @@ fn malformed_or_blocked_children_are_stopped_and_reaped() {
         drop(process);
         assert_eq!(waitpid(pid, None), Err(Errno::ECHILD));
     };
+    let ample = Duration::from_secs(120);
     run(
-        "printf '\\377\\377\\377\\377'; sleep 10",
+        "printf '\\377\\377\\377\\377'; sleep 600",
         MEMORY,
+        ample,
         &|| false,
         RenderError::Damaged,
     );
-    run("exec sleep 10", MEMORY, &|| false, RenderError::Timeout);
+    run(
+        "exec sleep 600",
+        MEMORY,
+        Duration::from_millis(350),
+        &|| false,
+        RenderError::Timeout,
+    );
     let now = Instant::now();
     run(
-        "exec sleep 10",
+        "exec sleep 600",
         MEMORY,
+        ample,
         &|| now.elapsed() >= Duration::from_millis(25),
         RenderError::Cancelled,
     );
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    run("exec sleep 10", 1, &|| false, RenderError::ResourceLimit);
-    assert!(started.elapsed() < Duration::from_secs(5));
+    run("exec sleep 600", 1, ample, &|| false, RenderError::ResourceLimit);
 }
 
 #[cfg(unix)]

@@ -73,6 +73,12 @@ pub fn attachment_override(settings: &Settings, app: &str, library: &LibraryId) 
 }
 
 pub fn attachment(settings: &Settings, app: Option<&str>, library: &LibraryId) -> Attachment {
+    if app.is_some_and(|app| !search_enabled(settings, app)) {
+        return Attachment {
+            grant: Grant::Off,
+            granted: None,
+        };
+    }
     if let Some(rule) = app.and_then(|app| attachment_override(settings, app, library)) {
         return rule;
     }
@@ -98,13 +104,15 @@ pub fn paused(path: &Path, app: Option<&str>) -> bool {
     !load(path).cites().is_ok_and(|saved| active(saved, app))
 }
 
+/// The door to the library. Whatever adds, proposes or reads a PDF would tell
+/// which references exist, so nothing else is allowed while this is off.
 pub fn search_enabled(settings: &Settings, app: &str) -> bool {
     active(settings, Some(app)) && !settings.device.ai_search_denied.contains(app)
 }
 
 pub fn outputs_enabled(settings: &Settings, app: &str) -> bool {
     app != MANUAL
-        && active(settings, Some(app))
+        && search_enabled(settings, app)
         && !settings
             .device
             .ai_grants
@@ -115,6 +123,7 @@ pub fn outputs_enabled(settings: &Settings, app: &str) -> bool {
 /// `None` is an app the person set up by hand.
 pub fn highlights_enabled(settings: &Settings, app: Option<&str>) -> bool {
     active(settings, app)
+        && app.is_none_or(|app| search_enabled(settings, app))
         && settings
             .device
             .ai_grants
@@ -129,7 +138,7 @@ pub fn adding_app(app: &str) -> bool {
 }
 
 pub fn adding_enabled(settings: &Settings, app: &str) -> bool {
-    active(settings, Some(app))
+    search_enabled(settings, app)
         && !settings
             .device
             .ai_grants
@@ -353,6 +362,21 @@ mod tests {
 
     fn take_attachment_grant(path: &Path, app: Option<&str>, library: &LibraryId) -> Result<bool, EngineError> {
         finish_attachment(path, load(path).cites().unwrap(), app, library, true)
+    }
+
+    #[test]
+    fn a_request_is_logged_while_another_ibis_logs_its_own() {
+        let local = tempfile::tempdir().unwrap();
+        let settings = local.path().join("settings.json");
+        let lock = local.path().join("ai-activity-codex.json.lock");
+        let other = ibis_os::atomic_file::open_private(&lock).unwrap();
+        other.lock().unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| record(&settings, "codex", "search", None, None, true));
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            other.unlock().unwrap();
+        });
+        assert_eq!(activity(&settings, "codex").len(), 1);
     }
 
     #[test]

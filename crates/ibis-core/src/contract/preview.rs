@@ -126,6 +126,14 @@ impl PreviewAction {
     }
 }
 
+/// The button beside a PDF Ibis cannot show: what it opens, in words that say so.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[schemars(rename = "PreviewWireRecovery")]
+pub struct PreviewRecovery {
+    pub label: String,
+    pub uri: String,
+}
+
 /// One row of the Reader's command menu, in the order every system shows it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[schemars(rename = "PreviewWireCommand")]
@@ -397,9 +405,12 @@ pub enum PreviewReply {
     Cancelled {},
     Empty {},
     Failure {
-        error: String,
+        /// What went wrong, in the person's language.
+        message: String,
+        /// The reference has no PDF at all.
+        no_pdf: bool,
         title: String,
-        recovery_uri: Option<String>,
+        recovery: Option<PreviewRecovery>,
         retry: bool,
     },
     Link {

@@ -35,6 +35,8 @@ reason-ambiguous-key = 同じ引用キーを持つ参考文献が複数ありま
     .app = ライブラリ内の各参考文献に異なる引用キーを付けてください。
 reason-missing-key = この参考文献には引用キーがありません。
     .app = 引用スタイルを選択してください。
+reason-reference-gone = この参考文献はライブラリにもうありません。
+    .app = 引用やハイライトを行うには、もう一度追加してください。
 reason-missing-file = ライブラリファイルが移動されたか、名前が変更されたか、削除されました。
     .app = ライブラリファイルの現在の場所を指定してください。
 reason-file-read-timeout = ライブラリファイルの読み込みがタイムアウトしました。
@@ -42,6 +44,10 @@ reason-online-only-file = ファイルはオンラインでのみ利用できま
     .app = このコンピュータにダウンロードしてから、もう一度お試しください。
 reason-file-changing = ライブラリファイルを保存中です。
     .app = 保存が終わってから、もう一度お試しください。
+reason-pdf-changed = このPDFは開いた後に変更されたため、Ibisは何も保存もコピーもしていません。閉じてから開き直してください。
+reason-project-name = この名前は別のプロジェクトで使われているか、空または長すぎます。別の名前を選んでください。
+reason-highlight-changed = このメモは別のウインドウまたはアプリで変更されたため、Ibisは何も置き換えていません。
+    .app = 内容を確認してから、もう一度変更してください。
 reason-file-permission = Ibisにはライブラリファイルを開く権限がありません。
     .app = ファイルの権限を確認してから、もう一度お試しください。
 reason-link-refused = このリンクの先はIbisでは使えません。
@@ -57,12 +63,13 @@ reason-online-offline = Ibisはインターネットに接続できませんで�
 reason-online-limited = オンラインサービスからリクエストの頻度を下げるよう求められました。1分待ってから、もう一度お試しください。
 reason-online-not-found = 照会に一致する参考文献が見つかりませんでした。
 reason-online-input = 公開 URL、対応する識別子や法律文献の引用、タイトル、検索語、またはBibTeX、RIS、CSL-JSONのいずれかの参考文献データを1件入力してください。
+reason-online-path = ファイルのパスのように見えます。Ibisがパスをオンラインに送信することはありません。タイトルの場合は、スラッシュやバックスラッシュを使わずに入力してください。
 reason-online-pdf = IbisはこのローカルPDFを読み取れませんでした。ダウンロードされており、開くことができるか確認してください。
 reason-online-zotero = Zoteroで参考文献を保存できませんでした。Zoteroを開いて、もう一度お試しください。
 reason-ai-adding-disabled = このAIアプリからの参考文献の追加はIbisの設定でオフになっています。
 reason-addition-duplicate = 同じ参考文献がすでにライブラリにあるか、確認待ちです。
 reason-addition-changed = Ibisの処理中に参考文献またはライブラリが変更されました。
-reason-zotero-add-authorization = Zotero 10を開き、「設定」＞「AIアプリ」でIbisを許可してください。追加を有効にするには、Zoteroで「常に許可」を選びます。
+reason-zotero-add-authorization = IbisにはZoteroに文献を追加する権限がありません。Zotero 10を開いてもう一度試し、「常に許可」を選んでください。
 reason-online-bib = BibTeXファイルを変更できませんでした。書き込み可能な .bibファイルを選び、項目が変更されていないことを確認してください。
 reason-settings-read-timeout = Ibisアプリのライブラリ設定の読み込みがタイムアウトしました。
 reason-no-library-chosen = このコンピュータのIbisでライブラリが選択されていません。
@@ -96,6 +103,7 @@ reason-quote-needs-pdf = 引用元にするPDFの添付ファイルを選んで�
 reason-quote-multiple-pages = この語句はPDF内の複数のページにあります。PDFのページを選ぶか、引用する語句を長くしてください。
 reason-page-images-unavailable = ここではページ画像を利用できません。PDFのページを画像として表示できるのは、IbisアプリがインストールされたMac上だけです。
 reason-destination-exists = 同じ名前の項目がすでにあります。Ibisは既存の項目を置き換えません。別の名前または場所を選択してください。
+reason-destination-changed = このファイルは変更されたか、以前のバージョンのIbisが書き込んだものであるため、そのまま残しました。ファイルを移動するか、別の名前を選んでください。
 reason-destination-unwritable = 指定の場所に書き込めませんでした。ディスクに空き容量があり、書き込み権限のある既存のフォルダを選択してください。
 reason-document-citations = 一部の引用キーを読み取れなかったか、対応する参考文献を特定できませんでした。詳しくは、原稿を対象に ibis checkを実行してください。
 reason-no-document-citations = Ibisはキー付きの引用マーカーを検出できませんでした。Markdownまたは Quartoに [@key, p. 12] のような引用を追加するか、共有するキーを指定してください。
@@ -240,11 +248,8 @@ refusal-already-in-library = { reason-addition-duplicate }
 refusal-not-open = ライブラリはIbisに開いていません。
     .app = 提案のライブラリをIbisで開き、もう一度お試しください。
 refusal-changed = { reason-addition-changed }
-    .app = { -proposal-ask-again }
 refusal-folder-changed = IbisでPDFを登録している間に、PDFのフォルダまたはその文献リストが変更されました。コマンドをもう一度実行してください。
 refusal-key-taken = 別の項目がこの引用キーを使用しています。書き込みは行われませんでした。
-    .app = { -proposal-ask-again }
-refusal-no-free-key = このライブラリでは、候補の引用キーがすべて使用されています。
 refusal-damaged = ファイル内に読み込めない項目があるため、ファイルは変更されませんでした。
     .app = ライブラリ内に形式が正しくない項目がないか確認してください。
 refusal-string-conflict = 同じ @stringが2つのファイルで異なる内容として定義されています。Ibisはファイルを結合しませんでした。
@@ -267,8 +272,8 @@ refusal-lookup-off = オンライン操作はオフになっているため、Ib
 refusal-lookup-not-found = この識別子に一致するカタログのレコードがありません。
 refusal-lookup-unavailable = { reason-online-service }
 refusal-zotero-read-only = このZoteroグループは読み取り専用です。「マイライブラリ」または編集権限のあるグループを選択してください。
-refusal-link-moved = 選んだファイルがリンクになったか、別の場所を指しているため、何も書き込みませんでした。
-    .app = ファイルを選び直してください。プロジェクトの場合は、「設定」＞「{ settings-projects }」で選び直すか、そこで追加の許可をオフにしてからオンに戻してください。
+refusal-link-moved = 選んだファイルが移動したか、リンク経由になったため、何も書き込みませんでした。
+    .app = ファイルを選び直してください。プロジェクトの場合は、「設定」＞「{ settings-projects }」で選び直してください。
 refusal-kept-by-better-bibtex = このファイルはBetter BibTeXがZoteroから書き出して更新するため、Ibisでは変更しません。
     .app = Zoteroで変更するか、Ibisだけが更新する .bib ファイルを選択してください。
 
@@ -381,6 +386,7 @@ app-library-zotero-profile-needed = 読み取るZoteroプロファイルを選�
 app-library-zotero-closed = Zoteroを閉じている間はライブラリを読み込めません。
 app-library-zotero-not-found = このコンピュータにZoteroライブラリが見つかりませんでした。
 app-library-zotero-no-space = Zoteroを閉じたまま読み込むには空き容量が足りません。空き容量を増やすか、Zoteroを開いてください。
+app-library-zotero-online-only = Zoteroのライブラリファイルはオンラインでのみ利用できます。このコンピュータにダウンロードするか、Zoteroを開いてください。
 app-library-zotero-cancelled = Zoteroの読み込みがキャンセルされました。
 app-library-zotero-work-limit = Zoteroの読み込みに必要な処理量が上限を超えました。
 app-library-zotero-newer = このZoteroデータベースを読み込むには、新しいバージョンのIbisが必要です。
@@ -428,11 +434,12 @@ settings-library-not-opened = ピッカーを開くと読み込まれます
 settings-online-actions = オンライン操作
 settings-projects = プロジェクト
 settings-projects-line = プロジェクトごとに引用形式を選び、必要に応じて文献リストも指定します。
+settings-project = プロジェクト
 settings-project-add = プロジェクトを作成
 settings-project-name = プロジェクト名
 settings-project-format = 引用形式
 settings-project-bibliography = 文献リスト
-settings-project-append-bibliography = 引用した参考文献を文献リストに追加
+settings-project-append-bibliography = 参考文献を文献リストに追加
 settings-project-choose-bibliography = BibTeXファイルを選択…
 settings-project-clear-bibliography = 文献リストを解除
 settings-project-remove = プロジェクトを削除
@@ -440,8 +447,9 @@ settings-project-save = プロジェクトを保存
 settings-project-none = プロジェクトなし
 settings-online-actions-help = 検索を依頼したときに、選択したサービスだけが識別子、リンク、または検索語句を受け取ります。
 settings-online-actions-words = プライバシー インターネット ネットワーク PubMed Crossref OpenAlex Wayback 撤回 照会 リンク 確認 アーカイブ
+settings-online = オンライン
 settings-online-services = オンラインサービス
-settings-online-services-line = サービスをオンにしない限り、サービスには何も送信されません。
+settings-online-services-line = Ibisは、オンになっているサービスにのみデータを送信します。
 settings-online-services-words = プライバシー インターネット ネットワーク サービス Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback アーカイブ Unpaywall ORCID メール オープンアクセス PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify ソフトウェア ポッドキャスト
 settings-online-service-crossref = Crossrefと DataCite
 settings-online-service-crossref-line = 参考文献の照会や確認、撤回情報の確認のため、DOIまたはタイトルと出版年をdoi.org、Crossref、DataCiteに送信します。
@@ -678,9 +686,6 @@ settings-about-development = 開発版
 settings-about-version-line = バージョン{ $version }・{ $channel }
 settings-about-build = ビルド{ $build }
 settings-about-commit = コミット{ $commit }
-settings-welcome-file = ライブラリファイルを開く…
-settings-welcome-done = 完了
-settings-welcome-setup = このコンピュータでライブラリを使えるようになりました
 settings-practice-done = 練習完了
 
 general-login-label =
@@ -966,7 +971,6 @@ citation-details-prefix = 前に付けるテキスト
 citation-details-suffix = 後ろに付けるテキスト
 citation-details-form = 表示
 # Why a citation form is left out of the Show as menu.
-setup-open-without-shortcut = メニューバーまたはシステムトレイからIbisを開いてください。
 setup-samples = サンプル参考文献を試す
 setup-sample-title = サンプル参考文献
 # The Welcome window on first run and in the Help menu. $value is the step's number and $count how many there are.
@@ -1040,6 +1044,9 @@ picker-pasted-list = ペーストしたリスト
 # The delivery bar's one action: what Enter does, naming where the citation goes and never its format.
 picker-bar-paste = { $app }にペースト
 picker-bar-send = エディタに送信
+picker-bar-several = { $count ->
+   *[other] { $action }: 参考文献{ $count }件
+}
 # The first screen's practice: Enter pastes into Ibis itself, to try it.
 # Said to a screen reader when Enter is pressed on a refused citation. $reason: why, in the engine's words.
 picker-closest-matches = 検索語に近い結果
@@ -1109,10 +1116,6 @@ library-none-chosen = Ibis ライブラリ
 library-references =
     { $count ->
        *[other] 参考文献 { $count } 件
-    }
-library-skipped =
-    { $count ->
-       *[other] { $count } 件をスキップ
     }
 # Short word for a CSL item type, read by screen readers; other types say none.
 row-item-type =
@@ -1200,6 +1203,7 @@ picker-delivery-uncertain =
         [v-held] { picker-delivery-v-held }
         [ctrl-and-v-held] { picker-delivery-ctrl-and-v-held }
         [word-field] { picker-word-field-unconfirmed }
+        [no-answer] { picker-delivery-no-answer }
        *[partial-input] ペーストの操作を最後まで送信できませんでした。{ picker-delivery-check }
     }
 picker-delivery-sent-copy-failed = アプリに引用を挿入しました。Ibisは引用をコピーできませんでした。
@@ -1208,13 +1212,39 @@ picker-delivery-app-unconfirmed-copy-failed = 引用を送信しました。書�
 picker-delivery-app-unconfirmed-generic = 引用を送信しました。再試行する前に書類を確認してください。
 picker-delivery-app-confirmed-generic = アプリに引用を挿入しました。
 picker-delivery-partial-input = Ibisはペーストを完了できませんでした。再試行する前に書類を確認してください。
+picker-delivery-no-answer = 引用が挿入されたかどうか、Ibisにはわかりません。書類を確認してください。
 picker-delivery-ctrl-held = ペーストの操作を送信しました。入力を続ける前に、Ctrlキーを押して放してください。
 picker-delivery-v-held = ペーストの操作を送信しました。Vキーを押して放し、「v」が入力された場合は削除してください。
 picker-delivery-ctrl-and-v-held = ペーストの操作を送信しました。Ctrlキーを押して放し、次にVキーを押して放してください。「v」が入力された場合は削除してください。
 picker-delivery-write-failed = 引用をクリップボードに書き込めませんでした。もう一度お試しください。
 picker-word-insert-editable = 編集可能な引用を挿入
 picker-word-inserted = Wordに編集可能な引用を挿入しました。
-picker-word-insert-failed = Wordで編集可能な引用を挿入できませんでした。プレーンテキストを使うには、ピッカーを開き直して「コピー」を選択してください。
+picker-word-insert-failed = 挿入されませんでした。Wordで引用を追加できませんでした。引用はピッカーに残っています。
+picker-word-refused =
+    { $reason ->
+        [automation] 挿入されませんでした。macOSでIbisによるWordの制御がまだ許可されていません。「プライバシーとセキュリティ」＞「オートメーション」で、Ibisの下にあるMicrosoft Wordをオンにしてください。
+        [not-in-front] 挿入されませんでした。Wordが最前面ではなくなりました。書類をクリックして、もう一度お試しください。
+        [no-document] 挿入されませんでした。Wordで書類が開かれていません。
+        [changed] 挿入されませんでした。Ibisの処理中に書類が変更されました。もう一度お試しください。
+        [selection] 挿入されませんでした。ここには引用を追加できません。本文をクリックして、もう一度お試しください。
+        [protected] 挿入されませんでした。この書類は保護されているか、読み取り専用です。Wordで編集を許可して、もう一度お試しください。
+        [zotero] 挿入されませんでした。この書類の引用はZoteroが管理しています。Ibisに切り替えるには、書類のコピーを作成し、そのコピーで「引用を更新」を選択してください。引用はピッカーに残っています。
+        [unreadable] 挿入されませんでした。この書類にすでにある引用を読み込めませんでした。
+        [reference] 挿入されませんでした。参考文献がライブラリに見つかりませんでした。
+        [citation] 挿入されませんでした。書類の引用スタイルでは、この引用の書式を設定できません。
+        [locator] 挿入されませんでした。書類の引用スタイルでは、入力したページや節を表示できません。
+        [style] 挿入されませんでした。Ibisはこの書類の引用スタイルを使用できません。書類に別のスタイルを選択してください。
+        [too-large] 挿入されませんでした。{ word-pane-refusal-too-large }
+       *[failed] { picker-word-insert-failed }
+    }
+picker-word-inserted-changed =
+    { picker-word-inserted }{ $count ->
+       *[other] ほかの{ $count }件の引用は、テキストが変更されたため更新されませんでした。
+    }
+picker-word-inserted-edited =
+    { picker-word-inserted }{ $count ->
+       *[other] ほかの{ $count }件の引用は、編集したテキストのままです。
+    }
 picker-word-field-unconfirmed = Wordで引用の挿入を確認できませんでした。再試行する前に、書類に引用が入っているか確認してください。
 library-entries-to-check =
     { $count ->
@@ -1369,8 +1399,10 @@ home-checked =
        *[other] {" · "}要確認 { $findings } 件
     }
 home-local-check = オフラインで確認しました。リンクとDOIも確認するには、オンライン操作をオンにしてください。
+home-local-first = オフラインで確認しました。リンクとDOIも確認するには、「{ home-check-document }」を選んでください。
 home-incomplete-check = 書類の一部を確認できませんでした。
 home-check-marker = 読み取れない引用マーカー
+home-check-field = 情報が壊れた引用です。挿入し直してください
 home-check-missing = ライブラリに{ $key }がありません。
 home-check-ambiguous = { $key }に一致する参考文献が複数あります。
 home-check-damaged = { $key }の項目を読み込めません。
@@ -1422,18 +1454,18 @@ settings-obsidian-update = アップデート
 ## Welcome: the menu bar and the Office step.
 picker-native-cite = 引用…
 picker-native-review-additions = 確認…
-settings-welcome-library-line = マイライブラリから始めるか、ファイルを開くか、サンプル文献をお試しください。このガイドはヘルプから再度開けます。
-settings-welcome-paste-sentence = この研究は情報の測り方を変えました
+settings-welcome-library-line = 論文を探して、書いている場所にそのまま引用できます。マイライブラリから始めるか、お持ちのライブラリを使えます。
+settings-welcome-paste-sentence = この研究は情報の測り方を変えました { $value }。
 settings-welcome-writing-title = どのアプリで書きますか？
-settings-welcome-writing-line = 当てはまるものを選んでください。最初に選んだ引用キーの形式が既定になります。
-settings-welcome-writing-footer = ほかの項目は、あとから「設定」でオンにできます。
-settings-welcome-writing-latex = LaTeX
-settings-welcome-writing-markdown = Markdownまたは Pandoc
-settings-welcome-writing-word = Word
-settings-welcome-writing-word-line = Ibisアドインを使用
+settings-welcome-writing-line = 当てはまるものをすべて選んでください。Ibisはそれぞれに合う形で引用します。設定で変更できます。
+settings-welcome-writing-set-up = 設定
+settings-welcome-writing-latex = LaTeXまたは Overleaf
+settings-welcome-writing-markdown = Markdownまたは Obsidian
+settings-welcome-writing-word = Word または LibreOffice
+settings-welcome-writing-word-line = Ibis アドインがあれば、引用をあとから更新できます。ない場合は通常のテキストです。
 settings-welcome-writing-google-docs = Google Docs
 settings-welcome-writing-anywhere = その他のアプリ
-settings-welcome-writing-anywhere-line = アプリに合わせてIbisが形式を選びます
+settings-welcome-writing-anywhere-line = どのアプリにも、選んだスタイルの完成したテキストが入ります。あとから変わりません。
 settings-privacy = プライバシー
 settings-monochrome-menu-bar = モノクロのメニューバーアイコン
 settings-monochrome-menu-bar-line = Ibisのアイコンを、システムのアイコンと同じ色で表示します。
@@ -1463,6 +1495,9 @@ review-offline = このデバイス内でのみ確認しました。doi.orgとCr
 review-not-checked = { $count ->
    *[other] { $count } 件の文献をオンラインで確認できませんでした。あとで再試行してください。
 }
+review-held-back = { $count ->
+   *[other] { $count } 件のタイトルはファイルのパスのように見えるため、送信しませんでした。
+}
 home-check-link-dead = リンク切れ：{ $url }
 home-check-link-unavailable = リンクを確認できませんでした：{ $url }
 home-check-link-refused = オンラインでのリンク確認のルールにより、このリンクは確認できません。
@@ -1478,6 +1513,7 @@ home-finished =
 home-finish-left = 書類本文の外に残っているマーカーを確認してください。
 home-finish-markers = 自動更新しないコピーを作成する前に、マーカーが付いた引用を確認してください。
 home-finish-no-markers = この書類には変換できる引用マーカーがありません。
+home-finish-live = この書類の引用はWordまたはWriterがすでに更新しています。文献リストもそちらで追加してください。ここで作るコピーのリストには、それらの引用が入りません。
 home-finish-style = このスタイルでは、これらの引用の自動更新しないコピーを作成できませんでした。
 home-finish-destination = 元の書類と同じ形式で、新しいファイルを指定してください。
 home-no-citations = 参考文献を引用すると、最近の引用がここに表示されます。
@@ -1762,7 +1798,6 @@ ai-apps-cause-read-only = このファイルは読み取り専用です
 ai-apps-cause-read-only-disk = このディスクは読み取り専用です
 ai-apps-cause-in-use = 別のプログラムが使用中
 ai-apps-cause-full = ディスクに空き容量がありません
-ai-apps-cause-unsafe-disk = このディスクでは安全に保存できません
 ai-apps-cause-system = システムエラー{ $code }
 
 # Native macOS picker and menu bar.
@@ -1792,14 +1827,18 @@ picker-native-format-value = 形式：{ $format }
 picker-native-search-hint = 著者名やタイトルなど、ライブラリ内の情報で検索できます。
 picker-type-for-actions = 「>」を入力してアクションを検索
 picker-native-resumed-other-app = 作成中の引用は別のアプリで開いています。
+picker-citation-missing =
+    { $count ->
+       *[other] { $count } 件の論文は、開いているライブラリにありません。
+    }
 picker-chosen-references = 選択した参考文献
 picker-chosen-count = { $count } 件を選択中
 picker-keyboard-help = キーボードショートカット
 picker-key-move = 選択位置を移動
 picker-key-run-action = アクションを実行
-picker-key-next-control = 追加待ちの文献を追加します。なければ次のコントロールに移動します。
+picker-key-next-control = 次のコントロール
 picker-key-previous-control = 前のコントロール
-picker-key-close = 閉じるか消去
+picker-key-close = 検索を消去、または閉じる
 picker-key-remove-last = 最後の参考文献を削除
 picker-key-deliver-by-number = 番号で引用
 picker-key-move-token = 参考文献の間を移動
@@ -1850,6 +1889,8 @@ picker-native-sample-intro = ライブラリを選ぶ前に、ここで引用を
 picker-sample-card-title = サンプルの参考文献でIbisを試す
 picker-sample-card-line = 「shannon」と入力し、Enterキーを押してください。
 picker-sample-card-line-mac = 「shannon」と入力し、Returnキーを押してください。
+picker-sample-card-more = Enterキーで引用します。「darwin」と入力すると、もう1件追加できます。
+picker-sample-card-more-mac = Returnキーで引用します。「darwin」と入力すると、もう1件追加できます。
 picker-use-own-library = 自分のライブラリを使う…
 picker-native-practice-confirm = 引用を練習
 picker-native-practice-result = 練習で作成した引用
@@ -1896,7 +1937,7 @@ picker-native-no-citation = 引用する参考文献を選んでください。
 picker-native-order-unavailable = 選択順を維持するには、参考文献を2件追加し、引用スタイルを選んでください。
 picker-native-nothing-to-undo = 取り消せる操作はありません。
 picker-native-nothing-to-redo = やり直せる操作はありません。
-picker-native-no-draft = 再開した引用はありません。
+picker-native-no-draft = やり直すものはありません。
 picker-native-no-missing-file = 見つからないライブラリファイルはありません。
 picker-native-text-limit = ピッカーの文字サイズが上限に達しました。
 picker-native-no-notice = 対応が必要な通知はありません。
@@ -1938,7 +1979,6 @@ picker-native-restart-ibis = Ibisを再起動
 picker-allow-automation = オートメーション設定を開く
 # macOS: open Privacy & Security → Files and Folders so Ibis may read the library.
 picker-allow-file-access = 「ファイルとフォルダ」の設定を開く
-picker-word-automation-denied = 「プライバシーとセキュリティ」＞「オートメーション」で、Ibisの下にあるMicrosoft Wordをオンにしてください。ピッカーを開き直し、「コピー」を選んでプレーンテキストを使うこともできます。
 picker-settings-unreadable = Ibisの設定ファイルを読み込めませんでした
 picker-settings-unreadable-hint = 「設定」を開いて原因を確認するか、設定をリセットしてください。ライブラリは変更されていません。
 picker-native-copied-screenshot = コピーしたスクリーンショットから読み取りました。
@@ -1950,6 +1990,7 @@ picker-native-access-why = { $app } が元のアプリで ⌘V を押すには�
 picker-native-access-turn-on = リストで{ $app }をオンにする
 picker-native-access-drag = リストに表示されていない場合は、このアイコンをリストにドラッグしてください。
 picker-native-move-earlier = 前に移動
+picker-native-main-menu = メインメニュー
 picker-native-move-later = 後ろに移動
 picker-native-reference-count = { $count }件を選択中
 picker-native-read-locator = { $term } { $value }
@@ -2029,7 +2070,6 @@ picker-native-forget-format = { $app }用に記憶した形式を解除
 
 # Settings navigation and preferences
 settings-libraries = ライブラリ
-settings-connection-writing = 執筆アプリ
 settings-connection-open = 詳細を開く
 settings-google-docs = Google Docs
 settings-google-docs-line = Google DocsのIbisサイドバーから引用を挿入、更新できます。
@@ -2143,7 +2183,6 @@ settings-doi-lookup = 照会
 settings-doi-enable = DOIで引用するには、「設定」でオンライン照会を許可してください。
 ai-apps-reveal-config = 設定ファイルを表示
 ai-apps-search-and-cite = 検索と引用
-settings-project-append = このプロジェクトの文献リストへの追加を許可
 ai-add-setting = 参考文献を追加
 ai-add-setting-line = Ibis は参考文献を追加するたびに確認を求めます。
 ai-add-verified = この識別子に一致する文献がカタログに見つかりました。
@@ -2169,6 +2208,7 @@ ai-add-lookup-unavailable = この参考文献をカタログで確認できま�
 ai-add-conflicting-title = カタログから、指定されたタイトルとは異なるタイトルが返されました。
 ai-add-receipt = { $app }が{ $reference }を追加しました
 ai-add-zotero-authorize = Zoteroへの追加を許可…
+ai-add-zotero-authorized = IbisからZoteroに文献を追加できます。
 ai-apps-online = オンラインで照会
 ai-apps-allow-once = 一度だけ許可
 ai-apps-remember = 記憶
@@ -2222,6 +2262,7 @@ obsidian-paragraph-too-long = Ibis：この段落は長すぎて一度に読み�
 obsidian-paragraph-unreadable = Ibisはこの段落の引用を読み込めませんでした。
 obsidian-not-in-libraries = Ibis：{ $key } はライブラリにありません。
 obsidian-not-in-libraries-to-edit = Ibis：{ $key } がライブラリにないため、ここではこの引用を編集できません。
+obsidian-shared-key = Ibis：{ $key } を使う文献が複数あるため、ここではこの引用を編集できません。
 obsidian-put-cursor = Ibis：編集するには、[@key, p. 4] のような引用にカーソルを置いてください。
 obsidian-no-note-at = Ibis：{ $path } にノートがありません。
 obsidian-search-placeholder = 著者、タイトル、年、キーで検索。p 12のようにページを追加
@@ -2358,6 +2399,7 @@ obsidian-in-use = 使用中
 obsidian-style-set = Ibis：このノートの引用スタイルを { $style } に変更しました。
 obsidian-copy-note = 引用を整形してノートをコピー
 obsidian-note-copied = Ibis：引用と参考文献を { $style } で整形してノートをコピーしました。
+obsidian-left-out = Ibis：この引用形式ではページや引用の前後の語句を表せないため、省かれました。
 obsidian-references-heading = 参考文献
 obsidian-read-on-computer = Ibisが入ったコンピューターでこのノートを一度開くと、ここでも参考文献を表示できます。
 obsidian-no-library-chosen = Ibis：ライブラリがまだ選択されていません。Ibisアプリで選ぶか、このプラグインの設定でライブラリファイルを指定するか、Zoteroをオンにしてください。
@@ -2429,6 +2471,7 @@ word-pane-untitled = タイトルのない参考文献
 word-pane-style = 引用スタイル
 word-pane-style-for-new = 引用スタイル
 word-pane-restyled = 書類の引用スタイルを{ $title }に変更しました。
+word-pane-restyled-tracked = 書類の引用スタイルを{ $title }に変更しました。変更履歴には表示されません。
 word-pane-insert = 引用を挿入
 word-pane-add = 追加
 word-pane-add-tip = 引用に参考文献を追加（{ $key }+Enter）
@@ -2444,6 +2487,7 @@ word-pane-no-citations = 引用はまだありません。
 word-pane-citations-lost = この書類に引用が含まれていた場合、LibreOfficeはそれらを通常のテキストとして保存しました。元の書類をWriterで開き、「Ibis」›「Word用にコピーを保存」を選択してください。
 word-pane-empty-citation = 空の引用
 word-pane-manual = 手動で編集済み
+word-pane-list-edited = 文献リストが手動で編集されたため、Ibis は更新を止めています。「復元」を選ぶと、その編集が置き換えられ、新しい文献が追加されます。
 word-pane-missing = 文献情報が不足
 word-pane-locked = Zoteroでロック中
 word-pane-keep = 保持
@@ -2457,7 +2501,6 @@ word-pane-save = 保存
 word-pane-bibliography = 文献リストを挿入
 word-pane-refresh-library = 現在のライブラリから更新
 word-pane-delay-updates = ほかの変更は更新時に反映
-word-pane-embedded-kept = 一致しない文献は保存済みの情報を保持しました。
 word-pane-edit-bibliography = 参考文献一覧を編集
 word-pane-entry-text = 置き換える文献のテキスト
 word-pane-omit-entry = 項目を除外
@@ -2468,6 +2511,7 @@ word-pane-style-language = スタイルの言語
 word-pane-unlink = 引用のリンクを解除
 word-pane-unlink-title = 引用のリンクを解除しますか？
 word-pane-unlink-body = すべての引用と文献リストがプレーンテキストに変わり、IbisやZoteroで更新できなくなります。Wordで操作を取り消すと元に戻せます。
+word-pane-unlink-tracked = 変更履歴の記録がオンですが、この変更は校閲者に表示されません。
 word-pane-unlink-confirm = リンクを解除
 word-pane-unlinked = 引用と文献リストをプレーンテキストに変換しました。
 word-pane-clue-help = 執筆中に { $example } のような仮の引用を入力します。「仮の引用を検索」で対応する参考文献を確認し、「すべて引用」で置き換えられます。
@@ -2483,6 +2527,7 @@ word-pane-invalid-clue-too-long = この仮の引用は長すぎます。
 word-pane-invalid-clue-too-many-references = この仮の引用には参考文献が多すぎます。
 word-pane-changed = Word内の引用が変更されました。一覧を更新して、もう一度お試しください。
 word-pane-unavailable = Ibisから応答がありません。Ibisを開いて、もう一度お試しください。
+word-pane-nothing-added = 何も追加されていません。Ibisの処理が時間内に終わりませんでした。長い文書で起こることがあります。もう一度お試しください。
 word-pane-no-library = Ibisでライブラリを選んでから、もう一度お試しください。
 word-pane-word-error = Wordで操作を完了できませんでした。
 word-pane-did-not-finish = Ibisは引用を更新できませんでした。
@@ -2492,10 +2537,12 @@ word-pane-action-engine-invalid-reply = Ibisから無効な応答が返されま
 word-pane-action-engine-failed = Ibisの処理に失敗しました: { $reason }
 word-pane-action-fields-refused = Ibisが要求を拒否しました: { $reason }
 word-pane-action-document-changed = Ibisの処理中に文書が変更されました。もう一度実行してください。
+word-pane-action-selection = ここには追加できません。本文をクリックして、もう一度お試しください。
+word-pane-action-protected = この書類は保護されているか、読み取り専用です。Wordで編集を許可してから、もう一度お試しください。
+word-pane-action-halfway = 変更の途中でWordが停止しました。文書が元の状態に戻るまで［元に戻す］を選び、もう一度実行してください。
 word-pane-action-citation-changed = 選択した引用が変更されました。引用を読み込み直してください。
 word-pane-action-placeholder-changed = 新しいフィールドを挿入した後に文書が変更されました。もう一度実行してください。
 word-pane-action-style-placement = 引用の位置が本文内または注のまま変わらないスタイルを選んでください。
-word-pane-action-choose-language = 一覧から言語を選んでください。
 word-pane-action-clues-changed = 文書が変更されました。仮の引用を検索し直してください。
 word-pane-action-field-missing = Wordに新しいフィールドが保持されませんでした。
 word-pane-action-clues-not-formatted = Ibisで選択した仮の引用すべての書式を設定できませんでした。
@@ -2503,11 +2550,15 @@ word-pane-refusal-no-style = この書類の引用スタイルを選択してく
 word-pane-refusal-unknown-style = Ibisはこの引用スタイルを認識できません。
 word-pane-refusal-unreadable-prefs = この書類の引用設定を読み込めませんでした。
 word-pane-refusal-unreadable-field = Ibisは引用を読み込めませんでした。不足している参考文献がないか確認し、「置き換え」を試してください。
+word-pane-refusal-second-bibliography = この書類にはすでに文献リストがあります。更新すると項目が最新になります。
 word-pane-refusal-same-id = Ibisは2つの引用を区別できませんでした。一覧を更新して、もう一度お試しください。
+word-pane-refusal-named = { $message }引用：{ $citation }
 word-pane-refusal-reference = 参考文献がライブラリに見つかりませんでした。
 word-pane-refusal-citation = この引用スタイルでは、一部の参考文献を指定どおりに引用できません。
 word-pane-refusal-locator-not-printed = この引用スタイルでは、入力したページや節を表示できません。
 word-pane-refusal-style-cannot-write = この引用スタイルでは、書類内の引用の書式を設定できません。
+word-pane-refusal-stalled = 引用の書き込みが30秒間進まなかったため、Ibisは処理を中止しました。書類を確認してからやり直してください。
+word-pane-refusal-too-large = この書類には、Ibisが一度に書き込める数を超える引用があります。
 # After a work's authors in the results, when the document cites it more than once.
 word-pane-cited-times =
     { $count ->
@@ -2530,6 +2581,7 @@ word-pane-updates-made =
 word-pane-no-updates = 更新は不要です。
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = 手動で編集した{ $count }件の引用はそのまま残しました。
+word-pane-unprinted = このスタイルでは、入力したページは表示されません。表示するスタイルに変えたときのために保存されています。
 
 ## Each language's name in that language, for Settings' Language menu.
 ## Translations leave these out, so every reader finds their own language.
@@ -2629,14 +2681,20 @@ libreoffice-addon-step-insert = 引用を追加
 libreoffice-addon-step-bibliography = 文献リストを追加
 libreoffice-addon-step-refresh = 引用を更新
 libreoffice-addon-step-locator = 引用を編集
-libreoffice-addon-not-writer = Ibisの引用はWriterのドキュメントに挿入できます。引用はクリップボードにあります。
 libreoffice-addon-no-ibis = Ibisが未インストールか、拡張機能がIbisを見つけられません。ibiscite.orgからIbisをインストールしてやり直してください。
 libreoffice-addon-no-picker = Ibisピッカーを開けませんでした。Ibisを開いてショートカットを押してください。
 libreoffice-addon-failed = Ibisが処理を完了できませんでした。変更はありません。
 libreoffice-addon-selection = 本文または脚注にカーソルを置いてやり直してください。
-libreoffice-addon-word-plain = Ibisが引用を更新可能なまま保存できなかったため、Wordファイル内の引用は通常のテキストになっています。書類を閉じる前に、もう一度保存してください。
+libreoffice-addon-not-in-citation = 引用にカーソルを置いてやり直してください。
+libreoffice-addon-kept-edited = 引用または文献リストが手作業で変更されているため、Ibisはそのまま残しました。Ibisでもう一度書き込むには、「引用を更新」を選んでください。
+libreoffice-addon-restore-edited = 引用または文献リストが手作業で変更されているため、Ibisはそのまま残しました。変更をIbisの内容に置き換えますか？
+libreoffice-addon-kept-held = 引用または文献リストのテキストに、承認待ちの変更、注、画像のいずれかが含まれているため、Ibisはそのまま残しました。先にそれを処理してから、「引用を更新」を選んでください。
+libreoffice-addon-copied = 引用のように見えて更新できないテキストがあるため、Ibisはそのまま残しました。LibreOfficeはコピーした引用を通常のテキストとして貼り付けます。更新可能な引用にしたい場所では、文献をもう一度引用してください。
+libreoffice-addon-file-kept = このファイル内の引用をWriterで更新可能にできませんでした。別の形式で保存する前に「引用を更新」を選んでください。
+libreoffice-addon-word-plain = Ibisが引用を更新可能なまま保存できなかったため、Wordファイル内の引用は通常のテキストになっています。書類を閉じる前に、もう一度保存してください。それでも直らない場合は、引用を更新可能なまま残せる.odtで保存してください。
+libreoffice-addon-word-beside = 保存前のファイルには、更新可能な引用が残っています。Ibisはこのファイルと同じ場所に残しました:
+libreoffice-addon-word-held = Wordファイル内で、注、画像、フィールドのいずれかを含む引用または文献リストが通常のテキストになっています。開いている書類では更新可能なままです。更新可能なまま残すには、書類を.odtでも保存してください。
 libreoffice-addon-format-plain = このファイル形式は更新可能な引用を保存できないため、ファイル内の引用は通常のテキストになっています。更新可能なまま残すには、書類を.odtまたは.docxでも保存してください。
-libreoffice-addon-on-clipboard = 引用はクリップボードにあるので、代わりに貼り付けることができます。
 
 home-check-library = ライブラリをチェック
 home-pack-numbered = 番号付き
@@ -2662,6 +2720,7 @@ home-upload-changed = アカウントまたはパックが変更されました�
 home-upload-limit = サービスの上限を超えています。小さいパックにして再確認してください。
 home-zenodo-token-help = 権限をdeposit:writeに限定してZenodoトークンを作成
 home-uploaded-zenodo = ファイル { $files } 件を含むZenodoの下書きを作成しました。自分だけが閲覧できます。開いて著者を追加し、準備ができたらZenodoで「公開」を押してください。
+home-check-hint = { $finding }。{ $hint }
 home-check-near = { $keys } のことですか？
 home-check-candidate = { $work } かもしれません。
 home-fix-add = { $file } に追加
@@ -2743,6 +2802,7 @@ picker-native-reference-bibtex-detail = { $count ->
 reason-upload-sign-in = サービスがサインイントークンを拒否しました。Ibisが指定する権限で新しいトークンを作成し、追加し直してください。
 reason-attachment-outside-library = この添付ファイルはライブラリとZoteroのフォルダ外にあります。読み取るかパックに含めるには、Ibisの「設定」›「ライブラリ」で「ライブラリフォルダ外の添付ファイルを読み取る」をオンにしてください。自分で開くことはできます。
 reason-settings-invalid = 設定ファイルを読み込めませんでした。「設定」を開いて問題を確認するか、設定をリセットしてください。ライブラリに変更はありません。
+reason-settings-unavailable = 現在、設定を読み込むことも保存することもできませんでした。何も変更されていません。もう一度お試しください。
 shortcuts-hyprland = HyprlandのLua設定にこの行を貼り付けると、Super+IでIbisを開けます。
     { $binding }
 shortcuts-hyprland-copy = Hyprlandのショートカットをコピー
@@ -2751,6 +2811,7 @@ updates-available-body = 「設定」を開いてインストールしてくだ�
 verify-not-checked = 未チェック
 verify-author = 筆頭著者が異なります
 verify-limit = このリクエストのオンライン照会回数の上限に達したため未確認です
+verify-path = オンラインで未確認です。タイトルがファイルのパスのように見えます
 verify-retracted = 撤回済み
 verify-concern = 懸念表明あり
 word-pane-go-to-bibliography = 文献リストに移動
@@ -2759,9 +2820,6 @@ word-pane-more-actions = その他の操作
 word-pane-adopt-zotero = この文書の Zotero の引用と参考文献一覧を Ibis で管理し、更新しますか？
 word-pane-adopt-confirm = Ibis を使用
 word-pane-refusal-zotero-confirmation = これらの引用は Zotero が管理しています。切り替えるには Ibis で「引用を更新」を選択してください。
-word-pane-tracked-title = 変更履歴の記録がオンです
-word-pane-tracked-body = Ibisがこの文書の引用を更新し、Wordが更新ごとに変更履歴を記録します。
-word-pane-tracked-confirm = このまま更新
 word-pane-include-paginated-urls = ページ番号のある論文のURLを参考文献に含める
 word-pane-use-medline-abbreviations = MEDLINEの雑誌略名を使う
 word-pane-reconnected = Ibisの再起動に伴いウィンドウを再読み込みしました。やり直してください。
@@ -2784,13 +2842,14 @@ home-library-checked = { $changes ->
 }
 
 settings-library-details-description = 各ライブラリの内容とIbisが読み込めない場合の修復方法です。
-settings-online-services-help = 有効にするまで各サービスにデータは送信されません。オンライン操作をオンにすると、ソフトウェアやメディアのリンクを掲載元のPyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify、Apple Podcastsで照会します。
+settings-online-services-help = Ibisは、オンになっているサービスにのみ、参考文献を検索、確認、追加するときだけデータを送信します。オンライン操作をオンにすると、ソフトウェアやメディアのリンクを掲載元のPyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify、Apple Podcastsで照会します。
 settings-permissions-access = アクセス
 settings-word-refresh-blocked = Wordアドインの更新が必要です · macOSがWordフォルダへのアクセスを制限しています。「ファイルを表示」で両方のフォルダを開き、新しいibis-word.xmlを古いファイルにドラッグして「置き換える」を選び、Wordを再起動してください。
 settings-word-show-files = ファイルを表示
 settings-updates-managed = { $value } がIbisを管理しています。ほかの { $value } パッケージと同じ方法で更新してください。
 settings-updates-damaged = ダウンロード内容がリリース情報と一致しないため削除しました。後でやり直してください。
 settings-updates-folder-locked = Ibisのフォルダに書き込めません。リリースページから新しいバージョンを入手してください。
+settings-updates-held = { $value }がIbisのファイルを使用していたため、アップデートをインストールできませんでした。やり直してください。
 settings-updates-io = アップデートを保存できませんでした。空き容量を確認してやり直してください。
 settings-updates-whats-new = 新機能
 settings-updates-channel = アップデートの入手元
@@ -2883,7 +2942,11 @@ settings-kept-bib-waiting = 次にピッカーを開いたときに書き出し�
 settings-kept-bib-not-ours = この.bibはIbisで作成されていないため書き込めません。新しいファイルを選んでください。
 settings-kept-bib-open-zotero = Zoteroを待っています。Better BibTeXが作成したファイルです。Zoteroを開いて更新してください。
 settings-kept-bib-unwritable = このフォルダに書き込めないため保存できませんでした。
-settings-kept-bib-failed = 書き込めませんでした。ライブラリの変更時に再試行します。
+settings-kept-bib-failed = 書き込めませんでした。ピッカーの使用中に再試行します。
+settings-kept-bib-changed = 書き込みませんでした。このファイルはIbis以外で変更されたか、以前のバージョンのIbisが書き込んだものです。
+settings-kept-bib-review = 「ファイルを置き換える」で変わる内容
+settings-kept-bib-replace = ファイルを置き換える
+settings-kept-bib-replace-line = Ibisのファイルをもう一度書き込みます。現在のファイルは別の名前で同じ場所に残ります。
 settings-kept-bib-stop = 更新を停止
 settings-kept-bib-stop-line = ファイルはそのまま残し、Ibisによる書き換えを停止します。
 settings-obsidian-help = 保管庫をオンにしてIbisプラグインをインストールし、有効にしてからObsidianで保管庫を開き直してください。オフにするとプラグインが削除され、設定は残ります。IbisはObsidianの一覧にある保管庫だけを確認します。
@@ -2896,10 +2959,10 @@ settings-manager-mendeley = Mendeley
 settings-use-found = 使用
 settings-found-title = このコンピュータで見つかった項目
 settings-welcome-try-title = 初めての引用を試す
-settings-welcome-try-line = 「Shannon」を検索します。Tab キーで別の論文を追加し、Enter キーでここに引用を挿入します。練習ではクリップボードや書類は変更されません。
+settings-welcome-try-line = 有名な論文でここで練習できます。書類やクリップボードは変わりません。
 settings-welcome-try-again = 再試行
 settings-welcome-tip-several = 複数の文献を引用
-settings-welcome-tip-several-line = 入力してTabを押すと、選択中の論文が追加されます。続けて次の論文を検索できます。
+settings-welcome-tip-several-line = 選択中の論文を追加し、次の論文を探せます。
 settings-welcome-tip-peek = クイック表示
 settings-welcome-tip-peek-line = 参考文献全体を確認してPDFを開けます。
 settings-welcome-tip-format = 形式を変更
@@ -2909,9 +2972,42 @@ settings-welcome-tip-commands-line = Ibisのほかの機能を名前で検索で
 settings-welcome-home-mac = Ibisはメニューバーで待機します。どのアプリからでもショートカットを押すか、鳥のアイコンをクリックしてください。
 settings-welcome-home-windows = Ibisは通知領域で待機します。どのアプリからでもショートカットを押すか、鳥のアイコンをクリックしてください。
 settings-welcome-home-linux = Ibisはバックグラウンドで待機します。どのアプリからでもショートカットを押すか、「アクティビティ」からIbisを開いてください。
-settings-welcome-finish = 引用を始める
-settings-welcome-try-open = ここに貼り付けて試す
+settings-welcome-finish = 完了
+settings-welcome-try-open = 試す
 settings-welcome-skip-practice = 練習をスキップ
+settings-welcome-library-title = 使うライブラリ
+settings-welcome-library-ready = このコンピュータで使えます。最初は空で、論文はタイトル、DOI、PDFからいつでも追加できます。
+settings-welcome-choices-title = お持ちのライブラリを使う
+choice-my-library = マイライブラリを使用
+choice-my-library-line = Ibisで追加した論文だけを使います。ほかのライブラリは変わりません。
+choice-previous-zotero-line = 以前 Ibis で使っていた Zotero ライブラリ
+choice-zotero-line = 文献はZoteroに残ります。Zoteroを閉じていても使えます
+choice-zotero-found-line = このコンピュータで見つかりました。文献はZoteroに残ります。
+choice-zotero-web-line = Zotero アプリなしでオンラインから読み込みます
+choice-file-line = BibTeX、RIS、EndNote。ファイルの場所は変わりません。
+settings-welcome-try-done = ご自分の書類でも同じようにできます。
+settings-welcome-try-done-title = 初めての引用ができました
+settings-welcome-try-step-open = { settings-welcome-try-open }を選ぶ
+settings-welcome-try-step-type = 「Shannon」と入力して論文を探す
+settings-welcome-try-step-cite = { $value } を押して引用する
+settings-welcome-moves-title = ほかにできること
+settings-welcome-preview-title = 引用の見え方
+settings-welcome-writing-latex-line = 書類には論文のキーが入ります。コンパイルのたびに、LaTeXがそこから引用を作ります。
+settings-welcome-writing-markdown-line = 書類には論文のキーが入ります。書き出すときに、Pandocがそこから引用を作ります。
+settings-welcome-writing-google-docs-line = Ibis サイドバーがあれば、引用をあとから更新できます。ない場合は通常のテキストです。
+settings-welcome-settings-title = あなたの設定
+settings-welcome-settings-line = ほとんどの人に合う設定です。ほかの設定は「設定」に、このガイドは「ヘルプ」にあります。
+settings-welcome-cite = 書類にカーソルを置いて { $value } を押します。
+settings-welcome-cite-unset = ショートカットを設定し、書類にカーソルを置いて押します。
+settings-welcome-first-paper = 最初の論文を追加
+recommended-title = おすすめの設定
+recommended-all-on = すべてオン
+recommended-except = 次を除きすべてオン：{ $value }
+recommended-turns-on = オンにする設定：{ $value }
+recommended-why-online = 調べたい識別子やタイトルだけを照会し、新しい論文の撤回を確認します。
+recommended-why-recent = 最近引用したものをすぐ呼び出せます。このコンピュータにだけ保存されます。
+recommended-why-learn = よく引用する論文を上に表示します。何も送信されません。
+recommended-why-login = サインインするとすぐにショートカットが使えます。
 settings-libreoffice-help = 「LibreOfficeに追加」でIbis拡張機能が開き、インストール前に確認を求められます。その後LibreOfficeを再起動してください。Writerではピッカーから更新可能な引用を挿入し、Ibisメニューで文献リストの追加や全引用の更新ができます。Wordを使う人に書類を渡すときは、同じメニューの「Word用にコピーを保存」を選択してください。引用の保存形式はZoteroと同じです。
 settings-libreoffice-words = LibreOffice Writer ODT アドオン 拡張機能 引用 文献リスト Zotero
 settings-libreoffice-ready = 追加しました。Writerでピッカーを開くかIbisメニューを使ってください。
@@ -3031,7 +3127,7 @@ demo-step-format-hint = 別の形式を選ぶと、このタブ用にIbisが記�
 demo-step-peek = 文献をクイック表示
 demo-step-peek-hint = 引用前に参考文献全体を確認します。
 demo-step-bibliography = 文献リストの項目をペースト
-demo-step-bibliography-hint = Returnの代わりにこのキーを押してください。
+demo-step-bibliography-hint = このキーを押して、リストから選んでください。
 demo-step-commands = コマンドを開く
 demo-step-commands-hint = すべての操作を1つのリストで検索できます。
 demo-example = 例
@@ -3054,7 +3150,7 @@ mcp-strict-help = 欠落、拒否、出典の問題があれば処理を拒否�
 mcp-citation-hidden = 引用に非表示文字があり、そのまま返せません。出典の修正または別の出力の選択をユーザーに依頼してください。
 mcp-add-instructions = 新しい参考文献の提案には add_reference を使います。追加するたびに、ユーザーが Ibis で確認する必要があります。
 mcp-add-description = DOI、arXiv ID、ISBN、PubMed ID または CSL-JSON のフィールドを使って、新しい参考文献を提案します。カタログと一致しても、Ibis での確認を待ちます。既存の参考文献は変更されません。
-mcp-append-description = 追記を許可した保存済みプロジェクトの .bib ファイルに追加する文献を提案します。正確なプロジェクト名と検索結果の ref を使ってください。ユーザーが Ibis で確認します。
+mcp-append-description = 保存済みプロジェクトの .bib ファイルに追加する文献を提案します。所有者が追加をオフにしたプロジェクトには使えません。正確なプロジェクト名と検索結果の ref を使ってください。ユーザーが Ibis で確認します。
 mcp-duplicate-id = リクエスト ID が重複しています
 mcp-cite-description = 検索結果のrefを順に引用します。位置指定は任意です。返されたテキストを変更せずに使い、通知、欠落、警告をユーザーに伝えてください。
 mcp-error-arguments = argumentsにはオブジェクトが必要です。
@@ -3327,7 +3423,13 @@ cli-project-key-missing = { $name } にありません
 cli-project-key-unchecked = { $name } を確認できません
 cli-project-key-repeated = キーが重複しています（{ $lines } 行目）
 cli-check-summary = 読み取った引用：{ $citations }。キー：{ $keys }。問題：{ $problems }。
+document-unmatched =
+    { $more ->
+        [0] 次の文献は一致するものが見つからなかったため、保存済みの情報を残しました：{ $titles }
+       *[other] 次の文献は一致するものが見つからなかったため、保存済みの情報を残しました：{ $titles }、ほか{ $more }件
+    }
 cli-check-markers-pandoc = [@key, p. 12] などのPandoc引用マーカーを読み取ります。
+cli-check-markers-office = 更新できる引用と、[@key, p. 12] などのPandoc引用マーカーを読み取ります。
 cli-check-markers-latex = \cite などのLaTeX引用コマンドを読み取ります。
 cli-check-markers-typst = @key などのTypst引用マーカーを読み取ります。
 cli-check-incomplete = 原稿の一部を読み取れず、チェックに合格しませんでした。
@@ -3346,8 +3448,9 @@ cli-check-without-key = 引用の一部にキーがありません
 cli-check-two-keys = 2つのキーの間に ; がありません
 cli-check-locator = 波かっこ内が位置指定ではありません
 cli-check-scan = Zotero Scanマーカーの項目IDまたは接辞が無効です
+cli-check-field = WordまたはWriterが更新する引用の情報が壊れています。挿入し直してください
 cli-check-too-long = テキストが長すぎるか複雑なためここで読み取りを停止しました
-cli-check-missing = 開いているライブラリにこのキーがありません
+cli-check-missing = 開いているライブラリにこの文献がありません
 cli-authorities-cases = 判例
 cli-authorities-statutes = 法律
 cli-authorities-other = その他の法的根拠
@@ -3524,6 +3627,8 @@ preview-error-print = このPDFをプリントできませんでした
 preview-error-scan = このページのテキストを認識できませんでした
 preview-share = 共有
 preview-open-in = 別のアプリで開く…
+preview-open-elsewhere = 別のアプリで開く
+preview-open-library-file = ライブラリファイルを開く
 preview-open-original = 別のアプリで開く…
 preview-open-zotero = Zoteroで開く
 preview-save-as = 名前を付けて保存…
@@ -3572,6 +3677,7 @@ home-local-cite = 引用をコピー
 home-local-trash = ゴミ箱
 home-local-move-to-trash = ゴミ箱に移動
 home-local-restore = 復元
+home-local-undo = { $action }を取り消す
 home-local-collections = コレクション
 home-local-new-collection = 新規コレクション
 home-local-add-to-collection = コレクションに追加
@@ -3621,7 +3727,6 @@ cli-set-collection = ibis libraries に表示されるライブラリで原稿�
 cli-set-confirm = プレビューのトークンでコレクションを作成
 
 settings-welcome-try-citation = 引用を試す
-settings-welcome-connect = ソースに接続…
 settings-welcome-library-button = ライブラリへ
 settings-sync = 同期
 settings-matching = 「{ $value }」に一致する設定
@@ -3668,6 +3773,7 @@ record-length = テキストを短くし、ヌル文字を削除してくださ�
 intake-review = 参考文献を確認
 intake-folder = フォルダを選択…
 intake-changed = ファイルまたはライブラリが変更されたため、再度読み込みました。保存する前に更新された一覧を確認してください。
+intake-two-works = 異なる2つの文献で同じ参考文献を補完することはできません。どちらか一方を新しい参考文献として保存してください。
 intake-no-title = この参考文献にはタイトルがありません。
 intake-folder-empty = このフォルダに読み込める参考文献やPDFが見つかりませんでした。
 intake-unreadable = この項目を読み込めませんでした。形式と句読点を確認してください。
@@ -3675,11 +3781,24 @@ intake-limit = すべてを読み込めませんでした。ファイルの数�
 intake-repeat = この一覧に2回あり、情報が異なります
 intake-key = 引用キーが別の参考文献で使われているため、新しいキーを付けます
 intake-summary = 新規：{ $new }。ライブラリにあるもの：{ $held }。読み込めなかったもの：{ $unread }。
+intake-no-pdf = Ibisが開けなかったPDF: { $count }。
 intake-conflict = ライブラリの情報と異なります
 intake-existing = ライブラリにあります
 intake-fill = 不足している情報とファイルを追加
 intake-both = 新しい参考文献として保存
 intake-new = 新しい参考文献
+intake-rest = { $count ->
+   *[other] ほか { $count } 件の文献
+ }
+intake-rest-reason = { $saves ->
+    [0] これらは保存されません。
+   *[other] このうち { $saves } 件を保存します。
+ }{ $left ->
+    [0] {""}
+   *[other] ライブラリにすでにあるもの、または確認が必要なもの { $left } 件は除きます。もう一度ファイルを読み込むと、それらが先に表示されます
+ }
+intake-trashed = ゴミ箱にあります
+intake-restore = ゴミ箱から出す
 intake-saved = 保存した参考文献：{ $count }
 intake-attach = PDFを添付…
 intake-prefer = 最初に開く

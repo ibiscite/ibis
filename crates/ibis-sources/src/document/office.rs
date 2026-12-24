@@ -5,10 +5,10 @@
 //! but places, keys and short excerpts leaves the child.
 
 use super::{
-    AuthorityMark, BodyParagraph, DocumentEntry, Kind, OfficeCited, OfficeIssue, OfficePlace, OfficeProblem,
-    OfficeScan, OfficeText, Part, Refusal,
+    AuthorityMark, BodyParagraph, DocumentEntry, Kind, LiveCitation, LiveWork, OfficeCited, OfficeIssue, OfficePlace,
+    OfficeProblem, OfficeScan, OfficeText, Part, Refusal,
 };
-use ibis_core::contract::DisplayRun;
+use ibis_core::contract::{DisplayRun, Locator, LocatorTerm};
 use ibis_core::syntax::marker::{self, Found};
 
 mod archive;
@@ -75,13 +75,17 @@ struct Edits {
 
 /// Every paragraph of the document, the body's first and in order.
 fn paragraphs(archive: &mut archive::Archive<'_>) -> Result<(Kind, Vec<Paragraph>), Refusal> {
+    frames(archive).map(|(kind, frames)| (kind, frames.paragraphs))
+}
+
+fn frames(archive: &mut archive::Archive<'_>) -> Result<(Kind, xml::Frames), Refusal> {
     let kind = kind(archive)?;
     let mut frames = xml::Frames::default();
     match kind {
         Kind::Docx => docx::scan(archive, &mut frames)?,
         Kind::Odt => odt::scan(archive, &mut frames)?,
     }
-    Ok((kind, frames.paragraphs))
+    Ok((kind, frames))
 }
 
 /// The body's markers, by paragraph, with what stops formatting.
@@ -95,13 +99,14 @@ struct Read {
 
 fn read(bytes: &[u8], online_links: bool) -> Result<Read, Refusal> {
     let mut archive = archive::Archive::open(bytes)?;
-    let (kind, paragraphs) = paragraphs(&mut archive)?;
+    let (kind, xml::Frames { paragraphs, live, .. }) = frames(&mut archive)?;
     let mut read = Read {
         paragraphs: Vec::new(),
         scan: OfficeScan {
             kind,
             links: Default::default(),
             citations: Vec::new(),
+            live: Vec::new(),
             problems: Vec::new(),
             left: Vec::new(),
             placed: false,
@@ -189,9 +194,114 @@ fn read(bytes: &[u8], online_links: bool) -> Result<Read, Refusal> {
             }
         }
     }
+    live_citations(&mut read.scan, &paragraphs, live, markers_left, references_left)?;
     read.scan.placed = read.bibliography.is_some();
     read.paragraphs = paragraphs;
     Ok(read)
+}
+
+/// The citations a word processor keeps up to date, in document order. A
+/// damaged one is a problem, as a reader of the document would not see it.
+fn live_citations(
+    scan: &mut OfficeScan,
+    paragraphs: &[Paragraph],
+    mut fields: Vec<xml::LiveField>,
+    citations_left: usize,
+    mut works_left: usize,
+) -> Result<(), Refusal> {
+    if fields.len() > citations_left {
+        return Err(Refusal::TooLarge);
+    }
+    fields.sort_by_key(|field| (field.paragraph, field.at));
+    let mut numbers = paragraphs.iter().scan(0, |count, paragraph| {
+        *count += usize::from(paragraph.part == Part::Body);
+        Some(*count)
+    });
+    let (mut number, mut next) = (0, 0);
+    for field in fields {
+        while next <= field.paragraph {
+            number = numbers.next().unwrap_or(number);
+            next += 1;
+        }
+        let paragraph = &paragraphs[field.paragraph];
+        if paragraph.part != Part::Body {
+            continue;
+        }
+        let mut text: String = field.shown.chars().take(SHOWN).collect();
+        if text.len() < field.shown.len() {
+            text.push('…');
+        }
+        let place = OfficePlace {
+            part: Part::Body,
+            paragraph: number,
+            column: paragraph.text[..field.at].chars().count() + 1,
+            text,
+        };
+        let Some(works) = works(&field.code) else {
+            scan.problems.push(OfficeProblem {
+                place,
+                issue: OfficeIssue::Marker {
+                    problem: ibis_core::contract::ScanProblem::DamagedField,
+                },
+            });
+            continue;
+        };
+        works_left = works_left.checked_sub(works.len()).ok_or(Refusal::TooLarge)?;
+        scan.live.push(LiveCitation {
+            place,
+            works,
+            quote: ibis_core::syntax::manuscript::quote_before(
+                &paragraph.text,
+                field.at,
+                ibis_core::contract::TextKind::Markdown,
+            ),
+        });
+    }
+    Ok(())
+}
+
+/// The works a live citation's code names, unless it is damaged.
+fn works(code: &str) -> Option<Vec<LiveWork>> {
+    use serde_json::Value;
+    let citation = serde_json::Deserializer::from_str(code)
+        .into_iter::<Value>()
+        .next()?
+        .ok()?;
+    let items = citation["citationItems"].as_array().filter(|items| !items.is_empty())?;
+    items
+        .iter()
+        .map(|item| {
+            let uris = match (&item["uris"], &item["uri"], &item["id"]) {
+                (Value::Array(uris), ..) => uris
+                    .iter()
+                    .map(|uri| Some(uri.as_str()?.to_owned()))
+                    .collect::<Option<_>>()?,
+                (_, Value::String(uri), _) => vec![uri.clone()],
+                (_, _, Value::Null) => return None,
+                (_, _, id) => vec![format!("id:{id}")],
+            };
+            if uris.iter().any(|uri: &String| uri.is_empty()) {
+                return None;
+            }
+            let first = uris.first()?;
+            let title = item["itemData"]["title"].as_str().map(str::trim);
+            let title = title.filter(|title| !title.is_empty()).unwrap_or(first).to_owned();
+            let locator = match &item["locator"] {
+                Value::String(value) if !value.is_empty() => Some(value.clone()),
+                Value::Number(value) => Some(value.to_string()),
+                _ => None,
+            };
+            let term = item["label"].as_str().and_then(LocatorTerm::labelled);
+            Some(LiveWork {
+                locator: locator.map(|value| Locator {
+                    term: term.unwrap_or(LocatorTerm::Page),
+                    value,
+                }),
+                uris,
+                title,
+            })
+        })
+        .collect()
 }
 
 /// What the parent sees of the document: its kind, body citations, problems

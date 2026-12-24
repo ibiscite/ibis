@@ -2,6 +2,7 @@ use super::references::record_title;
 use super::{Rename, Target, Words, Work};
 use crate::chosen::{self, Chosen};
 use crate::request::{CitedAs, ItemSelector};
+use crate::write::{WriteError, WriteProblem};
 use crate::{
     CheckResult, DocumentProblem, ExportRequest, ExportResult, Finding, FormatIssueKind, FormatRefusal, FormatRequest,
     FormatResult, online, outputs, settings,
@@ -64,6 +65,16 @@ impl Work {
         self.known(real)
     }
 
+    /// The document a report was made of, while its place is still itself: a
+    /// link put there since leads to a document the person never opened.
+    pub(super) fn standing(&self, path: &str) -> Result<HomeDocument, String> {
+        let document = Chosen::saved(Path::new(path));
+        if !document.stands() {
+            return Err(self.words.error(WriteError::from(WriteProblem::LinkMoved).into()));
+        }
+        self.known(document)
+    }
+
     /// The document of a report Ibis made: its real place, not looked up again.
     fn known(&self, document: Chosen) -> Result<HomeDocument, String> {
         self.supported(&document)?;
@@ -123,7 +134,7 @@ impl Work {
             crate::service::ManuscriptKind::Odt => Some("odt"),
             _ => None,
         }
-        .filter(|_| read.settled() && read.citations != 0)
+        .filter(|_| read.settled() && read.citations > 0 && read.live == 0)
         .map(|extension| HomeSave {
             basename: format!(
                 "{}-{}",
@@ -139,16 +150,13 @@ impl Work {
             .filter(|item| seen.insert(*item))
             .cloned()
             .collect();
-        let skipped = read.keys.saturating_sub(items.len());
-        let mut summary = if read.citations == 0 {
+        // Every reference the document cites; the ones no library has are named below.
+        let references = items.len().max(read.keys);
+        let summary = if read.citations == 0 {
             self.words.get("home-document-no-citations")
         } else {
-            self.words.counted("home-library-references", &[("count", items.len())])
+            self.words.counted("home-library-references", &[("count", references)])
         };
-        if skipped > 0 {
-            summary.push_str(" · ");
-            summary.push_str(&self.words.counted("library-skipped", &[("count", skipped)]));
-        }
         let additions = additions(Path::new(&document.path), &read.findings);
         let mut findings = self.findings(&document, read.findings, additions.as_ref(), true);
         if let Some(links) = &links {
@@ -217,7 +225,11 @@ impl Work {
                     Err(error) => caveat = Some(self.words.error(error)),
                 }
             } else {
-                caveat = Some(self.words.get("home-local-check"));
+                caveat = Some(self.words.get(if self.engine.online_actions_enabled() {
+                    "home-local-first"
+                } else {
+                    "home-local-check"
+                }));
             }
         }
         // Later checks can contribute earlier evidence. Keep ties in scan
@@ -389,7 +401,7 @@ impl Work {
         selected: Option<String>,
         saved: &settings::Settings,
     ) -> Result<HomeResult, String> {
-        let document = self.document(path)?;
+        let document = self.standing(&path)?;
         self.phase("home-exporting")?;
         let output = export_output(format, selected, saved);
         let list = matches!(output, OutputSpec::Csl { .. });
@@ -451,7 +463,7 @@ impl Work {
         selected_style: Option<String>,
         saved: &settings::Settings,
     ) -> Result<HomeResult, String> {
-        let document = self.document(path)?;
+        let document = self.standing(&path)?;
         self.phase("home-finishing")?;
         let result = self
             .engine
@@ -516,6 +528,7 @@ impl Work {
             }
             FormatResult::Refused(refusal) => Err(match refusal {
                 FormatRefusal::Document(reason) => self.words.document_refusal(reason),
+                FormatRefusal::LiveCitations => self.words.get("home-finish-live"),
                 FormatRefusal::NoMarkers => self.words.get("home-finish-no-markers"),
                 FormatRefusal::NoteStyle | FormatRefusal::StyleCannotWrite => self.words.get("home-finish-style"),
                 FormatRefusal::OutputExists | FormatRefusal::SameFile => {
@@ -646,23 +659,23 @@ impl Work {
         if crate::write::manuscript::target(Path::new(&document.path)).is_err() {
             return None;
         }
-        let (text, original) = self
+        let (text, original, keys) = self
             .manuscript
             .get_or_init(|| {
                 let text = std::fs::read_to_string(&document.path).ok()?;
                 let original = Fingerprint::of_bytes(text.as_bytes());
-                Some((text, original))
+                let keys = crate::write::manuscript::keys(Path::new(&document.path), &text, &self.cancel);
+                Some((text, original, keys))
             })
             .as_ref()?;
-        let before = text.lines().nth(line.checked_sub(1)?)?;
-        let after = crate::write::manuscript::renamed_line(before, from, &to)?;
+        let change = crate::write::manuscript::renamed(text, keys, line, from, &to)?;
         Some(Rename {
             path: document.path.clone(),
             line,
             from: from.to_owned(),
             shown: HomeLineChange {
-                before: excerpt(before, from),
-                after: excerpt(&after, &to),
+                before: excerpt(&text[change.line], change.at, from.len()),
+                after: excerpt(&change.after, change.at, to.len()),
             },
             to,
             original: original.clone(),
@@ -670,13 +683,12 @@ impl Work {
     }
 }
 
-/// The words around the first `key` in `line`, at most about 50 characters
-/// either side, with an ellipsis where it was cut.
-fn excerpt(line: &str, key: &str) -> String {
+/// The words around the `length` bytes at `at` in `line`, at most about 50
+/// characters either side, with an ellipsis where it was cut.
+fn excerpt(line: &str, at: usize, length: usize) -> String {
     const SIDE: usize = 50;
-    let at = line.find(key).unwrap_or(0);
     let start = line[..at].char_indices().rev().nth(SIDE).map_or(0, |(index, _)| index);
-    let end_from = at + key.len().min(line.len() - at);
+    let end_from = at + length;
     let end = line[end_from..]
         .char_indices()
         .nth(SIDE)
@@ -705,7 +717,9 @@ fn additions(document: &Path, findings: &[Finding]) -> Option<(std::path::PathBu
     if wanted.is_empty() {
         return None;
     }
-    let file = crate::own_bibliography(document)?;
+    // The person opened this document, so the file it names is theirs too,
+    // wherever that is. The review shows its real place before any change.
+    let file = PathBuf::from(Chosen::file(&crate::own_bibliography(document)?).ok()?);
     let text = std::fs::read_to_string(&file).ok()?;
     let bib = ibis_sources::bibtex_edit::BibFile::read(&text).ok()?;
     let mut additions: Vec<CitedAs> = Vec::new();
@@ -785,10 +799,21 @@ pub(super) fn export_text(format: HomeExportFormat, result: &CitationResult) -> 
         ),
         HomeExportFormat::ReadingListMarkdown => {
             let mut list = String::new();
-            for line in result.text.lines().filter(|line| !line.trim().is_empty()) {
-                list.push_str("- ");
-                crate::service::markdown_text(&mut list, line.trim());
-                list.push('\n');
+            let mut entries: Vec<(usize, Vec<_>)> = Vec::new();
+            for node in &result.display.nodes {
+                let Some(item) = node.item else { continue };
+                match entries.last_mut() {
+                    Some((last, runs)) if *last == item => runs.extend(&node.content),
+                    _ => entries.push((item, node.content.iter().collect())),
+                }
+            }
+            for (_, runs) in entries {
+                let text: String = runs.iter().map(|run| run.text.as_str()).collect();
+                if !text.trim().is_empty() {
+                    list.push_str("- ");
+                    crate::service::markdown_runs(&mut list, &runs, text.trim());
+                    list.push('\n');
+                }
             }
             list.into()
         }
@@ -827,6 +852,7 @@ impl Words {
         use DocumentProblem::*;
         let id = match problem {
             Unclosed | WithoutKey | TwoKeys | Locator | InvalidScan => "home-check-marker",
+            DamagedField => "home-check-field",
             TooLong => "home-incomplete-check",
             Missing => "home-check-missing",
             Ambiguous | Duplicate => "home-check-ambiguous",
@@ -841,16 +867,17 @@ impl Words {
 
     /// A missing key's finding, with the likely typo and the work its words name.
     pub(crate) fn missing_help(self, finding: String, help: &crate::MissingHelp) -> String {
-        let mut text = finding;
+        let mut hints = Vec::new();
         if !help.near_keys.is_empty() {
-            text.push(' ');
-            text.push_str(&self.with("home-check-near", &[("keys", &help.near_keys.join(", "))]));
+            hints.push(self.with("home-check-near", &[("keys", &help.near_keys.join(", "))]));
         }
         if let Some(candidate) = help.candidates.first() {
-            text.push(' ');
-            text.push_str(&self.with("home-check-candidate", &[("work", &crate::missing_work(candidate))]));
+            hints.push(self.with("home-check-candidate", &[("work", &crate::missing_work(candidate))]));
         }
-        text
+        if hints.is_empty() {
+            return finding;
+        }
+        self.with("home-check-hint", &[("finding", &finding), ("hint", &hints.join(" "))])
     }
 
     fn link(self, check: &online::LinkCheck) -> Option<String> {

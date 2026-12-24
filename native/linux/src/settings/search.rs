@@ -60,7 +60,7 @@ pub fn layout(
                 if !entry.is_mapped() || (split.is_collapsed() && split.shows_content()) || entry.text().is_empty() {
                     return glib::Propagation::Proceed;
                 }
-                // Clear the visible search before the application's dismiss shortcut.
+                // Clear the visible search before Escape closes the window.
                 entry.set_text("");
                 entry.grab_focus();
                 glib::Propagation::Stop
@@ -284,7 +284,9 @@ pub fn layout(
                             .ancestor(gtk::Viewport::static_type())
                             .and_downcast::<gtk::Viewport>()
                         {
-                            // A newly selected page can have focus before its first allocation.
+                            // A newly selected page has focus before its first allocation, and
+                            // some of its rows arrive a moment later and push this one down.
+                            let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
                             row.add_tick_callback(glib::clone!(
                                 #[weak]
                                 viewport,
@@ -301,8 +303,17 @@ pub fn layout(
                                     if row.height() == 0 || viewport.height() == 0 {
                                         return glib::ControlFlow::Continue;
                                     }
-                                    viewport.scroll_to(row, None);
-                                    glib::ControlFlow::Break
+                                    let shown = row.compute_bounds(&viewport).is_some_and(|bounds| {
+                                        bounds.y() >= 0.0 && bounds.y() + bounds.height() <= viewport.height() as f32
+                                    });
+                                    if !shown {
+                                        viewport.scroll_to(row, None);
+                                    }
+                                    if std::time::Instant::now() < until {
+                                        glib::ControlFlow::Continue
+                                    } else {
+                                        glib::ControlFlow::Break
+                                    }
                                 }
                             ));
                         }

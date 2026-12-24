@@ -164,16 +164,22 @@ fn granted_word_items_keep_their_identity_and_data_after_library_publication() -
     let render = |engine: &Engine, app, style: &str, note, title: &str| -> Result<(), Box<dyn std::error::Error>> {
         let request = FieldsRequest {
             adopt_zotero: false,
+            default_style: false,
+            locale: None,
             current_library: false,
             app,
             prefs: None,
             style: Some(style.into()),
+            places: None,
             fields: vec![
                 Field {
                     id: "citation".into(),
                     code: String::new(),
                     text: String::new(),
                     note,
+                    endnote: false,
+                    fixed: false,
+                    held: false,
                     set: Some(FieldSet::ResolvedCitation(citation.references.clone())),
                 },
                 Field {
@@ -181,6 +187,9 @@ fn granted_word_items_keep_their_identity_and_data_after_library_publication() -
                     code: String::new(),
                     text: String::new(),
                     note: 0,
+                    endnote: false,
+                    fixed: false,
+                    held: false,
                     set: Some(FieldSet::Bibliography),
                 },
             ],

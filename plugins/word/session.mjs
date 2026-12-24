@@ -4,6 +4,8 @@ import { TimedOut } from "./client.mjs";
 import { deadlineMs, deliveryAck } from "./deadlines.generated.mjs";
 import { replacesAdjacentPickerInput } from "./picker-inputs.generated.mjs";
 
+const RECEIPT_MS = 2_000;
+
 export function paneRequest(server, method, params, signal) {
   return fetch("/rpc", {
     signal, method: "POST", mode: "same-origin", redirect: "error",
@@ -16,6 +18,10 @@ export function paneRequest(server, method, params, signal) {
 export function resultKey(event) {
   if (event.isComposing || event.keyCode === 229) return null;
   if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) return "commands";
+  // Word would take these for a page or column break, so a view swallows them all.
+  if (event.key === "Enter" && !event.altKey && (event.ctrlKey || event.metaKey)) {
+    return event.repeat || event.shiftKey ? "nothing" : "open";
+  }
   if (event.key === "Enter" && !event.repeat && !event.altKey && !event.shiftKey) return "choose";
   if (event.key === "Escape") return "clear";
   if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return null;
@@ -46,12 +52,15 @@ export function watchQuery(input, search) {
 // Buttons reflect the same actions as Return and the picker editing keys.
 export function showPickerActions(screen, insert, add) {
   insert.disabled = screen.enter_action !== "deliver";
-  add.disabled = !screen.typed_add && !screen.actions.some(action => action.id === "toggle" && action.enabled);
+  add.disabled = !screen.can_add;
 }
 
-export async function reviewCitations(listed, rpc) {
-  if (!listed.length) return [];
-  return rpc("field-review", listed.map(({ id, code, text }) => ({ id, code, text })));
+/** What the citations need, and the preferences they are written in: Undo does not bring the stored ones back. */
+export async function reviewCitations(app, { prefs, citations, list }, rpc) {
+  if (!citations.length && !list) return { prefs, fields: [] };
+  const sent = [...citations, ...(list ? [list] : [])].map(({ id, code, text }) => ({ id, code, text }));
+  const { fields, ...settings } = await rpc("field-review", { app, prefs, fields: sent });
+  return { ...settings, fields, list: list ? fields.pop() : null };
 }
 
 // WebKit needs the write in the click itself. Supply its contents later,
@@ -66,20 +75,63 @@ export async function copyText(text, denied) {
   }
 }
 
-/** Map browser keys to the edits offered by the picker. */
-export function pickerEdit(event, screen, text, query) {
-  if (event.isComposing || event.keyCode === 229) return null;
-  const key = event.key === "Enter" ? "Return" : event.key;
-  function pressed(chord) {
-    if (chord?.key !== key) return false;
-    const held = new Set(chord.modifiers);
-    return event.ctrlKey === held.has("control") && event.altKey === held.has("alt")
-      && event.shiftKey === held.has("shift") && event.metaKey === held.has("command");
-  }
-  if (text?.trim() && pressed(text === query ? screen?.typed_add : screen?.pending_typed_add)) return "add";
-  const toggle = screen?.actions.find(({ id }) => id === "toggle");
-  if (toggle?.keys.some(pressed)) return toggle.enabled ? "toggle-highlighted" : "disabled";
-  return null;
+/** Whether this press is the picker's key for adding what was found. */
+export function addsReference(event, screen) {
+  const chord = screen?.add_key;
+  if (event.isComposing || event.keyCode === 229) return false;
+  if (chord?.key !== (event.key === "Enter" ? "Return" : event.key)) return false;
+  const held = new Set(chord.modifiers);
+  return event.ctrlKey === held.has("control") && event.altKey === held.has("alt")
+    && event.shiftKey === held.has("shift") && event.metaKey === held.has("command");
+}
+
+const glance = 400;
+
+/**
+ * Whether Return cites the card of a passage just highlighted in Zotero, not
+ * the first reference below it. A new card leads until the person chooses
+ * something else, and only a card they had time to see is cited.
+ */
+export function cardLead(now = () => performance.now()) {
+  let card = null, name = null, seen = null, leads = false, chose = false, since = 0;
+  return {
+    show({ query, suggestion, citation }) {
+      card = query ? null : suggestion ?? null;
+      name = card && JSON.stringify([card.item, card.page, card.excerpt]);
+      const leading = Boolean(card) && !chose && name !== seen && !citation.some(({ added }) => added);
+      if (leading && !leads) since = now();
+      leads = leading;
+      return leads;
+    },
+    /** The person typed, moved or picked a reference. */
+    end() {
+      chose = true;
+      seen = name ?? seen;
+      leads = false;
+    },
+    /** The citation went in, or the person came back to the pane. */
+    renew() {
+      chose = false;
+    },
+    /**
+     * The card that a press now is for, or null for the reference chosen below it. A card leads once.
+     * Undefined when it came up as the person pressed: they could have meant either, so neither goes in.
+     */
+    take() {
+      if (leads && now() - since < glance) return undefined;
+      const taken = leads ? card : null;
+      this.end();
+      return taken;
+    },
+  };
+}
+
+/** Whether the citation holds just what the card on screen showed. */
+export function citesCard({ citation }, card) {
+  const [first] = citation.filter(({ added }) => added);
+  const page = first?.details.locator?.value;
+  return JSON.stringify(first?.row.id) === JSON.stringify(card.item)
+    && (card.page ? Boolean(page) && card.page.endsWith(` ${page}`) : !page);
 }
 
 /**
@@ -181,7 +233,7 @@ export function pickerSession(opening, call, unavailable, { follow, suggestions 
       opened ??= await open(opening());
       return await work();
     } catch (error) {
-      if (error.kind === "picker" || ["timed-out", "invalid-frame"].includes(error.code)) {
+      if (error.retire || error.kind === "picker" || ["timed-out", "invalid-frame"].includes(error.code)) {
         close();
       }
       throw error;
@@ -244,13 +296,18 @@ export function pickerSession(opening, call, unavailable, { follow, suggestions 
       const grantUntil = now() + deadlineMs["picker/deliver"];
       const grant = await send("picker/deliver", request, grantUntil);
       const until = now() + deadlineMs["picker/delivery-receipt"];
+      // Stop early enough to still say how it ended, which keeps the citation in the picker.
+      const writeUntil = until - RECEIPT_MS;
       await call("picker", { session, acknowledge: deliveryAck.held }, remaining(grantUntil));
       remaining(grantUntil);
       let effect = { outcome: "unknown", uncertainty: "word-field" };
       let writeStarted = false;
+      let over = false;
       // The adapter calls this immediately before it queues a mutation.
       const beginWrite = () => {
-        remaining(until);
+        // What answers too late writes nothing.
+        if (over) throw new TimedOut(unavailable);
+        remaining(writeUntil);
         const previous = writeStarted;
         writeStarted = true;
         return () => { writeStarted = previous; };
@@ -263,21 +320,32 @@ export function pickerSession(opening, call, unavailable, { follow, suggestions 
         // Office can commit even if it never resolves the promise. Once it
         // starts writing, only a successful reply proves what happened.
         const expired = new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new TimedOut(unavailable)), remaining(until));
+          timer = setTimeout(() => reject(new TimedOut(unavailable)), remaining(writeUntil));
         });
         await Promise.race([write(grant, beginWrite), expired]);
         effect = { outcome: grant.word ? "word-inserted" : "paste-sent" };
       } catch (error) {
-        if (!writeStarted) effect = { outcome: "write-failed" };
-        throw failure(error);
+        over = true;
+        if (writeStarted) throw failure(error);
+        effect = { outcome: "write-failed" };
+        throw error instanceof TimedOut ? new NothingAdded(unavailable) : error;
       } finally {
         clearTimeout(timer);
         await send("picker/delivery-receipt", {
           delivery: request.delivery, effect,
-        }, until).catch(error => { throw failure(error); });
+        }, until).catch(error => {
+          // Ibis may not know that nothing went in, so the session ends. The person does.
+          throw over && !writeStarted && error instanceof TimedOut
+            ? Object.assign(new NothingAdded(unavailable), { retire: true }) : failure(error);
+        });
       }
     }),
   };
+}
+
+/** The time for a citation ran out before anything was written. Unless `retire` is set, the session and its citation stay. */
+export class NothingAdded extends Error {
+  code = "nothing-added";
 }
 
 /** The grant carries share-safe records for local document formatting. */

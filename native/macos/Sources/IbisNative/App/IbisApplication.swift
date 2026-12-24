@@ -68,7 +68,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let panel = PickerPanel(store: store, chooseLibrary: { [weak self] missing in
             self?.chooseLibrary(missing: missing, fromPicker: true)
         }, defaults: UserDefaults.standard)
-        panel.dropped = { [weak self] in _ = self?.use($0) }
+        panel.dropped = { [weak self] in _ = self?.use($0, onPicker: true) }
         panel.openSettings = { [weak self] in self?.showSettings() }
         panel.openCited = { [weak self] in self?.showHome(section: .cited) }
         panel.addReference = { [weak self] in self?.addReference() }
@@ -102,9 +102,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
         store.birdLooksUp = { [weak self] in self?.statusMenu.lookUp() }
         store.didReceiveDelivery = { text, _ in
-            // A closed picker has no notice line. Announce the outcome without
-            // opening another panel or putting the copied citation on screen.
-            NoticeHUD.announce(text)
+            // A closed picker has no notice line. The pill never takes the keyboard,
+            // and the sentence never holds the citation.
+            NoticeHUD.shared.show(text)
         }
         store.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
         store.didSaveSettings = { [weak self] saved in
@@ -136,6 +136,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             engine: engine, shortcuts: shortcuts, loginItem: loginItem,
             libraries: libraries,
             reloadLibrary: { [weak self] in self?.reloadLibrary() },
+            chooseLibrary: { [weak self] window in self?.chooseLibrary(missing: nil, in: window) },
             aiAdditions: aiAdditions,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
             applied: { [weak self] saved in
@@ -200,17 +201,12 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let window = WelcomeWindow(
             engine: engine, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
-            chooseLibrary: { [weak self] window, missing in self?.chooseLibraryFile(missing: missing, in: window) },
-            connectSource: { [weak self] in
-                self?.activateAppWindow()
-                self?.settings.show(.libraries)
-            },
+            useSource: { [weak self] window, source in self?.useLibrarySource(source, in: window) },
             openLibrary: { [weak self] in self?.showHome(section: .library) },
             tryPractice: { [weak self] in
                 guard let self, !updates.restarting, !panel.pickerIsOpen else { return }
                 panel.summonPractice()
             },
-            startCiting: { [weak self] in self?.showPicker(for: .reopen) },
             applied: { [weak self] saved in
                 guard let self else { return }
                 store.applySettings(saved)
@@ -255,6 +251,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private lazy var libraries = LibrarySources(sessionFile: launch.file)
     private lazy var menuState = StatusItemMenu.State(libraries: libraries)
     private var menuCatalog: AnyCancellable?
+    private var usedLibrary: AnyCancellable?
     private var reloadingLibrary = false
     private lazy var statusMenu = StatusItemMenu(snapshot: { [unowned self] in
         .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: PermissionHelper.shared.secureInputEnabled,
@@ -288,6 +285,12 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             UNUserNotificationCenter.current().delegate = self
         }
         ibis_native_watch_own_copies()
+        AccessibilityWindow.warmUp()
+        // Every way to choose a library ends in `libraries`, so an open window never keeps an earlier one.
+        usedLibrary = libraries.changes.sink { [weak self] in
+            guard let self else { return }
+            homeWindow?.show(homeStore(libraryFile: libraries.sessionFile))
+        }
         let loginItem = PickerOpening.launchedAsLoginItem(NSAppleEventManager.shared().currentAppleEvent)
         let afterUpdate = UpdateRelaunch.consume()
         // Packs copied in an earlier session are no longer on the clipboard as files.
@@ -522,23 +525,29 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     /// The engine says what files dropped on the picker or the bird, or opened with Ibis, are for.
     @discardableResult
-    private func use(_ files: [URL]) -> Bool {
+    private func use(_ files: [URL], onPicker: Bool = false) -> Bool {
         guard !updates.restarting, !panel.choosingLibrary, !store.isDelivering, !store.isCapturingScreen else { return false }
-        route(files)
+        route(files, onPicker: onPicker)
         return true
     }
 
     /// The Finder's Open With comes here too, whatever the picker is doing.
-    private func route(_ files: [URL]) {
+    /// Closing the picker takes back what was dropped on it, also when it was opened again since.
+    private func route(_ files: [URL], onPicker: Bool = false) {
+        let opening = store.openingGeneration
+        var takenBack: Bool { onPicker && (!panel.pickerIsOpen || store.openingGeneration != opening) }
         Task {
             do {
-                switch try await engine.dropped(files, on: .picker) {
+                let dropped = try await engine.dropped(files, on: .picker)
+                guard !takenBack else { return }
+                switch dropped {
                 case let .openLibrary(path): useLibrary(.file(URL(fileURLWithPath: path)), fromSettings: false)
                 case let .lookUpPdf(path): _ = panel.beginLookup(.lookupPdf(path: path))
                 case let .openDocument(path): showHome(document: URL(fileURLWithPath: path))
                 case let .refused(text): panel.refuse(text)
                 case .`import`: throw LinkError.invalidFrame
                 }
+            } catch where takenBack {
             } catch { panel.refuse(pickerError(error)) }
         }
     }
@@ -791,24 +800,28 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return response == .alertSecondButtonReturn
     }
 
+    private func homeStore(libraryFile: URL?) -> HomeStore {
+        let home = HomeStore(engine: engine.separateConnection(), libraryFile: libraryFile, openPicker: { [weak self] in
+            self?.panel.chooseReferencesForHome()
+        }, useLibrary: { [weak self] file in
+            self?.useLibrary(.file(file), fromSettings: true)
+        }, dropPDF: { [weak self] in _ = self?.panel.beginLookup(.lookupPdf(path: $0)) })
+        home.syncPending = syncPending
+        home.reviewSync = { [weak self] in self?.showSyncReview() }
+        home.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
+        home.openPreview = { [weak self] item in
+            self?.showPreview(PreviewOpenRequest(target: .item(item)))
+        }
+        return home
+    }
+
     private func showHome(document: URL? = nil, references: [HomeReference] = [], section: HomeSection? = nil,
                           shareDraft: Bool = false) {
         guard !updates.restarting else { return }
         let draft = store.citation.filter(\.added).map { $0.row.id }
         activateAppWindow()
         if homeWindow == nil {
-            let home = HomeStore(engine: engine.separateConnection(), libraryFile: store.file, openPicker: { [weak self] in
-                self?.panel.chooseReferencesForHome()
-            }, useLibrary: { [weak self] file in
-                self?.useLibrary(.file(file), fromSettings: true)
-            }, dropPDF: { [weak self] in _ = self?.panel.beginLookup(.lookupPdf(path: $0)) })
-            home.syncPending = syncPending
-            home.reviewSync = { [weak self] in self?.showSyncReview() }
-            home.didAppendProject = { [weak self] in self?.statusMenu.projectAppend = $0 }
-            home.openPreview = { [weak self] item in
-                self?.showPreview(PreviewOpenRequest(target: .item(item)))
-            }
-            homeWindow = HomeWindow(store: home, additions: aiAdditions) { [weak self] in self?.homeWindow = nil }
+            homeWindow = HomeWindow(store: homeStore(libraryFile: store.file), additions: aiAdditions) { [weak self] in self?.homeWindow = nil }
         }
         guard let window = homeWindow else { return }
         window.store.setDraft(draft)
@@ -941,7 +954,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             case .allowFileAccess: PickerStore.openPrivacy("Privacy_FilesAndFolders")
             }
         case let .copyRecent(copy):
-            let token = ibis_native_begin()
+            let token = ibis_native_begin(false)
             Task {
                 do {
                     let content = try await systemActions.citation(.recent(copy: copy))
@@ -951,9 +964,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         case let .undoProjectAppend(append):
             Task {
                 do {
-                    let result = try await engine.requestPickerProjectUndo(.init(language: PickerWords.language, project: append.project, token: append.token))
+                    let result = try await engine.requestPickerProjectUndo(.init(append: append, language: PickerWords.language))
                     NoticeHUD.shared.show(result.message)
-                    if statusMenu.projectAppend == append { statusMenu.projectAppend = nil }
+                    if result.undone, statusMenu.projectAppend == append { statusMenu.projectAppend = nil }
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }
         case .allowPaste:
@@ -1030,7 +1043,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         guard !updates.restarting else { return }
         toggleCount += 1
         // On Welcome's practice step the shortcut opens the isolated sample picker.
-        if welcomeWindow?.answersShortcut == true {
+        if let welcomeWindow, welcomeWindow.answersShortcut {
+            welcomeWindow.practiceOpened()
             panel.summonPractice()
             return
         }
@@ -1088,20 +1102,25 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 self.cancelLibraryChoice(in: window)
                 return
             }
-            switch sheet.sources[index].id {
-            case .previousZotero: self.useLibrary(.zotero(restoreNightly: true), fromSettings: window != nil)
-            case .zotero: self.useLibrary(.zotero(restoreNightly: false), fromSettings: window != nil)
-            case .zoteroWeb:
-                self.panel.choosingLibrary = false
-                self.showZoteroWeb()
-            case .file: self.chooseLibraryFile(missing: nil, in: window, extensions: sources.libraryExtensions)
-            }
+            self.useLibrarySource(sheet.sources[index].id, in: window, extensions: sources.libraryExtensions)
         }
         if let window {
             alert.beginSheetModal(for: window, completionHandler: finished)
         } else {
             activateTitledWindow()
             finished(alert.runModal())
+        }
+    }
+
+    private func useLibrarySource(_ source: SettingsLibrarySourceId, in window: NSWindow?, extensions: [String]? = nil) {
+        switch source {
+        case .myLibrary: useLibrary(.mine, fromSettings: window != nil)
+        case .previousZotero: useLibrary(.zotero(restoreNightly: true), fromSettings: window != nil)
+        case .zotero: useLibrary(.zotero(restoreNightly: false), fromSettings: window != nil)
+        case .zoteroWeb:
+            panel.choosingLibrary = false
+            showZoteroWeb()
+        case .file: chooseLibraryFile(missing: nil, in: window, extensions: extensions)
         }
     }
 

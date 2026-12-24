@@ -7,6 +7,7 @@ use ibis_core::contract::integration::{SourceControl, SourceInfo};
 use ibis_core::contract::picker::{PickerActionId, PickerFix};
 use ibis_core::contract::settings::*;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
+use ibis_os::sync::MutexExt;
 use std::path::{Path, PathBuf};
 
 const MACOS_PROFILE: &str = "com.ibiscite.ibis.native";
@@ -77,6 +78,7 @@ fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
     let say = |id: &str| crate::catalogue::say(None, id, &[]);
     let previous = result.previous_nightly_zotero.as_ref();
     let zotero = result.zotero_presence.as_ref();
+    let found = zotero.is_some_and(|presence| !matches!(presence, ZoteroPresence::Absent));
     let hint = match (previous, zotero) {
         (Some(PreviousNightlyZotero::Unreadable), _) => "picker-native-previous-zotero-unreadable",
         (_, None) => "app-failure-find-zotero",
@@ -84,6 +86,9 @@ fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
         _ => "choice-zotero-help",
     };
     let mut sources = Vec::new();
+    if !result.libraries.is_empty() {
+        sources.push((Id::MyLibrary, "choice-my-library"));
+    }
     if matches!(previous, Some(PreviousNightlyZotero::Available)) {
         sources.push((Id::PreviousZotero, "picker-native-use-previous-zotero"));
     }
@@ -106,7 +111,19 @@ fn library_sources(result: &SettingsResult) -> SettingsLibrarySources {
         hint: say(hint),
         sources: sources
             .into_iter()
-            .map(|(id, label)| SettingsLibrarySource { id, label: say(label) })
+            .map(|(id, label)| SettingsLibrarySource {
+                id,
+                label: say(label),
+                first: id == Id::Zotero && found && result.libraries.is_empty(),
+                line: say(match id {
+                    Id::MyLibrary => "choice-my-library-line",
+                    Id::PreviousZotero => "choice-previous-zotero-line",
+                    Id::Zotero if found => "choice-zotero-found-line",
+                    Id::Zotero => "choice-zotero-line",
+                    Id::ZoteroWeb => "choice-zotero-web-line",
+                    Id::File => "choice-file-line",
+                }),
+            })
             .collect(),
         cancel: say("writing-cancel"),
     }
@@ -167,49 +184,43 @@ pub fn change_settings(
             owner.sync.choose(&ticket)?;
             return read_settings(SettingsReadRequest::Read {}, owner, opened);
         }
-        SettingsChangeRequest::SaveProject {
-            existing,
-            name,
-            format,
-            bibliography,
-            clear_bibliography,
-            append_to_bibliography,
-        } => {
+        SettingsChangeRequest::NameProject { existing, name } => {
             use super::writings;
+            let name = name.trim().to_owned();
+            let (saved, _) = owner
+                .change(|settings| match existing {
+                    Some(existing) => writings::rename(settings, &existing, name),
+                    None => {
+                        let usual = settings.portable.output.as_deref().and_then(outputs::find);
+                        let format = usual.map_or_else(outputs::usual, |format| format.output.clone());
+                        writings::create(settings, name, format, None)
+                    }
+                })
+                .map_err(project_error)?;
+            return result(&saved, owner.path(), opened);
+        }
+        SettingsChangeRequest::SetProjectFormat { name, format } => {
             let output = outputs::find(&format)
                 .filter(|format| !format.exports_records && !format.zotero_items)
                 .ok_or(ErrorCode::BadInput)?
                 .output
                 .clone();
-            let bibliography = bibliography.map(PathBuf::from);
             let (saved, _) = owner
-                .change(|settings| match existing {
-                    Some(existing) => {
-                        let previous = writings::find(settings, &existing)?;
-                        let bibliography = if clear_bibliography {
-                            None
-                        } else {
-                            bibliography.or_else(|| previous.bibliography.clone())
-                        };
-                        if name != existing {
-                            writings::rename(settings, &existing, name.clone())?;
-                        }
-                        writings::update(settings, &name, output, bibliography, append_to_bibliography)
-                    }
-                    None => {
-                        let project = writings::create(settings, name, output, bibliography)?;
-                        if append_to_bibliography.is_some() {
-                            writings::update(
-                                settings,
-                                &project.name,
-                                project.format,
-                                project.bibliography,
-                                append_to_bibliography,
-                            )
-                        } else {
-                            Ok(project)
-                        }
-                    }
+                .change(|settings| {
+                    let keep = super::writings::Bibliography::Keep;
+                    super::writings::update(settings, &name, output, keep, None)
+                })
+                .map_err(project_error)?;
+            return result(&saved, owner.path(), opened);
+        }
+        SettingsChangeRequest::SetProjectFile { name, file } => {
+            use super::writings;
+            let (saved, _) = owner
+                .change(|settings| {
+                    let format = writings::find(settings, &name)?.format.clone();
+                    let clear = file.is_none();
+                    let file = writings::Bibliography::given(file.map(PathBuf::from), clear);
+                    writings::update(settings, &name, format, file, None)
                 })
                 .map_err(project_error)?;
             return result(&saved, owner.path(), opened);
@@ -371,6 +382,12 @@ pub fn change_settings(
                 .map_err(EngineError::from)?;
             return result(&saved, owner.path(), opened);
         }
+        SettingsChangeRequest::ReplaceKeptBib { confirm } => {
+            let saved = owner.read();
+            let file = saved.settings.device.kept_bib.clone().ok_or(ErrorCode::BadInput)?;
+            crate::kept::replace(&file, &confirm)?;
+            return read_settings(SettingsReadRequest::Read {}, owner, opened);
+        }
         SettingsChangeRequest::InstallCli { directory } => {
             let mut saved = read_settings(SettingsReadRequest::Read {}, owner, opened)?;
             super::detail::install_cli(directory.as_deref())?;
@@ -418,6 +435,7 @@ pub fn change_settings(
                 Ok(())
             });
         }
+        SettingsChangeRequest::UseRecommended { on, login } => return use_recommended(owner, opened, on, login),
         SettingsChangeRequest::SetCitationLocale { locale } => {
             if let Some(locale) = locale.as_deref()
                 && !ibis_csl::locales().is_ok_and(|locales| locales.iter().any(|entry| entry.tag == locale))
@@ -711,6 +729,17 @@ pub fn change_settings(
             LibrarySetting::Bibtex(path)
         }
         SettingsChangeRequest::ChooseZotero {} => LibrarySetting::Zotero(ZoteroLibrary::User.into()),
+        SettingsChangeRequest::UseMyLibrary {} => {
+            let (saved, token) = owner
+                .change_library_with_undo(|settings| {
+                    settings.portable.library = None;
+                    settings.portable.search_library = None;
+                    Ok(())
+                })
+                .map_err(EngineError::from)?;
+            let reply = result(&saved, owner.path(), None)?;
+            return Ok(with_undo(reply, token, super::owner::LIBRARY_SWITCHED));
+        }
         SettingsChangeRequest::RestoreNightly {} => {
             let current = before.as_ref().ok_or(ErrorCode::BadInput)?;
             let settings = current.cites().map_err(crate::settings::SettingsError::code)?;
@@ -767,6 +796,51 @@ fn with_undo(mut reply: SettingsResult, token: Option<u64>, message: &'static st
         seconds: super::owner::RESET_UNDO_SECONDS,
     });
     reply
+}
+
+/// On, turn on what Welcome recommends and remember which were off. Off, put
+/// those back. With nothing remembered, the rest are as Ibis starts and only
+/// Open at Login goes.
+fn use_recommended(
+    owner: &Owner,
+    opened: Option<&Opened>,
+    on: bool,
+    login: bool,
+) -> Result<SettingsResult, EngineError> {
+    let mut remembered = owner.recommended.recover_lock();
+    let switch = |portable: &mut Portable, key, on| {
+        if key == Preference::OnlineActions {
+            portable.set_online_actions(on);
+        } else {
+            let _ = set_preference(portable, key, &PreferenceValue::Switch(on));
+        }
+    };
+    let mut turned_on = Vec::new();
+    let mut reply = change(owner, opened, |portable| {
+        if on {
+            let now = preferences(portable);
+            turned_on.extend(
+                declaration::RECOMMENDED
+                    .into_iter()
+                    .filter(|key| now.value(*key) == PreferenceValue::Switch(false)),
+            );
+            for key in &turned_on {
+                switch(portable, *key, true);
+            }
+        } else if let Some(before) = remembered.as_ref() {
+            for key in &before.turned_on {
+                switch(portable, *key, false);
+            }
+        }
+        Ok(())
+    })?;
+    if on {
+        *remembered = Some(super::owner::Recommended { turned_on, login });
+        reply.recommended_login = Some(true);
+    } else {
+        reply.recommended_login = Some(remembered.take().is_some_and(|before| before.login));
+    }
+    Ok(reply)
 }
 
 fn change(
@@ -878,6 +952,9 @@ fn project_error(error: super::writings::WritingError) -> EngineError {
     match error {
         WritingError::Settings(error) => error.code(),
         WritingError::NotFound => ErrorCode::NotFound,
+        WritingError::InvalidName | WritingError::DuplicateName => {
+            return EngineError::because(ErrorCode::BadInput, ErrorReason::ProjectName);
+        }
         _ => ErrorCode::BadInput,
     }
     .into()
@@ -1285,7 +1362,6 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
             .writings
             .iter()
             .map(|project| SettingsProject {
-                allow_append: project.allow_append,
                 name: project.name.clone(),
                 format: outputs::named(&project.format).as_deref().map(format_option),
                 bibliography: project.bibliography.as_deref().map(crate::project_name),
@@ -1334,6 +1410,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
         previous_nightly_zotero: None,
         found_libraries: None,
         library_sources: None,
+        recommended_login: None,
         online_services: portable.online_services().into_iter().collect(),
         row_states: row_states(
             &preferences,
@@ -2211,6 +2288,20 @@ mod tests {
         // Zotero that could not be checked may still be here.
         result.zotero_presence = None;
         assert_eq!(ids(&result), [Zotero, ZoteroWeb, File]);
+        assert!(library_sources(&result).sources.iter().all(|source| !source.first));
+        // Found here, open or closed, it goes before files of other managers and says so.
+        for presence in [
+            ZoteroPresence::Available,
+            ZoteroPresence::AccessOff,
+            ZoteroPresence::Closed,
+        ] {
+            result.zotero_presence = Some(presence);
+            let sources = library_sources(&result).sources;
+            assert_eq!(sources[0].id, Zotero);
+            assert!(sources[0].line.starts_with("Found on this computer."));
+            let first: Vec<bool> = sources.iter().map(|source| source.first).collect();
+            assert_eq!(first, [true, false, false]);
+        }
         result.previous_nightly_zotero = Some(PreviousNightlyZotero::Available);
         assert_eq!(ids(&result), [PreviousZotero, Zotero, ZoteroWeb, File]);
         let sheet = library_sources(&result);
@@ -2225,6 +2316,60 @@ mod tests {
         let discovered = read_settings(SettingsReadRequest::Discover {}, &owner, None).unwrap();
         let sheet = discovered.library_sources.expect("a discovery read offers the choices");
         assert_eq!(sheet.sources.last().map(|source| source.id), Some(File));
+    }
+
+    #[test]
+    fn a_chosen_library_can_be_left_for_my_library_and_undone() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("invented.bib");
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let offers_mine = || {
+            let read = read_settings(SettingsReadRequest::Discover {}, &owner, None).unwrap();
+            read.library_sources.unwrap().sources[0].id == SettingsLibrarySourceId::MyLibrary
+        };
+        assert!(!offers_mine(), "My Library is already the one in use");
+        let choose = SettingsChangeRequest::ChooseFile {
+            file: file.to_string_lossy().into_owned(),
+        };
+        change_settings(choose, &owner, None, |_, _| Ok(0)).unwrap();
+        assert!(offers_mine());
+        let send = |request| change_settings(request, &owner, None, |_, _| panic!("Nothing opens")).unwrap();
+        let left = send(SettingsChangeRequest::UseMyLibrary {});
+        assert!(left.libraries.is_empty());
+        assert!(!offers_mine());
+        let back = send(SettingsChangeRequest::UndoReset {
+            token: left.reset_undo.unwrap().token,
+        });
+        assert_eq!(back.libraries[0].file.as_deref(), file.to_str());
+    }
+
+    #[test]
+    fn the_recommended_switch_puts_back_what_it_changed() {
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let send = |request| {
+            change_settings(request, &owner, None, |_, _| -> Result<usize, EngineError> {
+                panic!("Not a library")
+            })
+            .unwrap()
+        };
+        let recommend = |on, login| {
+            let reply = send(SettingsChangeRequest::UseRecommended { on, login });
+            let values =
+                declaration::RECOMMENDED.map(|key| reply.preferences.value(key) == PreferenceValue::Switch(true));
+            (values, reply.recommended_login)
+        };
+        // Ibis starts with all of them on, so off only takes Open at Login away.
+        assert_eq!(recommend(false, true), ([true; 3], Some(false)));
+        send(SettingsChangeRequest::Set {
+            key: Preference::RecentCitations,
+            value: PreferenceValue::Switch(false),
+        });
+        assert_eq!(recommend(true, false), ([true; 3], Some(true)));
+        assert_eq!(recommend(false, true), ([true, false, true], Some(false)));
+        // Someone who already opened Ibis at login keeps it.
+        assert_eq!(recommend(true, true), ([true; 3], Some(true)));
+        assert_eq!(recommend(false, true), ([true, false, true], Some(true)));
     }
 
     #[test]
@@ -2488,11 +2633,14 @@ mod tests {
                 | SettingsChangeRequest::SetPinnedStyle { .. }
                 | SettingsChangeRequest::ImportStyle { .. }
                 | SettingsChangeRequest::InstallCli { .. }
-                | SettingsChangeRequest::SaveProject { .. }
+                | SettingsChangeRequest::NameProject { .. }
+                | SettingsChangeRequest::SetProjectFormat { .. }
+                | SettingsChangeRequest::SetProjectFile { .. }
                 | SettingsChangeRequest::RemoveProject { .. }
                 | SettingsChangeRequest::SetDefaultFormat { .. }
                 | SettingsChangeRequest::SetDefaultKeyFormat { .. }
                 | SettingsChangeRequest::ChooseWritingPlaces { .. }
+                | SettingsChangeRequest::UseRecommended { .. }
                 | SettingsChangeRequest::SetAppFormat { .. }
                 | SettingsChangeRequest::ForgetApp { .. }
                 | SettingsChangeRequest::SetCitationLocale { .. }
@@ -2500,7 +2648,9 @@ mod tests {
                 | SettingsChangeRequest::SetZoteroBetterBibtex { .. }
                 | SettingsChangeRequest::SetOutsideFiles { .. }
                 | SettingsChangeRequest::KeepBib { .. }
+                | SettingsChangeRequest::ReplaceKeptBib { .. }
                 | SettingsChangeRequest::ResetAll {}
+                | SettingsChangeRequest::UseMyLibrary {}
                 | SettingsChangeRequest::SetBackupFolder { .. }
                 | SettingsChangeRequest::ApplyFolderBackup { .. }
                 | SettingsChangeRequest::KeepMySettings { .. }

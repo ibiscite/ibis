@@ -441,6 +441,8 @@ pub struct PickerChoices {
     pub commands_in_search: bool,
     pub remember_search: bool,
     pub citation_locale: Option<String>,
+    /// A copied reference leaves its italics behind.
+    pub plain_references: bool,
     pub word_fields: bool,
     pub show_tips: bool,
 }
@@ -455,6 +457,7 @@ impl Default for PickerChoices {
             commands_in_search: settings::DEFAULTS.commands_in_search,
             remember_search: settings::DEFAULTS.remember_search,
             citation_locale: None,
+            plain_references: false,
             word_fields: settings::DEFAULTS.word_fields,
             show_tips: settings::DEFAULTS.show_tips,
         }
@@ -1018,6 +1021,8 @@ pub(crate) struct SearchPresentation<'a> {
     details: RowDetails,
     sort: PickerSort,
     context: recents::learning::Context<'a>,
+    /// The search's references, with the rows the person moved to.
+    typed: &'a [session::Typed],
 }
 
 impl From<RowDetails> for SearchPresentation<'_> {
@@ -1026,6 +1031,17 @@ impl From<RowDetails> for SearchPresentation<'_> {
             details,
             ..Default::default()
         }
+    }
+}
+
+/// The references in a search, each with the spaces around it.
+fn pieces(typed: &str) -> Vec<&str> {
+    let whole = typed.trim();
+    if ibis_core::identifier::parse_query(whole).is_some() {
+        vec![whole]
+    } else {
+        // Keep the final space, which ends a tag prefix.
+        ibis_core::search::query::split(typed, |ch| ch == ';').collect()
     }
 }
 
@@ -1039,17 +1055,16 @@ pub(crate) fn search(
     presentation: SearchPresentation<'_>,
     cancel: &Cancellation,
 ) -> Result<PickerSearchResult, EngineError> {
-    let SearchPresentation { details, sort, context } = presentation;
+    let SearchPresentation {
+        details,
+        sort,
+        context,
+        typed: chosen,
+    } = presentation;
     if typed.len() > 64 * 1024 {
         return Err(ErrorCode::BadInput.into());
     }
-    let whole = typed.trim();
-    let mut pieces: Vec<&str> = if ibis_core::identifier::parse_query(whole).is_some() {
-        vec![whole]
-    } else {
-        // Keep the final space, which ends a tag prefix.
-        ibis_core::search::query::split(typed, |ch| ch == ';').collect()
-    };
+    let mut pieces = pieces(typed);
     if pieces.len() > crate::MAX_CITATION_ITEMS + 1 {
         return Err(ErrorCode::ResourceLimit.into());
     }
@@ -1069,7 +1084,7 @@ pub(crate) fn search(
             })
             .collect()
     };
-    let search_one = |query: &str, sort| {
+    let search = |query: &str, sort, only| {
         engine.search_with_sort(
             &crate::request::SearchRequest {
                 display: None,
@@ -1086,10 +1101,12 @@ pub(crate) fn search(
             crate::service::SearchTurn {
                 sort,
                 context,
+                only,
                 ..Default::default()
             },
         )
     };
+    let search_one = |query: &str, sort| search(query, sort, None);
     let segment = |complete, result: &crate::service::SearchResult| {
         let read = result.shorthand.as_ref();
         let best = result.hits.first().filter(|hit| {
@@ -1150,11 +1167,37 @@ pub(crate) fn search(
         }
         status
     };
-    for typed in pieces.into_iter().map(str::trim).filter(|part| !part.is_empty()) {
-        let (found, _) = search_one(typed, PickerSort::Relevance)?;
-        let finished = segment(true, &found);
+    for (index, piece) in pieces.into_iter().map(str::trim).enumerate() {
+        if piece.is_empty() {
+            continue;
+        }
+        let (found, _) = search_one(piece, PickerSort::Relevance)?;
+        let mut finished = segment(true, &found);
+        // A row the person moved to is what they cite, not the best match for its words.
+        // A pasted list cites every reference it names.
+        if finished.list.is_none()
+            && let Some(picked) = chosen.get(index).and_then(|typed| typed.picked.as_ref())
+        {
+            let among = |hits: &[crate::service::SearchHit]| {
+                let mut rows = hits.iter().filter_map(|hit| row(&hit.item, language, details));
+                rows.find(|row| row.id == picked.item)
+            };
+            // A list sorted another way can offer a row far down this one.
+            let row = match among(&found.hits) {
+                None if found.hits.len() == 50 => {
+                    among(&search(piece, PickerSort::Relevance, Some(&picked.item))?.0.hits)
+                }
+                row => row,
+            };
+            // One that left the library is asked for again: no other match may take its place unseen.
+            let gone = row.is_none() && engine.snapshot()?.get(&picked.item).is_none();
+            if row.is_some() || gone {
+                finished.unresolved = row.is_none();
+                finished.row = row;
+            }
+        }
         if finished.unresolved && status.is_empty() {
-            status.push(blocking(&unmatched(typed, &found), &found));
+            status.push(blocking(&unmatched(piece, &found), &found));
         }
         segments.push(finished);
     }
@@ -1202,7 +1245,8 @@ pub(crate) fn search(
         } else {
             segment(false, &search_one(query, PickerSort::Relevance)?.0)
         };
-        if current.unresolved && status.is_empty() {
+        // With nothing found at all, the empty list says so and offers what to do.
+        if current.unresolved && status.is_empty() && !result.hits.is_empty() {
             status.push(blocking(&unmatched(query, &result), &result));
         }
         segments.push(current);

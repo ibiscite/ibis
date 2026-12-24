@@ -156,13 +156,20 @@ pub(super) fn typst<'a>(text: &'a str, work: &mut Work<'_>) -> Option<Citation<'
             args = after.get(end + 1..).unwrap_or("");
         } else if let Some(after) = args.strip_prefix("label(") {
             let (body, after) = group(after, '(', ')', true, work);
-            let Some((key, tail)) = string(work.trim_start(body), work) else {
+            let quoted = work.trim_start(body);
+            let Some((key, tail)) = string(quoted, work) else {
                 break;
             };
             if !work.trim_start(tail).is_empty() {
                 break; // Only a literal constructor, never a Typst expression.
             }
-            keys.push(Cow::Owned(key));
+            // A key written without escapes keeps its place in the text.
+            let written = &quoted[1..quoted.len() - tail.len() - 1];
+            keys.push(if written == key {
+                Cow::Borrowed(written)
+            } else {
+                Cow::Owned(key)
+            });
             args = after;
         } else {
             break; // Named form/supplement arguments are notes, not keys.

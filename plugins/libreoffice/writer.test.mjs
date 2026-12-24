@@ -12,7 +12,7 @@ import { libreOffice } from "./writer.mjs";
 const office = libreOffice();
 const runner = fileURLToPath(new URL("writer.mjs", import.meta.url));
 const ibis = process.env.IBIS;
-assert.ok(ibis, "Run cargo test --locked -p ibis --test all -- --exact plugins::libreoffice");
+assert.ok(ibis, "Run cargo test --locked -p ibis --test all -- plugins::libreoffice");
 const library = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
 @book{fen2023, author = {Fen, Rowan}, title = {Clouds over Invented Hills}, year = {2023}, publisher = {Paper Sky Press}}
 `;
@@ -29,6 +29,12 @@ test("the headless runner prints Writer catalogue errors without starting LibreO
   const result = spawnSync(process.execPath, [runner, "read"], { encoding: "utf8", windowsHide: true });
   assert.equal(result.status, 1);
   assert.equal(result.stderr.trim(), /^libreoffice-addon-document = (.+)$/m.exec(english)[1]);
+});
+
+test("the add-on's own side of a stopped edit", { skip: !office && "LibreOffice with Python UNO is absent" }, () => {
+  const result = spawnSync(office.python, [fileURLToPath(new URL("writer_adapter_test.py", import.meta.url))],
+    { encoding: "utf8", windowsHide: true, timeout: 120_000 });
+  assert.equal(result.status, 0, result.stderr);
 });
 
 function citation(field) {
@@ -149,6 +155,12 @@ for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", tru
       assert.ok(plain.includes(`shelves. ${vale.text} ${fen.text}`));
       assert.ok(plain.includes(`See ${mixed[2].text}`));
       assert.deepEqual(writer("refresh"), clean);
+
+      // A raised number stands right after its word: here, the heading.
+      writer("refresh", "--style", "nature");
+      writer("insert", "--at", "4", "--key", "vale2024");
+      save(document, "fodt");
+      assert.match((await readFile(flat, "utf8")).replace(/<[^>]*>/g, ""), /References1(?!\d)/);
     }
   });
 }

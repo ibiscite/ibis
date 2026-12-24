@@ -160,6 +160,31 @@ fn obsidian_setup_installs_updates_and_removes_the_plugin_in_a_vault() {
     assert!(!ok);
 }
 
+#[test]
+fn a_vault_set_up_while_ibis_remembers_another_is_remembered_too() {
+    let home = TestHome::new().unwrap_or_else(|e| panic!("{e}"));
+    let profile = home.path().join("profile");
+    let vaults = ["Notes", "Essays"].map(|name| home.path().join(name));
+    for vault in &vaults {
+        std::fs::create_dir_all(vault.join(".obsidian")).unwrap_or_else(|e| panic!("{e}"));
+    }
+    let mut first = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
+        .env("IBIS_TEST_SLOW_DISK", "obsidian-vaults.json")
+        .args(["obsidian", "setup", "--vault"])
+        .arg(&vaults[0])
+        .spawn()
+        .unwrap_or_else(|e| panic!("{e}"));
+    // The first list is on its way to a busy disk when the second starts.
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    let second = vaults[1].to_str().unwrap_or_default();
+    let (ok, set) = obsidian(&home, &profile, &["setup", "--vault", second]);
+    assert!(ok, "{set}");
+    assert!(first.wait().is_ok_and(|status| status.success()));
+    let (_, status) = obsidian(&home, &profile, &["status"]);
+    assert_eq!(status["vaults"].as_array().map(Vec::len), Some(2), "{status}");
+}
+
 /// Runs `ibis --json ARGS` in the test home and returns success and the reply's data.
 fn ibis(home: &TestHome, args: &[&str]) -> (bool, serde_json::Value) {
     let mut command = home.command(env!("CARGO_BIN_EXE_ibis"));
@@ -270,4 +295,31 @@ fn obsidian_from_flathub_lists_its_vaults() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let answer: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
     assert_eq!(answer["vaults"][0]["path"], serde_json::json!(vault), "{answer}");
+}
+
+/// Obsidian writes its own list of plugins while Ibis copies its files in.
+#[test]
+fn a_plugin_turned_on_while_ibis_sets_up_stays_on() {
+    let home = TestHome::new().unwrap_or_else(|e| panic!("{e}"));
+    let vault = home.path().join("Notes");
+    std::fs::create_dir_all(vault.join(".obsidian")).unwrap_or_else(|e| panic!("{e}"));
+    let plugins = vault.join(".obsidian/community-plugins.json");
+    std::fs::write(&plugins, r#"["dataview"]"#).unwrap_or_else(|e| panic!("{e}"));
+    let mut setup = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
+        .env("IBIS_TEST_SLOW_DISK", "main.js")
+        .args(["obsidian", "setup", "--vault"])
+        .arg(&vault)
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let copying = vault.join(".obsidian/plugins/ibis/main.js.tmp-1");
+    while !copying.exists() && setup.try_wait().is_ok_and(|done| done.is_none()) {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    std::fs::write(&plugins, r#"["dataview","calendar"]"#).unwrap_or_else(|e| panic!("{e}"));
+    assert!(setup.wait().is_ok_and(|done| done.success()));
+    let enabled = std::fs::read_to_string(&plugins).unwrap_or_default();
+    let enabled: serde_json::Value = serde_json::from_str(&enabled).unwrap_or_default();
+    assert_eq!(enabled, serde_json::json!(["dataview", "calendar", "ibis"]));
 }

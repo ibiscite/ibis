@@ -606,6 +606,8 @@ pub struct PickerDeliverResult {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ProjectAppendUndo {
+    /// The file it was added to, whatever the project is called or uses since.
+    pub file: std::path::PathBuf,
     pub project: String,
     pub token: Fingerprint,
     pub title: String,
@@ -614,8 +616,7 @@ pub struct ProjectAppendUndo {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectUndoRequest {
-    pub project: String,
-    pub token: Fingerprint,
+    pub append: ProjectAppendUndo,
     pub language: Language,
 }
 
@@ -690,6 +691,20 @@ impl DeliveryIntent {
     pub const fn bibliography(self) -> bool {
         matches!(self, Self::CopyBibliography {} | Self::ReturnBibliography { .. })
     }
+
+    /// Whether the button the person pressed said Paste.
+    pub const fn promised_paste(self) -> bool {
+        matches!(
+            self,
+            Self::Return {
+                shown: DeliveryAction::Paste,
+                ..
+            } | Self::ReturnBibliography {
+                shown: DeliveryAction::Paste,
+                ..
+            }
+        )
+    }
 }
 
 /// What a key, button or row asks to deliver. The engine turns it into a [`DeliveryIntent`].
@@ -734,6 +749,8 @@ pub enum PasteUncertainty {
     VHeld,
     CtrlAndVHeld,
     WordField,
+    /// Ibis lost touch while an app may have been taking the citation.
+    NoAnswer,
 }
 
 /// Ends the grant turn. Held releases the RPC connection while the
@@ -771,6 +788,9 @@ pub struct DeliveryReceipt {
     pub text: String,
     /// Routine confirmations stay in the app or use an accessibility announcement.
     pub needs_attention: bool,
+    /// Say `text` outside Ibis if the picker is closed when this arrives.
+    /// The text never holds the citation or a title.
+    pub say_outside: bool,
     /// Whether the shell should present the receipt.
     pub show: bool,
     /// The citation preview, when the receipt can include copied text.
@@ -784,9 +804,60 @@ pub struct DeliveryReceipt {
 pub struct PickerDeliveryReceiptRequest {
     pub delivery: DeliveryId,
     pub effect: DeliveryEffect,
-    /// macOS denied automation permission before Word could write.
+    /// What `ibis word insert --with-app` answered, passed on unread, or the
+    /// shell's own refusal before it asked.
     #[serde(default)]
-    pub word_automation_denied: bool,
+    pub word: Option<WordInsertion>,
+}
+
+/// What became of a citation held for Word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum WordInsertion {
+    Written {
+        /// Other citations left as they were because their text changed while
+        /// Ibis worked.
+        changed: usize,
+        /// Other citations left with the text the person gave them.
+        edited: usize,
+    },
+    /// Nothing was written.
+    Refused { reason: WordRefusal },
+    /// Word may or may not have written it.
+    Unconfirmed {},
+}
+
+/// Why nothing was written into Word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WordRefusal {
+    /// macOS has not let Ibis control Word.
+    Automation,
+    /// Word was not in front any more, or another document was.
+    NotInFront,
+    NoDocument,
+    /// The document changed between reading and writing.
+    Changed,
+    /// The cursor is not in the main text.
+    Selection,
+    /// The document is read-only or protected against editing.
+    Protected,
+    /// The document's citations are Zotero's.
+    Zotero,
+    /// A citation or the preferences in the document could not be read.
+    Unreadable,
+    /// The libraries cannot give the reference.
+    Reference,
+    /// The style cannot print this citation.
+    Citation,
+    /// The style prints the citation without its page or section.
+    Locator,
+    /// The document's style is unknown or cannot write its citations.
+    Style,
+    /// The document cites more than Ibis can write at once.
+    TooLarge,
+    /// Word or Ibis stopped for a reason that has no name.
+    Failed,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize, JsonSchema)]
@@ -826,8 +897,6 @@ pub struct PickerScreen {
     /// Where the citation shelf opens.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shelf: Option<PickerShelf>,
-    /// Explicitly added references or a format held for this draft.
-    pub has_draft: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference_list: Option<PickerReferenceList>,
     /// The body is an empty state or these ordered sections.
@@ -859,21 +928,20 @@ pub struct PickerScreen {
     /// The work for the keyboard and Commands reference menu.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub row_menu_target: Option<ItemRef>,
-    pub no_match_actions: Vec<PickerAction>,
     pub notice: Option<PickerNotice>,
     /// Return's action determines the picker's only accented button. Show the
     /// footer's Paste or Copy button only for `Deliver`. Accent `empty.primary`
     /// for `Recovery` and the review's Save for `ConfirmAddition`. `RunPalette`
     /// runs the highlighted row. It and `None` have no accented button.
     pub enter_action: Option<PickerEnterAction>,
-    /// The key that adds pending references and clears a typed search.
-    /// When the settled search has no match, the key moves focus.
+    /// The key that adds what was found and clears the search. It never
+    /// removes. Queue Add after Type, never by row id: the reply decides what
+    /// it adds. Absent in Commands and before a library opens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub typed_add: Option<PickerKeyChord>,
-    /// Use this binding instead while the committed, nonblank search field
-    /// differs from the reply's query. Queue Add after Type, never by row id.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pending_typed_add: Option<PickerKeyChord>,
+    pub add_key: Option<PickerKeyChord>,
+    /// Whether Add would add something to this screen's citation.
+    #[serde(default)]
+    pub can_add: bool,
     pub show_action_row: bool,
     pub keys: Vec<PickerKey>,
     pub format_context: Option<String>,
@@ -899,8 +967,9 @@ pub enum PickerEscapeStep {
     Details,
     Peek,
     Palette,
+    /// The keyboard goes back to the search, when it is elsewhere in the picker.
+    Search,
     Query,
-    Draft,
     Dismiss,
 }
 
@@ -1249,6 +1318,8 @@ pub struct PickerEntry {
     pub edit_target: PickerEditTarget,
     /// The locator as the row shows it, such as "p. 417".
     pub note: Option<String>,
+    /// The kind its locator field starts at: the saved one, else what suits the reference.
+    pub locator_kind: LocatorTerm,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -1269,6 +1340,11 @@ pub enum PickerIntent {
     },
     Sort {
         sort: PickerSort,
+    },
+    /// What was selected in the app, read once as the picker opens. It becomes the search, and
+    /// leaves with the picker when nobody touched it.
+    Selected {
+        text: String,
     },
     /// A single local clue, never an online lookup or a replacement search.
     Suggest {
@@ -1327,8 +1403,14 @@ pub enum PickerIntent {
         /// delivery requests such as clicking a row leave this false.
         run_action: bool,
     },
-    /// Tab stages all pending references and clears the search.
+    /// Stage all pending references and clear the search. Never removes one.
     Add,
+    /// Open a reference: its PDF, else its link. Without `item`, the one
+    /// highlighted once earlier input is answered.
+    OpenReference {
+        #[serde(default)]
+        item: Option<ItemRef>,
+    },
     ReopenLast,
     RowAction {
         item: ItemRef,
@@ -1341,8 +1423,6 @@ pub enum PickerIntent {
         item: ItemRef,
         target: Option<PickerEditTarget>,
     },
-    /// Shift+Return: toggle the visible highlight after earlier input, retaining search.
-    ToggleHighlighted,
     /// Add another occurrence of a staged reference with its own details.
     Repeat {
         occurrence: u64,
@@ -1395,8 +1475,6 @@ pub enum PickerIntent {
     DismissOnlineResult,
     /// Escape with text: the field clears, the citation stays.
     ClearSearch,
-    /// Escape with an empty field clears the citation and keeps the picker up.
-    ClearDraft,
     SetKeepOpen {
         on: bool,
     },
@@ -1449,7 +1527,7 @@ pub enum PickerIntent {
     },
     /// The window hid without delivering. The warm session can resume it.
     Dismiss,
-    /// Discard the whole citation and return to a fresh search.
+    /// Discard the whole citation and return to a fresh search. Undo brings the citation back.
     StartOver,
 }
 
@@ -1572,6 +1650,12 @@ pub struct PickerState {
     /// Rises with every reply, so a shell can drop one that arrives late.
     pub revision: u64,
     pub query: String,
+    /// The next key replaces this search: it came back with the picker, or from the selection.
+    pub query_selected: bool,
+    /// After `Dismiss`: how long the unfinished work stays, only in this engine. No update
+    /// restarts Ibis until then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kept_seconds: Option<u64>,
     pub screen: PickerScreen,
     pub palette: Option<PickerPalette>,
     /// What the shell does once, after applying this reply.

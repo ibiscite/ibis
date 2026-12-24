@@ -12,24 +12,37 @@ use super::read::{group, pandoc_key_start, typst};
 use crate::contract::{Cite, Cited, Locator, MAX_QUOTE_CHARS, Manuscript, Place, ScanFinding, ScanProblem, TextKind};
 use crate::locator;
 use crate::scan::Work;
+use std::borrow::Cow;
+use std::ops::Range;
 
 /// Read `text` as `kind`. `stop` is polled as the allowance is spent.
 pub fn scan(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> Manuscript {
+    read(kind, text, stop).0
+}
+
+/// Where the keys [`scan`] reads from `text` are written, in bytes. A key
+/// written with escapes has no such place and is left out.
+pub fn keys(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> Vec<Range<usize>> {
+    read(kind, text, stop).1
+}
+
+fn read(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> (Manuscript, Vec<Range<usize>>) {
     let mut work = Work::new(text.len().max(marker::MAX_MARKER_BYTES), stop);
     let mut places = Places::new(text);
     let mut out = Manuscript::default();
+    let mut keys = Vec::new();
     match kind {
         TextKind::Markdown | TextKind::Quarto => {
             if let Some(masked) = mask_markdown(text, &mut work) {
-                markdown(kind, &masked, &mut work, &mut places, &mut out);
+                markdown(kind, &masked, &mut work, &mut places, &mut out, &mut keys);
             }
         }
         TextKind::Latex => {
             if let Some(masked) = mask_latex(text, &mut work) {
-                latex(&masked, &mut work, &mut places, &mut out);
+                latex(&masked, &mut work, &mut places, &mut out, &mut keys);
             }
         }
-        TextKind::Typst => typst_text(text, &mut work, &mut places, &mut out),
+        TextKind::Typst => typst_text(text, &mut work, &mut places, &mut out, &mut keys),
     }
     if work.check().is_err() && out.complete() {
         out.problems.push(ScanFinding {
@@ -37,7 +50,7 @@ pub fn scan(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> Manuscript {
             kind: ScanProblem::TooLong,
         });
     }
-    out
+    (out, keys)
 }
 
 /// Byte offsets to lines and characters, for offsets given in order.
@@ -82,7 +95,7 @@ impl<'a> Places<'a> {
 
 /// Blank `range` of `bytes`, keeping line breaks. Every byte of a character
 /// becomes a space, so offsets and character boundaries are kept.
-fn blank(bytes: &mut [u8], range: std::ops::Range<usize>) {
+fn blank(bytes: &mut [u8], range: Range<usize>) {
     for byte in &mut bytes[range] {
         if *byte != b'\n' && *byte != b'\r' {
             *byte = b' ';
@@ -230,15 +243,24 @@ fn inline(text: &str, bytes: &mut [u8], work: &mut Work<'_>) {
     }
 }
 
-fn markdown(kind: TextKind, text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Manuscript) {
+fn markdown(
+    kind: TextKind,
+    text: &str,
+    work: &mut Work<'_>,
+    places: &mut Places<'_>,
+    out: &mut Manuscript,
+    keys: &mut Vec<Range<usize>>,
+) {
     // Pandoc citations never cross a paragraph, so a damaged one stops only its own.
     for (start, block) in paragraphs(text) {
         for found in marker::read(block, work) {
             match found {
                 Found::Marker(mut found) => {
                     if kind == TextKind::Quarto {
+                        found.keys.retain(|key| !cross_reference(&block[key.clone()]));
                         found.cites.retain(|cite| !cross_reference(&cite.key));
                     }
+                    keys.extend(found.keys.iter().map(|key| start + key.start..start + key.end));
                     if found.cites.is_empty() {
                         continue;
                     }
@@ -246,6 +268,7 @@ fn markdown(kind: TextKind, text: &str, work: &mut Work<'_>, places: &mut Places
                         scan: false,
                         place: places.at(start + found.start),
                         end: Some(places.at(start + found.end)),
+                        live: None,
                         narrative: found.narrative,
                         cites: found.cites,
                         quote: quote_before(block, found.start, kind),
@@ -419,7 +442,13 @@ fn optional<'a>(rest: &mut &'a str, open: char, close: char, work: &mut Work<'_>
     Some((body.len() < after.len()).then_some(body))
 }
 
-fn latex(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Manuscript) {
+fn latex(
+    text: &str,
+    work: &mut Work<'_>,
+    places: &mut Places<'_>,
+    out: &mut Manuscript,
+    written: &mut Vec<Range<usize>>,
+) {
     let mut at = 0;
     while let Some(offset) = work.find(&text[at..], |c| c == '\\') {
         let start = at + offset;
@@ -492,7 +521,7 @@ fn latex(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Man
             let group: Vec<&str> = body.split(',').map(str::trim).filter(|key| !key.is_empty()).collect();
             let locator = postnote
                 .filter(|_| group.len() == 1)
-                .and_then(|note| locator::read_given(&note.replace('~', " ")));
+                .and_then(|note| place(&note.replace('~', " ")));
             keys.extend(group.into_iter().map(|key| (key, locator.clone())));
             rest = after;
             if !multi {
@@ -516,6 +545,7 @@ fn latex(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Man
         let cites: Vec<Cite> = keys
             .into_iter()
             .filter(|(key, _)| *key != "*")
+            .inspect(|(key, _)| written.push(marker::place(text, key)))
             .map(|(key, locator)| Cite {
                 key: key.to_owned(),
                 locator,
@@ -527,6 +557,7 @@ fn latex(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Man
                 scan: false,
                 place,
                 end: Some(places.at(text.len() - rest.len())),
+                live: None,
                 narrative: TEX_NARRATIVE.contains(&name),
                 cites,
                 quote: quote_before(text, start, TextKind::Latex),
@@ -548,7 +579,7 @@ const TYPST_LINE: [&str; 5] = ["let", "set", "show", "import", "include"];
 /// Strings exist only in code.
 struct Typst {
     masked: String,
-    code: Vec<std::ops::Range<usize>>,
+    code: Vec<Range<usize>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -750,7 +781,7 @@ fn label_char(c: char) -> bool {
 
 /// Whether `offset` is in code; offsets are asked in order.
 struct Ranges<'a> {
-    ranges: &'a [std::ops::Range<usize>],
+    ranges: &'a [Range<usize>],
     next: usize,
 }
 
@@ -763,7 +794,13 @@ impl Ranges<'_> {
     }
 }
 
-fn typst_text(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Manuscript) {
+fn typst_text(
+    text: &str,
+    work: &mut Work<'_>,
+    places: &mut Places<'_>,
+    out: &mut Manuscript,
+    keys: &mut Vec<Range<usize>>,
+) {
     let Some(lexed) = lex_typst(text, work) else {
         return;
     };
@@ -810,6 +847,10 @@ fn typst_text(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mu
                         .then(|| arguments.split_once("supplement:"))
                         .flatten()
                         .and_then(|(_, after)| supplement(after.trim_start()));
+                    keys.extend(read.keys.iter().filter_map(|key| match key {
+                        Cow::Borrowed(key) => Some(marker::place(masked, key)),
+                        Cow::Owned(_) => None,
+                    }));
                     let cites: Vec<Cite> = read
                         .keys
                         .iter()
@@ -824,6 +865,7 @@ fn typst_text(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mu
                             scan: false,
                             place: places.at(start),
                             end: Some(places.at(masked.len() - read.rest.len())),
+                            live: None,
                             narrative: false,
                             cites,
                             quote: quote_before(masked, start, TextKind::Typst),
@@ -845,6 +887,7 @@ fn typst_text(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mu
         let key = masked[start + 1..start + 1 + length].trim_end_matches(['.', ':']);
         if !key.is_empty() && !labels.contains(key) {
             let after = start + 1 + key.len();
+            keys.push(start + 1..after);
             // `@key[p. 12]`: the supplement right after the key.
             let locator = supplement(&masked[after..]);
             let end = after
@@ -856,6 +899,7 @@ fn typst_text(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mu
                 scan: false,
                 place: places.at(start),
                 end: Some(places.at(end)),
+                live: None,
                 narrative: true,
                 cites: vec![Cite {
                     key: key.to_owned(),
@@ -878,8 +922,14 @@ fn supplement(text: &str) -> Option<Locator> {
     let inside = text.strip_prefix('[')?;
     let end = inside.find([']', '[', '\n', '#', '@'])?;
     (inside[end..].starts_with(']') && end <= 200)
-        .then(|| locator::read_given(inside[..end].trim()))
+        .then(|| place(&inside[..end]))
         .flatten()
+}
+
+/// The place that opens a postnote or supplement: `12--14`, `p. 3, my emphasis`.
+fn place(text: &str) -> Option<Locator> {
+    let text = text.trim();
+    locator::read_given(text).or_else(|| locator::read_leading(text).map(|(locator, _)| locator))
 }
 
 // ---- Quotations ----

@@ -71,6 +71,7 @@ impl FormatResult {
                     }
                     text
                 }
+                FormatRefusal::LiveCitations => word("home-finish-live"),
                 FormatRefusal::NoMarkers => word("home-finish-no-markers"),
                 FormatRefusal::NoteStyle | FormatRefusal::StyleCannotWrite => word("home-finish-style"),
                 _ => word("home-finish-destination"),
@@ -117,6 +118,8 @@ pub enum FormatRefusal {
     Markers(Vec<FormatIssue>),
     /// The body has no citation marker.
     NoMarkers,
+    /// Word or Writer keeps citations of this document up to date.
+    LiveCitations,
     /// The style writes notes; this version writes in-text citations.
     NoteStyle,
     /// The style could not write these citations as a whole.
@@ -186,11 +189,15 @@ impl Engine {
             }
         };
         cancel.check()?;
+        // A list made from the typed markers alone would leave the others out.
+        if !scanned.live.is_empty() {
+            return refused(FormatRefusal::LiveCitations);
+        }
         if scanned.citations.is_empty() && scanned.problems.is_empty() {
             return refused(FormatRefusal::NoMarkers);
         }
         let count: usize = scanned.citations.iter().map(|cited| cited.cites.len()).sum();
-        ibis_core::citation::check_item_limit(count).map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
+        within_document(count)?;
         // Every problem at once: the document's, then the keys the libraries lack.
         let mut issues: Vec<FormatIssue> = scanned
             .problems
@@ -223,7 +230,7 @@ impl Engine {
                             form: cited.narrative.then_some(CitationForm::Narrative),
                             locator: cite.locator.clone(),
                             prefix: affix(&cite.prefix, cited.scan)?,
-                            suffix: affix(&cite.suffix, cited.scan)?,
+                            suffix: suffix(cite, cited.scan)?,
                             suppress_author: cite.suppress_author,
                             annotation: None,
                             expected_annotation_cite: None,
@@ -250,6 +257,7 @@ impl Engine {
             office_request(&request.style, request.output_locale.as_deref(), items),
             &clusters,
             cancel,
+            &mut |_, _| (),
         )?;
         let formatted = match answer {
             ibis_csl::DocumentAnswer::Formatted(formatted) if formatted.unprinted_locators.is_empty() => formatted,
@@ -328,17 +336,30 @@ impl Engine {
         request: CitationRequest,
         clusters: &[ibis_csl::Cluster],
         cancel: &Cancellation,
+        moved: &mut dyn FnMut(u32, u32),
     ) -> Result<ibis_csl::DocumentAnswer, EngineError> {
         let formatter = self.formatting.formatter()?;
         cancel.check()?;
         let task = formatter
             .submit_document(snapshot, &request, resolved, clusters)
-            .map_err(formatter_error)?;
+            .map_err(|failure| match failure {
+                // Too much other work says nothing about this document's size.
+                ibis_csl::FormatError::Busy => error(ErrorCode::Internal),
+                failure => formatter_error(failure),
+            })?;
         let _registration = cancel.track(task.cancellation())?;
-        let answer = task.wait_document();
+        let answer = task.wait_document(moved);
         cancel.check()?;
         answer.map_err(formatter_error)
     }
+}
+
+/// Whether Ibis writes a document with this many cited references.
+pub(super) fn within_document(count: usize) -> Result<(), EngineError> {
+    if count > ibis_core::syntax::MAX_DOCUMENT_ITEMS {
+        return Err(error(ErrorCode::ResourceLimit));
+    }
+    Ok(())
 }
 
 fn copy_refusal(reason: CopyError, cancel: &Cancellation) -> Result<FormatResult, EngineError> {
@@ -373,6 +394,14 @@ pub(super) fn affix(text: &str, scan: bool) -> Result<RichText, EngineError> {
             .ok_or_else(|| EngineError::citation(CitationError::InvalidRichText));
     }
     Ok(plain(text))
+}
+
+/// The words after a citation, with the comma the document writes before them.
+pub(super) fn suffix(cite: &ibis_core::contract::Cite, scan: bool) -> Result<RichText, EngineError> {
+    if cite.comma {
+        return Ok(plain(&format!(", {}", cite.suffix)));
+    }
+    affix(&cite.suffix, scan)
 }
 
 fn plain(text: &str) -> RichText {

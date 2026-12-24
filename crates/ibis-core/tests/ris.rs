@@ -51,6 +51,7 @@ fn a_keyless_article_writes_only_approved_fields_to_a_single_crlf_record() {
             "UR  - https://example.org/tides\r\n",
             "SP  - 101\r\n",
             "EP  - 118\r\n",
+            "PY  - 2024\r\n",
             "DA  - 2024/02/29\r\n",
             "ER  - \r\n",
         )
@@ -82,6 +83,7 @@ fn the_kind_controls_the_container_tags_and_named_roles_stay_distinct() {
         "T2  - The Invented Handbook",
         "T3  - Invented Field Guides",
         "SN  - 978-0-00-000000-2",
+        "PY  - 2025",
         "DA  - 2025",
     ] {
         assert!(section.lines().any(|candidate| candidate == line), "{line}");
@@ -128,6 +130,7 @@ fn dates_keep_their_roles_and_only_state_known_precision() {
             "TY  - ELEC\r\n",
             "TI  - Invented monitoring station\r\n",
             "T2  - Imaginary Water Service\r\n",
+            "PY  - 2024\r\n",
             "DA  - 2024/11\r\n",
             "Y2  - 2026/01/05\r\n",
             "ER  - \r\n",
@@ -176,13 +179,13 @@ fn unmapped_or_missing_types_report_an_omission_instead_of_changing_kind() {
 fn a_preprint_exports_as_generic_ris_with_its_repository_and_identifier() {
     let preprint = fields(json!({
         "type":"article", "title":"Invented preprint", "author":[{"family":"Vale","given":"Ada"}],
-        "publisher":"arXiv", "number":"arXiv:9999.12345", "DOI":"10.48550/arXiv.9999.12345"
+        "container-title":"Invented Archive", "publisher":"arXiv", "number":"arXiv:9999.12345", "DOI":"10.48550/arXiv.9999.12345"
     }));
     let text = ris::record(&preprint).unwrap();
     assert_eq!(
         text,
         concat!(
-            "TY  - GEN\r\nTI  - Invented preprint\r\nAU  - Vale, Ada\r\nAN  - arXiv:9999.12345\r\n",
+            "TY  - GEN\r\nTI  - Invented preprint\r\nAU  - Vale, Ada\r\nT2  - Invented Archive\r\nAN  - arXiv:9999.12345\r\n",
             "PB  - arXiv\r\nDO  - 10.48550/arXiv.9999.12345\r\nER  - \r\n"
         )
     );

@@ -6,11 +6,14 @@ import Foundation
 final class LibrarySources: ObservableObject {
     enum Choice {
         case file(URL)
+        case mine
         case zotero(restoreNightly: Bool)
     }
 
     @Published private(set) var saved: SettingsLibrary?
     @Published private(set) var sessionFile: URL?
+    /// Ibis's own library has no saved source, so a missing one says something only once the settings are read.
+    @Published private var isRead = false
     @Published private(set) var opened: PickerOpenResult?
     @Published private(set) var isReplacing = false
     @Published private(set) var replacementProblem: String?
@@ -37,6 +40,15 @@ final class LibrarySources: ObservableObject {
         }
         savedTray = settings.trayLibrary
         saved = source
+        isRead = true
+    }
+
+    /// The file Ibis uses, or the name of a library without one. The first is the one it started with.
+    var changes: some Publisher<Void, Never> {
+        $sessionFile.combineLatest($saved, $isRead)
+            .filter { $0 != nil || $2 }
+            .map { session, saved, _ in [session?.path ?? saved?.file, session == nil ? saved?.name : nil] }
+            .debounce(for: .zero, scheduler: RunLoop.main).removeDuplicates().dropFirst().map { _ in }
     }
 
     func confirmOpening(_ result: PickerOpenResult) { opened = result }
@@ -50,6 +62,7 @@ final class LibrarySources: ObservableObject {
             let result: SettingsResult
             switch choice {
             case let .file(file): result = try await engine.chooseLibrary(file)
+            case .mine: result = try await engine.changeSettings(.useMyLibrary)
             case let .zotero(restoreNightly): result = try await engine.chooseZotero(restoreNightly: restoreNightly)
             }
             sessionFile = nil

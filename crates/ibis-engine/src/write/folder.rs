@@ -123,11 +123,9 @@ impl Engine {
                 return Err(WriteProblem::NotWritten.into());
             }
             let fields = details.as_ref().map(csl).unwrap_or_default();
-            let key = style
-                .key(&CitableFields::new(key_fields(&fields, relative)), |key| {
-                    file.key_taken(key) || taken.contains(&key.to_lowercase())
-                })
-                .ok_or(WriteProblem::NoFreeKey)?;
+            let key = style.key(&CitableFields::new(key_fields(&fields, relative)), |key| {
+                file.key_taken(key) || taken.contains(&key.to_lowercase())
+            });
             taken.insert(key.to_lowercase());
             entries.push(entry(&file, &key, fields, relative)?);
             report.unread += usize::from(details.is_none());
@@ -164,7 +162,7 @@ impl Engine {
         };
         publish_library(store, &path, before.as_deref(), &after, check)?;
         // The file watch would see it too; reading now shows the entries at once.
-        let _ = self.reload_files(None, &Cancellation::default());
+        let _ = self.reload_libraries(None, &Cancellation::default());
         Ok(report)
     }
 }
@@ -193,7 +191,7 @@ fn publish_library(
         path: path.to_path_buf(),
         resolved: path.to_path_buf(),
     };
-    store.replace_library(&target, before.as_bytes(), after.as_bytes(), check)?;
+    store.replace_library(&target, before.as_bytes(), after.as_bytes(), None, check)?;
     Ok(())
 }
 

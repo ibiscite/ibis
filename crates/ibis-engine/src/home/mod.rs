@@ -18,6 +18,7 @@ pub(crate) use references::clear_old_packs;
 
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
+use crate::library::store::LocalLibrary;
 use crate::write::WriteProblem;
 use crate::{Cancellation, Engine, LibraryView, settings};
 use ibis_core::contract::home::*;
@@ -152,12 +153,49 @@ impl Session {
         let explicit = request.library_file.is_some();
         let source = library_source(request.library_file, saved)?;
         let work = Work::local(&settings, Words(request.language), engine);
-        let mut overview = work.library_overview(source.as_ref(), saved, explicit);
+        let profile = saved.device.zotero_profile.as_deref();
+        let view = LibraryView::app(explicit);
+        let read = work
+            .engine
+            .open_chosen(&settings, source.as_ref(), profile, view, &work.cancel);
+        self.show(work, source.as_ref(), read.unwrap_or_else(Some), explicit)
+    }
+
+    /// The overview of a library that is open in `engine`, or still `reading`.
+    pub(crate) fn opened(
+        &mut self,
+        language: Language,
+        engine: Engine,
+        settings: &Path,
+        source: &settings::LibrarySetting,
+        problem: Option<EngineError>,
+        reading: bool,
+    ) -> Result<HomeLibraryOverview, EngineError> {
+        let unread = reading && engine.snapshot()?.objects().is_empty();
+        let work = Work::local(settings, Words(language), engine);
+        let mut overview = self.show(work, Some(source), problem, false)?;
+        if unread {
+            // The rows say how many are known. The source's own count follows.
+            overview.references = None;
+        }
+        self.browse.reading = reading;
+        Ok(overview)
+    }
+
+    fn show(
+        &mut self,
+        work: Work,
+        source: Option<&settings::LibrarySetting>,
+        problem: Option<EngineError>,
+        explicit: bool,
+    ) -> Result<HomeLibraryOverview, EngineError> {
+        let mut overview = work.library_overview(source, problem);
         overview.actions = self
             .state
             .recover_lock()
             .memory
             .overview(work.words, work.library_tools(&overview))?;
+        self.browse.reading = false;
         self.browse.connected.clear();
         self.browse.zotero = None;
         self.browse.listed.clear();
@@ -510,11 +548,14 @@ impl Session {
     }
 }
 
+/// The text, its fingerprint, and the places of the keys it cites.
+type Manuscript = (String, Fingerprint, Vec<std::ops::Range<usize>>);
+
 struct Work {
     intake: library::intake::Pending,
     checked_path: std::cell::Cell<Option<String>>,
-    // All rename previews use the same bytes. Only their fingerprint survives the job.
-    manuscript: std::cell::OnceCell<Option<(String, Fingerprint)>>,
+    // All rename previews use the same bytes. Only the fingerprint survives the job.
+    manuscript: std::cell::OnceCell<Option<Manuscript>>,
     revision: u64,
     /// The revision and, by number, the targets of what this work offers.
     offers: u64,
@@ -598,6 +639,22 @@ impl Work {
         Ok(result)
     }
 
+    /// Whether the work names references, all of Ibis's own library.
+    fn all_own(&self, work: &HomeWork) -> bool {
+        use HomeWork::*;
+        let items = match work {
+            CopyCitation { items, .. } | ReviewBibliography { items, .. } | ExportReferences { items, .. } => items,
+            Share {
+                source: HomePackSource::Draft { items } | HomePackSource::Selection { items },
+                ..
+            } => items,
+            OpenReference { item } => std::slice::from_ref(item),
+            _ => return false,
+        };
+        let own = settings::library_root(&self.settings).and_then(|root| LocalLibrary::own_id(&root));
+        matches!(own, Ok(Some(own)) if !items.is_empty() && items.iter().all(|item| item.library == own))
+    }
+
     fn execute(
         &self,
         request: HomeStartRequest,
@@ -617,8 +674,10 @@ impl Work {
         if let LibraryChange { change } = work {
             return self.change_library(change).map_err(|error| self.words.error(error));
         }
-        let explicit = request.library_file.is_some();
-        let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
+        // References of Ibis's own library are read there, whatever file is open beside it.
+        let file = (request.library_file).filter(|_| !self.all_own(&work));
+        let explicit = file.is_some();
+        let source = library_source(file, saved).map_err(|error| self.words.error(error))?;
         if !matches!(work, ChooseDocument { .. } | StartReferences { .. })
             && !matches!(target, Some(Target::Archive { .. }))
         {
@@ -715,8 +774,6 @@ impl Words {
     fn refused(self, refusal: WriteProblem, line: Option<usize>) -> String {
         match (refusal, line) {
             (_, Some(line)) => self.with("home-bib-damaged-at", &[("line", &line.to_string())]),
-            // Their advice is for a change an AI app proposed.
-            (WriteProblem::Changed | WriteProblem::KeyTaken, None) => self.get(&refusal.problem().info.message.id),
             _ => self.problem(refusal.problem()),
         }
     }

@@ -18,7 +18,8 @@ use crate::contract::citation::OutputSpec;
 pub use site::site;
 pub use table::{APPS, App, OBSIDIAN_FLATPAK, OBSIDIAN_LINUX, OBSIDIAN_MACOS, OBSIDIAN_WINDOWS};
 
-/// Maximum age, in milliseconds, of a clipboard write when native paste is posted.
+/// How long after Return, in milliseconds, Ibis may still put a citation into an
+/// app that does not check where the person is. Later, it copies.
 pub const PASTE_DEADLINE_MS: u64 = 1_500;
 
 /// Where an app ID belongs: the operating system it runs on, or the web for
@@ -304,8 +305,8 @@ fn names_no_app(program: &str) -> bool {
             .any(|host| program.starts_with(host))
 }
 
-/// Zotero's default action finds a reference. An explicit citation copy must
-/// remain copied, including when an older app rule approved automatic paste.
+/// Zotero has nowhere to paste a citation, so Return copies it there, including
+/// when an older app rule approved automatic paste.
 pub fn finds_in_app(app: &AppId) -> bool {
     matches!(
         (app.system, app.normalized().as_str()),
