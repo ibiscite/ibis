@@ -346,6 +346,7 @@ pub(super) fn read(
     let attachments = attachments(&db, &budget, &library_ids)?;
     let notes = notes(&db, &budget, &library_ids)?;
     let retracted = retracted(&db, &budget, &library_ids)?;
+    let highlights = highlights(&db, &budget, &library_ids)?;
     control.check()?;
     Ok(ClosedSnapshot {
         schema_version: version,
@@ -361,6 +362,7 @@ pub(super) fn read(
         owner,
         attachments,
         notes,
+        highlights,
         retracted,
     })
 }
@@ -419,6 +421,86 @@ fn notes(db: &Connection, budget: &Budget, library_ids: &str) -> Result<Vec<supe
         Ok(())
     })?;
     Ok(notes)
+}
+
+fn highlights(
+    db: &Connection,
+    budget: &Budget,
+    library_ids: &str,
+) -> Result<Option<Vec<super::ClosedHighlight>>, ClosedError> {
+    use crate::zotero_local::{AnnotationKind, HighlightText, MAX_ANNOTATION_BYTES};
+    for (table, columns) in [
+        (
+            "itemAnnotations",
+            &[
+                "itemID",
+                "parentItemID",
+                "type",
+                "text",
+                "comment",
+                "pageLabel",
+                "sortIndex",
+            ][..],
+        ),
+        ("itemAttachments", &["itemID", "parentItemID"][..]),
+    ] {
+        if validate_table(db, table, columns).is_err() {
+            return Ok(None);
+        }
+    }
+    let sql = format!(
+        "SELECT I.libraryID,P.key,F.key,I.key,N.type,
+            CASE WHEN octet_length(N.text)>{MAX_ANNOTATION_BYTES} THEN NULL ELSE coalesce(N.text,'') END,
+            CASE WHEN octet_length(N.comment)>{MAX_ANNOTATION_BYTES} THEN NULL ELSE coalesce(N.comment,'') END,
+            coalesce(N.pageLabel,'')
+         FROM itemAnnotations N
+         JOIN items I ON I.itemID=N.itemID
+         JOIN itemAttachments A ON A.itemID=N.parentItemID
+         JOIN items F ON F.itemID=A.itemID AND F.libraryID=I.libraryID
+         JOIN items P ON P.itemID=A.parentItemID AND P.libraryID=I.libraryID
+         WHERE I.libraryID IN ({library_ids}) AND N.type IN (1,5)
+           AND NOT EXISTS(SELECT 1 FROM deletedItems X WHERE X.itemID IN (I.itemID,F.itemID,P.itemID))
+         ORDER BY I.libraryID,P.key,F.key,N.sortIndex,I.key"
+    );
+    let mut found = Vec::new();
+    // A failed optional read must leave the remaining allowance intact.
+    let remaining = budget;
+    let budget = remaining.clone();
+    let read = each(db, &sql, &budget, |row| {
+        if found.len() >= MAX_ITEMS {
+            return budget.limit();
+        }
+        let field = |i: usize| row.get_ref(i)?.as_str().map_err(rusqlite::Error::from);
+        let parent = budget.text(row, 1)?;
+        if let Some(mark) = HighlightText::new(
+            field(2)?,
+            field(3)?,
+            AnnotationKind::from_number(row.get(4)?),
+            row.get_ref(5)?.as_str_or_null()?,
+            row.get_ref(6)?.as_str_or_null()?,
+            field(7)?,
+        ) {
+            budget.charge(
+                mark.attachment.len()
+                    + mark.key.len()
+                    + mark.text.len()
+                    + mark.comment.len()
+                    + mark.page_label.as_ref().map_or(0, String::len)
+                    + 160,
+            )?;
+            found.push((row.get(0)?, parent, mark));
+        }
+        Ok(())
+    });
+    match read {
+        Ok(()) => {
+            remaining.text.set(budget.text.get());
+            remaining.rows.set(budget.rows.get());
+            Ok(Some(found))
+        }
+        Err(error @ (ClosedError::TimedOut | ClosedError::Cancelled)) => Err(error),
+        Err(_) => Ok(None),
+    }
 }
 
 fn database(source: &super::source::Source, control: &Control) -> Result<(Connection, i64), ClosedError> {
@@ -924,6 +1006,7 @@ fn each(
     }
     Ok(())
 }
+#[derive(Clone)]
 struct Budget {
     text: Cell<usize>,
     rows: Cell<usize>,

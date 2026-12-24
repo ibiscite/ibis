@@ -322,18 +322,19 @@ fn a_running_zoteros_highlights_load_on_request_with_a_citation_at_their_page() 
         "annotationText":"Invented brass lantern.","annotationComment":"Key claim","annotationPageLabel":"12",
         "annotationColor":"#ffd400","annotationSortIndex":"00001|000100|00100"
     }));
-    // Search never asks Zotero for highlights.
+    // Ibis reads them all once in the background. Search never asks for them itself.
+    let asked = || {
+        let asked = server.requests.lock().unwrap();
+        let asked = asked.iter().filter(|line| line.contains("itemType=annotation"));
+        asked
+            .filter(|line| !line.contains("/users/0/items?"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
     engine
         .dispatch(Method::Search, &json!({"query":"lantern"}), &cancel)
         .unwrap();
-    assert!(
-        !server
-            .requests
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|line| line.contains("itemType=annotation"))
-    );
+    assert!(asked().is_empty());
     let listed = engine
         .dispatch(
             Method::Highlights,
@@ -357,14 +358,7 @@ fn a_running_zoteros_highlights_load_on_request_with_a_citation_at_their_page() 
         "zotero://open-pdf/library/items/PDFA0001?annotation=ANNO0001"
     );
     // Only the linked page's attachment was asked; a link holds no highlights.
-    let asked: Vec<_> = server
-        .requests
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|line| line.contains("itemType=annotation"))
-        .cloned()
-        .collect();
+    let asked = asked();
     assert!(
         asked.len() == 1 && asked[0].contains("/items/PDFA0001/children?"),
         "{asked:?}"

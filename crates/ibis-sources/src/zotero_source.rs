@@ -148,6 +148,7 @@ pub struct ZoteroSource {
     /// read, which asks Zotero instead.
     closed_attachments: Option<Arc<ClosedAttachments>>,
     search_children: Arc<SearchChildren>,
+    annotations: AnnotationCache,
     /// What Zotero's retraction check marked, from the last closed read; the
     /// local API has no such list, so a live read keeps it.
     retracted: Arc<Retracted>,
@@ -159,6 +160,7 @@ pub struct ZoteroSource {
     closed_stamp: Option<(Profile, PathBuf, closed::Stamp)>,
 }
 
+type AnnotationCache = Arc<std::sync::Mutex<BTreeMap<LibraryId, Arc<fulltext::AnnotationList>>>>;
 type SearchChildren = BTreeMap<LibraryId, fulltext::SearchChildren>;
 type Retracted = BTreeMap<LibraryId, BTreeSet<String>>;
 
@@ -183,6 +185,7 @@ impl ZoteroSource {
             closed_groups: vec![],
             closed_attachments: None,
             search_children: Arc::default(),
+            annotations: Arc::default(),
             retracted: Arc::default(),
             data: None,
             closed_stamp: None,
@@ -696,6 +699,12 @@ impl ZoteroSource {
                     pdfs: snapshot.attachments.as_ref().map(|_| pdfs),
                     notes: Some(notes.clone().map(|note| note.parent.clone()).collect()),
                     note_text: notes.map(|note| (note.parent.clone(), note.text.clone())).collect(),
+                    highlights: snapshot.highlights.as_ref().map(|rows| {
+                        rows.iter()
+                            .filter(|(library, _, _)| *library == found.library_id)
+                            .map(|(_, parent, mark)| (parent.clone(), mark.clone()))
+                            .collect()
+                    }),
                     attachments: Vec::new(),
                     read: snapshot
                         .attachments
@@ -981,6 +990,7 @@ impl ZoteroSource {
             mode: self.mode,
             closed: self.closed_attachments.clone(),
             search_children: self.search_children.clone(),
+            annotations: self.annotations.clone(),
             live_revisions: None,
             live_inventory: self.live_inventory.clone(),
             retracted: self.retracted.clone(),
@@ -1000,6 +1010,7 @@ pub struct ZoteroReading {
     mode: Option<ZoteroMode>,
     closed: Option<Arc<ClosedAttachments>>,
     search_children: Arc<SearchChildren>,
+    annotations: AnnotationCache,
     live_revisions: Option<Vec<Option<(String, u64)>>>,
     /// Changes with the top-level inventory, including a full reread. A
     /// Better BibTeX edit preserves it, as does completion of the holdings.
@@ -1015,26 +1026,57 @@ impl ZoteroReading {
     }
 
     /// Read holdings for this exact live publication, outside source locks.
-    pub fn with_child_inventory(mut self, port: u16, cancelled: &dyn Fn() -> bool) -> Self {
+    pub fn with_child_inventory(self, port: u16, cancelled: &dyn Fn() -> bool) -> Self {
+        self.child_inventory(
+            || {
+                LocalZotero::on_port(port)
+                    .with_deadline(Duration::from_secs(10))
+                    .with_byte_budget(256 * 1024 * 1024)
+            },
+            cancelled,
+        )
+    }
+
+    fn child_inventory<T: Transport>(mut self, mut transport: impl FnMut() -> T, cancelled: &dyn Fn() -> bool) -> Self {
         let Some(revisions) = self.live_revisions.take() else {
             return self;
         };
-        let mut transport = LocalZotero::on_port(port)
-            .with_deadline(Duration::from_secs(10))
-            .with_byte_budget(256 * 1024 * 1024);
+        let libraries = self
+            .libraries
+            .iter()
+            .zip(revisions)
+            .filter_map(|((id, library), revision)| Some((id, *library, revision?)))
+            .collect::<Vec<_>>();
+        let mut holdings = transport();
         let deadline = Instant::now() + Duration::from_secs(30);
         let stop = || cancelled() || Instant::now() >= deadline;
-        self.search_children = Arc::new(
-            self.libraries
-                .iter()
-                .zip(revisions)
-                .filter_map(|((id, library), revision)| {
-                    let (server, version) = revision?;
-                    let children = fulltext::search_children(&mut transport, *library, (&server, version), &stop);
-                    Some((id.clone(), children))
-                })
-                .collect(),
-        );
+        let mut children = SearchChildren::new();
+        for (id, library, (server, version)) in &libraries {
+            children.insert(
+                (*id).clone(),
+                fulltext::search_children(&mut holdings, *library, (server, *version), &stop),
+            );
+        }
+        let mut marks = transport();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let stop = || cancelled() || Instant::now() >= deadline;
+        for (id, library, (server, version)) in libraries {
+            let Some(found) = children.get_mut(id).filter(|found| found.pdfs.is_some()) else {
+                continue;
+            };
+            let cache = || self.annotations.lock().unwrap_or_else(|error| error.into_inner());
+            let old = cache().get(id).cloned();
+            // Each change to a highlight or its PDF gives the library a new version.
+            if let Some(list) = old.as_ref().filter(|old| old.is_at(&server, version)) {
+                list.join(found);
+                continue;
+            }
+            if let Ok(list) = fulltext::annotations(&mut marks, library, (&server, version), old.as_deref(), &stop) {
+                list.join(found);
+                cache().insert(id.clone(), Arc::new(list));
+            }
+        }
+        self.search_children = Arc::new(children);
         self
     }
 
@@ -2312,6 +2354,7 @@ mod tests {
                 owner: 0,
                 attachments: None,
                 notes: Vec::new(),
+                highlights: None,
                 retracted: Vec::new(),
             };
             let loaded = ZoteroSource::default()
@@ -2565,6 +2608,7 @@ mod tests {
                 owner,
                 attachments: None,
                 notes: Vec::new(),
+                highlights: None,
                 retracted: Vec::new(),
             };
             let mut source = several();
@@ -2690,6 +2734,7 @@ mod tests {
             owner: 0,
             attachments: None,
             notes: Vec::new(),
+            highlights: None,
             retracted: vec![(2, "SYNTH001".into())],
         };
         let mut source = ZoteroSource::new(&[Library::User, Library::Group(7)]).unwrap();
@@ -2715,6 +2760,7 @@ mod tests {
             owner: 0,
             attachments: None,
             notes: Vec::new(),
+            highlights: None,
             retracted: Vec::new(),
         };
         let loaded = ZoteroSource::default()
@@ -2785,6 +2831,7 @@ mod tests {
             better_bibtex_unknown: false,
             owner: 0,
             notes: Vec::new(),
+            highlights: None,
             attachments: Some(vec![
                 attachment("PDF00001", 1, Some(2)),
                 attachment("PDF00002", 1, Some(3)),
@@ -2974,6 +3021,7 @@ mod tests {
             owner: 0,
             attachments: None,
             notes: Vec::new(),
+            highlights: None,
             retracted: Vec::new(),
         };
         let (port, _) = serve_groups(invented_libraries());
@@ -3007,6 +3055,8 @@ mod tests {
             ZoteroError::LibraryNotFound
         );
     }
+
+    mod highlights;
 
     /// The local API serving `items`, each at version 1, with the same creation
     /// metadata as `write_database` below.
