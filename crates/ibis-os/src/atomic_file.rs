@@ -90,8 +90,8 @@ impl StoredFile {
 
     /// Take a free name without replacing a file that appears during the write.
     /// The file appears whole or not at all: a no-replace rename where the
-    /// system has one, else a hard link. A drive with neither gives
-    /// `Unsupported` and is left alone, never part-written.
+    /// system has one, else a hard link. Most USB sticks have neither: there
+    /// the name is looked at once more, right before an ordinary rename.
     pub fn create(self) -> io::Result<()> {
         self.create_with(rename_new, |from, to| fs::hard_link(from, to))
     }
@@ -112,10 +112,19 @@ impl StoredFile {
             Ok(()) => temporary.placed = true,
             Err(error) if !unsupported(&error) => return Err(error),
             // The staged name is removed when `temporary` drops.
-            Err(_) => link(from, to).map_err(|error| match error.kind() {
-                io::ErrorKind::AlreadyExists => error,
-                _ => io::Error::new(io::ErrorKind::Unsupported, error),
-            })?,
+            Err(_) => match link(from, to) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Err(error),
+                Err(_) => {
+                    match fs::symlink_metadata(to) {
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                        Err(error) => return Err(error),
+                        Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
+                    }
+                    fs::rename(from, to)?;
+                    temporary.placed = true;
+                }
+            },
         }
         sync_directory(&path);
         Ok(())
@@ -249,15 +258,19 @@ mod tests {
     }
 
     #[test]
-    fn a_drive_without_an_atomic_create_is_refused_and_left_empty() -> io::Result<()> {
+    fn a_drive_like_a_usb_stick_takes_a_new_file_and_never_replaces_one() -> io::Result<()> {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("invented.json");
-        let failure = AtomicFile::new(&path, b"invented")?
-            .stored()?
-            .create_with(refused, |_, _| Err(io::ErrorKind::PermissionDenied.into()))
-            .err();
-        assert_eq!(failure.map(|error| error.kind()), Some(io::ErrorKind::Unsupported));
-        assert_eq!(fs::read_dir(directory.path())?.count(), 0);
+        let create = |bytes| {
+            AtomicFile::new(&path, bytes)?
+                .stored()?
+                .create_with(refused, |_, _| Err(io::ErrorKind::PermissionDenied.into()))
+        };
+        create(b"invented")?;
+        let failure = create(b"other").err();
+        assert_eq!(failure.map(|error| error.kind()), Some(io::ErrorKind::AlreadyExists));
+        assert_eq!(fs::read(&path)?, b"invented");
+        assert_eq!(fs::read_dir(directory.path())?.count(), 1);
         Ok(())
     }
 
