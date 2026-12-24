@@ -44,6 +44,15 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   this is off by default, separate for each library, kept only on this
   computer and excluded from settings backups. Replies are bounded to five
   pages or 32 KiB of text, or ten passages. Attachment IDs contain no path.
+- **Your highlights and comments:** an AI app gets what you marked and wrote
+  in your PDFs, in Ibis or in Zotero's reader, only after you turn on "Read
+  your highlights and comments" for that app in Settings. It is off by
+  default, separate from the permission to read files and needed as well as
+  it, kept only on this computer and excluded from settings backups.
+  Disconnecting the app turns it off. A mark that another program saved
+  inside a PDF is part of that file, so an app allowed to read the file can
+  see it. `ibis highlights` on the command line needs no such choice, so an
+  AI app that can run commands can read them that way.
   Background PDF indexing keeps a private queue and extracted text for up to
   64 PDF revisions in the `pdf-text-index` folder of Ibis's configuration
   directory. On macOS, Vision recognizes scans on this computer, and on Windows,
@@ -299,7 +308,7 @@ from Microsoft separately from these local requests.
 | Wayback snapshots | The link goes to `archive.org` to check for a snapshot, also for each dead link a link check finds while Wayback is on. Only an explicit save request sends it to `web.archive.org` to create a public snapshot. |
 | Create a Zotero collection from citations | On request, Ibis checks item keys in the chosen local or online Zotero library. Confirmation sends the manuscript filename without its extension as the collection name and updates membership for the reviewed items. The manuscript text stays on this computer. |
 | Add a looked-up reference | After confirmation, Ibis appends the entry to the chosen BibTeX file or sends the reviewed fields and any dropped PDF to the authorized Zotero desktop API at `127.0.0.1:23119`. Imported reference text is read on this computer. Undo moves an unchanged Zotero item and its PDF to Trash. |
-| AI clients | `ibis mcp` passes bibliographic fields and citations over stdio to its caller, and attachment text from libraries where you allow it. It also accepts add requests and returns their status to the client. That client may send what it receives to its own service. [MCP privacy boundary](docs/cli.md#ai-agents-mcp). |
+| AI clients | `ibis mcp` passes bibliographic fields and citations over stdio to its caller, and attachment text from libraries where you allow it, and your highlights and comments only if you also turn that on for the app. It also accepts add requests and returns their status to the client. That client may send what it receives to its own service. [MCP privacy boundary](docs/cli.md#ai-agents-mcp). |
 
 The web interface has window-scoped native commands rather than file,
 clipboard, shell or network plugin permissions. Its CSP limits connections

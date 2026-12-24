@@ -36,15 +36,18 @@ Release notes come from the titles.
    reference and the settings pages.
 3. Build each app: the compiler names every place that must handle the new case.
    Keep platform code to what only that system can do ([patterns](docs/patterns.md)).
-4. `scripts/dev.sh verify` runs the checks that cover what changed and lists
-   what still needs a real machine. A change is done when those pass and the
-   listed device checks are done or handed to a device lane.
+4. `scripts/dev.sh verify` checks what the change touches and lists what still
+   needs a real machine. A change is done when it passes and the listed device
+   checks are done or handed to a device lane.
 
 ## Test
 
-`scripts/dev.sh verify` picks checks from the diff. `scripts/dev.sh check` runs
-format, Clippy and the regular Rust tests. Its `scripts`, `native` and
-`tests -p CRATE FILTER` modes narrow the run. Use invented data. The `release`
+`scripts/dev.sh verify` puts formatting, lock files and generated files right,
+then runs only the tests the change can break. It prints a line for each check
+and only the failure when one fails. A push runs its quick half first, once any
+`scripts/dev.sh` command has run in the checkout. GitHub runs every test.
+`scripts/dev.sh check tests -E 'test(NAME)'` runs one test. Don't name a crate
+with `-p`: Cargo then builds every outside package again. Use invented data. The `release`
 mode runs the Zotero Quick Copy comparison before every release.
 For speed and long lists, `scripts/dev.sh library 10000` writes the same invented
 10,000 references on every machine. Try 100,000 too.
@@ -65,10 +68,17 @@ The Mac session reaches the Predator (Windows) and the Ubuntu box over SSH.
 Cloud sessions handle engine, CLI and docs work and the Linux app under X11.
 
 Keep one worktree per task at `.worktrees/TOPIC` and run
-`bash scripts/sweep.sh --install` once so old build output is cleared.
+`bash scripts/sweep.sh --install` once on each computer. Every few hours it
+removes finished worktrees and old build output, keeps all builds together under
+60 GB and logs what it freed in `~/.cache/ibis-sweep.log`.
 Use the same absolute `CARGO_TARGET_DIR` outside the worktrees for all editing
 worktrees on that machine. For example, add
-`export CARGO_TARGET_DIR="$HOME/ibis-target/dev"` to your shell environment.
+`export CARGO_TARGET_DIR="$HOME/ibis-target/dev" CARGO_INCREMENTAL=0` to your
+shell environment. Only folders named `ibis-target*` in the home folder or beside
+the checkout are swept. Incremental data is kept for each branch, so in a shared
+folder it only grows.
+Before a heavy build, check for 5 GB of free memory and 20 GB of free disk. When
+there is less, wait or use another computer.
 Run heavy builds through `scripts/serial.sh` so they take turns across
 worktrees. For example, use `scripts/serial.sh cargo build --locked -p ibis`.
 The wrapper uses Python 3's `flock` on macOS and Linux.

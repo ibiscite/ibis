@@ -87,10 +87,11 @@ fn document_findings_rank_unicode_swaps_and_break_ties_by_key() {
     let [swap, tied] = report.findings.as_slice() else {
         panic!("expected two findings, found {}", report.findings.len());
     };
-    assert!(matches!(
-        &swap.action.as_ref().unwrap().target,
-        HomeTarget::Rename { line: 1, from, to, .. } if from == "øélune" && to == "éølune"
-    ));
+    let line = swap.action.as_ref().unwrap().line.as_ref().unwrap();
+    assert_eq!(
+        (line.before.as_str(), line.after.as_str()),
+        ("See [@øélune].", "See [@éølune].")
+    );
     assert!(
         crate::catalogue::unmarked(&tied.text).contains("Did you mean éølantern, øélanters, aélantemn?"),
         "{}",

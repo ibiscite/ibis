@@ -790,7 +790,7 @@ fn a_reference_its_file_lost_is_offered_nowhere_unless_a_person_added_it() {
     assert_eq!(offered(&first, &format!("{lantern}{river}")), "Lantern, River");
     assert_eq!(offered(&first, ""), "River");
     assert_eq!(offered(&second, "@book{drift,title={Drift}}"), "Drift, River");
-    assert_eq!(offered(&first, lantern), "Drift, Lantern, River");
+    assert_eq!(offered(&first, lantern), "Lantern, River");
 }
 
 #[test]
@@ -974,6 +974,193 @@ fn a_deleted_entry_stays_away_when_the_library_saves_something_else() {
             .filter(|row| row.object.as_record().is_some())
             .count(),
         2
+    );
+}
+
+/// A PDF saved under its file name, merged into the reference typed for it.
+#[test]
+fn a_merged_reference_brings_its_pdf_and_collections() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let mut local = LocalLibrary::open_in(dir.path()).unwrap();
+    let fields = serde_json::from_value(json!({"type":"book","title":"s2.0-main"})).unwrap();
+    drop(local.add(fields, None, Some(b"%PDF-1.4\ninvented")).unwrap());
+    w.change_library(CreateCollection { name: "Water".into() }).unwrap();
+    let page = read(&w, Default::default());
+    w.change_library(AddToCollection {
+        items: page.selection,
+        collection: page.collections[0].id.clone(),
+    })
+    .unwrap();
+    save(&w, draft(None, &[("title", "River")]));
+    let page = read(&w, Default::default());
+    let kept = page.rows.iter().position(|row| row.title == "River").unwrap();
+    w.change_library(Merge {
+        keep: page.selection[kept].clone(),
+        retire: page.selection[1 - kept].clone(),
+    })
+    .unwrap();
+    let find = |query: HomeLibraryQuery| {
+        let rows = read(&w, query).rows;
+        rows.into_iter().map(|row| row.title).collect::<Vec<_>>().join(", ")
+    };
+    let with_pdf = || HomeLibraryQuery {
+        pdf: Some(HomeLibraryPdf::With),
+        ..Default::default()
+    };
+    let in_water = || HomeLibraryQuery {
+        query: "in:Water has:pdf".into(),
+        ..Default::default()
+    };
+    assert_eq!((find(with_pdf()), find(in_water())), ("River".into(), "River".into()));
+    let river = &page.rows[kept].item;
+    let shown = LocalLibrary::open_in(dir.path()).unwrap().engine().snapshot().unwrap();
+    let files = shown
+        .objects()
+        .iter()
+        .filter(|row| matches!(&row.object, LibraryObject::Attachment(file) if file.parent.as_ref() == Some(river)));
+    assert_eq!(files.count(), 1);
+    w.change_library(Undo {}).unwrap();
+    assert_eq!(find(in_water()), "s2.0-main");
+}
+
+#[test]
+fn a_source_left_behind_keeps_what_was_done_to_it_and_never_takes_a_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    let text = "@book{tide,title={Tide},doi={10.1234/tide}}\n@book{lamp,title={Lamp}}";
+    let [zotero, export] = ["zotero.bib", "export.bib"].map(|name| dir.path().join(name));
+    std::fs::write(&zotero, text).unwrap();
+    std::fs::write(&export, text).unwrap();
+    let connect = |file: &Path| {
+        let mut source = ibis_sources::load_file(file).unwrap();
+        if file == zotero {
+            source.kind = ibis_core::contract::LibraryKind::Zotero;
+        }
+        LocalLibrary::open_in(dir.path()).unwrap().connected(&source).unwrap()
+    };
+    // Which copy answers to each key, by where it came from.
+    let owners = |snapshot: &Snapshot, file: &Path| {
+        let source = ibis_sources::library_id(&file.canonicalize().unwrap());
+        let local = LocalLibrary::open_in(dir.path()).unwrap();
+        ["tide", "lamp"].map(|key| {
+            let id = snapshot.unique_key_owner(key).expect(key);
+            let from: String = local
+                .db
+                .query_row("SELECT source FROM source_links WHERE item=?", [&id.key], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(from, source.as_str(), "{key}");
+            assert_eq!(
+                snapshot.get(id).unwrap().object.as_record().unwrap().citation_key(),
+                Ok(Some(key))
+            );
+            id.clone()
+        })
+    };
+    let first = owners(&connect(&zotero), &zotero);
+    w.change_library(CreateCollection { name: "Water".into() }).unwrap();
+    let page = read(&w, Default::default());
+    w.change_library(AddToCollection {
+        items: page.selection,
+        collection: page.collections[0].id.clone(),
+    })
+    .unwrap();
+    let second = owners(&connect(&export), &export);
+    assert!(first.iter().all(|id| !second.contains(id)));
+    assert_eq!(read(&w, Default::default()).rows.len(), 2);
+    let back = connect(&zotero);
+    assert_eq!(owners(&back, &zotero), first);
+    let group = back.objects().iter().find_map(|row| match &row.object {
+        LibraryObject::Collection(group) => Some(group.items.clone()),
+        _ => None,
+    });
+    assert!(first.iter().all(|id| group.as_ref().unwrap().contains(id)));
+    assert_eq!(owners(&connect(&export), &export), second);
+}
+
+/// Cite and organize from one file, work from another, then come back.
+#[test]
+fn a_reference_comes_back_with_its_source_and_its_documents_never_lost_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, first, tide) = edited_source(dir.path());
+    w.change_library(CreateCollection { name: "Shoals".into() }).unwrap();
+    let page = read(&w, Default::default());
+    w.change_library(AddToCollection {
+        items: page.selection,
+        collection: page.collections[0].id.clone(),
+    })
+    .unwrap();
+    save(&w, draft(None, &[("title", "River")]));
+    // On a Mac and Linux the file's folder is a link, as cloud folders often are.
+    let shelf = dir.path().join("shelf");
+    #[cfg(windows)]
+    std::fs::create_dir(&shelf).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(tempfile::tempdir_in(dir.path()).unwrap().keep(), &shelf).unwrap();
+    let other = shelf.join("other.bib");
+    // Another paper goes by the key, and the same work by another key.
+    std::fs::write(
+        &other,
+        "@book{tide,title={Lamp}}\n@book{vale,title={Upstream},doi={10.1234/tide}}",
+    )
+    .unwrap();
+    let choose = |source: Option<&LibrarySetting>, view| {
+        std::fs::write(&w.settings, json!({"library":source}).to_string()).unwrap();
+        let engine = window(dir.path()).engine;
+        engine
+            .open_chosen(&w.settings, source, None, view, &Default::default())
+            .unwrap();
+        engine.snapshot().unwrap()
+    };
+    let titles = |query: &str| {
+        let query = HomeLibraryQuery {
+            query: query.into(),
+            ..Default::default()
+        };
+        let rows = read(&w, query).rows.into_iter().map(|row| row.title);
+        rows.collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", ")
+    };
+    let title = |snapshot: &Snapshot, id: &ItemRef| {
+        let row = snapshot.get(id)?;
+        Some(field(row.object.as_record()?, "title").to_owned())
+    };
+    let second = LibrarySetting::Bibtex(other.clone());
+    // What a document or a command reads agrees before and after the app has switched.
+    for _ in 0..2 {
+        let document = choose(Some(&second), LibraryView::Document);
+        assert_eq!(title(&document, &tide).as_deref(), Some("Local Tide"));
+        let command = choose(Some(&second), LibraryView::Command);
+        for snapshot in [&document, &command, &choose(Some(&second), LibraryView::App)] {
+            let owner = snapshot.unique_key_owner("tide").unwrap();
+            assert_eq!(title(snapshot, owner).as_deref(), Some("Lamp"));
+        }
+        assert!(command.get(&tide).is_none());
+        assert_eq!(
+            (titles(""), titles("in:Shoals")),
+            ("Lamp, River, Upstream".into(), "".into())
+        );
+    }
+    // Out of reach, a file still answers with what it last said.
+    std::fs::remove_file(&other).unwrap();
+    let offline = choose(Some(&second), LibraryView::App);
+    assert_eq!(
+        offline
+            .objects()
+            .iter()
+            .filter(|row| row.object.as_record().is_some())
+            .count(),
+        3
+    );
+    assert_eq!(titles(""), "Lamp, River, Upstream");
+    let none = choose(None, LibraryView::App);
+    assert_eq!((title(&none, &tide), titles("")), (None, "River".into()));
+    let back = choose(Some(&first), LibraryView::App);
+    assert_eq!(back.unique_key_owner("tide"), Some(&tide));
+    assert_eq!(
+        (titles(""), titles("in:Shoals")),
+        ("Local Tide, River".into(), "Local Tide".into())
     );
 }
 
