@@ -35,9 +35,15 @@ final class PermissionAlertTests: XCTestCase {
         launch(welcomed).showAtPaste()
         XCTAssertEqual(requests, 1, "a paste after Settings copies without asking")
 
+        // Settings before any paste: the list has no Ibis until macOS asked.
+        let fresh = TestDefaults()
+        launch(fresh).show()
+        XCTAssertEqual(requests, 2)
+        XCTAssertTrue(launch(fresh).asked)
+
         let granted = PermissionHelper(defaults: TestDefaults(), granted: { true }, requestAccess: { requests += 1 })
         granted.showAtPaste()
-        XCTAssertEqual(requests, 1, "nothing to ask once access is allowed")
+        XCTAssertEqual(requests, 2, "nothing to ask once access is allowed")
         XCTAssertFalse(granted.asked)
     }
 }
