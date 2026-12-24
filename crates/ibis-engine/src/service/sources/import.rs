@@ -91,6 +91,10 @@ enum Recognized {
     Renamed,
     /// The same key.
     Linked,
+    /// The same item of a Zotero library that has another ID now: a second
+    /// profile, a moved data folder and zotero.org each give it one. Zotero
+    /// makes its item keys at random, so one names the same item in each.
+    Rehomed,
     /// The same key and contents in a file that has moved.
     Moved,
     /// Two files can cite one work by two keys, so a reference from another
@@ -195,6 +199,8 @@ impl LocalLibrary {
         let mut bases: HashMap<usize, String> = HashMap::new();
         let mut names: HashMap<usize, HashSet<String>> = HashMap::new();
         let mut projections = HashSet::new();
+        let read_now: HashSet<_> = source.objects().iter().map(|row| &row.object.id().library).collect();
+        let mut elsewhere = HashMap::new();
         {
             let mut stmt = tx
                 .prepare("SELECT source, external, item, base, projection IS NOT NULL FROM source_links")
@@ -211,13 +217,17 @@ impl LocalLibrary {
                     || file.is_some_and(|scope| scope.as_str() == bound)
                 {
                     bases.insert(index, base.clone());
-                    links.insert(
-                        ItemRef {
-                            library: LibraryId::new(&bound).map_err(unavailable)?,
-                            key: key.clone(),
-                        },
-                        index,
-                    );
+                    let external = ItemRef {
+                        library: LibraryId::new(&bound).map_err(unavailable)?,
+                        key: key.clone(),
+                    };
+                    if private && !read_now.contains(&external.library) {
+                        let entry = elsewhere.entry(key.clone()).or_insert(Some(index));
+                        if *entry != Some(index) {
+                            *entry = None;
+                        }
+                    }
+                    links.insert(external, index);
                 }
                 // Never infer an account or profile from matching fields.
                 if projection {
@@ -293,6 +303,7 @@ impl LocalLibrary {
             Recognized::Unchanged,
             Recognized::Renamed,
             Recognized::Linked,
+            Recognized::Rehomed,
             Recognized::Moved,
             Recognized::Doi,
         ] {
@@ -315,6 +326,7 @@ impl LocalLibrary {
                         }
                         direct => direct,
                     },
+                    Recognized::Rehomed => elsewhere.get(&id.key).copied().flatten(),
                     Recognized::Moved => known(false, &id.key),
                     Recognized::Doi => {
                         let mut owners: Vec<_> = entry.doi.iter().filter_map(|doi| dois.get(doi)).flatten().collect();
@@ -410,7 +422,10 @@ impl LocalLibrary {
                     objects.push(object);
                 }
             } else if private {
-                continue;
+                if links.get(&observed.id) == Some(&index) {
+                    continue;
+                }
+                projection = Some(serde_json::to_string(&object).map_err(unavailable)?);
             }
             if unchanged {
                 continue;
@@ -418,17 +433,32 @@ impl LocalLibrary {
             fresh.push((&observed.id, id, encoded, projection));
         }
         // Two entries can trade keys, so every old link goes before a new one.
+        // A reference that lost its key to another keeps a link under its own
+        // ID with what its entry last said, and is known again by that.
         for (external, item, ..) in &fresh {
             tx.execute(
-                "DELETE FROM source_links WHERE source=?1 AND (external=?2 OR item=?3)",
+                "UPDATE source_links SET external=item WHERE source=?1 AND external=?2 AND item<>?3",
                 params![external.library.as_str(), external.key, item],
             )
+            .and(tx.execute(
+                "DELETE FROM source_links WHERE item=?2 AND (source=?1 OR ?3 AND projection IS NOT NULL)",
+                params![external.library.as_str(), item, private],
+            ))
             .map_err(unavailable)?;
         }
         for (external, item, base, projection) in &fresh {
             tx.execute(
                 "INSERT INTO source_links(source, external, item, base, projection) VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![external.library.as_str(), external.key, item, base, projection],
+            )
+            .map_err(unavailable)?;
+        }
+        // The Reader can mark a PDF before Ibis has a reference for its entry.
+        if !fresh.is_empty() {
+            tx.execute(
+                "UPDATE highlights SET library=?1, item=source_links.item FROM source_links
+                 WHERE source=library AND external=highlights.item",
+                [self.id.as_str()],
             )
             .map_err(unavailable)?;
         }
@@ -1223,6 +1253,60 @@ mod tests {
         let group = read(vec![copy("group")]);
         assert_eq!(group.objects().len(), 1);
         assert_eq!(read(vec![copy("mine"), copy("group")]), both);
+    }
+
+    /// A second Zotero profile, a moved data folder and zotero.org each give
+    /// the same library another ID. Its items keep their own keys.
+    #[test]
+    fn a_zotero_item_is_the_same_reference_when_its_library_has_another_id() {
+        let home = TestHome::new().unwrap();
+        let mut library = LocalLibrary::open_in(&home.config_dir()).unwrap();
+        let item = |place: &str, key: &str, title: &str| {
+            LibraryObject::Record(Record {
+                id: ItemRef {
+                    library: LibraryId::digest(place.as_bytes()),
+                    key: key.into(),
+                },
+                csl: serde_json::from_value(json!({"title": title, "type": "book"})).unwrap(),
+                citation_keys: vec![],
+                aliases: vec![],
+                identifiers: vec![],
+                warnings: vec![],
+                added_at: None,
+            })
+        };
+        let mut read = |objects: Vec<LibraryObject>| {
+            let external: Vec<_> = objects.iter().map(|object| object.id().clone()).collect();
+            let seen = Snapshot::new(objects).unwrap();
+            let read = library
+                .apply(&seen, None, LibraryView::App, |_| false, &Cancellation::default())
+                .unwrap();
+            assert_eq!(read.snapshot.objects().len(), external.len());
+            let local = |external| {
+                let mut refs = read.refs.iter().filter(|(_, from)| *from == external);
+                refs.next().unwrap().0.clone()
+            };
+            external.iter().map(local).collect::<Vec<_>>()
+        };
+        let one = read(vec![item("app", "ITEM0001", "Tides"), item("app", "ITEM0002", "Lamps")]);
+        // The same words are read elsewhere, and one item is new there.
+        let two = read(vec![
+            item("org", "ITEM0003", "Shores"),
+            item("org", "ITEM0001", "Tides"),
+            item("org", "ITEM0002", "Lamps, Revised"),
+        ]);
+        assert_eq!(two[1..], one);
+        assert_eq!(
+            read(vec![item("app", "ITEM0001", "Tides"), item("app", "ITEM0002", "Lamps")]),
+            one
+        );
+        // Two libraries read together each keep their own.
+        let both = read(vec![
+            item("app", "ITEM0001", "Tides"),
+            item("group", "ITEM0001", "Tides"),
+        ]);
+        assert_eq!(both[0], one[0]);
+        assert_ne!(both[1], one[0]);
     }
 
     #[test]

@@ -270,6 +270,17 @@ impl Proposal {
         })
     }
 
+    /// Nothing was written. A request from an AI app waits again, so a passing
+    /// failure or a crash costs the person only another press of Add.
+    fn unwritten(&mut self) {
+        self.receipt = None;
+        self.status = if self.source.is_some() {
+            Status::Pending
+        } else {
+            Status::Rejected
+        };
+    }
+
     pub fn title(&self) -> &str {
         self.fields.get("title").and_then(Value::as_str).unwrap_or("")
     }
@@ -760,8 +771,7 @@ impl Engine {
                 // A dropped Zotero response can follow a successful write.
                 // Recovery checks the exact object key before settling it.
                 if error.kind != WriteProblem::ZoteroWrite {
-                    proposal.receipt = None;
-                    proposal.status = Status::Rejected;
+                    proposal.unwritten();
                     store.save(proposal)?;
                 }
                 return Err(error);
