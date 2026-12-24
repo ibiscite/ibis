@@ -1067,15 +1067,16 @@ export function mountPane(page, office, word, host, platform) {
     if (mark < 0) body.textContent = shown;
     else body.append(shown.slice(0, mark), element("mark", null, shown.slice(mark, mark + quote.length)), shown.slice(mark + quote.length));
     const actions = element("div", "passage-actions");
-    // Ibis confirms the words are on that page of the PDF, and says when the
-    // printed page is unknown, before anything is written.
+    // Ibis confirms the words are on that page of the PDF before anything is
+    // written, and says when the printed page is unknown.
     const use = (quoting) => () => void perform(insert, async () => {
       const found = await rpc("quote", {
         attachment: pdf.attachment,
         quote: quoting ? shown.replace(/^…|…$/g, "") : quote,
         pdf_page: physical,
       });
-      citeLocator.set({ term: "page", value: String(found.cite_page ?? found.pdf_page) });
+      // Only a printed page is cited. Without one, a page the person typed stands.
+      if (found.cite_page) citeLocator.set({ term: "page", value: found.cite_page });
       pdfPanel.hidden = true;
       await insertCitation(quoting ? `“${shown.startsWith("…") ? "…" : ""}${found.quote}${shown.endsWith("…") ? "…" : ""}”` : null);
       if (found.notice) tell(found.notice, "warning");

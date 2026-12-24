@@ -1745,7 +1745,7 @@ settings-error-backup-newer = settings.json.bak fue escrito por una versión má
 settings-error-backup-invalid = settings.json.bak no es válido
 settings-error-backup-unreadable = settings.json.bak no se pudo leer
 quote-found-printed-page = El fragmento está en la página { $page } del PDF, con el número impreso { $label }.
-quote-found-unknown-page = El fragmento está en la página { $page } del PDF. Comprueba el número impreso antes de citar.
+quote-found-unknown-page = El fragmento está en la página { $page } del PDF. El PDF no indica el número impreso de esa página. Añádelo a mano.
 quote-found-supplied-page = El fragmento está en la página { $page } del PDF. Ibis desconoce el número impreso y cita el que has indicado: { $label }.
 quote-found-across-pages = El fragmento abarca las páginas { $page } y { $next } del PDF, con los números impresos { $label }.
 # Settings and ibis agents share these app connections.
