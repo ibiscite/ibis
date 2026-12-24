@@ -1018,6 +1018,8 @@ pub(crate) struct SearchPresentation<'a> {
     details: RowDetails,
     sort: PickerSort,
     context: recents::learning::Context<'a>,
+    /// The rows the person moved to in references they have finished typing.
+    moved: &'a [session::Picked],
 }
 
 impl From<RowDetails> for SearchPresentation<'_> {
@@ -1039,7 +1041,12 @@ pub(crate) fn search(
     presentation: SearchPresentation<'_>,
     cancel: &Cancellation,
 ) -> Result<PickerSearchResult, EngineError> {
-    let SearchPresentation { details, sort, context } = presentation;
+    let SearchPresentation {
+        details,
+        sort,
+        context,
+        moved,
+    } = presentation;
     if typed.len() > 64 * 1024 {
         return Err(ErrorCode::BadInput.into());
     }
@@ -1150,11 +1157,32 @@ pub(crate) fn search(
         }
         status
     };
-    for typed in pieces.into_iter().map(str::trim).filter(|part| !part.is_empty()) {
-        let (found, _) = search_one(typed, PickerSort::Relevance)?;
-        let finished = segment(true, &found);
+    let mut start = 0;
+    for piece in pieces {
+        let end = start + piece.len();
+        let here = moved
+            .iter()
+            .find(|moved| (start..=end).contains(&moved.typed.len()) && typed.starts_with(&moved.typed));
+        start = end + 1;
+        let piece = piece.trim();
+        if piece.is_empty() {
+            continue;
+        }
+        let (found, _) = search_one(piece, PickerSort::Relevance)?;
+        let mut finished = segment(true, &found);
+        // A row the person moved to is what they cite, not the best match for its words.
+        if let Some(moved) = here
+            && let Some(row) = found
+                .hits
+                .iter()
+                .filter_map(|hit| row(&hit.item, language, details))
+                .find(|row| row.id == moved.item)
+        {
+            finished.row = Some(row);
+            finished.unresolved = false;
+        }
         if finished.unresolved && status.is_empty() {
-            status.push(blocking(&unmatched(typed, &found), &found));
+            status.push(blocking(&unmatched(piece, &found), &found));
         }
         segments.push(finished);
     }

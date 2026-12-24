@@ -4386,6 +4386,48 @@ fn a_row_moved_to_stays_after_another_reference_and_an_author() {
             }
         }
     }
+
+    // The next reference leaves the finished one as it was chosen, however fast it comes.
+    let cited = |state: &PickerState| {
+        let mut titles: Vec<_> = state.citation.iter().map(|entry| entry.row.title.clone()).collect();
+        titles.sort();
+        titles
+    };
+    for title in ["Quartz census", "Quartz atlas"] {
+        for steps in [
+            &["quartz, p. 23; tide"][..],
+            &[
+                "quartz",
+                "quartz, p. 23",
+                "quartz, p. 23;",
+                "quartz, p. 23; t",
+                "quartz, p. 23; tide",
+            ],
+        ] {
+            typed(&mut picker, &engine, "");
+            let state = typed(&mut picker, &engine, "quart");
+            choose(&mut picker, &engine, &state, title);
+            let mut state = typed(&mut picker, &engine, steps[0]);
+            for text in &steps[1..] {
+                state = typed(&mut picker, &engine, text);
+            }
+            assert_eq!(cited(&state), [title, "Tide tables"], "{steps:?}");
+            // Back in the first reference, it is still the chosen one.
+            assert_eq!(
+                selected(&typed(&mut picker, &engine, "quartz, p. 23")),
+                title,
+                "{steps:?}"
+            );
+        }
+    }
+    // Two references with the same words keep their own rows.
+    typed(&mut picker, &engine, "");
+    let state = typed(&mut picker, &engine, "quartz");
+    choose(&mut picker, &engine, &state, "Quartz atlas");
+    let state = typed(&mut picker, &engine, "quartz; quartz");
+    choose(&mut picker, &engine, &state, "Quartz census");
+    let state = typed(&mut picker, &engine, "quartz; quartz; tide");
+    assert_eq!(cited(&state), ["Quartz atlas", "Quartz census", "Tide tables"]);
 }
 
 #[test]

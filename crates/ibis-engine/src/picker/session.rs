@@ -75,10 +75,11 @@ struct CachedPreview {
 }
 
 /// A row the person moved to, and the search that listed it.
-struct Picked {
-    item: ItemRef,
+pub(super) struct Picked {
+    pub(super) item: ItemRef,
     words: String,
-    typed: String,
+    /// The whole search as it was then, or since, up to and with this reference's words.
+    pub(super) typed: String,
 }
 
 #[derive(Default)]
@@ -110,6 +111,8 @@ pub struct PickerSession {
     searched: Option<String>,
     /// The row the person moved to, kept while they type around its words.
     picked: Option<Picked>,
+    /// The same for earlier references in the search, each finished with a `;`.
+    finished: Vec<Picked>,
     last_search: String,
     palette_source_query: String,
     palette_from_key: bool,
@@ -1295,6 +1298,18 @@ impl PickerSession {
         self.palette_highlight = None;
         self.palette_commands.clear();
         self.picked.take_if(|picked| !self.query.contains(&picked.typed));
+        let ended = |picked: &Picked| {
+            let rest = self.query.strip_prefix(&picked.typed);
+            rest.map(|rest| rest.contains(';'))
+        };
+        self.finished.retain(|picked| ended(picked).is_some());
+        if let Some(picked) = self.picked.take_if(|picked| ended(picked) == Some(true)) {
+            self.finished.push(picked);
+            self.chosen = None;
+            self.highlight = None;
+        } else if self.finished.last().is_some_and(|picked| ended(picked) == Some(false)) {
+            self.picked = self.finished.pop();
+        }
         if !self.opening.searchable() && !self.practice && !self.online.has_lookup() {
             self.found = None;
             self.clear_selection();
@@ -1315,6 +1330,7 @@ impl PickerSession {
                 details: self.choices.details,
                 sort: self.sort,
                 context,
+                moved: &self.finished,
             },
             &Cancellation::default(),
         )?;
