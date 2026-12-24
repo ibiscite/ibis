@@ -778,7 +778,8 @@ on writeField{index}(d, args)
       try
         set content of field code of {field} to code
       on error whyNot number whyNumber
-        set content of result range of {field} to oldText
+        -- Only Ibis's own text goes back, never words typed meanwhile.
+        if (content of result range of {field}) is txt then set content of result range of {field} to oldText
         error whyNot number whyNumber
       end try
     end if
