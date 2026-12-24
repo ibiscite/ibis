@@ -241,7 +241,7 @@ final class PreviewReader: ObservableObject {
             do {
                 let reply = try await client.act(.passages, page: document.openAt.page, selection: nil, in: document.doc)
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc,
-                      case .effect(_, .passages(let pages, _)) = reply else { return }
+                      case .effect(_, _, .passages(let pages, _)) = reply else { return }
                 self.savedMarks = pages
             } catch {
                 guard !Task.isCancelled, let self else { return }

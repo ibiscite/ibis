@@ -159,7 +159,7 @@ struct PreviewSelection {
     let id: UInt64
     let text: String
     let rectsByPage: [PreviewWireSelectionPage]
-    let pages: String
+    var pages: String
 }
 
 typealias PreviewAction = PreviewWireAction
