@@ -22,7 +22,9 @@ def controls(driver, process, read):
 
     def require_foreground(window):
         if not owns_foreground(window):
-            raise check.Refused("The check stopped before acting on a window outside Ibis")
+            front = driver.foreground()
+            whose = "another window of Ibis" if driver.owner(front) == process.pid else driver.kind(front) or "no window"
+            raise check.Refused(f"The check stopped before acting on a window outside Ibis: {whose} was in front")
 
     def press(window, *keys):
         require_foreground(window)
