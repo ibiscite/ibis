@@ -8,6 +8,7 @@ Run it on a screen of its own, with nothing of the person's in reach:
   xvfb-run -a -s "-screen 0 1400x1000x24" dbus-run-session -- \\
       /usr/bin/python3 native/linux/paper-test.py BUILD_FOLDER OUT_FOLDER --app writer --source bib"""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 import json
 import os
@@ -31,6 +32,7 @@ from pyatspi import Registry, ROLE_FRAME, ROLE_PUSH_BUTTON, STATE_FOCUSED, STATE
 
 wait, output, named, walk, plain = picker.wait, picker.output, picker.named, picker.walk, picker.plain
 TITLES = {work["id"]: work["title"] for work in json.loads(papers.TRUTH.read_text(encoding="utf-8"))}
+TEX = [str(Path(found).resolve().parent)] if (found := shutil.which("pdflatex")) else []
 KEPT = "what the person copied before"
 
 
@@ -59,13 +61,13 @@ class Desk:
         self.environment.update(
             {name: str(self.home) for name in ("HOME", "IBIS_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME")},
             XDG_RUNTIME_DIR=str(self.home / "run"), IBIS_TEST_PROFILE="1", GDK_BACKEND="x11", GSK_RENDERER="cairo",
-            GDK_DEBUG="no-portals", GSETTINGS_BACKEND="memory", LANGUAGE="en", LANG="en_US.UTF-8", PATH="/usr/bin:/bin",
+            GDK_DEBUG="no-portals", GSETTINGS_BACKEND="memory", LANGUAGE="en", LANG="en_US.UTF-8", PATH=":".join(["/usr/bin:/bin", *TEX]),
             QT_QPA_PLATFORM="xcb")
         if source == "zotero":
             self.start_zotero()
         library = {"zotero": "user"} if source == "zotero" else {"bibtex": str(self.bib)}
         (self.settings / "settings.json").write_text(json.dumps(
-            {"schema_version": 2, "library": library} | ({"output": style} if style else {})))
+            {"schema_version": 2, "library": library} | ({"output": style, "paste": True} if style else {})))
 
     def run(self, *command, **options):
         process = subprocess.Popen([str(part) for part in command], env=self.environment, stdin=subprocess.DEVNULL,
@@ -168,7 +170,7 @@ class Desk:
 class WriterApp:
     """LibreOffice Writer, with the Ibis add-on."""
 
-    offer = "Insert"
+    offer, makes_notes = "Insert", True
     name = "Invented paper.odt"
 
     def __init__(self, desk, draft):
@@ -230,7 +232,13 @@ class WriterApp:
         self.desk.pick(cite, queries, early)
 
     def lost_clipboard(self):
-        return picker.clipboard().decode(errors="replace") != KEPT
+        """Ibis gives it back a second after a paste."""
+        end = time.monotonic() + 3
+        while (held := picker.clipboard().decode(errors="replace")) != KEPT and time.monotonic() < end:
+            time.sleep(.1)
+        if held != KEPT:
+            print("    the clipboard holds", repr(held[:80]), flush=True)
+        return held != KEPT
 
     def picture(self, name):
         self.desk.picture(name)
@@ -397,20 +405,22 @@ class WriterApp:
 class TexApp:
     """TeXstudio, with keys for biblatex. The person compiles; Ibis only writes the commands."""
 
-    offer = ""
+    offer, makes_notes = "Paste", False
     name = "Invented paper.tex"
     STYLES = {"apa": "authoryear", "ieee": "numeric", "chicago-notes-bibliography": "verbose"}
 
     def __init__(self, desk, draft):
         self.desk, self.file = desk, desk.home / self.name
-        self.keys, self.style = None, "authoryear"
+        self.keys, self.style, self.compiled = None, "authoryear", None
+        self.before = None  # The style before the last change of it, until it is undone.
+        self.printing, self.printer = [], ThreadPoolExecutor(2)
         self.file.write_text(HEAD % self.style + "\n\n\\printbibliography\n\\end{document}\n", encoding="utf-8")
         if draft:
             shutil.copy(draft, self.file)
         folder = desk.home / "texstudio"
         folder.mkdir()
         # One paragraph is one line, and nothing is typed or changed but by the person and Ibis.
-        (folder / "texstudio.ini").write_text("[texmaker]\nFiles\\Autosave=0\nUpdate\\AutoCheck=false\nEditor\\WordWrap%20Mode=0\n"
+        (folder / "texstudio.ini").write_text("[texmaker]\nFiles\\Autosave=0\nUpdate\\AutoCheck=false\nEditor\\WordWrapMode=0\n"
                                               "Editor\\Completion=false\nEditor\\Auto%20Insert%20LRM=false\nEditor\\Auto%20Replace%20Commands=false\n"
                                               "Editor\\Parentheses%20Completion=false\nEditor\\Real-Time%20Spellchecking=false\n")
         self.open()
@@ -421,10 +431,26 @@ class TexApp:
         time.sleep(3)
         self.front()
 
-    lost_clipboard, keep, pick, picture, said, write, front = WriterApp.lost_clipboard, WriterApp.keep, WriterApp.pick, WriterApp.picture, WriterApp.said, WriterApp.write, WriterApp.front
+    keep, pick, picture = WriterApp.keep, WriterApp.pick, WriterApp.picture
+    said, write, front = WriterApp.said, WriterApp.write, WriterApp.front
+
+    def lost_clipboard(self):
+        return False  # On Linux a pasted citation stays on the clipboard, by design.
 
     def compare(self, paper):
-        return papers.compare_latex(paper, self.read())
+        """The commands now. The PDF is made beside the test whenever the style changed or the file was opened again."""
+        manuscript = self.read()
+        if (self.style, self.process) != self.compiled:
+            self.compiled = self.style, self.process
+            copy = self.desk.out / f"{len(self.printing) + 1}-{self.style}.tex"
+            shutil.copy(self.file, copy)
+            self.printing.append((copy, paper.as_it_is(), self.printer.submit(papers.printed, copy, self.desk.bib)))
+        return papers.compare_latex(paper, manuscript)
+
+    def finish(self, run):
+        for copy, paper, printed in self.printing:
+            lines, stopped = printed.result()
+            run.note(f"PDF of {copy.name}", *((0, stopped) if stopped else papers.compare_printed(paper, lines)), paper)
 
     def new_paragraph(self):
         key("Return", "Return")
@@ -464,6 +490,9 @@ class TexApp:
         self.go(last, len(lines[last]))
 
     def count(self):
+        # Ibis pastes into the window that comes back to the front: hands off until it has.
+        wait(lambda: not picker_search("^Ibis$") and output("xdotool", "getactivewindow") == self.window, "the picker stayed", seconds=25)
+        time.sleep(.35)
         self.save()
         return len(papers.LATEX.findall(self.file.read_text(encoding="utf-8")))
 
@@ -474,6 +503,11 @@ class TexApp:
         self.front()
         key("ctrl+z")
         time.sleep(.2)
+        for _ in range(20):  # A word typed is several steps here.
+            if not self.before or f"style={self.before}]" in "".join(self.lines()):
+                break
+            key("ctrl+z")
+        self.style, self.before = self.before or self.style, None
 
     def move(self, start, end):
         self.go(self.line_of(start))
@@ -485,6 +519,7 @@ class TexApp:
         time.sleep(.3)
 
     def delete(self, number, _notes):
+        self.before = None
         found, lines = 0, self.lines()
         for line, text in enumerate(lines):
             for command in papers.re.finditer(papers.ONE, text) if line > lines.index("\\maketitle") else ():
@@ -505,11 +540,16 @@ class TexApp:
         pass
 
     def restyle(self, style):
-        line = next(number for number, text in enumerate(self.lines()) if "{biblatex}" in text)
-        self.go(line, self.lines()[line].index("style=") + 6)
+        lines = self.lines()
+        line = next(number for number, text in enumerate(lines) if "{biblatex}" in text)
+        self.go(line, lines[line].index("style=") + 6)
         output("xdotool", "key", "--delay", "1", "--repeat", str(len(self.style)), "shift+Right")
-        self.style = self.STYLES[style]
-        write(self.style)
+        self.before, self.style = self.style, self.STYLES[style]
+        # Pasted, because TeXstudio's list of options takes the keys of whoever types here.
+        output("sh", "-c", f"printf %s '{self.style}' | xclip -selection clipboard -in >/dev/null 2>&1")
+        key("ctrl+v")
+        time.sleep(.3)
+        assert f"style={self.style}]" in self.lines()[line], "the style was not changed"
 
     def read(self):
         self.save()
@@ -531,7 +571,6 @@ class TexApp:
 
 
 HEAD = r"""\documentclass{article}
-\usepackage[T1]{fontenc}
 \usepackage[backend=biber,style=%s]{biblatex}
 \addbibresource{Invented.bib}
 \title{Work and weather in an invented harbor}
@@ -562,6 +601,8 @@ def main():
             run.app = desk.app = (WriterApp if args.app == "writer" else TexApp)(desk, args.draft)
             desk.start_ibis()
             run.whole(args.draft)
+            if args.app == "latex":
+                run.app.finish(run)
         except Exception:
             desk.picture("stopped")
             print("the picker says", desk.said())

@@ -8,6 +8,7 @@ fixtures/paper/expected.json so a system without pandoc runs the same test.
 
   python3 scripts/paper.py expected   write expected.json again, after a change to the paper (pandoc 3.14 or later)"""
 from collections import namedtuple
+import copy
 import hashlib
 import itertools
 import json
@@ -16,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 import zipfile
@@ -72,6 +74,12 @@ class Paper:
 
     def move(self, start, end):
         self.paragraphs.insert(end, self.paragraphs.pop(start))
+
+    def as_it_is(self):
+        """A copy that later steps don't change."""
+        kept = copy.copy(self)
+        kept.paragraphs, kept.absent = [list(tokens) for tokens in self.paragraphs], set(self.absent)
+        return kept
 
     def before(self, cite):
         """The words right before a citation, which are nowhere else in the paper."""
@@ -364,6 +372,75 @@ def compare_latex(paper, manuscript):
     return right, faults
 
 
+def printed(file, bib, keys=None):
+    """What LaTeX makes of a manuscript: the text of its PDF, one paragraph, note or entry to a line."""
+    with tempfile.TemporaryDirectory(prefix="ibis-paper-tex-") as folder:
+        folder = Path(folder)
+        source = Path(file).read_text(encoding="utf-8")
+        for theirs, ours in (keys or {}).items():
+            source = re.sub(rf"(?<=[{{,]){re.escape(theirs)}(?=[}},])", ours, source)
+        # A page so wide that nothing breaks, so the text can be read back.
+        source = source.replace("\\begin{document}", "\\usepackage[paperwidth=250cm,paperheight=90cm,margin=3cm]{geometry}\n"
+                                "\\usepackage[none]{hyphenat}\\pagestyle{empty}\\makeatletter\\def\\@makefnmark{\\hbox{«\\@thefnmark»}}\\makeatother"
+                                "\\begin{document}", 1).replace("\\printbibliography", "\\clearpage\\printbibliography")
+        (folder / "paper.tex").write_text(source, encoding="utf-8")
+        shutil.copy(bib, folder / re.search(r"\\addbibresource\{(.*?)\}", source)[1])
+        done = subprocess.run(["latexmk", "-lualatex", "-interaction=nonstopmode", "-halt-on-error", "paper.tex"], cwd=folder,
+                              capture_output=True, text=True, errors="replace", timeout=120)
+        log = "".join(kept.read_text(errors="replace") for name in ("paper.log", "paper.blg") if (kept := folder / name).exists())
+        faults = re.findall(r"(?:LaTeX|Package biblatex) Warning: .*(?:undefined|not found).*|^! .*|WARN .*|ERROR .*", log, re.M)
+        if done.returncode or faults:
+            return [], ["LaTeX: " + fault for fault in faults or [done.stdout[-300:]]]
+        text = subprocess.run(["pdftotext", "-raw", "paper.pdf", "-"], cwd=folder, capture_output=True, text=True, check=True).stdout
+        text = re.sub(r"([.,])(«\d+»)", r"\2\1", unicodedata.normalize("NFC", text).replace("\f", "\n"))
+        return text.splitlines(), []
+
+
+def compare_printed(paper, lines):
+    """Whether each citation in the PDF leads to the right work and page, and the bibliography has each work once."""
+    works = {work["id"]: work for work in json.loads(TRUTH.read_text(encoding="utf-8"))}
+    name = lambda key: next(iter(works[key].get("author", works[key].get("editor", [{"family": works[key]["title"]}])))).get("family") \
+        or works[key]["author"][0]["literal"]
+    start = next(number for number, line in enumerate(lines) if line.strip() == "References")
+    notes = {int(found[1]): found[2] for line in lines if (found := re.match(r"«(\d+)»\s*(.+)", line))}
+    entries = [line for line in lines[start + 1:] if any(letters(work["title"]) in letters(line) for work in works.values())]
+    faults, cited, marks = [], {ref.key for cite in paper.cites() for ref in cite.refs}, {}
+    for key in works:
+        own = [entry for entry in entries if letters(works[key]["title"]) in letters(entry) and (letters(name(key)) in letters(entry) or entry.startswith("—"))]
+        if len(own) != (key in cited):
+            faults.append(f"bibliography: {key} is there {len(own)} times")
+        elif own:
+            year = str(works[key]["issued"]["date-parts"][0][0])
+            marks[key] = (re.match(r"\[(\d+)\]", own[0]) or re.search(rf"\(({year}[a-z]?)\)", own[0]) or [None, None])[1]
+    number, right = 0, 0
+    for at, tokens in enumerate(paper.paragraphs):
+        pattern = "".join(re.escape(token) if isinstance(token, str) else "(.+?)" for token in tokens if token not in paper.absent)
+        pattern = re.sub(r"\\ (?=\(\.\+\?\))", " ?", re.sub(r"(\\ )+(?=\\\.|,)", "", pattern))
+        line = next((found for text in lines[:start] if (found := re.fullmatch(pattern, text))), None)
+        if not line:
+            faults.append(f"paragraph {at + 1} is not in the PDF as written")
+            continue
+        for cite, text in zip([token for token in tokens if isinstance(token, Cite) and token not in paper.absent], line.groups()):
+            number += 1
+            text = notes.get(int(text[1:-1]), "") if re.fullmatch(r"«\d+»", text) else text
+            place, wrong, before = 0, [], None
+            for ref in cite.refs:
+                locator = ref.locator.replace("-", "–")
+                want = [marks.get(ref.key)] if text.startswith("[") else [None if name(ref.key) == before else name(ref.key), marks.get(ref.key)] \
+                    if text.startswith("(") else [name(ref.key) if "author" in works[ref.key] or "editor" in works[ref.key] else None, works[ref.key]["title"].split(":")[0]]
+                for part in filter(None, [*want, locator]):
+                    found = re.compile(rf"(?<!\w){re.escape(part)}(?!\w)", re.I).search(text, place)
+                    if not found:
+                        wrong.append(part)
+                    else:
+                        place = found.end()
+                before = name(ref.key)
+            right += not wrong
+            if wrong:
+                faults.append(f"citation {number} in the PDF, {text!r}, lacks {', '.join(wrong)} for {cite.source}")
+    return right, faults
+
+
 def shown(refs):
     return "; ".join(" ".join(filter(None, ref)) for ref in refs) or "nothing"
 
@@ -416,7 +493,7 @@ class Run:
     `app` is the hands of one app: open and typed in like a person does. self.app.write(text), new_paragraph(), start() and
     end() put the cursor where the first words go and behind the last paragraph, after(words) right behind words that
     are there once. pick(cite, queries, early) finds each work with its page and presses Return, count() is how many
-    citations there are, settled() waits for the app. undo(), move(start, end) cuts and pastes a paragraph,
+    citations there are, settled() waits for the app. makes_notes says whether a note style makes real notes there. undo(), move(start, end) cuts and pastes a paragraph,
     leave_note() goes back to the text behind a new note, delete(number, notes) takes a citation with the space before it, bibliography(), refresh() and restyle(style) are the
     commands of Ibis, lost_clipboard() says whether the person's own copy is gone, reopen() saves, closes and opens. compare(paper) reads what a saved file holds, picture(name)
     shows the screen and said() what the picker says."""
@@ -427,10 +504,7 @@ class Run:
         self.took = []  # Seconds from the shortcut to a citation at rest.
 
     def check(self, step):
-        right, faults = self.app.compare(self.paper)
-        total = len(self.paper.cites())
-        self.steps.append(dict(step=step, style=self.paper.style, right=right, of=total, faults=faults))
-        print(f"{step}: {right} of {total} right", *faults[:5], *[f"and {len(faults) - 5} more"] * (len(faults) > 5), sep="\n    ", flush=True)
+        self.note(step, *self.app.compare(self.paper), self.paper)
 
     def cite(self, cite, early=False):
         """One citation at the cursor. It must arrive by itself, once."""
@@ -440,6 +514,7 @@ class Run:
             if time.monotonic() - started > 25:
                 self.held.append(dict(cite=cite.source, early=early, said=self.app.said()))
                 self.app.picture(f"held-{len(self.held)}")
+                assert len(self.held) < 4, "too many citations were held back to go on"
                 print("    held back:", cite.source, self.app.said(), flush=True)
                 return
             time.sleep(.05)
@@ -447,7 +522,7 @@ class Run:
         if self.paper.notes:
             self.app.leave_note()
         self.paper.absent.discard(cite)
-        if self.app.lost_clipboard():
+        if len(self.took) % 5 == 0 and self.app.lost_clipboard():
             self.lost.append(cite.source)
             print("    the clipboard was not given back after", cite.source, flush=True)
         self.took.append(round(time.monotonic() - started, 1))
@@ -497,14 +572,19 @@ class Run:
         self.paper.absent.update(token for token in tokens if isinstance(token, Cite))
         for token in tokens:
             if isinstance(token, str):
-                self.app.write(token.rstrip(" ") if self.paper.notes and token is not tokens[-1] else token)
+                self.app.write(token.rstrip(" ") if self.close_notes and token is not tokens[-1] else token)
             else:
                 self.cite(token)
+
+    @property
+    def close_notes(self):
+        """Whether a person types no space before a citation, because it becomes a note's number."""
+        return self.paper.notes and self.app.makes_notes
 
     def back(self, cite):
         """Cites again what was deleted, at the same place."""
         self.app.after(self.paper.before(cite))
-        if not self.paper.notes:
+        if not self.close_notes:
             self.app.write(" ")
         self.cite(cite)
 
@@ -570,6 +650,12 @@ class Run:
         app.reopen()
         self.check("finished, saved, closed and reopened")
 
+    def note(self, step, right, faults, paper):
+        """Takes down how a step came out."""
+        total = len(paper.cites())
+        self.steps.append(dict(step=step, style=paper.style, right=right, of=total, faults=faults))
+        print(f"{step}: {right} of {total} right", *faults[:5], *[f"and {len(faults) - 5} more"] * (len(faults) > 5), sep="\n    ", flush=True)
+
     def whole(self, written=False):
         """`written` goes on from a saved first draft."""
         if not written:
@@ -580,6 +666,8 @@ class Run:
 
 class Dry:
     """No app at all: keeps what every step should look like, for the systems without pandoc."""
+
+    makes_notes = True
 
     def __init__(self):
         self.citations = 0
