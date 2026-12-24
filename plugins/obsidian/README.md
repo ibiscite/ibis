@@ -143,15 +143,18 @@ Settings › Community plugins.
 | --- | --- |
 | Enter | Insert the reference, with any already chosen |
 | Shift+Enter | Add it and search for the next one: `[@vale2024lanterns; @fen2023clouds]` |
-| Cmd+Enter (Ctrl+Enter) | Author in the sentence: `@vale2024lanterns` |
-| Alt+Enter | Link to the reference's note: `[[vale2024lanterns]]` |
+| Cmd+Enter (Ctrl+Enter) | Open the paper in the Ibis app |
+| Option+Enter (Alt+Enter) | Cite differently: add it and type its page, its wording or how the author shows |
 | Backspace in an empty search | Take back the last one chosen |
 
 - Type a page or a signal with the search: `see vale lanterns p 12` inserts
   `[see @vale2024lanterns, p. 12]`. A `-` first leaves out the author.
-- Open a chosen reference above the search to change its locator, wording, or
-  how the author shows. Tab to a reference and press Enter to open it from the
-  keyboard. Use **Move Earlier** and **Move Later** to change citation order.
+- The details of a chosen reference hold its page, wording and how the author
+  shows, such as `@vale2024lanterns` for the author in the sentence. Enter in
+  a field inserts the citation. Shift+Enter keeps the change and goes on
+  searching. **Link to its note instead** writes `[[vale2024lanterns]]`. Click
+  a reference above the search, or Tab to it and press Enter, to open its
+  details. Use **Move Earlier** and **Move Later** to change citation order.
 - An empty search lists the works this note cites, then those you cite most.
 - A DOI, arXiv ID or ISBN no library has gets a **Look up … online** row. Ibis
   shows the entry and, on **Apply**, adds it to your first `.bib` file or
@@ -159,7 +162,9 @@ Settings › Community plugins.
 
 **Type `@`** to get suggestions as you write, as in Zettlr. Enter writes
 `@vale2024lanterns`. Shift+Enter adds it to a citation in brackets and suggests
-the next one: `[@vale2024lanterns; @fen2023clouds]`. For one reference in
+the next one: `[@vale2024lanterns; @fen2023clouds]`. Cmd+Enter (Ctrl+Enter)
+opens the paper and writes nothing. Option+Enter (Alt+Enter) writes the
+citation and opens its details. For one reference in
 brackets, type `[@`. If another plugin also answers `@`, set the trigger to
 `[@` or `@@`.
 

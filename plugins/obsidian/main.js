@@ -105,15 +105,16 @@ const WORDS = {
     "keyAdd": "أضف آخر",
     "keyCancel": "إلغاء",
     "keyChanged": "استُبدل \u2068{old}\u2069 بـ \u2068{new}\u2069 في هذه الملاحظة.",
+    "keyDifferently": "استشهد بطريقة مختلفة",
     "keyInsert": "أدرج",
-    "keyLink": "اربط ملاحظته",
-    "keyNarrative": "المؤلف في الجملة",
+    "keyOpen": "افتح الورقة",
     "keyUpdate": "حدّث",
     "languagePreview": "نسخة تجريبية مترجمة آليًا.",
     "libraryFiles": "ملفات المكتبة",
     "libraryFilesAbout": "ملف \u200e.bib أو CSL-JSON أو RIS للبحث فيه، مسار واحد في كل سطر: مسار كامل، أو مسار يبدأ بـ ~/، أو ملف في هذا المخزن مثل References/library.bib. اتركه فارغًا لاستخدام المكتبات المختارة في تطبيق Ibis.",
     "libraryGone": "\u200fIbis: لم يُعثر على أحد ملفات المكتبة. راجع «ملفات المكتبة» في إعدادات هذه الإضافة.",
     "libraryNotFound": "\u200fIbis: لم يُعثر على \u2068{path}\u2069، لذا استُبعد. راجع «ملفات المكتبة» في إعدادات هذه الإضافة.",
+    "linkNote": "اربط بملاحظته بدلًا من ذلك",
     "listCopied": "\u200fIbis: نُسخت قائمة المراجع.",
     "locatorTerms": [
       [
@@ -409,15 +410,16 @@ const WORDS = {
     "keyAdd": "add another",
     "keyCancel": "cancel",
     "keyChanged": "Changed \u2068{old}\u2069 to \u2068{new}\u2069 in this note.",
+    "keyDifferently": "cite differently",
     "keyInsert": "insert",
-    "keyLink": "link its note",
-    "keyNarrative": "author in the sentence",
+    "keyOpen": "open the paper",
     "keyUpdate": "update",
     "languagePreview": "",
     "libraryFiles": "Library files",
     "libraryFilesAbout": "A .bib, CSL-JSON or RIS file to search, one path per line: a full path, one starting with ~/, or one in this vault, such as References/library.bib. Leave empty to use the libraries chosen in the Ibis app.",
     "libraryGone": "Ibis: a library file wasn’t found. Check Library files in this plugin’s settings.",
     "libraryNotFound": "Ibis: \u2068{path}\u2069 wasn’t found, so it is left out. Check Library files in this plugin’s settings.",
+    "linkNote": "Link to its note instead",
     "listCopied": "Ibis: reference list copied.",
     "locatorTerms": [
       [
@@ -705,15 +707,16 @@ const WORDS = {
     "keyAdd": "añadir otra referencia",
     "keyCancel": "cancelar",
     "keyChanged": "Se cambió \u2068{old}\u2069 por \u2068{new}\u2069 en esta nota.",
+    "keyDifferently": "citar de otra forma",
     "keyInsert": "insertar",
-    "keyLink": "enlazar su nota",
-    "keyNarrative": "nombre en la frase",
+    "keyOpen": "abrir el artículo",
     "keyUpdate": "actualizar",
     "languagePreview": "Versión preliminar con traducción automática.",
     "libraryFiles": "Archivos de biblioteca",
     "libraryFilesAbout": "Indica una ruta por línea para cada archivo .bib, CSL-JSON o RIS en el que quieras buscar. Usa una ruta absoluta, una que empiece por ~/ o una relativa a esta bóveda, como References/library.bib. Deja el campo vacío para usar las bibliotecas elegidas en Ibis.",
     "libraryGone": "Ibis: no se ha encontrado un archivo de biblioteca. Revisa «Archivos de biblioteca» en los ajustes del complemento.",
     "libraryNotFound": "Ibis: se ha omitido \u2068{path}\u2069 porque no se ha encontrado. Revisa «Archivos de biblioteca» en los ajustes del complemento.",
+    "linkNote": "Enlazar su nota en su lugar",
     "listCopied": "Ibis: lista de referencias copiada.",
     "locatorTerms": [
       [
@@ -999,15 +1002,16 @@ const WORDS = {
     "keyAdd": "もう1件追加",
     "keyCancel": "キャンセル",
     "keyChanged": "このノートの \u2068{old}\u2069 を \u2068{new}\u2069 に変更しました。",
+    "keyDifferently": "別の形で引用",
     "keyInsert": "挿入",
-    "keyLink": "ノートにリンク",
-    "keyNarrative": "著者名を文中に表示",
+    "keyOpen": "論文を開く",
     "keyUpdate": "更新",
     "languagePreview": "機械翻訳によるプレビュー版です。",
     "libraryFiles": "ライブラリファイル",
     "libraryFilesAbout": "検索する .bib、CSL-JSON、RISファイルを1行に1パスずつ指定します。絶対パス、~/ から始まるパス、この保管庫内のパス（例：References/library.bib）が使えます。空欄の場合は、Ibisアプリで選んだライブラリを使います。",
     "libraryGone": "Ibis：ライブラリファイルが見つかりませんでした。このプラグインの設定で「ライブラリファイル」を確認してください。",
     "libraryNotFound": "Ibis：\u2068{path}\u2069 が見つからなかったため、読み込みをスキップしました。このプラグインの設定で「ライブラリファイル」を確認してください。",
+    "linkNote": "代わりにノートへリンク",
     "listCopied": "Ibis：文献リストをコピーしました。",
     "locatorTerms": [
       [
@@ -1291,15 +1295,16 @@ const WORDS = {
     "keyAdd": "再添加一条",
     "keyCancel": "取消",
     "keyChanged": "已将此笔记中的 \u2068{old}\u2069 改为 \u2068{new}\u2069。",
+    "keyDifferently": "换种方式引用",
     "keyInsert": "插入",
-    "keyLink": "链接其笔记",
-    "keyNarrative": "作者在句中",
+    "keyOpen": "打开论文",
     "keyUpdate": "更新",
     "languagePreview": "此预览版采用机器翻译。",
     "libraryFiles": "文献库文件",
     "libraryFilesAbout": "要搜索的 .bib、CSL-JSON 或 RIS 文件，每行一个路径：完整路径、以 ~/ 开头的路径，或此仓库中的文件，例如 References/library.bib。留空则使用 Ibis 应用中选择的文献库。",
     "libraryGone": "Ibis：有一个文献库文件未找到。请检查此插件设置中的“文献库文件”。",
     "libraryNotFound": "Ibis：未找到 \u2068{path}\u2069，已将其略过。请检查此插件设置中的“文献库文件”。",
+    "linkNote": "改为链接其笔记",
     "listCopied": "Ibis：已拷贝参考文献列表。",
     "locatorTerms": [
       [
@@ -1617,6 +1622,7 @@ function host(command, args) {
   return FLATPAK ? ["flatpak-spawn", ["--host", command, ...args]] : [command, args];
 }
 const MOD = PLATFORM === "darwin" ? "⌘" : "ctrl";
+const ALT = PLATFORM === "darwin" ? "⌥" : "alt";
 const UPDATE_IBIS = word("updateIbis");
 // In the sandbox, the likelier cause is that Obsidian may not reach the computer.
 const NOT_INSTALLED = word(FLATPAK ? "flatpakNoHost" : "notInstalled");
@@ -1699,9 +1705,14 @@ async function openFiles(plugin, ask) {
   const files = libraryFiles(plugin);
   const found = [];
   const gone = [];
+  // Which file each library came from, to open its papers in Ibis.
+  const fileOf = {};
+  let before = [];
   for (const path of files) {
     try {
-      await ask("libraries", { action: "open-file", path });
+      const { libraries: opened } = await ask("libraries", { action: "open-file", path });
+      for (const { id, kind } of opened) if (kind === "file" && !before.includes(id)) fileOf[id] = path;
+      before = opened.map(({ id }) => id);
       found.push(path);
     } catch (error) {
       if (error.data?.reason !== "missing-file") throw error;
@@ -1713,6 +1724,7 @@ async function openFiles(plugin, ask) {
   if (missing && plugin.missingFiles !== missing) new Notice(word(none ? "noLibrary" : "libraryNotFound", { path: missing }));
   plugin.missingFiles = missing;
   plugin.opened = found;
+  plugin.fileOf = fileOf;
   if (none) throw new Error(word("noLibrary", { path: missing }));
 }
 
@@ -2015,8 +2027,11 @@ function noteTarget(plugin, editor, view) {
   return { from, to, text, check };
 }
 
-/** Opens the picker on the citation at the cursor, to change it in place. */
-async function editCitation(plugin, editor, view) {
+/**
+ * Opens the picker on the citation at the cursor, to change it in place, with
+ * the details of `key` open when it is given.
+ */
+async function editCitation(plugin, editor, view, key = null) {
   try {
     const target = noteTarget(plugin, editor, view);
     const lines = target.text.split("\n");
@@ -2027,6 +2042,8 @@ async function editCitation(plugin, editor, view) {
     const original = lines[found.from.line].slice(found.from.ch, found.to.ch);
     const modal = new CiteModal(plugin, editor, view, { ...target, original, from: found.from, to: found.to }, picks);
     modal.open();
+    const pick = key && picks.find((one) => one.key === key);
+    if (pick) modal.differently(pick);
   } catch (error) {
     new Notice(error.message);
   }
@@ -2229,8 +2246,8 @@ class CiteModal extends SuggestModal {
     this.setInstructions?.([
       { command: "↵", purpose: word(this.editing ? "keyUpdate" : "keyInsert") },
       { command: "shift ↵", purpose: word("keyAdd") },
-      { command: `${MOD} ↵`, purpose: word("keyNarrative") },
-      { command: "alt ↵", purpose: word("keyLink") },
+      { command: `${MOD} ↵`, purpose: word("keyOpen") },
+      { command: `${ALT} ↵`, purpose: word("keyDifferently") },
       { command: "esc", purpose: word("keyCancel") },
     ]);
     // The references cited lately, ready before the empty search asks.
@@ -2241,16 +2258,20 @@ class CiteModal extends SuggestModal {
     this.modalEl?.addEventListener("keydown", (event) => {
       if (compositionKey(event)) event.stopPropagation();
     }, true);
-    const key = (modifiers, name, act) =>
-      this.scope?.register?.(modifiers, name, (event) => {
-        if (compositionKey(event) || !this.typing()) return true;
+    // Enter with a modifier acts on the row, or on the reference whose details have the focus.
+    const enter = (modifier, onRow, onDetails) =>
+      this.scope?.register?.([modifier], "Enter", (event) => {
+        const inDetails = !this.typing();
+        if (compositionKey(event) || (inDetails && this.openChip < 0)) return true;
         event.preventDefault();
-        act();
+        if (event.repeat) return false;
+        if (inDetails) onDetails(this.picks[this.openChip]);
+        else onRow(this.selected());
         return false;
       });
-    key(["Shift"], "Enter", () => this.add(this.selected()));
-    key(["Mod"], "Enter", () => this.choose(this.selected(), { narrative: true }));
-    key(["Alt"], "Enter", () => this.link(this.selected()));
+    enter("Shift", (item) => this.add(item), () => this.search());
+    enter("Mod", (item) => openPaper(plugin, item), (pick) => openPaper(plugin, pick));
+    enter("Alt", (item) => this.differently(item), () => this.search());
     // Backspace in an empty search takes back the last reference chosen.
     this.scope?.register?.([], "Backspace", (event) => {
       if (compositionKey(event) || !this.typing() || this.inputEl.value || !this.picks.length) return true;
@@ -2279,10 +2300,39 @@ class CiteModal extends SuggestModal {
     this.changed();
   }
 
-  /** The same reference at the same place is already chosen. */
-  repeats(item) {
+  /**
+   * Chooses a reference and opens its details at the page, so a page typed
+   * and Enter cite it. The first row, or one already chosen, only opens them.
+   */
+  differently(item) {
+    if (!item || (!item.chosen && !this.place(item) && !this.usable(item))) return;
+    const at = item.chosen ? this.picks.length : this.place(item) || this.picks.push({ ...item, recent: false });
+    this.openChip = at - 1;
+    this.changed();
+    this.pageEl?.select?.();
+  }
+
+  /** Obsidian's own Escape closes the window; from the details it goes back to the search first. */
+  onEscapeKey(event) {
+    if (this.openChip >= 0 && !this.typing()) this.search();
+    else super.onEscapeKey(event);
+  }
+
+  /** Closes the details, which keep what was typed, and goes on searching. */
+  search() {
+    this.openChip = -1;
+    this.show();
+    this.inputEl.focus?.();
+  }
+
+  /** Where the same reference at the same place is chosen, from 1; 0 when it is not. */
+  place(item) {
     const place = (one) => JSON.stringify(one.locator || null);
-    return this.picks.some((pick) => pick.key === item.key && place(pick) === place(item));
+    return this.picks.findIndex((pick) => pick.key === item.key && place(pick) === place(item)) + 1;
+  }
+
+  repeats(item) {
+    return this.place(item) > 0;
   }
 
   remove(index, focusChip = false) {
@@ -2360,12 +2410,13 @@ class CiteModal extends SuggestModal {
         if (pick.locator) pick.locator.term = term;
         refresh();
       }));
-    location.addText((text) => text
-      .setValue(pick.locator?.value || "")
-      .onChange((value) => {
+    location.addText((text) => {
+      this.pageEl = text.inputEl;
+      text.setValue(pick.locator?.value || "").onChange((value) => {
         pick.locator = value.trim() ? { term: currentTerm, value: value.trim() } : null;
         refresh();
-      }));
+      });
+    });
     const affix = (label, example, name) => new Setting(el).setName(word(label)).addText((text) => text
       .setPlaceholder(word(example))
       .setValue(pick[name] || "")
@@ -2383,8 +2434,11 @@ class CiteModal extends SuggestModal {
       }));
     toggle("narrative", "narrative");
     toggle("suppress", "suppress");
-    if (this.picks.length > 1) {
-      const actions = el.createDiv({ cls: "ibis-chip-actions" });
+    const actions = el.createDiv({ cls: "ibis-chip-actions" });
+    if (this.picks.length === 1) {
+      const link = actions.createEl("button", { text: word("linkNote"), attr: { type: "button" } });
+      link.addEventListener("click", () => this.link(pick));
+    } else {
       const move = (direction, label) => {
         const to = this.openChip + direction;
         const button = actions.createEl("button", { text: label, attr: { type: "button" } });
@@ -2514,11 +2568,12 @@ class CiteModal extends SuggestModal {
   }
 
   selectSuggestion(item, event) {
-    if (compositionKey(event)) return;
+    if (compositionKey(event) || event?.repeat) return;
     if (event?.key && !this.typing()) {
-      // Obsidian takes Enter for the list first, so a focused button never gets it.
+      // Obsidian takes Enter for the list first, so a focused button or field never gets it.
       const active = this.inputEl.ownerDocument.activeElement;
       if (active.tagName === "BUTTON") active.click();
+      else if (active.tagName === "INPUT" && active.type === "text") return this.choose();
       return;
     }
     return super.selectSuggestion(item, event);
@@ -2534,12 +2589,12 @@ class CiteModal extends SuggestModal {
   }
 
   /** Writes the chosen references, with this one last, and closes. */
-  async choose(item, how = {}) {
+  async choose(item) {
     if (this.choosing) return;
     if (item?.lookup) return this.lookUp(item.lookup);
     if (item && !item.chosen && !this.repeats(item) && !this.usable(item)) return;
     const fresh = item && !item.chosen && !this.repeats(item);
-    const picks = fresh ? [...this.picks, { ...item, ...how }] : this.picks;
+    const picks = fresh ? [...this.picks, item] : this.picks;
     if (!picks.length) return;
     if (!fresh && this.unchanged()) {
       this.close();
@@ -2716,14 +2771,21 @@ class KeySuggest extends EditorSuggest {
     this.ticket = {};
     this.limit = 12;
     // Obsidian handles Enter alone.
-    this.scope?.register?.(["Shift"], "Enter", (event) => {
-      if (compositionKey(event)) return true;
-      this.suggestions?.useSelectedItem?.(event);
-      return false;
-    });
+    for (const modifier of ["Shift", "Mod", "Alt"]) {
+      this.scope?.register?.([modifier], "Enter", (event) => {
+        if (compositionKey(event)) return true;
+        if (event.repeat) return false;
+        this.pressed = modifier;
+        this.suggestions?.useSelectedItem?.(event);
+        this.pressed = null;
+        return false;
+      });
+    }
     this.setInstructions?.([
       { command: "↵", purpose: word("keyInsert") },
       { command: "shift ↵", purpose: word("keyAdd") },
+      { command: `${MOD} ↵`, purpose: word("keyOpen") },
+      { command: `${ALT} ↵`, purpose: word("keyDifferently") },
     ]);
   }
 
@@ -2780,25 +2842,31 @@ class KeySuggest extends EditorSuggest {
   /**
    * Enter writes the key where the trigger was typed. Shift+Enter puts it in
    * brackets with a trigger after it, which asks for the next reference.
+   * Cmd+Enter opens the paper and writes nothing. Alt+Enter writes the key and
+   * opens its details.
    */
   selectSuggestion(item, event) {
     const context = this.context;
     if (!context || !item.key || context.editor.cm?.composing || compositionKey(event)) return;
+    if (this.pressed === "Mod") return void openPaper(this.plugin, item);
     const { editor, start } = context;
-    const adding = event?.key === "Enter" && event.shiftKey;
+    const adding = this.pressed === "Shift";
+    const differently = this.pressed === "Alt";
     const end = { ...context.end };
     let text = `@${item.key}`;
+    const open = openCitation(editor.getLine(start.line), start.ch, end.ch);
     if (adding) {
-      const open = openCitation(editor.getLine(start.line), start.ch, end.ch);
       // What the citation already holds after the cursor stays before the next one.
       text = `${open ? "" : "["}${text}${open?.rest || ""}; ${this.plugin.settings.trigger === "@@" ? "@@" : "@"}`;
       if (open?.closed) end.ch += open.rest.length + 1;
     }
-    editor.replaceRange(adding ? `${text}]` : text, start, end);
+    // Details are read from a whole citation, so one still open is closed.
+    editor.replaceRange(adding || (differently && open && !open.closed) ? `${text}]` : text, start, end);
     const cursor = { line: start.line, ch: start.ch + text.length };
     editor.setCursor(cursor);
     this.chosen = adding ? null : { ...cursor, text: editor.getLine(cursor.line).slice(0, cursor.ch) };
     remember(this.plugin, [item]).catch(() => {});
+    if (differently) editCitation(this.plugin, editor, this.plugin.app.workspace.getActiveViewOfType(MarkdownView), item.key);
   }
 }
 
@@ -3073,6 +3141,18 @@ function runsInto(el, runs) {
 async function zoteroLibraries(plugin) {
   const answer = await plugin.engine.call("libraries", { action: "list" });
   return new Set(answer.libraries.filter((library) => library.kind === "zotero").map((library) => library.id));
+}
+
+/** Opens the paper in Ibis, at the page typed for it. */
+async function openPaper(plugin, item) {
+  if (!item?.key) return;
+  const file = plugin.fileOf?.[item.id?.library];
+  const page = item.locator?.term === "page" ? ["--page", item.locator.value] : [];
+  try {
+    await run(plugin, ["preview", item.key, ...page, ...(file ? ["--file", file] : [])]);
+  } catch (error) {
+    new Notice(error.message);
+  }
 }
 
 /** Opens the reference's PDF in Zotero, or selects the reference when it has none. */

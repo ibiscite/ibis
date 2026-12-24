@@ -737,11 +737,12 @@ test("typing @ suggests references and writes the key", { skip: !process.env.IBI
   assert.deepEqual(others.map((item) => item.key), ["taylor2026"]);
 });
 
-test("Shift+Enter adds a reference and asks for the next", async () => {
+test("Enter and its three partners after @", async () => {
   const { KeySuggest } = IbisPlugin;
   // `|` is the cursor, before the press and after it.
   const press = (keys, text, { trigger = "@", key = "vale2024", ...event } = {}) => {
-    const plugin = { app: {}, picks: {}, settings: { suggest: true, trigger } };
+    const app = { workspace: { getActiveViewOfType: () => null } };
+    const plugin = { app, picks: {}, settings: { suggest: true, trigger } };
     const suggest = new KeySuggest(plugin);
     let value = text.replace("|", ""), cursor = { line: 0, ch: text.indexOf("|") };
     const editor = {
@@ -763,15 +764,85 @@ test("Shift+Enter adds a reference and asks for the next", async () => {
     ["Shift+Enter", "As [@fen2023; @va|].", "As [@fen2023; @vale2024; @|]."],
     ["Shift+Enter", "As [@va|, p. 4].", "As [@vale2024, p. 4; @|]."],
     ["Shift+Enter", "- [ ] @va|", "- [ ] [@vale2024; @|]"],
+    // Opening the paper writes nothing.
+    ["Mod+Enter", "As @va|.", "As @va|."],
+    // The details are read from a whole citation.
+    ["Alt+Enter", "As @va|.", "As @vale2024|."],
+    ["Alt+Enter", "As [@va|]", "As [@vale2024|]"],
+    ["Alt+Enter", "As [@va|", "As [@vale2024|]"],
   ]) {
     const result = press(keys, before);
     assert.equal(result.text, after, `${keys} in ${before}`);
-    // Only Shift+Enter opens the list again.
-    assert.equal(result.asks, keys === "Shift+Enter", `${keys} in ${before}`);
+    // Only Shift+Enter asks for another, and opening the paper leaves the list up.
+    assert.equal(result.asks, ["Shift+Enter", "Mod+Enter"].includes(keys), `${keys} in ${before}`);
   }
   assert.deepEqual(press("Shift+Enter", "As @@va|", { trigger: "@@" }), { text: "As [@vale2024; @@|]", asks: true });
   // An input method's own Enter writes nothing.
   assert.equal(press("Shift+Enter", "As @va|", { isComposing: true }).text, "As @va|");
+  // Nor does a key held down.
+  assert.equal(press("Shift+Enter", "As @va|", { repeat: true }).text, "As @va|");
+});
+
+test("Enter and its three partners in the search", async () => {
+  const { opened } = await modal({ file: references });
+  const item = { id: "invented", fingerprint: "invented", key: "taylor2026" };
+  const search = opened.inputEl;
+  const page = { tagName: "INPUT", type: "text" };
+  search.ownerDocument = { activeElement: search };
+  search.focus = () => { search.ownerDocument.activeElement = search; };
+  opened.chooser = { values: [item], selectedItem: 0 };
+  const press = (keys, event) => opened.keys.get(keys)({ key: "Enter", preventDefault() {}, ...event });
+  const chosen = () => [opened.picks.map((pick) => pick.key), opened.openChip];
+
+  // Alt+Enter chooses the reference and opens its details; a held key does nothing.
+  assert.equal(press("Alt+Enter", { repeat: true }), false);
+  assert.deepEqual(chosen(), [[], -1]);
+  press("Alt+Enter");
+  assert.deepEqual(chosen(), [["taylor2026"], 0]);
+  // In the details, Shift+Enter and Alt+Enter keep the change and go back to the search.
+  for (const keys of ["Shift+Enter", "Alt+Enter"]) {
+    opened.openChip = 0;
+    search.ownerDocument.activeElement = page;
+    press(keys);
+    assert.deepEqual(chosen(), [["taylor2026"], -1], keys);
+    assert.equal(search.ownerDocument.activeElement, search);
+  }
+  // So does Escape.
+  opened.openChip = 0;
+  search.ownerDocument.activeElement = page;
+  opened.onEscapeKey({ key: "Escape" });
+  assert.deepEqual(chosen(), [["taylor2026"], -1]);
+  // A reference already chosen is neither added again nor removed.
+  press("Shift+Enter");
+  press("Alt+Enter");
+  assert.deepEqual(chosen(), [["taylor2026"], 0]);
+  // Enter in the page field cites, once.
+  let cited = 0;
+  opened.choose = () => cited++;
+  search.ownerDocument.activeElement = page;
+  opened.selectSuggestion(null, { key: "Enter" });
+  opened.selectSuggestion(null, { key: "Enter", repeat: true });
+  assert.equal(cited, 1);
+});
+
+test("Cmd+Enter opens the paper at its page, from the library it is in", async () => {
+  const { opened, plugin } = await modal({ file: references });
+  const asked = [];
+  resolveCommand = (file, args) => {
+    asked.push(args);
+    return [process.execPath, ["-e", "console.log('ibis 0')"]];
+  };
+  plugin.fileOf = { shared: "/invented/library.bib" };
+  const item = { id: { library: "shared" }, key: "vale2024", locator: { term: "page", value: "12" } };
+  opened.chooser = { values: [item], selectedItem: 0 };
+  try {
+    opened.keys.get("Mod+Enter")({ key: "Enter", preventDefault() {} });
+    for (let tries = 0; tries < 400 && asked.at(-1)?.[0] !== "preview"; tries++) await new Promise((done) => setTimeout(done, 5));
+  } finally {
+    resolveCommand = direct;
+  }
+  assert.deepEqual(asked.at(-1), ["preview", "vale2024", "--page", "12", "--file", "/invented/library.bib"]);
+  assert.deepEqual(opened.picks, []);
 });
 
 test("the key under the pointer is the one written after @", () => {
