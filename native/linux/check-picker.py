@@ -196,7 +196,9 @@ def exercise(binary, fixture, drive, close_key, restart=False, text_scale=None, 
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-check-") as profile:
         environment = isolated_environment(profile)
         if text_scale:
-            environment["GDK_DPI_SCALE"] = str(text_scale)
+            # As the desktop's Large Text does. GTK reads it when it starts.
+            output("xprop", "-root", "-f", "RESOURCE_MANAGER", "8s", "-set", "RESOURCE_MANAGER",
+                   f"Xft.dpi:\t{96 * text_scale}\n")
         fixture = ROOT / "fixtures" / fixture
         if chosen:
             settings = Path(environment["IBIS_CONFIG_DIR"]) / "com.ibiscite.ibis.nightly/settings.json"
@@ -213,6 +215,9 @@ def exercise(binary, fixture, drive, close_key, restart=False, text_scale=None, 
                     and entry.getState().contains(pyatspi.STATE_FOCUSED),
                     "the search field did not receive initial keyboard focus",
                 )
+                if text_scale:
+                    height = named(frame, say("picker-search-label")).queryComponent().getExtents(pyatspi.WINDOW_COORDS).height
+                    assert height > 70, f"the large-text run drew Search {height} pixels tall, and it is 49 without"
                 relays = wait(lambda: len(found := engine_child(app)) == 1 and found,
                               "the app did not start one adjacent picker relay")
                 subprocess.run([binary], env=environment, check=True, timeout=5)
@@ -254,6 +259,8 @@ def exercise(binary, fixture, drive, close_key, restart=False, text_scale=None, 
                 if restart:
                     assert daemon_pid(environment["XDG_RUNTIME_DIR"]), "closing the window stopped the warm engine"
             finally:
+                if text_scale:
+                    output("xprop", "-root", "-remove", "RESOURCE_MANAGER")
                 if daemon := daemon_pid(environment["XDG_RUNTIME_DIR"]):
                     os.kill(daemon, signal.SIGTERM)
                 if app.poll() is None:
@@ -404,6 +411,26 @@ def row_menu_keys(frame, _citation, _reopen, _app):
                      for node in walk(app)), "Reference Actions did not open the shelf menu")
     key("Escape")
     print("The row menu copied a citation key, and Peek and Reference Actions followed the shelf.")
+
+
+def first_match(frame, citation, reopen, _app):
+    # More letters put another work first, and the selection goes with it unless the person moved it.
+    fish, census = "Lanternfish atlas", "A lantern census"
+    expected = citation("census").encode()
+    for pause in (True, False):
+        type_text("lant")
+        if pause:
+            wait(lambda: selected(frame, fish), "lant did not select the newest match")
+        type_text("ern")
+        wait(lambda: [title for title, _ in result_rows(frame, (fish, census))][:1] == [census],
+             "lantern did not put the exact word first")
+        wait(lambda: selected(frame, census), "the first row shown was not the selected one")
+        key("Return")
+        wait(lambda: clipboard() == expected, "Return did not cite the first row shown")
+        subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before the next citation",
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        frame = reopen()
+    print("Return cited the first row shown after more typing changed the order.")
 
 
 def delayed_adds(frame, _citation, _reopen, app):
@@ -1513,6 +1540,11 @@ def x11_check(build, paste, first_citation):
                         for title, citekey in MENU_TITLES.items()
                     ))
                     exercise(build, library, row_menu_keys, "app.quit", text_scale=2)
+                    library = Path(folder) / "order.bib"
+                    library.write_text(
+                        "@book{fish, title = {Lanternfish atlas}, author = {Taylor, Avery}, year = {2026}}\n"
+                        "@book{census, title = {A lantern census}, author = {Vale, Mira}, year = {2020}}\n")
+                    exercise(build, library, first_match, "app.quit")
                 exercise(build, "website/sample.bib", details_and_headings, "app.quit")
                 exercise(build, "website/sample.bib", repeated_page, "app.quit")
                 if os.environ.get("IBIS_PDFIUM") or build.with_name("libpdfium.so").is_file():
