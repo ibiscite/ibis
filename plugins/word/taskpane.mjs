@@ -69,6 +69,7 @@ const words = {
   cluesCited: (count) => fill("cluesCited", { count }),
   writeResult: (count) => count ? fill("updatesMade", { count }) : served.noUpdates,
   kept: (count) => fill("keptEdited", { count }),
+  keptHeld: (count) => fill("keptHeld", { count }),
 };
 
 const savedView = "ibis-word-view";
@@ -712,8 +713,10 @@ export function mountPane(page, office, word, host, platform) {
       return tell(fill("refusalNamed", { message: words.refusals["unreadable-field"], citation: damaged }), "warning");
     }
     const parts = [words.writeResult(written)];
-    const citationsKept = kept.length - Number(Boolean(listKept));
+    const held = kept.filter(({ reason }) => reason === "held").length;
+    const citationsKept = kept.length - held - Number(Boolean(listKept));
     if (citationsKept) parts.push(words.kept(citationsKept));
+    if (held) parts.push(words.keptHeld(held));
     if (listKept) parts.push(words.listEdited);
     if (changed.length) parts.push(words.changed);
     // A citation that appears in the document needs no banner.
@@ -1405,10 +1408,11 @@ export function mountPane(page, office, word, host, platform) {
     const cautionList = get("list-edited");
     cautionList.hidden = !settings.list?.issues.length;
     if (!cautionList.hidden) {
+      const held = settings.list.issues.includes("held");
       const restore = button("subtle", words.restore, () => void perform(restore,
         () => write("restore", { field: surveyed.list.id, original: surveyed.list }), () => bibliographyButton));
       restore.setAttribute("size", "small");
-      cautionList.replaceChildren(statusNote(words.listEdited), restore);
+      cautionList.replaceChildren(statusNote(held ? words.held : words.listEdited), ...(held ? [] : [restore]));
     }
     // Long documents read best under their own headings.
     const { headings, under } = listed.length ? await withWord((doc) => doc.sections()) : { headings: [] };

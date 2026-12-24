@@ -1420,6 +1420,11 @@ fn a_held_citation_or_bibliography_is_named_and_left() {
         request.fields[index].held = true;
         request.fields[index].set = Some(FieldSet::Restore);
     }
+    // Restore would write over what the person has yet to accept or reject.
+    for index in [0, 2] {
+        let FieldReview { issues, actions } = request.fields[index].review();
+        assert_eq!((issues, actions.len()), (vec!["held"], 0));
+    }
     let held = [0, 2].map(|index: usize| (request.fields[index].id.clone(), KeptReason::Held));
     for style in ["modern-language-association", "chicago-notes-bibliography"] {
         request.style = Some(style.into());

@@ -3625,6 +3625,7 @@ word-pane-manual = Edited by hand
 word-pane-list-edited = The bibliography was edited by hand, so Ibis no longer updates it. Restore replaces those edits and adds new works.
 word-pane-missing = Reference details missing
 word-pane-locked = Locked in Zotero
+word-pane-held = Holds a tracked change to accept or reject
 word-pane-keep = Keep
 word-pane-restore = Restore
 word-pane-citation-copied = Citation copied.
@@ -3739,6 +3740,7 @@ word-pane-updates-made =
 word-pane-no-updates = No updates needed.
 # Citations whose text the writer edited by hand, which a refresh left alone.
 word-pane-kept-edited = { $count } kept as edited.
+word-pane-kept-held = { $count } left as is, with a tracked change inside. Accept or reject it, then refresh.
 word-pane-unprinted = This style doesn’t print the pages you entered. Ibis keeps them for a style that does.
 # Citations another reference manager ($app, such as Mendeley or EndNote) put in the document. Ibis does not change them.
 word-pane-other-citations =
