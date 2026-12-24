@@ -1321,6 +1321,7 @@ dependencies = [
  "security-framework",
  "system-configuration",
  "tempfile",
+ "windows-sys 0.61.2",
  "zbus",
 ]
 

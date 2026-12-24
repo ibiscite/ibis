@@ -683,6 +683,8 @@ settings-updates-automatic-line = Installs a new version while you aren’t usin
 settings-updates-automatic-description = Installs a new version while you aren’t using Ibis. When this is off, a new version waits until you choose Restart to Update.
 settings-updates-damaged = The download didn’t match what the release lists, so Ibis removed it. Try again later.
 settings-updates-folder-locked = Ibis can’t write to its own folder. Get the new version from its release page.
+# $value is the app, such as Dropbox.
+settings-updates-held = { $value } was using Ibis’s files, so the update couldn’t go in. Try again.
 settings-updates-io = Couldn’t save the update. Check there is free space, then try again.
 settings-updates-whats-new = What’s New
 # A desktop notification. $value is the new version, such as 0.5.

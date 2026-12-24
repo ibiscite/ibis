@@ -2791,6 +2791,7 @@ settings-word-show-files = ファイルを表示
 settings-updates-managed = { $value } がIbisを管理しています。ほかの { $value } パッケージと同じ方法で更新してください。
 settings-updates-damaged = ダウンロード内容がリリース情報と一致しないため削除しました。後でやり直してください。
 settings-updates-folder-locked = Ibisのフォルダに書き込めません。リリースページから新しいバージョンを入手してください。
+settings-updates-held = { $value }がIbisのファイルを使用していたため、アップデートをインストールできませんでした。やり直してください。
 settings-updates-io = アップデートを保存できませんでした。空き容量を確認してやり直してください。
 settings-updates-whats-new = 新機能
 settings-updates-channel = アップデートの入手元

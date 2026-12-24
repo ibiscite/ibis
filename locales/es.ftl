@@ -2870,6 +2870,7 @@ settings-word-show-files = Mostrar archivos
 settings-updates-managed = { $value } mantiene Ibis al día. Actualiza Ibis como los demás paquetes de { $value }.
 settings-updates-damaged = La descarga no coincidía con los datos de la versión e Ibis la eliminó. Inténtalo más tarde.
 settings-updates-folder-locked = Ibis no puede escribir en su carpeta. Obtén la nueva versión en la página de versiones.
+settings-updates-held = { $value } estaba usando los archivos de Ibis, así que no se pudo instalar la actualización. Vuelve a intentarlo.
 settings-updates-io = No se pudo guardar la actualización. Comprueba que haya espacio libre y vuelve a intentarlo.
 settings-updates-whats-new = Novedades
 settings-updates-channel = Canal de actualizaciones

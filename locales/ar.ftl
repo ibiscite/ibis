@@ -2898,6 +2898,7 @@ settings-word-show-files = إظهار الملفات
 settings-updates-managed = يتولى { $value } تحديث Ibis. حدّث Ibis كما تحدّث حزم { $value } الأخرى.
 settings-updates-damaged = لم يطابق التنزيل بيانات الإصدار، فأزاله Ibis. حاول لاحقًا.
 settings-updates-folder-locked = يتعذّر على Ibis الكتابة في مجلده. احصل على الإصدار الجديد من صفحة الإصدارات.
+settings-updates-held = كان { $value } يستخدم ملفات Ibis، فتعذّر تثبيت التحديث. حاول مجددًا.
 settings-updates-io = تعذّر حفظ التحديث. تحقق من المساحة المتاحة ثم حاول مجددًا.
 settings-updates-whats-new = الجديد
 settings-updates-channel = مصدر التحديثات
