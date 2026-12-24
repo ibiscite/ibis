@@ -12,9 +12,9 @@ use crate::service::verification::{self, Verification, VerifyRequest};
 use crate::service::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
-    HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, ProjectResult, QuoteResult, ReadResult,
-    ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult, Shown, StylesResult, ZoteroLinkResult,
-    answers, parameters,
+    HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PlacementRequest, PlacementResult,
+    ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult,
+    Shown, StylesResult, ZoteroLinkResult, answers, parameters,
 };
 use ibis_core::contract::actions::Confirmation;
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
@@ -858,6 +858,17 @@ rows! {
             palette: [],
             facts: [WordPane],
         }
+        /// Where a new citation or bibliography goes, and how citations move between the text and notes: the steps an editor carries out from what it measured.
+        Placement "placement": PlacementRequest => PlacementResult {
+            action: Placement Direct,
+            deadline: Read,
+            answer: answers::placement,
+            reply: Reply::Placement,
+            needs: Nothing,
+            network: Offline,
+            palette: [],
+            facts: [Repeatable, WordPane],
+        }
         /// Ranked local references for typed document clues, with each reference's locator.
         Clues "clues": CluesRequest => CluesResult {
             action: Clues Direct,
@@ -966,6 +977,8 @@ rows! {
         PreviewLink "preview/link": PreviewLinkRequest => PreviewReply { turn: Change, deadline: Read }
         /// Remember the current place or confirm a printed label.
         PreviewPlace "preview/place": PreviewPlaceRequest => PreviewReply { action: PreviewPlace Direct, turn: Change, deadline: Read }
+        /// Read what was marked in the open PDF, or change it.
+        PreviewHighlights "preview/highlights": PreviewHighlightsRequest => PreviewReply { action: PreviewHighlights Direct, turn: Change, deadline: Read }
         /// Close a preview and cancel its work.
         PreviewClose "preview/close": PreviewDocRequest => PreviewReply { action: PreviewClose Direct, turn: Change, deadline: Read }
         /// Cancel a pending preview job.

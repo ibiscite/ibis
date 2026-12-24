@@ -18,7 +18,7 @@ internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, in
 }
 
 [JsonConverter(typeof(ActionIdConverter))]
-public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Clues, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeStart }
+public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Placement, Clues, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeStart }
 
 internal sealed class ActionIdConverter : JsonConverter<ActionId>
 {
@@ -60,6 +60,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         "pack" => ActionId.Pack,
         "export-bib" => ActionId.ExportBib,
         "fields" => ActionId.Fields,
+        "placement" => ActionId.Placement,
         "clues" => ActionId.Clues,
         "styles" => ActionId.Styles,
         "outputs" => ActionId.Outputs,
@@ -81,6 +82,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         "preview/select" => ActionId.PreviewSelect,
         "preview/act" => ActionId.PreviewAct,
         "preview/place" => ActionId.PreviewPlace,
+        "preview/highlights" => ActionId.PreviewHighlights,
         "preview/close" => ActionId.PreviewClose,
         "picker/change-format" => ActionId.PickerChangeFormat,
         "picker/forms" => ActionId.PickerForms,
@@ -152,6 +154,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         ActionId.Pack => "pack",
         ActionId.ExportBib => "export-bib",
         ActionId.Fields => "fields",
+        ActionId.Placement => "placement",
         ActionId.Clues => "clues",
         ActionId.Styles => "styles",
         ActionId.Outputs => "outputs",
@@ -173,6 +176,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         ActionId.PreviewSelect => "preview/select",
         ActionId.PreviewAct => "preview/act",
         ActionId.PreviewPlace => "preview/place",
+        ActionId.PreviewHighlights => "preview/highlights",
         ActionId.PreviewClose => "preview/close",
         ActionId.PickerChangeFormat => "picker/change-format",
         ActionId.PickerForms => "picker/forms",
@@ -293,6 +297,9 @@ internal static class EngineMethods
     /// <summary>Remember the current place or confirm a printed label.</summary>
     internal static EngineMethod<PreviewWirePlaceRequest, PreviewWireReply> PreviewPlace { get; } =
         new(ActionIdConverter.Wire(ActionId.PreviewPlace), false, 10000, EngineContractJson.Default.PreviewWirePlaceRequest, EngineReader.For<PreviewWireReply>());
+    /// <summary>Read what was marked in the open PDF, or change it.</summary>
+    internal static EngineMethod<PreviewWireHighlightsRequest, PreviewWireReply> PreviewHighlights { get; } =
+        new(ActionIdConverter.Wire(ActionId.PreviewHighlights), false, 10000, EngineContractJson.Default.PreviewWireHighlightsRequest, EngineReader.For<PreviewWireReply>());
     /// <summary>Close a preview and cancel its work.</summary>
     internal static EngineMethod<PreviewWireDocRequest, PreviewWireReply> PreviewClose { get; } =
         new(ActionIdConverter.Wire(ActionId.PreviewClose), false, 10000, EngineContractJson.Default.PreviewWireDocRequest, EngineReader.For<PreviewWireReply>());
@@ -408,7 +415,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineReader.For<HomeJobState>());
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/go-to", "preview/select", "preview/act", "preview/link", "preview/place", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/start", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/go-to", "preview/select", "preview/act", "preview/link", "preview/place", "preview/highlights", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/start", "home/cancel"];
 }
 
 internal static class EngineRequests
@@ -536,6 +543,8 @@ internal abstract class PreviewRequests
         Call(EngineMethods.PreviewLink, request, token);
     protected Task<PreviewWireReply> PreviewPlaceAsync(PreviewWirePlaceRequest request, CancellationToken token) =>
         Call(EngineMethods.PreviewPlace, request, token);
+    protected Task<PreviewWireReply> PreviewHighlightsAsync(PreviewWireHighlightsRequest request, CancellationToken token) =>
+        Call(EngineMethods.PreviewHighlights, request, token);
     protected Task<PreviewWireReply> PreviewCloseAsync(PreviewWireDocRequest request, CancellationToken token) =>
         Call(EngineMethods.PreviewClose, request, token);
     protected Task<PreviewWireReply> PreviewCancelAsync(PreviewWireJobRequest request, CancellationToken token) =>
@@ -629,6 +638,7 @@ public sealed partial record DeliveryReceipt
 [JsonSerializable(typeof(PreviewWireDocRequest))]
 [JsonSerializable(typeof(PreviewWireFindRequest))]
 [JsonSerializable(typeof(PreviewWireGoToRequest))]
+[JsonSerializable(typeof(PreviewWireHighlightsRequest))]
 [JsonSerializable(typeof(PreviewWireJobRequest))]
 [JsonSerializable(typeof(PreviewWireLinkRequest))]
 [JsonSerializable(typeof(PreviewWireOpenRequest))]
@@ -707,6 +717,7 @@ internal static class EngineReader
             new Tagged<PickerShelf>(EngineContractJson.Default.PickerShelf),
             new Tagged<PreviewWireEffect>(EngineContractJson.Default.PreviewWireEffect),
             new Tagged<PreviewWireGoTo>(EngineContractJson.Default.PreviewWireGoTo),
+            new Tagged<PreviewWireHighlightChange>(EngineContractJson.Default.PreviewWireHighlightChange),
             new Tagged<PreviewWireLinkCommand>(EngineContractJson.Default.PreviewWireLinkCommand),
             new Tagged<PreviewWireReply>(EngineContractJson.Default.PreviewWireReply),
             new Tagged<PreviewWireTargetRequest>(EngineContractJson.Default.PreviewWireTargetRequest),
@@ -5480,6 +5491,61 @@ public sealed partial record PreviewWireGoToRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("printed"), JsonRequired] string Printed);
 
+public sealed partial record PreviewWireHighlight(
+    [property: JsonPropertyName("id"), JsonRequired] string Id,
+    [property: JsonPropertyName("note"), JsonRequired] string Note,
+    [property: JsonPropertyName("owner"), JsonRequired] PreviewWireHighlightOwner Owner,
+    [property: JsonPropertyName("places"), JsonRequired] PreviewWireSelectionPage[] Places,
+    [property: JsonPropertyName("quote"), JsonRequired] string Quote,
+    [property: JsonPropertyName("scanned"), JsonRequired] bool Scanned,
+    [property: JsonPropertyName("page")] string? Page = null);
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(PreviewWireHighlightChangeEditNote), "edit-note")]
+[JsonDerivedType(typeof(PreviewWireHighlightChangeDelete), "delete")]
+[JsonDerivedType(typeof(PreviewWireHighlightChangeUndo), "undo")]
+public abstract partial record PreviewWireHighlightChange;
+public sealed partial record PreviewWireHighlightChangeEditNote(
+    [property: JsonPropertyName("id"), JsonRequired] string Id,
+    [property: JsonPropertyName("note"), JsonRequired] string Note) : PreviewWireHighlightChange;
+public sealed partial record PreviewWireHighlightChangeDelete(
+    [property: JsonPropertyName("id"), JsonRequired] string Id) : PreviewWireHighlightChange;
+public sealed partial record PreviewWireHighlightChangeUndo : PreviewWireHighlightChange;
+
+[JsonConverter(typeof(PreviewWireHighlightOwnerConverter))]
+public enum PreviewWireHighlightOwner { Ibis, Zotero }
+
+internal sealed class PreviewWireHighlightOwnerConverter : JsonConverter<PreviewWireHighlightOwner>
+{
+    internal static PreviewWireHighlightOwner? Parse(string? wire) => wire switch
+    {
+        "ibis" => PreviewWireHighlightOwner.Ibis,
+        "zotero" => PreviewWireHighlightOwner.Zotero,
+        _ => null,
+    };
+
+    internal static string Wire(PreviewWireHighlightOwner value) => value switch
+    {
+        PreviewWireHighlightOwner.Ibis => "ibis",
+        PreviewWireHighlightOwner.Zotero => "zotero",
+        _ => throw new JsonException($"Unknown PreviewWireHighlightOwner {value}"),
+    };
+
+    public override PreviewWireHighlightOwner Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown PreviewWireHighlightOwner");
+
+    public override void Write(Utf8JsonWriter writer, PreviewWireHighlightOwner value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record PreviewWireHighlights(
+    [property: JsonPropertyName("highlights"), JsonRequired] PreviewWireHighlight[] Highlights,
+    [property: JsonPropertyName("undo")] string? Undo = null);
+
+public sealed partial record PreviewWireHighlightsRequest(
+    [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
+    [property: JsonPropertyName("change")] PreviewWireHighlightChange? Change = null);
+
 public sealed partial record PreviewWireHit(
     [property: JsonPropertyName("place"), JsonRequired] PdfRenderPreviewPlace Place,
     [property: JsonPropertyName("rects"), JsonRequired] PdfRenderPreviewRect[] Rects,
@@ -5606,6 +5672,7 @@ public sealed partial record PreviewWireReleaseRequest(
 [JsonDerivedType(typeof(PreviewWireReplyHits), "hits")]
 [JsonDerivedType(typeof(PreviewWireReplyGoTo), "go-to")]
 [JsonDerivedType(typeof(PreviewWireReplyText), "text")]
+[JsonDerivedType(typeof(PreviewWireReplyHighlights), "highlights")]
 [JsonDerivedType(typeof(PreviewWireReplySelection), "selection")]
 [JsonDerivedType(typeof(PreviewWireReplyEffect), "effect")]
 [JsonDerivedType(typeof(PreviewWireReplyKeys), "keys")]
@@ -5626,6 +5693,7 @@ public abstract partial record PreviewWireReply
         Func<PreviewWireReplyHits, T> onHits,
         Func<PreviewWireReplyGoTo, T> onGoTo,
         Func<PreviewWireReplyText, T> onText,
+        Func<PreviewWireReplyHighlights, T> onHighlights,
         Func<PreviewWireReplySelection, T> onSelection,
         Func<PreviewWireReplyEffect, T> onEffect,
         Func<PreviewWireReplyKeys, T> onKeys,
@@ -5644,6 +5712,7 @@ public abstract partial record PreviewWireReply
         PreviewWireReplyHits value => onHits(value),
         PreviewWireReplyGoTo value => onGoTo(value),
         PreviewWireReplyText value => onText(value),
+        PreviewWireReplyHighlights value => onHighlights(value),
         PreviewWireReplySelection value => onSelection(value),
         PreviewWireReplyEffect value => onEffect(value),
         PreviewWireReplyKeys value => onKeys(value),
@@ -5684,6 +5753,8 @@ public sealed partial record PreviewWireReplyGoTo(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireGoTo Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplyText(
     [property: JsonPropertyName("value"), JsonRequired] PdfRenderPageText Value) : PreviewWireReply;
+public sealed partial record PreviewWireReplyHighlights(
+    [property: JsonPropertyName("value"), JsonRequired] PreviewWireHighlights Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplySelection(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireSelection Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplyEffect(
