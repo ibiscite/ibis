@@ -514,7 +514,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -2379,7 +2379,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -4246,7 +4246,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -5602,7 +5602,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -7524,7 +7524,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -11982,7 +11982,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -13465,7 +13465,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -16443,7 +16443,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -17997,7 +17997,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -20685,7 +20685,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -21818,7 +21818,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -22911,7 +22911,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -23966,7 +23966,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -25288,7 +25288,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -26380,7 +26380,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -27465,7 +27465,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -28616,7 +28616,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -29845,7 +29845,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {
@@ -35449,7 +35449,7 @@
               },
               {
                 "const": "zotero-no-space",
-                "description": "A closed read needs a private copy and there is no room for it.",
+                "description": "Reading Zotero's database needs a temporary copy and there is no room for it.",
                 "type": "string"
               },
               {

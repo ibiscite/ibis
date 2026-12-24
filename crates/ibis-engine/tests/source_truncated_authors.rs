@@ -19,7 +19,7 @@ fn bibtex_truncated_authors_never_become_a_copyable_author_named_others() {
     for (style, _) in ibis_csl::STYLES {
         for form in [CitationForm::Normal, CitationForm::BibliographyOnly] {
             let result = engine
-                .cite_keys(
+                .cite_keys_checked(
                     &KeyCitationRequest {
                         keys: vec!["truncated".into()],
                         output: OutputSpec::Csl { style: style.into() },
@@ -30,7 +30,8 @@ fn bibtex_truncated_authors_never_become_a_copyable_author_named_others() {
                     },
                     &cancel,
                 )
-                .unwrap();
+                .unwrap()
+                .value;
             assert!(
                 !result.text.to_lowercase().contains("others"),
                 "{style}: {}",
@@ -45,7 +46,7 @@ fn bibtex_truncated_authors_never_become_a_copyable_author_named_others() {
             );
             assert!(result.copy_content(1).is_none());
             let mixed = engine
-                .cite_keys(
+                .cite_keys_checked(
                     &KeyCitationRequest {
                         keys: vec!["truncated".into(), "complete".into()],
                         output: OutputSpec::Csl { style: style.into() },
@@ -56,7 +57,8 @@ fn bibtex_truncated_authors_never_become_a_copyable_author_named_others() {
                     },
                     &cancel,
                 )
-                .unwrap();
+                .unwrap()
+                .value;
             assert_eq!(
                 mixed.outcomes,
                 vec![
@@ -73,7 +75,7 @@ fn bibtex_truncated_authors_never_become_a_copyable_author_named_others() {
         }
     }
     let keys = engine
-        .cite_keys(
+        .cite_keys_checked(
             &KeyCitationRequest {
                 keys: vec!["truncated".into()],
                 output: OutputSpec::Key {
@@ -87,7 +89,8 @@ fn bibtex_truncated_authors_never_become_a_copyable_author_named_others() {
             },
             &cancel,
         )
-        .unwrap();
+        .unwrap()
+        .value;
     assert_eq!(keys.copy_content(1).unwrap().text, "[@truncated]");
 
     // Unknown metadata arrays are not creator lists, even if their payload
@@ -110,7 +113,7 @@ fn bibtex_truncated_authors_never_become_a_copyable_author_named_others() {
         Snapshot::new(vec![LibraryObject::Record(object)]).unwrap(),
     ));
     let result = complete
-        .cite_keys(
+        .cite_keys_checked(
             &KeyCitationRequest {
                 keys: vec!["complete".into()],
                 output: OutputSpec::Csl { style: "apa".into() },
@@ -121,6 +124,7 @@ fn bibtex_truncated_authors_never_become_a_copyable_author_named_others() {
             },
             &cancel,
         )
-        .unwrap();
+        .unwrap()
+        .value;
     assert!(result.copy_content(1).is_some());
 }

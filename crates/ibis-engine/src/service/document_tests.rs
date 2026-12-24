@@ -626,7 +626,10 @@ fn a_quotation_is_checked_against_the_cited_page_of_the_source() {
     )
     .unwrap();
     fixture.engine.reload_libraries(None, &Cancellation::default()).unwrap();
-    let engine = fixture.engine.clone().with_pdf_reader(program);
+    let engine = fixture
+        .engine
+        .clone()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
     let draft = fixture.file(
         "draft.md",
         "\u{201c}The lanterns guide every ship\u{201d} [@vale2024, p. 11].\n\n\

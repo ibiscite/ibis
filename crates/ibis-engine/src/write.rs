@@ -952,7 +952,7 @@ fn resolve(
     Ok((fields, Some(reason)))
 }
 
-struct Identity {
+pub(crate) struct Identity {
     ids: Vec<identifier::Identifier>,
     title: String,
     author: Option<String>,
@@ -961,6 +961,10 @@ struct Identity {
 }
 
 impl Identity {
+    pub(crate) fn of(record: &Record) -> Self {
+        Self::read(|field| record.csl.get(field), identifiers(record))
+    }
+
     fn new(fields: &Map<String, Value>) -> Self {
         let mut value = Value::Object(fields.clone());
         value["id"] = Value::String("addition".into());
@@ -1008,7 +1012,7 @@ impl Identity {
         }
     }
 
-    fn matches(&self, other: &Self) -> bool {
+    pub(crate) fn matches(&self, other: &Self) -> bool {
         let title = !self.title.is_empty() && self.title == other.title;
         self.ids.iter().any(|id| {
             authority(id) && (id.kind != "isbn" || self.book && other.book || title) && other.ids.contains(id)
@@ -1043,7 +1047,7 @@ fn existing<'a>(
     for object in objects {
         cancelled(cancel)?;
         if let Some(record) = object.object.as_record()
-            && identity.matches(&Identity::read(|field| record.csl.get(field), identifiers(record)))
+            && identity.matches(&Identity::of(record))
         {
             return Ok(Some(Box::new(record.clone())));
         }

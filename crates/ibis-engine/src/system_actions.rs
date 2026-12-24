@@ -80,8 +80,10 @@ fn dropped(language: Language, place: DropPlace, paths: Vec<String>) -> DroppedF
     };
     let pdf = |path: &str| named(path, &["pdf"]);
     let library = |path: &str| crate::names_a_library(Path::new(path));
-    let imports = |path: &String| (pdf(path) || library(path)) && !is_folder(path);
-    if place == DropPlace::Library && !paths.is_empty() && paths.iter().all(imports) {
+    // The review in the Library names what it could not read, so one file it
+    // can use is enough.
+    let imports = |path: &String| is_folder(path) || pdf(path) || library(path) || named(path, &["txt"]);
+    if place == DropPlace::Library && paths.iter().any(imports) {
         return DroppedFiles::Import { paths };
     }
     let [path] = match <[String; 1]>::try_from(paths) {
@@ -91,7 +93,7 @@ fn dropped(language: Language, place: DropPlace, paths: Vec<String>) -> DroppedF
     if is_folder(&path) {
         return match place {
             DropPlace::Picker => DroppedFiles::OpenLibrary { path },
-            DropPlace::Library | DropPlace::Window => refused("drop-unsupported"),
+            _ => refused("drop-unsupported"),
         };
     }
     if pdf(&path) {
@@ -1071,13 +1073,7 @@ mod tests {
                 drop(place, &["Notes.QMD"]),
                 DroppedFiles::OpenDocument { path: one("Notes.QMD") }
             );
-            for refused in [
-                &["A.docx", "B.docx"][..],
-                &["A.docx", "refs.bib"],
-                &["photo.png"],
-                &["Notes.txt"],
-                &[],
-            ] {
+            for refused in [&["A.docx", "B.docx"][..], &["photo.png"], &[]] {
                 assert!(
                     matches!(drop(place, refused), DroppedFiles::Refused { .. }),
                     "{place:?} {refused:?}"
@@ -1097,15 +1093,20 @@ mod tests {
             );
             assert!(matches!(drop(Window, &[library]), DroppedFiles::Refused { .. }));
         }
-        for place in [Window, Library] {
-            assert!(matches!(drop(place, &[&folder]), DroppedFiles::Refused { .. }));
+        for files in [
+            &["refs.bib", "Book.pdf"][..],
+            &["A.docx", "refs.bib"],
+            &["Notes.txt"],
+            &[&folder],
+        ] {
+            assert_eq!(
+                drop(Library, files),
+                DroppedFiles::Import {
+                    paths: files.iter().copied().map(one).collect()
+                }
+            );
+            assert!(matches!(drop(Window, &files[..1]), DroppedFiles::Refused { .. }) || files[0] == "A.docx");
         }
-        assert_eq!(
-            drop(Library, &["refs.bib", "Book.pdf"]),
-            DroppedFiles::Import {
-                paths: vec![one("refs.bib"), one("Book.pdf")]
-            }
-        );
     }
 
     #[test]

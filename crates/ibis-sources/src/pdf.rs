@@ -1123,20 +1123,20 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_pdf_child_cannot_read_an_inheritable_descriptor_from_the_caller() {
-        use nix::fcntl::{FcntlArg, FdFlag, fcntl};
-        use std::os::{fd::AsRawFd, unix::fs::PermissionsExt};
+        use nix::fcntl::{FcntlArg, fcntl};
+        use std::os::unix::fs::PermissionsExt;
         let folder = tempfile::tempdir().unwrap();
         let root = crate::zotero_local::closed::trusted_folder(folder.path());
-        let private = tempfile::tempfile().unwrap();
         // Simulate a descriptor a native caller opened without close-on-exec.
-        fcntl(&private, FcntlArg::F_SETFD(FdFlag::empty())).unwrap();
+        // Its high number is never the one sh reads its own script from.
+        let private = fcntl(tempfile::tempfile().unwrap(), FcntlArg::F_DUPFD(100)).unwrap();
         let program = root.join("isolated-ibis");
         std::fs::write(
             &program,
             format!(
                 "#!/bin/sh\nif [ -r /dev/fd/{} ]; then text=leaked; else text=isolated; fi\n\
                  printf '{{\"read\":{{\"pages\":1,\"labels\":null,\"text\":[\"%s\"]}}}}' \"$text\"\n",
-                private.as_raw_fd()
+                private
             ),
         )
         .unwrap();
@@ -1145,5 +1145,6 @@ mod tests {
         std::fs::write(&file, "%PDF-1.7\n").unwrap();
         let document = PdfReader::new(program).read(&file, false, Arc::new(|| false)).unwrap();
         assert_eq!(document.text, Some(vec!["isolated".into()]));
+        nix::unistd::close(private).unwrap();
     }
 }

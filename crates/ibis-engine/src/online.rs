@@ -5,7 +5,7 @@ pub(crate) mod gist;
 pub(crate) mod http;
 mod integrate;
 pub(crate) mod legal;
-mod lookup_input;
+pub(crate) mod lookup_input;
 mod medical;
 mod providers;
 mod review;

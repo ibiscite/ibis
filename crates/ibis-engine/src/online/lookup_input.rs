@@ -27,17 +27,18 @@ pub(crate) fn accepts_text(text: &str) -> bool {
 
 // A supplied page keeps its exact path and fragment. Bare identifiers without
 // a metadata catalogue use their public resolver instead of a title search.
-fn web_address(text: &str) -> Option<String> {
+pub(crate) fn web_address(text: &str) -> Option<String> {
     if http::link(text).is_ok() {
         return Some(PublicUrl::new(text)?.as_str().to_owned());
     }
     parse_query(text)?.public_link()
 }
 
-fn pasted_format(text: &str) -> Option<&'static str> {
+pub(crate) fn pasted_format(text: &str) -> Option<&'static str> {
     match text.as_bytes().first() {
         // JSON only: `[3] Fen, R. (2025)...` is a numbered reference.
         Some(b'{' | b'[') if serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok() => Some("reference.csljson"),
+        Some(b'%') if text.starts_with("%0") => Some("reference.enw"),
         Some(b'@' | b'%') => Some("reference.bib"),
         _ if text
             .lines()
@@ -64,54 +65,68 @@ fn search_text(text: &str) -> bool {
         })
 }
 
-pub(super) fn record(
+/// The record a file, reference text, identifier, case or address names.
+/// `None` when only a search could find it, which sends the text itself.
+pub(crate) fn named(
     engine: &Engine,
     request: &LookupRequest,
     cancel: &Cancellation,
-) -> Result<(Value, Option<String>), EngineError> {
+) -> Result<Option<(Value, Option<String>)>, EngineError> {
     let text = request.identifier.trim_start_matches('\u{feff}').trim();
     if let Some(cff) = &request.cff {
         if !text.is_empty() || request.pdf.is_some() {
             return Err(input());
         }
-        return software::cff_file(cff).map(|record| (record, None));
+        return software::cff_file(cff).map(|record| Some((record, None)));
     }
     if let Some(pdf) = &request.pdf {
         if !text.is_empty() {
             return Err(input());
         }
         engine.check_online_actions(cancel)?;
-        return from_pdf(engine, pdf, cancel).map(|record| (record, None));
+        return from_pdf(engine, pdf, cancel).map(|record| Some((record, None)));
     }
     if text.len() > MAX_INPUT {
         return Err(EngineError::new(ErrorCode::ResourceLimit));
     }
     if let Some(format) = pasted_format(text) {
-        return pasted(format, text).map(|record| (record, None));
+        return pasted(format, text).map(|record| Some((record, None)));
     }
     if let Some(found) = catalogue(engine, text, cancel) {
         cancel.check()?;
-        return found.map(|record| (record, None));
+        return found.map(|record| Some((record, None)));
     }
     // Before identifiers and links: a Zenodo DOI or a GitHub link names software.
     if let Some(software::Package { name, read }) = software::parse(text) {
-        return read(&engine.online_http(cancel)?, &name).map(|record| (record, None));
+        return read(&engine.online_http(cancel)?, &name).map(|record| Some((record, None)));
     }
     if let Some(digits) = lookup_openalex::id(text) {
-        return lookup_openalex::by_id(&engine.online_http(cancel)?, digits);
+        return lookup_openalex::by_id(&engine.online_http(cancel)?, digits).map(Some);
     }
     if let Some(id) = lookup_wikidata::parse(text) {
-        return lookup_wikidata::record(&engine.online_http(cancel)?, &id, cancel).map(|record| (record, None));
+        return lookup_wikidata::record(&engine.online_http(cancel)?, &id, cancel).map(|record| Some((record, None)));
     }
     if let Some(identifier) = parse_lookup(text) {
-        return identified(engine, identifier, cancel).map(|record| (record, None));
+        return identified(engine, identifier, cancel).map(|record| Some((record, None)));
     }
     if let Some(legal) = legal::parse(text) {
-        return legal.map(|record| (record, None));
+        return legal.map(|record| Some((record, None)));
     }
     if let Some(page) = web_address(text) {
-        return lookup_websites::record(engine, &page, cancel).map(|record| (record, None));
+        return lookup_websites::record(engine, &page, cancel).map(|record| Some((record, None)));
     }
+    Ok(None)
+}
+
+pub(crate) fn record(
+    engine: &Engine,
+    request: &LookupRequest,
+    cancel: &Cancellation,
+) -> Result<(Value, Option<String>), EngineError> {
+    if let Some(found) = named(engine, request, cancel)? {
+        return Ok(found);
+    }
+    let text = request.identifier.trim_start_matches('\u{feff}').trim();
     // Several references: one lookup saves one record, so none is guessed.
     if crate::service::verification::is_list_of_references(text) {
         return Err(input());
@@ -254,8 +269,13 @@ pub(crate) fn pdf_identifier(details: &ibis_sources::pdf::PdfDetails) -> Option<
         .doi
         .as_ref()
         .map(|doi| Identifier::new("doi", doi.clone()))
-        .or_else(|| details.arxiv.as_ref().map(|id| Identifier::new("arxiv", id.clone())))
+        .or_else(|| arxiv(details).map(|id| Identifier::new("arxiv", id.clone())))
         .or_else(|| details.page_doi.as_ref().map(|doi| Identifier::new("doi", doi.clone())))
+}
+
+/// A person confirms what these lead to, so a printed one will do.
+fn arxiv(details: &ibis_sources::pdf::PdfDetails) -> Option<&String> {
+    details.arxiv.as_ref().or(details.page_arxiv.as_ref())
 }
 
 pub(crate) fn pdf_draft(
@@ -276,7 +296,7 @@ pub(crate) fn pdf_draft(
             &[]
         )))
     });
-    if let Some(arxiv) = details.and_then(|d| d.arxiv.as_ref()) {
+    if let Some(arxiv) = details.and_then(arxiv) {
         fields.insert("type".into(), json!("article"));
         fields.insert("number".into(), json!(format!("arXiv:{arxiv}")));
     }
