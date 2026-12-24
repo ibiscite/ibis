@@ -95,6 +95,17 @@ jobs:
           python3 scripts/pdfium.py linux-x64 --output "$RUNNER_TEMP/pdfium"
           echo "IBIS_PDFIUM=$RUNNER_TEMP/pdfium/libpdfium.so" >> "$GITHUB_ENV"
       - run: scripts/dev.sh check ${{ matrix.part }}
+      # What a stale branch should commit, so nobody has to build the workspace for it.
+      - name: Upload the generated files that were stale
+        if: failure() && matrix.part == 'scripts'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: generated-files
+          path: target/generated/
+          if-no-files-found: ignore
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 3
       - name: Upload the checked engine replies
         if: matrix.part == 'rust'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
