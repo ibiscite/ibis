@@ -1245,13 +1245,20 @@ impl View {
             None => {}
             Some(Wire::Undo {}) => {
                 let (back, _) = self.undo.clone().ok_or(ErrorCode::NotFound)?;
-                marks::change(cx.settings, &paper, back)?;
-                self.undo = None;
+                let undone = marks::change(cx.settings, &paper, back);
+                // Undo that a later note refuses can't become possible again.
+                let over = |error: &EngineError| error.reason == Some(ErrorReason::HighlightChanged);
+                if undone.as_ref().map_or_else(over, |_| true) {
+                    self.undo = None;
+                }
+                undone?;
             }
             Some(change) => {
                 let (change, name) = match change {
-                    Wire::EditNote { id, note } => (marks::Change::Note { id, note }, "preview-undo-highlight-note"),
-                    Wire::Delete { id } => (marks::Change::Delete { id }, "preview-undo-highlight-delete"),
+                    Wire::EditNote { id, note, seen } => {
+                        (marks::Change::Note { id, note, seen }, "preview-undo-highlight-note")
+                    }
+                    Wire::Delete { id, seen } => (marks::Change::Delete { id, seen }, "preview-undo-highlight-delete"),
                     Wire::Undo {} => return Err(ErrorCode::Internal.into()),
                 };
                 if let Some(back) = marks::change(cx.settings, &paper, change)? {
@@ -2290,13 +2297,13 @@ mod tests {
         assert_eq!((quotes(&all).len(), all.undo.as_deref()), (2, None));
 
         let id = &all.highlights[0].id;
-        let edited = json!({"kind":"edit-note","id":id,"note":"Kept"});
+        let edited = json!({"kind":"edit-note","id":id,"note":"Kept","seen":all.highlights[0].note});
         let shown = list(&mut moved, Some(edited), &cx).unwrap();
         assert_eq!(shown.highlights[0].note, "Kept");
         assert_eq!(shown.undo.as_deref(), Some("Undo Edit Note"));
         let shown = list(&mut moved, Some(json!({"kind":"undo"})), &cx).unwrap();
         assert_eq!((shown.highlights, shown.undo), (all.highlights.clone(), None));
-        let deleted = json!({"kind":"delete","id":id});
+        let deleted = json!({"kind":"delete","id":id,"seen":all.highlights[0].note});
         let shown = list(&mut moved, Some(deleted.clone()), &cx).unwrap();
         assert_eq!(quotes(&shown).len(), 1);
         // Another window can have deleted it first.
