@@ -31,7 +31,7 @@ let publicDeadlines: [String: Int] = [
     "import-preview": 10000,
     "index": 20000,
     "index-status": 10000,
-    "libraries": 40000,
+    "libraries": 50000,
     "lookup": 10000,
     "open-access": 10000,
     "outputs": 10000,
@@ -150,7 +150,7 @@ enum ActionId: String, Codable, Hashable, Sendable {
 /// The shell's interface language, sent first on each new connection.
 enum PickerHelloMethod: ReconnectableRPC {
     static let name = "picker/hello"
-    static let deadlineMs = 40000
+    static let deadlineMs = 50000
     typealias Parameters = PickerHelloRequest
     typealias Reply = PickerHelloResult
 }
@@ -175,7 +175,7 @@ enum PickerCapturePolicyMethod: ReconnectableRPC {
 enum LibraryOpenMethod: ReconnectableRPC {
     static let action = ActionId.libraryOpen
     static let name = action.rawValue
-    static let deadlineMs = 40000
+    static let deadlineMs = 50000
     typealias Parameters = PickerOpenRequest
     typealias Reply = PickerOpenResult
 }
@@ -437,7 +437,7 @@ enum PickerFormsMethod: ReconnectableRPC {
 enum PickerDeliverMethod: PickerRPC {
     static let action = ActionId.pickerDeliver
     static let name = action.rawValue
-    static let deadlineMs = 2000
+    static let deadlineMs = 10000
     typealias Parameters = PickerDeliverRequest
     typealias Reply = PickerDeliverResult
 }
@@ -733,6 +733,7 @@ extension DeliveryReceipt {
         case .unknown(.ctrlAndVHeld): .deliveryCtrlAndVHeld
         case .unknown(.wordField): .wordFieldUnconfirmed
         case .unknown(.partialInput): .deliveryPartialInput
+        case .unknown(.noAnswer): .deliveryNoAnswer
         case .writeFailed: held ? .wordInsertFailed : .deliveryWriteFailed
         }
         return Self(copiedText: nil, countsForLogin: false, effect: effect, fix: nil, needsAttention: true, sayOutside: true, show: true, text: PickerWords.text(word))
@@ -3639,6 +3640,7 @@ enum PasteUncertainty: String, Codable, Hashable, Sendable {
     case vHeld = "v-held"
     case ctrlAndVHeld = "ctrl-and-v-held"
     case wordField = "word-field"
+    case noAnswer = "no-answer"
 }
 
 struct PdfRenderBookmark: Codable, Hashable, Sendable {
