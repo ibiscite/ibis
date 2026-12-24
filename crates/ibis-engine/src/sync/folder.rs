@@ -463,9 +463,11 @@ impl Folder {
                         }
                         continue;
                     }
-                    // A baseline can replace a prefix only once this receiver
-                    // acknowledged it. A new receiver may start there.
-                    line.follows(Some(seen))?;
+                    // A baseline holds every history. A computer its writer had not
+                    // heard of yet can have read less than what it replaced.
+                    if !baseline {
+                        line.follows(Some(seen))?;
+                    }
                 }
                 match line.payload {
                     Payload::History { history } => {
