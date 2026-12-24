@@ -147,7 +147,7 @@ def library(app, step):
     edit(title), back() to the list;
     merge(keep, other), restore(), undo(button), said(message), found(words, title) in the picker, and picture(path) of its own window;
     then in the picker: picker() opens it with an empty Search, typed(text), press_down() and press_return(), listed(*titles)
-    says which of them are shown, in order, chosen(citation) waits for that row's preview, told(message) for a message, and cited(seconds) is what Return
+    says which of them are shown, in order, chosen(citation) waits for that row's preview, told(message) for a message, rub_out() takes back a letter, and cited(seconds) is what Return
     delivered in that time, if anything. command(words) runs one of its commands, choose_library(file) answers the dialog,
     offered(*names) says whether one of these buttons is on screen, take(name) presses it, to_library() goes
     back through the picker, and library_again() turns to the Library window that is still open.
@@ -468,6 +468,29 @@ def matches(app, look):
             look(app.picture)
         app.press_return()
         assert (text := app.cited()) == paged, f"After {start!r} and {rest!r} Return cited {text}, not the chosen row"
+    # The chosen row also stays while its page is corrected, and when the results are sorted another way.
+    app.picker()
+    app.typed("quart")
+    _, second = both(atlas, census)
+    app.press_down()
+    app.typed(", p. 23")
+    app.rub_out()
+    app.typed("5")
+    app.chosen(cited[second].replace(")", ", p. 25)"))
+    app.press_return()
+    assert (text := app.cited()) == cited[second].replace(")", ", p. 25)"), f"With its page corrected Return cited {text}"
+    for order in ("picker-sort-by-year", "picker-sort-by-relevance"):  # The second time puts back what was there.
+        app.picker()
+        app.typed("quart")
+        _, second = both(atlas, census)
+        app.press_down()
+        app.take(say("picker-commands"))
+        app.typed(say(order))
+        app.press_return()
+        both(atlas, census)
+        app.chosen(cited[second])
+        app.press_return()
+        assert (text := app.cited()) == cited[second], f"After {say(order)} Return cited {text}, not the chosen row"
     # Of two pasted keys Ibis has only one. Choosing a row for that one must not hide that the other is missing.
     app.picker()
     app.typed("@atlas @nobody2020")
