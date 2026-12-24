@@ -348,6 +348,7 @@ mod tests {
             text: String::new(),
             note,
             endnote: id.starts_with('e'),
+            fixed: false,
             set: None,
         };
         let after = |notes, fields: &[Field], places: &[CitationPlace]| {

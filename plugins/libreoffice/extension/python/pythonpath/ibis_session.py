@@ -58,6 +58,16 @@ def message_box(context, document, text, question=False):
     return toolkit.createMessageBox(parent, kind, buttons, WORDS["title"], text).execute()
 
 
+told = set()  # What each document's person was told, which once is enough for.
+
+
+def once(document, key):
+    """Whether this is the first time to say it about the document."""
+    first = (document.RuntimeUID, key) not in told
+    told.add((document.RuntimeUID, key))
+    return first
+
+
 def frames(stream):
     while header := stream.readline(80):
         if not header.startswith(b"Content-Length: ") or stream.read(2) != b"\r\n":

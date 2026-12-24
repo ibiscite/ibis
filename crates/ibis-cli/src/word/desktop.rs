@@ -868,6 +868,7 @@ on applyFields(d, argv)
                                 note: note.parse().unwrap_or_default(),
                                 code: code.to_owned(),
                                 text: text.to_owned(),
+                                fixed: false,
                             });
                         }
                     }
@@ -1296,6 +1297,7 @@ mod windows {
                         .unwrap_or_default(),
                     code: text(&field["code"]),
                     text: text(&field["text"]),
+                    fixed: false,
                 })
                 .collect();
             Ok(Snapshot {

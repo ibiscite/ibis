@@ -121,6 +121,10 @@ pub struct Field {
     /// The note is an endnote.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub endnote: bool,
+    /// It stands where no note can, as in a header or a caption's frame, so
+    /// it stays in the text in every style.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed: bool,
     /// What the field is to become: a citation of these references, or the
     /// bibliography. Absent, it stays what it is and is refreshed.
     #[serde(default)]
@@ -222,6 +226,11 @@ impl Field {
             self.set,
             Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) | FieldSet::Revise { locator: Some(_), .. })
         )
+    }
+
+    /// Whether the person changed its text by hand, which `Restore` takes back.
+    pub fn corrected(&self) -> bool {
+        self.review().issues.contains(&"manual")
     }
 
     fn review(&self) -> FieldReview {
@@ -393,6 +402,8 @@ pub enum FieldsRefusal {
     UnreadablePrefs,
     /// A field's code could not be read.
     UnreadableField(String),
+    /// The document has a bibliography, and one list serves all of it.
+    SecondBibliography,
     /// Two fields share one id.
     SameId(String),
     /// A reference the libraries cannot give.
@@ -580,12 +591,19 @@ fn refresh(
     if within_document(wanted).is_err() {
         return Ok(Err(FieldsRefusal::TooLarge));
     }
+    let bibliographies = reads
+        .iter()
+        .filter(|read| matches!(read, Read::Bibliography { .. }))
+        .count();
     let mut fresh: BTreeMap<String, Value> = BTreeMap::new();
     for (field, read) in request.fields.iter().zip(&mut reads) {
         cancel.check()?;
         let Some(set) = &field.set else {
             continue;
         };
+        if *set == FieldSet::Bibliography && bibliographies > 1 {
+            return Ok(Err(FieldsRefusal::SecondBibliography));
+        }
         if matches!(set, FieldSet::Bibliography | FieldSet::EditBibliography(_)) {
             if !matches!(read, Read::Bibliography { .. }) {
                 return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
@@ -643,7 +661,7 @@ fn refresh(
         };
         // A citation beside prose in a note belongs to that sentence in every
         // in-text style, so citations leave their notes only with a note style.
-        if count == 0 && (field.note != 0) != notes && (notes || unstyled || prefs.left_notes) {
+        if count == 0 && !field.fixed && (field.note != 0) != notes && (notes || unstyled || prefs.left_notes) {
             move_fields.push(field.id.clone());
         }
         // A copied citation keeps its own identity.

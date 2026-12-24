@@ -30,6 +30,9 @@ pub(crate) struct DocField {
     pub note: u32,
     pub code: String,
     pub text: String,
+    /// It stands where no note can, such as a caption's frame.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed: bool,
 }
 
 /// The front document's name, its preferences as `(name, value)` pieces, and its fields.
@@ -77,6 +80,7 @@ impl Snapshot {
             text: field.text.clone(),
             note: field.note,
             endnote: field.id.starts_with('e'),
+            fixed: field.fixed,
             set: None,
         })
     }
@@ -386,7 +390,7 @@ pub(crate) enum Outcome {
         written: usize,
         kept: usize,
         /// Those of `kept` whose text the person changed.
-        #[serde(skip)]
+        #[serde(skip_serializing_if = "is_zero")]
         edited: usize,
         changed: usize,
         /// Citations with a reference the current library does not have.
@@ -537,38 +541,34 @@ fn run_steps(
         FieldsApp::Word => code,
         FieldsApp::Libreoffice | FieldsApp::GoogleDocs => code.trim().trim_start_matches("ADDIN "),
     };
-    let notes = if matches!(set, FieldSet::Citation(_) | FieldSet::ResolvedCitation(_)) {
-        // Resolve the new references before Word can change the selection or
-        // add a space. The final formatting still uses the field's actual
-        // position because it can change what the citation style prints.
-        let mut projected = snapshot.clone();
-        let id = "pending-citation";
-        projected.fields.push(DocField {
-            id: id.into(),
-            at: i64::MAX,
-            note: 0,
-            code: code.into(),
-            text: String::new(),
-        });
-        match ask(&projected, Some((id, set.clone())), false) {
-            Ok(answer) => answer.notes,
-            Err(Problem::Refused(reason))
-                if matches!(
-                    reason.as_str(),
-                    "citation" | "locator-not-printed" | "style-cannot-write"
-                ) =>
-            {
-                ask(&snapshot, None, false)?.notes
-            }
-            Err(problem) => return Err(problem),
+    // Resolve the new references, and hear any refusal, before Word can change
+    // the selection or add a space. The final formatting still uses the
+    // field's actual position because it can change what the style prints.
+    let mut projected = snapshot.clone();
+    let id = "pending";
+    projected.fields.push(DocField {
+        id: id.into(),
+        at: i64::MAX,
+        note: 0,
+        code: code.into(),
+        text: String::new(),
+        fixed: false,
+    });
+    let planned = match ask(&projected, Some((id, set.clone())), false) {
+        Err(Problem::Refused(reason))
+            if matches!(
+                reason.as_str(),
+                "citation" | "locator-not-printed" | "style-cannot-write"
+            ) =>
+        {
+            ask(&snapshot, None, false)?
         }
-    } else {
-        false
+        planned => planned?,
     };
     // A new bibliography goes under a heading of its own, as the style names its list.
-    let heading = match set {
-        FieldSet::Bibliography => Some(ask(&snapshot, None, false)?.bibliography_heading),
-        _ => None,
+    let (notes, heading) = match set {
+        FieldSet::Bibliography => (false, Some(planned.bibliography_heading)),
+        _ => (planned.notes, None),
     };
     let id = document.placeholder(code, notes, heading.as_deref())?;
     let written = (|| {

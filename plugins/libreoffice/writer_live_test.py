@@ -1,0 +1,450 @@
+# SPDX-License-Identifier: MIT
+# The add-on's own commands on real documents in a private, headless Writer.
+# Run with a Python that imports UNO and IBIS set to the program to test:
+#   IBIS=/path/to/ibis /usr/bin/python3 plugins/libreoffice/writer_live_test.py
+# It needs no script provider: the menu runs here and drives Writer through UNO,
+# with only its message boxes and dialogs replaced by what a person would see
+# or answer.
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+import types
+import unittest
+from zipfile import ZipFile
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+from writer import office, property_value  # noqa: E402 (writer loads UNO)
+from com.sun.star.uno import Exception as UnoException  # noqa: E402
+from com.sun.star.text.ControlCharacter import PARAGRAPH_BREAK  # noqa: E402
+
+IBIS = os.environ.get("IBIS")
+SOFFICE = "/usr/bin/soffice"
+FILTERS = {".docx": "MS Word 2007 XML", ".odt": "writer8", ".doc": "MS Word 97"}
+
+
+def reference(author, title, year):
+    """What the picker sends for one invented book."""
+    identity = "urn:ibis:" + hashlib.sha256(title.encode()).hexdigest()
+    family, given = author.split(", ")
+    return {"identity": identity, "item_data": json.dumps({
+        "id": identity, "type": "book", "title": title, "publisher": "Imaginary Press",
+        "author": [{"family": family, "given": given}], "issued": {"date-parts": [[year]]}})}
+
+
+VALE = reference("Vale, Avery", "Lanterns of the North", 2024)
+FEN = reference("Fen, Rowan", "Clouds over Hills", 2023)
+
+
+@unittest.skipUnless(IBIS and Path(SOFFICE).exists(), "set IBIS, with LibreOffice installed")
+class WriterLiveTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = cls.enterClassContext(TemporaryDirectory(prefix="ibis-writer-live-"))
+        cls.folder = Path(folder)
+        os.environ.update(IBIS_CONFIG_DIR=str(cls.folder / "ibis"), IBIS_TEST_PROFILE="1")
+        # `setup` writes the add-on, words and all, and hands it to a program that ignores it.
+        subprocess.run([IBIS, "libreoffice", "setup"], check=True, stdout=subprocess.DEVNULL,
+                       env={**os.environ, "IBIS_LIBREOFFICE_PROGRAM": "/bin/true"})
+        oxt = next((cls.folder / "ibis").rglob("ibis.oxt"))
+        cls.requests = oxt.parent / "libreoffice"
+        cls.requests.mkdir(mode=0o700, exist_ok=True)
+        built = types.ModuleType("ibis_build")
+        with ZipFile(oxt) as archive:
+            exec(archive.read("python/pythonpath/ibis_build.py").decode(), built.__dict__)
+        sys.modules["ibis_build"] = built
+        cls.words = built.WORDS
+        profile = (cls.folder / "office").as_uri()
+        cls.desktop, cls.context = cls.enterClassContext(office(SOFFICE, profile))
+
+        python = HERE / "extension" / "python"
+        sys.path.insert(0, str(python))
+        import ibis_files
+        import ibis_session
+        import ibis_writer
+        cls.files, cls.session, cls.writer = ibis_files, ibis_session, ibis_writer
+        cls.menu = types.ModuleType("ibis_menu")
+        cls.menu.XSCRIPTCONTEXT = types.SimpleNamespace(
+            getComponentContext=lambda: cls.context, getDocument=lambda: cls.document, getDesktop=lambda: cls.desktop)
+        exec(compile((python / "ibis.py").read_text("utf-8"), "ibis.py", "exec"), cls.menu.__dict__)
+        cls.serial = 0
+
+    def setUp(self):
+        self.said, self.answer, self.yes = [], None, False
+
+        def message_box(_context, _document, text, question=False):
+            self.said.append(text)
+            return self.menu.YES if question and self.yes else None
+
+        self.menu.message_box = self.files.message_box = message_box
+        self.menu.dialog = lambda title, entries=None, **_: (
+            next(index for index, name in enumerate(entries) if name == self.answer) if entries else self.answer)
+        self.open("private:factory/swriter")
+
+    def tearDown(self):
+        self.document.setModified(False)
+        self.document.close(True)
+
+    def open(self, url):
+        type(self).document = self.desktop.loadComponentFromURL(url, "_blank", 0, ())
+        self.body = self.document.getText()
+
+    def save_as(self, name):
+        path = self.folder / name
+        self.document.storeAsURL(path.as_uri(), (property_value("FilterName", FILTERS[path.suffix]),))
+        return path
+
+    def view(self):
+        return self.document.getCurrentController().getViewCursor()
+
+    def type(self, text):
+        self.body.insertString(self.body.getEnd(), text, False)
+        self.view().gotoRange(self.body.getEnd(), False)
+
+    def cite(self, *references):
+        type(self).serial += 1
+        token = str(self.serial).zfill(32)
+        request = self.requests / "request.json"
+        request.touch(mode=0o600)
+        request.write_text(json.dumps({"token": token, "sent": int(time.time()), "citation": {
+            "style": "apa", "references": references}}))
+        return self.command("insert", token)
+
+    def command(self, name, *args):
+        """Runs one command of the Ibis menu; what it said."""
+        self.said.clear()
+        raised = None  # unittest cannot show an error of UNO's.
+        try:
+            getattr(self.menu, name)(*args)
+        except UnoException as error:
+            raised = f"{name} raised {type(error).__name__}: {error.Message}"
+        if raised:
+            self.fail(raised)
+        return list(self.said)
+
+    def restyle(self, style):
+        self.answer = style
+        return self.command("restyle")
+
+    def dispatch(self, command, **options):
+        self.context.ServiceManager.createInstanceWithContext(
+            "com.sun.star.frame.DispatchHelper", self.context).executeDispatch(
+                self.document.getCurrentController().getFrame(), command, "", 0,
+                tuple(property_value(name, value) for name, value in options.items()))
+
+    def mark(self, index=0):
+        return self.document.getReferenceMarks().getByIndex(index).getAnchor()
+
+    def within(self, anchor, start, length=0):
+        cursor = anchor.getText().createTextCursorByRange(anchor.getStart())
+        cursor.goRight(start, False)
+        cursor.goRight(length, True)
+        return cursor
+
+    def listed(self):
+        return self.document.getTextSections().getByIndex(0).getAnchor().getString()
+
+    def caption(self, text):
+        """A caption's frame that ends in a citation, as a Word file or a paste brings one."""
+        frame = self.document.createInstance("com.sun.star.text.TextFrame")
+        self.body.insertTextContent(self.body.getEnd(), frame, False)
+        frame.setString(text)
+        name = self.document.getReferenceMarks().getByIndex(0).Name
+        cursor = frame.createTextCursorByRange(frame.getEnd())
+        cursor.setString("(Vale, 2024)")
+        self.writer.Writer(self.document).attach(cursor, name[:-10] + "0123456789", False)
+        self.view().gotoRange(self.body.getEnd(), False)
+
+    def comments(self):
+        return [field.Content for field in self.writer.iterate(self.document.getTextFields())
+                if field.supportsService("com.sun.star.text.textfield.Annotation")]
+
+    def comment(self, cursor, content):
+        comment = self.document.createInstance("com.sun.star.text.textfield.Annotation")
+        comment.Author, comment.Content = "Invented Supervisor", content
+        cursor.getText().insertTextContent(cursor, comment, True)
+
+    def shown(self):
+        """The body's text, with what is marked as deleted in brackets."""
+        out, deleted = "", False
+        for portion in self.writer.everything(self.document):
+            if portion.TextPortionType == "Redline" and portion.RedlineType == "Delete":
+                deleted = portion.IsStart
+                out += "[" if deleted else "]"
+            out += portion.String
+        return out
+
+    # A citation in a caption's frame or a header.
+
+    def test_a_citation_in_a_caption_leaves_refresh_working(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.caption("Figure 1. Source: ")
+        self.assertEqual(self.command("refresh"), [])
+
+    def test_a_citation_in_a_caption_does_not_cost_the_word_file_the_others(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.caption("Figure 1. Source: ")
+        path = self.save_as("caption.docx")
+        self.files.saving(self.context, self.document)  # As the jobs of Jobs.xcu do at Ctrl+S.
+        self.document.store()
+        self.files.saved(self.context, self.document)
+        self.assertGreater(ZipFile(path).read("word/document.xml").count(b"ZOTERO_ITEM"), 0, self.said)
+        # Opened again, the caption's frame is a shape with a text.
+        self.document.close(True)
+        self.open(path.as_uri())
+        self.files.shown(self.context, self.document)
+        self.assertEqual(len(self.names()), 2)
+        self.assertEqual(self.restyle("MLA"), [])
+        caption, = self.writer.boxes(self.document.getDrawPage())
+        self.assertEqual(caption.getString(), "Figure 1. Source: (Vale)")
+
+    # A command with the cursor in a field.
+
+    def test_a_second_bibliography_leaves_the_first_alive(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.command("add_bibliography")
+        before = self.body.getString()
+        self.assertTrue(self.command("add_bibliography"))
+        self.assertEqual(self.body.getString(), before)
+        self.view().gotoRange(self.body.getStart(), False)
+        self.assertEqual(self.cite(FEN), [])
+        self.assertIn("Clouds over Hills", self.listed())
+
+    def test_citing_with_the_cursor_in_a_citation_keeps_that_citation_whole(self):
+        for place in (5, 7):  # In a word, where the space goes in first, and after a space.
+            with self.subTest(place=place):
+                self.body.setString("")
+                self.type("Claim.")
+                self.cite(VALE)
+                self.view().gotoRange(self.within(self.mark(), place), False)
+                self.cite(FEN)
+                self.assertIn("(Vale, 2024)", self.body.getString())
+
+    def test_citing_right_after_a_moved_citation(self):
+        self.type("Claim. ")
+        self.cite(VALE)
+        self.view().gotoRange(self.mark(), False)
+        self.dispatch(".uno:Cut")
+        self.dispatch(".uno:Paste")
+        self.assertEqual(self.cite(FEN), [])
+        self.assertEqual(self.body.getString(), "Claim. (Vale, 2024) (Fen, 2023)")
+
+    def test_words_typed_after_a_moved_citation_are_not_part_of_it(self):
+        self.type("Claim. ")
+        self.cite(VALE)
+        self.view().gotoRange(self.mark(), False)
+        self.dispatch(".uno:Cut")
+        self.dispatch(".uno:Paste")
+        self.dispatch(".uno:InsertText", Text=" as shown.")
+        self.assertEqual(self.restyle("MLA"), [])
+        self.assertEqual(self.body.getString(), "Claim. (Vale) as shown.")
+
+    # A document under review.
+
+    def test_a_citation_marked_as_deleted_stays_deleted(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" as shown.")
+        self.document.RecordChanges = True
+        self.body.createTextCursorByRange(self.mark()).setString("")
+        self.assertEqual(self.shown(), "Claim. [(Vale, 2024)] as shown.")
+        self.assertEqual(self.restyle("MLA"), [])
+        self.assertEqual(self.shown(), "Claim. [(Vale)] as shown.")
+
+    def test_a_comment_on_a_citation_stays(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" as shown.")
+        self.comment(self.within(self.mark(), 1, 4), "Which edition?")
+        self.cite(FEN)
+        both = self.within(self.mark(), 1, 4)
+        both.gotoRange(self.body.getEnd(), True)
+        both.goLeft(3, True)
+        self.comment(both, "Say this once.")
+        self.assertEqual(self.restyle("MLA"), [])
+        self.assertEqual(self.body.getString(), "Claim. (Vale) as shown. (Fen)")
+        self.assertEqual(sorted(self.comments()), ["Say this once.", "Which edition?"])
+
+    def test_a_comment_on_a_bibliography_entry_stays(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.command("add_bibliography")
+        self.comment(self.within(self.document.getTextSections().getByIndex(0).getAnchor(), 0, 4), "Wrong year?")
+        self.view().gotoRange(self.body.getStart(), False)
+        self.assertEqual(self.cite(FEN), [])
+        self.assertEqual(self.comments(), ["Wrong year?"])
+
+    # What the person is told.
+
+    def test_a_bibliography_kept_as_edited_is_named(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.command("add_bibliography")
+        self.within(self.document.getTextSections().getByIndex(0).getAnchor(), 4).setString("!")
+        self.view().gotoRange(self.body.getStart(), False)
+        told = self.cite(FEN) + self.command("refresh")
+        self.assertNotIn("Clouds over Hills", self.listed())
+        self.assertEqual(told, [self.words["kept-edited"], self.words["restore-edited"]])
+        self.yes = True
+        self.assertEqual(self.command("refresh"), [self.words["restore-edited"]])
+        self.assertIn("Clouds over Hills", self.listed())
+        self.assertNotIn("!", self.listed())
+        self.assertEqual(self.command("refresh"), [])
+
+    def test_saving_an_old_word_file_says_its_citations_are_plain_text(self):
+        self.type("Claim.")
+        path = self.save_as("old.doc")
+        self.document.close(True)
+        self.open(path.as_uri())
+        self.view().gotoRange(self.body.getEnd(), False)
+        self.assertEqual(self.cite(VALE), [])
+        self.said.clear()
+        self.files.saving(self.context, self.document)  # As the jobs of Jobs.xcu do at Ctrl+S.
+        self.document.store()
+        self.files.saved(self.context, self.document)
+        self.assertEqual(self.said, [self.words["format-plain"]])
+
+    def test_the_time_a_person_takes_in_a_dialog_is_not_counted(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.view().gotoRange(self.within(self.mark(), 3), False)
+
+        def looking_up_the_page(*_, **__):
+            time.sleep(3)
+            return "41"
+
+        self.menu.dialog = looking_up_the_page
+        deadline, self.session.DEADLINE = self.session.DEADLINE, 2
+        self.addCleanup(setattr, self.session, "DEADLINE", deadline)
+        self.assertEqual(self.command("locator"), [])
+        self.assertEqual(self.mark().getString(), "(Vale, 2024, p. 41)")
+
+    def test_editing_away_from_a_citation_does_not_ask_for_the_main_text(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" More words in the main text.")
+        self.assertNotEqual(self.command("locator"), [self.words["selection"]])
+
+    def test_a_command_with_a_frame_selected_gives_a_message(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        frame = self.document.createInstance("com.sun.star.text.TextFrame")
+        self.body.insertTextContent(self.body.getEnd(), frame, False)
+        self.document.getCurrentController().select(frame)
+        self.command("refresh")  # Raises: LibreOffice then shows the Python traceback.
+
+    def test_a_copied_citation_is_not_lost_without_a_word(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.view().gotoRange(self.mark(), False)
+        self.dispatch(".uno:Copy")
+        self.body.insertControlCharacter(self.body.getEnd(), PARAGRAPH_BREAK, False)
+        self.type("The same claim ")
+        self.dispatch(".uno:Paste")
+        self.command("add_bibliography")
+        first = self.body.createTextCursor()  # The sentence is now said later instead.
+        first.gotoStart(False)
+        first.gotoEndOfParagraph(True)
+        first.setString("")
+        told = self.command("refresh")
+        self.assertIn("(Vale, 2024)", self.body.getString())
+        self.assertTrue(told or "Lanterns" in self.listed(),
+                        "the citation is plain text, and its reference left the bibliography")
+
+    # A thesis is more than one row of paragraphs.
+
+    def table(self):
+        table = self.document.createInstance("com.sun.star.text.TextTable")
+        table.initialize(1, 2)
+        self.body.insertTextContent(self.body.getEnd(), table, False)
+        return table.getCellByName("B1")
+
+    def names(self):
+        return self.document.getReferenceMarks().getElementNames()
+
+    def test_a_table_takes_citations_in_the_order_of_the_text(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        cell = self.table()
+        self.view().gotoRange(cell.getEnd(), False)
+        self.assertEqual(self.cite(FEN), [])
+        self.assertEqual(cell.getString(), "(Fen, 2023)")
+        self.view().gotoRange(self.body.getEnd(), False)
+        self.assertEqual(self.cite(VALE), [])
+        self.assertEqual([field["text"] for field in self.writer.Writer(self.document).read()["fields"]],
+                         ["(Vale, 2024)", "(Fen, 2023)", "(Vale, 2024)"])
+        self.assertEqual(self.restyle("Chicago (notes)"), [])
+        self.assertEqual(self.document.getFootnotes().getCount(), 3)
+        self.assertEqual(self.restyle("APA"), [])
+        self.assertEqual(cell.getString(), "(Fen, 2023)")
+
+    def test_a_caption_and_a_header_keep_their_citation_in_a_style_with_notes(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.caption("Figure 1. Source: ")
+        style = self.document.getStyleFamilies().getByName("PageStyles").getByName("Standard")
+        style.HeaderIsOn = True
+        header = style.HeaderText
+        name = self.names()[0]
+        cursor = header.createTextCursorByRange(header.getEnd())
+        cursor.setString("(Vale, 2024)")
+        self.writer.Writer(self.document).attach(cursor, name[:-10] + "9876543210", False)
+        self.assertEqual(self.restyle("Chicago (notes)"), [])
+        self.assertEqual(self.document.getFootnotes().getCount(), 1)
+        self.assertIn("Vale", header.getString())
+        self.assertIn("Vale", self.document.getTextFrames().getByIndex(0).getString())
+        self.assertEqual(self.restyle("APA"), [])
+        self.assertEqual(self.body.getString().strip(), "Claim. (Vale, 2024)")
+        self.assertEqual(header.getString(), "(Vale, 2024)")
+
+    def test_review_marks_go_into_notes_and_back(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" as shown.")
+        self.comment(self.within(self.mark(), 0, 12), "Which edition?")
+        self.document.RecordChanges = True
+        self.body.createTextCursorByRange(self.mark()).setString("")
+        self.document.RecordChanges = False
+        self.assertEqual(self.restyle("Chicago (notes)"), [])
+        self.assertEqual(self.document.getFootnotes().getCount(), 1)
+        self.assertEqual(self.comments(), ["Which edition?"])
+        self.assertIn("[", self.shown())
+        self.assertEqual(self.restyle("APA"), [])
+        self.assertEqual(self.comments(), ["Which edition?"])
+        self.assertEqual(self.shown(), "Claim. [(Vale, 2024)] as shown.")
+
+    def test_a_table_of_figures_is_not_a_copied_citation(self):
+        self.type("Figure 1. Source: ")
+        self.cite(VALE)
+        self.body.insertControlCharacter(self.body.getEnd(), PARAGRAPH_BREAK, False)
+        index = self.document.createInstance("com.sun.star.text.UserIndex")
+        self.body.insertTextContent(self.body.getEnd(), index, False)
+        index.IsProtected = False
+        index.getAnchor().setString("Figure 1. Source: (Vale, 2024) 1")
+        self.command("refresh")
+        self.assertEqual(self.command("refresh"), [])
+        self.assertEqual(len(self.names()), 1)
+
+    def test_one_undo_takes_back_a_copy_made_live(self):
+        self.type("Claim.")
+        self.cite(VALE)
+        self.type(" And so (Vale, 2024).")
+        before = self.body.getString()
+        self.assertEqual(self.restyle("MLA"), [])
+        self.assertEqual(self.body.getString(), "Claim. (Vale) And so (Vale).")
+        self.dispatch(".uno:Undo")
+        self.assertEqual(self.body.getString(), before)
+        self.assertEqual(len(self.names()), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

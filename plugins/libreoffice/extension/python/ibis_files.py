@@ -8,7 +8,7 @@ from com.sun.star.document import XDocumentEventListener
 from com.sun.star.lang import XServiceInfo
 from com.sun.star.task import XJob
 from ibis_build import FORMATS, WORDS
-from ibis_session import Lent, message_box, run
+from ibis_session import Lent, message_box, once, run
 from ibis_writer import Writer, from_word, has_marks, says_marks
 
 NAME = "org.ibiscite.ibis.Files"
@@ -21,11 +21,13 @@ def shown(context, document):
         return
     # Opening is no change of the person's to save or undo.
     modified = document.isModified()
-    run(Writer(document), "to-writer")
+    _, failed = run(Writer(document), "to-writer")
     document.getUndoManager().clear()
     document.setModified(modified)
     if not modified:
         document.addDocumentEventListener(FirstLayout())
+    if failed:
+        message_box(context, document, WORDS["file-kept"])
 
 
 class FirstLayout(unohelper.Base, XDocumentEventListener):
@@ -49,6 +51,9 @@ def saving(context, document):
 def saved(context, document, modified=False):
     held = lent.pop(document.RuntimeUID, None)
     if held is None:
+        # Said when the person chose the format too, but not for a file that came in it.
+        if not modified and format_of(document) is None and has_marks(document) and once(document, "format-plain"):
+            message_box(context, document, WORDS["format-plain"])
         return
     held.give_back(modified)
     if held.failed and not modified:
@@ -61,9 +66,13 @@ def saved_as(context, document):
     if kept == "word" and says_marks(document):
         document.store()
     elif kept == "writer" and from_word(document):
-        run(Writer(document), "to-writer", title=WORDS["step-refresh"])
-        document.store()
+        _, failed = run(Writer(document), "to-writer", title=WORDS["step-refresh"])
+        if failed:
+            message_box(context, document, WORDS["file-kept"])
+        else:
+            document.store()
     elif kept is None and (has_marks(document) or from_word(document)):
+        once(document, "format-plain")
         message_box(context, document, WORDS["format-plain"])
 
 

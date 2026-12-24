@@ -55,6 +55,7 @@ fn field(id: &str, note: u32, set: Option<FieldSet>) -> Field {
         text: String::new(),
         note,
         endnote: false,
+        fixed: false,
         set,
     }
 }
@@ -1984,4 +1985,35 @@ fn an_address_that_two_works_go_by_is_no_answer() {
             );
         }
     }
+}
+
+#[test]
+fn a_document_has_one_bibliography() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = numbered(&engine, &["vale2024"]);
+    let mut second = request.fields[1].clone();
+    second.id = "second".into();
+    second.code = String::new();
+    second.text = String::new();
+    second.set = Some(FieldSet::Bibliography);
+    request.fields.push(second);
+    assert_eq!(refused(&engine, &request), FieldsRefusal::SecondBibliography);
+    // A document that has two already is still refreshed.
+    let first = request.fields[1].clone();
+    request.fields[2] = Field {
+        id: "second".into(),
+        ..first
+    };
+    answer(&engine, &request);
+}
+
+#[test]
+fn a_citation_that_can_not_have_a_note_stays_where_it_is() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = numbered(&engine, &["vale2024", "vale2024"]);
+    request.fields[1].fixed = true;
+    request.style = Some("chicago-notes-bibliography".into());
+    let restyled = answer(&engine, &request);
+    assert_eq!(restyled.move_fields, [request.fields[0].id.clone()]);
+    assert!(restyled.edits.iter().any(|edit| edit.id == request.fields[1].id));
 }

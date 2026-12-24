@@ -30981,6 +30981,10 @@
                 "description": "The note is an endnote.",
                 "type": "boolean"
               },
+              "fixed": {
+                "description": "It stands where no note can, as in a header or a caption's frame, so\nit stays in the text in every style.",
+                "type": "boolean"
+              },
               "id": {
                 "description": "The client's name for the field, echoed in its edit.",
                 "type": "string"
@@ -31733,6 +31737,19 @@
                 "required": [
                   "reason",
                   "detail"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The document has a bibliography, and one list serves all of it.",
+                "properties": {
+                  "reason": {
+                    "const": "second-bibliography",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
                 ],
                 "type": "object"
               },
@@ -36626,6 +36643,19 @@
                 "required": [
                   "reason",
                   "detail"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The document has a bibliography, and one list serves all of it.",
+                "properties": {
+                  "reason": {
+                    "const": "second-bibliography",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
                 ],
                 "type": "object"
               },

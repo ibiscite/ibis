@@ -37,6 +37,14 @@ test("the add-on's own side of a stopped edit", { skip: !office && "LibreOffice 
   assert.equal(result.status, 0, result.stderr);
 });
 
+test("the add-on's commands on documents a person makes", {
+  skip: !office ? "LibreOffice with Python UNO is absent" : process.platform !== "linux" && "LibreOffice is where Linux has it",
+}, () => {
+  const result = spawnSync(office.python, ["-W", "ignore", fileURLToPath(new URL("writer_live_test.py", import.meta.url))],
+    { encoding: "utf8", timeout: 300_000 });
+  assert.equal(result.status, 0, result.stderr);
+});
+
 function citation(field) {
   const match = /^ZOTERO_ITEM CSL_CITATION (\{.*\}) RND[\da-zA-Z]+$/u.exec(field.code);
   assert.ok(match);

@@ -109,6 +109,7 @@ impl Document for Paper {
                 },
                 code: code.clone(),
                 text: text.clone(),
+                fixed: false,
             })
             .collect();
         Ok(Snapshot {

@@ -27,8 +27,10 @@ class WriterAdapterTest(unittest.TestCase):
         self.view.getEnd.return_value = 5
         self.story.compareRegionStarts.side_effect = lambda left, right: left - right
         self.writer = Writer(self.document, live=True)
-        self.writer.word = []  # Looking for them in a mock document never ends.
+        # Looking over a mock document never ends.
+        self.writer.survey = SimpleNamespace(word=[], plain=[], tracked=set(), shown={}, commented=set())
         self.writer.place = Mock(return_value="b1")
+        self.writer.way = Mock(return_value=([()], False))
         self.document.isReadonly.return_value = False
         self.writer.read()
 
