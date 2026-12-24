@@ -557,6 +557,10 @@ class LibraryPage:
     def chosen(self, citation):
         wait_for(lambda: shows([text.translate(ISOLATES) for text in self.shown()], citation), f"the preview shows {citation}")
 
+    def told(self, message):
+        wait_for(lambda: shows([text.translate(ISOLATES) for text in self.shown()], message.translate(ISOLATES)),
+                 f"the picker says {message}")
+
     def cited(self, seconds=15):
         return until(lambda: (text := self.native.clipboard()) != CLIPBOARD_SENTINEL and text, seconds=seconds)
 

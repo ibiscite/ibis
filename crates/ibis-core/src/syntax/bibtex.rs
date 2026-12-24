@@ -105,6 +105,11 @@ pub(super) fn write_entry(out: &mut impl Write, key: &str, fields: &CitableField
                     }
                     out.write_all(b"},\n")?;
                 }
+                Value::String(text) if csl == "page" => {
+                    write!(out, "  {bib} = {{")?;
+                    pages(out, text, classic)?;
+                    out.write_all(b"},\n")?;
+                }
                 Value::String(text) => field(out, bib, text, classic)?,
                 Value::Number(number) => field(out, bib, &number.to_string(), classic)?,
                 _ => {}
@@ -314,13 +319,32 @@ fn field(out: &mut impl Write, name: &str, text: &str, classic: bool) -> io::Res
     out.write_all(b"},\n")
 }
 
+/// Page ranges take TeX's own range dash, `43--50`. Other text stays as it is.
+fn pages(out: &mut impl Write, text: &str, classic: bool) -> io::Result<()> {
+    for (i, part) in text.split(',').enumerate() {
+        if i > 0 {
+            out.write_all(b",")?;
+        }
+        let Some((start, end)) = crate::ris::page_range(part) else {
+            escape(out, part, classic)?;
+            continue;
+        };
+        let space = if i > 0 { " " } else { "" };
+        write!(out, "{space}{start}--{end}")?;
+    }
+    Ok(())
+}
+
 fn verbatim(out: &mut impl Write, value: &Verbatim) -> io::Result<()> {
     out.write_all(value.as_str().as_bytes())
 }
 
 /// `classic` writes characters outside ASCII as TeX commands, for BibTeX and pdfLaTeX.
 fn escape(out: &mut impl Write, text: &str, classic: bool) -> io::Result<()> {
+    let mut last = ' ';
     for c in text.chars() {
+        let repeated = c == last;
+        last = c;
         match c {
             '\\' => out.write_all(b"\\textbackslash{}")?,
             '{' => out.write_all(b"\\textbraceleft{}")?,
@@ -328,8 +352,8 @@ fn escape(out: &mut impl Write, text: &str, classic: bool) -> io::Result<()> {
             '~' => out.write_all(b"\\textasciitilde{}")?,
             '^' => out.write_all(b"\\textasciicircum{}")?,
             '#' | '$' | '%' | '&' | '_' => write!(out, "\\{c}")?,
-            '-' => out.write_all(b"{-}")?,
-            '\'' => out.write_all(b"\\textquotesingle{}")?,
+            // TeX draws two in a row as a dash or a quotation mark. One alone is itself.
+            '-' | '\'' if repeated => write!(out, "{{{c}}}")?,
             '`' => out.write_all(b"\\textasciigrave{}")?,
             // Control characters have no bibliographic meaning and must not
             // create a new physical entry or TeX input line.
@@ -358,13 +382,7 @@ fn rich(out: &mut impl Write, parts: &[TextPart], classic: bool) -> io::Result<(
     for part in parts {
         let TextPart::Markup(tag) = part else {
             if let TextPart::Text(text) = part {
-                for c in text.chars() {
-                    if c == '-' {
-                        out.write_all(b"\\mbox{-}")?;
-                    } else {
-                        escape(out, c.encode_utf8(&mut [0; 4]), classic)?;
-                    }
-                }
+                escape(out, text, classic)?;
             }
             continue;
         };

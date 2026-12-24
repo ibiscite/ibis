@@ -13,7 +13,7 @@ export const deadlineMs = {
   "dead-link-check": 10000,
   "entry": 10000,
   "export-bib": 20000,
-  "fields": 20000,
+  "fields": 900000,
   "find": 10000,
   "format": 10000,
   "highlights": 10000,

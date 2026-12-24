@@ -8,6 +8,7 @@ mod readiness;
 mod shell_replies;
 #[cfg(target_os = "linux")]
 mod stopped;
+mod together;
 
 use ibis::daemon::{Connection, Endpoint};
 use ibis_engine::actions::{ActionId, Route};
@@ -2465,7 +2466,7 @@ fn intake_ignores_the_doi_of_a_cited_work_and_never_attaches_a_paper_twice() {
     let both = save(&review, json!({"index":0,"choice":"both"}));
     assert_eq!(run(&mut engine, both)["review"], Value::Null, "saved, not asked again");
 
-    // Two papers that fit one saved reference: only the first is offered for it.
+    // Two papers that fit one saved reference: only a person knows which it is.
     let vague = "@article{vague,title={Invented tides},author={Reed, Ana},year={2026}}";
     let review = run(&mut engine, read(json!([]), vague));
     run(&mut engine, save(&review, json!({"index":0})));
@@ -2477,7 +2478,7 @@ fn intake_ignores_the_doi_of_a_cited_work_and_never_attaches_a_paper_twice() {
         .unwrap()
         .iter()
         .map(|row| &row["state"]);
-    assert_eq!(states.collect::<Vec<_>>(), ["selected", "available"], "{review}");
+    assert_eq!(states.collect::<Vec<_>>(), ["available", "available"], "{review}");
 
     let bytes = std::fs::read(&paper).unwrap();
     std::fs::remove_file(&paper).unwrap();

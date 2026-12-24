@@ -2025,7 +2025,8 @@ Apps can propose references by default. Turn this off per app in
 you to choose **Add** in Ibis, even when Online actions finds a catalogue
 match. Choose **Don’t Add** to decline. MCP cannot approve a request,
 edit an item or remove one. Ibis checks permission and duplicates again
-when you confirm.
+when you confirm. If the library can’t be written then, the request stays
+for you to try again.
 
 | Tool | Input and result |
 | --- | --- |

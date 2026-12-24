@@ -24,7 +24,7 @@ let publicDeadlines: [String: Int] = [
     "dead-link-check": 10000,
     "entry": 10000,
     "export-bib": 20000,
-    "fields": 20000,
+    "fields": 900000,
     "find": 10000,
     "format": 10000,
     "highlights": 10000,
@@ -4110,6 +4110,7 @@ struct PickerEntry: Codable, Hashable, Sendable {
     let added: Bool
     let details: PickerDetails
     let editTarget: PickerEditTarget
+    let locatorKind: LocatorTerm
     let note: String?
     let row: PickerRow
 
@@ -4117,6 +4118,7 @@ struct PickerEntry: Codable, Hashable, Sendable {
         case added = "added"
         case details = "details"
         case editTarget = "edit_target"
+        case locatorKind = "locator_kind"
         case note = "note"
         case row = "row"
     }
@@ -8527,6 +8529,7 @@ enum WordRefusal: String, Codable, Hashable, Sendable {
     case citation = "citation"
     case locator = "locator"
     case style = "style"
+    case tooLarge = "too-large"
     case failed = "failed"
 }
 

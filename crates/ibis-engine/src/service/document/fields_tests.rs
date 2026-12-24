@@ -682,9 +682,9 @@ fn a_restyle_answers_for_the_document_as_its_moves_leave_it() {
 }
 
 #[test]
-fn too_many_new_references_are_refused_before_any_is_looked_up() {
-    let (engine, _folder) = open(None);
-    let request = FieldsRequest {
+fn a_document_may_cite_more_than_one_selection_can_and_too_many_are_refused_before_any_is_looked_up() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let request = |key: &str, count: usize| FieldsRequest {
         adopt_zotero: false,
         current_library: false,
         app: FieldsApp::Word,
@@ -693,13 +693,27 @@ fn too_many_new_references_are_refused_before_any_is_looked_up() {
         places: None,
         fields: (0..2)
             .map(|index| {
-                let cites = (0..501).map(|_| cite("absent", None)).collect();
+                let cites = (0..count).map(|_| cite(key, None)).collect();
                 field(&format!("c{index}"), 0, Some(FieldSet::Citation(cites)))
             })
             .collect(),
     };
-    let failure = engine.document_fields(&request, &Cancellation::default()).unwrap_err();
-    assert_eq!(failure.citation_error, Some(CitationError::TooManyItems));
+    assert_eq!(answer(&engine, &request("vale2024", 501)).edits.len(), 2);
+    assert_eq!(refused(&engine, &request("absent", 10_001)), FieldsRefusal::TooLarge);
+
+    // Those already there count too.
+    let mut full = request("vale2024", 5);
+    let first = answer(&engine, &full);
+    apply(&mut full, &first);
+    let there = full.fields[0].clone();
+    full.fields = (0..4_000)
+        .map(|index| Field {
+            id: format!("c{index}"),
+            ..there.clone()
+        })
+        .chain([field("new", 0, Some(FieldSet::Citation(vec![cite("absent", None)])))])
+        .collect();
+    assert_eq!(refused(&engine, &full), FieldsRefusal::TooLarge);
 }
 
 #[test]
@@ -772,34 +786,6 @@ fn note_placement_and_kind_survive_a_restyle_and_prefs_must_parse() {
         request.prefs = Some(broken);
         assert_eq!(refused(&engine, &request), FieldsRefusal::UnreadablePrefs);
     }
-}
-
-#[test]
-fn the_item_limit_counts_the_citations_already_there() {
-    let (engine, _folder) = open(Some(LIBRARY));
-    let mut request = FieldsRequest {
-        adopt_zotero: false,
-        current_library: false,
-        app: FieldsApp::Word,
-        prefs: None,
-        style: Some("apa".into()),
-        places: None,
-        fields: vec![field("old", 0, Some(FieldSet::Citation(vec![cite("vale2024", None)])))],
-    };
-    let first = answer(&engine, &request);
-    apply(&mut request, &first);
-    let one = request.fields[0].clone();
-    request.fields = (0..1000)
-        .map(|index| Field {
-            id: format!("c{index}"),
-            ..one.clone()
-        })
-        .collect();
-    request
-        .fields
-        .push(field("new", 0, Some(FieldSet::Citation(vec![cite("absent", None)]))));
-    let failure = engine.document_fields(&request, &Cancellation::default()).unwrap_err();
-    assert_eq!(failure.citation_error, Some(CitationError::TooManyItems));
 }
 
 #[test]

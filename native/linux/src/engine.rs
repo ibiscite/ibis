@@ -279,10 +279,6 @@ impl Stream {
                 .request_settings_change(&SettingsChangeRequest::PauseAi { paused })
                 .map(Box::new)
                 .map(Reply::Settings),
-            Turn::UndoReset(token) => self
-                .request_settings_change(&SettingsChangeRequest::UndoReset { token })
-                .map(Box::new)
-                .map(Reply::Settings),
             Turn::InputUsed(action, mouse) => self.act(&PickerIntent::InputUsed { action, mouse }),
             Turn::NoticeShown(opening, prompt) => self.act(&PickerIntent::NoticeFeedback {
                 opening,
@@ -295,11 +291,13 @@ impl Stream {
                 self.previous_zotero = result.previous_nightly_zotero.is_some();
                 Ok(Reply::Settings(Box::new(result)))
             }
-            Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::RestoreNightly => {
+            // Undo can bring back another library, so the picker opens it here too.
+            Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::RestoreNightly | Turn::UndoReset(_) => {
                 let request = match turn {
                     Turn::ChooseLibrary(file) => SettingsChangeRequest::ChooseFile { file },
                     Turn::ChooseZotero => SettingsChangeRequest::ChooseZotero {},
                     Turn::RestoreNightly => SettingsChangeRequest::RestoreNightly {},
+                    Turn::UndoReset(token) => SettingsChangeRequest::UndoReset { token },
                     _ => unreachable!(),
                 };
                 let saved = self.request_settings_change(&request)?;

@@ -127,5 +127,5 @@ test("citations stay live between Word files and Writer", { skip, timeout: 600_0
 
   // Whether the window was held and changes were tracked: in both steps of a change that fails, then after it.
   const during = [true, false];
-  assert.deepEqual(said.waits, [[during, during, [false, true], during, during, [true, true], [false, true]], true]);
+  assert.deepEqual(said.waits, [[during, during, [false, true], during, during, [true, true], [false, true]], true, true, null, false]);
 });

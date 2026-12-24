@@ -210,6 +210,33 @@ fn an_undo_in_a_bib_file() {
     .holds();
 }
 
+fn obsidian(home: &Home, mut command: Command, action: &str) -> Command {
+    let folder = |name: &str| home.0.path().join(name);
+    command.args(["--json", "obsidian", "--obsidian-profile"]);
+    command.arg(folder("profile")).arg(action);
+    if action != "status" {
+        command.arg("--vault").arg(folder("Notes"));
+    }
+    command
+}
+
+#[test]
+fn the_plugin_set_up_in_an_obsidian_vault() {
+    Save {
+        arrange: |home| {
+            std::fs::create_dir_all(home.0.path().join("Notes/.obsidian")).unwrap();
+            String::new()
+        },
+        save: |home, _, command| run(obsidian(home, command, "setup")),
+        look: |home| {
+            let said = obsidian(home, alone(home), "status").output().unwrap().stdout;
+            let status: Value = serde_json::from_slice(&said).unwrap();
+            status["vaults"][0]["enabled"] == true
+        },
+    }
+    .holds();
+}
+
 /// A change in the Library window, by an engine of its own. When Ibis shows what it
 /// read first, everything it ticked is saved.
 fn change(home: &Home, mut command: Command, change: &Value) -> Answer {
@@ -358,6 +385,33 @@ fn set_appearance(home: &Home, value: &str) {
     let mut set = alone(home);
     set.args(["settings", "set", "appearance", value]);
     assert_eq!(run(set), Answer::Saved);
+}
+
+/// Someone edits the settings file by hand while Ibis waits for a busy disk
+/// with its own change ready.
+#[test]
+fn an_edit_of_the_settings_file_during_a_save_is_never_replaced() {
+    let home = Home::new();
+    set_appearance(&home, "light");
+    let folder = home.config().join(PICKER_PROFILE);
+    let mut ours = alone(&home);
+    let mut ours = ours
+        .args(["settings", "set", "appearance", "dark"])
+        .env("IBIS_TEST_SLOW_DISK", "settings.json")
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_for("the change to be ready", READINESS_TIMEOUT, || {
+        let ready = folder.join("settings.json.tmp-1").exists();
+        ready.then_some(()).ok_or("not yet")
+    })
+    .unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    let file = folder.join("settings.json");
+    let theirs = std::fs::read_to_string(&file).unwrap().replace("light", "system");
+    std::fs::write(&file, &theirs).unwrap();
+    assert!(!ours.wait().unwrap().success(), "Ibis said it saved");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
 }
 
 const BACKUP: Save<String> = Save {
