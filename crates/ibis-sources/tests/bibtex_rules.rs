@@ -490,10 +490,10 @@ fn editing_a_literal_preserves_comments_macro_epochs_and_duplicate_neighbours() 
         let edited = entry.edited(&[("note", Some("{New}".into()))]);
         assert_eq!(edited, text.replace("{Old {nested}}", "{New}"));
         let loaded = load(&edited);
-        assert_eq!(keys(&loaded), ["earlier", "target"]);
+        assert_eq!(keys(&loaded), ["dup", "earlier", "target"]);
         assert_eq!(plain(&loaded, "earlier", "title").as_deref(), Some("First"));
         assert_eq!(plain(&loaded, "target", "title").as_deref(), Some("Second title"));
-        assert_eq!(warned_at(&loaded, WarningCode::DuplicateKey, 8), 1);
-        assert_eq!(warned_at(&loaded, WarningCode::DuplicateKey, 9), 1);
+        assert_eq!(warned_at(&loaded, WarningCode::RepeatedKey, 8), 0);
+        assert_eq!(warned_at(&loaded, WarningCode::RepeatedKey, 9), 1);
     }
 }

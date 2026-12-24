@@ -10,8 +10,10 @@ or the start of its failure and where the rest is. A tree that already passed
 is not checked again. GitHub runs every test, so the slow ones run here only
 when the change is in their area.
 
---quick is what a push runs: no app, and only the tests nearest the change and
-those that compare the whole repository with a list.
+--quick leaves out the apps, and runs only the tests nearest the change and
+those that compare the whole repository with a list. A push runs --push: only
+what takes seconds, formatting and lock files. GitHub checks the rest before a
+merge, and attaches the generated files when they are stale.
 """
 
 import json
@@ -43,7 +45,7 @@ AREAS = {
     "Word through the daemon": ("(binary_id(=ibis::daemon) & test(/word/))", (
         *DAEMON, "crates/ibis-cli/src/word", "crates/ibis-cli/tests/daemon.rs", "crates/ibis-engine/src/picker/",
         "crates/ibis-engine/src/grants", DOCUMENTS)),
-    "plugins::libreoffice": ("test(=plugins::libreoffice)", (
+    "plugins::libreoffice": ("(test(=plugins::libreoffice) | test(/^plugins::citations_stay_live/))", (
         "plugins/libreoffice/", "crates/ibis-cli/src/libreoffice.rs", "crates/ibis-engine/src/libreoffice.rs", DOCUMENTS)),
     "plugins::google_docs": ("test(=plugins::google_docs)", (
         "plugins/google-docs/", "plugins/word/client.mjs", "plugins/word/session.mjs",
@@ -255,6 +257,8 @@ def main(argv):
         print("Nothing changed since", base)
         return 0
     fixes, steps, devices = plan(paths, system, quick)
+    if push:
+        fixes, steps = [fix for fix in fixes if fix[0] != "generated files"], []
     if "--dry-run" in options:
         for name, command in fixes + steps:
             print(f"{name}: {shlex.join(command)}")
@@ -280,7 +284,7 @@ def main(argv):
         if result is False:
             return 1
         left |= result is None
-    if not left:
+    if not left and not push:
         passes.write_text(json.dumps({"tree": checked, "quick": quick}))
     for line in devices:
         print("Still needs a device:", line)

@@ -58,7 +58,13 @@ pub fn cited_in(settings: &Path, app: &AppId, items: &[ItemRef]) -> io::Result<(
 /// Whether the engine runs a picker command, rather than the app itself.
 pub fn engine_runs(id: PickerActionId) -> bool {
     use crate::picker::commands::{Run, command};
-    !matches!(command(id).run, Run::Native | Run::Link(_))
+    !matches!(command(id).run, Run::Native | Run::Link(_) | Run::Deliver(_))
+}
+
+/// Whether the engine answers a picker command with a delivery.
+pub fn engine_delivers(id: PickerActionId) -> bool {
+    use crate::picker::commands::{Run, command};
+    matches!(command(id).run, Run::Deliver(_))
 }
 
 /// A scratch folder under its real path: macOS links /var, and Ibis never

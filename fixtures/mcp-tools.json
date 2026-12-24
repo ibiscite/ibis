@@ -1732,7 +1732,6 @@
               "enum": [
                 "cloud-synced-directory",
                 "syntax",
-                "duplicate-key",
                 "field",
                 "work-limit",
                 "invalid-attachment"
@@ -1745,6 +1744,14 @@
             },
             {
               "const": "citation-keys-unavailable",
+              "type": "string"
+            },
+            {
+              "const": "duplicate-key",
+              "type": "string"
+            },
+            {
+              "const": "repeated-key",
               "type": "string"
             },
             {

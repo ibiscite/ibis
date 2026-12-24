@@ -127,13 +127,16 @@ try
     await engine.PickerActAsync(new PickerIntentOpenPalette(), token);
     var palette = await engine.PickerActAsync(new PickerIntentType("open reference"), token);
     var command = palette.Rows.Single(row => row.Command == PickerActionId.OpenReference);
-    var link = await engine.PickerActAsync(new PickerIntentRunPalette(command.Id), token);
+    var link = await engine.PickerActAsync(new PickerIntentEnter(RunAction: true, Clicked: command.Id), token);
     if (link.Effect is not PickerEffectOpen { Uri: "https://example.net/invented" } || link.Palette is not null)
         throw new Exception("Open Reference did not return the highlighted work's link.");
-    var preview = (await engine.PickerActAsync(new PickerIntentPreview(), token)).Screen.Preview!;
+    var before = await engine.PickerActAsync(new PickerIntentPreview(), token);
+    var press = (await engine.PickerActAsync(new PickerIntentEnter(RunAction: true, Press: 7, Shown: before.Revision), token)).Deliver;
+    if (press is not { Press: 7, Intent: DeliveryIntentReturn })
+        throw new Exception("Return on the reference on screen did not deliver.");
     var events = new List<string>();
     string? operation = null;
-    var result = await engine.DeliverAsync(preview, new DeliveryIntentReturn(DeliveryAction.Paste), grant =>
+    var result = await engine.DeliverAsync(press, null, grant =>
     {
         if (grant.Word is null) throw new Exception("Expected a Word grant.");
         events.Add("grant");
