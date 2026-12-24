@@ -239,7 +239,7 @@ fn pack_keeps_path_shaped_keys_and_filters_home_paths_in_metadata() {
     );
     let citation = fixture
         .engine
-        .cite_keys(
+        .cite_keys_checked(
             &serde_json::from_value(json!({
                 "keys": [{"key": "a:/_"}],
                 "output": {"kind": "preset", "name": "bibtex"},
@@ -247,7 +247,8 @@ fn pack_keeps_path_shaped_keys_and_filters_home_paths_in_metadata() {
             .unwrap(),
             &Cancellation::default(),
         )
-        .unwrap();
+        .unwrap()
+        .value;
     let copied = citation.copy_content(1).unwrap().text;
     assert!(copied.contains("@book{a:/_,"), "{copied}");
     assert!(copied.contains("/privatetitle"), "{copied}");
