@@ -39,7 +39,6 @@ enum ReplyTo {
         title: String,
         requested: Option<String>,
         item: Option<ItemSelector>,
-        library_file: Option<PathBuf>,
         standalone_file: Option<PathBuf>,
         peek: Option<u64>,
         handoff: Option<Box<IssuedAnchor>>,
@@ -614,7 +613,9 @@ impl Shell {
                 Some(ItemSelector::Id(id)) => cx.engine.snapshot()?.resolve_record(id).is_some(),
                 _ => false,
             };
-        let picker_file = from_picker.then(|| open.library_file.take()).flatten();
+        if from_picker {
+            open.library_file = None;
+        }
         let mut view = View::default();
         if item.is_none() {
             view.links = std::mem::take(&mut cx.links);
@@ -636,10 +637,6 @@ impl Shell {
         // A new Reader connection can have a saved Library but no linked
         // source. Peek already has the picker snapshot and must keep it.
         let load_saved = open.peek.is_none() && cx.picker.is_none() && matches!(item, Some(ItemSelector::Id(_)));
-        let library_file = match &library {
-            Some(crate::settings::LibrarySetting::Bibtex(path)) => Some(path.clone()),
-            _ => picker_file.map(PathBuf::from),
-        };
         let session = self.session.get_or_insert_with(|| pool.session(cx.engine));
         session.use_engine(view.explicit.as_ref().unwrap_or(cx.engine));
         let handle = session.view().map_err(|_| unavailable())?;
@@ -662,7 +659,6 @@ impl Shell {
                 peek: open.peek,
                 handoff,
                 item,
-                library_file,
                 standalone_file,
             },
         );
@@ -830,7 +826,6 @@ impl Shell {
                 ReplyTo::Open {
                     mut title,
                     item,
-                    library_file,
                     standalone_file,
                     ..
                 } => {
@@ -844,13 +839,14 @@ impl Shell {
                             {
                                 title = label.to_owned();
                             }
-                            reveal(engine, item)
-                        })
-                        .or_else(|| {
-                            let path = library_file?;
-                            (word == "preview-error-missing")
-                                .then(|| url::Url::from_file_path(path).ok().map(String::from))
-                                .flatten()
+                            reveal(engine, item.clone()).or_else(|| {
+                                if word == "preview-error-no-pdf" {
+                                    return None;
+                                }
+                                let missing = word == "preview-error-missing";
+                                let path = engine.unreadable_pdf_recovery(&item, missing)?;
+                                url::Url::from_file_path(path).ok().map(String::from)
+                            })
                         })
                         .or_else(|| {
                             if !matches!(

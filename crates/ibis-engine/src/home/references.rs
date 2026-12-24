@@ -205,6 +205,8 @@ impl Work {
             // Only a PDF on this computer has a file link.
             Some(uri) if uri.starts_with("file:") => Ok(HomeResult::Read { item }),
             Some(uri) => Ok(HomeResult::Open { uri }),
+            // The Reader says that the listed PDF is not there.
+            None if self.engine.lists_pdf(&item).unwrap_or(false) => Ok(HomeResult::Read { item }),
             None => Err(self.words.get("home-no-reference-link")),
         }
     }

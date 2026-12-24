@@ -1397,6 +1397,10 @@ fn a_reference_from_the_chosen_file_opens_the_pdf_beside_it_even_after_a_key_rep
         );
     };
     open(&mut fixture);
+    // A PDF that is not there opens the Reader too, which says so.
+    fs::remove_file(&pdf).unwrap();
+    open(&mut fixture);
+    fs::write(&pdf, "%PDF-1.4\n").unwrap();
     // The Library can't take a file that repeats a key, but the rest of the
     // file still answers.
     let twice = "@book{twice,title={Invented Tide},year={2021}}\n".repeat(2);

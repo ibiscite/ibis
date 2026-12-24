@@ -1139,6 +1139,46 @@ fn explicit_key_never_searches_or_installs_into_the_visible_picker() {
 }
 
 #[test]
+fn a_listed_pdf_ibis_cannot_show_says_why_and_offers_a_file_to_open() {
+    let f = Fixture::new("@book{tide,title={Tide}}");
+    let library = f.root.path().join("other.bib");
+    fs::write(
+        &library,
+        "@book{gone,title={Gone},file={gone.pdf}}\n@book{torn,title={Torn},file={torn.pdf}}\n@book{bare,title={Bare}}",
+    )
+    .unwrap();
+    let torn = f.root.path().join("torn.pdf");
+    fs::write(&torn, "%PDF-1.7\n1 0 obj\n<</Type/Catalog").unwrap();
+    let mut shell = Shell::default();
+    let (tx, rx) = std::sync::mpsc::channel();
+    shell.subscribe(Arc::new(move || tx.send(()).unwrap()));
+    for (key, word, file) in [
+        ("gone", "preview-error-missing", Some(&library)),
+        ("torn", "preview-error-damaged", Some(&torn)),
+        ("bare", "preview-error-no-pdf", None),
+    ] {
+        let open = serde_json::json!({"target":{"kind":"key","key":key},"library_file":library});
+        let Reply::Started { job } = shell.call(ShellMethod::PreviewOpen, open, f.context()).unwrap() else {
+            panic!()
+        };
+        rx.recv_timeout(OPEN_TIME).unwrap();
+        let Reply::Failure {
+            error, recovery_uri, ..
+        } = shell.finish(job, &mut f.context()).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(error, word);
+        let opened = recovery_uri.map(|uri| url::Url::parse(&uri).unwrap().to_file_path().unwrap());
+        assert_eq!(
+            opened.map(|path| path.canonicalize().unwrap()),
+            file.map(|path| path.canonicalize().unwrap()),
+            "{key}"
+        );
+    }
+}
+
+#[test]
 fn a_row_of_the_picker_opens_in_the_library_the_picker_shows() {
     let f = Fixture::new("@book{shared,title={Picker Book}}");
     let other = f.root.path().join("other.bib");

@@ -250,6 +250,32 @@ impl Engine {
         })
     }
 
+    /// Whether the library lists a PDF for this reference, found or not.
+    pub(crate) fn lists_pdf(&self, item: &ItemRef) -> Result<bool, EngineError> {
+        let state = self.state()?;
+        let selector = ItemSelector::Id(item.clone());
+        let pick = select(state.index.snapshot(), &state.libraries, &selector)?;
+        Ok(self
+            .listed(&state, &Owner::Snapshot, pick)?
+            .iter()
+            .any(|file| file.is_pdf() && !file.link_only))
+    }
+
+    /// The file to open when Ibis cannot show a reference's PDF: that PDF in
+    /// the person's own app, or the library file naming one that is not there.
+    pub(crate) fn unreadable_pdf_recovery(&self, item: &ItemSelector, missing: bool) -> Option<PathBuf> {
+        let state = self.state().ok()?;
+        let pick = select(state.index.snapshot(), &state.libraries, item).ok()?;
+        if !missing {
+            let paths = self.reference_pdf_paths(pick.object.id(), Reach::Open, &Cancellation::default());
+            return paths.ok()?.into_iter().next();
+        }
+        match self.owner(&state, pick).ok()? {
+            Owner::File(library) => Some(library),
+            _ => None,
+        }
+    }
+
     pub(super) fn reference_pdf_files(
         &self,
         item: &ItemRef,
