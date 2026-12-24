@@ -216,7 +216,7 @@ impl<'a> BibFile<'a> {
         if !self.text.trim_start_matches('\u{feff}').is_empty() {
             out.push_str(newline);
         }
-        out.push_str(&entry.replace('\n', newline));
+        out.push_str(&entry.replace("\r\n", "\n").replace('\n', newline));
         out.push_str(newline);
         out
     }

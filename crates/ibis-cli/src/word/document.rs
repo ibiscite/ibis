@@ -268,6 +268,7 @@ impl Problem {
                 "citation" => WordRefusal::Citation,
                 "locator-not-printed" => WordRefusal::Locator,
                 "no-style" | "unknown-style" | "style-cannot-write" => WordRefusal::Style,
+                "too-large" => WordRefusal::TooLarge,
                 _ => WordRefusal::Failed,
             },
             Self::Word(_) | Self::Engine => WordRefusal::Failed,
@@ -293,10 +294,6 @@ impl Problem {
             Self::ChangeUnconfirmed => "Word didn’t confirm the change. Check the document before retrying.".to_owned(),
             Self::Halfway => ibis_engine::catalogue::text("word-pane-action-halfway", None, &[])
                 .unwrap_or_else(|| Self::Changed.sentence()),
-            Self::Refused(reason) if reason == "zotero-confirmation" => {
-                ibis_engine::catalogue::text("word-pane-refusal-zotero-confirmation", None, &[])
-                    .unwrap_or_else(|| reason.clone())
-            }
             Self::Refused(reason) if reason == "citations-lost" => {
                 ibis_engine::catalogue::text("word-pane-citations-lost", None, &[]).unwrap_or_else(|| reason.clone())
             }
@@ -304,7 +301,8 @@ impl Problem {
             Self::Refused(reason) if reason == "no-style" => {
                 "This document has no Ibis citations yet, so there is nothing to update.".to_owned()
             }
-            Self::Refused(reason) => format!("Ibis could not write this citation: {reason}."),
+            Self::Refused(reason) => ibis_engine::catalogue::text(&format!("word-pane-refusal-{reason}"), None, &[])
+                .unwrap_or_else(|| format!("Ibis could not write this citation: {reason}.")),
             Self::Engine => "Ibis could not be asked.".to_owned(),
             #[cfg(windows)]
             Self::Selection => "Put the cursor in the main text, then try again.".to_owned(),

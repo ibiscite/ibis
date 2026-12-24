@@ -4,7 +4,7 @@
 //! the same PDF keep their own, because access goes through the reference.
 use super::{PreviewDocument, PreviewRect, contract::PreviewSelectionPage};
 use crate::library::{identity::random_id, merge, store};
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, LibraryId};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -185,9 +185,18 @@ pub(super) fn change(settings: &Path, paper: &Paper<'_>, change: Change) -> Resu
         }
         Change::Restore(old) => {
             let mark: Mark = serde_json::from_slice(&old.data).map_err(store::unavailable)?;
+            // Ibis can have taken up its reference since.
+            let (library, item) = match old.library.zip(old.item) {
+                Some((library, key)) => {
+                    let library = LibraryId::new(&library).map_err(store::unavailable)?;
+                    Some(owner(&tx, &ItemRef { library, key })?)
+                }
+                None => None,
+            }
+            .unzip();
             tx.execute(
                 "INSERT INTO highlights VALUES (?1,?2,?3,?4,?5)",
-                params![old.id, old.library, old.item, old.slot, old.data],
+                params![old.id, library, item, old.slot, old.data],
             )
             .map_err(store::unavailable)?;
             for (revision, data) in old.anchors {

@@ -159,7 +159,7 @@ shared placement, Google Docs fields and the sidebar's picker turns. The picker 
 a native target. It always returns editable citations, even with editable
 Word citations off, and cannot append to a project file. The shared session
 acknowledges a grant, writes once and reports the outcome before reloading
-the sidebar. Headers are limited to 8 KiB and JSON to 1 MiB. The Apps Script
+the sidebar. Headers are limited to 8 KiB, a document's JSON to 16 MiB and the rest to 1 MiB. The Apps Script
 server never fetches localhost.
 The popup is a ping probe only.
 

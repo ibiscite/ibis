@@ -733,6 +733,7 @@ impl Portable {
             commands_in_search: self.commands_in_search(),
             remember_search: self.remember_search(),
             citation_locale: self.citation_locale.clone(),
+            plain_references: self.bibliography_format() == BibliographyFormat::PlainText,
             word_fields: self.word_fields(),
             show_tips: self.show_tips(),
             details: crate::picker::RowDetails {
@@ -1064,7 +1065,7 @@ fn ensure_file(path: &Path) -> Result<(), SettingsError> {
             value["$schema"] = Value::from(EDITOR_SCHEMA);
             let json = json_bytes(&value)?;
             let target = fs::canonicalize(path)?;
-            let replacement = AtomicFile::new(&target, &json)?;
+            let replacement = AtomicFile::new(&target, &json)?.stored()?;
             if before != snapshot(path) {
                 return Err(SettingsError::Changed);
             }
@@ -1172,11 +1173,12 @@ fn snapshot(path: &Path) -> Snapshot {
     read_regular_bytes(path).map_err(|error| error.kind())
 }
 
-/// A save takes a moment. An Ibis that holds the lock for longer hangs.
+/// A save flushes a few small files. A turn in [`Owner`] waits longer than this.
 const WRITER_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// One process owns the writer section, including direct saves outside a queue.
-/// It waits for another process's save, but not for one that hangs.
+/// Another process saving waits its turn too, and only one that holds the lock
+/// for longer than [`WRITER_WAIT`], as a suspended one does, makes it refuse.
 /// The empty lock file stays in place: removing it would split the lock domain.
 pub(super) fn writer_lock(path: &Path) -> Result<WriterLock, SettingsError> {
     static WRITER: Mutex<()> = Mutex::new(());
@@ -1327,7 +1329,7 @@ fn write_settings_checked(
         _ => path.to_path_buf(),
     };
     write_editor_schema(path)?;
-    let replacement = AtomicFile::new(&target, &json)?;
+    let replacement = AtomicFile::new(&target, &json)?.stored()?;
     if *expected != snapshot(path) {
         return Err(SettingsError::Changed);
     }
