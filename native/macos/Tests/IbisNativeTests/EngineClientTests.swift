@@ -20,7 +20,7 @@ final class EngineClientTests: XCTestCase {
                   FileManager.default.createFile(atPath: document.path, contents: Data("Vale".utf8)) else {
                 return .unconfirmed
             }
-            return .written
+            return .written(changed: 0, edited: 0)
         })
         let presentation = PickerPresentation(copy: nil, hasPreviousZotero: nil, pasteReady: true, targetName: nil,
                                               wordPane: nil, zoteroPresence: nil)
@@ -217,15 +217,15 @@ final class EngineClientTests: XCTestCase {
     }
 
     func testWordInsertionRequiresAnExplicitOutcome() {
-        let cases: [(Int32, String, WordPane.Insertion)] = [
-            (0, #"{"outcome":"written"}"#, .written),
-            (3, #"{"outcome":"refused"}"#, .refused),
-            (3, #"{"outcome":"unconfirmed"}"#, .unconfirmed),
-            (3, "", .unconfirmed),
-            (0, "malformed", .unconfirmed),
+        let cases: [(String, WordInsertion)] = [
+            (#"{"outcome":"written","changed":0,"edited":2}"#, .written(changed: 0, edited: 2)),
+            (#"{"outcome":"refused","reason":"zotero"}"#, .refused(reason: .zotero)),
+            (#"{"outcome":"unconfirmed"}"#, .unconfirmed),
+            ("", .unconfirmed),
+            ("malformed", .unconfirmed),
         ]
-        for (status, json, expected) in cases {
-            XCTAssertEqual(WordPane.insertion(status: status, output: Data(json.utf8)), expected)
+        for (json, expected) in cases {
+            XCTAssertEqual(WordPane.insertion(Data(json.utf8)), expected)
         }
     }
 

@@ -3,9 +3,12 @@
 //! method what to write, and write it into the same document only if nothing
 //! changed meanwhile. The document side is a [`Document`]: Apple Events on the
 //! Mac, COM on Windows, and a stand-in in tests.
+#[cfg(any(target_os = "macos", windows, test))]
+use ibis_core::contract::picker::{WordInsertion, WordRefusal};
 use ibis_core::contract::{DisplayRun, Script};
 use ibis_engine::{
     Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRequest, FieldsResult,
+    KeptReason,
 };
 use serde::Serialize;
 
@@ -194,6 +197,34 @@ pub(crate) enum Problem {
 }
 
 impl Problem {
+    /// The same stop, for the app that asked.
+    #[cfg(any(target_os = "macos", windows, test))]
+    pub(crate) fn insertion(&self) -> WordInsertion {
+        let reason = match self {
+            Self::ChangeUnconfirmed => return WordInsertion::Unconfirmed {},
+            #[cfg(target_os = "macos")]
+            Self::Automation => WordRefusal::Automation,
+            #[cfg(target_os = "macos")]
+            Self::ReadTimedOut => WordRefusal::Failed,
+            #[cfg(windows)]
+            Self::Selection => WordRefusal::Selection,
+            Self::NoDocument => WordRefusal::NoDocument,
+            Self::Switched => WordRefusal::NotInFront,
+            Self::Changed => WordRefusal::Changed,
+            Self::Refused(reason) => match reason.as_str() {
+                "zotero-confirmation" => WordRefusal::Zotero,
+                "unreadable-prefs" | "unreadable-field" | "same-id" => WordRefusal::Unreadable,
+                "reference" => WordRefusal::Reference,
+                "citation" => WordRefusal::Citation,
+                "locator-not-printed" => WordRefusal::Locator,
+                "no-style" | "unknown-style" | "style-cannot-write" => WordRefusal::Style,
+                _ => WordRefusal::Failed,
+            },
+            Self::Word(_) | Self::Engine => WordRefusal::Failed,
+        };
+        WordInsertion::Refused { reason }
+    }
+
     pub(crate) fn sentence(&self) -> String {
         match self {
             Self::Word(Some(code)) => format!("Word did not do it (error {code})."),
@@ -282,6 +313,9 @@ pub(crate) enum Outcome {
     Written {
         written: usize,
         kept: usize,
+        /// Those of `kept` whose text the person changed.
+        #[serde(skip)]
+        edited: usize,
         changed: usize,
         /// Citations with a reference the current library does not have.
         #[serde(skip_serializing_if = "is_zero")]
@@ -520,6 +554,11 @@ fn store(
     Ok(Outcome::Written {
         written: edits.len() - changed.len(),
         kept: answer.kept.len(),
+        edited: answer
+            .kept
+            .iter()
+            .filter(|field| field.reason == KeptReason::Edited)
+            .count(),
         changed: changed.len(),
         unresolved: answer.unresolved.len(),
         outdated: answer.outdated,

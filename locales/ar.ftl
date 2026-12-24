@@ -420,7 +420,40 @@ picker-delivery-ctrl-and-v-held = أرسل Ibis اللصق. اضغط Ctrl وحر
 picker-delivery-write-failed = لم تقبل الحافظة الاستشهاد. حاول مجددًا.
 picker-word-insert-editable = أدرج استشهادًا قابلًا للتعديل
 picker-word-inserted = أُدرج استشهاد قابل للتعديل في Word.
-picker-word-insert-failed = تعذّر على Word إدراج الاستشهاد القابل للتعديل. أعد فتح المنتقي واختر «نسخ» لاستخدام نص عادي.
+picker-word-insert-failed = لم يُدرج. تعذّر على Word إضافة الاستشهاد. ما زال في المنتقي.
+picker-word-refused =
+    { $reason ->
+        [automation] لم يُدرج. لا يسمح macOS بعد لـ Ibis بالتحكم في Word. في الخصوصية والأمن ← الأتمتة، فعّل Microsoft Word تحت Ibis.
+        [not-in-front] لم يُدرج. لم يعد Word في المقدمة. انقر داخل المستند وحاول مجددًا.
+        [no-document] لم يُدرج. لا يوجد مستند مفتوح في Word.
+        [changed] لم يُدرج. تغيّر المستند أثناء عمل Ibis. حاول مجددًا.
+        [selection] لم يُدرج. لا يستطيع Ibis إضافة استشهاد هنا. انقر داخل النص الأساسي وحاول مجددًا.
+        [zotero] لم يُدرج. يدير Zotero الاستشهادات في هذا المستند. للتبديل إلى Ibis، أنشئ نسخة من المستند واختر فيها «حدّث الاستشهادات». ما زال استشهادك في المنتقي.
+        [unreadable] لم يُدرج. تعذّر على Ibis قراءة الاستشهادات الموجودة في هذا المستند.
+        [reference] لم يُدرج. تعذّر على Ibis العثور على مرجع في مكتبتك.
+        [citation] لم يُدرج. لا يستطيع نمط الاستشهاد في المستند تنسيق هذا الاستشهاد.
+        [locator] لم يُدرج. لا يستطيع نمط الاستشهاد في المستند عرض الصفحة أو القسم الذي أدخلته.
+        [style] لم يُدرج. لا يستطيع Ibis استخدام نمط الاستشهاد في هذا المستند. اختر نمطًا آخر للمستند.
+       *[failed] { picker-word-insert-failed }
+    }
+picker-word-inserted-changed =
+    { picker-word-inserted } { $count ->
+        [zero] لم تتغيّر استشهادات أخرى.
+        [one] لم يُحدَّث استشهاد آخر لأن نصه تغيّر.
+        [two] لم يُحدَّث استشهادان آخران لأن نصهما تغيّر.
+        [few] لم تُحدَّث { $count } استشهادات أخرى لأن نصها تغيّر.
+        [many] لم يُحدَّث { $count } استشهادًا آخر لأن نصها تغيّر.
+       *[other] لم يُحدَّث { $count } استشهاد آخر لأن نصها تغيّر.
+    }
+picker-word-inserted-edited =
+    { picker-word-inserted } { $count ->
+        [zero] لم تتغيّر استشهادات أخرى.
+        [one] يحتفظ استشهاد آخر بالنص الذي كتبته.
+        [two] يحتفظ استشهادان آخران بالنص الذي كتبته.
+        [few] تحتفظ { $count } استشهادات أخرى بالنص الذي كتبته.
+        [many] يحتفظ { $count } استشهادًا آخر بالنص الذي كتبته.
+       *[other] يحتفظ { $count } استشهاد آخر بالنص الذي كتبته.
+    }
 picker-word-field-unconfirmed = لم يؤكد Word الإدراج. تحقّق من وجود الاستشهاد في المستند قبل إعادة المحاولة.
 picker-format-suggestion = مقترح إلى أن تختار تنسيقًا.
 picker-native-cite = استشهد…
@@ -648,7 +681,6 @@ picker-native-restart-ibis = أعد تشغيل Ibis
 picker-allow-automation = افتح إعدادات الأتمتة
 # macOS: open Privacy & Security → Files and Folders so Ibis may read the library.
 picker-allow-file-access = افتح إعدادات الملفات والمجلدات
-picker-word-automation-denied = في الخصوصية والأمن ← الأتمتة، فعّل Microsoft Word تحت Ibis. يمكنك أيضًا إعادة فتح المنتقي واختيار «نسخ» لاستخدام نص عادي.
 picker-settings-unreadable = تعذّر على Ibis قراءة ملف إعداداته
 picker-settings-unreadable-hint = افتح الإعدادات لمعرفة الخطأ أو لإعادة ضبطها. لم تتغيّر مكتبتك.
 picker-native-copied-screenshot = من لقطة الشاشة التي نسختها.

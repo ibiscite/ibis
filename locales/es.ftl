@@ -1227,7 +1227,34 @@ picker-delivery-ctrl-and-v-held = Ibis ha enviado el comando Pegar. Pulsa y suel
 picker-delivery-write-failed = El portapapeles no aceptó la cita. Inténtalo de nuevo.
 picker-word-insert-editable = Insertar cita editable
 picker-word-inserted = Se insertó una cita editable en Word.
-picker-word-insert-failed = Word no pudo insertar la cita editable. Vuelve a abrir el selector y elige Copiar para usar texto sin formato.
+picker-word-insert-failed = No se insertó. Word no pudo añadir la cita. Sigue en el selector.
+picker-word-refused =
+    { $reason ->
+        [automation] No se insertó. macOS aún no permite que Ibis controle Word. En Privacidad y seguridad → Automatización, activa Microsoft Word en la sección de Ibis.
+        [not-in-front] No se insertó. Word ya no estaba en primer plano. Haz clic en el documento y vuelve a intentarlo.
+        [no-document] No se insertó. No hay ningún documento abierto en Word.
+        [changed] No se insertó. El documento cambió mientras Ibis trabajaba. Vuelve a intentarlo.
+        [selection] No se insertó. Ibis no puede añadir una cita aquí. Haz clic en el texto principal y vuelve a intentarlo.
+        [zotero] No se insertó. Zotero gestiona las citas de este documento. Para pasar a Ibis, haz una copia del documento y elige allí Actualizar citas. Tu cita sigue en el selector.
+        [unreadable] No se insertó. Ibis no pudo leer las citas que ya hay en este documento.
+        [reference] No se insertó. Ibis no pudo encontrar una referencia en tu biblioteca.
+        [citation] No se insertó. El estilo de cita del documento no puede dar formato a esta cita.
+        [locator] No se insertó. El estilo de cita del documento no permite mostrar la página o sección que has introducido.
+        [style] No se insertó. Ibis no puede usar el estilo de cita de este documento. Elige otro estilo para el documento.
+       *[failed] { picker-word-insert-failed }
+    }
+picker-word-inserted-changed =
+    { picker-word-inserted } { $count ->
+        [one] Otra cita no se actualizó porque su texto cambió.
+        [many] Otras { $count } citas no se actualizaron porque su texto cambió.
+       *[other] Otras { $count } citas no se actualizaron porque su texto cambió.
+    }
+picker-word-inserted-edited =
+    { picker-word-inserted } { $count ->
+        [one] Otra cita conserva el texto que le diste.
+        [many] Otras { $count } citas conservan el texto que les diste.
+       *[other] Otras { $count } citas conservan el texto que les diste.
+    }
 picker-word-field-unconfirmed = Word no ha confirmado la inserción. Comprueba si la cita está en el documento antes de volver a intentarlo.
 library-entries-to-check =
     { $count ->
@@ -1966,7 +1993,6 @@ picker-native-restart-ibis = Reiniciar Ibis
 picker-allow-automation = Abrir los ajustes de Automatización
 # macOS: open Privacy & Security → Files and Folders so Ibis may read the library.
 picker-allow-file-access = Abrir los ajustes de Archivos y carpetas
-picker-word-automation-denied = En Privacidad y seguridad → Automatización, activa Microsoft Word en la sección de Ibis. También puedes volver a abrir el selector y elegir Copiar para usar texto sin formato.
 picker-settings-unreadable = Ibis no pudo leer su archivo de ajustes
 picker-settings-unreadable-hint = Abre Ajustes para revisar el problema o restablecer los ajustes. Tu biblioteca no ha cambiado.
 picker-native-copied-screenshot = De la captura de pantalla que has copiado.

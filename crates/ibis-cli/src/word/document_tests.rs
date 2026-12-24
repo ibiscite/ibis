@@ -250,6 +250,7 @@ fn a_citation_joins_a_document_that_keeps_them_in_its_own_style() {
             written: 1,
             kept: 0,
             changed: 0,
+            edited: 0,
             unresolved: 0,
             outdated: false,
         }
@@ -333,6 +334,7 @@ fn a_bibliography_lists_what_the_document_cites() {
             written: 0,
             kept: 0,
             changed: 0,
+            edited: 0,
             unresolved: 0,
             outdated: false,
         }

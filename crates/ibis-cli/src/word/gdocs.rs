@@ -135,7 +135,7 @@ fn picker_turn(params: &Value) -> bool {
         }
         Some(ShellMethod::Deliver) => p["intent"]["action"] == "return",
         Some(ShellMethod::DeliveryReceipt) => {
-            p["word_automation_denied"] != true
+            p["word"].is_null()
                 && serde_json::from_value(p["effect"].clone())
                     .is_ok_and(|effect| ibis_engine::picker::connection::held_effect(true, effect))
         }

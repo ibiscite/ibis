@@ -860,7 +860,7 @@ public sealed partial class PickerWindow : Window
             async (grant, token) =>
             {
                 if (openingCapture is not { Window: var window } || window == 0 || grant.Word is not { } citation)
-                    return new DeliveryEffectWriteFailed();
+                    return new WordInsertionRefused(WordRefusal.NotInFront);
                 // Activation crosses the input queue. Wait only while the picker is giving
                 // up focus, and never reclaim it from a different window.
                 long deadline = Environment.TickCount64 + 1000;
@@ -870,14 +870,13 @@ public sealed partial class PickerWindow : Window
                     token.ThrowIfCancellationRequested();
                     nint foreground = GetForegroundWindow();
                     if (foreground == window)
-                        return await WordPane.InsertAsync(citation, window, token) ?? new DeliveryEffectWriteFailed();
+                        return await WordPane.InsertAsync(citation, window, token);
                     if ((foreground != 0 && foreground != Handle) || Environment.TickCount64 >= deadline)
                         break;
                     await Task.Delay(20, token);
                 }
-                // The receipt offers Copy after an explicit refusal. A failed check
-                // never writes to the clipboard and never sends Ctrl+V.
-                return new DeliveryEffectWriteFailed();
+                // A failed check never writes to the clipboard and never sends Ctrl+V.
+                return new WordInsertionRefused(WordRefusal.NotInFront);
             }, started);
         }
         catch (PickerRequestException refusalReply)
