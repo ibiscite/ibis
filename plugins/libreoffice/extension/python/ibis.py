@@ -114,7 +114,7 @@ def edit(command, *args):
         # The picker waits for this to claim its citation; unclaimed, it pastes it.
         return
     if document is None:
-        say(WORDS["not-writer"])
+        say(WORDS["open-first"])
         return
     if ibis is None:
         say(WORDS["no-ibis"])
@@ -176,7 +176,7 @@ def refresh_library(*_):
 def save_for_word(*_):
     document = writer_document()
     if document is None:
-        say(WORDS["not-writer"])
+        say(WORDS["open-first"])
         return
     context = XSCRIPTCONTEXT.getComponentContext()  # noqa: F821
     picker = context.ServiceManager.createInstanceWithContext("com.sun.star.ui.dialogs.FilePicker", context)
@@ -206,7 +206,7 @@ def save_for_word(*_):
 # Opens the Ibis picker over Writer; its Enter comes back through `insert`.
 def add_citation(*_):
     if writer_document() is None:
-        say(WORDS["not-writer"])
+        say(WORDS["open-first"])
         return
     ibis = ibis_command()
     if ibis is None:

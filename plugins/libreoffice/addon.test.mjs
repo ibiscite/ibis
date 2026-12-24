@@ -6,7 +6,7 @@
 // display (run under xvfb-run on Linux) and a user other than root, since
 // LibreOffice's extension tool refuses root.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -48,8 +48,12 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   const folder = await mkdtemp(join(tmpdir(), "ibis-addon-test-"));
   const office = { child: null };
   t.after(async () => {
-    office.child?.kill("SIGKILL");
-    await rm(folder, { recursive: true, force: true });
+    // `soffice` only waits for LibreOffice, which would write its profile again.
+    const family = (pid) => [pid, ...spawnSync("pgrep", ["-P", pid], { encoding: "utf8" }).stdout.split("\n").filter(Boolean).flatMap(family)];
+    for (const pid of office.child?.exitCode === null && !office.child.signalCode ? family(String(office.child.pid)) : []) {
+      try { process.kill(Number(pid), "SIGKILL"); } catch { /* It has ended. */ }
+    }
+    await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
   const profile = join(folder, "office");
   const config = join(folder, "ibis");

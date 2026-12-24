@@ -91,7 +91,10 @@ Then, on each system:
 4. Document tab: the count matches the citations. Insert Bibliography, then
    the button reads Go to Bibliography and goes there.
 5. Document Preferences: change the style; every citation and the bibliography
-   restyle. With Track Changes on, Ibis asks first.
+   restyle. With Track Changes on, this is not tracked and Ibis says so, and
+   tracking stays on. A citation inserted meanwhile, or one whose page or
+   source changed, can be rejected, also after a change to a note style and
+   back.
 6. Edit a citation's text by hand, Refresh: Ibis keeps or offers to restore it.
 7. Save the .docx, open it on a computer with Zotero's Word plugin: Zotero
    reads and refreshes the citations.

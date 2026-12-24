@@ -92,9 +92,54 @@ function writePrefs(found, prefs) {
   for (const [key, value] of prefPieces(prefs)) found.properties.add(key, value);
 }
 
+/**
+ * While Track Changes is on, Word keeps a field's old text beside the new, and
+ * a citation that moved beside itself. So what Ibis rewrites is not tracked, as
+ * in Zotero, and tracking goes on again whatever happens. `track` turns it on
+ * for what must stay a person's tracked insertion.
+ */
+async function untracked(context, mode, work) {
+  let now = mode;
+  const set = (wanted) => {
+    if (wanted !== now) context.document.changeTrackingMode = wanted;
+    now = wanted;
+  };
+  set("Off");
+  let done;
+  try {
+    done = await work((on) => set(on ? (mode === "Off" ? "TrackAll" : mode) : "Off"));
+  } catch (error) {
+    // Word may have stopped before the end of a step that turned it on again.
+    context.document.changeTrackingMode = mode;
+    await context.sync().catch(() => {});
+    throw error;
+  }
+  if (now !== mode) {
+    set(mode);
+    await context.sync();
+  }
+  return done;
+}
+
+/**
+ * Whether each range is text that only the other `version` of the tracked
+ * document has: a deletion is not in the "Current" one, an insertion not in
+ * the "Original". Word that cannot say leaves every citation as it reads.
+ */
+async function missingFrom(context, version, ranges) {
+  try {
+    const texts = ranges.map((range) => range.getReviewedText(version));
+    await context.sync();
+    return texts.map(({ value }, at) => !value && Boolean(ranges[at].text));
+  } catch {
+    return ranges.map(() => false);
+  }
+}
+
 /** Every field with its Word object, in document order; a note's at its reference. */
 async function locate(context, selection) {
   const { body, properties } = context.document;
+  context.document.load("changeTrackingMode");
   const props = properties.customProperties;
   props.load("items/key,items/value");
   const fields = body.fields;
@@ -135,11 +180,15 @@ async function locate(context, selection) {
   const caret = places?.findIndex(({ value }) => ["Contains", "ContainsStart", "ContainsEnd", "Equal"].includes(value));
   const selected = found[caret]?.id ?? null;
   found.sort(order);
+  // A citation the person deleted is gone, though Word still counts it.
+  const cited = found.filter(({ field }) => isZotero(field));
+  const deleted = await missingFrom(context, "Current", cited.map(({ result }) => result));
   return {
     caret: selected,
+    tracking: context.document.changeTrackingMode ?? "Off",
     prefs: joinPrefs(props.items.map((item) => [item.key, item.value])),
     properties: props,
-    fields: found.filter(({ field }) => isZotero(field)),
+    fields: cited.filter((_, at) => !deleted[at]),
     all: found,
     body,
     notes: notes.map(({ kind, index, note, body }, at) => ({
@@ -278,13 +327,30 @@ export async function apply(context, original, answer) {
   return writeAll(context, found, original, answer, []);
 }
 
+/**
+ * What the person decides is tracked if they track: new citations, and the
+ * field `answer.own` whose reference, page or text they chose. The rest only
+ * follows from it.
+ */
 async function writeAll(context, found, snapshot, answer, replacements) {
+  const tracked = found.tracking !== "Off";
+  const own = tracked && found.fields.find(({ id }) => id === answer.own);
+  // Within the person's own tracked insertion, a change is a part of it.
+  const decided = own && !(await missingFrom(context, "Original", [own.result]))[0]
+    ? { id: own.id, font: (await ownFonts(context, [own.result]))[0] } : null;
+  const changed = await untracked(context, found.tracking,
+    (track) => writeEdits(context, found, snapshot, answer, replacements, decided, track));
+  return { written: answer.edits.length - changed.length, changed, kept: answer.kept, ...(tracked ? { tracked } : {}) };
+}
+
+async function writeEdits(context, found, snapshot, answer, replacements, decided, track) {
   const byId = new Map(found.fields.map((entry) => [entry.id, entry]));
   const newById = new Map(replacements.map((entry) => [entry.id, entry]));
   const texts = new Map(snapshot.fields.map((field) => [field.id, field.text]));
   const changed = [];
   for (const edit of answer.edits) {
     const replacement = newById.get(edit.id);
+    track(Boolean(replacement) && found.tracking !== "Off");
     if (replacement) {
       const { range, newNote, font } = replacement;
       if (replacement.caret) {
@@ -305,6 +371,15 @@ async function writeAll(context, found, snapshot, answer, replacements) {
       changed.push(edit.id);
       continue;
     }
+    // Written in place, the old code and text would stay beside the new. So
+    // a new field takes the old one's place, and a reviewer can pick either.
+    if (edit.id === decided?.id && !edit.code_only) {
+      track(true);
+      entry.field.select("End");
+      write(newField(context.document.getSelection(), "End", edit.code, decided.font), edit, decided.font);
+      entry.field.delete();
+      continue;
+    }
     entry.field.code = edit.code;
     entry.field.showCodes = false;
     if (edit.code_only) continue;
@@ -312,8 +387,10 @@ async function writeAll(context, found, snapshot, answer, replacements) {
   }
   // Word's Undo does not bring the preferences back, so each citation says what it is written in.
   if (answer.prefs !== found.prefs) writePrefs(found, answer.prefs);
+  // On again in the same step, so nothing the person types next is missed.
+  track(found.tracking !== "Off");
   await context.sync();
-  return { written: answer.edits.length - changed.length, changed, kept: answer.kept };
+  return changed;
 }
 
 function plan(found, clues, selected, notes) {
@@ -532,17 +609,20 @@ export async function remove(context, made) {
   made.field.load("code");
   made.field.result.load("text");
   made.note?.body.load("text");
+  context.document.load("changeTrackingMode");
   for (const { paragraph } of made.titled) paragraph.load("text,styleBuiltIn");
   await context.sync();
   if (made.field.code !== made.code || made.field.result.text !== "") return;
   // A note's text starts with its reference mark.
   const alone = made.note && made.note.body.text.replace(/^[\s\u0002]+/, "").trim() === made.field.result.text.trim();
-  (alone ? made.note : made.field).delete();
-  made.space?.delete();
-  for (const { paragraph, text, style } of made.titled) {
-    if (paragraph.text.trim() === text.trim() && paragraph.styleBuiltIn === style) paragraph.delete();
-  }
-  await context.sync();
+  await untracked(context, context.document.changeTrackingMode ?? "Off", async () => {
+    (alone ? made.note : made.field).delete();
+    made.space?.delete();
+    for (const { paragraph, text, style } of made.titled) {
+      if (paragraph.text.trim() === text.trim() && paragraph.styleBuiltIn === style) paragraph.delete();
+    }
+    await context.sync();
+  });
 }
 
 // The end of what precedes a place is enough for the engine to space it.
@@ -650,10 +730,16 @@ async function convert(context, steps, measured, original, kept) {
     if (runs.map((run) => run.text).join("") !== text) target.insertText(text, "Replace");
     else runs.forEach((run, index) => style(target.insertText(run.text, index ? "End" : "Replace"), run));
   };
-  let owed = "";
+  // Off only from here: what the person types while Ibis reads stays tracked.
+  await untracked(context, measured.tracking, (track) => move(context, steps, byId, adjoins, measured.inserted, show, track));
+}
+
+async function move(context, steps, byId, adjoins, inserted, show, track) {
+  let owed = null;
   for (const [index, step] of steps.entries()) {
     if (step.step === "to-note") {
       const { field, result } = byId.get(step.id).entry;
+      track(inserted.has(step.id));
       const { code } = field;
       field.select("Start");
       const start = context.document.getSelection();
@@ -663,6 +749,7 @@ async function convert(context, steps, measured, original, kept) {
       field.select("End");
       const note = context.document.getSelection().insertFootnote("");
       show(newField(note.body.getRange("Start"), "Start", code).result, step.id, result);
+      track(false);
       field.delete();
       gaps?.items.at(-1).delete();
     } else {
@@ -670,6 +757,8 @@ async function convert(context, steps, measured, original, kept) {
       // The note goes first: Word takes text put next to the reference mark
       // into the mark, and would delete it with the note.
       holder.note.delete();
+      const own = inserted.has(step.citations[0].id);
+      track(own);
       // So the space after a mark that goes next waits until it is gone.
       const waits = adjoins(step, steps[index + 1]);
       // Each piece goes after the one before it.
@@ -683,8 +772,12 @@ async function convert(context, steps, measured, original, kept) {
         show(field.result, citation.id, result);
         [at, where] = [placed, "After"];
       }
-      if (owed) at.insertText(owed, where);
-      owed = waits ? step.citations[0].before : "";
+      if (owed) {
+        track(owed.own);
+        at.insertText(owed.before, where);
+      }
+      owed = waits && step.citations[0].before ? { before: step.citations[0].before, own } : null;
+      track(false);
     }
     await context.sync();
   }
@@ -754,22 +847,29 @@ export function document(context, placement) {
     async unlink(original) {
       const found = await locate(context);
       checkUnchanged(snapshot(found), original);
-      for (const { field } of found.fields) field.unlink();
-      for (const item of found.properties.items) if (item.key.startsWith(PREF)) item.delete();
-      await context.sync();
+      await untracked(context, found.tracking, async () => {
+        for (const { field } of found.fields) field.unlink();
+        for (const item of found.properties.items) if (item.key.startsWith(PREF)) item.delete();
+        await context.sync();
+      });
       return found.fields.length;
     },
     async places(notes, ids, original) {
-      measured = { notes, items: await measure(context, notes, ids, original) };
-      return measured.items.map(({ place }) => place);
+      const items = await measure(context, notes, ids, original);
+      const entries = items.flatMap((item) => item.entries);
+      // One the person put in under Track Changes stays theirs to reject.
+      const inserted = await missingFrom(context, "Original", entries.map(({ result }) => result));
+      context.document.load("changeTrackingMode");
+      await context.sync();
+      measured = { notes, items, tracking: context.document.changeTrackingMode ?? "Off", inserted: new Set(entries.filter((_, at) => inserted[at]).map(({ id }) => id)) };
+      return items.map(({ place }) => place);
     },
     convert: (steps, original, kept) => convert(context, steps, measured, original, kept),
     sections: () => sections(context),
-    // A bulk rewrite can show as tracked changes.
     async tracking() {
       context.document.load("changeTrackingMode");
       await context.sync();
-      return context.document.changeTrackingMode !== "Off";
+      return (context.document.changeTrackingMode ?? "Off") !== "Off";
     },
     // Text typed at the cursor, as a quotation before its citation; never over a selection.
     async type(text, beginWrite = () => {}) {
@@ -893,6 +993,5 @@ export function textDocument(office, { rows = false, nowhere, unsaved, around = 
     },
     sections: async () => ({ headings: [], under: [] }),
     reveal: async () => false,
-    tracking: async () => false,
   };
 }

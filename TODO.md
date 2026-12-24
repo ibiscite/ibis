@@ -17,9 +17,8 @@ development and [Later](docs/later.md) for deferred work.
 
 ## Shared behaviour
 
-- [ ] Bring translation IDs back into sync with English, including
-  `libreoffice-addon-on-clipboard`, review stale records, and regenerate the
-  bindings. See [language review](docs/later.md#1-languages).
+- [ ] Bring translation IDs back into sync with English, review stale records,
+  and regenerate the bindings. See [language review](docs/later.md#1-languages).
 - [ ] Generate Windows decoding for tagged replies. Cover unordered fields,
   nested finding fixes and unknown variants, then remove the JSON rewriting
   in `PickerEngine.cs`.
@@ -60,6 +59,11 @@ development and [Later](docs/later.md) for deferred work.
   Keep a .bib of Your Libraries and a missing citation's Add to refs.bib.
   Compare the Library start page, report findings and Review Changes across
   the three shells.
+- [ ] In the Word pane in real Word with Track Changes on, in the text and in a
+  note, change a citation's source and its page, restore an edited citation, and
+  leave an entry out of the bibliography. Each is one tracked deletion and one
+  tracked insertion. Accept some, reject others, then Refresh: each citation is
+  there once and right.
 - [ ] Run the Google Docs [sidebar](plugins/google-docs/README.md) connectivity
   trial in Chrome with a throwaway account and an invented document. Check
   the Settings link, pairing, edits, bibliography, refresh, restyle, Undo,
@@ -85,6 +89,9 @@ development and [Later](docs/later.md) for deferred work.
   restarting Ibis, and how many Undo steps bibliography insertion takes.
   Check the heading and hanging indent via the pane, picker and CLI. Try
   Update Citations and Restyle from the picker.
+- [ ] In real Word with Track Changes on, change to a note style and back, and
+  insert a citation. Check that tracking stays on, that each citation is there
+  once, that a rejected insertion leaves nothing, and that Undo restores it.
 - [ ] Check Tab adding and clearing the search, Escape clearing the search and
   then closing with the citation kept, and Obsidian readiness in Welcome and Editors.
 
