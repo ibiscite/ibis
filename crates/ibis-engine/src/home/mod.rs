@@ -547,11 +547,14 @@ impl Session {
     }
 }
 
+/// The text, its fingerprint, and the places of the keys it cites.
+type Manuscript = (String, Fingerprint, Vec<std::ops::Range<usize>>);
+
 struct Work {
     intake: library::intake::Pending,
     checked_path: std::cell::Cell<Option<String>>,
-    // All rename previews use the same bytes. Only their fingerprint survives the job.
-    manuscript: std::cell::OnceCell<Option<(String, Fingerprint)>>,
+    // All rename previews use the same bytes. Only the fingerprint survives the job.
+    manuscript: std::cell::OnceCell<Option<Manuscript>>,
     revision: u64,
     /// The revision and, by number, the targets of what this work offers.
     offers: u64,

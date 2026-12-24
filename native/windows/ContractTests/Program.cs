@@ -152,7 +152,7 @@ try
         if (outcome.GetProperty("status").GetString() != "unknown")
             throw new Exception("Word was reported written before insertion");
         events.Add("insert");
-        return new DeliveryEffectWordInserted();
+        return new WordInsertionWritten(Changed: 0, Edited: 0);
     });
     if (result?.Effect is not DeliveryEffectWordInserted) throw new Exception("Missing receipt");
     events.Add("receipt");
@@ -222,7 +222,7 @@ finally
     for (int attempt = 0; ; attempt++)
     {
         try { home.Delete(recursive: true); break; }
-        catch (IOException) when (attempt < 20) { await Task.Delay(50); }
+        catch (IOException) when (attempt < 200) { await Task.Delay(50); }
     }
 }
 

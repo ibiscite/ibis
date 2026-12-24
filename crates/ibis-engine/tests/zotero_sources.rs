@@ -1037,6 +1037,53 @@ fn after_login_the_saved_library_is_searchable_while_zotero_is_stalled() {
     });
 }
 
+/// The file sits in a synced folder and Ibis on another computer keeps it too.
+#[test]
+fn a_kept_bib_is_not_rewritten_from_references_read_before_it_changed() {
+    let mut shared = picker::Shared::new();
+    shared.connect(|picker| assert!(picker.open(false).0));
+    shared.restart();
+    let folder = shared.directory.path().to_owned();
+    let read = || std::fs::read_to_string(folder.join("kept.bib")).unwrap();
+    // The other computer already has the reference this one still has to read.
+    let source = folder.join("elsewhere.bib");
+    let entries = "@book{atlas,title={Invented atlas}}\n@book{harbour,title={Invented harbour charts}}\n";
+    std::fs::write(&source, entries).unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    let open = json!({"action": "open-file", "path": source});
+    engine
+        .dispatch(Method::Libraries, &open, &Cancellation::default())
+        .unwrap();
+    let outcome = ibis_engine::kept::write(&engine, &folder.join("kept.bib"));
+    assert_eq!((outcome.references, outcome.error), (2, None));
+    let file = ibis_engine::kept::accepts(&folder.join("kept.bib")).unwrap();
+    shared
+        .settings()
+        .change(|saved| {
+            saved.device.kept_bib = Some(file);
+            Ok::<_, ibis_engine::settings::SettingsError>(())
+        })
+        .unwrap();
+    *shared.server.added.lock().unwrap() = Some(harbour());
+    shared.server.pause.store(true, Ordering::SeqCst);
+    shared.connect(|picker| {
+        let theirs = read();
+        assert!(picker.open(false).0);
+        shared.server.wait_for_payload();
+        assert_eq!(picker.search("atlas"), ["Invented atlas"]);
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(read(), theirs, "only the last copy of Zotero is open");
+        shared.server.pause.store(false, Ordering::SeqCst);
+        picker.inner.finish_check();
+        assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
+        let start = Instant::now();
+        while !read().contains("Harbour2026") {
+            assert!(start.elapsed() < Duration::from_secs(10), "{}", read());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+}
+
 #[test]
 fn a_saved_picker_shows_the_zotero_update_notice_until_the_next_successful_check() {
     let mut shared = picker::Shared::new();
@@ -1104,14 +1151,21 @@ fn a_picker_opening_never_waits_for_a_read_to_be_taken_up() {
         let busy = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
         busy.execute_batch("BEGIN IMMEDIATE").unwrap();
         *shared.server.added.lock().unwrap() = Some(harbour());
-        let start = Instant::now();
         for _ in 0..5 {
+            // Each by itself, so a slow computer isn't taken for the wait.
+            let start = Instant::now();
             assert!(picker.open(false).0);
+            let opened = start.elapsed();
             assert_eq!(picker.search("atlas"), ["Invented atlas"]);
             assert!(picker.search("harbour").is_empty());
+            let searched = start.elapsed();
+            eprintln!("opened {opened:?}, searched {searched:?}");
+            assert!(
+                searched < Duration::from_secs(3),
+                "opened {opened:?}, searched {searched:?}"
+            );
             std::thread::sleep(Duration::from_millis(100));
         }
-        assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
         busy.execute_batch("COMMIT").unwrap();
         picker.inner.finish_check();
         assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);

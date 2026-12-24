@@ -870,14 +870,6 @@ fn located(
     Ok((source.to_path_buf(), library, objects, located))
 }
 
-/// Whether `parent` in the library file at `path` has a file with the name of
-/// `file`, without looking for it on the disk.
-pub fn names_attachment(path: &Path, parent: &ibis_core::contract::ItemRef, file: &Path) -> Result<bool, SourceError> {
-    let (_, _, _, located) = located(path, &|| false)?;
-    let mut files = located.get(parent).into_iter().flatten();
-    Ok(files.any(|(_, location)| file_name(Path::new(location)) == file_name(file)))
-}
-
 fn file_name(path: &Path) -> Option<String> {
     use unicode_normalization::UnicodeNormalization;
     Some(path.file_name()?.to_str()?.nfc().collect::<String>().to_lowercase())

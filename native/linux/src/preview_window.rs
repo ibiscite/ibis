@@ -797,6 +797,9 @@ pub fn open(
     menu.set_create_popup_func(move |button| {
         if let Some(reader) = weak.upgrade() {
             button.set_menu_model(Some(&reader.command_menu()));
+            if let Some(menu) = button.popover() {
+                menu.connect_map(|menu| crate::name_menu_items(menu.upcast_ref()));
+            }
         }
     });
     header.pack_end(&menu);
@@ -1280,6 +1283,7 @@ impl Reader {
         popover.set_has_arrow(false);
         popover.set_halign(gtk::Align::Start);
         popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        popover.connect_map(|menu| crate::name_menu_items(menu.upcast_ref()));
         // The chosen command runs after the menu closes, so it leaves on the next turn.
         popover.connect_closed(|popover| {
             let popover = popover.clone();

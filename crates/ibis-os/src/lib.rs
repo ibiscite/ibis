@@ -9,6 +9,7 @@
 pub mod atomic_file;
 pub mod checked_file;
 pub mod file_io;
+pub mod folder;
 pub mod panic_guard;
 pub mod paths;
 pub mod proxy;

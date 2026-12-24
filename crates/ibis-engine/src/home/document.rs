@@ -657,23 +657,23 @@ impl Work {
         if crate::write::manuscript::target(Path::new(&document.path)).is_err() {
             return None;
         }
-        let (text, original) = self
+        let (text, original, keys) = self
             .manuscript
             .get_or_init(|| {
                 let text = std::fs::read_to_string(&document.path).ok()?;
                 let original = Fingerprint::of_bytes(text.as_bytes());
-                Some((text, original))
+                let keys = crate::write::manuscript::keys(Path::new(&document.path), &text, &self.cancel);
+                Some((text, original, keys))
             })
             .as_ref()?;
-        let before = text.lines().nth(line.checked_sub(1)?)?;
-        let after = crate::write::manuscript::renamed_line(before, from, &to)?;
+        let change = crate::write::manuscript::renamed(text, keys, line, from, &to)?;
         Some(Rename {
             path: document.path.clone(),
             line,
             from: from.to_owned(),
             shown: HomeLineChange {
-                before: excerpt(before, from),
-                after: excerpt(&after, &to),
+                before: excerpt(&text[change.line], change.at, from.len()),
+                after: excerpt(&change.after, change.at, to.len()),
             },
             to,
             original: original.clone(),
@@ -681,13 +681,12 @@ impl Work {
     }
 }
 
-/// The words around the first `key` in `line`, at most about 50 characters
-/// either side, with an ellipsis where it was cut.
-fn excerpt(line: &str, key: &str) -> String {
+/// The words around the `length` bytes at `at` in `line`, at most about 50
+/// characters either side, with an ellipsis where it was cut.
+fn excerpt(line: &str, at: usize, length: usize) -> String {
     const SIDE: usize = 50;
-    let at = line.find(key).unwrap_or(0);
     let start = line[..at].char_indices().rev().nth(SIDE).map_or(0, |(index, _)| index);
-    let end_from = at + key.len().min(line.len() - at);
+    let end_from = at + length;
     let end = line[end_from..]
         .char_indices()
         .nth(SIDE)

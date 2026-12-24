@@ -136,8 +136,8 @@ named ranges. A copy with no ranges needs an explicit handoff.
 The sidebar uses Apps Script to locate the caret and the Advanced Docs service
 to read the active tab and apply revision-checked batches. Text, formatting and
 range metadata change in one batch. Only the creation of new footnotes needs
-a preceding batch to obtain IDs. A failed fill can remove blank marks only
-at the untouched staging revision. Check Undo after insertion and conversion
+a preceding batch to obtain IDs. When the fill fails, the blank notes staged
+for it go again, and only those. Check Undo after insertion and conversion
 in both directions, including whether a second Undo is needed for those marks.
 Check an unrelated note, a stale caret, concurrent typing and manual edits.
 Tables and mixed-content notes are outside the editable surface.

@@ -9,7 +9,7 @@ from com.sun.star.awt.PosSize import POS
 from com.sun.star.io import IOException
 from com.sun.star.ui.dialogs.TemplateDescription import FILESAVE_AUTOEXTENSION
 from ibis_build import WORDS
-from ibis_session import Lent, hidden, ibis_command, message_box, run
+from ibis_session import Lent, Step, hidden, ibis_command, message_box, run
 from ibis_writer import Writer, WriterError, from_word, property_value
 
 
@@ -98,11 +98,10 @@ def edit(command, *args):
         say(WORDS["no-ibis"])
         return
     title = WORDS["step-" + command]
-    manager = document.getUndoManager()
     # Text pasted from a Word file brings Word's fields with it.
     pasted = bool(from_word(document))
-    if pasted:
-        manager.enterUndoContext(title)
+    step = Step(document, title) if pasted else None
+    failed = "failed"
     try:
         done, failed = run(Writer(document, live=True), "to-writer", title=title) if pasted else (None, None)
         if not failed:
@@ -111,13 +110,13 @@ def edit(command, *args):
                 confirm_zotero=lambda: message_box(
                     XSCRIPTCONTEXT.getComponentContext(), document, WORDS["adopt-zotero"], question=True) == YES)  # noqa: F821
     finally:
-        if pasted:
-            manager.leaveUndoContext()
+        if step:
+            failed = step.end(failed)
     # Nothing waited from the picker: it took its citation back and pasted it.
     if failed in ("no-citation", "cancelled") or failed == "no-ibis" and command == "insert":
         return
     if failed:
-        say(WORDS.get(failed, WORDS["unfinished"]))
+        say(WORDS.get(failed, WORDS["failed"]))
     elif done.get("outdated"):
         say(WORDS["library-kept"])
     elif done.get("unresolved"):
