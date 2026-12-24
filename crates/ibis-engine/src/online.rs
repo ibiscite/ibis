@@ -103,13 +103,16 @@ pub struct LookupRequest {
     /// Ask OpenAlex for the first five related works. Requires an exact OpenAlex work ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub related: Option<RelatedDirection>,
-    /// Identifier, software package (`pypi:NAME`, `cran:NAME`, `npm:NAME`, `github:OWNER/REPO`, a Zenodo record
-    /// or a `CITATION.cff` path), Wikidata QID, public URL, legal citation, pasted reference, title or search text.
-    /// Use either this or a PDF.
+    /// Identifier, software package (`pypi:NAME`, `cran:NAME`, `npm:NAME`, `github:OWNER/REPO` or a Zenodo
+    /// record), Wikidata QID, public URL, legal citation, pasted reference, title or search text.
+    /// Never a file: a file goes in a field of its own, which AI apps do not have.
     #[serde(default)]
     pub identifier: String,
     /// Read this local PDF before looking up an identifier.
     pub pdf: Option<PathBuf>,
+    /// Read this local `CITATION.cff` file. Nothing is looked up online.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cff: Option<PathBuf>,
     /// CSL style ID. Defaults to APA.
     pub style: Option<String>,
 }

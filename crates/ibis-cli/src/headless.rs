@@ -829,15 +829,7 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
             }
             &["pdf"]
         }
-        Method::Lookup => {
-            // A CITATION.cff path is read by the engine, which has its own working folder.
-            let identifier = params["identifier"].as_str().unwrap_or_default();
-            if identifier.to_lowercase().ends_with(".cff") && !identifier.contains("://") {
-                &["pdf", "identifier"]
-            } else {
-                &["pdf"]
-            }
-        }
+        Method::Lookup => &["pdf", "cff"],
         _ => return Ok(()),
     };
     absolute_fields(params, fields)

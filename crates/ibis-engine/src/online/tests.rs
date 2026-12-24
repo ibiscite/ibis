@@ -638,16 +638,22 @@ fn a_pasted_reference_or_cff_file_is_looked_up_while_online_actions_is_off() {
     let engine = server.engine(folder.path(), false);
     let cff = folder.path().join("CITATION.cff");
     std::fs::write(&cff, "title: Lantern Kit\nversion: 1\n").unwrap();
-    for identifier in [
-        cff.display().to_string(),
-        "@book{vale2024, title={Invented Lanterns}, author={Vale, Ann}, year={2024}}".into(),
+    for params in [
+        json!({ "cff": cff }),
+        json!({ "identifier": "@book{vale2024, title={Invented Lanterns}, author={Vale, Ann}, year={2024}}" }),
     ] {
-        let found = dispatch(&engine, Method::Lookup, json!({ "identifier": identifier }));
+        let found = dispatch(&engine, Method::Lookup, params);
         assert!(
             found["citation"].as_str().is_some_and(|text| text.contains("Lantern")),
             "{found}"
         );
     }
+    // A path sent as text opens nothing.
+    assert!(
+        engine
+            .dispatch(Method::Lookup, &json!({ "identifier": cff }), &Cancellation::default())
+            .is_err()
+    );
     assert!(server.requests.lock().unwrap().is_empty());
 }
 

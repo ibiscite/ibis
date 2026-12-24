@@ -469,6 +469,7 @@ impl PickerSession {
                         .as_ref()
                         .map_or_else(|| identifier.clone(), |id| format!("{}:{}", id.kind, id.value)),
                     pdf: None,
+                    cff: None,
                     style: None,
                 };
                 let result = engine.call::<methods::Lookup>(request, cancel)?;
