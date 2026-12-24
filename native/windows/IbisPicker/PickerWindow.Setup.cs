@@ -47,8 +47,8 @@ public sealed partial class PickerWindow
             return;
         }
 
-        // The settings are read first, and the person can move on to another app meanwhile.
-        uint? pressedIn = fromShortcut ? ProcessOf(GetForegroundWindow()) : null;
+        // The settings are read first, and the person can move on to another window meanwhile.
+        nint? pressedIn = fromShortcut ? MainWindow(GetForegroundWindow()) : null;
         summonPending = true;
         Enqueue(async client =>
         {
@@ -108,7 +108,7 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void ShowSavedLibrary(bool forceForeground, uint? pressedIn)
+    private void ShowSavedLibrary(bool forceForeground, nint? pressedIn)
     {
         welcomeWindow?.Close();
         if (settingsWindow is { } settings)

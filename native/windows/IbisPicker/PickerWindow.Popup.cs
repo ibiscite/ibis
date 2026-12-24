@@ -130,7 +130,7 @@ public sealed partial class PickerWindow
         DwmSetWindowAttribute(Handle, ImmersiveDarkMode, in dark, sizeof(uint));
     }
 
-    private void ShowPopup(bool forceForeground = false, bool openLibrary = true, uint? pressedIn = null)
+    private void ShowPopup(bool forceForeground = false, bool openLibrary = true, nint? pressedIn = null)
     {
         if (closing.IsCancellationRequested)
             return;
@@ -161,15 +161,15 @@ public sealed partial class PickerWindow
     }
 
     /// <summary>Before the picker shows: the app in front is where Return pastes.</summary>
-    /// <param name="pressedIn">The process the opening shortcut was pressed in. If the person has moved on to
-    /// another app since, Return only copies, as on the Mac.</param>
-    private void TakeTarget(nint foreground, uint? pressedIn)
+    /// <param name="pressedIn">The window the opening shortcut was pressed in. If the person has moved on to
+    /// another one since, Return only copies.</param>
+    private void TakeTarget(nint foreground, nint? pressedIn)
     {
         capture = NativePaste.Capture(Handle);
         if (capture is not null && previewWindows.FirstOrDefault(reader =>
             WinRT.Interop.WindowNative.GetWindowHandle(reader) == foreground)?.ActiveTitle is { } title)
             capture = capture with { Clue = new PickerIntentSuggest(PickerSuggestionKind.Pdf, title) };
-        if (pressedIn is { } process && process != ProcessOf(foreground))
+        if (pressedIn is { } window && window != MainWindow(foreground))
             capture = capture is null ? null : capture with { Target = null };
         captureSuperseded = false;
     }
@@ -382,15 +382,12 @@ public sealed partial class PickerWindow
 
     private static bool OwnWindowActive(nint foreground)
     {
-        uint owner = ProcessOf(foreground);
+        GetWindowThreadProcessId(foreground, out uint owner);
         return owner != 0 && owner == (uint)Environment.ProcessId;
     }
 
-    private static uint ProcessOf(nint window)
-    {
-        GetWindowThreadProcessId(window, out uint process);
-        return process;
-    }
+    /// <summary>The window a menu or dialog belongs to, or the window itself.</summary>
+    private static nint MainWindow(nint window) => GetAncestor(window, 3); // GA_ROOTOWNER
 
     private void ApplyPin(bool keepOpen)
     {
@@ -719,6 +716,9 @@ public sealed partial class PickerWindow
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern uint GetWindowThreadProcessId(nint hwnd, out uint process);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern nint GetAncestor(nint hwnd, uint flags);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
