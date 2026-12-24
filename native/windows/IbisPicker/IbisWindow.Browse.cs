@@ -380,7 +380,14 @@ public sealed partial class IbisWindow
         if (items.Length == 2)
             Command("LibraryMerge", w.Merge, Symbol.Link, async () =>
             {
-                var keep = new ComboBox { Header = w.Keep, ItemsSource = rows.Select(r => r.Title).ToArray(), SelectedIndex = 0 };
+                // Two copies of one paper often share a title, so each is named whole.
+                var keep = new RadioButtons
+                {
+                    Header = w.Keep,
+                    ItemsSource = rows.Select(r => string.Join(" · ",
+                        new[] { r.Title, r.Author, r.Year, r.Key }.Where(part => part.Length > 0))).ToArray(),
+                    SelectedIndex = 0,
+                };
                 if (await Confirm(w.Merge, keep, w.Merge) && keep.SelectedIndex is 0 or 1)
                     await ChangeLibraryAsync(new HomeLibraryChangeMerge(items[keep.SelectedIndex], items[1 - keep.SelectedIndex]));
             });
