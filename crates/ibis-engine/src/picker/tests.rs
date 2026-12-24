@@ -4334,6 +4334,19 @@ fn a_row_moved_to_stays_while_it_is_listed() {
             let read = query.strip_prefix("lantern, p. ").filter(|page| !page.is_empty());
             assert_eq!(page, read.map(|page| page.trim_end_matches('-')), "{query:?}");
         }
+        // Typed fast, the last letters of the word and the start of a page arrive in one search.
+        for text in ["lantern, p", "lantern, p. 23"] {
+            typed(&mut picker, &engine, "");
+            let state = typed(&mut picker, &engine, "lanter");
+            choose(&mut picker, &engine, &state, title);
+            assert_eq!(selected(&typed(&mut picker, &engine, text)), title, "{text:?}");
+            assert_eq!(
+                selected(&typed(&mut picker, &engine, "lantern, p. 23")),
+                title,
+                "{text:?}"
+            );
+        }
+        typed(&mut picker, &engine, "lantern");
         // A prefix typed before the words settles on the same row.
         for text in ["s lantern", "se lantern"] {
             typed(&mut picker, &engine, text);
