@@ -284,7 +284,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     func shortcutPressed(overAnotherApp: Bool = ibis_native_press_takes_target()) {
         if !pickerIsOpen {
             summon()
-        } else if overAnotherApp, shown, !choosingLibrary {
+        } else if overAnotherApp, shown, !choosingLibrary, store.screen?.addition == nil {
             dismiss()
             summon()
         } else if store.keepOpen, !isKeyWindow {

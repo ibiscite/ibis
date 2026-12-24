@@ -130,24 +130,25 @@ public sealed partial class PickerWindow
         DwmSetWindowAttribute(Handle, ImmersiveDarkMode, in dark, sizeof(uint));
     }
 
-    private void ShowPopup(bool forceForeground = false, bool openLibrary = true, bool fromShortcut = false)
+    private void ShowPopup(bool forceForeground = false, bool openLibrary = true, uint? pressedIn = null)
     {
         if (closing.IsCancellationRequested)
             return;
 
         // Every press takes the window in front, so a picker left behind another app closes and opens for it.
-        if (fromShortcut && AppWindow.IsVisible && NativePaste.PressTakesTarget())
-            HidePopup();
+        if (pressedIn is not null && AppWindow.IsVisible && NativePaste.PressTakesTarget())
+        {
+            // A paper under review stays; ReviewAddition reopens for this window. Until then Return only copies.
+            if (reviewingAddition)
+                TakeTarget(targetWindow = GetForegroundWindow(), pressedIn);
+            else
+                HidePopup();
+        }
         if (!AppWindow.IsVisible)
         {
             editorRequest = null;
             nint foreground = GetForegroundWindow();
-            // Before showing: the app in front is where Return pastes.
-            capture = NativePaste.Capture(Handle);
-            if (capture is not null && previewWindows.FirstOrDefault(reader =>
-                WinRT.Interop.WindowNative.GetWindowHandle(reader) == foreground)?.ActiveTitle is { } title)
-                capture = capture with { Clue = new PickerIntentSuggest(PickerSuggestionKind.Pdf, title) };
-            captureSuperseded = false;
+            TakeTarget(foreground, pressedIn);
             PresentPopup(foreground, openLibrary: openLibrary);
         }
         else
@@ -157,6 +158,20 @@ public sealed partial class PickerWindow
             SetForegroundWindow(Handle);
         if (Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>Before the picker shows: the app in front is where Return pastes.</summary>
+    /// <param name="pressedIn">The process the opening shortcut was pressed in. If the person has moved on to
+    /// another app since, Return only copies, as on the Mac.</param>
+    private void TakeTarget(nint foreground, uint? pressedIn)
+    {
+        capture = NativePaste.Capture(Handle);
+        if (capture is not null && previewWindows.FirstOrDefault(reader =>
+            WinRT.Interop.WindowNative.GetWindowHandle(reader) == foreground)?.ActiveTitle is { } title)
+            capture = capture with { Clue = new PickerIntentSuggest(PickerSuggestionKind.Pdf, title) };
+        if (pressedIn is { } process && process != ProcessOf(foreground))
+            capture = capture is null ? null : capture with { Target = null };
+        captureSuperseded = false;
     }
 
     private void PresentPopup(nint foreground, string[]? screenLines = null, bool openLibrary = true)
@@ -367,8 +382,14 @@ public sealed partial class PickerWindow
 
     private static bool OwnWindowActive(nint foreground)
     {
-        GetWindowThreadProcessId(foreground, out uint owner);
+        uint owner = ProcessOf(foreground);
         return owner != 0 && owner == (uint)Environment.ProcessId;
+    }
+
+    private static uint ProcessOf(nint window)
+    {
+        GetWindowThreadProcessId(window, out uint process);
+        return process;
     }
 
     private void ApplyPin(bool keepOpen)

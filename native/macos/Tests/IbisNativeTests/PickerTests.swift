@@ -232,7 +232,7 @@ final class PickerTests: XCTestCase {
         _ = NSApplication.shared
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _, _ in IbisPasted }
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.shortcutPressed(overAnotherApp: true)
@@ -242,12 +242,13 @@ final class PickerTests: XCTestCase {
         store.type("north")
         store.add()
         try await eventually { store.settled && store.keepOpen && store.added.count == 1 }
+        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.paste, "TextEdit"))
         // Pages comes in front, and the shortcut is pressed there.
         panel.pinned = ("com.apple.iWork.Pages", "Pages", NSScreen.main)
         panel.shortcutPressed(overAnotherApp: true)
         XCTAssertTrue(panel.pickerIsOpen)
-        XCTAssertEqual(store.targetName, "Pages")
         try await eventually { store.libraryReady && store.settled && store.added.count == 1 }
+        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.paste, "Pages"))
         XCTAssertTrue(store.keepOpen)
         // With the keyboard in the picker, the same press closes it.
         panel.makeKeyAndOrderFront(nil)

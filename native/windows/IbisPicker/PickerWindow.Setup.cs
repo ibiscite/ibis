@@ -47,6 +47,8 @@ public sealed partial class PickerWindow
             return;
         }
 
+        // The settings are read first, and the person can move on to another app meanwhile.
+        uint? pressedIn = fromShortcut ? ProcessOf(GetForegroundWindow()) : null;
         summonPending = true;
         Enqueue(async client =>
         {
@@ -74,7 +76,7 @@ public sealed partial class PickerWindow
                     ShowWelcome(forceForeground);
                 }
                 else if (query is null)
-                    ShowSavedLibrary(forceForeground, fromShortcut);
+                    ShowSavedLibrary(forceForeground, pressedIn);
                 else if (editorRequest is null && !composing && !formatOpen)
                 {
                     CancelScreenSearch();
@@ -92,11 +94,11 @@ public sealed partial class PickerWindow
             catch (PickerRequestException refusal)
             {
                 ShowSettingsReadProblem(refusal.Error.Text);
-                ShowSavedLibrary(forceForeground, fromShortcut);
+                ShowSavedLibrary(forceForeground, pressedIn);
             }
             catch (Exception error) when (IsEngineError(error))
             {
-                ShowSavedLibrary(forceForeground, fromShortcut);
+                ShowSavedLibrary(forceForeground, pressedIn);
                 throw;
             }
             finally
@@ -106,13 +108,13 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void ShowSavedLibrary(bool forceForeground, bool fromShortcut)
+    private void ShowSavedLibrary(bool forceForeground, uint? pressedIn)
     {
         welcomeWindow?.Close();
         if (settingsWindow is { } settings)
             BringForward(settings, forceForeground);
         else
-            ShowPopup(forceForeground, fromShortcut: fromShortcut);
+            ShowPopup(forceForeground, pressedIn: pressedIn);
     }
 
     private static void BringForward(Window window, bool fromShortcut)
