@@ -75,12 +75,16 @@ def everything(document):
             yield from inside(content)
 
 
+def parameters(field):
+    return field.Parameters
+
+
 def fields_from_word(document):
     """Every Word field Writer opened, with its code."""
     for portion in everything(document):
         field = portion.Bookmark if portion.TextPortionType == "TextFieldStart" else None
         if field is not None and field.FieldType == WORD_FIELD:
-            held = field.Parameters
+            held = parameters(field)
             yield (held.getByName(WORD_CODE) if held.hasByName(WORD_CODE) else ""), field
 
 
@@ -111,10 +115,11 @@ def says_marks(document):
 
 def set_code(field, code):
     field.FieldType = WORD_FIELD
-    if field.Parameters.hasByName(WORD_CODE):
-        field.Parameters.replaceByName(WORD_CODE, code)
+    held = parameters(field)
+    if held.hasByName(WORD_CODE):
+        held.replaceByName(WORD_CODE, code)
     else:
-        field.Parameters.insertByName(WORD_CODE, code)
+        held.insertByName(WORD_CODE, code)
 
 
 PARAGRAPH = ("Para",)
@@ -674,9 +679,11 @@ class Writer:
                     cursor.collapseToEnd()
             original = text.createTextCursorByRange(field.getAnchor().getEnd())
             original.gotoRange(self.up_to(obj, following).getEnd(), True)
+            section = obj.supportsService(TEXT + "TextSection")
+            if section:
+                self.unwrap(obj)
             original.String = ""
-            if obj.supportsService(TEXT + "TextSection"):
-                obj.dispose()
+            if section:
                 for (formatting, _), (paragraph, _) in zip(
                         copied, paragraphs(text.createTextCursorByRange(field.getAnchor()))):
                     format_as(paragraph, PARAGRAPH, formatting)
@@ -695,6 +702,16 @@ class Writer:
                 field.dispose()
         self.lent = []
 
+    @staticmethod
+    def unwrap(obj):
+        """The text of a field, with the field around it gone. The text must still
+        be there: Writer crashes at any change to a section that ran over several
+        pages and was emptied first."""
+        anchor = obj.getAnchor()
+        cursor = anchor.getText().createTextCursorByRange(anchor)
+        obj.dispose()
+        return cursor
+
     def attach(self, cursor, name, bibliography):
         obj = self.document.createInstance(TEXT + ("TextSection" if bibliography else "ReferenceMark"))
         obj.Name = name
@@ -704,10 +721,10 @@ class Writer:
         bibliography = edit["code"].startswith(BIBLIOGRAPHY)
         word = obj.supportsService(TEXT + "Fieldmark")
         anchor = obj.getAnchor()
-        text = anchor.getText()
-        cursor = text.createTextCursorByRange(anchor)
-        if word:
-            obj.dispose()  # The text stays, without the field around it.
+        if word or not edit.get("code_only") and (bibliography or not anchor.String):
+            cursor = self.unwrap(obj)
+        else:
+            cursor = anchor.getText().createTextCursorByRange(anchor)
         if edit.get("code_only") and word:
             pass
         elif edit.get("code_only"):
@@ -728,8 +745,6 @@ class Writer:
             if marks.hasByName(old):
                 raise WriterError("field-changed")
         else:
-            if not word and (bibliography or not cursor.String):
-                obj.dispose()
             self.write_text(cursor, edit["paragraphs"])
             if bibliography:
                 indent = edit.get("indent", {})

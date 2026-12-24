@@ -115,12 +115,10 @@ extension PickerStore {
             let format = state?.format
             dismiss()
             WordPane.shared.document(command, format: format) { NoticeHUD.shared.show($0) }
-        case .copy: deliver(copyOnly: true)
-        case .deliverBibliography: deliverBibliography()
-        case .deliver: deliver()
         case .allowPaste: PermissionHelper.shared.show()
         case .allowFileAccess: Self.openPrivacy("Privacy_FilesAndFolders")
         default:
+            if let variant = action(command)?.deliver { deliver(variant); return true }
             guard let intent = action(command)?.intent else { return false }
             send(intent)
             if command == .reopenLast { focusSearch() }
@@ -141,7 +139,7 @@ extension PickerStore {
         if let row {
             guard state?.query == query, rows.contains(where: { $0.id == row }) else { return true }
         }
-        send(.runPalette(item: row))
+        deliver(clicked: row, runAction: true)
         return true
     }
 

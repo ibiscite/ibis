@@ -983,9 +983,15 @@ class LibraryPage:
                          and node.getState().contains(pyatspi.STATE_FOCUSED)), None)
 
         field = wait(location, "the file dialog did not take a path")
-        key("ctrl+a")
-        type_text(str(file))
-        wait(lambda: field.queryText().getText(0, -1) == str(file), "the file dialog did not take the whole path")
+
+        def typed():
+            # The dialog completes names while they are typed, which can leave some of an older one behind.
+            key("ctrl+a")
+            type_text(str(file))
+            time.sleep(0.3)
+            return field.queryText().getText(0, -1) == str(file)
+
+        wait(typed, "the file dialog did not take the whole path")
         key("Return")
 
     def reviewed(self, title):

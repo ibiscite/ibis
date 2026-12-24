@@ -58,8 +58,8 @@ final class EditorRequestsTests: XCTestCase {
         let state = try await engine.act(.type(query: "lanterns"))
         let preview = try XCTUnwrap(state.screen.preview)
         let delivery = PickerDeliverRequest(contentHash: preview.contentHash, delivery: token,
-                                            intent: .return(refusal: nil, shown: .sendToEditor, shownReason: nil),
-                                            ticket: preview.ticket)
+                                            intent: .return(shown: .sendToEditor, shownReason: nil),
+                                            refusal: nil, ticket: preview.ticket)
         let receipt = try await engine.deliver(delivery) { grant in
             XCTAssertEqual(grant.editor?.copy, false)
             XCTAssertEqual(grant.plan.action, .sendToEditor)

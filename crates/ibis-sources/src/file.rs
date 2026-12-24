@@ -687,6 +687,7 @@ fn parse_with_budget(
         duplicate_keys: parsed.duplicate_keys,
         cut_short: parsed_cut_short,
         damaged_keys: parsed.damaged_keys,
+        repeats: parsed.repeats,
     })
 }
 
@@ -757,6 +758,7 @@ pub fn load_text(
         cut_short: parsed.cut_short,
         duplicate_keys: parsed.duplicate_keys,
         damaged_keys: parsed.damaged_keys,
+        repeats: parsed.repeats,
     })
 }
 
@@ -848,9 +850,11 @@ fn located(
         bibtex::Budget::for_input(observation.text.len()),
         None,
     )?;
-    let mut objects: Vec<_> = parsed.records.into_iter().map(LibraryObject::Record).collect();
+    let records = parsed.records.into_iter().chain(parsed.repeats);
+    let mut objects: Vec<_> = records.map(LibraryObject::Record).collect();
     let mut located = HashMap::<_, Vec<_>>::new();
-    for (index, location) in attachments::append(parsed.attachments, &mut objects, &mut Vec::new()) {
+    let files = parsed.attachments.into_iter().chain(parsed.repeat_files).collect();
+    for (index, location) in attachments::append(files, &mut objects, &mut Vec::new()) {
         if let LibraryObject::Attachment(attachment) = &objects[index]
             && let Some(parent) = &attachment.parent
         {
