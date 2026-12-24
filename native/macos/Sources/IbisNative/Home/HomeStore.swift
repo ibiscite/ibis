@@ -326,9 +326,7 @@ final class HomeStore: ObservableObject {
     }
 
     private func refreshLibrary() {
-        guard section == .library else { return }
-        readOverview()
-        readLibrary()
+        if section == .library { readOverview() }
     }
 
     func hideHistory() {
@@ -649,7 +647,8 @@ final class HomeStore: ObservableObject {
                         reports[.library] = nil
                     }
                     overview = result
-                    if again, result.rowsChanged, section == .library { readLibrary() }
+                    // The rows come from what this just read, so they are asked for after it.
+                    if result.rowsChanged, section == .library { readLibrary() }
                     guard let wait = result.readAgainMs else { return }
                     again = true
                     try await Task.sleep(for: .milliseconds(wait))
@@ -1057,7 +1056,6 @@ final class HomeStore: ObservableObject {
             librarySelection = item
             messages[destination] = message
             readOverview()
-            readLibrary()
         }
         if case .checkLibrary = work, case let .report(report) = result {
             readOverview()
