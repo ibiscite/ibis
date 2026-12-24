@@ -5,7 +5,7 @@
 #   scripts/dev.sh run [LIBRARY]
 #   scripts/dev.sh shots [OUT_DIR] [STATE_ID...]
 #   scripts/dev.sh try      build, open the picker, search, cite and use the Library, on every system
-#   scripts/dev.sh verify [BASE] [--quick] [--dry-run]   check only what changed; --quick is what a push runs
+#   scripts/dev.sh verify [BASE] [--quick] [--dry-run]   check only what changed; --quick leaves out the apps
 #   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|main [COMMIT]|release]
 #     Default: Rust format, Clippy and tests. Release compares Zotero Quick Copy.
 #     Main, on a Mac: test a commit of main, its last one if it has not passed yet.
@@ -23,7 +23,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 if [[ ${1:-} == shots ]]; then export IBIS_TEST_PROFILE="${IBIS_TEST_PROFILE:-shots}"
 else export IBIS_TEST_PROFILE="${IBIS_TEST_PROFILE:-1}"; fi
 
-# A push first runs the quick checks. GitHub runs its own.
+# A push first puts formatting and lock files right. GitHub checks the rest.
 if [[ ! ${CI:-} ]] && ! git config core.hooksPath >/dev/null 2>&1; then
   git config core.hooksPath scripts/hooks 2>/dev/null || true
 fi
