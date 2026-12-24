@@ -59,7 +59,8 @@ test_tools() {
 }
 
 if [[ $command == package ]]; then exec bash scripts/package.sh "$system" "$@"; fi
-if [[ $command == verify || $command == check ]]; then test_tools; fi
+# A push runs no tests, so it fetches nothing for them.
+if [[ " $* " != *" --push "* && ( $command == verify || $command == check ) ]]; then test_tools; fi
 if [[ $command == verify ]]; then exec "${PYTHON:-python3}" scripts/verify.py "$@"; fi
 if [[ $command == library ]]; then exec "${PYTHON:-python3}" scripts/library.py "$@"; fi
 if [[ $command == compare ]]; then exec "${PYTHON:-python3}" scripts/compare-shots.py "$@"; fi
