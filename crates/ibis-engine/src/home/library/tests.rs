@@ -589,9 +589,10 @@ fn select_all_crosses_page_boundaries_and_never_silently_truncates() {
             ..Default::default()
         },
     );
-    assert_eq!(view.rows.len(), 1);
     assert_eq!(view.selection.len(), PAGE_ROWS + 1);
-    assert_eq!(view.selection.last().unwrap().item, view.rows[0].item);
+    let chosen: Vec<_> = view.selection.iter().map(|chosen| &chosen.item).collect();
+    let shown: Vec<_> = view.rows.iter().map(|row| &row.item).collect();
+    assert_eq!(shown, chosen, "the list shows every reference Select All chose");
     assert!(
         Browse::default()
             .read(
