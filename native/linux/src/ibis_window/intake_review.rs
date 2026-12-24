@@ -130,6 +130,8 @@ impl Home {
                 .build();
             let mut controls = vec![];
             let count = Rc::new(Cell::new(0usize));
+            // A long list starts closed, so it can be looked over.
+            let short = review.rows.len() <= 50;
             for (index, row) in review.rows.into_iter().enumerate() {
                 let exp = adw::ExpanderRow::builder()
                     .use_markup(false)
@@ -170,17 +172,25 @@ impl Home {
                 let choice = Choice::new(row.choices, &row.reason, &menus);
                 if menus.first_child().is_some() {
                     exp.add_row(&menus);
-                    exp.set_expanded(true);
+                    exp.set_expanded(short);
                 }
-                for detail in row.details {
-                    exp.add_row(
-                        &adw::ActionRow::builder()
-                            .use_markup(false)
-                            .title(detail.label)
-                            .subtitle(detail.value)
-                            .build(),
-                    );
-                }
+                // Built when they are first shown: a review can list 1,000 works.
+                let details = RefCell::new(row.details);
+                let show = move |exp: &adw::ExpanderRow| {
+                    if exp.is_expanded() {
+                        for detail in details.take() {
+                            exp.add_row(
+                                &adw::ActionRow::builder()
+                                    .use_markup(false)
+                                    .title(detail.label)
+                                    .subtitle(detail.value)
+                                    .build(),
+                            );
+                        }
+                    }
+                };
+                show(&exp);
+                exp.connect_expanded_notify(show);
                 controls.push((index, check, choice));
             }
             group.add(&list);
@@ -211,6 +221,7 @@ impl Home {
             });
         } else {
             let input = editor();
+            input.update_property(&[gtk::accessible::Property::Label(&words.reference_input)]);
             group.set_title(&words.reference_input);
             group.add(&framed(&input, 160));
             let paths = Rc::new(RefCell::new(vec![]));

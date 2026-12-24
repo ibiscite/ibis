@@ -350,6 +350,8 @@ fn extension() -> Vec<u8> {
         "citation",
         "locator-not-printed",
         "style-cannot-write",
+        "stalled",
+        "too-large",
     ] {
         let key = format!("refusal-{reason}");
         words.insert(key.clone(), word(&format!("word-pane-{key}")).into());

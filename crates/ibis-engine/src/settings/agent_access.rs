@@ -365,6 +365,21 @@ mod tests {
     }
 
     #[test]
+    fn a_request_is_logged_while_another_ibis_logs_its_own() {
+        let local = tempfile::tempdir().unwrap();
+        let settings = local.path().join("settings.json");
+        let lock = local.path().join("ai-activity-codex.json.lock");
+        let other = ibis_os::atomic_file::open_private(&lock).unwrap();
+        other.lock().unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| record(&settings, "codex", "search", None, None, true));
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            other.unlock().unwrap();
+        });
+        assert_eq!(activity(&settings, "codex").len(), 1);
+    }
+
+    #[test]
     fn disconnect_revokes_live_clients_even_with_a_library_default() {
         let local = tempfile::tempdir().unwrap();
         let owner = Owner::open(local.path().join("settings.json"));

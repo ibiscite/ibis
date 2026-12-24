@@ -14,6 +14,7 @@ use ibis_core::destination::destination;
 use ibis_engine::actions::AgentAccess;
 use ibis_engine::catalogue::Audience;
 use ibis_engine::health::{Checked, SourceFinding, SourceHealth};
+use ibis_engine::online::CheckScope;
 use ibis_engine::outputs;
 use ibis_engine::request::{RecordsRequest, SearchRequest, ShowRequest};
 use ibis_engine::{Cancellation, Engine, Method, Needs, Network, Row, methods};
@@ -448,9 +449,8 @@ pub(super) fn call(
     arguments: &Value,
     cancel: &Cancellation,
 ) -> Value {
-    // Whatever a tool passes on, the engine treats its paths as the app's.
-    let engine = &engine.for_ai_app();
-    let answered = answer(engine, session, tool, arguments, cancel).and_then(|(mut data, text)| {
+    let answered = reach(engine, session, tool, arguments).and_then(|engine| {
+        let (mut data, text) = answer(&engine, session, tool, arguments, cancel)?;
         let media = media(&mut data);
         // The bound is on what is sent: the summary and the structured
         // content. A page image or file is bounded where it is made.
@@ -497,6 +497,30 @@ pub(super) fn tool_error(
     json!({"content": [{"type": "text", "text": text}], "structuredContent": {"error":problem}, "isError": true})
 }
 
+/// The engine a call works with: every tool gets its engine here. With search
+/// off, a tool that needs no search works only on what the app sends itself: it
+/// gets an engine without libraries, and a `target` is one given value.
+/// Whatever the engine passes on, it treats its paths as the app's.
+fn reach(engine: &Engine, session: &Session, tool: &Tool, arguments: &Value) -> Result<Engine, Refusal> {
+    let online = matches!(tool.answer, Answer::Action(method, _)
+        if method.action().and_then(|id| id.spec().agent) == Some(AgentAccess::Online));
+    // `permissions` refuses the other tools without search, except the progress of the index.
+    if !online || session.search_enabled() {
+        return Ok(engine.for_ai_app());
+    }
+    // As the engine reads it, so no other way to write a target gets past.
+    if let Some(target) = arguments.get("target") {
+        match serde_json::from_value(target.clone()) {
+            Ok(CheckScope::One { .. }) => {}
+            Ok(CheckScope::Library { .. } | CheckScope::Manuscript { .. } | CheckScope::Bib { .. }) => {
+                return Err(Refusal::bad(ToolProblem::SearchDisabled, &[]));
+            }
+            Err(_) => return Err(Refusal::bad(ToolProblem::Arguments, &[])),
+        }
+    }
+    Ok(engine.without_libraries()?.for_ai_app())
+}
+
 fn answer(
     engine: &Engine,
     session: &super::Session,
@@ -526,14 +550,6 @@ fn answer(
     let data = match tool.answer {
         Answer::Action(method, None) => {
             let id = method.action().ok_or(EngineError::new(ErrorCode::Usage))?;
-            // Checking online more than one given value reads the person's references.
-            if arguments["target"]["scope"]
-                .as_str()
-                .is_some_and(|scope| scope != "one")
-                && !session.search_enabled()
-            {
-                return Err(Refusal::bad(ToolProblem::SearchDisabled, &[]));
-            }
             // The libraries adapter only lists. It never accepts a source operation.
             let params = if method == Method::Libraries {
                 &Value::Null
