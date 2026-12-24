@@ -310,7 +310,9 @@ export function workKey({ reference, uri, csl }) {
   if (doi) return `doi:${doi}`;
   if (uri) return uri;
   const title = typeof csl?.title === "string" ? csl.title.trim().toLowerCase() : "";
-  return title ? `${title}\u0000${csl.issued?.["date-parts"]?.[0]?.[0] ?? ""}` : null;
+  if (title) return `${title}\u0000${csl.issued?.["date-parts"]?.[0]?.[0] ?? ""}`;
+  // A letter or a dataset can have no title; its whole record tells it apart.
+  return csl ? JSON.stringify(csl) : null;
 }
 
 function listCitations(fields) {
@@ -346,14 +348,14 @@ export function citedRecords(listed) {
   const works = new Map();
   for (const item of listed.flatMap((citation) => citation.items)) {
     const { csl } = item;
-    if (!csl?.title) continue;
+    if (!csl) continue;
     const key = workKey(item);
     if (!works.has(key)) works.set(key, { csl, year: csl.issued?.["date-parts"]?.[0]?.[0] ?? "" });
   }
   const used = new Set();
   return [...works.values()].map(({ csl, year }) => {
     const author = csl.author?.[0];
-    const name = String(author?.family ?? author?.literal ?? csl.title)
+    const name = String(author?.family ?? author?.literal ?? csl.title ?? "")
       .replace(/[ØøÆæŒœßŁłĐđÞþ]/g, (letter) => LETTERS[letter]).normalize("NFKD")
       .replace(/[^A-Za-z0-9]/g, "").toLowerCase().slice(0, 24) || "work";
     let key = typeof csl["citation-key"] === "string" && csl["citation-key"] ? csl["citation-key"] : `${name}${year}`;
