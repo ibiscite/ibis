@@ -402,7 +402,7 @@ private struct WelcomeView: View {
     private var recommendedOff: [SettingsRow] {
         declaration.recommended.rows.filter { row in
             if case let .preference(key) = row.binding { return model.preference(key)?.isOn != true }
-            return !loginItem.status.isOn
+            return loginItem.status == .off
         }
     }
 
@@ -424,7 +424,7 @@ private struct WelcomeView: View {
     /// macOS holds Open at Login, so the engine's answer about it goes there.
     private func recommend(_ on: Bool) {
         model.apply(.useRecommended(login: loginItem.status.isOn, on: on)) {
-            if let login = model.saved?.recommendedLogin, login != loginItem.status.isOn {
+            if let login = model.saved?.recommendedLogin, loginItem.status.canToggle, login != loginItem.status.isOn {
                 loginItem.setEnabled(login)
             }
         }
