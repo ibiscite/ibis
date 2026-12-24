@@ -621,14 +621,15 @@ export function mountPane(page, office, word, host, platform) {
       // Before a search the pane says how to begin; a library problem still shows.
       const nothing = screen.empty && !["new-library", "practice-offer", "practice-search"].includes(screen.empty.kind)
         ? screen.empty : null;
-      const lookups = screen.no_match_actions.filter(({ enabled }) => enabled);
+      const lookups = [nothing?.primary, nothing?.secondary]
+        .filter((action) => action?.enabled && action.intent?.intent === "online");
       empty.replaceChildren();
       if (nothing) empty.append(element("span", "empty-title", nothing.title));
       if (nothing?.detail) empty.append(element("span", "empty-detail", nothing.detail));
       for (const action of lookups) {
-        empty.append(button(null, action.label, () => void act({ intent: "online", command: action.id }).catch(failed)));
+        empty.append(button(null, action.label, () => void act(action.intent).catch(failed)));
       }
-      empty.hidden = !nothing && !lookups.length;
+      empty.hidden = !nothing;
       clear.hidden = !input.value;
       shown?.(state, highlighted(), leading);
       return state;
