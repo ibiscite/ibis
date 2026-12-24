@@ -62,12 +62,13 @@ ignored literal, season and circa values, including when raw is only whitespace.
 
 One worker thread owns a QuickJS runtime and a bounded FIFO queue. Queued
 cancellation releases its slot immediately; running work is cancelled through
-QuickJS's interrupt handler. Deadlines include time in the queue. Every
+QuickJS's interrupt handler. The deadline counts from the last citation or entry
+written, so a long document may take as long as it needs. Every
 interrupted or failing runtime is discarded before the next operation. Shutdown
 cancels pending work and joins the worker; worker failure refuses further work.
 
-Defaults are 8 slots, counting running work; a 30-second request deadline;
-128 MiB of JavaScript memory; a 2 MiB JavaScript stack on an 8 MiB worker stack; 4 MiB
+Defaults are 8 slots, counting running work; 30 seconds without progress;
+512 MiB of JavaScript memory; a 2 MiB JavaScript stack on an 8 MiB worker stack; 4 MiB
 input/output boundaries and at most 1,000 requested items. The software-stack
 maximum is also 2 MiB; the native stack is four times that cap. Windows measurements
 found 1 MiB necessary for a synthetic APA citation; the default doubles that
@@ -75,7 +76,17 @@ measured minimum. Direct runtime tests use controlled worker-sized threads,
 including hostile recursion. Each request registers its items once, then produces
 text, HTML and RTF from that same processor state. The processor keeps one warm
 style configuration per runtime and drops request items after the call; ICU
-caches hold at most 16 collators. Selected data is size-checked
+caches hold at most 16 collators.
+
+A document's citations are read once and written once (`wholeDocument` in
+[bridge.js](src/bridge.js)), and [remember.js](src/remember.js) keeps what was
+written for the next version of the last two styles. A piece is used again only when
+everything it read is the same, so an edited document reads as if it were written
+from nothing; [a test](tests/remember.rs) holds random edits to that. In a
+release build, 1,000 APA citations take about 9 seconds the first time and 1.4
+seconds after one more citation; Chicago notes take 25 and 2.
+
+Selected data is size-checked
 before allocating a JSON copy. Runtime initialization and regular-expression execution share the interrupt boundary.
 
 The five current styles and English locale are embedded from this crate's
