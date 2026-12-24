@@ -3,6 +3,16 @@ import ApplicationServices
 import CryptoKit
 
 enum AccessibilityWindow {
+    /// The first question an app asks Accessibility takes about 40 ms, which is most of the time the picker has
+    /// to learn what is selected. Asked at launch, it never makes the first shortcut copy instead of paste.
+    static func warmUp() {
+        guard AXIsProcessTrusted() else { return }
+        DispatchQueue.global(qos: .utility).async {
+            var ignored: CFTypeRef?
+            AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute as CFString, &ignored)
+        }
+    }
+
     private static func focusedWindow(of app: NSRunningApplication) -> AXUIElement? {
         guard AXIsProcessTrusted() else { return nil }
         let element = AXUIElementCreateApplication(app.processIdentifier)

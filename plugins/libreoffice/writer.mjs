@@ -62,7 +62,6 @@ async function main() {
         return { prefs: joinPrefs(properties), fields };
       },
       places: (notes, ids) => ask("places", { notes, ids }),
-      placement: (params) => call(process.env.IBIS || "ibis", options, "placement", params),
       convert: (steps) => ask("convert", { steps }),
       placeholder: (code, footnote, heading) => ask("placeholder", { name: code.trim().slice("ADDIN ".length), bibliography: code === BIBLIOGRAPHY, footnote, heading }),
       async apply(snapshot, answer) {

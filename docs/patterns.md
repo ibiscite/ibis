@@ -386,7 +386,7 @@ A result row shows up to three quiet buttons at its end, on hover and on the
 highlighted row, in a space kept for them so nothing moves:
 
 - **Add / Remove** (plus, minus): put the reference in the citation being built,
-  or take it out, without delivering yet (Shift+Return). This is how one
+  or take it out, without delivering yet (Shift+Return adds). This is how one
   citation holds several references.
 - **Peek** (eye): show the reference's details and PDF beside the picker
   (Cmd+Y, Alt+P).

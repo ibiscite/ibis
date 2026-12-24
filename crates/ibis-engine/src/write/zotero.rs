@@ -182,6 +182,22 @@ pub(crate) fn server_id(root: &str) -> Result<String, WriteError> {
         .ok_or_else(|| WriteProblem::ZoteroAuthorization.into())
 }
 
+fn local_key(server: &str) -> Result<Option<String>, WriteError> {
+    Ok(
+        ibis_os::secrets::read(ibis_os::secrets::ibis(&format!("zotero-local-{server}")))?
+            .filter(|key| key.len() == 32 && safe_token(key)),
+    )
+}
+
+pub(super) fn authorized() -> bool {
+    if cfg!(test) || crate::settings::test_profile() {
+        return false;
+    }
+    server_id(&default_root())
+        .and_then(|server| local_key(&server))
+        .is_ok_and(|key| key.is_some())
+}
+
 /// Only the person's Settings action can ask Zotero to show its authorization dialog.
 pub(super) fn authorize() -> Result<(), WriteError> {
     if cfg!(test) || crate::settings::test_profile() {
@@ -219,9 +235,7 @@ pub(crate) fn connect(settings: &Path, root: &str, route: &Route, library: Libra
             if server_id(root)? != *server {
                 return Err(WriteProblem::Changed.into());
             }
-            let key = ibis_os::secrets::read(ibis_os::secrets::ibis(&format!("zotero-local-{server}")))?
-                .filter(|key| key.len() == 32 && safe_token(key))
-                .ok_or(WriteProblem::ZoteroAuthorization)?;
+            let key = local_key(server)?.ok_or(WriteProblem::ZoteroAuthorization)?;
             (root.to_owned(), key)
         }
         Route::Web { account } => {

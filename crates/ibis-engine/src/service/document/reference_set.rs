@@ -141,7 +141,9 @@ fn write_if_same(
     limit: u64,
     cancel: &Cancellation,
 ) -> Result<(), EngineError> {
-    let staged = AtomicFile::new(path, after).map_err(|_| unavailable())?;
+    let staged = AtomicFile::new(path, after)
+        .and_then(AtomicFile::stored)
+        .map_err(|_| unavailable())?;
     if read_optional(path, limit, cancel)?.as_deref() != before {
         return Err(unavailable());
     }
@@ -332,14 +334,12 @@ impl Engine {
                         (Some(key), None) => key.to_owned(),
                         (None, None) => {
                             let fields = CitableFields::new(record.csl.to_map());
-                            let key = style
-                                .key(&fields, |key| {
-                                    reserved.contains(&key.to_lowercase())
-                                        || library_keys.contains(&key.to_lowercase())
-                                        || pinned_keys.contains(&key.to_lowercase())
-                                        || file.as_ref().is_some_and(|file| file.key_taken(key))
-                                })
-                                .ok_or_else(|| error(ErrorCode::ResourceLimit))?;
+                            let key = style.key(&fields, |key| {
+                                reserved.contains(&key.to_lowercase())
+                                    || library_keys.contains(&key.to_lowercase())
+                                    || pinned_keys.contains(&key.to_lowercase())
+                                    || file.as_ref().is_some_and(|file| file.key_taken(key))
+                            });
                             assigned.push(Pin {
                                 key: key.clone(),
                                 item: record.id.clone(),

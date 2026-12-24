@@ -189,6 +189,8 @@ pub enum ErrorReason {
     OnlineOnlyFile,
     /// The library file changed while it was read: it is still being saved.
     FileChanging,
+    /// The highlight's note was changed in another window or app since it was shown.
+    HighlightChanged,
     /// The operating system did not let Ibis open the library file.
     FilePermission,
     /// The path goes through a link Ibis can't follow: it leaves this
@@ -279,6 +281,9 @@ pub enum ErrorReason {
     /// Something is already where a pack of references was to be written;
     /// Ibis never replaces it.
     DestinationExists,
+    /// Ibis wrote the `.bib` there and someone changed it since; Ibis never
+    /// replaces their work.
+    DestinationChanged,
     /// A pack of references could not be written there: the place is not an
     /// absolute path, its folder is missing or read-only, or the disk is full.
     DestinationUnwritable,

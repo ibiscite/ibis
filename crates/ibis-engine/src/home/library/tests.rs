@@ -1,4 +1,5 @@
 use super::*;
+use crate::LibraryView;
 use HomeLibraryChange::*;
 use ibis_core::contract::Language;
 
@@ -58,6 +59,53 @@ fn add(work: &Work, key: &str) {
         HomeResult::LibraryChanged { .. }
     ));
 }
+/// Press Undo as the page shows it.
+fn take_back(w: &Work) {
+    let undo = read(w, Default::default()).undo.unwrap();
+    w.change_library(Undo { change: undo.change }).unwrap();
+}
+#[test]
+fn undo_takes_back_the_change_it_names_and_no_newer_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = window(dir.path());
+    save(&w, draft(None, &[("title", "Tide")]));
+    w.change_library(CreateCollection { name: "Water".into() }).unwrap();
+    let shown = read(&w, Default::default());
+    let trash = |items| w.change_library(Trash { items }).unwrap();
+    trash(shown.selection.clone());
+    let first = read(&w, Default::default()).undo.unwrap();
+    assert!(first.label.contains("Move to Trash"));
+    // The same change made again is another one.
+    take_back(&w);
+    trash(read(&w, Default::default()).selection);
+    assert!(
+        w.change_library(Undo {
+            change: first.change.clone()
+        })
+        .is_err()
+    );
+    let first = read(&w, Default::default()).undo.unwrap();
+    // Another window makes a change before Undo is pressed here.
+    let bin = HomeLibraryQuery {
+        trash: true,
+        ..Default::default()
+    };
+    w.change_library(Restore {
+        items: read(&w, bin).selection,
+    })
+    .unwrap();
+    let group = &read(&w, Default::default()).collections[0];
+    w.change_library(RenameCollection {
+        collection: group.id.clone(),
+        revision: group.revision.clone().unwrap(),
+        name: "Shore".into(),
+    })
+    .unwrap();
+    assert!(w.change_library(Undo { change: first.change }).is_err());
+    let now = read(&w, Default::default());
+    assert_eq!((now.total, now.collections[0].title.as_str()), (1, "Shore"));
+    assert!(now.undo.unwrap().label.contains("Rename Collection"));
+}
 #[test]
 fn stale_batches_do_nothing_and_undo_guards_both_sides_of_a_merge() {
     let dir = tempfile::tempdir().unwrap();
@@ -83,7 +131,7 @@ fn stale_batches_do_nothing_and_undo_guards_both_sides_of_a_merge() {
     .unwrap();
     assert!(w.change_library(Trash { items: items.clone() }).is_err());
     assert_eq!(read(&w, query.clone()).total, 2);
-    w.change_library(Undo {}).unwrap();
+    take_back(&w);
     let view = read(&w, query.clone());
     assert!(view.rows.iter().all(|r| r.venue == "Harbour"));
     items = view.selection;
@@ -93,9 +141,9 @@ fn stale_batches_do_nothing_and_undo_guards_both_sides_of_a_merge() {
     })
     .unwrap();
     let view = read(&w, query.clone());
-    assert!(view.can_undo);
+    assert!(view.undo.is_some());
     assert_eq!(view.total, 1);
-    w.change_library(Undo {}).unwrap();
+    take_back(&w);
     let view = read(&w, query.clone());
     assert_eq!(view.total, 2);
     w.change_library(SetVenue {
@@ -103,6 +151,7 @@ fn stale_batches_do_nothing_and_undo_guards_both_sides_of_a_merge() {
         venue: "Atlas".into(),
     })
     .unwrap();
+    let venue = read(&w, query.clone()).undo.unwrap().change;
     let mut local = LocalLibrary::connect(dir.path()).unwrap();
     let snap = merge::committed(&local.db, &local.id).unwrap();
     let row = &snap.objects()[0];
@@ -111,8 +160,8 @@ fn stale_batches_do_nothing_and_undo_guards_both_sides_of_a_merge() {
     let _ = local
         .edit(row.object.id(), &row.fingerprints.full, fields, None)
         .unwrap();
-    assert!(!read(&w, query.clone()).can_undo);
-    assert!(w.change_library(Undo {}).is_err());
+    assert!(read(&w, query.clone()).undo.is_none());
+    assert!(w.change_library(Undo { change: venue }).is_err());
     assert!(read(&w, query).rows.iter().all(|r| r.venue == "Atlas"));
 }
 #[test]
@@ -130,7 +179,7 @@ fn collection_deletion_keeps_works_and_only_confirmed_trash_can_be_purged() {
     })
     .unwrap();
     assert!(all().rows.iter().all(|r| r.collections.len() == 1));
-    w.change_library(Undo {}).unwrap();
+    take_back(&w);
     assert!(all().rows.iter().all(|r| r.collections.is_empty()));
     w.change_library(AddToCollection {
         items: all().selection,
@@ -169,11 +218,45 @@ fn collection_deletion_keeps_works_and_only_confirmed_trash_can_be_purged() {
         .is_err()
     );
     assert_eq!(trash().total, 2);
-    w.change_library(DeletePermanently {
-        items: trash().selection,
-        confirmed: true,
-    })
-    .unwrap();
+    // A note written while the question is open is not deleted unseen.
+    let asked = trash().selection;
+    let local = LocalLibrary::connect(&crate::settings::library_root(&w.settings).unwrap()).unwrap();
+    local
+        .db
+        .execute(
+            "INSERT INTO highlights VALUES ('note', ?1, ?2, 'slot', '{}')",
+            [asked[0].item.library.as_str(), &asked[0].item.key],
+        )
+        .unwrap();
+    let delete = |items| w.change_library(DeletePermanently { items, confirmed: true });
+    assert!(delete(asked).is_err());
+    // It does not keep the reference in the Trash either.
+    take_back(&w);
+    assert_eq!(trash().total, 0);
+    w.change_library(Trash { items: all().selection }).unwrap();
+    let asked = trash().selection;
+    local
+        .db
+        .execute("UPDATE highlights SET data='{\"note\":\"longer\"}'", [])
+        .unwrap();
+    assert!(delete(asked).is_err());
+    // Nor is a PDF that came since.
+    let asked = trash().selection;
+    let file = LibraryObject::Attachment(Attachment {
+        id: ItemRef {
+            key: crate::library::identity::random_id().unwrap(),
+            ..asked[0].item.clone()
+        },
+        parent: Some(asked[0].item.clone()),
+        title: String::new(),
+        media_type: "application/pdf".into(),
+        availability: Availability::OnDisk,
+        content_hash: Some(ibis_core::contract::Fingerprint::of_bytes(b"invented")),
+    });
+    merge::save(&local.db, &file).unwrap();
+    assert!(delete(asked).is_err());
+    assert_eq!(trash().total, 2);
+    delete(trash().selection).unwrap();
     assert_eq!(trash().total, 0);
 }
 /// The Library window and the picker answer the same words with the same references.
@@ -207,6 +290,7 @@ fn the_window_and_the_picker_read_a_search_the_same_way() {
     let request = HomeOverviewRequest {
         language: Language::English,
         library_file: None,
+        again: false,
     };
     let overview = session.overview(request, w.engine.clone(), w.settings.clone()).unwrap();
     assert_eq!(
@@ -273,6 +357,7 @@ fn a_pdf_listed_in_the_connected_file_shows_filters_and_opens() {
     let request = HomeOverviewRequest {
         language: Language::English,
         library_file: None,
+        again: false,
     };
     session.overview(request, w.engine.clone(), w.settings.clone()).unwrap();
     let mut read = |pdf, selected| {
@@ -320,6 +405,7 @@ fn source_and_year_share_the_local_key_and_disconnection_is_visible() {
             HomeOverviewRequest {
                 language: Language::English,
                 library_file: None,
+                again: false,
             },
             w.engine.clone(),
             w.settings.clone(),
@@ -457,7 +543,7 @@ fn a_key_rename_keeps_the_alias_and_replaces_the_other_windows_undo() {
     w.change_library(Merge { keep, retire }).unwrap();
     let view = refresh();
     assert_eq!(view.total, 1);
-    assert!(view.can_undo);
+    assert!(view.undo.is_some());
     let r = &view.rows[0];
     w.change_library(Save {
         draft: draft(
@@ -467,7 +553,7 @@ fn a_key_rename_keeps_the_alias_and_replaces_the_other_windows_undo() {
     })
     .unwrap();
     let after = refresh();
-    assert!(after.can_undo);
+    assert!(after.undo.is_some());
     assert_eq!(after.rows[0].key, "orbit");
     assert_eq!(after.rows[0].venue, "Atlas");
     let alias = read(
@@ -522,9 +608,10 @@ fn select_all_crosses_page_boundaries_and_never_silently_truncates() {
             ..Default::default()
         },
     );
-    assert_eq!(view.rows.len(), 1);
     assert_eq!(view.selection.len(), PAGE_ROWS + 1);
-    assert_eq!(view.selection.last().unwrap().item, view.rows[0].item);
+    let chosen: Vec<_> = view.selection.iter().map(|chosen| &chosen.item).collect();
+    let shown: Vec<_> = view.rows.iter().map(|row| &row.item).collect();
+    assert_eq!(shown, chosen, "the list shows every reference Select All chose");
     assert!(
         Browse::default()
             .read(
@@ -657,7 +744,7 @@ fn record_form_reorders_an_organization_and_recovers_every_value() {
     assert_eq!(after.csl["custom-river"], before.csl["custom-river"]);
     assert_eq!(after.csl["note"], "First line\nSecond line ");
     assert_eq!(after.csl["issued"], before.csl["issued"]);
-    w.change_library(Undo {}).unwrap();
+    take_back(&w);
     assert_eq!(json!(stored(dir.path(), &id)), json!(before));
 }
 
@@ -870,7 +957,7 @@ fn an_empty_creator_has_its_own_problem_and_undo_removes_the_new_entry() {
             .any(|r| r.label == "Editor" && r.value == "Lantern Group")
     );
     assert_eq!(details.iter().filter(|r| r.link.is_some()).count(), 2);
-    w.change_library(Undo {}).unwrap();
+    take_back(&w);
     assert_eq!(read(&w, Default::default()).total, 0);
 }
 
@@ -979,11 +1066,10 @@ fn the_library_says_how_many_entries_it_left_out() {
         format!("{lantern}\n@book{{lantern,title={{Another}}}}\n{lantern}\n{SOURCE}"),
     )
     .unwrap();
-    let overview = w.library_overview(
-        Some(&source),
-        crate::settings::load(&w.settings).cites().unwrap(),
-        false,
-    );
+    let read = w
+        .engine
+        .open_chosen(&w.settings, Some(&source), None, LibraryView::App, &Default::default());
+    let overview = w.library_overview(Some(&source), read.unwrap());
     assert_eq!(overview.problem, None);
     let expected = [("home-library-references", 2), ("home-library-unread", 1)];
     let expected = expected.map(|(id, count)| w.words.counted(id, &[("count", count)]));
@@ -1060,8 +1146,74 @@ fn a_merged_reference_brings_its_pdf_and_collections() {
         .iter()
         .filter(|row| matches!(&row.object, LibraryObject::Attachment(file) if file.parent.as_ref() == Some(river)));
     assert_eq!(files.count(), 1);
-    w.change_library(Undo {}).unwrap();
+    take_back(&w);
     assert_eq!(find(in_water()), "s2.0-main");
+}
+
+#[test]
+fn an_undone_merge_or_restore_gives_the_reference_back_to_its_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, first, tide) = edited_source(dir.path());
+    save(&w, draft(None, &[("title", "River")]));
+    let titles = |trash| {
+        let query = HomeLibraryQuery {
+            trash,
+            ..Default::default()
+        };
+        let rows = read(&w, query).rows.into_iter().map(|row| row.title);
+        rows.collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", ")
+    };
+    let item = |trash, id: &ItemRef| {
+        let query = HomeLibraryQuery {
+            trash,
+            ..Default::default()
+        };
+        let items = read(&w, query).selection;
+        items.into_iter().find(|item| item.item == *id).unwrap()
+    };
+    let page = read(&w, Default::default());
+    let river = page.rows.iter().find(|row| row.title == "River").unwrap();
+    w.change_library(Merge {
+        keep: item(false, &tide),
+        retire: item(false, &river.item),
+    })
+    .unwrap();
+    take_back(&w);
+    assert_eq!(titles(false), "Local Tide, River");
+
+    let other = dir.path().join("other.bib");
+    std::fs::write(&other, "@book{lamp,title={Lamp}}").unwrap();
+    let choose = |source: &LibrarySetting| {
+        std::fs::write(&w.settings, json!({"library":source}).to_string()).unwrap();
+        window(dir.path())
+            .engine
+            .open_chosen(&w.settings, Some(source), None, LibraryView::App, &Default::default())
+            .unwrap();
+    };
+    let second = LibrarySetting::Bibtex(other);
+    choose(&second);
+    assert_eq!(titles(false), "Lamp, River");
+
+    // The same for one taken out of the Trash while its source is away.
+    choose(&first);
+    w.change_library(Trash {
+        items: vec![item(false, &tide)],
+    })
+    .unwrap();
+    choose(&second);
+    let restore = Restore {
+        items: vec![item(true, &tide)],
+    };
+    w.change_library(restore).unwrap();
+    assert_eq!(titles(false), "Lamp, Local Tide, River");
+    take_back(&w);
+    choose(&first);
+    w.change_library(Restore {
+        items: vec![item(true, &tide)],
+    })
+    .unwrap();
+    choose(&second);
+    assert_eq!(titles(false), "Lamp, River");
 }
 
 #[test]
@@ -1278,7 +1430,7 @@ fn a_change_to_a_deleted_reference_leaves_the_rest_readable() {
     };
     open();
     assert_eq!(read(&w, Default::default()).total, 1);
-    w.change_library(Undo {}).unwrap();
+    take_back(&w);
     open();
     assert_eq!(read(&w, Default::default()).total, 2);
     assert_eq!(stored(dir.path(), &id).csl["publisher"], "Invented Press");
@@ -1321,7 +1473,7 @@ fn projected_records_offer_only_the_key_and_keep_provider_data_through_undo() {
     let after = stored(dir.path(), &id);
     assert_eq!(after.csl, before.csl);
     assert_eq!(after.citation_key(), Ok(Some("chosen")));
-    w.change_library(Undo {}).unwrap();
+    take_back(&w);
     assert_eq!(stored(dir.path(), &id), before);
 }
 
@@ -1471,8 +1623,10 @@ fn intake_mixes_sources_compares_without_writing_and_undoes_once() {
     );
     assert!(more.rows[0].state == IntakeState::Selected && more.rows[0].choices[0].choice == IntakeChoice::Fill);
     work.change_library(ticked(&more)).unwrap();
-    assert_eq!(read(&work, Default::default()).total, 5);
-    work.change_library(Undo {}).unwrap();
+    let page = read(&work, Default::default());
+    assert_eq!(page.total, 5);
+    assert!(page.undo.unwrap().label.contains("Add Missing Details and Files"));
+    take_back(&work);
     assert_eq!(read(&work, Default::default()).total, 5);
 
     // With nothing to add, a saved work starts unticked and can only be saved apart.
@@ -1485,7 +1639,7 @@ fn intake_mixes_sources_compares_without_writing_and_undoes_once() {
     })
     .unwrap();
     assert_eq!(read(&work, Default::default()).total, 7);
-    work.change_library(Undo {}).unwrap();
+    take_back(&work);
     assert_eq!(read(&work, Default::default()).total, 5);
 }
 
@@ -1650,7 +1804,7 @@ fn intake_changed_file_rolls_back_previous_rows_then_refreshes() {
     work.change_library(save()).unwrap();
     assert_eq!(read(&work, Default::default()).total, 2);
     assert!(work.change_library(save()).is_err());
-    work.change_library(Undo {}).unwrap();
+    take_back(&work);
     assert_eq!(read(&work, Default::default()).total, 0);
 }
 
@@ -1754,6 +1908,108 @@ fn intake_sends_no_prose_before_it_is_asked_and_takes_no_stated_key() {
     let key = |title: &str| page.rows.iter().find(|row| row.title == title).unwrap().key.clone();
     assert_eq!(key("Invented lakes"), "marsh2026");
     assert_ne!(key("Invented reeds"), "x");
+}
+
+/// Answers a DOI and finds nothing else, and tells every request it got.
+fn catalogue() -> (crate::online::http::Http, std::sync::mpsc::Receiver<String>) {
+    use std::io::{BufRead, BufReader, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", server.local_addr().unwrap());
+    let (asked, requests) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in server.incoming() {
+            let mut stream = stream.unwrap();
+            let lines = BufReader::new(&stream).lines().map_while(std::result::Result::ok);
+            let request: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
+            let found = request[0].contains("reeds");
+            if asked.send(request[0].clone()).is_err() {
+                return;
+            }
+            let body = r#"{"DOI":"10.5555/reeds","type":"book","title":"Invented reeds"}"#;
+            let (status, body) = if found { ("200 OK", body) } else { ("404 Not Found", "") };
+            let length = body.len();
+            let reply = format!("HTTP/1.1 {status}\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}");
+            let _ = stream.write_all(reply.as_bytes());
+        }
+    });
+    (crate::online::http::Http::local(url.parse().unwrap()), requests)
+}
+
+#[test]
+fn a_lookup_sends_only_the_ticked_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut work = window(dir.path());
+    let (http, requests) = catalogue();
+    work.engine.online_test_http = Some(Arc::new(http));
+    let services = r#"{"online_actions":true,"online_services":["crossref","openalex","websites"]}"#;
+    std::fs::write(&work.settings, services).unwrap();
+    let mut papers = vec![];
+    // A stand-in for `ibis __extract-pdf`: each file holds its own answer.
+    #[cfg(unix)]
+    {
+        use ibis_sources::pdf::{Answer, PdfReader, Said, Stated};
+        use std::os::unix::fs::PermissionsExt;
+        let program = dir.path().join("invented-ibis");
+        std::fs::write(&program, "#!/bin/sh\ngrep -a '^{\"details\"'\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        work.engine = work.engine.with_pdf_reader(PdfReader::new(program));
+        for name in ["open-paper", "private-paper"] {
+            let info = Stated {
+                title: Some(format!("An invented {name}")),
+                doi: Some(format!("10.5555/{name}")),
+                ..Default::default()
+            };
+            let said = Said {
+                pages: 1,
+                info,
+                xmp: Stated::default(),
+                text: vec![],
+            };
+            let answer = serde_json::to_string(&Answer::Details(Box::new(said))).unwrap();
+            let path = dir.path().join(name).with_extension("pdf");
+            std::fs::write(&path, format!("%PDF-1.7\n{answer}\n")).unwrap();
+            papers.push(path.display().to_string());
+        }
+    }
+    let files = papers.len();
+    let first = review(
+        &work,
+        ReadIntake {
+            target: None,
+            paths: papers,
+            text: "10.5555/reeds\nAn open invented finding\nA private invented finding".into(),
+        },
+    );
+    assert!(first.look_up.is_some());
+    let asked = requests.try_iter().collect::<Vec<_>>();
+    assert!(
+        !asked.is_empty() && asked.iter().all(|line| line.contains("reeds")),
+        "{asked:?}"
+    );
+    let rows = first.rows.iter().enumerate();
+    let picks: Vec<_> = rows
+        .filter(|(_, row)| row.title.contains("open"))
+        .map(|(i, _)| pick(i, None))
+        .collect();
+    let reeds = |review: &IntakeReview| titles(review).contains(&"Invented reeds");
+    assert!(reeds(&first), "{}", json!(first.rows));
+    assert_eq!((picks.len(), first.rows.len()), (1 + files / 2, 3 + files));
+
+    let again = review(
+        &work,
+        LookUpIntake {
+            revision: first.revision,
+            picks,
+        },
+    );
+    let asked = requests.try_iter().collect::<Vec<_>>().join("\n");
+    assert!(asked.contains("An+open+invented"), "{asked}");
+    assert!(files == 0 || asked.contains("open-paper"), "{asked}");
+    assert!(!asked.contains("private") && !asked.contains("reeds"), "{asked}");
+    // What was found before stays, and what stayed here can still be asked about.
+    assert!(reeds(&again) && again.look_up.is_some(), "{}", json!(again.rows));
+    let left_out = again.rows.iter().filter(|row| row.state == IntakeState::Available);
+    assert_eq!(left_out.count(), 2 + files / 2, "{}", json!(again.rows));
 }
 
 #[test]

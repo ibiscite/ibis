@@ -1983,6 +1983,21 @@ function unitsBefore(line, column) {
 }
 
 /**
+ * The citations of some Markdown as Ibis reads them, never in code or
+ * comments, each with its range and its references. Null when Ibis could not
+ * read the text.
+ */
+async function citationsIn(plugin, text) {
+  try {
+    const answer = await plugin.engine.call("check", { text, kind: "markdown", cited: true });
+    return answer.outcome === "checked" ? answer.cited || [] : null;
+  } catch (error) {
+    if (error.data?.code === "bad-input") throw new Error(UPDATE_IBIS);
+    throw error;
+  }
+}
+
+/**
  * The citation the cursor is in, read by Ibis from the cursor's paragraph,
  * where a Pandoc citation always lies: its range in the editor and each
  * reference with its parts. Null when the cursor is in none.
@@ -1994,17 +2009,11 @@ async function citationAt(plugin, lines, cursor) {
   while (last < lines.length - 1 && lines[last + 1].trim()) last++;
   const text = lines.slice(first, last + 1).join("\n");
   if (Buffer.byteLength(text) > VERIFY_BYTES) throw new Error(word("paragraphTooLong"));
-  let answer;
-  try {
-    answer = await plugin.engine.call("check", { text, kind: "markdown", cited: true });
-  } catch (error) {
-    if (error.data?.code === "bad-input") throw new Error(UPDATE_IBIS);
-    throw error;
-  }
-  if (answer.outcome !== "checked") throw new Error(word("paragraphUnreadable"));
+  const cited = await citationsIn(plugin, text);
+  if (!cited) throw new Error(word("paragraphUnreadable"));
   const line = lines[cursor.line];
   const column = [...line.slice(0, cursor.ch)].length + 1;
-  const found = (answer.cited || []).find(
+  const found = cited.find(
     (one) =>
       one.end &&
       one.place.line + first - 1 === cursor.line &&
@@ -3026,17 +3035,33 @@ function suggestedKeys(help) {
 }
 
 /**
- * Where the note cites `key`, line by line, outside its properties: each
- * place as the editor counts it, from the @ to the key's end.
+ * Where the note cites `key`, as the editor counts it, from the key's start
+ * to its end: only inside the citations Ibis reads, so a key in code, a
+ * comment or the note's properties is left alone.
  */
-function keyPlaces(text, key) {
+async function keyPlaces(plugin, text, key) {
+  if (Buffer.byteLength(text) > VERIFY_BYTES) throw new Error(TOO_LONG);
+  const read = withoutProperties(text);
+  const cited = await citationsIn(plugin, read);
+  if (!cited) throw new Error(word("paragraphUnreadable"));
+  const lines = read.split("\n");
   const places = [];
-  withoutProperties(text).split("\n").forEach((line, number) => {
-    for (let at = line.indexOf(`@${key}`); at >= 0; at = line.indexOf(`@${key}`, at + 1)) {
-      const found = keyAt(line, at);
-      if (found && found.from === at && found.key === key) places.push({ line: number, from: at + 1, to: found.to });
+  for (const { place, end, cites } of cited) {
+    if (!end || !cites.some((one) => one.key === key)) continue;
+    for (let line = place.line; line <= end.line; line++) {
+      // Code inside a citation, as in [see `@key` and @key], is not part of it.
+      const written = lines[line - 1].replace(/(`+)[^`]+\1/g, (code) => " ".repeat(code.length));
+      const first = line === place.line ? unitsBefore(written, place.column) : 0;
+      const last = line === end.line ? unitsBefore(written, end.column) : written.length;
+      for (let at = written.indexOf("@", first); at >= 0 && at < last; at = written.indexOf("@", at + 1)) {
+        const braced = written.startsWith(`{${key}}`, at + 1);
+        const found = braced ? null : keyAt(written, at);
+        if (!braced && (found?.from !== at || found.key !== key)) continue;
+        const from = at + (braced ? 2 : 1);
+        places.push({ line: line - 1, from, to: from + key.length });
+      }
     }
-  });
+  }
   return places;
 }
 
@@ -3045,8 +3070,10 @@ function keyPlaces(text, key) {
  * and says so with Undo, which puts each place back while the note is as
  * this change left it.
  */
-function changeKey(editor, from, to) {
-  const places = keyPlaces(editor.getValue(), from);
+async function changeKey(plugin, editor, from, to) {
+  const text = editor.getValue();
+  const places = await keyPlaces(plugin, text, from);
+  if (editor.getValue() !== text) throw new Error(word("noteChanged"));
   if (!places.length) return;
   editor.transaction({ changes: places.map(({ line, from: ch, to: end }) => ({ from: { line, ch }, to: { line, ch: end }, text: to })) });
   const after = editor.getValue();
@@ -3934,7 +3961,7 @@ class ReferencesView extends ItemView {
       const button = el.createEl("button", { text: `@${key}`, attr: { type: "button", "aria-label": word("useKey", { key: `@${key}` }) } });
       button.addEventListener("click", () => {
         const editor = this.plugin.note?.editor;
-        if (editor) changeKey(editor, missing, key);
+        if (editor) changeKey(this.plugin, editor, missing, key).catch((error) => new Notice(error.message));
       });
     });
     el.appendText(after);

@@ -15,18 +15,19 @@ The **Share references** group comes last and uses **Copy References**, even
 when automatic paste is on.
 
 Press Shift+Enter to add the highlighted reference and continue searching.
-Click the preview or press Ctrl+L to edit the citation. The reference menu
+Ctrl+Enter opens the paper. Click the preview or press Alt+Enter to edit the
+citation. The reference menu
 offers each added reference’s page or locator, position and removal. The
 editor also shows the text before and after and the forms the current format
-can write for that reference. Enter or Escape closes the editor and returns
-focus to Search. Ctrl+Z undoes a draft edit and Ctrl+Shift+Z redoes it. Type
+can write for that reference. Enter in the editor cites. Alt+Enter
+or Escape closes it and returns focus to Search. Ctrl+Z undoes a draft edit and Ctrl+Shift+Z redoes it. Type
 `>` to find picker commands, including **Redo**. Its fixed key also appears
 in **Settings → Shortcuts**. When Ibis resumes an unfinished citation, it
 shows where you left off. Choose **Start Over** from the header menu to clear
 the draft.
 
-Enter delivers the preview and hides the picker by default. Alt+Enter
-copies even when automatic paste is on. Enable automatic paste in
+Enter delivers the preview and hides the picker by default. Ctrl+C, with no
+text selected, copies even when automatic paste is on. Enable automatic paste in
 **Settings → Citing** or in Welcome’s optional setup. X11 uses XTest and
 waits for the window that had focus to regain it. Wayland requests
 keyboard-only Remote Desktop access and uses accessibility window-activation events to check focus. If

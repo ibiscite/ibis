@@ -194,7 +194,7 @@ public sealed partial class PreviewWindow
             }
         }
         catch (OperationCanceledException) { }
-        catch (Exception error) when (PickerWindow.IsEngineError(error) || error is System.Runtime.InteropServices.COMException)
+        catch (Exception error) when (PickerWindow.IsEngineError(error))
         {
             if (Current())
                 DrawPageFailure(center);

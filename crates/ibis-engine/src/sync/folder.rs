@@ -9,7 +9,7 @@
 use super::log::{self, Head, Line, Payload};
 use crate::library::{
     merge::{self, History},
-    store::{LocalLibrary, install_pdf, read_pdf, unavailable},
+    store::{LocalLibrary, commit, install_pdf, read_pdf, unavailable},
 };
 use ibis_core::contract::{
     EngineError, ErrorCode, Fingerprint, LibraryId,
@@ -240,7 +240,7 @@ impl Folder {
             tx.execute("INSERT INTO sync_state VALUES (1, ?, ?)", params![path, data])
                 .map_err(unavailable)?;
         }
-        tx.commit().map_err(unavailable)?;
+        commit(tx)?;
         if exchange.library != library.id {
             let prior = std::mem::replace(&mut library.id, exchange.library.clone());
             library.publish_replacing(merge::committed(&library.db, &library.id)?, Some(prior), None)?;
@@ -308,7 +308,7 @@ impl Folder {
         }
         state.review_restore = false;
         save_state(&tx, &state)?;
-        tx.commit().map_err(unavailable)
+        commit(tx)
     }
 
     fn turn(&self, library: &mut LocalLibrary, compact: Option<&[String]>) -> Result<SyncHealth> {
@@ -345,7 +345,7 @@ impl Folder {
             problem = queued.or(problem);
         }
         save_state(&tx, &state)?;
-        tx.commit().map_err(unavailable)?;
+        commit(tx)?;
 
         let tx = library
             .db
@@ -385,7 +385,7 @@ impl Folder {
         }
         let snapshot = merge::snapshot(&tx, crate::library::store::read_objects(&tx, &self.library)?)?;
         save_state(&tx, &state)?;
-        tx.commit().map_err(unavailable)?;
+        commit(tx)?;
         library.publish_replacing(snapshot, None, Some(state.health.clone()))?;
         Ok(state.health)
     }

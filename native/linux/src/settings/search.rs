@@ -60,7 +60,7 @@ pub fn layout(
                 if !entry.is_mapped() || (split.is_collapsed() && split.shows_content()) || entry.text().is_empty() {
                     return glib::Propagation::Proceed;
                 }
-                // Clear the visible search before the application's dismiss shortcut.
+                // Clear the visible search before Escape closes the window.
                 entry.set_text("");
                 entry.grab_focus();
                 glib::Propagation::Stop

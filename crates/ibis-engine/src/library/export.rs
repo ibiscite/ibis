@@ -5,7 +5,7 @@
 use super::{
     identity::random_id,
     merge::{self, History},
-    store::{Kept, LocalLibrary, TABLES, install_pdf, read_objects, read_pdf, unavailable},
+    store::{Kept, LocalLibrary, TABLES, commit, install_pdf, read_objects, read_pdf, unavailable},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, LibraryId, LibraryObject};
@@ -291,7 +291,7 @@ impl LocalLibrary {
             }
             install_pdf(&self.root, &data)?;
         }
-        tx.commit().map_err(unavailable)?;
+        commit(tx)?;
         self.id = backup.library;
         self.publish(view)
     }

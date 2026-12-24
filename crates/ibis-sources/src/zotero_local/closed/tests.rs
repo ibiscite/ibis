@@ -26,6 +26,15 @@ pub(super) fn read_fixture(dir: &Path) -> Result<ClosedSnapshot, ClosedError> {
 }
 
 #[test]
+fn a_file_is_never_taken_for_a_folder() {
+    let place = tempfile::tempdir().unwrap();
+    let file = place.path().join("harbor.pdf");
+    std::fs::write(&file, "Invented").unwrap();
+    assert!(resident_folder(place.path()).is_ok());
+    assert!(resident_folder(&file).is_err());
+}
+
+#[test]
 fn an_older_supported_database_is_read() {
     let source = fixture();
     edit(source.path(), "UPDATE version SET version=129");

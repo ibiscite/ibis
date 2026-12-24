@@ -790,7 +790,6 @@ fn cause(path: Option<&Path>, error: &std::io::Error) -> Option<String> {
         ReadOnlyFilesystem => "ai-apps-cause-read-only-disk",
         WouldBlock | ResourceBusy => "ai-apps-cause-in-use",
         StorageFull | QuotaExceeded => "ai-apps-cause-full",
-        Unsupported => "ai-apps-cause-unsafe-disk",
         // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION.
         _ if cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33)) => "ai-apps-cause-in-use",
         _ => {

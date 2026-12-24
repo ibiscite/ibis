@@ -238,7 +238,7 @@ public sealed partial class PickerWindow
             dialog.PrimaryButtonClick += (_, args) =>
             {
                 args.Cancel = true;
-                copied = AboutDialog.CopyText(review.Copy.Text);
+                copied = Copying.Put(review.Copy.Text);
                 problem.Text = copied ? "" : SettingsDeclaration.Text("requestFailed");
                 Refresh(false);
             };

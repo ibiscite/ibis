@@ -135,6 +135,43 @@ fn outside_attachments_need_the_device_permission_for_outline_read_and_find_in()
     }
 }
 
+#[test]
+fn a_command_waiting_for_its_request_loses_the_outside_permission_when_it_is_turned_off() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut library = Library::new();
+    let inner = library.root.join("library");
+    std::fs::create_dir(&inner).unwrap();
+    library.root = inner;
+    std::fs::write(
+        library.root.join("refs.bib"),
+        "@book{atlas2026, title={Invented atlas}, file={../papers/atlas.pdf}}",
+    )
+    .unwrap();
+    library.allow_outside(true);
+    let outline = library.json(&["attachments", "atlas2026"]);
+    let id = &outline["data"]["attachments"][0]["id"];
+    let mut child = library
+        .home
+        .command(&library.program)
+        .arg("--file")
+        .arg(library.root.join("refs.bib"))
+        .args(["call", "read", "--stdin", "--json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The command opens its library first, then waits here.
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    library.allow_outside(false);
+    let request = serde_json::json!({"attachment": id}).to_string();
+    child.stdin.take().unwrap().write_all(request.as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    let answer = String::from_utf8(output.stdout).unwrap();
+    assert!(!output.status.success(), "{answer}");
+    assert!(answer.contains("attachment-outside-library"), "{answer}");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_symlink_inside_the_library_cannot_authorize_an_outside_attachment() {

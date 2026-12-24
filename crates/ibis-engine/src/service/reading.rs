@@ -23,7 +23,6 @@ mod staged_files;
 pub(crate) use owner::{Because, Said};
 pub(crate) use staged_files::{stage_export, stage_share};
 mod quote;
-mod reader;
 pub use quote::QuoteResult;
 mod image;
 pub use image::PageImageResult;

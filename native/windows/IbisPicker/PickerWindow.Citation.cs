@@ -298,7 +298,7 @@ public sealed partial class PickerWindow
         editor = new CitationDetailsEditor(entry, catalog.Locators, details =>
         {
             SubmitAct(new PickerIntentDetails(details, target), clearSearch: occurrence is null);
-        }, () => CloseDetails());
+        });
         if (state.Citation.Length == 1 && occurrence is { } added)
         {
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };

@@ -1848,17 +1848,11 @@ fn writing() -> Vec<OnboardingWriting> {
 /// One key as this system writes it, with its default key here.
 fn tip(platform: Platform, command: PickerActionId, title: &'static str, line: &'static str) -> OnboardingTip {
     let system = platform.system();
-    // Adding to a citation is Tab in a typed search on every system, whatever key Toggle has.
-    let keys: &[&str] = if command == PickerActionId::Toggle {
-        &[crate::keys::TYPED_ADD]
-    } else {
-        crate::keys::defaults(command, system)
-    };
     OnboardingTip {
         command,
         title,
         line,
-        keys: keys
+        keys: crate::keys::defaults(command, system)
             .first()
             .and_then(|key| crate::keys::Binding::parse(key))
             .map(|binding| binding.label(system)),
@@ -2719,12 +2713,12 @@ mod tests {
                 .iter()
                 .find(|tip| tip.command == PickerActionId::Toggle)
                 .unwrap();
-            let tab = crate::keys::Binding::parse(crate::keys::TYPED_ADD)
+            let key = crate::keys::Binding::parse("Shift+Return")
                 .unwrap()
                 .label(platform.system());
             assert_eq!(
                 add.keys.as_deref(),
-                Some(tab.as_str()),
+                Some(key.as_str()),
                 "{platform:?}: Welcome teaches the add key"
             );
             assert!(

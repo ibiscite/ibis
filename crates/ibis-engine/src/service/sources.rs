@@ -92,6 +92,16 @@ struct Slot {
     reusable: bool,
 }
 impl Registry {
+    /// What another engine took up from the same source, for this one to go on from.
+    fn take_up(&mut self, other: Self) {
+        (self.watch, self.refreshed, self.observed) = (other.watch, other.refreshed, other.observed);
+    }
+
+    /// What the open files held when they were read.
+    pub(super) fn read_from(&self) -> impl Iterator<Item = &Fingerprint> {
+        self.slots.values().map(|slot| slot.revision.digest())
+    }
+
     /// Where a file library was read from; other sources have no file.
     pub(super) fn file_path(&self, library: &LibraryId) -> Option<PathBuf> {
         self.slots
@@ -143,6 +153,8 @@ pub struct PreparedZoteroReload {
     closed_groups: Option<Vec<ibis_sources::zotero_source::Group>>,
     outcome: Result<(), EngineError>,
     cancel: Cancellation,
+    /// What the Library took up from this read, once [`Self::merged`].
+    taken_up: Option<Box<Registry>>,
 }
 struct FileReloadRead {
     loaded: LoadedLibrary,
@@ -264,42 +276,15 @@ impl Engine {
         mut guard: Option<&mut ZoteroRetirementGuard<'_>>,
     ) -> Result<PreparedZoteroReload, EngineError> {
         cancel.check()?;
-        let (base, resources) = {
+        let (base, source, groups) = {
             let _operation = self.resources.operation.recover_lock();
             let source = self.resources.zotero.recover_lock().clone();
             let groups = self.resources.closed_groups.recover_lock().clone();
-            (
-                self.state()?,
-                Owners {
-                    zotero: Mutex::new(source),
-                    zotero_port: self.resources.zotero_port,
-                    fixed_profile: self.resources.fixed_profile.clone(),
-                    #[cfg(test)]
-                    zotero_discovery: self.resources.zotero_discovery.clone(),
-                    closed_groups: Mutex::new(groups),
-                    ..Owners::default()
-                },
-            )
+            (self.state()?, source, groups)
         };
         // Reuse the complete read policy against isolated publication state.
         // Retire the active engine only while the client still owns this read.
-        let candidate = Engine {
-            shared: Arc::new(Shared::new(base.clone())),
-            formatting: self.formatting.clone(),
-            resources: Arc::new(resources),
-            file_loads: self.file_loads.clone(),
-            watch_files: false,
-            pdf: self.pdf.clone(),
-            documents: self.documents.clone(),
-            built_in_sources: self.built_in_sources.clone(),
-            external_sources: self.external_sources.clone(),
-            source_directory: self.source_directory.clone(),
-            attachment_text_outside_library: self.attachment_text_outside_library,
-            online_settings: self.online_settings.clone(),
-            zotero_better_bibtex: self.zotero_better_bibtex,
-            #[cfg(test)]
-            online_test_http: self.online_test_http.clone(),
-        };
+        let candidate = self.apart(base.clone(), source, groups);
         let mut expected = base;
         let mut retirement_error = None;
         let outcome = candidate.read_zotero_observed(reload, libraries, profile, cancel, || {
@@ -351,7 +336,44 @@ impl Engine {
             closed_groups: ibis_os::sync::recover(resources.closed_groups.into_inner()),
             outcome,
             cancel: cancel.clone(),
+            taken_up: None,
         })
+    }
+
+    /// This engine with a publication of its own.
+    fn apart(
+        &self,
+        state: Arc<State>,
+        source: ZoteroSource,
+        groups: Option<Vec<ibis_sources::zotero_source::Group>>,
+    ) -> Engine {
+        Engine {
+            shared: Arc::new(Shared::new(state)),
+            formatting: self.formatting.clone(),
+            resources: Arc::new(Owners {
+                zotero: Mutex::new(source),
+                zotero_port: self.resources.zotero_port,
+                fixed_profile: self.resources.fixed_profile.clone(),
+                #[cfg(test)]
+                zotero_discovery: self.resources.zotero_discovery.clone(),
+                closed_groups: Mutex::new(groups),
+                ..Owners::default()
+            }),
+            file_loads: self.file_loads.clone(),
+            watch_files: false,
+            pdf: self.pdf.clone(),
+            documents: self.documents.clone(),
+            built_in_sources: self.built_in_sources.clone(),
+            external_sources: self.external_sources.clone(),
+            source_directory: self.source_directory.clone(),
+            #[cfg(test)]
+            attachment_text_outside_library: self.attachment_text_outside_library,
+            online_settings: self.online_settings.clone(),
+            zotero_better_bibtex: self.zotero_better_bibtex,
+            for_ai_app: self.for_ai_app,
+            #[cfg(test)]
+            online_test_http: self.online_test_http.clone(),
+        }
     }
 
     /// Accept data and health together. Another accepted publication or a
@@ -364,6 +386,7 @@ impl Engine {
         let _operation = self.resources.operation.recover_lock();
         let mut source = self.resources.zotero.recover_lock();
         let mut groups = self.resources.closed_groups.recover_lock();
+        let mut registry = self.shared.sources.recover_lock();
         let _publication = self.shared.publication.recover_lock();
         let mut state = self.shared.state.write().map_err(|_| error(ErrorCode::Internal))?;
         prepared.cancel.check()?;
@@ -393,7 +416,11 @@ impl Engine {
         *state = Arc::new(prepared.next);
         *source = prepared.source;
         *groups = prepared.closed_groups;
+        if let Some(taken_up) = prepared.taken_up {
+            registry.take_up(*taken_up);
+        }
         drop(state);
+        drop(registry);
         self.shared.notify()?;
         if prepared.outcome.is_ok() {
             self.shared.schedule_zotero_children();
@@ -737,6 +764,34 @@ impl Engine {
         FILE.watch(path, observation, model, Box::new(callback))
     }
 
+    /// Whether every library file still is as these references were read from it.
+    pub(crate) fn reads_current_files(&self) -> bool {
+        self.changed_files().is_empty()
+    }
+
+    fn changed_files(&self) -> Vec<PathBuf> {
+        let files: Vec<_> = {
+            let registry = self.shared.sources.recover_lock();
+            let slots = registry.slots.values();
+            slots.map(|slot| (slot.path.clone(), slot.revision.clone())).collect()
+        };
+        let changed = files.into_iter().filter(|(path, revision)| !revision.is_current(path));
+        changed.map(|(path, _)| path).collect()
+    }
+
+    /// Read the library files that changed again, for an engine that doesn't
+    /// watch them. One that can't be read now stays as it was last read.
+    pub(crate) fn read_changed_files(&self, cancel: &Cancellation) {
+        for path in self.changed_files() {
+            if let Ok(reload) = self.prepare_file_reload(&path, cancel)
+                && reload.read.is_ok()
+            {
+                // A newer read of the same file may have come first.
+                let _ = self.accept_file_reload(reload);
+            }
+        }
+    }
+
     /// File watchers publish after a quiet interval. Check the actual source
     /// before a picker writes, while holding the publication barrier that ties
     /// these revisions to the in-memory citation snapshot.
@@ -899,11 +954,26 @@ impl Engine {
         Ok(found)
     }
 
-    pub(super) fn reload_libraries(
+    /// Read every library again, or only `library`, wherever it is kept. A
+    /// Zotero read replaces the picker's links to Ibis's own records with bare
+    /// rows, so join them again: nothing shows twice.
+    pub(crate) fn reload_libraries(
         &self,
         library: Option<&LibraryId>,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
+        let joined = !self.state()?.manager.is_empty();
+        let read = self.read_again(library, cancel);
+        if joined
+            && self.state()?.manager.is_empty()
+            && let Some(settings) = &self.online_settings
+        {
+            self.accept_source(settings)?;
+        }
+        read
+    }
+
+    fn read_again(&self, library: Option<&LibraryId>, cancel: &Cancellation) -> Result<(), EngineError> {
         if let Some(id) = library {
             let web = self.state()?.libraries.get(id).and_then(|info| info.zotero_web);
             return match web {
@@ -919,7 +989,7 @@ impl Engine {
         Ok(())
     }
 
-    pub(crate) fn reload_files(&self, library: Option<&LibraryId>, cancel: &Cancellation) -> Result<(), EngineError> {
+    fn reload_files(&self, library: Option<&LibraryId>, cancel: &Cancellation) -> Result<(), EngineError> {
         if self.reload_adapters(library, cancel)? && library.is_some() {
             return Ok(());
         }
@@ -1729,7 +1799,7 @@ mod tests {
                 .as_deref(),
             Some("[@demo]")
         );
-        engine.reload_files(None, &cancel).unwrap();
+        engine.reload_libraries(None, &cancel).unwrap();
         assert_eq!(
             engine.libraries().unwrap().libraries[0].watch_warning,
             Some(WatchWarning::LiveRefreshOff)

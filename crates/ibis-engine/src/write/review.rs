@@ -96,6 +96,15 @@ fn evidence(proposal: &Proposal) -> String {
 }
 
 pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> Result<AiAdditionState, WriteError> {
+    review_page(settings_path, language, offset, zotero::authorized)
+}
+
+fn review_page(
+    settings_path: &Path,
+    language: Language,
+    offset: usize,
+    authorized: impl FnOnce() -> bool,
+) -> Result<AiAdditionState, WriteError> {
     let store = Proposals::beside(settings_path);
     let entries = store.list()?;
     let entries = if entries.iter().any(|proposal| {
@@ -199,6 +208,11 @@ pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> 
                 text: word("ai-add-receipt", &[("app", &source.name), ("reference", &reference)]),
             })
         });
+    let local = matches!(
+        saved.and_then(settings::Settings::chosen),
+        Some(settings::LibrarySetting::Zotero(_))
+    );
+    let authorized = local && authorized();
     Ok(AiAdditionState {
         label: if count == 0 {
             word("ai-add-reviewed", &[])
@@ -212,8 +226,8 @@ pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> 
         unreviewed,
         confirmation,
         receipt,
-        authorize_zotero: saved
-            .is_some_and(|settings| matches!(settings.portable.library, Some(settings::LibrarySetting::Zotero(_)))),
+        authorize_zotero: local && !authorized,
+        zotero_status: authorized.then(|| word("ai-add-zotero-authorized", &[])),
     })
 }
 
@@ -348,7 +362,29 @@ impl Engine {
             _ => return Err(WriteProblem::Invalid.into()),
         }
         let undone = store.decide(id, Status::Undone)?;
-        let _ = self.reload_files(Some(proposal.target.library()), &Cancellation::default());
+        let _ = self.reload_libraries(Some(proposal.target.library()), &Cancellation::default());
         Ok(undone)
     }
+}
+
+#[test]
+fn only_local_zotero_needs_permission_and_refusal_allows_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let other = review_page(&path, Language::English, 0, || unreachable!()).unwrap();
+    assert!(!other.authorize_zotero && other.zotero_status.is_none());
+
+    std::fs::write(&path, r#"{"library":{"zotero":"user"}}"#).unwrap();
+    assert_eq!(
+        authorize_zotero(&path).unwrap_err().kind(),
+        WriteProblem::ZoteroAuthorization
+    );
+    let refused = state(&path, Language::English, 0).unwrap();
+    assert!(refused.authorize_zotero && refused.zotero_status.is_none());
+    let allowed = review_page(&path, Language::English, 0, || true).unwrap();
+    assert!(!allowed.authorize_zotero);
+    assert_eq!(
+        allowed.zotero_status.as_deref(),
+        Some("Ibis can add references to Zotero.")
+    );
 }

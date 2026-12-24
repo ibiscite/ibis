@@ -8,9 +8,17 @@ struct HomeLibraryBrowser: View {
     @State private var editor: Editor?
     @State private var tools = false
     @State private var purge: [HomeLibraryItem] = []
+    @State private var merging: Merging?
     @State private var publication = ""
     @State private var before = ""
     @State private var preview: [HomeLibraryItem] = []
+
+    private struct Merging {
+        let keep: HomeLibraryItem
+        let retire: HomeLibraryItem
+        /// The reference that goes, then the one that stays.
+        let summary: String
+    }
 
     private enum Editor: Identifiable {
         case reference(ItemRef?)
@@ -87,6 +95,13 @@ struct HomeLibraryBrowser: View {
                         store.changeLibrary(.deletePermanently(confirmed: true, items: items))
                     }
                 }
+                .confirmationDialog(library.words.keep, isPresented: Binding(
+                    get: { merging != nil }, set: { if !$0 { merging = nil } }
+                ), titleVisibility: .visible, presenting: merging) { pair in
+                    Button(library.words.merge) {
+                        store.changeLibrary(.merge(keep: pair.keep, retire: pair.retire))
+                    }
+                } message: { Text($0.summary) }
                 .confirmationDialog("\(before)\n\(library.words.venue) (\(preview.count)) → \(publication)", isPresented: Binding(
                     get: { !preview.isEmpty }, set: { if !$0 { preview = [] } }
                 ), titleVisibility: .visible, presenting: preview) { items in
@@ -179,7 +194,7 @@ struct HomeLibraryBrowser: View {
         let ids = items.map(\.item)
         Button(words.selectAll, action: store.selectAllLibraryItems)
             .disabled(!library.canSelectAll)
-        if library.canUndo { Button(words.undo) { store.changeLibrary(.undo) } }
+        if let undo = library.undo { Button(undo.label) { store.changeLibrary(.undo(change: undo.change)) } }
         if let group = library.collections.first(where: { $0.id == library.query.collection }),
            let revision = group.revision {
             Button(words.renameCollection) { editor = .rename(group) }
@@ -216,7 +231,8 @@ struct HomeLibraryBrowser: View {
                         Text(words.keep)
                         ForEach(0..<2, id: \.self) { i in
                             Button(store.libraryRows.first(where: { $0.item == ids[i] })?.title ?? ids[i].key) {
-                                store.changeLibrary(.merge(keep: items[i], retire: items[1-i]))
+                                merging = Merging(keep: items[i], retire: items[1-i],
+                                                  summary: "\(described(ids[1-i]))\n→ \(described(ids[i]))")
                             }
                         }
                     }
@@ -224,6 +240,11 @@ struct HomeLibraryBrowser: View {
                 Button(words.moveToTrash, role: .destructive) { store.changeLibrary(.trash(items: items)) }
             }
         }
+    }
+
+    private func described(_ item: ItemRef) -> String {
+        guard let row = store.libraryRows.first(where: { $0.item == item }) else { return item.key }
+        return [row.title, row.author, row.year, row.key].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private func filters(_ library: HomeLibraryView) -> some View {

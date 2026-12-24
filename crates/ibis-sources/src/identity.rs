@@ -31,24 +31,8 @@ pub fn config_dir() -> Option<PathBuf> {
 }
 
 /// Per-user cache shared by the desktop and CLI.
-/// A profile kept elsewhere, as every test's is, keeps its cache with it.
 pub fn cache_dir() -> Option<PathBuf> {
-    let var = |name: &str| {
-        std::env::var_os(name)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-    };
-    let root = if let Some(profile) = var("IBIS_CONFIG_DIR") {
-        Some(profile.join("cache"))
-    } else if cfg!(target_os = "macos") {
-        var("HOME").map(|home| home.join("Library/Caches"))
-    } else if cfg!(windows) {
-        var("LOCALAPPDATA")
-    } else {
-        var("XDG_CACHE_HOME").or_else(|| var("HOME").map(|home| home.join(".cache")))
-    };
-    root.map(|root| root.join("com.ibiscite.ibis"))
+    Some(ibis_os::paths::cache_dir()?.join("com.ibiscite.ibis"))
 }
 
 /// Use the person's saved key from the first library on, writing one if

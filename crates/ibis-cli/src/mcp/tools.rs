@@ -14,6 +14,7 @@ use ibis_core::destination::destination;
 use ibis_engine::actions::AgentAccess;
 use ibis_engine::catalogue::Audience;
 use ibis_engine::health::{Checked, SourceFinding, SourceHealth};
+use ibis_engine::online::CheckScope;
 use ibis_engine::outputs;
 use ibis_engine::request::{RecordsRequest, SearchRequest, ShowRequest};
 use ibis_engine::{Cancellation, Engine, Method, Needs, Network, Row, methods};
@@ -354,30 +355,30 @@ fn permissions<'a>(
                 access
             }
             Answer::AttachmentFile => AgentAccess::Attachments,
-            Answer::ProposesOutput(_) => return Ok(*output),
             Answer::Adds(_) | Answer::Lists(_) if session.access_path().is_none() => {
                 return Err(Refusal::bad(ToolProblem::Writes, &[]));
             }
-            Answer::Adds(_) if !*adding => {
-                return Err(
-                    ibis_engine::write::WriteError::from(ibis_engine::write::WriteProblem::AddingDisabled).into(),
-                );
-            }
-            // Appending resolves a library ref before the engine can
-            // recheck the chosen project. Even a missing key is private.
-            Answer::Adds(_) if tool.name == "project_append" => AgentAccess::Search,
-            Answer::Adds(_) | Answer::Lists(_) => return Ok(true),
+            Answer::Adds(_) | Answer::Lists(_) | Answer::ProposesOutput(_) => AgentAccess::Search,
         };
+        // Search is the door to the library. Without it an app gets only the
+        // tools that work on what it sends itself, and the index's progress.
         match access {
-            AgentAccess::Search if !*search => return Err(Refusal::bad(ToolProblem::SearchDisabled, &[])),
+            AgentAccess::Online => (*online)?,
+            AgentAccess::IndexStatus => {}
+            _ if !*search => return Err(Refusal::bad(ToolProblem::SearchDisabled, &[])),
             AgentAccess::Attachments | AgentAccess::Highlights if !*reading => {
                 return Err(Refusal::bad(ToolProblem::AttachmentText, &[]));
             }
             AgentAccess::Highlights if !*highlights => return Err(Refusal::bad(ToolProblem::Highlights, &[])),
-            AgentAccess::Online => (*online)?,
-            AgentAccess::Search | AgentAccess::Attachments | AgentAccess::Highlights | AgentAccess::IndexStatus => {}
+            AgentAccess::Search | AgentAccess::Attachments | AgentAccess::Highlights => {}
         }
-        Ok(true)
+        match tool.answer {
+            Answer::ProposesOutput(_) => Ok(*output),
+            Answer::Adds(_) if !*adding => {
+                Err(ibis_engine::write::WriteError::from(ibis_engine::write::WriteProblem::AddingDisabled).into())
+            }
+            _ => Ok(true),
+        }
     }
 }
 
@@ -448,7 +449,8 @@ pub(super) fn call(
     arguments: &Value,
     cancel: &Cancellation,
 ) -> Value {
-    let answered = answer(engine, session, tool, arguments, cancel).and_then(|(mut data, text)| {
+    let answered = reach(engine, session, tool, arguments).and_then(|engine| {
+        let (mut data, text) = answer(&engine, session, tool, arguments, cancel)?;
         let media = media(&mut data);
         // The bound is on what is sent: the summary and the structured
         // content. A page image or file is bounded where it is made.
@@ -493,6 +495,30 @@ pub(super) fn tool_error(
         problem["strict_cause"] = json!(cause);
     }
     json!({"content": [{"type": "text", "text": text}], "structuredContent": {"error":problem}, "isError": true})
+}
+
+/// The engine a call works with: every tool gets its engine here. With search
+/// off, a tool that needs no search works only on what the app sends itself: it
+/// gets an engine without libraries, and a `target` is one given value.
+/// Whatever the engine passes on, it treats its paths as the app's.
+fn reach(engine: &Engine, session: &Session, tool: &Tool, arguments: &Value) -> Result<Engine, Refusal> {
+    let online = matches!(tool.answer, Answer::Action(method, _)
+        if method.action().and_then(|id| id.spec().agent) == Some(AgentAccess::Online));
+    // `permissions` refuses the other tools without search, except the progress of the index.
+    if !online || session.search_enabled() {
+        return Ok(engine.for_ai_app());
+    }
+    // As the engine reads it, so no other way to write a target gets past.
+    if let Some(target) = arguments.get("target") {
+        match serde_json::from_value(target.clone()) {
+            Ok(CheckScope::One { .. }) => {}
+            Ok(CheckScope::Library { .. } | CheckScope::Manuscript { .. } | CheckScope::Bib { .. }) => {
+                return Err(Refusal::bad(ToolProblem::SearchDisabled, &[]));
+            }
+            Err(_) => return Err(Refusal::bad(ToolProblem::Arguments, &[])),
+        }
+    }
+    Ok(engine.without_libraries()?.for_ai_app())
 }
 
 fn answer(

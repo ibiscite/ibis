@@ -3,7 +3,7 @@
 //! The SQLite data column is a read cache. Never journal a source projection.
 use super::{
     identity::random_id,
-    store::{LocalLibrary, read_objects, unavailable},
+    store::{LocalLibrary, commit, read_objects, unavailable},
 };
 use ibis_core::contract::{
     CitationItem, CitationKey, CitationKeySource, Collection, EngineError, ErrorCode, ErrorReason, Fingerprint,
@@ -602,10 +602,23 @@ fn away(db: &Connection, source: Option<&str>) -> Result<BTreeSet<String>> {
     rows.and_then(Iterator::collect).map_err(unavailable)
 }
 
-/// A person claimed it, so no source takes it away.
-pub(crate) fn own(db: &Connection, item: &str) -> Result<()> {
-    db.execute("DELETE FROM source_items WHERE item=?1", [item])
-        .map_err(unavailable)?;
+/// A person claimed it, so no source takes it away. Whether it was gone from
+/// its source comes back, for [`disown`], or `None` when it was theirs already.
+pub(crate) fn own(db: &Connection, item: &str) -> Result<Option<bool>> {
+    db.query_row("DELETE FROM source_items WHERE item=?1 RETURNING gone", [item], |row| {
+        row.get(0)
+    })
+    .optional()
+    .map_err(unavailable)
+}
+
+/// It belongs to its source again, as before [`own`].
+pub(crate) fn disown(db: &Connection, item: &str, gone: bool) -> Result<()> {
+    db.execute(
+        "INSERT OR REPLACE INTO source_items VALUES (?1, ?2)",
+        params![item, gone],
+    )
+    .map_err(unavailable)?;
     Ok(())
 }
 
@@ -882,7 +895,7 @@ impl LocalLibrary {
             replay_in(&tx, &self.id, other)?;
         }
         let view = snapshot(&tx, read_objects(&tx, &self.id)?)?;
-        tx.commit().map_err(unavailable)?;
+        commit(tx)?;
         self.publish(view)
     }
 
@@ -898,7 +911,7 @@ impl LocalLibrary {
         }
         decide_in(&tx, before, item, decision)?;
         let view = snapshot(&tx, read_objects(&tx, &self.id)?)?;
-        tx.commit().map_err(unavailable)?;
+        commit(tx)?;
         self.publish(view)
     }
 }

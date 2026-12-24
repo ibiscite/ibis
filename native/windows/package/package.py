@@ -303,8 +303,10 @@ def build(engine, notices, output, stage_only):
         scratch = Path(scratch)
         stage = scratch / "publish"
         output_dir = scratch / "build"
+        # ReadyToRun compiles the app before it ships. Without it, .NET compiles it at every start, which took 0.8 s.
         subprocess.run(["dotnet", "publish", str(PROJECT / "IbisPicker.csproj"), "-c", "Release", "-r", "win-x64",
-                        "--self-contained", "true", "-p:Platform=x64", "-p:DebugType=None", "-p:DebugSymbols=false",
+                        "--self-contained", "true", "-p:Platform=x64", "-p:PublishReadyToRun=true",
+                        "-p:DebugType=None", "-p:DebugSymbols=false",
                         f"-p:OutDir={output_dir.as_posix()}/", "-o", str(stage)],
                        check=True, env=without_azure_credentials())
         # Command Palette uses its own .NET runtime alongside the WinUI picker.

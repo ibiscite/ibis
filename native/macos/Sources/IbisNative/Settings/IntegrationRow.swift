@@ -35,8 +35,7 @@ struct IntegrationRow: View {
                     if let update = vault.update {
                         Button(update.label) { pane.ask(update.action) }
                     }
-                    Toggle(vault.name, isOn: Binding(get: { vault.installed }, set: { _ in pane.ask(vault.toggle) }))
-                        .labelsHidden().toggleStyle(.switch)
+                    BareSwitch(vault.name, isOn: Binding(get: { vault.installed }, set: { _ in pane.ask(vault.toggle) }))
                 }
             } label: {
                 Text(vault.name)

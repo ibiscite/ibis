@@ -288,8 +288,8 @@ fn edit(
             }
         }
         WritingEdit::Output { id, output } => {
-            let bibliography = definitions::find(settings, id)?.bibliography.clone();
-            definitions::update(settings, id, output.spec().clone(), bibliography, None)?;
+            let kept = definitions::Bibliography::Keep;
+            definitions::update(settings, id, output.spec().clone(), kept, None)?;
         }
     }
     Ok(session)
@@ -557,7 +557,9 @@ impl Owner {
                 }
                 let id = owner.id.as_ref().ok_or(Error::Stale)?;
                 let output = definitions::find(settings, id)?.format.clone();
-                definitions::update(settings, id, output, path, None)?;
+                let clear = path.is_none();
+                let bibliography = definitions::Bibliography::given(path, clear);
+                definitions::update(settings, id, output, bibliography, None)?;
                 Ok::<_, Error>(())
             })
             .map(|(settings, ())| settings)
@@ -670,7 +672,7 @@ mod tests {
             &mut settings,
             &id,
             output().spec().clone(),
-            Some(invented("private-folder/refs.bib")),
+            definitions::Bibliography::Choose(invented("private-folder/refs.bib")),
             None,
         )
         .unwrap_or_else(|error| panic!("{error}"));

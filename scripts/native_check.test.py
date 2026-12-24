@@ -65,10 +65,10 @@ for key in sys.argv[1:]:
 
         @contextmanager
         def step(name):
-            yield
-            ran.append(name)
+            yield lambda take: ran.append(name)
 
-        check.library(MagicMock(folder=self.root), step)
+        with patch.object(check, "matches", lambda app, look: look(app.picture)):
+            check.library(MagicMock(folder=self.root), step)
         self.assertEqual(tuple(ran), check.LIBRARY)
         self.assertNotIn("{", check.say("home-local-changed", count="1"))
 
@@ -96,6 +96,14 @@ for key in sys.argv[1:]:
         self.assertEqual(run(check.STEPS, check.Unavailable("private")), 2)
         for ids in ([], check.STEPS[:-1], check.STEPS[1:], check.STEPS + ("quit",)):
             self.assertEqual(run(ids), 1)
+
+    def test_by_hand(self):
+        check.tried("E6", "fail", "no caret", folder=self.root)
+        check.tried("E6", "pass", folder=self.root)
+        with self.assertRaises(SystemExit):
+            check.tried("E7", "fail", folder=self.root)
+        file, = self.root.glob("*-by-hand.json")
+        self.assertEqual({name: row["result"] for name, row in json.loads(file.read_text()).items()}, {"E6": "pass"})
 
 
 if __name__ == "__main__":

@@ -118,7 +118,7 @@ public sealed partial class SettingsWindow
                 {
                     case SettingsDetailActionNavigate link: ShowDetail(link.Target); return;
                     case SettingsDetailActionPage page: ShowPage(page.Page); return;
-                    case SettingsDetailActionCopy copy: CopyDetailText(copy.Text); return;
+                    case SettingsDetailActionCopy copy: problem.Text = Copying.Put(copy.Text) ? "" : Text("requestFailed"); return;
                     case SettingsDetailActionCopyDiagnostics:
                         problem.Text = Text(await copyDiagnostics() ? "diagnosticsCopied" : "requestFailed");
                         return;
@@ -247,7 +247,7 @@ public sealed partial class SettingsWindow
         {
             var menu = new MenuFlyout();
             var copy = new MenuFlyoutItem { Text = Text("settings-copy-key") };
-            copy.Click += (_, _) => CopyDetailText(key);
+            copy.Click += (_, _) => Copying.Put(key);
             menu.Items.Add(copy);
             card.ContextFlyout = menu;
             ToolTipService.SetToolTip(card, key);
@@ -335,13 +335,6 @@ public sealed partial class SettingsWindow
             field.Password = "";
             await perform(new SettingsDetailActionChange(new SettingsChangeRequestEnter(entry.Purpose, text), false));
         }
-    }
-
-    private static void CopyDetailText(string text)
-    {
-        var data = new DataPackage();
-        data.SetText(text);
-        Clipboard.SetContent(data);
     }
 
     private static void AddUserPath(string directory)

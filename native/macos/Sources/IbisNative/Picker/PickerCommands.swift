@@ -71,7 +71,7 @@ extension PickerStore {
         case .searchFromScreen: searchFromScreen()
         case .respondToNotice: return false
         case .dismissNotice: if let notice = engineNotice { dismissNotice(notice) }
-        case .toggle: toggleHighlighted()
+        case .openReference: send(.openReference(item: focusedEdit?.item))
         case .page: edit(focusedEdit ?? action(command)?.editTarget)
         case .citationDetails: openCitationDetails()
         case .peek:

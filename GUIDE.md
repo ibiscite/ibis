@@ -4,7 +4,7 @@
 
 Use Rust from `rust-toolchain.toml`, Node 26, Python 3 and
 [`cargo-nextest`](https://nexte.st/docs/installation/pre-built-binaries/).
-Mac needs Xcode 27 or later, Windows needs .NET 8 and the Visual Studio C++
+Mac needs Xcode 27 or later, Windows needs .NET 10 and the Visual Studio C++
 tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev` (or `nix develop`).
 
 ## Develop
@@ -20,6 +20,11 @@ Release notes come from the titles.
 - Any machine: `scripts/dev.sh build`, `scripts/dev.sh run`, and
   `scripts/dev.sh shots OUT [ID...]` for the shared review screens in light and dark;
   `scripts/dev.sh compare` puts each system's shots side by side in one page for review.
+- Real apps: `scripts/dev.sh try` cites and uses the Library as a person would, and
+  `scripts/dev.sh try ROW pass|fail [NOTE]` records what you checked by hand, with the
+  commit. Copy the other machines' `.local/try/` here, and `compare` shows one row for each
+  check, with a column for each system: pass, part, fail or untried. A step of `try` passes
+  a row only when it does all of it; `scripts/native_check.py` says which.
 - CLI: `cargo run -p ibis -- --help`.
 - Mac: `bash scripts/native-macos.sh build` or `bash scripts/native-macos.sh test`.
 - Windows: `dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64`.
@@ -45,8 +50,9 @@ Release notes come from the titles.
 
 `scripts/dev.sh verify` puts formatting, lock files and generated files right,
 then runs only the tests the change can break. It prints a line for each check
-and only the failure when one fails. A push runs its quick half first, once any
-`scripts/dev.sh` command has run in the checkout. GitHub runs every test.
+and only the failure when one fails. A push only puts formatting and lock files
+right, once any `scripts/dev.sh` command has run in the checkout. GitHub runs
+every test.
 `scripts/dev.sh check tests -E 'test(NAME)'` runs one test. Don't name a crate
 with `-p`: Cargo then builds every outside package again. Use invented data. The `release`
 mode runs the Zotero Quick Copy comparison before every release.
@@ -80,6 +86,8 @@ Keep one worktree per task at `.worktrees/TOPIC` and run
 `bash scripts/sweep.sh --install` once on each computer. Every few hours it
 removes finished worktrees and old build output, keeps all builds together under
 60 GB and logs what it freed in `~/.cache/ibis-sweep.log`.
+On a Mac, `bash scripts/mac-main.sh --install` tests main every hour while nobody
+uses the computer, and `--uninstall` stops it.
 Use the same absolute `CARGO_TARGET_DIR` outside the worktrees for all editing
 worktrees on that machine. For example, add
 `export CARGO_TARGET_DIR="$HOME/ibis-target/dev" CARGO_INCREMENTAL=0` to your

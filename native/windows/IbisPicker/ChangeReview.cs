@@ -21,7 +21,7 @@ public sealed class ChangeReview(ChangeSet changes, HomeWords words)
             EntryChangeKind.Changed => words.ChangeChanged,
             EntryChangeKind.Moved => words.ChangeMoved,
         };
-        var details = entry.Fields.Select(field => $"{field.Field}  {field.Comparison}");
+        var details = entry.Fields.Select(change => $"{change.Field}  {change.Comparison}");
         if (entry.Title is { Length: > 0 } title) details = details.Prepend(title);
         return new ChangeReviewEntry($"{kind} · {entry.DisplayKey}", string.Join("\n", details));
     }).ToArray();

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { bibliographyEditor, engineCall, TimedOut, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
-import { citationValues, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, pickerEdit, pickerSession as engineSession } from "./session.mjs";
+import { cardLead, citationValues, citesCard, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, addsReference, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
@@ -489,7 +489,7 @@ export function mountPane(page, office, word, host, platform) {
 
   // The picker's search, rows and keys over one engine session. The Cite
   // view and Swap's search for a replacement draw the same rows.
-  function pickerView(session, box, list, empty, { enter, add, choose, shown }) {
+  function pickerView(session, box, list, empty, { enter, add, choose, shown, card }) {
     const input = box.control;
     session.onLibraryChange(render, failed);
     input.setAttribute("role", "combobox");
@@ -512,7 +512,9 @@ export function mountPane(page, office, word, host, platform) {
       }
     });
     const upToDate = () => session.idle() && state?.query === (input.value ?? "");
+    let openPaper = null;
     function showActions(row, option) {
+      openPaper = null;
       const menu = row && state.screen.row_menus.find(menu => menu.items.some(item => sameItem(item, row.id)));
       actions.replaceChildren();
       actions.hidden = !menu && !(choose && row);
@@ -540,6 +542,7 @@ export function mountPane(page, office, word, host, platform) {
         control.setAttribute("size", "small");
         control.type = "button";
         control.prepend(icon(copy ? "copy" : "document-pdf", "start"));
+        if (!copy) openPaper ??= control;
         actions.append(control);
       }
       if (choose) {
@@ -549,11 +552,19 @@ export function mountPane(page, office, word, host, platform) {
         actions.append(swap);
       }
     }
-    const highlighted = () => shownRows.find(({ row }) => sameItem(row.id, state?.highlight))?.row ?? null;
+    // While the card above the results leads, no row looks chosen.
+    let leading = false;
+    const highlighted = () => (leading ? null : shownRows.find(({ row }) => sameItem(row.id, state?.highlight))?.row ?? null);
+    function choseRow() {
+      if (!leading) return;
+      card.end();
+      render(state);
+    }
     function render(next) {
       if (!next || !input.isConnected) return next;
       state = next;
       const { screen } = state;
+      leading = Boolean(card?.show(state));
       const chosen = new Map(state.citation.filter(({ added }) => added).map((entry) => [JSON.stringify(entry.row.id), entry]));
       shownRows = [];
       list.replaceChildren(...screen.sections.filter(({ rows }) => rows.length).map(({ kind, rows }, at) => {
@@ -566,7 +577,7 @@ export function mountPane(page, office, word, host, platform) {
           const node = element("fluent-option", "choice");
           node.id = `${list.id}-${shownRows.length}`;
           node.setAttribute("aria-describedby", heading.id);
-          const current = sameItem(row.id, state.highlight);
+          const current = !leading && sameItem(row.id, state.highlight);
           node.selected = current;
           const entry = chosen.get(JSON.stringify(row.id));
           pickerRow(node, row, { added: Boolean(entry), note: entry?.note, highlighted: current });
@@ -576,6 +587,7 @@ export function mountPane(page, office, word, host, platform) {
             event.stopPropagation();
             if (busy) return;
             input.focus({ preventScroll: true });
+            card?.end();
             void act({ intent: "highlight", item: row.id }).catch(failed);
           });
           // A double-click cites the row, as in the desktop pickers.
@@ -591,8 +603,8 @@ export function mountPane(page, office, word, host, platform) {
       }));
       list.hidden = !shownRows.length;
       input.setAttribute("aria-expanded", String(shownRows.length > 0));
-      const current = shownRows.find(({ row }) => sameItem(row.id, state.highlight))?.node;
-      input.ariaActiveDescendantElement = current ?? null;
+      const current = leading ? null : shownRows.find(({ row }) => sameItem(row.id, state.highlight))?.node;
+      input.ariaActiveDescendantElement = leading ? card.button : current ?? null;
       showActions(highlighted(), current);
       current?.scrollIntoView({ block: "nearest" });
       // Why nothing is listed, and the lookups the engine offers when nothing matches.
@@ -608,7 +620,7 @@ export function mountPane(page, office, word, host, platform) {
       }
       empty.hidden = !nothing && !lookups.length;
       clear.hidden = !input.value;
-      shown?.(state, highlighted());
+      shown?.(state, highlighted(), leading);
       return state;
     }
     const act = (intent) => session.act(intent).then(render);
@@ -625,38 +637,45 @@ export function mountPane(page, office, word, host, platform) {
     watchQuery(input, () => {
       clear.hidden = !input.value;
       if (status.getAttribute("intent") === "error") tell("");
+      card?.end();
       void session.type(input.value ?? "").then(render, failed);
     });
     input.addEventListener("keydown", (event) => {
-      if (busy) return;
+      const key = resultKey(event);
+      if (key === "open" || key === "nothing") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (busy || key === "nothing" || !upToDate()) return;
+        if (openPaper) openPaper.click();
+        else if (leading || highlighted()) showError(Error(words.pdfOpenFailed));
+        return;
+      }
       if (event.key === "Enter" && event.repeat && !event.isComposing && event.keyCode !== 229) {
         event.preventDefault();
         return;
       }
-      const key = resultKey(event);
-      const edit = add && pickerEdit(event, state?.screen, input.value, state?.query);
-      if (edit) {
+      if (busy) return;
+      if (add && addsReference(event, state?.screen)) {
         event.preventDefault();
         event.stopPropagation();
-        if (event.repeat || edit === "disabled") return;
-        if (edit === "add") add();
-        else {
-          input.select();
-          void act({ intent: edit }).catch(failed);
-        }
+        if (!event.repeat) add();
       } else if (key === "commands" && !actions.hidden) {
         event.preventDefault();
         actions.firstElementChild.focus();
       } else if (key === "choose") {
         event.preventDefault();
         event.stopPropagation();
-        if (add && (event.metaKey || event.ctrlKey)) add();
-        else if (choose) {
+        if (choose) {
           if (upToDate() && highlighted()) choose(highlighted());
         } else enter?.();
       } else if (key?.intent === "move" && shownRows.length) {
         event.preventDefault();
-        void act(key).catch(failed);
+        // The first arrow goes from the card to the row below it.
+        if (leading) choseRow();
+        else {
+          card?.end();
+          void act(key).catch(failed);
+        }
       } else if (key === "clear" && input.value) {
         event.preventDefault();
         void clearQuery().catch(failed);
@@ -766,11 +785,10 @@ export function mountPane(page, office, word, host, platform) {
   const more = get("more");
   const options = get("options");
   const omitAuthor = get("omit-author");
-  const commandKey = platform === office.PlatformType.Mac ? "⌘" : "Ctrl";
-  addButton.title = words.addTip(commandKey);
+  addButton.title = words.addTip("Shift");
   get("start-keys").replaceChildren(
     ...parts("startInsert", { key: element("kbd", null, "Enter") }), page.createElement("br"),
-    ...parts("startAdd", { key: element("kbd", null, `${commandKey}+Enter`) }),
+    ...parts("startAdd", { key: element("kbd", null, "Shift+Enter") }),
   );
   // The works this document already cites, one click from citing again, as in Zotero's citation dialog.
   function showCited(listed) {
@@ -830,7 +848,7 @@ export function mountPane(page, office, word, host, platform) {
   // The engine's citation: what Return cites, and the references added to it.
   const preview = get("preview");
   const notes = get("picker-notes");
-  function showCitation(state, highlighted) {
+  function showCitation(state, highlighted, leading) {
     const tokens = new Map(state.screen.tokens.map((token) => [JSON.stringify(token.item), token]));
     const added = state.citation.filter((entry) => entry.added);
     get("basket-items").replaceChildren(...added.map(({ row, details, occurrence, note }) => {
@@ -852,9 +870,9 @@ export function mountPane(page, office, word, host, platform) {
       return item;
     }));
     get("basket").hidden = !added.length;
-    const text = state.screen.preview?.text ?? state.screen.shown_preview?.text ?? "";
+    const text = (leading ? state.suggestion.citation : state.screen.preview?.text ?? state.screen.shown_preview?.text) ?? "";
     preview.textContent = text;
-    preview.hidden = !text || !state.citation.length;
+    preview.hidden = !text || !(leading || state.citation.length);
     const { notice } = state.screen;
     const said = [...state.status, ...(state.screen.preview?.warnings ?? [])].map(({ text: line }) => line);
     notes.replaceChildren(...[...new Set(said)].filter(Boolean).map((line) => statusNote(line)));
@@ -864,8 +882,9 @@ export function mountPane(page, office, word, host, platform) {
     if (undo) notes.append(button(null, undo.label, () => void library.act({ intent: "online", command: "undo-lookup" }).catch(showError)));
     notes.hidden = !notes.childElementCount;
     showPickerActions(state.screen, insert, addButton);
+    if (leading) insert.disabled = addButton.disabled = false;
     offerPdf(highlighted);
-    showSuggestion(state);
+    showSuggestion(state, leading);
     reviewAddition(state);
   }
   // A reference found online is saved to the library only after this review, as in the desktop pickers.
@@ -898,9 +917,10 @@ export function mountPane(page, office, word, host, platform) {
   // A passage just highlighted in Zotero's reader, ready to cite with its page.
   const suggestion = get("suggestion");
   const citeSuggestion = get("suggestion-cite");
-  function showSuggestion(state) {
+  function showSuggestion(state, leading) {
     const card = state.query ? null : state.suggestion;
     suggestion.hidden = !card;
+    suggestion.classList.toggle("leading", leading);
     if (card) {
       get("suggestion-title").textContent = card.title || words.untitled;
       const excerpt = get("suggestion-excerpt");
@@ -910,7 +930,23 @@ export function mountPane(page, office, word, host, platform) {
       citeSuggestion.textContent = card.action_label;
     }
   }
-  citeSuggestion.addEventListener("click", () => void perform(citeSuggestion, () => library.act({ intent: "cite-suggestion" }), () => query.control));
+  const lead = cardLead();
+  // Adds the card's reference, or nothing when Ibis holds another card by now.
+  async function addCard(card) {
+    let state = await library.act({ intent: "cite-suggestion" });
+    if (!citesCard(state, card)) return false;
+    const details = chosenDetails();
+    if (details) {
+      const entry = state.citation.find(({ added }) => added);
+      state = await library.act({ intent: "details", target: entry.edit_target, details: { ...entry.details, ...details } });
+      clearDetails();
+    }
+    return true;
+  }
+  citeSuggestion.addEventListener("click", () => void perform(citeSuggestion, () => {
+    lead.end();
+    return library.act({ intent: "cite-suggestion" });
+  }, () => query.control));
   const opening = () => ({
     app: officeApp(office, host, platform),
     file: null,
@@ -924,9 +960,10 @@ export function mountPane(page, office, word, host, platform) {
   });
   const cite = pickerSession(opening);
   const library = pickerView(cite, query, results, get("search-empty"), {
-    enter: (clicked) => void perform(insert, () => insertCitation(null, clicked)),
+    enter: (clicked) => void perform(insert, () => insertChosen(clicked)),
     add: () => addToCitation(),
     shown: showCitation,
+    card: { show: lead.show, end: lead.end, button: citeSuggestion },
   });
   // Add stages every pending reference. The options panel applies to the highlighted work.
   async function addHighlighted() {
@@ -943,7 +980,10 @@ export function mountPane(page, office, word, host, platform) {
     return state;
   }
   function addToCitation() {
-    void perform(addButton, addHighlighted, () => query.control);
+    void perform(addButton, () => {
+      const card = lead.take();
+      return card ? addCard(card) : addHighlighted();
+    }, () => query.control);
   }
   addButton.addEventListener("click", addToCitation);
   more.addEventListener("click", () => {
@@ -954,6 +994,12 @@ export function mountPane(page, office, word, host, platform) {
   // The picker formats in the document's style, or the one chosen here for a document without one.
   function formatIn(id) {
     if (id && id !== library.state()?.format) void library.act({ intent: "use-format", id }).catch(() => {});
+  }
+  // Return cites what looks chosen: the card while it leads, or else the reference.
+  async function insertChosen(clicked = null) {
+    const card = lead.take();
+    if (clicked || !card) return insertCitation(null, clicked);
+    if (await addCard(card)) await insertCitation();
   }
   // Return as in the desktop pickers: the engine checks the citation and
   // grants it as Word's citation fields hold it, the pane writes it, then
@@ -981,6 +1027,7 @@ export function mountPane(page, office, word, host, platform) {
         });
     });
     query.value = "";
+    lead.renew();
     await library.act({ intent: "start-over" });
     formatIn(shownStyle ?? newStyle());
     await listCitations();
@@ -991,7 +1038,7 @@ export function mountPane(page, office, word, host, platform) {
   referenceList.addEventListener("click", () => void perform(referenceList, () => write("bibliography")));
   get("insert-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    if (!insert.disabled) void perform(insert, () => insertCitation(), () => query.control);
+    if (!insert.disabled) void perform(insert, () => insertChosen(), () => query.control);
   });
 
   // A reference's PDF, searched for words to cite or quote with their page,
@@ -1680,6 +1727,7 @@ export function mountPane(page, office, word, host, platform) {
   page.defaultView.addEventListener("focus", () => {
     if (busy || query.value || !pdfPanel.hidden || Date.now() - reopened < 2000 || !cite.idle()) return;
     reopened = Date.now();
+    lead.renew();
     void cite.reopen().then(async (state) => {
       await settled();
       library.render(state);

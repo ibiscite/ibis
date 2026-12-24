@@ -104,7 +104,7 @@ pub(super) fn saved_record(
             return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::DuplicateKey));
         }
         Some(value) => value.to_owned(),
-        None => crate::write::citation_key(&citable, taken).ok_or(ErrorCode::ResourceLimit)?,
+        None => crate::write::citation_key(&citable, taken),
     };
     if old == Some(value.as_str()) {
         return Ok(record);

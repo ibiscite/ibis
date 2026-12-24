@@ -5,8 +5,10 @@
 //! The answer names keys and places, never the manuscript's text.
 use super::*;
 use ibis_core::contract::TextKind;
-use ibis_engine::chosen::NamedByApp;
+use ibis_engine::request::BibRequest;
+use ibis_engine::write::bibtools::BibResult;
 use ibis_engine::{CheckRequest, CheckResult, DocumentChecked, Finding};
+use std::path::PathBuf;
 
 /// Findings one answer lists at most; `more` counts the rest.
 pub const MAX_FINDINGS: usize = 200;
@@ -93,12 +95,12 @@ pub(super) fn check(
         (Some(path), None) => {
             let path = path
                 .as_str()
-                .and_then(NamedByApp::new)
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
                 .ok_or_else(|| Refusal::bad(ToolProblem::ManuscriptPath, &[]))?;
             if arguments.contains_key("kind") {
                 return Err(Refusal::bad(ToolProblem::ManuscriptKind, &[]));
             }
-            let (path, _) = engine.named_by_app(&path);
             match set {
                 Some(_) => engine.check_file(&path, set, cancel)?,
                 None => check(CheckRequest {
@@ -213,9 +215,12 @@ pub(super) fn check_bib(
     let path = arguments
         .get("path")
         .and_then(Value::as_str)
-        .and_then(NamedByApp::new)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
         .ok_or_else(|| Refusal::bad(ToolProblem::BibPath, &[]))?;
-    let findings = engine.check_named_bib(&path, cancel)?;
+    let BibResult::Checked { findings } = engine.bib(&BibRequest::Check { path }, cancel)? else {
+        return Err(EngineError::new(ErrorCode::Internal).into());
+    };
     let shown: Vec<_> = findings
         .iter()
         .filter(|finding| finding.key.as_deref().is_none_or(keylike))

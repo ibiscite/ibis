@@ -94,7 +94,7 @@ final class LibraryEvidenceTests: XCTestCase {
             XCTAssertTrue(drag.hasItemConformingToTypeIdentifier(UTType.html.identifier))
             XCTAssertTrue(drag.hasItemConformingToTypeIdentifier(UTType.rtf.identifier))
         }
-        picker.toggleHighlighted()
+        picker.add()
         try await eventually { picker.settled && picker.added.count == 2 }
         XCTAssertTrue(picker.citationDrag(item: id, revision: revision).registeredTypeIdentifiers.isEmpty)
         let rowText = try await plainText(row)

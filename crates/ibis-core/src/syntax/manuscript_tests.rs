@@ -363,3 +363,31 @@ fn each_citation_ends_where_its_text_does_after_wide_characters() {
         ["@vale2024[p. 4]", "#cite(<fen2023>)", "@fen2023"]
     );
 }
+
+#[test]
+fn a_key_is_placed_where_it_is_cited_and_nowhere_else() {
+    let cited = [
+        (
+            TextKind::Quarto,
+            "vale-2024 说 [see vale-2024 in @vale-2024, p. 4; -@{vale-2024}], @fig-a `@vale-2024` @vale-2024.",
+        ),
+        (
+            TextKind::Latex,
+            "vale-2024 \\cite[see vale-2024]{fen, vale-2024} % \\cite{vale-2024}\n\\cites{vale-2024}{vale-2024}\\label{vale-2024}\\nocite{*}",
+        ),
+        (
+            TextKind::Typst,
+            "vale-2024 #cite(<vale-2024>, supplement: [vale-2024]) #cite(label(\"vale-2024\")) @vale-2024 // @vale-2024",
+        ),
+    ];
+    for (kind, text) in cited {
+        let places = super::keys(kind, text, &|| false);
+        let found: Vec<&str> = places.iter().map(|place| &text[place.clone()]).collect();
+        let scanned: Vec<String> = keys(kind, text).into_iter().flat_map(|(_, _, keys)| keys).collect();
+        assert_eq!(found, scanned);
+        assert_eq!(found.iter().filter(|key| **key == "vale-2024").count(), 3, "{found:?}");
+    }
+    let escaped = "#cite(label(\"vale\\u{31}\"))";
+    assert_eq!(keys(TextKind::Typst, escaped), of(&[(1, 1, &["vale1"])]));
+    assert!(super::keys(TextKind::Typst, escaped, &|| false).is_empty());
+}

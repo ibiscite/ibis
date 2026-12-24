@@ -29,7 +29,7 @@ while the installed app is open. They share the picker, and cites fall back to
    Keep Back, step count and Close reachable while scrolling.
    - On step 1, cancel the file chooser. Try Go to Library. Reopen from Help.
    - On step 2, use Paste Here to Try, search for Shannon, add a work with
-     Tab, then press Enter. Check the actual citation in the sentence and
+     Shift+Enter, then press Enter. Check the actual citation in the sentence and
      capture it. Check the clipboard, history, documents and library are
      unchanged. Try again, then Back. Repeat using Skip Practice.
    - On step 3, pick Markdown before LaTeX and check the resulting key format.
@@ -61,7 +61,7 @@ what it held before.
 
 Then, on each system:
 
-- Two references in one citation (Tab adds, Return inserts).
+- Two references in one citation (Shift+Return adds, Return inserts).
 - On Ubuntu, the format follows the app in front: Pandoc keys in VS Code or
   Obsidian, BibLaTeX keys in TeXstudio, formatted text in LibreOffice.
 - A page locator (`p. 12`) and a prefix.
@@ -85,7 +85,7 @@ Then, on each system:
    says Ready.
 2. Open Word. Click Ibis on the Home tab (or the References tab). If it is not
    there, open it once from Add-ins > Developer Add-ins.
-3. Cite tab: search, Return inserts a live field. Tab between two searches
+3. Cite tab: search, Return inserts a live field. Shift+Return between two searches
    makes one citation of both. A Zotero highlight from the last 10 minutes
    shows as a card; with an empty search, Return cites it.
 4. Document tab: the count matches the citations. Insert Bibliography, then
@@ -110,8 +110,8 @@ With the test Zotero profile:
 - A group library and a library of 5,000 or more items: search stays instant.
 - Change a key in Better BibTeX: the next search shows the new key.
 - Add an item in Zotero: it shows in Ibis within a few seconds.
-- Over Zotero, Return opens the PDF or shows the item; search finds
-  collections, highlights and notes.
+- Over Zotero, Return copies the citation, because Zotero has nowhere to paste
+  it, and says so. Cmd or Ctrl+Return opens the PDF or shows the item.
 
 ## 5. Ibis window and library tools
 

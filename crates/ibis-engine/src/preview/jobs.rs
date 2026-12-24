@@ -28,6 +28,7 @@ pub struct PreviewJob {
 pub struct PreviewResponse {
     pub job: PreviewJob,
     pub result: Result<PreviewResult, PreviewError>,
+    pub(crate) tried: Tried,
 }
 
 #[derive(Default)]
@@ -52,6 +53,7 @@ struct Pending {
     cancel: Cancellation,
     deadline: Instant,
     rx: mpsc::Receiver<Result<Completion, PreviewError>>,
+    tried: Arc<Mutex<Tried>>,
     _permit: Permit,
 }
 
@@ -151,10 +153,12 @@ impl PreviewSession {
                 std::time::Duration::from_secs(5)
             };
         let (tx, rx) = mpsc::sync_channel(1);
+        let tried = Arc::<Mutex<Tried>>::default();
         let pending = Pending {
             cancel: cancel.clone(),
             deadline,
             rx,
+            tried: tried.clone(),
             _permit: self.queue.reserve()?,
         };
         let engine = if opening {
@@ -219,7 +223,8 @@ impl PreviewSession {
                             })
                             .map_err(PreviewError::from)
                             .and_then(|()| {
-                                shared.open(&engine, target, printed.as_deref(), quote.as_deref(), &cancel, deadline)
+                                let at = (printed.as_deref(), quote.as_deref());
+                                shared.open(&engine, target, at, &tried, &cancel, deadline)
                             })
                             .map(|(document, opened)| {
                                 Completion::Opened(Box::new(Installed {
@@ -268,10 +273,8 @@ impl PreviewSession {
             Err(mpsc::RecvTimeoutError::Timeout) => Err(RenderError::Timeout.into()),
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(RenderError::Damaged.into()),
             Ok(result) => result.and_then(|done| match done {
-                Completion::Opened(doc) => {
-                    if !doc.info.attachment_current(&doc.engine)? {
-                        return Err(PreviewError::Stale);
-                    }
+                Completion::Opened(mut doc) => {
+                    doc.info = doc.info.current(&doc.engine).map_err(|_| PreviewError::Stale)?;
                     let result = PreviewResult::Opened(doc.info.clone());
                     view.document = Some(*doc);
                     Ok(result)
@@ -279,7 +282,8 @@ impl PreviewSession {
                 Completion::PageWork(result) => Ok(result),
             }),
         };
-        Ok(PreviewResponse { job, result })
+        let tried = pending.tried.recover_lock().clone();
+        Ok(PreviewResponse { job, result, tried })
     }
 
     pub(super) fn pending(&self, job: PreviewJob) -> bool {

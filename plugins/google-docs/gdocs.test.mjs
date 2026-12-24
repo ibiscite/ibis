@@ -136,6 +136,83 @@ test("a rejected footnote fill removes only the staged blank mark", async () => 
   assert.deepEqual(doc.data.notes, {});
 });
 
+test("a restyle cut off at any stage is either as before or completely changed", async () => {
+  const cited = async () => {
+    const doc = new Doc("Lanterns light the way");
+    await doc.insert();
+    await doc.insert("fen2023");
+    return doc;
+  };
+  const notes = { style: "chicago-notes-bibliography", defaultStyle: false };
+  const complete = await cited();
+  await complete.command("refresh", notes);
+  const said = doc => [doc.line.value, Object.values(doc.data.notes)];
+  // `before` a batch is taken, after somebody typed there, or once it is `taken`
+  // but the reply is lost; at every batch until the change needs no more.
+  for (const at of ["before", "typed", "taken"]) {
+    for (let stage = 1; ; stage++) {
+      assert.ok(stage < 50, "the restyle never finished");
+      const doc = await cited();
+      const before = structuredClone(doc.data);
+      let batches = 0;
+      doc.batch = (...args) => {
+        const now = ++batches === stage;
+        if (now && at === "typed") {
+          doc.data.text = doc.data.text.replace("Lanterns", "Lampions");
+          doc.revision++;
+        }
+        if (now && at !== "taken") throw Error("Docs refused");
+        const reply = FakeDoc.prototype.batch.apply(doc, args);
+        if (now) throw Error("Docs refused");
+        return reply;
+      };
+      const error = await doc.command("refresh", notes).then(() => null, error => error);
+      if (!error) {
+        assert.deepEqual(said(doc), said(complete), `${at} at ${stage}`);
+        if (batches < stage) break;
+        continue;
+      }
+      assert.match(error.message, /Docs refused/);
+      if (at === "typed") before.text = before.text.replace("Lanterns", "Lampions");
+      assert.equal(doc.data.text, before.text, `${at} at ${stage}`);
+      assert.deepEqual(doc.data.notes, {});
+      assert.deepEqual(doc.data.names, before.names);
+    }
+  }
+});
+
+test("a blank note somebody else just made stays when a restyle fails", async () => {
+  const doc = new Doc("Lanterns light the way");
+  await doc.insert();
+  doc.batch = (_, id) => {
+    const location = { tabId: doc.tab, index: 3 };
+    const theirs = { writeControl: { requiredRevisionId: String(doc.revision) }, requests: [{ createFootnote: { location } }] };
+    FakeDoc.prototype.batch.call(doc, theirs, id);
+    throw Error("Docs refused");
+  };
+  await assert.rejects(doc.command("refresh", { style: "chicago-notes-bibliography", defaultStyle: false }), /Docs refused/);
+  assert.equal(Object.keys(doc.data.notes).length, 1);
+});
+
+test("a restyle that loses Ibis at any question asks Docs for nothing", async () => {
+  for (let answers = 0; ; answers++) {
+    assert.ok(answers < 50, "the restyle never finished");
+    const doc = new Doc("Lanterns light the way");
+    await doc.insert();
+    doc.batches.length = 0;
+    let left = answers;
+    const dying = params => left-- > 0 ? ibis(params) : Promise.reject(Error("Ibis is gone"));
+    const values = { style: "chicago-notes-bibliography" };
+    const error = await run("refresh", values, doc.adapter(), dying).then(() => null, error => error);
+    if (!error) {
+      assert.ok(answers > 1 && doc.batches.length);
+      return;
+    }
+    assert.match(error.message, /Ibis is gone/);
+    assert.equal(doc.batches.length, 0);
+  }
+});
+
 test("numbering includes unrelated notes and insertion before an existing reference", async () => {
   const doc = new Doc("A. B.");
   doc.data.marks[2] = "other";

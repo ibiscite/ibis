@@ -1299,6 +1299,11 @@
           "const": "file-changing"
         },
         {
+          "description": "The highlight's note was changed in another window or app since it was shown.",
+          "type": "string",
+          "const": "highlight-changed"
+        },
+        {
           "description": "The operating system did not let Ibis open the library file.",
           "type": "string",
           "const": "file-permission"
@@ -1472,6 +1477,11 @@
           "description": "Something is already where a pack of references was to be written;\nIbis never replaces it.",
           "type": "string",
           "const": "destination-exists"
+        },
+        {
+          "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
+          "type": "string",
+          "const": "destination-changed"
         },
         {
           "description": "A pack of references could not be written there: the place is not an\nabsolute path, its folder is missing or read-only, or the disk is full.",
@@ -2823,7 +2833,6 @@
             "changed",
             "folder-changed",
             "key-taken",
-            "no-free-key",
             "damaged",
             "repeated",
             "unreadable",

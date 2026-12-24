@@ -2,6 +2,7 @@ use super::references::record_title;
 use super::{Rename, Target, Words, Work};
 use crate::chosen::{self, Chosen};
 use crate::request::{CitedAs, ItemSelector};
+use crate::write::{WriteError, WriteProblem};
 use crate::{
     CheckResult, DocumentProblem, ExportRequest, ExportResult, Finding, FormatIssueKind, FormatRefusal, FormatRequest,
     FormatResult, online, outputs, settings,
@@ -62,6 +63,16 @@ impl Work {
         self.supported(Path::new(&path))?;
         let real = chosen::file(Path::new(&path)).map_err(|error| self.words.error(error))?;
         self.known(real)
+    }
+
+    /// The document a report was made of, while its place is still itself: a
+    /// link put there since leads to a document the person never opened.
+    pub(super) fn standing(&self, path: &str) -> Result<HomeDocument, String> {
+        let document = Chosen::saved(Path::new(path));
+        if !document.stands() {
+            return Err(self.words.error(WriteError::from(WriteProblem::LinkMoved).into()));
+        }
+        self.known(document)
     }
 
     /// The document of a report Ibis made: its real place, not looked up again.
@@ -389,7 +400,7 @@ impl Work {
         selected: Option<String>,
         saved: &settings::Settings,
     ) -> Result<HomeResult, String> {
-        let document = self.document(path)?;
+        let document = self.standing(&path)?;
         self.phase("home-exporting")?;
         let output = export_output(format, selected, saved);
         let list = matches!(output, OutputSpec::Csl { .. });
@@ -451,7 +462,7 @@ impl Work {
         selected_style: Option<String>,
         saved: &settings::Settings,
     ) -> Result<HomeResult, String> {
-        let document = self.document(path)?;
+        let document = self.standing(&path)?;
         self.phase("home-finishing")?;
         let result = self
             .engine
@@ -646,23 +657,23 @@ impl Work {
         if crate::write::manuscript::target(Path::new(&document.path)).is_err() {
             return None;
         }
-        let (text, original) = self
+        let (text, original, keys) = self
             .manuscript
             .get_or_init(|| {
                 let text = std::fs::read_to_string(&document.path).ok()?;
                 let original = Fingerprint::of_bytes(text.as_bytes());
-                Some((text, original))
+                let keys = crate::write::manuscript::keys(Path::new(&document.path), &text, &self.cancel);
+                Some((text, original, keys))
             })
             .as_ref()?;
-        let before = text.lines().nth(line.checked_sub(1)?)?;
-        let after = crate::write::manuscript::renamed_line(before, from, &to)?;
+        let change = crate::write::manuscript::renamed(text, keys, line, from, &to)?;
         Some(Rename {
             path: document.path.clone(),
             line,
             from: from.to_owned(),
             shown: HomeLineChange {
-                before: excerpt(before, from),
-                after: excerpt(&after, &to),
+                before: excerpt(&text[change.line], change.at, from.len()),
+                after: excerpt(&change.after, change.at, to.len()),
             },
             to,
             original: original.clone(),
@@ -670,13 +681,12 @@ impl Work {
     }
 }
 
-/// The words around the first `key` in `line`, at most about 50 characters
-/// either side, with an ellipsis where it was cut.
-fn excerpt(line: &str, key: &str) -> String {
+/// The words around the `length` bytes at `at` in `line`, at most about 50
+/// characters either side, with an ellipsis where it was cut.
+fn excerpt(line: &str, at: usize, length: usize) -> String {
     const SIDE: usize = 50;
-    let at = line.find(key).unwrap_or(0);
     let start = line[..at].char_indices().rev().nth(SIDE).map_or(0, |(index, _)| index);
-    let end_from = at + key.len().min(line.len() - at);
+    let end_from = at + length;
     let end = line[end_from..]
         .char_indices()
         .nth(SIDE)
@@ -705,7 +715,9 @@ fn additions(document: &Path, findings: &[Finding]) -> Option<(std::path::PathBu
     if wanted.is_empty() {
         return None;
     }
-    let file = crate::own_bibliography(document)?;
+    // The person opened this document, so the file it names is theirs too,
+    // wherever that is. The review shows its real place before any change.
+    let file = PathBuf::from(Chosen::file(&crate::own_bibliography(document)?).ok()?);
     let text = std::fs::read_to_string(&file).ok()?;
     let bib = ibis_sources::bibtex_edit::BibFile::read(&text).ok()?;
     let mut additions: Vec<CitedAs> = Vec::new();

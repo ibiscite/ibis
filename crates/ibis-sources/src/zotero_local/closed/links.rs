@@ -10,7 +10,7 @@ use std::path::{Component, Path, PathBuf};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Last {
     /// A folder that is there.
-    #[cfg_attr(windows, expect(dead_code, reason = "Windows checks a folder where it is opened."))]
+    #[cfg_attr(windows, expect(dead_code, reason = "Windows asks the folder's own attributes."))]
     Folder,
     /// Anything, or nothing yet. Opening it applies the rules for files.
     File,

@@ -423,11 +423,13 @@ impl Stream {
         })
     }
 
-    /// The Library page the window starts on with no document.
-    pub fn home_overview(&mut self, library_file: Option<String>) -> io::Result<HomeLibraryOverview> {
+    /// The Library page the window starts on with no document. `again` asks
+    /// what a read the last one spoke of has found.
+    pub fn home_overview(&mut self, library_file: Option<String>, again: bool) -> io::Result<HomeLibraryOverview> {
         self.request_home_overview(&HomeOverviewRequest {
             language: catalogue::language(),
             library_file,
+            again,
         })
     }
 

@@ -5,11 +5,11 @@
 //! `.bib`, the fixes come back ready for Review Changes; for other libraries
 //! they are only reported.
 
-use super::{HomeResult, LibraryView, Target, Work, document::report};
+use super::{HomeResult, Target, Work, document::report};
 use crate::chosen::Chosen;
 use crate::method::methods::{CheckIdentifiers, OpenAccess, SuggestNames};
 use crate::online::{CheckOnlineRequest, CheckScope, OpenAccessStatus, SuggestedChange, Suggestions};
-use crate::settings::{LibrarySetting, Settings};
+use crate::settings::LibrarySetting;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryObject};
 use ibis_core::search::SnapshotIndex;
 use std::collections::BTreeMap;
@@ -60,8 +60,7 @@ impl Work {
     pub(super) fn library_overview(
         &self,
         source: Option<&LibrarySetting>,
-        saved: &Settings,
-        explicit: bool,
+        problem: Option<EngineError>,
     ) -> HomeLibraryOverview {
         let (name, kind, path) = match source {
             None => (self.words.get("local-library"), String::new(), None),
@@ -81,15 +80,7 @@ impl Work {
                 None,
             ),
         };
-        let profile = saved.device.zotero_profile.as_deref();
-        let read = self.engine.open_chosen(
-            &self.settings,
-            source,
-            profile,
-            LibraryView::app(explicit),
-            &self.cancel,
-        );
-        let problem = read.unwrap_or_else(Some).map(|error| self.words.error(error));
+        let problem = problem.map(|error| self.words.error(error));
         let bibliography = path.clone().filter(|path| {
             let path = Path::new(path);
             problem.is_none()
@@ -129,6 +120,8 @@ impl Work {
             checked,
             problem,
             actions: Vec::new(),
+            read_again_ms: None,
+            rows_changed: true,
         }
     }
 
@@ -344,6 +337,8 @@ const PAGE_ROWS: usize = 300;
 pub(crate) struct Browse {
     pub(super) connected: BTreeMap<String, String>,
     pub(super) problem: Option<String>,
+    /// The connected source is still being read.
+    pub(super) reading: bool,
     pub(super) zotero: Option<crate::Engine>,
     /// What the overview read, for a search to use as the picker does.
     pub(super) engine: Option<crate::Engine>,
@@ -395,7 +390,7 @@ impl Browse {
 
     pub(crate) fn read(&mut self, request: HomeBrowseRequest, settings: &Path) -> Result<HomeLibraryView, EngineError> {
         let connected = self.connected.clone();
-        let problem = self.problem.clone();
+        let (problem, reading) = (self.problem.clone(), self.reading);
         let zotero = self.zotero.clone();
         let listed = self.listed.clone();
         let engine = self.engine.clone();
@@ -469,7 +464,7 @@ impl Browse {
             .is_some_and(|id| !collections.iter().any(|choice| &choice.id == id));
         let mut years = BTreeSet::new();
         years.extend(query.year.clone());
-        let (links, sources) = sources(
+        let (links, mut sources) = sources(
             &read,
             settings,
             words,
@@ -478,6 +473,10 @@ impl Browse {
             &connected,
             problem.as_deref(),
         )?;
+        if reading {
+            // Not connected yet is no trouble to report.
+            sources.iter_mut().for_each(|source| source.problem = None);
+        }
         let revisions = Revisions::new(&read, review, objects)?;
         let problem = query
             .source
@@ -585,11 +584,16 @@ impl Browse {
         let pair = |r: &Record| {
             Ok::<_, EngineError>(HomeLibraryItem {
                 item: r.id.clone(),
-                revision: revisions.get(&r.id)?,
+                revision: if query.trash {
+                    revisions.in_trash(&r.id)
+                } else {
+                    revisions.get(&r.id)
+                }?,
             })
         };
         let within_limit = count <= SELECTION_LIMIT;
-        let selection = if request.select_all == Some(true) {
+        let all = request.select_all == Some(true);
+        let selection = if all {
             if !within_limit {
                 return Err(ErrorCode::BadInput.into());
             }
@@ -646,16 +650,23 @@ impl Browse {
             .and_then(|id| order.iter().map(|&i| record(i)).find(|r| &r.id == id))
             .map(|r| row(r, true))
             .transpose()?;
+        // Select All answers with every row it chose, so the list shows all that a command on them will change.
+        let (offset, page) = if all { (0, count) } else { (query.offset, PAGE_ROWS) };
         let rows = order
             .iter()
-            .skip(query.offset)
-            .take(PAGE_ROWS)
+            .skip(offset)
+            .take(page)
             .map(|&i| row(record(i), false))
             .collect::<Result<_, _>>()?;
         let matches = if let Some(problem) = problem {
             problem
         } else if missing {
             words.get("home-local-unavailable-filter")
+        } else if count == 0 && reading && !query.trash {
+            // Nothing is known yet, which is not an empty library.
+            let zotero = words.get("picker-native-zotero");
+            let opening = words.with("picker-native-library-loading", &[("name", &zotero)]);
+            format!("{opening} {}", words.get("picker-native-library-loading-hint"))
         } else if count == 0 {
             words.get(
                 if !query.query.is_empty()
@@ -698,7 +709,14 @@ impl Browse {
             sources,
             selection,
             total: count,
-            can_undo: undo(&read, &revisions)?.is_some(),
+            undo: undo(&read, &revisions)?.map(|(change, batch)| HomeLibraryUndo {
+                // "Attach PDF…" opened a window; taking it back does not.
+                label: words.with(
+                    "home-local-undo",
+                    &[("action", words.get(&batch.action).trim_end_matches('…'))],
+                ),
+                change,
+            }),
             selected,
             collections,
             saved_searches,
@@ -729,7 +747,6 @@ fn library_words(words: Words) -> HomeLibraryWords {
         venue: get("local-venue"),
         source: get("local-origin"),
         files: get("picker-row-files"),
-        undo: get("picker-undo"),
         merge: get("local-merge"),
         keep: get("local-keep"),
         preview: get("local-preview"),

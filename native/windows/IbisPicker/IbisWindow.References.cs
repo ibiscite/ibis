@@ -30,6 +30,7 @@ public sealed partial class IbisWindow
     internal void ReviewAiAdditions() => RunWhenReady(async (client, words) =>
     {
         ulong offset = 0;
+        string? problem = null;
         while (!closing.IsCancellationRequested &&
             await client.SystemActionAsync(new SystemActionAiAdditions(offset), closing.Token) is SystemActionResultAiAdditions result)
         {
@@ -78,6 +79,8 @@ public sealed partial class IbisWindow
                 ButtonFor(pages, "aiReviewPrevious", () => { offset = previous; paging = true; });
             if (state.Next is { } next)
                 ButtonFor(pages, "aiReviewNext", () => { offset = next; paging = true; });
+            if ((state.ZoteroStatus ?? problem) is { } status)
+                body.Children.Add(ReviewText(status));
             if (state.AuthorizeZotero)
                 ButtonFor(body, "aiAuthorizeZotero", () => change = new SystemReferenceChangeAuthorizeZoteroAdds());
             await dialog.ShowAsync();
@@ -90,8 +93,15 @@ public sealed partial class IbisWindow
                     continue;
                 change = new SystemReferenceChangeReviewAiAddition(new AiAdditionDecisionRemove(selected.Id));
             }
+            problem = null;
             if (change is not null)
-                await client.SystemReferenceChangeAsync(change, closing.Token);
+            {
+                try { await client.SystemReferenceChangeAsync(change, closing.Token); }
+                catch (PickerRequestException refusal) when (change is SystemReferenceChangeAuthorizeZoteroAdds && !refusal.ClosesConnection)
+                {
+                    problem = refusal.Error.Text;
+                }
+            }
             else if (!paging)
                 break;
         }
@@ -252,12 +262,8 @@ public sealed partial class IbisWindow
                         dialog.Title = SettingsDeclaration.Text("requestFailed");
                         continue;
                     }
-                    var data = new DataPackage();
-                    populate(data);
-                    if (sequence != ScreenSnip.GetClipboardSequenceNumber())
+                    if (sequence != ScreenSnip.GetClipboardSequenceNumber() || !Copying.Put(populate))
                         throw new IOException();
-                    Clipboard.SetContent(data);
-                    Clipboard.Flush();
                     ShareReceipt.Message = pack.Text is null ? words.FileCopied : words.ListCopied;
                 }
                 ShareReceipt.IsOpen = true;

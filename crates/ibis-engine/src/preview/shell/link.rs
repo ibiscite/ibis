@@ -40,17 +40,23 @@ impl Dialog {
         let mut rows = Vec::new();
         let libraries = source.libraries()?.libraries;
         let candidate = |row: PickerRow, reason: Option<&str>| {
-            let name = if libraries
-                .iter()
-                .any(|l| l.kind == LibraryKind::Snapshot && l.id == row.id.library)
-            {
-                word("preview-link-local", &[])
-            } else {
-                source.picker_library_name(&row.id.library).unwrap_or_default()
-            };
+            // Ibis keeps a linked copy of what a library file or Zotero holds. A person knows it by where it lives.
+            let provider = source.manager_counterpart(&row.id);
+            let name = [&provider.library, &row.id.library]
+                .into_iter()
+                .filter_map(|id| {
+                    libraries
+                        .iter()
+                        .find(|l| l.kind != LibraryKind::Snapshot && l.id == *id)
+                })
+                .find_map(|l| {
+                    let name = source.picker_library_name(&l.id)?;
+                    Some(crate::picker::library_display_name(l.kind, &name))
+                })
+                .unwrap_or_else(|| word("preview-link-local", &[]));
             Candidate {
                 choice: links::Choice::Existing {
-                    provider: source.manager_counterpart(&row.id),
+                    provider,
                     item: row.id,
                     cite: row.cite,
                 },
@@ -184,7 +190,7 @@ impl Task {
             let item = doc.source.reference.as_ref().ok_or_else(links::changed)?;
             let binding = Binding {
                 provider: engine.manager_counterpart(item),
-                zotero: reveal(engine, ItemSelector::Id(item.clone())),
+                zotero: Links::reveal(engine, item, &Cancellation::default()),
             };
             Ok(PreviewResult::Restored { doc, binding })
         };

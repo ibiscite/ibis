@@ -104,11 +104,15 @@ pub(super) fn pages_shown<'a>(shown: &'a [Option<String>], printed: &str) -> imp
 }
 
 impl PreviewDocument {
-    fn attachment_current(&self, engine: &Engine) -> Result<bool, EngineError> {
-        let (Some(_), Some(item)) = (&self.source.selected, &self.source.reference) else {
-            return Ok(true);
-        };
-        Ok(self.source.library_revision.as_ref() == Some(&engine.reader_generation(&item.library)?))
+    /// This document with what its reference says now. It looks again only
+    /// after the library changed.
+    fn current(self: &Arc<Self>, engine: &Engine) -> Result<Arc<Self>, EngineError> {
+        if self.source.selected.is_some() && self.source.library_revision != Some(engine.reader_revision()?) {
+            let mut next = Self::clone(self);
+            next.source = engine.current_source(&self.source)?;
+            return Ok(Arc::new(next));
+        }
+        Ok(self.clone())
     }
 }
 
@@ -121,6 +125,18 @@ pub enum PreviewError {
     Stale,
     Cache,
     Scan,
+}
+
+/// What opening a PDF had found when it stopped. A failure is told from this
+/// alone, so it speaks of the reference and the file that were really tried,
+/// also when the drive stopped answering halfway.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Tried {
+    pub title: Option<String>,
+    pub zotero: Option<String>,
+    pub web: Option<String>,
+    pub library_file: Option<std::path::PathBuf>,
+    pub file: Option<std::path::PathBuf>,
 }
 
 impl From<RenderError> for PreviewError {
@@ -244,13 +260,13 @@ impl Shared {
         &self,
         engine: &Engine,
         target: PreviewTarget,
-        printed: Option<&str>,
-        quote: Option<&str>,
+        (printed, quote): (Option<&str>, Option<&str>),
+        tried: &Mutex<Tried>,
         cancel: &Cancellation,
         deadline: Instant,
     ) -> Result<(Arc<Document>, PreviewDocument), PreviewError> {
         let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
-        let (source, revision, bytes) = engine.preview_snapshot(target, cancel)?;
+        let (source, revision, bytes) = engine.preview_snapshot_noting(target, tried, cancel)?;
         let bytes = Arc::new(bytes);
         if stopped() {
             cancel.check()?;

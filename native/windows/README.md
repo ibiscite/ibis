@@ -48,7 +48,7 @@ Version** includes the build commit when available. Press Escape to close Settin
 
 ## Build and open
 
-Use Windows x64 with the .NET 8 SDK, Rust and Visual Studio C++ build tools.
+Use Windows x64 with the .NET 10 SDK, Rust and Visual Studio C++ build tools.
 Run the repository's shell scripts with Git Bash, not the WSL `bash`.
 Choose **Quit Ibis** from the tray before rebuilding or opening this copy.
 A second launch in the same Windows account summons the running picker.

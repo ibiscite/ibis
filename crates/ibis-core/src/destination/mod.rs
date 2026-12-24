@@ -304,8 +304,8 @@ fn names_no_app(program: &str) -> bool {
             .any(|host| program.starts_with(host))
 }
 
-/// Zotero's default action finds a reference. An explicit citation copy must
-/// remain copied, including when an older app rule approved automatic paste.
+/// Zotero has nowhere to paste a citation, so Return copies it there, including
+/// when an older app rule approved automatic paste.
 pub fn finds_in_app(app: &AppId) -> bool {
     matches!(
         (app.system, app.normalized().as_str()),

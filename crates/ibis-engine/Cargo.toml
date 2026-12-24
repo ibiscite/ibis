@@ -13,7 +13,6 @@ autotests = false
 test-support = []
 
 [dependencies]
-directories = "6.0.0"
 rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
 base64 = "0.23.1"
 schemars = "=1.2.3"

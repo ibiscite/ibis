@@ -150,12 +150,18 @@ test("a paired sidebar searches an isolated library and delivers a real field th
   const quiet = traffic.length;
   await pause(325);
   assert.equal(traffic.length, quiet, "idle sidebar sends no refresh requests");
-  const toggle = { key: "Enter", shiftKey: true, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {} };
-  await query.onkeydown(toggle);
+  const add = { key: "Enter", shiftKey: true, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {} };
+  await query.onkeydown(add);
   assert.equal(elements.basket.childElementCount, 1, status.textContent);
-  assert.equal(query.value, "Lanterns");
-  await query.onkeydown(toggle);
-  assert.equal(elements.basket.childElementCount, 0, status.textContent);
+  assert.equal(query.value, "");
+  await query.onkeydown(add);
+  assert.equal(elements.basket.childElementCount, 1, "Shift+Enter never removes");
+  let swallowed = 0;
+  for (const held of [{ ctrlKey: true }, { metaKey: true }]) {
+    await query.onkeydown({ ...add, shiftKey: false, ...held, preventDefault() { swallowed += 1; } });
+  }
+  assert.equal(swallowed, 2, "Google Docs never sees the key");
+  assert.equal(elements.basket.childElementCount, 1, status.textContent);
   assert.equal(doc.line.value, "");
   events.length = 0;
   await insert.onclick();

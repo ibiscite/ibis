@@ -182,6 +182,7 @@ function snapshot(found) {
   return {
     prefs: found.prefs,
     fields: found.fields.map(({ id, field, note, result }) => ({ id, code: field.code, text: result.text, note })),
+    notes: found.notes.length,
     others: otherManagers(found.all.map(({ field }) => field.code)),
   };
 }
@@ -301,7 +302,6 @@ export async function apply(context, original, answer) {
 }
 
 async function writeAll(context, found, snapshot, answer, replacements) {
-  if (answer.prefs !== found.stored) writePrefs(found, answer.prefs);
   const byId = new Map(found.fields.map((entry) => [entry.id, entry]));
   const newById = new Map(replacements.map((entry) => [entry.id, entry]));
   const texts = new Map(snapshot.fields.map((field) => [field.id, field.text]));
@@ -333,6 +333,8 @@ async function writeAll(context, found, snapshot, answer, replacements) {
     if (edit.code_only) continue;
     write(entry.field, edit);
   }
+  // Last, because Undo does not bring the preferences back.
+  if (answer.prefs !== found.stored) writePrefs(found, answer.prefs);
   await context.sync();
   Object.assign(styled, { stored: answer.prefs, prefs: answer.prefs });
   if (snapshot.fields.length && answer.prefs !== snapshot.prefs) await rememberSides(context, found.state, snapshot.prefs, answer.prefs);
@@ -480,7 +482,7 @@ async function captureInsertion(context, bibliography, original, found) {
 
 // Ask for any asynchronous work before the final comparison in Word.
 async function readyToInsert(context, placement, target, original, insert) {
-  const { steps } = await placement({ kind: "insert", at: target.facts, insert });
+  const { steps } = await placement({ at: target.facts, insert });
   if (!steps) throw new WordActionError("actionDocumentChanged");
   const found = await locate(context);
   checkUnchanged(snapshot(found), original);
@@ -582,6 +584,8 @@ const ending = (text) => Array.from(text).slice(-2).join("");
 // The paragraph up to `end`.
 const upTo = (place, end) => place.paragraphs.getFirst().getRange("Start").expandTo(end);
 
+const footnotesBefore = ({ notes }, { key: [at] }) => notes.filter(({ kind, location }) => kind === "n" && location < at).length;
+
 /**
  * What stands around the citations a restyle would move, in document order:
  * each in the text, or those of one note together with what else it says.
@@ -600,7 +604,8 @@ async function measure(context, notes, ids, original) {
       const before = upTo(start, start);
       before.load("text");
       await context.sync();
-      items.push({ entries: [entry], place: { ids: [entry.id], before: ending(before.text) } });
+      const notes_before = footnotesBefore(found, entry);
+      items.push({ entries: [entry], place: { ids: [entry.id], before: ending(before.text), notes_before } });
     }
     return items;
   }
@@ -622,7 +627,7 @@ async function measure(context, notes, ids, original) {
     for (const { result } of item.entries) outside = outside.replace(result.text, () => "");
     const others = found.all.filter((entry) => entry.story === item.holder.body).length !== item.entries.length;
     item.place = {
-      ids: item.entries.map(({ id }) => id), before: ending(item.before.text),
+      ids: item.entries.map(({ id }) => id), before: ending(item.before.text), notes_before: footnotesBefore(found, item.entries[0]),
       outside: others || item.pictures.items.length ? null : outside,
     };
   }
@@ -686,8 +691,8 @@ export function document(context, placement) {
   const placed = new Map();
   let measured;
   return {
-    placement,
     app: "word",
+    halfway: "actionHalfway",
     read: async ({ selection } = {}) => {
       if (!selection) return read(context);
       const found = await locate(context, context.document.getSelection());
@@ -766,7 +771,7 @@ export function document(context, placement) {
     async type(text, beginWrite = () => {}) {
       const target = await captureInsertion(context, false);
       const { steps } = await placement({
-        kind: "insert", at: target.facts, insert: { kind: "citation", code: "", footnote: false },
+        at: target.facts, insert: { kind: "citation", code: "", footnote: false },
       });
       if (!steps) throw new WordActionError("actionDocumentChanged");
       const { range } = await captureInsertion(context, false, target);

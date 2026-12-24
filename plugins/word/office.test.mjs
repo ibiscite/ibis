@@ -29,6 +29,17 @@ function ibis(params) {
   return fields(executable, ["--file", library], params);
 }
 
+const asked = new Map();
+
+/** Ibis's own answer, asked for once: a test that repeats a change starts no new process each time. */
+async function once(ask, params) {
+  const question = `${ask.name} ${JSON.stringify(params)}`;
+  if (!asked.has(question)) asked.set(question, await ask(params));
+  return structuredClone(asked.get(question));
+}
+const ibisOnce = (params) => once(ibis, params);
+const planOnce = (request) => once(placement, request);
+
 test("a bibliography mentioning ZOTERO_ITEM is never moved into a note", async () => {
   const fields = [{ id: "b1", code: ' ADDIN ZOTERO_BIBL {"custom":["ZOTERO_ITEM"]} CSL_BIBLIOGRAPHY ', note: 0 }];
   const doc = {
@@ -64,7 +75,8 @@ async function lookup(params) {
   return JSON.parse(stdout).data;
 }
 
-const document = (context) => wordDocument(context, (request) => call(executable, [], "placement", request));
+const placement = (request) => call(executable, [], "placement", request);
+const document = (context, plan = placement) => wordDocument(context, plan);
 
 // Word's object model, as far as office.mjs uses it. The main text is a list
 // of fields and note references; the selection is a place in that list.
@@ -1029,13 +1041,79 @@ test("a note someone writes in while Ibis plans the move is left alone", async (
   await run("insert", { style: "chicago-notes-bibliography", key: "vale2024" }, document(word.context), ibis);
   const [note] = word.main.filter((item) => item.notes);
   const before = note.notes[0].result.text;
-  const busy = wordDocument(word.context, async (request) => {
-    const answer = await call(executable, [], "placement", request);
-    note.notes.push(new TextRange(note.notes, "See also the maps."));
+  const busy = async (request) => {
+    const answer = await ibis(request);
+    if (request.places) note.notes.push(new TextRange(note.notes, "See also the maps."));
     return answer;
-  });
-  await assert.rejects(run("refresh", { style: "apa" }, busy, ibis), /changed/);
+  };
+  await assert.rejects(run("refresh", { style: "apa" }, document(word.context), busy), /changed/);
   assert.deepEqual(word.texts(), ["Lanterns", `[1] ${before} See also the maps.`]);
+});
+
+/** A document with two citations, one of them after a bracket, and a list, in APA. */
+async function cited() {
+  const word = new Word();
+  const cite = (key) => run("insert", { style: "apa", key }, document(word.context, planOnce), ibisOnce);
+  word.type("Lanterns light the way");
+  await cite("fen2023");
+  word.type(" and clouds gather (");
+  await cite("vale2024");
+  return word;
+}
+
+const NOTES = { style: "chicago-notes-bibliography" };
+
+test("a restyle that loses Ibis at any question leaves the document as it was", async () => {
+  for (let answers = 0; ; answers++) {
+    assert.ok(answers < 50, "the restyle never finished");
+    const word = await cited();
+    const before = word.texts();
+    let left = answers;
+    const dying = (params) => left-- > 0 ? ibisOnce(params) : Promise.reject(new Error("Ibis is gone"));
+    const done = run("refresh", NOTES, document(word.context, planOnce), dying);
+    if (answers === 2) {
+      await done; // One answer names the moves, the other is the whole change.
+      assert.equal(word.main.filter((item) => item.notes).length, 2);
+      return;
+    }
+    await assert.rejects(done, /Ibis is gone/);
+    assert.deepEqual(word.texts(), before, `after ${answers} answers`);
+  }
+});
+
+test("a restyle that Word stops at any point is undone, finished or says how to go back", async () => {
+  const outcomes = new Set();
+  for (let syncs = 0; ; syncs++) {
+    assert.ok(syncs < 200, "the restyle never finished");
+    const word = await cited();
+    const before = word.texts();
+    let left = syncs;
+    word.context.sync = async () => { if (left-- === 0) throw new Error("Word is busy"); };
+    const error = await run("refresh", NOTES, document(word.context, planOnce), ibisOnce).then(() => null, (error) => error);
+    if (!error) {
+      assert.equal(word.main.filter((item) => item.notes).length, 2);
+      if (left >= 0) break;
+      outcomes.add("finished");
+    } else if (error.word === "actionHalfway") {
+      assert.match(error.message, /Choose Undo until/);
+      outcomes.add("told");
+    } else {
+      assert.match(error.message, /Word is busy/);
+      assert.deepEqual(word.texts(), before, `after ${syncs} steps`);
+      outcomes.add("unchanged");
+    }
+  }
+  assert.ok(outcomes.has("told") && outcomes.has("unchanged"), [...outcomes].join());
+});
+
+test("a blank note that Word leaves behind is not called unchanged", async () => {
+  const word = await cited();
+  const doc = document(word.context);
+  const convert = async () => {
+    word.context.document.getSelection().insertFootnote("");
+    throw new Error("Word is busy");
+  };
+  await assert.rejects(run("refresh", NOTES, { ...doc, convert }, ibis), { word: "actionHalfway" });
 });
 
 test("a bibliography refusal retains its reason if an empty field cannot be removed", async () => {

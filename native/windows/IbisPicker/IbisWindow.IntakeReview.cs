@@ -70,6 +70,10 @@ public sealed partial class IbisWindow
         var dialog = ReferenceDialog(words.AddReference, content);
         dialog.CloseButtonText = words.Cancel;
         dialog.DefaultButton = ContentDialogButton.Primary;
+        TextBlock failure = ReviewText("");
+        failure.Visibility = Visibility.Collapsed;
+        Func<HomeLibraryChange>? save = null;
+        Func<HomeLibraryChange>? lookUp = null;
         if (paths.Length == 0 && string.IsNullOrWhiteSpace(text))
         {
             var input = new TextBox
@@ -78,6 +82,7 @@ public sealed partial class IbisWindow
                 TextWrapping = TextWrapping.Wrap, MinHeight = 112, MaxHeight = 240,
             };
             AutomationProperties.SetName(input, words.ReferenceInput);
+            content.Children.Add(failure);
             content.Children.Add(input);
             dialog.PrimaryButtonText = words.ReviewIntake;
             dialog.IsPrimaryButtonEnabled = false;
@@ -107,17 +112,15 @@ public sealed partial class IbisWindow
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
             dialog.Opened -= FocusInput;
             text = input.Text;
+            save = () => new HomeLibraryChangeReadIntake(Paths: paths, Text: input.Text, Target: target);
         }
         HomeLibraryChange change = new HomeLibraryChangeReadIntake(Paths: paths, Text: text, Target: target);
-        Func<HomeLibraryChange>? save = null;
-        Func<HomeLibraryChange>? lookUp = null;
         HomeLibraryChange? Next(ContentDialogResult button) => button switch
         {
             ContentDialogResult.Primary => save?.Invoke(),
             ContentDialogResult.Secondary => lookUp?.Invoke(),
             _ => null,
         };
-        TextBlock failure = ReviewText("");
         while (!closing.IsCancellationRequested)
         {
             var result = await JobAsync(client, new HomeWorkLibraryChange(change));
@@ -128,7 +131,7 @@ public sealed partial class IbisWindow
             }
             if (result is null && save is not null)
             {
-                // Nothing was saved. The same review can be tried again.
+                // Nothing was read or saved. What the person typed or reviewed can be tried again.
                 failure.Text = Problem.Title;
                 failure.Visibility = Visibility.Visible;
                 if (Next(await dialog.ShowAsync()) is not { } again) return;

@@ -44,7 +44,7 @@ public sealed partial class PickerWindow
         {
             return false;
         }
-        return report is not null && AboutDialog.CopyText(report);
+        return report is not null && Copying.Put(report);
     }
 
     private async void CopyDiagnosticsFromTray()

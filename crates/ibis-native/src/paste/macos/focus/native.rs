@@ -16,7 +16,7 @@ use objc2_foundation::NSThread;
 
 use super::super::secure_input;
 use super::{
-    Attribute, FINAL_SELECTION_LIMIT, Identity, LIMIT, Provider, Reply, SELECTION_LIMIT, SelectedText, Selection,
+    Attribute, FINAL_SELECTION_LIMIT, Identity, PASTING, Provider, Reply, SELECTION_LIMIT, SelectedText, Selection,
     capture_reason, claim_process, diagnostics, missing_identity_attribute, opening_selection, proved_control, query,
     range_length, refused_because, same_live_process, selection_error,
 };
@@ -501,7 +501,8 @@ pub(super) fn current(
     let current = query(
         &Native::default(),
         pid,
-        deadline.min(Instant::now() + LIMIT),
+        deadline.min(Instant::now() + PASTING.whole),
+        PASTING,
         proved.as_ref(),
         before_final_read,
     );

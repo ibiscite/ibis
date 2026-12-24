@@ -68,7 +68,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let panel = PickerPanel(store: store, chooseLibrary: { [weak self] missing in
             self?.chooseLibrary(missing: missing, fromPicker: true)
         }, defaults: UserDefaults.standard)
-        panel.dropped = { [weak self] in _ = self?.use($0) }
+        panel.dropped = { [weak self] in _ = self?.use($0, onPicker: true) }
         panel.openSettings = { [weak self] in self?.showSettings() }
         panel.openCited = { [weak self] in self?.showHome(section: .cited) }
         panel.addReference = { [weak self] in self?.addReference() }
@@ -288,6 +288,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             UNUserNotificationCenter.current().delegate = self
         }
         ibis_native_watch_own_copies()
+        AccessibilityWindow.warmUp()
         let loginItem = PickerOpening.launchedAsLoginItem(NSAppleEventManager.shared().currentAppleEvent)
         let afterUpdate = UpdateRelaunch.consume()
         // Packs copied in an earlier session are no longer on the clipboard as files.
@@ -522,23 +523,29 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     /// The engine says what files dropped on the picker or the bird, or opened with Ibis, are for.
     @discardableResult
-    private func use(_ files: [URL]) -> Bool {
+    private func use(_ files: [URL], onPicker: Bool = false) -> Bool {
         guard !updates.restarting, !panel.choosingLibrary, !store.isDelivering, !store.isCapturingScreen else { return false }
-        route(files)
+        route(files, onPicker: onPicker)
         return true
     }
 
     /// The Finder's Open With comes here too, whatever the picker is doing.
-    private func route(_ files: [URL]) {
+    /// Closing the picker takes back what was dropped on it, also when it was opened again since.
+    private func route(_ files: [URL], onPicker: Bool = false) {
+        let opening = store.openingGeneration
+        var takenBack: Bool { onPicker && (!panel.pickerIsOpen || store.openingGeneration != opening) }
         Task {
             do {
-                switch try await engine.dropped(files, on: .picker) {
+                let dropped = try await engine.dropped(files, on: .picker)
+                guard !takenBack else { return }
+                switch dropped {
                 case let .openLibrary(path): useLibrary(.file(URL(fileURLWithPath: path)), fromSettings: false)
                 case let .lookUpPdf(path): _ = panel.beginLookup(.lookupPdf(path: path))
                 case let .openDocument(path): showHome(document: URL(fileURLWithPath: path))
                 case let .refused(text): panel.refuse(text)
                 case .`import`: throw LinkError.invalidFrame
                 }
+            } catch where takenBack {
             } catch { panel.refuse(pickerError(error)) }
         }
     }

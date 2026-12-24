@@ -15,7 +15,7 @@ test-fixtures = []
 # Only the CLI serves the live EndNote adapter, in its own process.
 endnote = []
 # Only the CLI parses documents, in its own `ibis __document` child.
-documents = ["ibis-core/documents", "dep:flate2", "dep:percent-encoding", "dep:zip"]
+documents = ["dep:flate2", "dep:percent-encoding", "dep:zip"]
 # Only the CLI reads a PDF's own details, in its `ibis __extract-pdf` child.
 pdf-reader = ["dep:lopdf"]
 

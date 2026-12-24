@@ -144,12 +144,12 @@ impl Edit {
                     clear,
                     append,
                 } => {
-                    let old = writings::find(settings, &id)?.clone();
+                    let old = writings::find(settings, &id)?.format.clone();
                     writings::update(
                         settings,
                         &id,
-                        output.unwrap_or(old.format),
-                        if clear { None } else { bibliography.or(old.bibliography) },
+                        output.unwrap_or(old),
+                        writings::Bibliography::given(bibliography, clear),
                         append,
                     )
                 }

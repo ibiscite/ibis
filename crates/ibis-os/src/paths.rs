@@ -47,24 +47,66 @@ fn isolated_dir(root: &Path, config: PathBuf) -> Option<PathBuf> {
 
 /// The settings root for the current platform, with an explicit override.
 pub fn config_dir() -> Option<PathBuf> {
-    let var = |name: &str| {
-        std::env::var_os(name)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    };
     if let Some(root) = std::env::var_os("IBIS_TEST_ROOT") {
-        return isolated_dir(Path::new(&root), var("IBIS_CONFIG_DIR")?);
+        return isolated_dir(Path::new(&root), std::env::var_os("IBIS_CONFIG_DIR")?.into());
     }
-    if let Some(config) = var("IBIS_CONFIG_DIR").filter(|path| path.is_absolute()) {
-        Some(config)
-    } else if cfg!(target_os = "macos") {
-        var("HOME").map(|home| home.join("Library/Application Support"))
-    } else if cfg!(windows) {
-        var("APPDATA")
-    } else {
-        var("XDG_CONFIG_HOME")
-            .filter(|path| path.is_absolute())
-            .or_else(|| var("HOME").map(|home| home.join(".config")))
+    Kept::Config.folder(environment)
+}
+
+/// Where the library Ibis keeps itself lives: on this computer, never in a
+/// folder that travels between computers.
+pub fn data_dir() -> Option<PathBuf> {
+    Kept::Data.folder(environment)
+}
+
+/// What Ibis can make again.
+pub fn cache_dir() -> Option<PathBuf> {
+    Kept::Cache.folder(environment)
+}
+
+fn environment(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name).map(PathBuf::from)
+}
+
+/// What Ibis keeps. Each system has a folder for each kind, and Ibis asks only
+/// for the one it needs: another one can be missing, such as a roaming folder
+/// on a network drive.
+#[derive(Clone, Copy)]
+enum Kept {
+    Config,
+    Data,
+    Cache,
+}
+
+impl Kept {
+    fn folder(self, variable: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+        let absolute = |name: &str| variable(name).filter(|path| path.is_absolute());
+        // A profile kept elsewhere, as every test's is, keeps everything with it.
+        if let Some(profile) = absolute("IBIS_CONFIG_DIR") {
+            return Some(match self {
+                Self::Config | Self::Data => profile,
+                Self::Cache => profile.join("cache"),
+            });
+        }
+        if cfg!(windows) {
+            return absolute(match self {
+                Self::Config => "APPDATA",
+                Self::Data | Self::Cache => "LOCALAPPDATA",
+            });
+        }
+        let home = |folder: &str| absolute("HOME").map(|home| home.join(folder));
+        if cfg!(target_os = "macos") {
+            return home(match self {
+                Self::Config | Self::Data => "Library/Application Support",
+                Self::Cache => "Library/Caches",
+            });
+        }
+        let (chosen, usual) = match self {
+            Self::Config => ("XDG_CONFIG_HOME", ".config"),
+            Self::Data => ("XDG_DATA_HOME", ".local/share"),
+            Self::Cache => ("XDG_CACHE_HOME", ".cache"),
+        };
+        absolute(chosen).or_else(|| home(usual))
     }
 }
 
@@ -250,5 +292,78 @@ mod tests {
                 io::ErrorKind::PermissionDenied
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod kept_tests {
+    use super::*;
+
+    fn root() -> PathBuf {
+        PathBuf::from(if cfg!(windows) { r"C:\invented" } else { "/invented" })
+    }
+
+    /// The folder Ibis picks for each kind when only `set` is in the environment.
+    fn folders(set: &[(&str, PathBuf)]) -> [Option<PathBuf>; 3] {
+        [Kept::Config, Kept::Data, Kept::Cache].map(|kept| {
+            kept.folder(|name| {
+                set.iter()
+                    .find(|(known, _)| *known == name)
+                    .map(|(_, path)| path.clone())
+            })
+        })
+    }
+
+    #[test]
+    fn a_profile_kept_elsewhere_keeps_everything_with_it() {
+        let profile = root().join("profile");
+        let set = [
+            ("IBIS_CONFIG_DIR", profile.clone()),
+            ("HOME", root()),
+            ("LOCALAPPDATA", root()),
+            ("XDG_DATA_HOME", root()),
+        ];
+        assert_eq!(
+            folders(&set),
+            [
+                Some(profile.clone()),
+                Some(profile.clone()),
+                Some(profile.join("cache"))
+            ]
+        );
+        // A relative one would depend on where Ibis was started.
+        assert_eq!(folders(&[("IBIS_CONFIG_DIR", "profile".into())]), [None, None, None]);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn the_library_needs_no_roaming_folder() {
+        let local = root().join("Local");
+        assert_eq!(
+            folders(&[("LOCALAPPDATA", local.clone())]),
+            [None, Some(local.clone()), Some(local)]
+        );
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn each_kind_has_its_mac_folder() {
+        let library = root().join("Library");
+        let support = library.join("Application Support");
+        assert_eq!(
+            folders(&[("HOME", root())]),
+            [Some(support.clone()), Some(support), Some(library.join("Caches"))]
+        );
+    }
+
+    #[test]
+    #[cfg(not(any(windows, target_os = "macos")))]
+    fn each_kind_follows_its_own_variable() {
+        let usual = [".config", ".local/share", ".cache"].map(|folder| Some(root().join(folder)));
+        assert_eq!(folders(&[("HOME", root())]), usual);
+        let data = PathBuf::from("/elsewhere/data");
+        let set = [("HOME", root()), ("XDG_DATA_HOME", data.clone())];
+        assert_eq!(folders(&set), [usual[0].clone(), Some(data), usual[2].clone()]);
+        assert_eq!(folders(&[("HOME", root()), ("XDG_DATA_HOME", "data".into())]), usual);
     }
 }

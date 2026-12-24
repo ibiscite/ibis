@@ -228,9 +228,11 @@ pub struct PreviewHighlightsRequest {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 #[schemars(rename = "PreviewWireHighlightChange")]
+/// `seen` is the note as the window shows it. A change is refused once
+/// another window or app wrote a different one.
 pub enum PreviewHighlightChange {
-    EditNote { id: String, note: String },
-    Delete { id: String },
+    EditNote { id: String, note: String, seen: String },
+    Delete { id: String, seen: String },
     Undo {},
 }
 

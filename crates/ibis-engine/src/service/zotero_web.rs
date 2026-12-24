@@ -306,9 +306,11 @@ impl WebOwner {
 }
 
 impl Selection {
-    fn missing_group(&self) -> bool {
+    /// Whether a group this read asked for is gone.
+    fn missing_group(&self, mode: Read) -> bool {
         self.failures.iter().any(|(id, failure)| {
-            matches!(id, WebLibrary::Group(_))
+            !matches!(mode, Read::Reload(Some(target)) if target != *id)
+                && matches!(id, WebLibrary::Group(_))
                 && matches!(
                     failure.reason,
                     Some(ErrorReason::SourceLibraryNotFound | ErrorReason::ZoteroWebKeyRefused)
@@ -735,7 +737,7 @@ impl Engine {
         // A later group can disappear after an earlier one changed. Keep
         // the last matching selection both in search and on disk. The first
         // read can still checkpoint progress until every group is present.
-        if selection.missing_group() {
+        if selection.missing_group(mode) {
             let owner = self.resources.web.recover_lock();
             read.cancel.check()?;
             let current = &owner.current;

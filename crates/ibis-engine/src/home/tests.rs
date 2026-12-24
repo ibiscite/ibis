@@ -20,7 +20,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().canonicalize().unwrap();
+        let path = ibis_sources::plain_disk(&folder.path().canonicalize().unwrap());
         let settings = path.join("settings.json");
         let library = path.join("test.bib");
         fs::write(&settings, r#"{"online_actions":false}"#).unwrap();
@@ -89,6 +89,7 @@ impl Fixture {
         let request = HomeOverviewRequest {
             language: Language::default(),
             library_file: Some(self.library.to_str().unwrap().into()),
+            again: false,
         };
         self.jobs
             .overview(request, Self::engine().unwrap(), self.settings.clone())
@@ -954,6 +955,85 @@ fn a_check_offers_to_add_the_clearly_named_reference_to_the_manuscripts_own_bib(
 }
 
 #[test]
+fn a_manuscript_the_person_opened_offers_additions_to_the_bib_it_names_wherever_that_is() {
+    let mut fixture = Fixture::new();
+    let folder = fixture.library.parent().unwrap().to_owned();
+    fs::write(
+        &fixture.library,
+        format!("{LIBRARY}@book{{bridges2024, author={{Fen, Tavi}}, title={{Invented Bridges}}, year={{2024}}}}\n"),
+    )
+    .unwrap();
+    fs::create_dir(folder.join("paper")).unwrap();
+    fs::write(folder.join("refs.bib"), "").unwrap();
+    let path = fixture.path("paper/draft.tex");
+    let mut names = vec!["../refs"];
+    if cfg!(unix) {
+        // One library linked into each paper's folder.
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("../refs.bib", folder.join("paper/linked.bib")).unwrap();
+        names.push("linked");
+    }
+    for name in names {
+        let text = format!("\\cite{{vale2026lantern,fen2024bridges}}\n\\bibliography{{{name}}}\n");
+        fs::write(&path, text).unwrap();
+        fs::write(folder.join("refs.bib"), "").unwrap();
+        let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+        let offered = offer(&report.batch.unwrap());
+        let ask = |apply| {
+            let change = fixture
+                .jobs
+                .change(HomeChange::Offered { offer: offered, apply })
+                .unwrap();
+            change
+                .engine
+                .unwrap()
+                .bib(&change.request, &Cancellation::default())
+                .unwrap()
+        };
+        let BibResult::Preview(preview) = ask(None) else {
+            panic!("{name}")
+        };
+        // The review names the real file, and nothing is written before it.
+        let shown = Path::new(&preview.changes.file);
+        assert!(
+            shown.ends_with(folder.join("refs.bib").strip_prefix(folder.parent().unwrap()).unwrap()),
+            "{shown:?}"
+        );
+        assert_eq!(fs::read_to_string(folder.join("refs.bib")).unwrap(), "");
+        assert!(
+            matches!(ask(Some(preview.changes.confirm)), BibResult::Applied(_)),
+            "{name}"
+        );
+        let written = fs::read_to_string(folder.join("refs.bib")).unwrap();
+        assert!(written.contains("fen2024bridges"), "{written}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_document_swapped_for_a_link_since_it_was_checked_is_not_exported() {
+    use std::os::unix::fs::symlink;
+    let mut fixture = Fixture::new();
+    let path = fixture.path("draft.md");
+    let other = fixture.path("other.md");
+    fs::write(&path, "As shown [@lantern2026].\n").unwrap();
+    fs::write(&other, "Someone else's words [@lantern2026].\n").unwrap();
+    fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    fs::remove_file(&path).unwrap();
+    symlink(&other, &path).unwrap();
+    let destination = fixture.path("cited.bib");
+    let refused = fixture.run(HomeWork::ExportDocument {
+        path,
+        format: HomeExportFormat::Bibtex,
+        style: None,
+        destination: destination.clone(),
+    });
+    assert!(refused.result.is_none(), "{}", refused.status);
+    assert!(refused.status.contains("Choose it again"), "{}", refused.status);
+    assert!(!Path::new(&destination).exists());
+}
+
+#[test]
 fn multiple_missing_keys_offer_one_batch_for_the_manuscripts_file() {
     use ibis_core::contract::change::ChangePresentation;
 
@@ -1103,7 +1183,7 @@ fn a_typo_whose_words_name_the_same_reference_is_still_fixed() {
 fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     let mut fixture = Fixture::new();
     let path = fixture.path("draft.md");
-    let original = "Intro.\n\nAs shown [@lantern2025, p. 4].\n";
+    let original = "Intro.\n\nThe lantern2025 scans show it [@lantern2025, p. 4].\n";
     fs::write(&path, original).unwrap();
     let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
     let action = fix(&report);
@@ -1116,13 +1196,13 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     ));
     assert_eq!(crate::catalogue::unmarked(&action.label), "Use lantern2026");
     let line = action.line.as_ref().unwrap();
-    assert_eq!(line.before, "As shown [@lantern2025, p. 4].");
-    assert_eq!(line.after, "As shown [@lantern2026, p. 4].");
+    assert_eq!(line.before, "The lantern2025 scans show it [@lantern2025, p. 4].");
+    assert_eq!(line.after, "The lantern2025 scans show it [@lantern2026, p. 4].");
 
     let fixed = fixture.report(HomeWork::Offered { offer: offer(action) });
     assert_eq!(
         fs::read_to_string(&path).unwrap(),
-        "Intro.\n\nAs shown [@lantern2026, p. 4].\n"
+        "Intro.\n\nThe lantern2025 scans show it [@lantern2026, p. 4].\n"
     );
     assert!(
         fixed
@@ -1454,7 +1534,7 @@ fn a_reference_from_the_chosen_file_opens_the_pdf_beside_it_even_after_a_key_rep
     let folder = fixture.library.parent().unwrap().to_owned();
     let pdf = folder.join("atlas.pdf");
     fs::write(&pdf, "%PDF-1.4\n").unwrap();
-    let atlas = "@book{atlas,title={Invented Atlas},author={Vale, Avery},year={2020},file={:atlas.pdf:PDF}}\n";
+    let atlas = "@book{atlas,title={Invented Atlas},author={Vale, Avery},year={2020},url={https://example.org/atlas},file={:atlas.pdf:PDF}}\n";
     fs::write(&fixture.library, atlas).unwrap();
     fs::write(
         &fixture.settings,
@@ -1478,6 +1558,10 @@ fn a_reference_from_the_chosen_file_opens_the_pdf_beside_it_even_after_a_key_rep
         );
     };
     open(&mut fixture);
+    // A PDF that is not there opens the Reader too, which says so, and not the web page.
+    fs::remove_file(&pdf).unwrap();
+    open(&mut fixture);
+    fs::write(&pdf, "%PDF-1.4\n").unwrap();
     // The Library can't take a file that repeats a key, but the rest of the
     // file still answers.
     let twice = "@book{twice,title={Invented Tide},year={2021}}\n".repeat(2);
@@ -1492,7 +1576,9 @@ fn a_change_saved_as_cancel_arrives_is_reported_as_saved() {
     let session = &mut fixture.jobs;
     let mut finish = |id, saved: Result<HomeResult, String>| {
         let work = HomeWork::LibraryChange {
-            change: HomeLibraryChange::Undo {},
+            change: HomeLibraryChange::Undo {
+                change: Fingerprint::of_bytes(b"invented"),
+            },
         };
         session.next = id;
         session.state.recover_lock().last = Some(Job::new(

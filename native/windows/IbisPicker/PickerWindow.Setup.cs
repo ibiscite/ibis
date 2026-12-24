@@ -435,7 +435,7 @@ public sealed partial class PickerWindow
         if (Application.Current is not App app || !app.UseAccent(accessibility.HighContrast ? Accent.System : choice))
             return;
         // Theme brushes read the accent again only when the theme changes, so each window flips and back.
-        foreach (var window in new Window?[] { this, settingsWindow, welcomeWindow })
+        foreach (var window in new Window?[] { this, settingsWindow, welcomeWindow, ibisWindow }.Concat(previewWindows))
             if (window?.Content is FrameworkElement root)
             {
                 var requested = root.RequestedTheme;

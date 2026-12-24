@@ -168,12 +168,14 @@ fn granted_word_items_keep_their_identity_and_data_after_library_publication() -
             app,
             prefs: None,
             style: Some(style.into()),
+            places: None,
             fields: vec![
                 Field {
                     id: "citation".into(),
                     code: String::new(),
                     text: String::new(),
                     note,
+                    endnote: false,
                     set: Some(FieldSet::ResolvedCitation(citation.references.clone())),
                 },
                 Field {
@@ -181,6 +183,7 @@ fn granted_word_items_keep_their_identity_and_data_after_library_publication() -
                     code: String::new(),
                     text: String::new(),
                     note: 0,
+                    endnote: false,
                     set: Some(FieldSet::Bibliography),
                 },
             ],

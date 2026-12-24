@@ -19,6 +19,7 @@ final class HomeStore: ObservableObject {
     @Published private(set) var libraryLoading = false
     @Published var showingLibraryDetail = false
     private var libraryTask: Task<Void, Never>?
+    private var selectingAll = false
     private var pendingLibraryFiles: [String] = []
 
     /// The configured library's file tools, also available from Cited.
@@ -498,6 +499,12 @@ final class HomeStore: ObservableObject {
     }
 
     func selectLibraryItems(_ selection: Set<ItemRef>) {
+        // A click is newer than a Select All still on its way.
+        if selectingAll {
+            libraryTask?.cancel()
+            selectingAll = false
+            libraryLoading = false
+        }
         guard selection != Set(chosen.keys) else { return }
         var next = chosen.filter { selection.contains($0.key) }
         for row in libraryRows where selection.contains(row.item) && next[row.item] == nil {
@@ -527,15 +534,11 @@ final class HomeStore: ObservableObject {
         let selected = librarySelection
         let query = filters.request(savedSearch: saved, selected: selected, offset: more ? UInt64(loaded) : 0)
         libraryLoading = true
+        selectingAll = all
         libraryTask = Task { [weak self, engine] in
             do {
                 let result = try await engine.requestHomeBrowse(.init(language: PickerWords.language, query: query, selectAll: all))
                 try Task.checkCancellation()
-                if all, let self {
-                    chosen = Dictionary(uniqueKeysWithValues: result.selection.map { ($0.item, $0) })
-                    libraryLoading = false
-                    return
-                }
                 var rows = more ? (self?.libraryRows ?? []) + result.rows : result.rows
                 while !more && rows.count < loaded && rows.count < result.total {
                     let next = filters.request(savedSearch: saved, selected: selected, offset: UInt64(rows.count))
@@ -546,13 +549,19 @@ final class HomeStore: ObservableObject {
                 }
                 guard let self else { return }
                 libraryRows = rows
+                for row in rows where chosen[row.item] != nil {
+                    chosen[row.item] = HomeLibraryItem(item: row.item, revision: row.revision)
+                }
                 library = result
+                if all { chosen = Dictionary(uniqueKeysWithValues: result.selection.map { ($0.item, $0) }) }
                 libraryReadError = nil
                 libraryLoading = false
+                selectingAll = false
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 libraryReadError = problem(error)
                 libraryLoading = false
+                selectingAll = false
             }
         }
     }
@@ -636,6 +645,7 @@ final class HomeStore: ObservableObject {
     // MARK: Review Changes
 
     /// Reads the Library page beside any job, so it never holds up what the person does next.
+    /// While Zotero is still being read, the page shows what was last known and asks again.
     func readOverview() {
         guard model != nil else { return }
         overviewTask?.cancel()
@@ -643,12 +653,20 @@ final class HomeStore: ObservableObject {
         let source = libraryFile
         overviewTask = Task { [weak self, engine] in
             do {
-                let result = try await engine.requestHomeOverview(.init(language: PickerWords.language, libraryFile: source?.path))
-                guard !Task.isCancelled, let self, libraryFile == source else { return }
-                if overview?.path != result.path || overview?.name != result.name || result.problem != nil {
-                    reports[.library] = nil
+                var again = false
+                while true {
+                    let result = try await engine.requestHomeOverview(.init(
+                        again: again, language: PickerWords.language, libraryFile: source?.path))
+                    guard !Task.isCancelled, let self, libraryFile == source else { return }
+                    if overview?.path != result.path || overview?.name != result.name || result.problem != nil {
+                        reports[.library] = nil
+                    }
+                    overview = result
+                    if again, result.rowsChanged, section == .library { readLibrary() }
+                    guard let wait = result.readAgainMs else { return }
+                    again = true
+                    try await Task.sleep(for: .milliseconds(wait))
                 }
-                overview = result
             } catch {
                 guard !Task.isCancelled, let self, libraryFile == source else { return }
                 overview = nil
@@ -766,7 +784,6 @@ final class HomeStore: ObservableObject {
         reviewing = nil
         switch receipt.undo {
         case let .manuscript(change):
-            self.receipt = nil
             run(.undoRename(path: change.path, token: change.token), in: .thisDocument)
         case let .bibliography(change, document):
             let destination = section
@@ -775,13 +792,14 @@ final class HomeStore: ObservableObject {
                 var recheck: String?
                 do {
                     switch try await engine.requestBibRun(change) {
+                    // Refused or unanswered, Undo stays for another try.
                     case .undone:
+                        self.receipt = nil
                         recheck = document
                         if document == nil, let file = libraryFile { useLibrary(file) }
                     case let .refused(message): messages[destination] = message
                     default: break
                     }
-                    self.receipt = nil
                 } catch { messages[destination] = problem(error) }
                 endBib(in: destination, recheck: recheck)
             }
@@ -1004,6 +1022,8 @@ final class HomeStore: ObservableObject {
             else { messages[destination] = answer.status }
             if destination == .thisDocument, document == nil { messages[section] = answer.status }
             end(section: destination)
+            // Refused when the reference changed: show it as it is now.
+            if case .libraryChange = work { readLibrary() }
             return
         }
         switch result {
@@ -1018,6 +1038,7 @@ final class HomeStore: ObservableObject {
                 return
             default: break
             }
+            if case .undoRename = work { receipt = nil }
             if let append = report.projectAppend { didAppendProject?(append) }
             if let undo = report.undo {
                 receipt = ChangeReceipt(text: undo.text, undo: .manuscript(undo))

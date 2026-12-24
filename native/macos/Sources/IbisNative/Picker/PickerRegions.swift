@@ -133,7 +133,7 @@ struct PickerShelfRegion: View {
                 .focused(focus, equals: .delivery)
                 .layoutPriority(Double(CollapseRole.content.rawValue))
                 .anchor(.delivery)
-                .pickerKeyHint(store.key(for: store.optionHeld ? .copy : .deliver), shown: store.numbers)
+                .pickerKeyHint(store.key(for: .deliver), shown: store.numbers)
             }
         }
         .controlSize(scale.footerControlSize)
@@ -163,7 +163,7 @@ struct PickerShelfRegion: View {
 
     private var enabled: Bool {
         if store.choosingForHome { return store.settled && !store.citation.isEmpty }
-        return store.canRun(store.optionHeld ? .copy : .deliver)
+        return store.canRun(.deliver)
     }
 
     private func deliver() {

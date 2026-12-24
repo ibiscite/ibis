@@ -45,7 +45,7 @@ pub(super) fn ours(file: &Path) -> Result<(), WriteProblem> {
 pub(super) fn check_write(target: &Target, text: &str, cancel: &Cancellation) -> Result<(), WriteProblem> {
     ours(&target.resolved)?;
     if std::fs::canonicalize(&target.path).ok().as_ref() != Some(&target.resolved) {
-        return Err(WriteProblem::NotOpen);
+        return Err(WriteProblem::LinkMoved);
     }
     if !read(&target.path).is_ok_and(|latest| latest == text) {
         return Err(WriteProblem::Changed);

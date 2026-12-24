@@ -183,7 +183,8 @@ impl Server {
                 let child_inventory =
                     request.contains("/items?itemType=attachment&") || request.contains("/items?itemType=note&");
                 let waiting = || {
-                    !inventory && wait.load(Ordering::Relaxed)
+                    // Whether Zotero is there at all is no payload.
+                    !inventory && !request.starts_with("GET /api/ ") && wait.load(Ordering::Relaxed)
                         || child_inventory && wait_children.load(Ordering::Relaxed)
                 };
                 if waiting() {

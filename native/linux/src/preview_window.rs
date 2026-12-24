@@ -9,8 +9,8 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::preview::{
     PreviewAnchor, PreviewCommand as Command, PreviewCommandNeeds as Needs, PreviewEffect as Effect, PreviewHit as Hit,
-    PreviewPageReply as PageMeta, PreviewPlace, PreviewRect, PreviewReply as Reply, PreviewSelection as Selection,
-    PreviewShortcut as Shortcut,
+    PreviewPageReply as PageMeta, PreviewPlace, PreviewRecovery, PreviewRect, PreviewReply as Reply,
+    PreviewSelection as Selection, PreviewShortcut as Shortcut,
 };
 use ibis_engine::preview::PageInfo;
 use ibis_engine::preview::contract::{
@@ -174,6 +174,7 @@ struct Reader {
     jump: Cell<Option<PreviewPlace>>,
     contents: gtk::Box,
     pages: gtk::StringList,
+    page_list: gtk::ListView,
     page_selection: gtk::SingleSelection,
     thumbnails: tokio::sync::Semaphore,
     indicator: gtk::Label,
@@ -263,13 +264,10 @@ pub fn peek(
         let opened = match result {
             Ok(Reply::Open { value }) => value,
             other => {
-                let (message, uri, retry) = match other {
+                let (message, recovery, retry) = match other {
                     Ok(Reply::Failure {
-                        error,
-                        recovery_uri,
-                        retry,
-                        ..
-                    }) => (error, recovery_uri, retry),
+                        error, recovery, retry, ..
+                    }) => (error, recovery, retry),
                     _ => ("picker-native-request-failed".to_owned(), None, false),
                 };
                 view.append(&gtk::Label::new(Some(&word(&message))));
@@ -294,8 +292,8 @@ pub fn peek(
                     });
                     view.append(&button);
                 }
-                if let Some(uri) = uri {
-                    view.append(&peek_recovery(slot.clone(), uri));
+                if let Some(recovery) = recovery {
+                    view.append(&peek_recovery(slot.clone(), recovery));
                 }
                 return;
             }
@@ -418,23 +416,15 @@ pub fn peek(
     });
 }
 
-fn recovery_label(uri: &str) -> &'static str {
-    if uri.starts_with("zotero:") {
-        "preview-open-zotero"
-    } else {
-        "preview-open-in"
-    }
-}
-
-fn peek_recovery(slot: glib::WeakRef<gtk::Box>, uri: String) -> gtk::Button {
-    let button = gtk::Button::with_label(&word(recovery_label(&uri)));
+fn peek_recovery(slot: glib::WeakRef<gtk::Box>, recovery: PreviewRecovery) -> gtk::Button {
+    let button = gtk::Button::with_label(&recovery.label);
     button.connect_clicked(move |_| {
         if let Some(parent) = slot
             .upgrade()
             .and_then(|view| view.root())
             .and_downcast::<gtk::Window>()
         {
-            gtk::UriLauncher::new(&uri).launch(Some(&parent), gio::Cancellable::NONE, |_| {});
+            gtk::UriLauncher::new(&recovery.uri).launch(Some(&parent), gio::Cancellable::NONE, |_| {});
         }
     });
     button
@@ -468,19 +458,6 @@ async fn read_keys(client: &Client) -> (Vec<Shortcut>, Vec<Command>) {
     };
     PREVIEW_KEYS.with(|slot| slot.replace(Some((shortcuts.clone(), commands.clone()))));
     (shortcuts, commands)
-}
-
-pub fn install_picker_key(app: &adw::Application) {
-    let app = app.downgrade();
-    glib::spawn_future_local(async move {
-        let (shortcuts, _) = read_keys(&Client::standalone()).await;
-        if let Some(app) = app.upgrade()
-            && let Some(shortcut) = shortcuts.iter().find(|shortcut| shortcut.id == "open-preview")
-            && let Some(accelerator) = crate::keys::accelerator(&shortcut.key)
-        {
-            app.set_accels_for_action("app.open-preview", &[&accelerator]);
-        }
-    });
 }
 
 pub fn append_shortcuts(dialog: &adw::ShortcutsDialog) {
@@ -742,6 +719,7 @@ pub fn open(
         jump: Cell::new(None),
         contents,
         pages,
+        page_list: page_list.clone(),
         page_selection,
         thumbnails: tokio::sync::Semaphore::new(2),
         indicator,
@@ -801,6 +779,7 @@ pub fn open(
     page_list.connect_activate(move |_, index| {
         if let Some(reader) = weak.upgrade() {
             reader.navigate(PreviewPlace { page: index + 1, y: 0 }, true);
+            reader.scroll.grab_focus();
         }
     });
     reader.connect(sidebar, |reader| {
@@ -818,6 +797,9 @@ pub fn open(
     menu.set_create_popup_func(move |button| {
         if let Some(reader) = weak.upgrade() {
             button.set_menu_model(Some(&reader.command_menu()));
+            if let Some(menu) = button.popover() {
+                menu.connect_map(|menu| crate::name_menu_items(menu.upcast_ref()));
+            }
         }
     });
     header.pack_end(&menu);
@@ -988,16 +970,13 @@ impl Reader {
                 Ok(Reply::Open { value }) => *value,
                 other => {
                     if reader.open.get() {
-                        let (error, uri, retry) = match other {
+                        let (error, recovery, retry) = match other {
                             Ok(Reply::Failure {
-                                error,
-                                recovery_uri,
-                                retry,
-                                ..
-                            }) => (error, recovery_uri, retry),
+                                error, recovery, retry, ..
+                            }) => (error, recovery, retry),
                             _ => ("picker-native-request-failed".into(), None, false),
                         };
-                        reader.open_error(&error, uri, retry, move |reader| {
+                        reader.open_error(&error, recovery, retry, move |reader| {
                             reader.load(target.clone(), library_file.clone(), location.clone());
                         });
                     }
@@ -1069,6 +1048,8 @@ impl Reader {
             reader.scroll.set_child(Some(&reader.strip));
             reader.reset_flow(opened.anchor.place);
             reader.populate_contents();
+            // Return cites while the page has the keyboard, so the page starts with it.
+            reader.scroll.grab_focus();
             reader.saved.borrow_mut().clear();
             reader.send_action(PreviewActRequest::new(opened.doc, Action::Passages), true);
             if let Some(label) = opened.link_label {
@@ -1203,7 +1184,7 @@ impl Reader {
     fn open_error(
         self: &Rc<Self>,
         error: &str,
-        recovery_uri: Option<String>,
+        recovery: Option<PreviewRecovery>,
         can_retry: bool,
         retry: impl Fn(&Rc<Self>) + 'static,
     ) {
@@ -1223,12 +1204,12 @@ impl Reader {
             self.connect(button.clone(), retry);
             actions.append(&button);
         }
-        if let Some(uri) = recovery_uri {
-            let button = gtk::Button::with_label(&word(recovery_label(&uri)));
+        if let Some(recovery) = recovery {
+            let button = gtk::Button::with_label(&recovery.label);
             button.set_halign(gtk::Align::Center);
             self.connect(button.clone(), move |reader| {
                 if let Some(window) = reader.window.upgrade() {
-                    gtk::UriLauncher::new(&uri).launch(Some(&window), gio::Cancellable::NONE, |_| {});
+                    gtk::UriLauncher::new(&recovery.uri).launch(Some(&window), gio::Cancellable::NONE, |_| {});
                 }
             });
             actions.append(&button);
@@ -1302,6 +1283,7 @@ impl Reader {
         popover.set_has_arrow(false);
         popover.set_halign(gtk::Align::Start);
         popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        popover.connect_map(|menu| crate::name_menu_items(menu.upcast_ref()));
         // The chosen command runs after the menu closes, so it leaves on the next turn.
         popover.connect_closed(|popover| {
             let popover = popover.clone();
@@ -1310,12 +1292,29 @@ impl Reader {
         popover.popup();
     }
 
+    fn typing(&self) -> bool {
+        let window = self.window.upgrade();
+        window
+            .and_then(|window| gtk::prelude::GtkWindowExt::focus(&window))
+            .is_some_and(|focus| focus.is::<gtk::Text>() || focus.is::<gtk::TextView>())
+    }
+
     fn setup_keys(reader: &Rc<Self>, body: &adw::ToolbarView) {
         let key = gtk::EventControllerKey::new();
         key.set_propagation_phase(gtk::PropagationPhase::Capture);
+        // GTK reports a held key as new presses. One press of Return cites once.
+        let held = Rc::new(Cell::new(false));
+        let released = held.clone();
+        key.connect_key_released(move |_, key, _, _| {
+            if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) {
+                released.set(false);
+            }
+        });
         let weak = Rc::downgrade(reader);
-        key.connect_key_pressed(move |_, key, _, modifiers| {
+        key.connect_key_pressed(move |_, key, code, modifiers| {
             use gdk::{Key, ModifierType as Mod};
+            let key = crate::keys::latin(key, code, modifiers);
+            let repeated = matches!(key, Key::Return | Key::KP_Enter) && held.replace(true);
             let Some(reader) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
@@ -1348,8 +1347,20 @@ impl Reader {
                     reader.manual_width.set(None);
                     reader.reset_flow(reader.place.get());
                 }
-                Some("cite-page") if reader.cite.is_sensitive() => reader.act(Action::Cite),
-                Some("cite-through-page") if reader.cite.is_sensitive() => reader.act(Action::CiteThrough),
+                // A field, button or list with the keyboard keeps its own Return.
+                Some("cite-page")
+                    if reader.cite.is_sensitive()
+                        && reader.scroll.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN) =>
+                {
+                    if !repeated {
+                        reader.act(Action::Cite)
+                    }
+                }
+                Some("cite-through-page") if reader.cite.is_sensitive() => {
+                    if !repeated {
+                        reader.act(Action::CiteThrough)
+                    }
+                }
                 Some("sidebar") => reader.split.set_show_sidebar(!reader.split.shows_sidebar()),
                 Some("print") if reader.print.is_sensitive() => reader.print(),
                 Some("back") => reader.history(true),
@@ -1366,10 +1377,13 @@ impl Reader {
                     (Key::Menu, _) | (Key::F10, Mod::SHIFT_MASK) => {
                         reader.show_commands(f64::from(reader.scroll.width()) / 2.0, f64::from(design::GAP_RELATED));
                     }
-                    (Key::Escape, m) if m.is_empty() => {
-                        if let Some(window) = reader.window.upgrade() {
-                            window.close();
-                        }
+                    // A field with the keyboard copies its own words.
+                    (Key::c, Mod::CONTROL_MASK)
+                        if !reader.typing()
+                            && (reader.selection.value.borrow().as_ref())
+                                .is_some_and(|selection| !selection.text.is_empty()) =>
+                    {
+                        reader.act(Action::Copy)
                     }
                     _ => return glib::Propagation::Proceed,
                 },
@@ -1496,7 +1510,10 @@ impl Reader {
                 let entry = gtk::Button::with_label(&item.title);
                 entry.add_css_class("flat");
                 entry.set_margin_start(item.level.min(6) as i32 * 10);
-                reader.connect(entry.clone(), move |reader| reader.navigate(item.place, true));
+                reader.connect(entry.clone(), move |reader| {
+                    reader.navigate(item.place, true);
+                    reader.scroll.grab_focus();
+                });
                 reader.contents.append(&entry);
             }
         });
@@ -1528,6 +1545,8 @@ impl Reader {
         let previous = self.place.replace(place);
         self.page_selection.set_selected(place.page.saturating_sub(1));
         if previous.page != place.page {
+            self.page_list
+                .scroll_to(place.page.saturating_sub(1), gtk::ListScrollFlags::NONE, None);
             self.page_revision.set(self.page_revision.get() + 1);
             self.say("");
         }
@@ -1715,6 +1734,7 @@ impl Reader {
                     reader.activate_place(PreviewPlace { page: number, y: 0 });
                 }
                 reader.select(Some((from, to)), presses, modifiers);
+                reader.scroll.grab_focus();
             }
         });
         let slot = Rc::new(PageSlot {
@@ -2564,6 +2584,7 @@ fn button(icon: &str, label: &str) -> gtk::Button {
         .icon_name(icon)
         .tooltip_text(&label)
         .css_classes(["flat"])
+        .focus_on_click(false)
         .build();
     button.update_property(&[gtk::accessible::Property::Label(&label)]);
     button

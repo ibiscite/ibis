@@ -167,6 +167,27 @@ fn native_text_can_reflow() {
     assert!(blocked.is_empty(), "blocked reflow or focus: {blocked:?}");
 }
 
+/// See `BareSwitch.swift`: only that view gives such a switch its press back.
+#[test]
+fn a_switch_with_a_hidden_label_can_still_be_pressed_by_voiceover() {
+    for path in files("native/macos/Sources", "swift") {
+        if path.ends_with("BareSwitch.swift") {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).unwrap();
+        let lines: Vec<_> = source.lines().collect();
+        for near in lines.windows(4) {
+            let has = |text: &str| near.iter().any(|line| line.contains(text));
+            assert!(
+                !(has(".toggleStyle(.switch)") && has(".labelsHidden()")),
+                "use BareSwitch in {}:\n{}",
+                path.display(),
+                near.join("\n")
+            );
+        }
+    }
+}
+
 #[test]
 fn vendored_art_is_unchanged() {
     let read = |path: &str| fs::read_to_string(root().join(path)).expect(path).replace("\r\n", "\n");

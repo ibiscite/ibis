@@ -13,6 +13,7 @@ pub(super) fn directory(path: &Path, control: &Control) -> Result<PathBuf, Close
     #[cfg(windows)]
     {
         windows::local(path, control)?;
+        windows::folder(path)?;
         Ok(path.to_owned())
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]

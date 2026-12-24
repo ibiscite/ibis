@@ -838,6 +838,22 @@ fn online_tools_follow_the_engine_switch_and_mcp_cannot_call_user_write_actions(
         assert_eq!(call(name, args)["error"]["message"], "Unknown tool");
     }
     assert_eq!(std::fs::read(&bib).unwrap(), before);
+    // A file on this computer is not something to look up, by text or by the command line's own field.
+    let private = dir.path().join("private.cff");
+    std::fs::write(
+        &private,
+        "title: Invented private title\nabstract: Invented private abstract\n",
+    )
+    .unwrap();
+    for arguments in [
+        json!({"identifier":private}),
+        json!({"identifier":"private.cff","cff":private}),
+        json!({"identifier":"private.cff","pdf":private}),
+    ] {
+        let answer = call("lookup", arguments);
+        assert_eq!(answer["result"]["isError"], true, "{answer}");
+        assert!(!answer.to_string().contains("Invented private"), "{answer}");
+    }
     assert_eq!(
         call("archive_link", json!({"url":"http://127.0.0.1:9","save":true}))["result"]["structuredContent"]["error"]["code"],
         "invalid-unknown-argument"

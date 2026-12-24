@@ -90,11 +90,13 @@ struct PreviewCanvas: NSViewRepresentable {
     let onSelection: (PreviewCanvasDrag?) -> Void
     var onFit: (CGFloat) -> Void = { _ in }
     var onZoom: (PreviewCanvasZoom) -> Void = { _ in }
+    var register: (NSView) -> Void = { _ in }
     var menu: () -> NSMenu? = { nil }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = PreviewScrollView()
         scroll.canvas.update(self)
+        register(scroll.canvas)
         return scroll
     }
 

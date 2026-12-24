@@ -14,6 +14,7 @@ export default {
   "actionEngineUnavailable": "Ibis couldn’t be reached.",
   "actionFieldMissing": "Word didn’t keep the new field.",
   "actionFieldsRefused": "Ibis refused: {reason}",
+  "actionHalfway": "Word stopped partway through the change. Choose Undo until the document is as it was, then try again.",
   "actionNeedField": "Use --field to choose a citation listed by read.",
   "actionNeedKey": "Specify the reference with --key.",
   "actionPlaceholderChanged": "The document changed after placing the new field. Run it again.",

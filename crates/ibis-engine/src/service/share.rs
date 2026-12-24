@@ -250,6 +250,21 @@ impl Engine {
         })
     }
 
+    /// Whether a library file names a PDF for `item`, there or not.
+    pub(crate) fn names_pdf(&self, item: &ItemRef) -> bool {
+        let named = || {
+            let state = self.state()?;
+            let selector = ItemSelector::Id(item.clone());
+            let pick = select(state.index.snapshot(), &state.libraries, &selector)?;
+            if !matches!(self.owner(&state, pick)?, Owner::File(_)) {
+                return Ok(false);
+            }
+            let files = self.listed(&state, &Owner::Snapshot, pick)?;
+            Ok::<_, EngineError>(files.iter().any(|file| file.is_pdf() && !file.link_only))
+        };
+        named().unwrap_or(false)
+    }
+
     pub(super) fn reference_pdf_files(
         &self,
         item: &ItemRef,

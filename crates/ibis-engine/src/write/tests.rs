@@ -77,6 +77,74 @@ fn nothing_is_written_through_a_link_off_this_computers_disks() {
 }
 
 #[test]
+#[cfg(unix)]
+fn a_library_reached_through_a_linked_folder_takes_additions() {
+    use std::os::unix::fs::symlink;
+    let work = Fixture::new();
+    let root = work.bib.parent().unwrap().canonicalize().unwrap();
+    let (link, real, moved) = (root.join("Dropbox"), root.join("real"), root.join("CloudStorage"));
+    fs::create_dir(&real).unwrap();
+    fs::write(real.join("papers.bib"), BIB).unwrap();
+    // Saved as the person picked it, through the link.
+    symlink(&real, &link).unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine
+        .open_file(&link.join("papers.bib"), &Cancellation::default())
+        .unwrap();
+    let work = Fixture { engine, ..work };
+    let add = |title: &str| {
+        let id = work.add("codex", title)?.id;
+        work.decide(AiAdditionDecision::Add { id })
+    };
+    add("Quiet signals").unwrap();
+    assert!(
+        fs::read_to_string(real.join("papers.bib"))
+            .unwrap()
+            .contains("Quiet signals")
+    );
+    assert!(link.symlink_metadata().unwrap().is_symlink());
+    // The cloud app moves the real folder while Ibis has the library open.
+    fs::rename(&real, &moved).unwrap();
+    symlink(&moved, &real).unwrap();
+    let refused = add("Loud signals").unwrap_err();
+    assert_eq!(refused.kind, WriteProblem::LinkMoved);
+    let said = crate::catalogue::problem(refused.problem(), crate::catalogue::Audience::App);
+    assert!(said.contains("Choose it again"), "{said}");
+    // The next read, as each opening of the picker or the Library makes, finds it.
+    work.engine.reload_libraries(None, &Cancellation::default()).unwrap();
+    add("Loud signals").unwrap();
+    assert!(
+        fs::read_to_string(moved.join("papers.bib"))
+            .unwrap()
+            .contains("Loud signals")
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn a_folder_swapped_after_the_last_look_gets_no_write() {
+    let work = Fixture::new();
+    let root = work.settings.parent().unwrap().canonicalize().unwrap();
+    let (folder, away, other) = (root.join("thesis"), root.join("away"), root.join("other"));
+    for place in [&folder, &other] {
+        fs::create_dir(place).unwrap();
+        fs::write(place.join("refs.bib"), BIB).unwrap();
+    }
+    let target = Target::standing(Chosen::file(&folder.join("refs.bib")).unwrap()).unwrap();
+    let store = Proposals::beside(&work.settings);
+    // The new text waits in the first folder, so it can't reach the second.
+    let swapped = store.replace_library(&target, BIB.as_bytes(), b"@book{b,title={Invented}}", || {
+        fs::rename(&folder, &away).unwrap();
+        std::os::unix::fs::symlink(&other, &folder).unwrap();
+        Ok(())
+    });
+    assert_eq!(swapped.unwrap_err(), WriteProblem::NotWritten.into());
+    for place in [away, other] {
+        assert_eq!(fs::read_to_string(place.join("refs.bib")).unwrap(), BIB);
+    }
+}
+
+#[test]
 fn unverified_ai_addition_confirms_once_and_undo_preserves_crlf_and_later_entries() {
     use AiAdditionDecision::*;
     let fixture = Fixture::new();
@@ -423,4 +491,20 @@ fn an_unconfirmed_zotero_addition_has_no_undo_or_replay() {
     assert_eq!(uncertain.undo, None);
     proposal.status = Status::Kept;
     assert_eq!(proposal.outcome().unwrap().undo, Some(proposal.id));
+}
+
+#[test]
+fn an_article_and_its_preprint_are_two_works() {
+    let of = |doi: Option<&str>| {
+        let mut fields = json!({"type": "article-journal", "title": "Invented Lanterns",
+            "author": [{"family": "Reed", "given": "Ana"}], "issued": {"date-parts": [[2026]]}});
+        if let Some(doi) = doi {
+            fields["DOI"] = json!(doi);
+        }
+        Identity::new(fields.as_object().unwrap())
+    };
+    let (article, preprint) = (of(Some("10.5555/lanterns")), of(Some("10.5555/preprint.7")));
+    assert!(!article.matches(&preprint) && !preprint.matches(&article));
+    // The title still answers where a DOI is missing.
+    assert!(article.matches(&of(None)) && article.matches(&of(Some("https://doi.org/10.5555/LANTERNS"))));
 }

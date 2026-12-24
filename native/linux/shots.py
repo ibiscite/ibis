@@ -702,7 +702,7 @@ def capture(binary, scenario, appearance, out):
                 elif scenario in (HOME_CITED, SETTINGS_CITATION_HISTORY):
                     window, frame = open_home(binary, environment, app, window, desktop)
                     check.output("xdotool", "windowactivate", "--sync", window)
-                    check.key("ctrl+2")
+                    check.key("ctrl+3")
                     check.wait(lambda: check.named(frame, "Writing Desk") and check.named(frame, CITED_TITLE),
                                "Cited did not show the saved reference under its editor")
                     check.wait(lambda: check.named(frame, check.say("home-export-references")),

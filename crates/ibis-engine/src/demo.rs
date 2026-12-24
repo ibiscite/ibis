@@ -401,7 +401,7 @@ pub fn demo(system: System) -> Demo {
                 DemoEvent::Bibliography,
                 "demo-step-bibliography",
                 "demo-step-bibliography-hint",
-                Some(PickerActionId::DeliverBibliography),
+                Some(PickerActionId::Actions),
             ),
             step(
                 DemoEvent::Commands,

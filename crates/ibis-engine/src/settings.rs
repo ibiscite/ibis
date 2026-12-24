@@ -823,6 +823,8 @@ pub struct Loaded {
     pub primary_read: PrimaryRead,
     /// Recovery provenance from the same read, even if the backup equals defaults.
     pub from_backup: bool,
+    /// Links to a project's file were followed by this read; the next write keeps that.
+    followed: bool,
 }
 
 macro_rules! interface_preferences {
@@ -978,6 +980,21 @@ pub fn load(path: &Path) -> Loaded {
 /// Load the observation already captured by the owner, without rereading a
 /// primary that an editor may have changed since its fingerprint was taken.
 fn load_bytes(path: &Path, primary: io::Result<Vec<u8>>) -> Loaded {
+    let mut loaded = parse_bytes(path, primary);
+    loaded.followed = writings::follow(&mut loaded.settings);
+    loaded
+}
+
+/// Keep the real places of project files whose links were never followed, so
+/// a link pointed elsewhere from now on takes no project along.
+pub(crate) fn keep_followed(path: &Path) {
+    if load(path).followed {
+        // Unsaved, the links are followed again by the next read.
+        let _ = transaction(path, |_| Ok::<_, SettingsError>(()));
+    }
+}
+
+fn parse_bytes(path: &Path, primary: io::Result<Vec<u8>>) -> Loaded {
     let primary = primary
         .and_then(|bytes| String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error)));
     let (primary_read, primary) = match primary {
@@ -996,6 +1013,7 @@ fn load_bytes(path: &Path, primary: io::Result<Vec<u8>>) -> Loaded {
             problem: None,
             primary_read,
             from_backup: false,
+            followed: false,
         },
         Err(problem) => {
             let backup_path = backup_path(path);
@@ -1017,6 +1035,7 @@ fn load_bytes(path: &Path, primary: io::Result<Vec<u8>>) -> Loaded {
                 problem,
                 primary_read,
                 from_backup,
+                followed: false,
             }
         }
     }
@@ -1467,7 +1486,7 @@ fn transaction_with_backup<T, E: From<SettingsError>>(
         return Err(SettingsError::Changed.into());
     }
     validate_settings(&changed).map_err(E::from)?;
-    if changed != current {
+    if changed != current || loaded.followed {
         write_settings_checked(path, &changed, false, &before, keep_backup).map_err(E::from)?;
     }
     Ok((changed, result))

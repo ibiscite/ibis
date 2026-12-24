@@ -1,7 +1,8 @@
 //! Native controls for the engine's committed Library view.
 use super::*;
 use ibis_core::contract::home::{
-    HomeLibraryChange, HomeLibraryItem, HomeLibraryPdf, HomeLibraryQuery, HomeLibrarySort, HomeLibraryView,
+    HomeLibraryChange, HomeLibraryItem, HomeLibraryPdf, HomeLibraryQuery, HomeLibraryRow, HomeLibrarySort,
+    HomeLibraryView,
 };
 
 #[derive(Default)]
@@ -10,9 +11,13 @@ pub(super) struct Browser {
     view: RefCell<Option<HomeLibraryView>>,
     widgets: std::cell::OnceCell<Widgets>,
     pub chosen: RefCell<std::collections::BTreeMap<ItemRef, Fingerprint>>,
+    /// Select All is on its way. A newer click on the list wins over it.
+    choosing_all: Cell<bool>,
     updating: Cell<bool>,
     pub detail: Cell<bool>,
     pub stale: Cell<bool>,
+    /// The page asks again soon for what a read beside it finds.
+    pub waiting: Cell<bool>,
     pub reading: Cell<bool>,
     pub pending: RefCell<Vec<String>>,
     pub saving: RefCell<Option<adw::Dialog>>,
@@ -20,6 +25,15 @@ pub(super) struct Browser {
 }
 
 type Run = Box<dyn Fn(&Rc<Home>)>;
+
+/// Add a page to the rows before it, and say whether it had any new ones. The library can
+/// change between two pages, which moves a row to the next page: it stays in the list once.
+fn add_rows(rows: &mut Vec<HomeLibraryRow>, page: Vec<HomeLibraryRow>) -> bool {
+    let before = rows.len();
+    let known: std::collections::BTreeSet<_> = rows.iter().map(|row| row.item.clone()).collect();
+    rows.extend(page.into_iter().filter(|row| !known.contains(&row.item)));
+    rows.len() > before
+}
 
 struct Widgets {
     root: gtk::Box,
@@ -107,10 +121,29 @@ impl Home {
     }
 
     pub(super) fn read_library(self: &Rc<Self>) {
-        self.load_library(false, false)
+        self.load_library(false, false, false)
     }
 
-    fn load_library(self: &Rc<Self>, more: bool, all: bool) {
+    /// Zotero is still being read: ask again once the engine expects more.
+    fn read_library_again(self: &Rc<Self>, wait: u32) {
+        if self.library.waiting.replace(true) {
+            return;
+        }
+        let window = Rc::downgrade(self);
+        glib::timeout_add_local_once(std::time::Duration::from_millis(wait.into()), move || {
+            let Some(home) = window.upgrade() else { return };
+            home.library.waiting.set(false);
+            if home.section.get() != HomeSection::Library {
+                home.overview_stale.set(true);
+            } else if home.busy.get() {
+                home.read_library_again(wait);
+            } else {
+                home.load_library(false, false, true);
+            }
+        });
+    }
+
+    fn load_library(self: &Rc<Self>, more: bool, all: bool, again: bool) {
         if self.busy.replace(true) {
             if !more {
                 self.library.stale.set(true)
@@ -119,6 +152,7 @@ impl Home {
         }
         self.library.stale.set(false);
         self.library.reading.set(true);
+        self.library.choosing_all.set(all);
         let query = self.library.query.borrow().clone();
         let mut sent = query.clone();
         let loaded = self
@@ -140,41 +174,49 @@ impl Home {
         }
         let home = self.clone();
         let source = self.library_file.borrow().clone();
-        let check = self.overview_stale.replace(false)
+        let asked = source.clone();
+        let check = again
+            || self.overview_stale.replace(false)
             || self.overview.borrow().is_none()
             || (!more && !all && self.library.view.borrow().as_ref().is_some_and(|v| v.query == query));
         glib::spawn_future_local(async move {
             let result = home
                 .call(move |stream| {
-                    let overview = check.then(|| stream.home_overview(source)).transpose()?;
+                    let overview = check.then(|| stream.home_overview(source, again)).transpose()?;
+                    if again && overview.as_ref().is_some_and(|overview| !overview.rows_changed) {
+                        return Ok((None, overview));
+                    }
                     let mut view = stream.home_browse(sent, all)?;
-                    while !all && !more && view.rows.len() < view.total.min(loaded) {
+                    while !more && view.rows.len() < view.total.min(loaded) {
                         let mut next = view.query.clone();
                         next.offset = view.rows.len();
                         let page = stream.home_browse(next, false)?;
-                        if page.rows.is_empty() {
+                        if !add_rows(&mut view.rows, page.rows) {
                             break;
                         }
-                        view.rows.extend(page.rows);
                     }
-                    Ok((view, overview))
+                    Ok((Some(view), overview))
                 })
                 .await;
             home.library.reading.set(false);
             let destination = HomeSection::Library;
-            if query == *home.library.query.borrow() {
+            if let Ok((_, Some(overview))) = &result
+                && let Some(wait) = overview.read_again_ms
+            {
+                home.read_library_again(wait);
+            }
+            if query == *home.library.query.borrow() && asked == *home.library_file.borrow() {
                 match result {
-                    Ok((mut view, overview)) => {
+                    Ok((None, overview)) => {
+                        home.overview.replace(overview);
+                    }
+                    Ok((Some(mut view), overview)) => {
                         if more && let Some(old) = home.library.view.take() {
-                            let mut rows = old.rows;
-                            rows.append(&mut view.rows);
-                            view.rows = rows;
+                            let page = std::mem::replace(&mut view.rows, old.rows);
+                            add_rows(&mut view.rows, page);
                             view.query.offset = 0;
                         }
-                        if all {
-                            if let Some(previous) = home.library.view.take() {
-                                view.rows = previous.rows;
-                            }
+                        if home.library.choosing_all.take() {
                             home.library
                                 .chosen
                                 .replace(view.selection.drain(..).map(|i| (i.item, i.revision)).collect());
@@ -218,6 +260,7 @@ impl Home {
                 && !h.library.updating.get()
                 && let Some(view) = h.library.view.borrow().as_ref()
             {
+                h.library.choosing_all.set(false);
                 let mut chosen = h.library.chosen.borrow_mut();
                 for i in start..start + n {
                     if let Some(r) = view.rows.get(i as usize) {
@@ -235,6 +278,8 @@ impl Home {
         let factory = reference_rows(false);
         let list = gtk::ListView::new(Some(selection.clone()), Some(factory));
         list.add_css_class("navigation-sidebar");
+        // Tab leaves the list instead of stopping at every reference.
+        list.set_tab_behavior(gtk::ListTabBehavior::Item);
         let weak = Rc::downgrade(self);
         list.connect_activate(move |_, i| {
             if let Some(h) = weak.upgrade()
@@ -259,7 +304,7 @@ impl Home {
                 && let Some(h) = weak.upgrade()
                 && h.library.view.borrow().as_ref().is_some_and(|v| v.rows.len() < v.total)
             {
-                h.load_library(true, false);
+                h.load_library(true, false, false);
             }
         });
         let bar = adw::WrapBox::builder()
@@ -291,6 +336,13 @@ impl Home {
         let state = self.library.view.borrow();
         let Some(view) = state.as_ref() else { return };
         self.library.updating.set(true);
+        // Commands act on what is chosen: never on a reference that is not in the list.
+        let mut chosen = self.library.chosen.borrow_mut();
+        chosen.retain(|item, revision| {
+            let row = view.rows.iter().find(|r| r.item == *item);
+            row.map(|r| revision.clone_from(&r.revision)).is_some()
+        });
+        drop(chosen);
         let labels = view
             .rows
             .iter()
@@ -337,6 +389,11 @@ impl Home {
                     w.selection.unselect_item(i);
                 }
             }
+        }
+        // The keyboard cannot stay in a list that goes away: Tab would then skip everything above it.
+        let inside = |child: gtk::Widget| child == w.scroller || child == w.bar;
+        if view.rows.is_empty() && w.root.focus_child().is_some_and(inside) {
+            w.search.grab_focus();
         }
         w.scroller.set_visible(!view.rows.is_empty());
         self.library.updating.set(false);
@@ -654,7 +711,7 @@ impl Home {
             "all",
             &words.select_all,
             view.can_select_all,
-            Box::new(|home| home.load_library(false, true)),
+            Box::new(|home| home.load_library(false, true, false)),
         );
         command(
             &more,
@@ -709,14 +766,18 @@ impl Home {
         let matches = dim(&view.matches);
         matches.set_hexpand(true);
         w.found.append(&matches);
-        let flat = |label: &str, run: fn(&Rc<Home>)| {
+        let flat = |label: &str, run: Run| {
             let button = button(label, false);
             button.add_css_class("flat");
             self.on_click(&button, run);
             w.found.append(&button);
         };
-        if view.can_undo {
-            flat(&words.undo, |home| home.change_library(HomeLibraryChange::Undo {}));
+        if let Some(undo) = &view.undo {
+            let change = undo.change.clone();
+            flat(
+                &undo.label,
+                Box::new(move |home| home.change_library(HomeLibraryChange::Undo { change: change.clone() })),
+            );
         }
         let unfiltered = HomeLibraryQuery {
             sort: query.sort,
@@ -725,9 +786,10 @@ impl Home {
             ..Default::default()
         };
         if *query != unfiltered {
-            flat(&words.clear_filters, |home| {
-                home.filter_library(|query| *query = HomeLibraryQuery::default())
-            });
+            flat(
+                &words.clear_filters,
+                Box::new(|home| home.filter_library(|query| *query = HomeLibraryQuery::default())),
+            );
         }
     }
 
@@ -751,6 +813,7 @@ impl Home {
             bar.append(&b);
         };
         action(&words.cancel, |h| {
+            h.library.choosing_all.set(false);
             h.library.chosen.borrow_mut().clear();
             if let Some(w) = h.library.widgets.get() {
                 w.selection.unselect_all();

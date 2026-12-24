@@ -100,7 +100,9 @@ impl Proposals {
         if after.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {
             return Err(WriteProblem::TooLarge.into());
         }
-        let staged = AtomicFile::new(&target.path, after).map_err(|_| WriteProblem::NotWritten)?;
+        let staged = AtomicFile::new(&target.path, after)
+            .and_then(AtomicFile::stored)
+            .map_err(|_| WriteProblem::NotWritten)?;
         let backup = self.backup_path(target)?;
         AtomicFile::new(&backup, before)
             .and_then(AtomicFile::create)

@@ -185,15 +185,10 @@ pub fn change_settings(
             let (saved, _) = owner
                 .change(|settings| match existing {
                     Some(existing) => {
-                        let previous = writings::find(settings, &existing)?;
-                        let bibliography = if clear_bibliography {
-                            None
-                        } else {
-                            bibliography.or_else(|| previous.bibliography.clone())
-                        };
                         if name != existing {
                             writings::rename(settings, &existing, name.clone())?;
                         }
+                        let bibliography = writings::Bibliography::given(bibliography, clear_bibliography);
                         writings::update(settings, &name, output, bibliography, append_to_bibliography)
                     }
                     None => {
@@ -203,7 +198,7 @@ pub fn change_settings(
                                 settings,
                                 &project.name,
                                 project.format,
-                                project.bibliography,
+                                writings::Bibliography::Keep,
                                 append_to_bibliography,
                             )
                         } else {
@@ -370,6 +365,12 @@ pub fn change_settings(
                 })
                 .map_err(EngineError::from)?;
             return result(&saved, owner.path(), opened);
+        }
+        SettingsChangeRequest::ReplaceKeptBib { confirm } => {
+            let saved = owner.read();
+            let file = saved.settings.device.kept_bib.clone().ok_or(ErrorCode::BadInput)?;
+            crate::kept::replace(&file, &confirm)?;
+            return read_settings(SettingsReadRequest::Read {}, owner, opened);
         }
         SettingsChangeRequest::InstallCli { directory } => {
             let mut saved = read_settings(SettingsReadRequest::Read {}, owner, opened)?;
@@ -2500,6 +2501,7 @@ mod tests {
                 | SettingsChangeRequest::SetZoteroBetterBibtex { .. }
                 | SettingsChangeRequest::SetOutsideFiles { .. }
                 | SettingsChangeRequest::KeepBib { .. }
+                | SettingsChangeRequest::ReplaceKeptBib { .. }
                 | SettingsChangeRequest::ResetAll {}
                 | SettingsChangeRequest::SetBackupFolder { .. }
                 | SettingsChangeRequest::ApplyFolderBackup { .. }
