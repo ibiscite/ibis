@@ -130,11 +130,14 @@ public sealed partial class PickerWindow
         DwmSetWindowAttribute(Handle, ImmersiveDarkMode, in dark, sizeof(uint));
     }
 
-    private void ShowPopup(bool forceForeground = false, bool openLibrary = true)
+    private void ShowPopup(bool forceForeground = false, bool openLibrary = true, bool fromShortcut = false)
     {
         if (closing.IsCancellationRequested)
             return;
 
+        // Every press takes the window in front, so a picker left behind another app closes and opens for it.
+        if (fromShortcut && AppWindow.IsVisible && NativePaste.PressTakesTarget())
+            HidePopup();
         if (!AppWindow.IsVisible)
         {
             editorRequest = null;

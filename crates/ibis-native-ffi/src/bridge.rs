@@ -131,6 +131,14 @@ extern "C" fn ibis_native_opening_focus(expected_pid: i32) -> u32 {
     macos::opening_focus(expected_pid).unwrap_or(0)
 }
 
+/// The opening shortcut came while the picker is open: whether another app has the
+/// keyboard, so the picker must open anew for the window in front.
+// SAFETY: This unique symbol only reads which app is in front.
+#[unsafe(no_mangle)]
+extern "C" fn ibis_native_press_takes_target() -> bool {
+    macos::press_takes_target()
+}
+
 // SAFETY: The caller owns the writable output buffer for this call.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ibis_native_capture_identity(expected_pid: i32, out: *mut u8, capacity: usize) -> usize {

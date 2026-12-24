@@ -74,7 +74,7 @@ public sealed partial class PickerWindow
                     ShowWelcome(forceForeground);
                 }
                 else if (query is null)
-                    ShowSavedLibrary(forceForeground);
+                    ShowSavedLibrary(forceForeground, fromShortcut);
                 else if (editorRequest is null && !composing && !formatOpen)
                 {
                     CancelScreenSearch();
@@ -92,11 +92,11 @@ public sealed partial class PickerWindow
             catch (PickerRequestException refusal)
             {
                 ShowSettingsReadProblem(refusal.Error.Text);
-                ShowSavedLibrary(forceForeground);
+                ShowSavedLibrary(forceForeground, fromShortcut);
             }
             catch (Exception error) when (IsEngineError(error))
             {
-                ShowSavedLibrary(forceForeground);
+                ShowSavedLibrary(forceForeground, fromShortcut);
                 throw;
             }
             finally
@@ -106,13 +106,13 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void ShowSavedLibrary(bool fromShortcut)
+    private void ShowSavedLibrary(bool forceForeground, bool fromShortcut)
     {
         welcomeWindow?.Close();
         if (settingsWindow is { } settings)
-            BringForward(settings, fromShortcut);
+            BringForward(settings, forceForeground);
         else
-            ShowPopup(fromShortcut);
+            ShowPopup(forceForeground, fromShortcut: fromShortcut);
     }
 
     private static void BringForward(Window window, bool fromShortcut)

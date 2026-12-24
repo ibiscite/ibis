@@ -107,6 +107,10 @@ internal static class NativePaste
         }
     }
 
+    /// <summary>The opening shortcut came while the picker is open: whether it stands behind another app and must
+    /// open anew for the window in front.</summary>
+    internal static bool PressTakesTarget() => ibis_native_press_takes_target() != 0;
+
     /// <summary>As the picker hides for a paste, while it still has the keyboard: give it to the captured window.</summary>
     internal static void ReturnFocus() => ibis_native_return_focus();
 
@@ -181,6 +185,9 @@ internal static class NativePaste
 
     [DllImport(Library, ExactSpelling = true)]
     private static extern void ibis_native_return_focus();
+
+    [DllImport(Library, ExactSpelling = true)]
+    private static extern byte ibis_native_press_takes_target();
 
     [DllImport(Library, ExactSpelling = true)]
     private static extern void ibis_native_hidden();
