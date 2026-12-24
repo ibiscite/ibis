@@ -625,6 +625,9 @@ pub enum HomeLibraryChange {
     /// Name this PDF in the reference's `.bib` entry. The PDF stays where it is.
     AttachPdf {
         item: ItemRef,
+        /// The title its row had when the person chose Attach PDF: its key can
+        /// be another work's by the time they have chosen the file.
+        title: String,
         path: String,
     },
     ReadIntake {

@@ -181,7 +181,7 @@ struct Metadata<'a> {
     pages: Option<&'a Value>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConfirmedWork {
     pub title: String,
     author: Option<String>,
@@ -202,6 +202,20 @@ impl ConfirmedWork {
         ))
     }
 
+    /// The work a row of the picker shows.
+    pub(crate) fn shown(row: &ibis_core::contract::picker::PickerRow) -> Self {
+        Self {
+            // A work without a title shows its key.
+            title: Some(&row.title)
+                .filter(|title| Some(*title) != row.citation_key.as_ref())
+                .cloned()
+                .unwrap_or_default(),
+            author: row.first_author.as_deref().map(normalize),
+            year: row.year.as_deref().and_then(|year| year.parse().ok()),
+            doi: None,
+        }
+    }
+
     fn from(data: Metadata<'_>) -> Self {
         Self {
             title: data
@@ -214,13 +228,19 @@ impl ConfirmedWork {
         }
     }
 
-    /// Whether an entry that has this work's key can still be the work, for a
-    /// document that cites it by key. Someone may have corrected the title, the
-    /// year or the DOI, but an entry that agrees in none of them took the key.
-    pub(crate) fn can_be(&self, record: &Record) -> bool {
-        let now = Self::read(record);
+    /// Whether the reference at this work's address is still the work, asked
+    /// before anything kept is taken up again. Zotero never gives an item's
+    /// address to another, but in a file a key can move to another entry.
+    pub(crate) fn still(&self, record: &Record) -> bool {
+        ibis_core::zotero::is_item_key(&record.id.key) || self.can_be(&Self::read(record))
+    }
+
+    /// Whether an entry that has this work's key can still be the work.
+    /// Someone may have corrected the title, the year or the DOI, but an entry
+    /// that agrees in none of them took the key.
+    pub(crate) fn can_be(&self, now: &Self) -> bool {
         let known = self.doi.as_ref().zip(now.doi.as_ref());
-        if self.matches(record) || self.title.is_empty() {
+        if self.agrees(now) {
             return true;
         }
         let (was, now_title) = (title_words(&self.title), title_words(&now.title));
@@ -230,7 +250,7 @@ impl ConfirmedWork {
             .zip(now.author.as_ref())
             .is_some_and(|(a, b)| a != b)
             || self.year.zip(now.year).is_some_and(|(a, b)| a != b);
-        if was == now_title {
+        if was == now_title || was.is_empty() {
             return !changed;
         }
         // The same author can have two papers in one year, with alike keys.
@@ -241,23 +261,25 @@ impl ConfirmedWork {
     }
 
     pub(crate) fn matches(&self, record: &Record) -> bool {
-        let data = Metadata::read(|field| record.csl.get(field), record_doi(record));
-        if let Some((saved, current)) = self.doi.as_ref().zip(data.doi.as_ref()) {
+        self.agrees(&Self::read(record))
+    }
+
+    fn agrees(&self, now: &Self) -> bool {
+        if let Some((saved, current)) = self.doi.as_ref().zip(now.doi.as_ref()) {
             return saved == current;
         }
         let title = title_words(&self.title);
         let author_changed = self
             .author
             .as_ref()
-            .zip(data.author.as_ref())
+            .zip(now.author.as_ref())
             .is_some_and(|(a, b)| a != b);
-        let year_changed = self.year.zip(data.year).is_some_and(|(a, b)| a != b);
+        let year_changed = self.year.zip(now.year).is_some_and(|(a, b)| a != b);
         if title.is_empty() {
             // Nothing in the title to compare, so everything else has to be the same.
-            let now = Self::read(record);
             return (&self.title, &self.author, self.year) == (&now.title, &now.author, now.year);
         }
-        data.title.as_ref() == Some(&title) && !(author_changed && year_changed)
+        title_words(&now.title) == title && !(author_changed && year_changed)
     }
 }
 

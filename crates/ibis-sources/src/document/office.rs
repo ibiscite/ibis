@@ -297,6 +297,10 @@ fn works(code: &str) -> Option<Vec<LiveWork>> {
                     term: term.unwrap_or(LocatorTerm::Page),
                     value,
                 }),
+                fields: ["title", "author", "editor", "issued", "DOI", "URL"]
+                    .into_iter()
+                    .filter_map(|field| Some((field.to_owned(), item["itemData"].get(field)?.clone())))
+                    .collect(),
                 uris,
                 title,
             })

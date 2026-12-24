@@ -1252,6 +1252,7 @@ picker-word-refused =
         [zotero] 挿入されませんでした。この書類の引用はZoteroが管理しています。Ibisに切り替えるには、書類のコピーを作成し、そのコピーで「引用を更新」を選択してください。引用はピッカーに残っています。
         [unreadable] 挿入されませんでした。この書類にすでにある引用を読み込めませんでした。
         [reference] 挿入されませんでした。参考文献がライブラリに見つかりませんでした。
+        [another-work] 挿入されませんでした。{ word-pane-refusal-another-work }
         [citation] 挿入されませんでした。書類の引用スタイルでは、この引用の書式を設定できません。
         [locator] 挿入されませんでした。書類の引用スタイルでは、入力したページや節を表示できません。
         [style] 挿入されませんでした。Ibisはこの書類の引用スタイルを使用できません。書類に別のスタイルを選択してください。
@@ -2566,6 +2567,7 @@ word-pane-refusal-second-bibliography = この書類にはすでに文献リス�
 word-pane-refusal-same-id = Ibisは2つの引用を区別できませんでした。一覧を更新して、もう一度お試しください。
 word-pane-refusal-named = { $message }引用：{ $citation }
 word-pane-refusal-reference = 参考文献がライブラリに見つかりませんでした。
+word-pane-refusal-another-work = この文書は、以前この引用キーを使っていた別の文献をすでに引用しています。ライブラリで新しい参考文献に別のキーを付けてから、もう一度引用してください。
 word-pane-refusal-citation = この引用スタイルでは、一部の参考文献を指定どおりに引用できません。
 word-pane-refusal-locator-not-printed = この引用スタイルでは、入力したページや節を表示できません。
 word-pane-refusal-style-cannot-write = この引用スタイルでは、書類内の引用の書式を設定できません。

@@ -57,6 +57,7 @@ const words = {
     "second-bibliography": served.refusalSecondBibliography,
     "same-id": served.refusalSameId,
     reference: served.refusalReference,
+    "another-work": served.refusalAnotherWork,
     citation: served.refusalCitation,
     "locator-not-printed": served.refusalLocatorNotPrinted,
     "style-cannot-write": served.refusalStyleCannotWrite,

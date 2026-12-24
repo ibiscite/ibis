@@ -370,6 +370,7 @@ fn extension() -> Vec<u8> {
         "second-bibliography",
         "same-id",
         "reference",
+        "another-work",
         "citation",
         "locator-not-printed",
         "style-cannot-write",

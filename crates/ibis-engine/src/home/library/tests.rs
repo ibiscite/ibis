@@ -1285,6 +1285,7 @@ fn a_pdf_is_named_in_its_entry_where_it_is_and_undo_only_takes_out_the_name() {
         assert!(item.can_attach && !item.has_pdf);
         let attach = || AttachPdf {
             item: item.item.clone(),
+            title: item.title.clone(),
             path: path.clone(),
         };
         page.change(attach());
@@ -1308,7 +1309,7 @@ fn a_pdf_is_named_in_its_entry_where_it_is_and_undo_only_takes_out_the_name() {
 #[test]
 fn only_a_pdf_that_is_there_is_attached() {
     let mut page = Page::new("@book{moon,title={Invented moon}}\n");
-    let item = page.all().rows.remove(0).item;
+    let HomeLibraryRow { item, title, .. } = page.all().rows.remove(0);
     let text = page.path("moon.txt");
     std::fs::write(&text, "notes").unwrap();
     for path in [page.path("gone.pdf"), text, page.path("")] {
@@ -1317,10 +1318,23 @@ fn only_a_pdf_that_is_there_is_attached() {
             page.work
                 .change_library(AttachPdf {
                     item: item.clone(),
+                    title: title.clone(),
                     path
                 })
                 .is_err()
         );
     }
     assert_eq!(page.text(), "@book{moon,title={Invented moon}}\n");
+}
+
+#[test]
+fn a_pdf_is_never_attached_to_another_work_that_got_the_key() {
+    let mut page = Page::new("@book{moon,title={Invented moon}}\n");
+    let path = pdf(&page.path("papers/moon.pdf"));
+    let HomeLibraryRow { item, title, .. } = page.all().rows.remove(0);
+    // Another program saves the file while the person chooses the PDF.
+    let after = "@book{moon,title={Paper bridges}}\n";
+    std::fs::write(page.path("library.bib"), after).unwrap();
+    assert!(page.work.change_library(AttachPdf { item, title, path }).is_err());
+    assert_eq!(page.text(), after);
 }

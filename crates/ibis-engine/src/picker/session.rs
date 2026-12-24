@@ -711,7 +711,7 @@ impl PickerSession {
             items: self
                 .pending()
                 .into_iter()
-                .map(|entry| (entry.row.id, entry.details))
+                .map(|entry| super::draft::KeptItem::new(&entry.row, &entry.details))
                 .collect(),
             keep_order: self.keep_order,
             held: self.format(),
@@ -723,12 +723,8 @@ impl PickerSession {
         if self.is_editor() || self.practice || !self.opening.ready() {
             return Err(ErrorCode::Usage.into());
         }
-        engine.snapshot()?;
-        if draft
-            .items
-            .iter()
-            .any(|(item, _)| super::draft::located(engine, item).is_none())
-        {
+        let snapshot = engine.snapshot()?;
+        if draft.items.iter().any(|kept| kept.located(&snapshot).is_none()) {
             return Err(ErrorCode::NotFound.into());
         }
         self.delivered();

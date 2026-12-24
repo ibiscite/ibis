@@ -699,6 +699,9 @@ pub struct PickerWordReference {
     /// Shows only the year, as the Year form does.
     #[serde(default)]
     pub suppress_author: bool,
+    /// Zotero never gives this identity to another work. A file's citation key can move.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_zotero: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -900,6 +903,8 @@ pub enum WordRefusal {
     Unreadable,
     /// The libraries cannot give the reference.
     Reference,
+    /// The document cites another work that had the reference's citation key.
+    AnotherWork,
     /// The style cannot print this citation.
     Citation,
     /// The style prints the citation without its page or section.

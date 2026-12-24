@@ -517,8 +517,8 @@ impl History {
         if !history.enabled {
             return false;
         }
-        if let Some((list, epoch)) = reference_list {
-            list.record(&epoch, items);
+        if let Some(((list, epoch), (draft, ..))) = reference_list.zip(citation.as_ref()) {
+            list.record(&epoch, &draft.items);
         }
         let epoch = self.refs.lock().epoch();
         self.refs
@@ -1046,7 +1046,7 @@ impl<'a> Connection<'a> {
         let cancel = Cancellation::default();
         crate::system_actions::open(&engine, saved, file, &cancel)?;
         let snapshot = engine.snapshot()?;
-        if draft.items.iter().any(|(item, _)| snapshot.get(item).is_none()) {
+        if draft.items.iter().any(|kept| kept.located(&snapshot).is_none()) {
             return Err(ErrorCode::NotFound.into());
         }
         let citation = match citation {
@@ -1057,7 +1057,7 @@ impl<'a> Connection<'a> {
                     crate::outputs::find(id)
                         .is_some_and(|format| matches!(format.output, ibis_core::contract::OutputSpec::Csl { .. }))
                 });
-                let items: std::collections::BTreeSet<_> = draft.items.into_iter().map(|(item, _)| item).collect();
+                let items: std::collections::BTreeSet<_> = draft.items.into_iter().map(|kept| kept.item).collect();
                 crate::system_actions::render(&engine, items.into_iter().collect(), style, true, saved, &cancel)?
             }
         };

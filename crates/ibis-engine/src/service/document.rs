@@ -14,6 +14,7 @@
 
 use super::error;
 use super::reading::QuoteFound;
+use super::verification::ConfirmedWork;
 use super::{Cancellation, Engine, State, health, select};
 use crate::request::{ItemSelector, RecordsRequest};
 use ibis_core::citable::CitableFields;
@@ -374,12 +375,16 @@ fn add_live(
     live: Vec<ibis_sources::document::LiveCitation>,
 ) -> HashMap<String, Result<ResolvedKey, Problem>> {
     let mut works = HashMap::new();
-    let mut names: HashMap<Vec<String>, String> = HashMap::new();
+    let mut names: HashMap<(Vec<String>, Option<String>), String> = HashMap::new();
     for cited in live {
         let cites = cited.works.into_iter().map(|work| {
-            let name = names.entry(work.uris).or_insert_with_key(|uris| {
-                let found = state.cited_work(uris.iter().map(String::as_str));
-                let found = found.and_then(|(record, _)| {
+            let held = ConfirmedWork::of(&work.fields.into());
+            let found = state.cited_work(work.uris.iter().map(String::as_str));
+            // Its key may be another work's by now: then this one is missing.
+            let found = found.and_then(|(record, _)| held.still(record).then_some(record).ok_or(Problem::Missing));
+            let missing = found.is_err().then(|| work.title.clone());
+            let name = names.entry((work.uris, missing)).or_insert_with_key(|(uris, _)| {
+                let found = found.and_then(|record| {
                     let found = state.index.snapshot().get(&record.id).ok_or(Problem::Missing)?;
                     resolved(found, true)
                 });
