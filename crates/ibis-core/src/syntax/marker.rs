@@ -72,11 +72,14 @@ fn next(text: &str, at: &mut usize, work: &mut Work<'_>, scan: bool) -> Option<F
                 *at += 1 + text[*at + 1..].chars().next().map_or(0, char::len_utf8);
                 continue;
             }
-            // A link to a note, by other words than its name.
-            '[' if let Some(end) = wiki_alias(&text[*at..], work) => {
-                *at += end;
-                continue;
-            }
+            '[' if text[*at..].starts_with("[[") => match wiki(text, *at, work) {
+                Some(Wiki::Alias(end)) => {
+                    *at = end;
+                    continue;
+                }
+                Some(Wiki::Key(found)) => Some(found),
+                None => None,
+            },
             // `^[…]` is a note, and what it cites stands in its text.
             '[' if text[..*at].ends_with('^') => None,
             '[' => bracket(text, *at, work),
@@ -112,11 +115,33 @@ fn next(text: &str, at: &mut usize, work: &mut Work<'_>, scan: bool) -> Option<F
     None
 }
 
-/// Where `[[note|words]]` at the start of `text` ends.
-fn wiki_alias(text: &str, work: &mut Work<'_>) -> Option<usize> {
-    let inside = text.strip_prefix("[[")?;
+enum Wiki {
+    /// `[[note|words]]` links to a note by other words than its name, up to here.
+    Alias(usize),
+    /// `[[@key]]`, a key as Ibis writes it for a wiki.
+    Key(Found),
+}
+
+fn wiki(text: &str, start: usize, work: &mut Work<'_>) -> Option<Wiki> {
+    let inside = &text[start + 2..];
     let end = work.find(inside, |c| matches!(c, ']' | '[' | '\n'))?;
-    (inside[end..].starts_with("]]") && inside[..end].contains('|')).then_some(2 + end + 2)
+    if !inside[end..].starts_with("]]") {
+        return None;
+    }
+    let after = start + 2 + end + 2;
+    if inside[..end].contains('|') {
+        return Some(Wiki::Alias(after));
+    }
+    match bracket(text, start + 1, work)? {
+        Found::Marker(marker) if matches!(marker.cites.as_slice(), [one] if one.locator.is_none() && one.prefix.is_empty() && one.suffix.is_empty()) => {
+            Some(Wiki::Key(Found::Marker(Marker {
+                start,
+                end: after,
+                ..marker
+            })))
+        }
+        _ => None,
+    }
 }
 
 /// Whether `text` leaves a bracket open.
