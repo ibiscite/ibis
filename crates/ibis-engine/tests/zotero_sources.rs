@@ -1236,9 +1236,15 @@ fn the_library_window_never_waits_for_a_read() {
         assert_eq!(titles.len(), known.len() + 1);
         assert!(titles.contains(&harbour_title));
 
-        // A visit with nothing new in Zotero leaves the rows alone.
-        assert!(window.window(false).0);
-        assert_eq!(window.settled_window(), (false, None, titles.clone()));
+        // A visit with nothing new in Zotero leaves the rows alone. When the window took up
+        // what a read saved before the read reported, the first visit reads it once more.
+        let mut visit = || {
+            assert!(window.window(false).0);
+            let (changed, problem, shown) = window.settled_window();
+            assert_eq!((problem, &shown), (None, &titles));
+            changed
+        };
+        assert!(!visit() || !visit());
 
         // Another source and back again.
         let file = shared.directory.path().join("invented.bib");
