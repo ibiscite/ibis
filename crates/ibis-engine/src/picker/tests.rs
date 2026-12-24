@@ -5123,7 +5123,8 @@ fn a_format_that_cites_by_key_saves_a_missing_one_in_zotero_only_when_asked() {
     assert!(status.fix == Some(PickerFix::SaveCitationKeys));
     assert_eq!(
         notice.text,
-        "\u{201c}Invented lanterns\u{201d} has no citation key. Save vale2024 as its key in Zotero?"
+        "\u{201c}\u{2068}Invented lanterns\u{2069}\u{201d} has no citation key. \
+         Save \u{2068}vale2024invented\u{2069} as its key in Zotero?"
     );
     assert_eq!(notice.command, Some(PickerActionId::SaveCitationKeys));
     assert_eq!(notice.action_label.as_deref(), Some("Save in Zotero"));
@@ -5134,13 +5135,16 @@ fn a_format_that_cites_by_key_saves_a_missing_one_in_zotero_only_when_asked() {
         &engine,
         json!({"intent":"online","command":"save-citation-keys"}),
     );
-    assert_eq!(state.screen.notice.unwrap().text, "Saved in Zotero: vale2024");
+    assert_eq!(
+        state.screen.notice.unwrap().text,
+        "Saved in Zotero: \u{2068}vale2024invented\u{2069}"
+    );
     assert_eq!(
         server.added.lock().unwrap().as_ref().unwrap()["citationKey"],
         "vale2024"
     );
     assert_eq!(state.query, "lanterns");
-    assert_eq!(state.screen.preview.unwrap().text, "[@vale2024]");
+    assert_eq!(state.screen.preview.unwrap().text, "[@vale2024invented]");
 }
 
 #[test]
