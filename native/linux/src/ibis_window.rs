@@ -1469,17 +1469,6 @@ impl Home {
         });
     }
 
-    fn button_row(self: &Rc<Self>, title: &str, run: impl Fn(&Rc<Self>) + 'static) -> adw::ButtonRow {
-        let row = adw::ButtonRow::builder().title(title).use_markup(false).build();
-        let home = Rc::downgrade(self);
-        row.connect_activated(move |_| {
-            if let Some(home) = home.upgrade() {
-                run(&home);
-            }
-        });
-        row
-    }
-
     fn append_exports(menu: &gio::Menu, exports: &[HomeExport], prefix: &str, mut bind: impl FnMut(&str, &HomeExport)) {
         for (index, export) in exports.iter().enumerate() {
             let name = format!("{prefix}-export{index}");
@@ -1509,11 +1498,12 @@ impl Home {
     }
 
     fn library_page(self: &Rc<Self>, model: &HomeModel) {
+        let words = &model.words;
         self.library_section(model);
         if self.library.detail.get() {
             return;
         }
-        let library = adw::PreferencesGroup::new();
+        let library = adw::PreferencesGroup::builder().title(&words.library).build();
         if let Some(action) = gio::Application::default().and_then(|app| app.lookup_action("sync-review")) {
             let review = adw::ActionRow::builder()
                 .title(word("sync-alert-title"))
@@ -1559,11 +1549,15 @@ impl Home {
                     .build();
                 library.add(&row);
             }
-            self.action_rows(&library, &overview.actions);
+            if !overview.actions.is_empty() {
+                library.add(&self.library_tools(&overview.actions));
+            }
         } else {
-            let row = adw::ActionRow::new();
-            row.add_prefix(&gtk::Spinner::builder().spinning(true).build());
-            library.add(&row);
+            library.add(
+                &adw::ActionRow::builder()
+                    .child(&gtk::Spinner::builder().spinning(true).build())
+                    .build(),
+            );
         }
         self.page.append(&library);
         if let Some(review) = self.inline_review(model, None) {
@@ -1606,25 +1600,45 @@ impl Home {
             });
             documents.add(&row);
         }
-        documents.add(&self.button_row(&words.choose_document, |home| home.choose_document()));
+        let choose = button(&words.choose_document, false);
+        choose.set_halign(gtk::Align::Start);
+        choose.set_margin_top(design::GAP_RELATED);
+        self.on_click(&choose, |home| home.choose_document());
+        documents.add(&choose);
         self.page.append(&documents);
+    }
+
+    fn library_tools(self: &Rc<Self>, actions: &[ibis_core::contract::home::HomeAction]) -> adw::WrapBox {
+        let tools = adw::WrapBox::builder()
+            .child_spacing(design::GAP_RELATED)
+            .line_spacing(design::GAP_RELATED)
+            .margin_top(design::GAP_GROUP)
+            .build();
+        for action in actions {
+            tools.append(&self.home_action(action, None));
+        }
+        tools
     }
 
     fn document_section(self: &Rc<Self>, model: &HomeModel, actions: &gio::SimpleActionGroup) {
         let words = &model.words;
-        let group = adw::PreferencesGroup::new();
         if !self.draft.borrow().is_empty() {
-            let share = self.button_row(&words.current_draft, |home| {
+            let share = button(&words.current_draft, false);
+            share.set_tooltip_text(Some(&words.share_pack));
+            share.set_halign(gtk::Align::Start);
+            self.on_click(&share, |home| {
                 let items = home.draft.borrow().clone();
                 home.share_options(HomePackSource::Draft { items }, None);
             });
-            share.set_tooltip_text(Some(&words.share_pack));
-            group.add(&share);
+            self.page.append(&share);
         } else if self.document.borrow().is_none() {
-            group.add(&self.button_row(&words.choose_references, |home| (home.hooks.open_picker)()));
+            let choose = button(&words.choose_references, false);
+            choose.set_halign(gtk::Align::Start);
+            self.on_click(&choose, |home| (home.hooks.open_picker)());
+            self.page.append(&choose);
         }
-        self.page.append(&group);
         if let Some(document) = self.document.borrow().as_ref() {
+            let group = adw::PreferencesGroup::new();
             let row = adw::ActionRow::builder()
                 .title(&document.name)
                 .use_markup(false)
@@ -1632,7 +1646,14 @@ impl Home {
                 .build();
             row.add_prefix(&gtk::Image::from_icon_name("x-office-document-symbolic"));
             group.add(&row);
-            self.action_rows(&group, &document.actions);
+            self.page.append(&group);
+            let line = adw::WrapBox::builder()
+                .child_spacing(design::GAP_RELATED)
+                .line_spacing(design::GAP_RELATED)
+                .build();
+            for action in &document.actions {
+                line.append(&self.home_action(action, None));
+            }
             let reports = self.reports.borrow();
             let tools = reports[slot(HomeSection::ThisDocument)]
                 .as_ref()
@@ -1640,14 +1661,19 @@ impl Home {
                 .filter(|tools| tools.path == document.path);
             if let Some(tools) = tools {
                 if let Some(source) = tools.pack.clone() {
-                    group.add(&self.button_row(&words.share_pack, move |home| {
+                    let share = button(&words.share_pack, false);
+                    self.on_click(&share, move |home| {
                         home.share_options(source.clone(), Some(HomeSection::ThisDocument))
-                    }));
+                    });
+                    line.append(&share);
                 }
-                self.document_tools(model, actions, &group, tools);
-                if !tools.summary.is_empty() {
-                    group.set_description(Some(&tools.summary));
-                }
+                self.document_tools(model, actions, &line, tools);
+            }
+            self.page.append(&line);
+            if let Some(tools) = tools
+                && !tools.summary.is_empty()
+            {
+                self.page.append(&dim(&tools.summary));
             }
         } else {
             self.document_list(model);
@@ -1740,7 +1766,7 @@ impl Home {
             row.add_prefix(&gtk::Image::from_icon_name("accessories-dictionary-symbolic"));
             let group = adw::PreferencesGroup::new();
             group.add(&row);
-            self.action_rows(&group, &overview.actions);
+            group.add(&self.library_tools(&overview.actions));
             self.page.append(&group);
         }
         if let Some(review) = self.inline_review(model, None) {
@@ -1928,12 +1954,7 @@ impl Home {
             group.add(&line);
         }
         if let Some(batch) = state.keep_all.clone() {
-            group.add(&self.button_row(&word("ai-add-keep-all"), move |home| {
-                let change = SystemReferenceChange::ReviewAiAddition {
-                    decision: batch.clone(),
-                };
-                home.read_ai_additions(home.ai_offset.get(), Some(change));
-            }));
+            group.set_header_suffix(Some(&self.addition_button("ai-add-keep-all", move || batch.clone())));
         }
         for entry in &state.unreviewed {
             let row = adw::ActionRow::builder()
@@ -1971,13 +1992,19 @@ impl Home {
             group.add(&row);
         }
         self.page.append(&group);
+        let line = buttons();
         for (offset, text) in [
             (state.previous, "ai-add-review-previous"),
             (state.next, "ai-add-review-next"),
         ] {
             if let Some(offset) = offset {
-                group.add(&self.button_row(&word(text), move |home| home.read_ai_additions(offset, None)));
+                let page = button(&word(text), false);
+                self.on_click(&page, move |home| home.read_ai_additions(offset, None));
+                line.append(&page);
             }
+        }
+        if line.first_child().is_some() {
+            self.page.append(&line);
         }
         if let Some(authorize) = authorize {
             self.page.append(&authorize);

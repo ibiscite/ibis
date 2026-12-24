@@ -154,7 +154,7 @@ impl Selector {
         footer.append(&use_once);
         let choices = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::Browse)
-            .css_classes(["boxed-list"])
+            .css_classes(["navigation-sidebar"])
             .build();
         let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
         list.append(&choices);
@@ -772,29 +772,32 @@ impl Selector {
     fn option(self: &Rc<Self>, entry: &PickerFormatOption) -> gtk::ListBoxRow {
         let id = &entry.id;
         let name = &entry.name;
+        let label = gtk::Label::builder()
+            .label(name)
+            .xalign(0.0)
+            .hexpand(true)
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
+            .build();
         let current = self.format.borrow().as_deref() == Some(id);
         let check = gtk::Image::builder()
             .icon_name("object-select-symbolic")
             .opacity(if current { 1.0 } else { 0.0 })
             .accessible_role(gtk::AccessibleRole::Presentation)
             .build();
-        let option = adw::ActionRow::builder()
-            .title(name)
-            .use_markup(false)
-            .activatable(true)
+        let face = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
+        face.append(&check);
+        face.append(&label);
+        let option = gtk::ListBoxRow::builder()
+            .child(&face)
             .tooltip_text(name)
             .focus_on_click(false)
             .build();
-        option.add_prefix(&check);
-        option
-            .upcast_ref::<gtk::Widget>()
-            .update_property(&[gtk::accessible::Property::Label(name)]);
+        option.update_property(&[gtk::accessible::Property::Label(name)]);
         if current {
-            option
-                .upcast_ref::<gtk::Widget>()
-                .update_property(&[gtk::accessible::Property::Description(&crate::word(
-                    "picker-format-current",
-                ))]);
+            option.update_property(&[gtk::accessible::Property::Description(&crate::word(
+                "picker-format-current",
+            ))]);
         }
         let pin_label = crate::word(if entry.pinned {
             "picker-format-unpin"
@@ -818,8 +821,7 @@ impl Selector {
             self,
             move |_| selector.send(choice.clone(), false)
         ));
-        pin.set_valign(gtk::Align::Center);
-        option.add_suffix(&pin);
+        face.append(&pin);
 
         let pointer = gtk::EventControllerMotion::new();
         pointer.connect_motion(glib::clone!(
@@ -839,7 +841,7 @@ impl Selector {
             }
         ));
         option.add_controller(pointer);
-        option.upcast()
+        option
     }
 
     fn preview_format(&self, id: &str) {
@@ -995,7 +997,6 @@ mod tests {
     fn format_menu_and_preview_ignore_stale_queries_revisions_and_closed_chooser() {
         use ibis_core::contract::picker::PickerFormatOption;
 
-        adw::init().unwrap();
         let search = gtk::Entry::new();
         let selector = Selector::new(&search);
         let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -1057,19 +1058,15 @@ mod tests {
         assert_eq!(selector.preview.text(), "[@invented]");
 
         // A keyboard user can be on the pin when its reply rebuilds this group.
-        let row = selector
+        let pin = selector
             .choices
             .selected_row()
             .unwrap()
-            .downcast::<adw::ActionRow>()
+            .child()
+            .unwrap()
+            .last_child()
             .unwrap();
-        fn pin(widget: &gtk::Widget) -> Option<gtk::Widget> {
-            if widget.is::<gtk::Button>() {
-                return Some(widget.clone());
-            }
-            std::iter::successors(widget.first_child(), |child| child.next_sibling()).find_map(|child| pin(&child))
-        }
-        assert!(pin(row.upcast_ref()).unwrap().grab_focus());
+        assert!(pin.grab_focus());
         assert!(selector.choices.selected_row().unwrap().is_selected());
         selector.find.set_text("zzqxv");
         selector.search_changed();
