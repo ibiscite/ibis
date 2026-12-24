@@ -7,13 +7,14 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 import time
 
 import uno
 from com.sun.star.connection import NoConnectException
 from com.sun.star.document.MacroExecMode import NEVER_EXECUTE
 from com.sun.star.document.UpdateDocMode import NO_UPDATE
+from com.sun.star.lang import DisposedException
 
 
 TEXT = "com.sun.star.text."
@@ -70,11 +71,12 @@ def office(soffice, profile):
     pipe = "ibis_" + secrets.token_hex(16)
     context = uno.getComponentContext()
     resolver = context.ServiceManager.createInstanceWithContext("com.sun.star.bridge.UnoUrlResolver", context)
+    said = TemporaryFile()
     process = subprocess.Popen([
         soffice, "-env:UserInstallation=" + profile,
         "--headless", "--norestore", "--nodefault", "--nofirststartwizard",
         f"--accept=pipe,name={pipe};urp;StarOffice.ServiceManager",
-    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ], stdout=subprocess.DEVNULL, stderr=said)
     desktop = None
     try:
         deadline = time.monotonic() + 60
@@ -88,8 +90,16 @@ def office(soffice, profile):
                 time.sleep(0.1)
         desktop = remote.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", remote)
         yield desktop, remote
+    except DisposedException:
+        # LibreOffice itself ended. What it said is all there is to go on.
+        desktop = None
+        code = process.wait(timeout=20)
+        said.seek(0)
+        print(f"LibreOffice ended with {code}:", said.read()[-8000:].decode(errors="replace"), file=sys.stderr)
+        raise
     finally:
         stop(process, desktop)
+        said.close()
 
 
 def main():

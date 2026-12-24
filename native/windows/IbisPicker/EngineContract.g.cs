@@ -6152,6 +6152,7 @@ public sealed partial record SettingsAiApp(
     [property: JsonPropertyName("activity"), JsonRequired] SettingsAiActivity[] Activity,
     [property: JsonPropertyName("adding_enabled"), JsonRequired] bool AddingEnabled,
     [property: JsonPropertyName("connected"), JsonRequired] bool Connected,
+    [property: JsonPropertyName("highlights_enabled"), JsonRequired] bool HighlightsEnabled,
     [property: JsonPropertyName("id"), JsonRequired] string Id,
     [property: JsonPropertyName("libraries"), JsonRequired] SettingsAiLibrary[] Libraries,
     [property: JsonPropertyName("managed"), JsonRequired] bool Managed,
@@ -6161,6 +6162,7 @@ public sealed partial record SettingsAiApp(
     [property: JsonPropertyName("status"), JsonRequired] string Status,
     [property: JsonPropertyName("action")] SettingsAiAction? Action = null,
     [property: JsonPropertyName("config")] string? Config = null,
+    [property: JsonPropertyName("highlights_grant")] SettingsGrantAttribution? HighlightsGrant = null,
     [property: JsonPropertyName("outputs_grant")] SettingsGrantAttribution? OutputsGrant = null,
     [property: JsonPropertyName("preview")] string? Preview = null,
     [property: JsonPropertyName("search_grant")] SettingsGrantAttribution? SearchGrant = null);
@@ -6214,6 +6216,7 @@ public sealed partial record SettingsAiResult(
     [property: JsonPropertyName("libraries"), JsonRequired] SettingsAiLibrary[] Libraries,
     [property: JsonPropertyName("log_queries"), JsonRequired] bool LogQueries,
     [property: JsonPropertyName("manual_adding"), JsonRequired] bool ManualAdding,
+    [property: JsonPropertyName("manual_highlights"), JsonRequired] bool ManualHighlights,
     [property: JsonPropertyName("off"), JsonRequired] string Off,
     [property: JsonPropertyName("online"), JsonRequired] string Online,
     [property: JsonPropertyName("paused"), JsonRequired] bool Paused,
@@ -6314,6 +6317,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestPauseAi), "pause-ai")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetAiSearch), "set-ai-search")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetAiOutputs), "set-ai-outputs")]
+[JsonDerivedType(typeof(SettingsChangeRequestSetAiHighlights), "set-ai-highlights")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetAiAdding), "set-ai-adding")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetProjectAppend), "set-project-append")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetAttachmentText), "set-attachment-text")]
@@ -6386,6 +6390,9 @@ public sealed partial record SettingsChangeRequestSetAiSearch(
     [property: JsonPropertyName("app"), JsonRequired] string App,
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetAiOutputs(
+    [property: JsonPropertyName("app"), JsonRequired] string App,
+    [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestSetAiHighlights(
     [property: JsonPropertyName("app"), JsonRequired] string App,
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetAiAdding(
