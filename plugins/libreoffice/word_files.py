@@ -2,6 +2,7 @@
 # Drive a private, headless Writer that has the Ibis add-on through opening,
 # changing and saving Word files, and print what each document then holds.
 
+from contextlib import suppress
 import json
 from pathlib import Path
 import re
@@ -253,6 +254,36 @@ def main():
                 step(f"{name} long refreshed", [*told, holds(document)])
                 document.store()
             document.close(True)
+
+            # The window waits for all of a read or a change, and never longer: also when a
+            # step fails, and when something else holds the window.
+            if name == "ibis-notes":
+                document = load(folder / f"{name}.odt")
+                document.RecordChanges = True
+                told, reading = [], []
+                for held in (False, True):
+                    if held:
+                        document.lockControllers()
+                    writer = Writer(document)
+
+                    def fails(*_):
+                        told.append([document.hasControllersLocked(), document.RecordChanges])
+                        if len(told) % 3 == 2:
+                            raise ValueError
+
+                    def reads(fields=writer.each_field):
+                        reading.append(document.hasControllersLocked())
+                        return fields()
+
+                    writer.write, writer.each_field = fails, reads
+                    edits = [{**field, "expect": field["code"]} for field in writer.read()["fields"]]
+                    with suppress(ValueError):
+                        writer.apply(None, edits)
+                    told.append([document.hasControllersLocked(), document.RecordChanges])
+                document.unlockControllers()
+                told.append([document.hasControllersLocked(), document.RecordChanges])
+                step("waits", [told, all(reading)])
+                document.close(True)
 
             # What Ibis itself changes in a Word file goes back into it.
             document = load(path)

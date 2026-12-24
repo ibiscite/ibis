@@ -236,15 +236,31 @@ class Writer:
             self.selection = (view.getText(), view.getStart(), view.getEnd())
 
     @contextmanager
-    def without_tracking(self):
-        record_changes = self.document.RecordChanges
+    def still(self):
+        """The window waits for the last step. Writer would lay out every footnote
+        again after each change, and after an Undo at each text it is asked for."""
+        self.document.lockControllers()
         try:
-            self.document.RecordChanges = False
             yield
         finally:
-            self.document.RecordChanges = record_changes
+            self.document.unlockControllers()
+
+    @contextmanager
+    def changing(self):
+        """Ibis's own changes are not tracked."""
+        record_changes = self.document.RecordChanges
+        with self.still():
+            try:
+                self.document.RecordChanges = False
+                yield
+            finally:
+                self.document.RecordChanges = record_changes
 
     def fields(self):
+        with self.still():
+            return list(self.each_field())
+
+    def each_field(self):
         notes = {}
         for prefix, collection in (("n", self.document.getFootnotes()), ("e", self.document.getEndnotes())):
             for index, note in enumerate(entries(collection), 1):
@@ -328,7 +344,7 @@ class Writer:
             cursor = self.cursor()
         else:
             cursor = self.paragraph_cursor()
-        with self.without_tracking():
+        with self.changing():
             return self.place(cursor, name, bibliography, footnote, heading)
 
     def paragraph_cursor(self):
@@ -472,7 +488,7 @@ class Writer:
         # still in the text would become part of its mark.
         if steps[0]["step"] == "to-note":
             steps = reversed(steps)
-        with self.without_tracking():
+        with self.changing():
             for step in steps:
                 if step["step"] == "to-note":
                     self.to_note(*fields[step["id"]], step["remove"])
@@ -514,7 +530,7 @@ class Writer:
             if field["id"] != id or field["text"] or field["code"] != self.placeholder_name:
                 continue
             text = obj.getAnchor().getText()
-            with self.without_tracking():
+            with self.changing():
                 if obj.supportsService(TEXT + "TextSection"):
                     end = obj.getAnchor().getEnd()
                     obj.dispose()
@@ -539,7 +555,7 @@ class Writer:
 
     def apply(self, prefs, edits):
         self.check()
-        with self.without_tracking():
+        with self.changing():
             fields = {field["id"]: (field, obj) for field, obj in self.fields()}
             for edit in edits:
                 if edit["id"] not in fields or fields[edit["id"]][0]["code"] != edit["expect"]:
