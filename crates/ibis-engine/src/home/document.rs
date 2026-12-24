@@ -369,7 +369,10 @@ impl Work {
             .project_store()
             .and_then(|store| crate::write::manuscript::undo(&store, Path::new(&document.path), token, &self.cancel))
             .map_err(|error| self.words.error(error.into()))?;
-        self.check(document.path, false)
+        // The undo is written, whatever stops the new check.
+        Ok(self
+            .check(document.path, false)
+            .unwrap_or_else(|message| report(message, Vec::new(), None)))
     }
 
     pub(super) fn export_document(

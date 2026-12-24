@@ -540,9 +540,10 @@ impl Work {
             )
             .map_err(unavailable)?;
         }
-        let snapshot = merge::snapshot(&tx, after)?;
+        // A change that cannot be read back is not saved. Nothing after the
+        // commit can fail, so a saved change is never reported as a problem.
+        merge::snapshot(&tx, after)?;
         tx.commit().map_err(unavailable)?;
-        local.publish(snapshot)?;
         Ok(HomeResult::LibraryChanged {
             item: selected,
             message: message(count),
