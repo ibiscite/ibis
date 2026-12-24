@@ -70,7 +70,6 @@ pub fn affix_runs(mut text: &str) -> Option<RichText> {
     Some(runs)
 }
 
-#[cfg(feature = "documents")]
 pub(super) fn read_marker(mut text: &str, start: usize) -> Option<super::marker::Found> {
     use super::marker::{Found, MAX_MARKER_BYTES, Marker, MarkerProblem};
     let mut end = start;
