@@ -133,11 +133,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             .sink { [weak self] _ in self?.screensChanged() }
             .store(in: &preferences)
         store.$appearance.removeDuplicates().sink { [weak self] choice in
-            self?.appearance = switch choice {
-            case .system: nil
-            case .dark: NSAppearance(named: .darkAqua)
-            case .light: NSAppearance(named: .aqua)
-            }
+            self?.appearance = choice.native
         }.store(in: &preferences)
         store.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { self?.followStore() }
