@@ -1,6 +1,6 @@
 import Foundation
 
-/// One desktop subscription for the editor endpoint and AI review menu.
+/// One desktop subscription for the editor endpoint, the AI review menu and project additions.
 @MainActor
 final class EditorRequests {
     private let engine: EngineClient
@@ -15,7 +15,9 @@ final class EditorRequests {
         self.ended = ended
     }
 
-    func start(sync: @escaping @MainActor (Bool) -> Void, additions: @escaping @MainActor (AiAdditionState) -> Void = { _ in }) {
+    func start(sync: @escaping @MainActor (Bool) -> Void,
+               additions: @escaping @MainActor (AiAdditionState) -> Void = { _ in },
+               project: @escaping @MainActor (ProjectAppendUndo?, [ProjectOpenReference], ProjectNotice?) -> Void = { _, _, _ in }) {
         guard task == nil else { return }
         task = Task { [engine, open, ended] in
             var shown: String?
@@ -31,6 +33,7 @@ final class EditorRequests {
                             }
                             if let request, shown == nil, open(request) { shown = request }
                         case let .aiAdditions(state): additions(state)
+                        case let .projectAdditions(notice, open, undo): project(undo, open, notice)
                         case let .syncAttention(needed): sync(needed)
                         default: break
                         }

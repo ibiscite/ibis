@@ -1830,6 +1830,50 @@ fn choosing_another_library_or_closing_discards_a_read_still_loading() {
     shared.server.pause.store(false, Ordering::SeqCst);
 }
 
+/// Ibis on another computer writes the shared file while this one composes.
+#[test]
+fn a_kept_bib_that_changes_while_it_is_composed_is_left_as_it_is() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = folder.path().join("elsewhere.bib");
+    let entries = "@book{Synthetic2026,title={Invented atlas}}\n@book{lake,title={Invented lake}}\n";
+    std::fs::write(&source, entries).unwrap();
+    let other = Engine::new().unwrap().without_file_watches();
+    let open = json!({"action":"open-file","path":source});
+    other
+        .dispatch(Method::Libraries, &open, &Cancellation::default())
+        .unwrap();
+    let theirs = folder.path().join("theirs.bib");
+    assert_eq!(ibis_engine::kept::write(&other, &theirs).error, None);
+
+    let server = fixture::Server::new();
+    let engine = Engine::with_zotero_port(server.port).unwrap();
+    let open = json!({"action":"open-zotero"});
+    engine
+        .dispatch(Method::Libraries, &open, &Cancellation::default())
+        .unwrap();
+    for before in [Some(""), None] {
+        let kept = folder.path().join(format!("kept {}.bib", before.is_some()));
+        if let Some(before) = before {
+            std::fs::write(&kept, before).unwrap();
+        }
+        server.requests.lock().unwrap().clear();
+        // Composing waits for Better BibTeX, which answers once this is let go.
+        let answer = server.better_bibtex_export.lock().unwrap();
+        let outcome = std::thread::scope(|scope| {
+            let writing = scope.spawn(|| ibis_engine::kept::write(&engine, &kept));
+            wait_for_export(&server);
+            std::fs::copy(&theirs, &kept).unwrap();
+            drop(answer);
+            writing.join().unwrap()
+        });
+        assert!(
+            std::fs::read_to_string(&kept).unwrap().contains("@book{lake,"),
+            "{before:?}"
+        );
+        assert_eq!(outcome.error.unwrap().reason, Some(ErrorReason::DestinationChanged));
+    }
+}
+
 #[test]
 fn a_kept_bib_takes_better_bibtexs_own_entries_while_it_answers_and_never_flips_back_silently() {
     let server = fixture::Server::new();
@@ -1916,6 +1960,19 @@ fn a_window_with_an_earlier_read_never_writes_the_kept_bib() {
             assert!(now.contains("Harbour2026"), "a click in the Library window: {now}");
         });
     });
+}
+
+/// Composing waits for Better BibTeX's answer, which a test holds back.
+fn wait_for_export(server: &fixture::Server) {
+    let start = Instant::now();
+    let asked = || {
+        let requests = server.requests.lock();
+        requests.is_ok_and(|lines| lines.iter().any(|line| line.ends_with("item.export")))
+    };
+    while !asked() {
+        assert!(start.elapsed() < Duration::from_secs(10), "nothing was composed");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 #[test]

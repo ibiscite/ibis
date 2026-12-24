@@ -121,6 +121,7 @@ enum ActionId: String, Codable, Hashable, Sendable {
     case pickerDeliver = "picker/deliver"
     case bibRun = "bib/run"
     case pickerProjectUndo = "picker/project-undo"
+    case pickerProjectDecide = "picker/project-decide"
     case settingsRead = "settings/read"
     case settingsChange = "settings/change"
     case settingsAi = "settings/ai"
@@ -476,6 +477,15 @@ enum PickerProjectUndoMethod: PickerRPC {
     typealias Reply = ProjectUndoResult
 }
 
+/// Add what a project's bibliography is missing after all.
+enum PickerProjectDecideMethod: PickerRPC {
+    static let action = ActionId.pickerProjectDecide
+    static let name = action.rawValue
+    static let deadlineMs = 20000
+    typealias Parameters = ProjectDecideRequest
+    typealias Reply = ProjectDecideResult
+}
+
 /// The settings, or the libraries Ibis can find.
 enum SettingsReadMethod: ReconnectableRPC {
     static let action = ActionId.settingsRead
@@ -800,6 +810,9 @@ extension EngineClient {
     func requestPickerProjectUndo(_ request: ProjectUndoRequest) async throws -> ProjectUndoResult {
         try await sendChange(PickerProjectUndoMethod.self, request)
     }
+    func requestPickerProjectDecide(_ request: ProjectDecideRequest) async throws -> ProjectDecideResult {
+        try await sendChange(PickerProjectDecideMethod.self, request)
+    }
     func requestSettingsRead(_ request: SettingsReadRequest) async throws -> SettingsResult {
         try await sendRead(SettingsReadMethod.self, request)
     }
@@ -977,6 +990,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     PickerDeliveryReceiptMethod.self,
     BibRunMethod.self,
     PickerProjectUndoMethod.self,
+    PickerProjectDecideMethod.self,
     SettingsReadMethod.self,
     SettingsWatchMethod.self,
     SettingsChangeMethod.self,
@@ -1783,6 +1797,7 @@ enum Event: Codable, Hashable, Sendable {
     case aiAdditions(state: AiAdditionState)
     case update(result: UpdatesResult)
     case syncAttention(needed: Bool)
+    case projectAdditions(notice: ProjectNotice?, open: [ProjectOpenReference], undo: ProjectAppendUndo?)
     case wordSuggestion(opening: UInt64)
     case job(job: HomeJobState)
     case delivery(ack: DeliveryAck?, outcome: WriteOutcome)
@@ -1805,6 +1820,9 @@ enum Event: Codable, Hashable, Sendable {
         case state = "state"
         case result = "result"
         case needed = "needed"
+        case notice = "notice"
+        case open = "open"
+        case undo = "undo"
         case job = "job"
         case ack = "ack"
         case outcome = "outcome"
@@ -1825,6 +1843,7 @@ enum Event: Codable, Hashable, Sendable {
         case "ai-additions": self = .aiAdditions(state: try container.decode(AiAdditionState.self, forKey: .state))
         case "update": self = .update(result: try container.decode(UpdatesResult.self, forKey: .result))
         case "sync-attention": self = .syncAttention(needed: try container.decode(Bool.self, forKey: .needed))
+        case "project-additions": self = .projectAdditions(notice: try container.decodeIfPresent(ProjectNotice.self, forKey: .notice), open: try container.decode([ProjectOpenReference].self, forKey: .open), undo: try container.decodeIfPresent(ProjectAppendUndo.self, forKey: .undo))
         case "word-suggestion": self = .wordSuggestion(opening: try container.decode(UInt64.self, forKey: .opening))
         case "job": self = .job(job: try container.decode(HomeJobState.self, forKey: .job))
         case "delivery": self = .delivery(ack: try container.decodeIfPresent(DeliveryAck.self, forKey: .ack), outcome: try container.decode(WriteOutcome.self, forKey: .outcome))
@@ -1865,6 +1884,11 @@ enum Event: Codable, Hashable, Sendable {
         case let .syncAttention(needed):
             try container.encode("sync-attention", forKey: .kind)
             try container.encode(needed, forKey: .needed)
+        case let .projectAdditions(notice, open, undo):
+            try container.encode("project-additions", forKey: .kind)
+            try container.encodeIfPresent(notice, forKey: .notice)
+            try container.encode(open, forKey: .open)
+            try container.encodeIfPresent(undo, forKey: .undo)
         case let .wordSuggestion(opening):
             try container.encode("word-suggestion", forKey: .kind)
             try container.encode(opening, forKey: .opening)
@@ -2722,26 +2746,9 @@ struct HomeReport: Codable, Hashable, Sendable {
     let link: String?
     let message: String
     let note: String?
-    let projectAppend: ProjectAppendUndo?
     let saved: String?
     let tools: HomeDocumentTools?
     let undo: HomeUndo?
-
-    enum CodingKeys: String, CodingKey {
-        case actions = "actions"
-        case batch = "batch"
-        case citations = "citations"
-        case files = "files"
-        case findings = "findings"
-        case fixes = "fixes"
-        case link = "link"
-        case message = "message"
-        case note = "note"
-        case projectAppend = "project_append"
-        case saved = "saved"
-        case tools = "tools"
-        case undo = "undo"
-    }
 }
 
 enum HomeResult: Codable, Hashable, Sendable {
@@ -3600,6 +3607,7 @@ enum NoticePrompt: String, Codable, Hashable, Sendable {
     case verifyTip = "verify-tip"
     case fieldTip = "field-tip"
     case crashReport = "crash-report"
+    case projectReference = "project-reference"
 }
 
 enum OnlineService: String, Codable, Hashable, Sendable {
@@ -3941,7 +3949,6 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
     let giveBack: Bool
     let html: String?
     let plan: DeliveryPlan
-    let projectAppend: ProjectAppendUndo?
     let reopen: Bool?
     let rtf: String?
     let text: String
@@ -3953,7 +3960,6 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
         case giveBack = "give_back"
         case html = "html"
         case plan = "plan"
-        case projectAppend = "project_append"
         case reopen = "reopen"
         case rtf = "rtf"
         case text = "text"
@@ -6207,6 +6213,39 @@ struct ProjectAppendUndo: Codable, Hashable, Sendable {
     let project: String
     let title: String
     let token: Fingerprint
+}
+
+struct ProjectDecideRequest: Codable, Hashable, Sendable {
+    let decision: ProjectReferenceDecision
+    let id: Fingerprint
+}
+
+struct ProjectDecideResult: Codable, Hashable, Sendable {
+    let query: String?
+}
+
+struct ProjectNotice: Codable, Hashable, Sendable {
+    let id: UInt64
+    let text: String
+}
+
+struct ProjectOpenReference: Codable, Hashable, Sendable {
+    let actions: [ProjectReferenceAction]
+    let id: Fingerprint
+    let text: String
+    let title: String
+}
+
+struct ProjectReferenceAction: Codable, Hashable, Sendable {
+    let decision: ProjectReferenceDecision
+    let label: String
+}
+
+enum ProjectReferenceDecision: String, Codable, Hashable, Sendable {
+    case tryAgain = "try-again"
+    case add = "add"
+    case dismiss = "dismiss"
+    case openReference = "open-reference"
 }
 
 struct ProjectUndoRequest: Codable, Hashable, Sendable {

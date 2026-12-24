@@ -597,11 +597,6 @@ pub struct PickerDeliverResult {
     /// hold; the text pastes then.
     #[serde(default)]
     pub word: Option<PickerWordCitation>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub project_append: Option<ProjectAppendUndo>,
-    /// Joins the receipt once the shell acknowledges the write.
-    #[serde(skip)]
-    pub project_notice: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -623,6 +618,49 @@ pub struct ProjectUndoRequest {
 pub struct ProjectUndoResult {
     pub undone: bool,
     pub message: String,
+}
+
+/// Cited references that are not in their project's `.bib`, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectOpenReference {
+    /// Names exactly these references and this reason. A decision on what has
+    /// changed since does nothing.
+    pub id: Fingerprint,
+    /// Short enough for a menu.
+    pub title: String,
+    pub text: String,
+    /// The one that solves it comes first, Dismiss last.
+    pub actions: Vec<ProjectReferenceAction>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectReferenceAction {
+    pub decision: ProjectReferenceDecision,
+    pub label: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProjectReferenceDecision {
+    TryAgain,
+    Add,
+    /// Show the cited reference in the picker, to give it another key.
+    OpenReference,
+    Dismiss,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectDecideRequest {
+    pub id: Fingerprint,
+    pub decision: ProjectReferenceDecision,
+}
+
+/// The outcome follows as `project-additions`.
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct ProjectDecideResult {
+    /// Open the picker with this search.
+    pub query: Option<String>,
 }
 
 /// A resolved citation to format in the destination document.
@@ -1755,6 +1793,8 @@ pub enum NoticePrompt {
     /// Ibis quit unexpectedly: the shell names the report in `NoticeContext`
     /// and copies it when this is answered.
     CrashReport,
+    /// Cited references are not in their project's `.bib`: the engine answers.
+    ProjectReference,
     ShorthandTip,
     PageTip,
     AddTip,

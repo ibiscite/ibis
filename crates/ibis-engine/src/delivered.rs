@@ -6,13 +6,12 @@
 //! busy disk a flush can outlast the whole delivery. The journal outlives the
 //! engine and the app. A power cut ends every app that could ask about it.
 
+use crate::private_list::PrivateList;
 use ibis_core::contract::Fingerprint;
 use ibis_core::contract::picker::{DeliveryEffect, DeliveryId, DestinationSend};
 use ibis_core::contract::write::{WriteLookup, WriteOutcome, WriteStatus, WriteTarget};
-use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
 use serde::{Deserialize, Serialize};
-use std::fs;
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -20,10 +19,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub const MAX_KEPT: usize = 64;
 /// A shell that has not heard back by then has told the person already.
 pub const KEPT_FOR: Duration = Duration::from_secs(60 * 60);
-const MAX_BYTES: u64 = 64 * 1024;
-/// A claim waits this long for another process's claim, then refuse the grant.
-const LOCK_WAIT: Duration = Duration::from_secs(2);
-const VERSION: u32 = 2;
+const LIST: PrivateList = PrivateList {
+    version: 2,
+    max_bytes: 64 * 1024,
+    max_entries: MAX_KEPT,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,13 +32,6 @@ struct Entry {
     at_ms: u64,
     settled: bool,
     outcome: WriteOutcome,
-}
-
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct File {
-    version: u32,
-    entries: Vec<Entry>,
 }
 
 /// The deliveries of one profile. Holds no state of its own.
@@ -59,20 +52,16 @@ impl Deliveries {
 
     pub fn contains(&self, id: &DeliveryId) -> bool {
         let operation = String::from(id.clone());
-        read(&self.path).is_ok_and(|file| file.entries.iter().any(|entry| entry.outcome.operation == operation))
+        LIST.read::<Entry>(&self.path)
+            .is_ok_and(|entries| entries.iter().any(|entry| entry.outcome.operation == operation))
     }
 
     /// The native connection's random delivery ID is itself a capability.
     /// A subscriber must additionally present its original session.
     pub(crate) fn lookup(&self, request: &WriteLookup) -> io::Result<Option<WriteOutcome>> {
         let owner = owner(request.session.as_deref());
-        let file = match read(&self.path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        Ok(file
-            .entries
+        let entries: Vec<Entry> = LIST.read(&self.path)?;
+        Ok(entries
             .into_iter()
             .rev()
             .find(|entry| entry.owner == owner && entry.outcome.operation == request.operation)
@@ -94,12 +83,11 @@ impl Deliveries {
     }
 
     pub(crate) fn record(&self, outcome: WriteOutcome, session: Option<&str>, settled: bool) -> io::Result<bool> {
-        self.update(|file| {
+        self.update(|entries| {
             let owner = owner(session);
             // A retry that is refused cannot erase an earlier successful
             // write or Undo. A proposal may progress from unknown to known.
-            for entry in file
-                .entries
+            for entry in entries
                 .iter()
                 .filter(|entry| entry.outcome.operation == outcome.operation)
             {
@@ -111,17 +99,17 @@ impl Deliveries {
             }
             let now = now_ms();
             let oldest = now.saturating_sub(KEPT_FOR.as_millis() as u64);
-            file.entries.retain(|entry| {
+            entries.retain(|entry| {
                 entry.at_ms >= oldest && !(entry.owner == owner && entry.outcome.operation == outcome.operation)
             });
-            file.entries.push(Entry {
+            entries.push(Entry {
                 owner,
                 at_ms: now,
                 settled,
                 outcome,
             });
-            let excess = file.entries.len().saturating_sub(MAX_KEPT);
-            file.entries.drain(..excess);
+            let excess = entries.len().saturating_sub(MAX_KEPT);
+            entries.drain(..excess);
             true
         })
     }
@@ -138,11 +126,6 @@ impl Deliveries {
             session,
             false,
         )
-    }
-
-    /// Save a project receipt before granting a second, independent effect.
-    pub(crate) fn project(&self, id: &DeliveryId, undo: Option<String>) -> io::Result<()> {
-        self.amend(id, false, |o| o.undo = undo).map(drop)
     }
 
     pub(crate) fn finish(&self, id: &DeliveryId, effect: DeliveryEffect) -> io::Result<WriteOutcome> {
@@ -177,9 +160,8 @@ impl Deliveries {
     ) -> io::Result<WriteOutcome> {
         let operation = String::from(id.clone());
         let mut result = None;
-        self.update(|file| {
-            let Some(entry) = file
-                .entries
+        self.update(|entries| {
+            let Some(entry) = entries
                 .iter_mut()
                 .find(|entry| entry.outcome.operation == operation && !entry.settled)
             else {
@@ -193,27 +175,8 @@ impl Deliveries {
         result.ok_or(io::ErrorKind::NotFound.into())
     }
 
-    fn update(&self, change: impl FnOnce(&mut File) -> bool) -> io::Result<bool> {
-        if let Some(directory) = self.path.parent().filter(|directory| !directory.as_os_str().is_empty()) {
-            fs::create_dir_all(directory)?;
-        }
-        let lock = open_private(&self.path.with_extension("json.lock"))?;
-        lock_within(&lock, LOCK_WAIT)?;
-        // Never erase unreadable claims and grant a later replay.
-        let mut file = match read(&self.path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => File::default(),
-            Err(error) => return Err(error),
-        };
-        if !change(&mut file) {
-            return Ok(false);
-        }
-        let json = serde_json::to_string(&File {
-            version: VERSION,
-            entries: file.entries,
-        })?;
-        AtomicFile::new(&self.path, format!("{json}\n").as_bytes())?.replace_unflushed()?;
-        Ok(true)
+    fn update(&self, change: impl FnOnce(&mut Vec<Entry>) -> bool) -> io::Result<bool> {
+        LIST.update(&self.path, change)
     }
 }
 
@@ -221,28 +184,7 @@ fn owner(session: Option<&str>) -> Option<Fingerprint> {
     session.map(|id| Fingerprint::of_bytes(id.as_bytes()))
 }
 
-fn read(path: &Path) -> io::Result<File> {
-    if !fs::symlink_metadata(path)?.is_file() {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    let mut text = String::new();
-    fs::File::open(path)?.take(MAX_BYTES + 1).read_to_string(&mut text)?;
-    if text.len() as u64 > MAX_BYTES {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    // A complete file ends its line. A power cut can leave it blank, zeroed or
-    // cut short, and the next delivery then starts a new one.
-    if !text.ends_with('\n') || text.contains('\0') {
-        return Ok(File::default());
-    }
-    let file: File = serde_json::from_str(&text).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
-    if file.version != VERSION || file.entries.len() > MAX_KEPT {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    Ok(file)
-}
-
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as u64)

@@ -80,6 +80,7 @@ export const deadlineMs = {
   "picker/delivery-receipt": 30000,
   "bib/run": 20000,
   "picker/project-undo": 20000,
+  "picker/project-decide": 20000,
   "settings/read": 10000,
   "settings/watch": 30000,
   "settings/change": 20000,

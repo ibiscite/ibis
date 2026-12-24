@@ -442,6 +442,14 @@ impl Stream {
         })
     }
 
+    /// Returns a search for the picker. Any other outcome comes as a desktop change.
+    pub fn decide_project(
+        &mut self,
+        request: &ibis_core::contract::picker::ProjectDecideRequest,
+    ) -> io::Result<Option<String>> {
+        Ok(self.request_picker_project_decide(request)?.query)
+    }
+
     pub fn ai_additions(&mut self, offset: usize) -> io::Result<AiAdditionState> {
         let reply = self.request_system_action(&SystemActionRequest {
             action: SystemAction::AiAdditions { offset },

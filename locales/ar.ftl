@@ -331,6 +331,43 @@ picker-format-label = تنسيق الاستشهاد
 picker-group-library = المجموعة { $id }
 picker-project-undo = تراجع عن إلحاق قائمة المراجع لـ { $project }
 picker-project-undone = استُعيدت قائمة المراجع لـ { $project }.
+picker-project-missing =
+    { $count ->
+        [zero] لم يُضف «{ $title }» بعد إلى قائمة المراجع لـ { $project }.
+        [one] لم يُضف بعد «{ $title }» ومرجع آخر إلى قائمة المراجع لـ { $project }.
+        [two] لم يُضف بعد «{ $title }» ومرجعان آخران إلى قائمة المراجع لـ { $project }.
+        [few] لم يُضف بعد «{ $title }» و{ $count } مراجع أخرى إلى قائمة المراجع لـ { $project }.
+        [many] لم يُضف بعد «{ $title }» و{ $count } مرجعًا آخر إلى قائمة المراجع لـ { $project }.
+       *[other] لم يُضف بعد «{ $title }» و{ $count } مرجع آخر إلى قائمة المراجع لـ { $project }.
+    }
+picker-project-unconfirmed =
+    { $count ->
+        [zero] تعذّر على Ibis التأكد من وصول الاستشهاد، لذلك لم يُضف «{ $title }» إلى قائمة المراجع لـ { $project }.
+        [one] تعذّر على Ibis التأكد من وصول الاستشهاد، لذلك لم يُضف «{ $title }» ومرجع آخر إلى قائمة المراجع لـ { $project }.
+        [two] تعذّر على Ibis التأكد من وصول الاستشهاد، لذلك لم يُضف «{ $title }» ومرجعان آخران إلى قائمة المراجع لـ { $project }.
+        [few] تعذّر على Ibis التأكد من وصول الاستشهاد، لذلك لم يُضف «{ $title }» و{ $count } مراجع أخرى إلى قائمة المراجع لـ { $project }.
+        [many] تعذّر على Ibis التأكد من وصول الاستشهاد، لذلك لم يُضف «{ $title }» و{ $count } مرجعًا آخر إلى قائمة المراجع لـ { $project }.
+       *[other] تعذّر على Ibis التأكد من وصول الاستشهاد، لذلك لم يُضف «{ $title }» و{ $count } مرجع آخر إلى قائمة المراجع لـ { $project }.
+    }
+picker-project-added =
+    { $count ->
+        [zero] أُضيف «{ $title }» إلى قائمة المراجع لـ { $project }.
+        [one] أُضيف «{ $title }» ومرجع آخر إلى قائمة المراجع لـ { $project }.
+        [two] أُضيف «{ $title }» ومرجعان آخران إلى قائمة المراجع لـ { $project }.
+        [few] أُضيف «{ $title }» و{ $count } مراجع أخرى إلى قائمة المراجع لـ { $project }.
+        [many] أُضيف «{ $title }» و{ $count } مرجعًا آخر إلى قائمة المراجع لـ { $project }.
+       *[other] أُضيف «{ $title }» و{ $count } مرجع آخر إلى قائمة المراجع لـ { $project }.
+    }
+picker-project-clash = في قائمة المراجع لـ { $project }، يشير { $key } في نصك الآن إلى «{ $other }» وليس إلى «{ $title }». لم يُضف شيء. امنح «{ $title }» مفتاح استشهاد آخر، ثم استشهد به من جديد.
+picker-project-moved =
+    { $count ->
+        [zero] لم يعد { $project } يستخدم قائمة المراجع التي كانت له عندما استشهدت بـ «{ $title }»، لذلك لم يُضف.
+        [one] لم يعد { $project } يستخدم قائمة المراجع التي كانت له عندما استشهدت بـ «{ $title }» ومرجع آخر، لذلك لم يُضافا.
+        [two] لم يعد { $project } يستخدم قائمة المراجع التي كانت له عندما استشهدت بـ «{ $title }» ومرجعين آخرين، لذلك لم تُضف.
+        [few] لم يعد { $project } يستخدم قائمة المراجع التي كانت له عندما استشهدت بـ «{ $title }» و{ $count } مراجع أخرى، لذلك لم تُضف.
+        [many] لم يعد { $project } يستخدم قائمة المراجع التي كانت له عندما استشهدت بـ «{ $title }» و{ $count } مرجعًا آخر، لذلك لم تُضف.
+       *[other] لم يعد { $project } يستخدم قائمة المراجع التي كانت له عندما استشهدت بـ «{ $title }» و{ $count } مرجع آخر، لذلك لم تُضف.
+    }
 picker-editor-waiting = يُستشهد لمحررك بتنسيق { $format }. يلغي Esc.
 picker-delivery-editor = المحرر
 picker-find-source-unnamed = ابحث…
@@ -2385,7 +2422,6 @@ app-library-zotero-try-again = تعذّرت قراءة Zotero للتو؛ حاو�
 # $error is one of the sentences above.
 # $name is the library’s name; $error is one of the sentences above.
 app-library-not-refreshed = تعذّر تحديث المكتبة؛ تُبقى آخر المراجع المحمّلة.
-app-command-snapshot-changed = تغيّرت المكتبة. ابحث مجددًا.
 app-command-shared-citation-key = مفتاح الاستشهاد `{ $key }` يخص أكثر من مرجع
 app-command-citation-too-large = في هذا الاستشهاد نص كثير جدًا. اختصر حقوله أو أزل بعض المراجع.
 app-failure-find-zotero = تعذّر التحقق من Zotero.
@@ -2394,9 +2430,6 @@ app-project-error-duplicate-name = يحمل مشروع آخر هذا الاسم 
 app-project-error-not-found = لم يعد ذلك المشروع متاحًا. اختر مشروعًا مجددًا.
 app-project-error-too-many = يستطيع Ibis تذكّر 64 مشروعًا كحد أقصى. أزل مشروعًا قبل إضافة آخر.
 app-project-error-invalid = تعريفات المشاريع غير صالحة. تحقّق من الإعدادات.
-app-project-error-changed = تغيّر المشروع أو الوجهة. افتح قائمة التنسيق مجددًا.
-app-project-error-editor = يختار طلب المحرر هذا ناتجه بنفسه. أنهِه قبل تغيير المشاريع.
-app-project-error-output = تنسيق هذا المشروع غير متاح في المنتقي. اختر تنسيقًا آخر.
 app-settings-error-unreadable = تعذّرت قراءة ملف الإعدادات أو حفظه.
 app-settings-error-newer = كتب إصدار أحدث من Ibis الإعدادات. حدّث Ibis قبل تغييرها.
 app-settings-error-read-only = الإعدادات للقراءة فقط. اجعل ملف الإعدادات قابلًا للكتابة قبل إعادة المحاولة.

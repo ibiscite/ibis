@@ -197,30 +197,41 @@ impl ProjectRead {
     /// Read `path`. An unchanged file is not parsed again, so opening the
     /// picker stays cheap; `previous` is used for nothing else.
     pub fn read(path: &Path, previous: Option<&Self>) -> Self {
+        Self::read_text(path, previous).0
+    }
+
+    /// [`Self::read`] with the text the keys were read from, for a write that
+    /// must start from exactly that text.
+    pub fn read_text(path: &Path, previous: Option<&Self>) -> (Self, Option<Arc<String>>) {
         let previous = previous.filter(|read| read.path.as_deref() == Some(path));
         // The owner of this read waits on it, so no failure may leave it waiting.
         let read = panic_guard::attempt(|| Self::observe(path, previous)).unwrap_or(Err(ProjectProblem::Unavailable));
-        let (read, problem) = match read {
-            Ok(read) => (Some(read), None),
-            Err(problem) => (None, Some(problem)),
+        let (read, text, problem) = match read {
+            Ok((read, text)) => (Some(read), Some(text), None),
+            Err(problem) => (None, None, Some(problem)),
         };
-        Self {
+        let read = Self {
             read,
             problem,
             path: Some(path.to_path_buf()),
-        }
+        };
+        (read, text)
     }
 
-    fn observe(path: &Path, previous: Option<&Self>) -> Result<Arc<ProjectBibliography>, ProjectProblem> {
+    fn observe(
+        path: &Path,
+        previous: Option<&Self>,
+    ) -> Result<(Arc<ProjectBibliography>, Arc<String>), ProjectProblem> {
+        ibis_os::atomic_file::slow_disk(path);
         let text = observed_text(path)?;
         let seen = digest(&text);
         if let Some(same) = previous
             .and_then(|previous| previous.read.clone())
             .filter(|read| read.digest == seen)
         {
-            return Ok(same);
+            return Ok((same, text));
         }
-        ProjectBibliography::from_text(path, &text).map(Arc::new)
+        ProjectBibliography::from_text(path, &text).map(|read| (Arc::new(read), text))
     }
 
     /// Whether every answer stays the same, so nobody needs to ask again.
@@ -265,16 +276,16 @@ impl ProjectRead {
         self.read.as_ref().is_some_and(|read| read.complete())
     }
 
-    /// The file's entry for `key` names a different work: both it and the
-    /// library's record carry a valid DOI, and the two differ. Damage
-    /// elsewhere in the file does not hide this.
+    /// The file gives `key` to another work. Damage elsewhere in it does not
+    /// hide this.
     pub fn conflicts(&self, key: &str, library: &Record) -> bool {
-        self.read
-            .as_ref()
-            .and_then(|read| read.records.get(key))
-            .and_then(doi)
-            .zip(doi(library))
-            .is_some_and(|(project, library)| project != library)
+        self.record(key)
+            .is_some_and(|project| other_doi(project, library) == Some(true))
+    }
+
+    /// The file's own entry for `key`.
+    pub fn record(&self, key: &str) -> Option<&Record> {
+        self.read.as_ref()?.records.get(key)
     }
 
     /// `library` is the record the key came from, when it has one.
@@ -283,6 +294,23 @@ impl ProjectRead {
             .as_ref()
             .map_or(KeyCheck::CouldNotCheck, |read| read.check(key, library))
     }
+}
+
+/// Whether two references under one key have different DOIs; None without
+/// both. Only this is sure enough to refuse a citation.
+pub fn other_doi(one: &Record, other: &Record) -> Option<bool> {
+    Some(doi(one)? != doi(other)?)
+}
+
+/// The rule for a write and for a warning. Without two DOIs the titles must
+/// have little in common: a subtitle, an article or a correction is not another
+/// work. A translated title looks like one, so this never refuses a citation.
+pub fn another_work(one: &Record, other: &Record) -> bool {
+    other_doi(one, other).unwrap_or_else(|| {
+        field(one, "title")
+            .zip(field(other, "title"))
+            .is_some_and(|(one, other)| unrelated(&one, &other))
+    })
 }
 
 fn doi(record: &Record) -> Option<String> {
@@ -325,6 +353,36 @@ fn field(record: &Record, name: &str) -> Option<String> {
         .as_str()
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
+}
+
+/// Two titles share at most half of the shorter one's words.
+fn unrelated(one: &str, other: &str) -> bool {
+    let (whole, part) = (plain(one), plain(other));
+    if whole.is_empty() || part.is_empty() || whole.starts_with(&part) || part.starts_with(&whole) {
+        return false;
+    }
+    let (one, other) = (words(one), words(other));
+    let shared = one.intersection(&other).count();
+    shared * 2 <= one.len().min(other.len())
+}
+
+/// A title's words, without the short ones any two titles share.
+fn words(title: &str) -> std::collections::BTreeSet<String> {
+    let title = strip_markup(title).to_lowercase();
+    let all = || {
+        title
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+    };
+    let long: std::collections::BTreeSet<_> = all()
+        .filter(|word| word.chars().count() > 3)
+        .map(str::to_owned)
+        .collect();
+    if long.is_empty() {
+        all().map(str::to_owned).collect()
+    } else {
+        long
+    }
 }
 
 /// Letters and digits only, so case, punctuation and markup never disagree.

@@ -230,12 +230,22 @@ pub fn create_numbered(path: &Path, suffix: &str) -> io::Result<(PathBuf, File)>
     Err(io::ErrorKind::AlreadyExists.into())
 }
 
-/// Tests name a file in `IBIS_TEST_SLOW_DISK`; flushing it then takes as long
-/// as on a busy disk. Release builds have no such switch.
-fn slow_disk(path: &Path) {
+/// Tests name a file in `IBIS_TEST_SLOW_DISK`; flushing it, or reading it as a
+/// project's bibliography, then takes as long as on a busy disk or in a cloud
+/// folder. Release builds have no such switch.
+pub fn slow_disk(path: &Path) {
     if cfg!(debug_assertions) && std::env::var_os("IBIS_TEST_SLOW_DISK").is_some_and(|name| path.ends_with(name)) {
         std::thread::sleep(std::time::Duration::from_secs(3));
     }
+}
+
+/// Wait until the disk holds the file as it is now, for a writer that used
+/// [`AtomicFile::replace_unflushed`]. Others may read and replace it meanwhile.
+pub fn store(path: &Path) -> io::Result<()> {
+    slow_disk(path);
+    fs::OpenOptions::new().write(true).open(path)?.sync_all()?;
+    sync_directory(path);
+    Ok(())
 }
 
 /// Best effort directory flush: the file is already committed. Windows journals

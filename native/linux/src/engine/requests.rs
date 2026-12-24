@@ -64,6 +64,9 @@ impl Stream {
     pub fn request_picker_project_undo(&mut self, params: &<ProjectUndo as ShellRow>::Params) -> io::Result<<ProjectUndo as ShellRow>::Result> {
         self.call::<ProjectUndo>(params)
     }
+    pub fn request_picker_project_decide(&mut self, params: &<ProjectDecide as ShellRow>::Params) -> io::Result<<ProjectDecide as ShellRow>::Result> {
+        self.call::<ProjectDecide>(params)
+    }
     pub fn request_settings_read(&mut self, params: &<SettingsRead as ShellRow>::Params) -> io::Result<<SettingsRead as ShellRow>::Result> {
         self.call::<SettingsRead>(params)
     }

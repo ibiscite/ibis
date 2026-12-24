@@ -541,12 +541,6 @@ public sealed partial class PickerWindow
         return DefSubclassProc(hwnd, message, key, data);
     }
 
-    private void RememberAppend(ProjectAppendUndo? append)
-    {
-        if (append is not null && notificationArea is { } tray)
-            tray.ProjectAppend = append;
-    }
-
     private async Task RefreshTrayAsync(PickerEngine client, NotificationArea tray)
     {
         var token = closing.Token;
@@ -628,13 +622,16 @@ public sealed partial class PickerWindow
                 break;
             case NotificationArea.Command.UndoProjectAppend:
                 if (selection.Append is { } append && notificationArea?.ProjectAppend == append)
-                    RunTrayChange(async client =>
-                    {
-                        var result = await client.UndoProjectAppendAsync(append, closing.Token);
-                        if (notificationArea?.ProjectAppend == append)
-                            notificationArea.ProjectAppend = null;
-                        return result.Message;
-                    });
+                    RunTrayChange(async client => (await client.UndoProjectAppendAsync(append, closing.Token)).Message);
+                break;
+            case NotificationArea.Command.DecideProject when selection.Decide is { } decide:
+                // Adding answers with a notice of its own.
+                RunTrayChange(async client =>
+                {
+                    if ((await client.PickerProjectDecideAsync(decide, closing.Token)).Query is { } query)
+                        await ShowReference(client, query);
+                    return null;
+                });
                 break;
             case NotificationArea.Command.PausePaste:
             case NotificationArea.Command.ResumePaste:

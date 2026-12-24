@@ -578,6 +578,7 @@ struct Delivered {
     identity: Option<String>,
     name: Option<String>,
     document: Option<PickerHistoryDocument>,
+    owed: Option<crate::additions::Owed>,
 }
 
 /// One shell's picker session and the settings profile it reads.
@@ -1142,6 +1143,7 @@ impl<'a> Connection<'a> {
                     self.editor_listener = Some(self.editors.attach(&changes));
                     owner.updates.listen(&owner, &changes);
                     owner.sync.listen(&changes);
+                    owner.additions.listen(&changes, self.language);
                 }
                 self.session.wake = Some(self.services.wake_changes.clone());
                 self.preview.subscribe(self.services.wake_changes.clone());
@@ -1172,14 +1174,23 @@ impl<'a> Connection<'a> {
                     let outcome = crate::delivered::Deliveries::beside(&self.settings)
                         .finish(id, request.effect)
                         .map_err(|_| ErrorCode::SourceUnavailable)?;
-                    let ack = if let Some((_, delivered)) = self.pending.take() {
+                    let ack = if let Some((_, mut delivered)) = self.pending.take() {
+                        let owed = delivered.owed.take();
                         match request.effect {
-                            DeliveryEffect::WriteFailed {} => self.session.forget_preview(),
+                            DeliveryEffect::WriteFailed {} => {
+                                if let Some(owed) = owed {
+                                    owed.failed();
+                                }
+                                self.session.forget_preview();
+                            }
                             DeliveryEffect::Unknown { .. } => {
                                 self.session.delivery_closed();
                                 self.keep();
                             }
                             _ => {
+                                if let Some(owed) = owed {
+                                    owed.arrived();
+                                }
                                 self.record_delivery(delivered);
                                 self.session.delivery_closed();
                                 self.keep();
@@ -1194,8 +1205,8 @@ impl<'a> Connection<'a> {
                     }
                 }
                 let grant = self.last_delivery.take().ok_or(ErrorCode::BadInput)?;
-                let (mut receipt, project_notice) = grant.finish(request, &self.owner().view().settings.portable);
-                self.session.set_receipt(&mut receipt, project_notice);
+                let receipt = grant.finish(request, &self.owner().view().settings.portable);
+                self.session.set_receipt(&receipt);
                 Ok(receipt)
             }),
             ShellMethod::Bib => answer::<shell_methods::Bib>(params, |request| {
@@ -1216,6 +1227,9 @@ impl<'a> Connection<'a> {
                     crate::write::bib::undo(&store, &target.path, &request.token, &Cancellation::default())
                 });
                 let undone = result.is_ok();
+                if undone {
+                    self.owner().additions.undone(&request.token);
+                }
                 let mutation = match &result {
                     Ok(()) => crate::ProjectMutation::Undone,
                     Err(error) => crate::ProjectMutation::Refused {
@@ -1241,6 +1255,11 @@ impl<'a> Connection<'a> {
                     }
                 };
                 Ok(ProjectUndoResult { undone, message })
+            }),
+            ShellMethod::ProjectDecide => answer::<shell_methods::ProjectDecide>(params, |request| {
+                Ok(ProjectDecideResult {
+                    query: self.owner().additions.decide(&request.id, request.decision)?,
+                })
             }),
             ShellMethod::Open => answer::<shell_methods::Open>(params, |request| {
                 if let Some(changes) = &self.changes {
@@ -1603,25 +1622,32 @@ impl<'a> Connection<'a> {
         Ok(Turned::Reply(result.map_err(|error| self.refusal(error))))
     }
 
-    /// Only from the library chosen in Settings now, whole: never from a file
-    /// opened for one citation, from the library this window showed before
-    /// another was chosen, nor while the chosen one could not be opened.
+    /// Whole or not at all: never while the library could not be opened. That
+    /// it is the one Settings choose is asked when the file is written.
     fn keep_bib(&self) {
-        let saved = self.owner().view();
-        let Ok(settings) = saved.cites() else { return };
-        let Some(file) = settings.device.kept_bib.as_deref() else {
+        let Some(file) = self.owner().view().settings.device.kept_bib.clone() else {
             return;
         };
-        let chosen = match &self.selection {
-            Some(selection) => selection.is_chosen(settings),
-            None => settings.chosen().is_none() && self.checked.is_none() && self.session.has_library(),
+        let whole = match &self.selection {
+            Some(selection) => !selection.explicit,
+            None => self.checked.is_none() && self.session.has_library(),
         };
-        if chosen
+        if whole
             && self.retained_failure.is_none()
             && let Some(looked) = self.looked_at_source()
-            && let Ok(library) = serde_json::to_string(&self.selection)
         {
-            crate::kept::check(&self.engine, &library, file, looked);
+            let (selection, settings, kept) = (self.selection.clone(), self.settings.clone(), file.clone());
+            let chosen = move || {
+                let saved = settings::load(&settings);
+                saved.cites().is_ok_and(|saved| {
+                    saved.device.kept_bib.as_ref() == Some(&kept)
+                        && match &selection {
+                            Some(selection) => selection.is_chosen(saved),
+                            None => saved.chosen().is_none(),
+                        }
+                })
+            };
+            crate::kept::check(&self.engine, &file, looked, Box::new(chosen));
         }
     }
 
@@ -2276,6 +2302,8 @@ impl<'a> Connection<'a> {
         );
         if let Some(revision) = completing {
             result.revision = revision;
+        } else {
+            self.learn_project();
         }
         let ready = result
             .libraries
@@ -2300,7 +2328,11 @@ impl<'a> Connection<'a> {
             self.keep();
         }
         self.session.assistant_notice = self.assistant_notice();
-        if self.session.has_remark() || self.session.assistant_notice.is_some() {
+        self.show_project_reference();
+        if self.session.has_remark()
+            || self.session.assistant_notice.is_some()
+            || self.session.project_reference.is_some()
+        {
             let mut refreshed = self.session.state(&self.engine);
             refreshed.deliver = result.state.deliver.take();
             result.state = refreshed;
@@ -2474,6 +2506,14 @@ impl<'a> Connection<'a> {
         let crash_report = self.session.notice_crash_report();
         if let PickerIntent::NoticeFeedback {
             opening,
+            prompt: NoticePrompt::ProjectReference,
+            feedback,
+        } = intent
+        {
+            return self.decide_project_reference(opening, feedback);
+        }
+        if let PickerIntent::NoticeFeedback {
+            opening,
             prompt,
             feedback,
         } = &intent
@@ -2528,6 +2568,7 @@ impl<'a> Connection<'a> {
             _ => None,
         };
         self.session.assistant_notice = if dismissing { None } else { self.assistant_notice() };
+        self.show_project_reference();
         let state = match intent {
             Some(PickerIntent::ReopenLast) => self
                 .history()
@@ -2562,6 +2603,35 @@ impl<'a> Connection<'a> {
         }
         self.keep();
         Ok(state)
+    }
+
+    fn show_project_reference(&mut self) {
+        let project = self.session.scope().and_then(|scope| scope.project.clone());
+        self.session.project_reference = self.owner().additions.open(project.as_deref());
+    }
+
+    /// The person answered or dismissed the notice about a cited reference
+    /// that is not in its project's `.bib`.
+    fn decide_project_reference(&mut self, opening: u64, feedback: NoticeFeedback) -> Result<PickerState, EngineError> {
+        if !matches!(feedback, NoticeFeedback::Shown) {
+            if !self
+                .session
+                .accepts_notice_feedback(opening, NoticePrompt::ProjectReference, feedback)
+            {
+                return Err(ErrorCode::BadInput.into());
+            }
+            if let Some(shown) = self.session.project_reference.take() {
+                let decision = match shown.actions.first() {
+                    Some(first) if matches!(feedback, NoticeFeedback::Answered) => first.decision,
+                    _ => ProjectReferenceDecision::Dismiss,
+                };
+                if let Some(query) = self.owner().additions.decide(&shown.id, decision)? {
+                    return self.act(PickerIntent::Type { query });
+                }
+            }
+        }
+        self.show_project_reference();
+        Ok(self.session.state(&self.engine))
     }
 
     fn assistant_notice(&self) -> Option<PickerNotice> {
@@ -2749,8 +2819,22 @@ impl<'a> Connection<'a> {
             self.engine.citations().invalidate(SessionId::PICKER);
         }
         let state = self.session.set_scope(&self.engine, scope);
+        self.learn_project();
         self.keep();
         state
+    }
+
+    /// Have the project's keys ready before a citation needs them.
+    fn learn_project(&self) {
+        let owner = self.owner();
+        let loaded = owner.view();
+        if let Some(name) = self.session.scope().and_then(|scope| scope.project.as_deref())
+            && let Ok(saved) = loaded.cites()
+            && let Ok(writing) = settings::writings::find(saved, name)
+            && let Some(path) = &writing.bibliography
+        {
+            owner.additions.learn(path);
+        }
     }
 
     fn format_choices(&self, pinned: &[String]) -> super::format_scope::PickerFormatChoices {
@@ -2945,11 +3029,13 @@ impl<'a> Connection<'a> {
             .cloned()
             .and_then(|list| list.epoch().map(|epoch| (list, epoch)));
         let target_label = session.delivery_target();
+        let owner = self.owner();
         let delivered = delivery::deliver(
             &self.engine,
             &self.settings,
             request,
             delivery::Context {
+                additions: &owner.additions,
                 session: self.changes.as_ref().map(|changes| changes.session()),
                 until,
                 system: crate::SYSTEM,
@@ -3015,7 +3101,6 @@ impl<'a> Connection<'a> {
                     id: delivery.clone(),
                     expected: delivery::Expected::from_grant(&result, accepted),
                     text: result.text.clone(),
-                    project_notice: result.project_notice,
                     target_label: result.plan.target_label,
                     language: self.language,
                 });
@@ -3030,7 +3115,7 @@ impl<'a> Connection<'a> {
             },
         );
         if let Some(changes) = &self.changes
-            && let Ok((Ok(ack), _)) = &delivered
+            && let Ok(delivery::Delivered { ack: Ok(ack), .. }) = &delivered
             && let Ok(Some(outcome)) =
                 crate::delivered::Deliveries::beside(&self.settings).lookup(&ibis_core::contract::write::WriteLookup {
                     operation: delivery.clone().into(),
@@ -3044,15 +3129,19 @@ impl<'a> Connection<'a> {
             self.end_editor_delivery();
         }
         match delivered {
-            Ok((completed, _)) if for_editor => {
-                if completed? == DeliveryAck::Written {
+            Ok(delivered) if for_editor => {
+                if delivered.ack? == DeliveryAck::Written {
                     self.session.delivery_closed();
                     Ok(Turned::Reply(Ok(Value::Bool(true))))
                 } else {
                     refuse(self, ErrorCode::Cancelled.into())
                 }
             }
-            Ok((copied, items)) => {
+            Ok(delivery::Delivered {
+                ack: copied,
+                items,
+                owed,
+            }) => {
                 // A paste granted but never acknowledged may have happened:
                 // it is not offered again after a restart.
                 if pasting && copied.is_err() {
@@ -3085,6 +3174,7 @@ impl<'a> Connection<'a> {
                         identity: self.target_identity.clone(),
                         name: self.session.captured_name().map(str::to_owned),
                         document: self.history_document.clone(),
+                        owed,
                     };
                     if ack == DeliveryAck::Held {
                         self.pending = Some((
@@ -3122,6 +3212,7 @@ impl<'a> Connection<'a> {
             identity,
             name,
             document,
+            owed: _,
         } = delivered;
         let settings = self.settings.clone();
         if citation.is_some() && !items.iter().any(|item| item.library == crate::online::lookup_library()) {

@@ -450,17 +450,26 @@ impl PickerApplication {
                     }
                     tray::Action::UndoProjectAppend(append) => {
                         glib::spawn_future_local(async move {
-                            let request = append.clone();
-                            let message = match engine::system_call(move |stream| stream.undo_project(&request)).await {
-                                Ok(result) => {
-                                    tray::clear_append(&append);
-                                    result.message
-                                }
+                            let message = match engine::system_call(move |stream| stream.undo_project(&append)).await {
+                                Ok(result) => result.message,
                                 Err(message) => message,
                             };
                             let notice = gio::Notification::new(&word("picker-native-app"));
                             notice.set_body(Some(&message));
                             app.send_notification(Some("project-undo"), &notice);
+                        });
+                    }
+                    tray::Action::DecideProject(request) => {
+                        glib::spawn_future_local(async move {
+                            match engine::system_call(move |stream| stream.decide_project(&request)).await {
+                                Ok(Some(query)) => system_search::open(query, None),
+                                Ok(None) => {}
+                                Err(message) => {
+                                    let notice = gio::Notification::new(&word("picker-native-app"));
+                                    notice.set_body(Some(&message));
+                                    app.send_notification(Some("project-additions"), &notice);
+                                }
+                            }
                         });
                     }
                     tray::Action::PauseAi(paused) => {
@@ -869,6 +878,7 @@ impl PickerApplication {
             let mut shown = None;
             let mut told = None;
             let mut sync_pending = false;
+            let mut noticed = 0;
             while owner.upgrade().is_some() {
                 let connected = gio::spawn_blocking(|| {
                     let (process, mut stream) = Process::start_picker()?;
@@ -914,6 +924,15 @@ impl PickerApplication {
                                         settings.refresh_sync();
                                     }
                                     sync_pending = needed;
+                                }
+                                Event::ProjectAdditions { undo, open, notice } => {
+                                    if let Some(notice) = notice.filter(|notice| notice.id > noticed) {
+                                        noticed = notice.id;
+                                        let alert = gio::Notification::new(&word("picker-native-app"));
+                                        alert.set_body(Some(&notice.text));
+                                        app.send_notification(Some("project-additions"), &alert);
+                                    }
+                                    tray::set_project_additions(undo, open);
                                 }
                                 Event::Update { result } => settings::updates::changed(&app, &result, &mut told),
                                 _ => {}
@@ -4328,9 +4347,6 @@ impl Picker {
                     let sent = grant.destination_send.is_some();
                     let accepted = copied || current && grant.plan.action == DeliveryAction::SendToEditor;
                     if accepted || sent {
-                        if let Some(append) = grant.project_append {
-                            tray::set_append(append);
-                        }
                         // The tray's recent citations and Cited follow the delivery.
                         picker.enqueue(Input::ReadSettings);
                         let _ = picker.search.activate_action("app.cited-changed", None);
@@ -4883,7 +4899,8 @@ impl Picker {
                 .filter(|action| choose.is_none_or(|choose| choose.id != action.id))
                 // An identifier with no match offers to cite it at once.
                 .chain(
-                    (state.screen.no_match_actions.iter()).filter(|action| offered.iter().all(|other| other.id != action.id)),
+                    (state.screen.no_match_actions.iter())
+                        .filter(|action| offered.iter().all(|other| other.id != action.id)),
                 );
             for (button, slot) in self.empty_others.iter().zip(&self.empty_other_actions) {
                 let other = others.next();

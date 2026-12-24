@@ -81,6 +81,8 @@ pub(super) struct Registry {
     /// nothing to another engine and stays with this one.
     refreshed: Option<u64>,
     observed: Option<import::Observation>,
+    /// A save known to hold something else than what is shown here.
+    behind: Option<(u64, Weak<SnapshotIndex>)>,
 }
 
 struct Slot {

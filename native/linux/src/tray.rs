@@ -1,5 +1,8 @@
 //! Export the desktop's standard tray item and its menu, laid out as the Mac's menu bar menu.
-use ibis_core::contract::picker::{ProjectAppendUndo, RecentCopy, TrayLibrary, TrayLibraryCommand, TrayPaste};
+use ibis_core::contract::picker::{
+    ProjectAppendUndo, ProjectDecideRequest, ProjectOpenReference, RecentCopy, TrayLibrary, TrayLibraryCommand,
+    TrayPaste,
+};
 use ibis_core::contract::settings::SettingsResult;
 use ibis_core::contract::system_actions::{AiAdditionState, RecentAction};
 use std::collections::HashMap;
@@ -37,6 +40,7 @@ pub enum Action {
     AllowPaste,
     PausePaste(bool),
     UndoProjectAppend(ProjectAppendUndo),
+    DecideProject(ProjectDecideRequest),
     /// Copy one of the recent citations again.
     CopyRecent(RecentAction),
     OpenPreview,
@@ -64,6 +68,8 @@ struct State {
     paste: Option<TrayPaste>,
     granted: bool,
     append: Option<ProjectAppendUndo>,
+    /// Cited references that are not in their project's bibliography.
+    open: Vec<ProjectOpenReference>,
     /// The engine's latest delivered citations, newest first: what the menu shows and what it copies.
     recent: Vec<RecentCopy>,
     preview: Vec<(
@@ -211,6 +217,21 @@ impl State {
                 .iter()
                 .map(|append| Entry::Run(Action::UndoProjectAppend(append.clone()), append.title.clone()))
                 .collect(),
+            StatusCommand::OpenProjectReferences => self
+                .open
+                .iter()
+                .map(|open| {
+                    let actions = open.actions.iter().map(|action| {
+                        let request = ProjectDecideRequest {
+                            id: open.id.clone(),
+                            decision: action.decision,
+                        };
+                        Entry::Run(Action::DecideProject(request), action.label.clone())
+                    });
+                    let reason = std::iter::once(Entry::Note(open.text.clone()));
+                    Entry::Submenu(open.title.clone(), reason.chain(actions).collect())
+                })
+                .collect(),
             StatusCommand::PasteAccess => {
                 let Some(paste) = &self.paste else { return Vec::new() };
                 let mut entries = Vec::new();
@@ -280,16 +301,11 @@ pub fn set_granted(granted: bool) {
     change(|state| state.granted = granted);
 }
 
-pub fn set_append(append: ProjectAppendUndo) {
-    change(|state| state.append = Some(append));
-}
-
-/// A new delivery may have replaced the menu entry while Undo was in flight.
-pub fn clear_append(append: &ProjectAppendUndo) {
+/// The latest addition to a project's bibliography, and what is still missing.
+pub fn set_project_additions(append: Option<ProjectAppendUndo>, open: Vec<ProjectOpenReference>) {
     change(|state| {
-        if state.append.as_ref() == Some(append) {
-            state.append = None;
-        }
+        state.append = append;
+        state.open = open;
     });
 }
 
@@ -639,6 +655,7 @@ mod tests {
     use TrayLibraryCommand::{Choose, Locate};
     use ibis_core::contract::Language::English;
     use ibis_core::contract::diagnostics::FeedbackKind;
+    use ibis_core::contract::picker::{ProjectReferenceAction, ProjectReferenceDecision};
 
     fn recent(bibliography: bool) -> RecentCopy {
         RecentCopy {
@@ -687,6 +704,24 @@ mod tests {
             actions(&state),
             [Action::UndoProjectAppend(append), Action::PausePaste(true)]
         );
+        let open = ProjectOpenReference {
+            id: ibis_core::contract::Fingerprint::of_bytes(b"invented"),
+            title: "Invented title".into(),
+            text: "Invented reason".into(),
+            actions: vec![ProjectReferenceAction {
+                decision: ProjectReferenceDecision::Add,
+                label: "Add".into(),
+            }],
+        };
+        state.open = vec![open.clone()];
+        let shown = state.entries().into_iter().find_map(|entry| match entry {
+            Entry::Submenu(title, entries) if title == open.title => Some(entries),
+            _ => None,
+        });
+        let [Entry::Note(reason), Entry::Run(Action::DecideProject(request), _)] = &shown.unwrap()[..] else {
+            panic!("the reason, then what can be done");
+        };
+        assert_eq!((reason, &request.id), (&open.text, &open.id));
     }
 
     #[test]

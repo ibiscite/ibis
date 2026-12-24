@@ -397,12 +397,27 @@ record that would produce identical text. Checked content retains its session
 identity and the citable revision checked during commit; the app holds the engine's final freshness guard while writing the
 clipboard on the main thread. Clipboard and paste proof remain native-owned.
 Enter sends one `picker/deliver` with the shown ticket and content hash. The
-engine re-cites and commits the citation, checks a project's keys, claims the
+engine re-cites and commits the citation, checks it against the project keys it already knows, claims the
 delivery ID and returns one grant containing the text with its
-HTML and RTF, the plan (paste, or copy with its reason), any Word field, and a
-project append with its undo. The shell writes the clipboard, pastes when the
-plan says so and answers with one receipt. A declined native effect rolls the
-project append back. Bibliographies name unrenderable records in `left_out`
+HTML and RTF, the plan (paste, or copy with its reason) and any Word field.
+The shell writes the clipboard, pastes when the plan says so and answers with
+one receipt.
+
+A Return never opens the project's `.bib`, which can be large or in a cloud
+folder. `ibis_engine::additions` writes a row per cited reference to
+`cited-references.json` before the grant; the row also reserves the key against
+another work. A confirmed citation makes its rows wanted, a declined one removes
+them, and one without an answer stays for the person to decide, also after a
+crash. One worker per file then reads it afresh, appends every wanted reference
+under exactly the cited key, and removes a row only once a read finds it. That
+runs after a citation, at start, when a picker opens on the project and on Try
+Again. A key the file gives to another work is never written or replaced. Two
+different DOIs refuse the citation when the file was already read; every other
+clash is told afterwards, also for a project that adds nothing. The
+rows still open are what `project-additions` and the picker's notice show, and
+`picker/project-decide` answers them.
+
+Bibliographies name unrenderable records in `left_out`
 and keep the rest; their receipt pins the selected records, including those
 left out.
 
@@ -412,7 +427,7 @@ and never combine with `--keep-order`.
 
 One locator parser serves search, the Page field and the CLI (all 29 CSL terms, ranges, quoted labels; a typed label overrides the default type).
 
-A project (stored under `writings` in `settings.json`) is an optional name, format and read-only `.bib` in `settings.json`; the engine remembers one per app, and CLI/editor clients select one explicitly. `ibis_engine::app_context::Owner` accepts one typed `ContextRequest` and returns the project, format and bibliography observation together for the captured app. It owns project edits, session-only selection, bibliography reads and stale-context refusals. The desktop adds native destination names and delivery facts, opens file dialogs and writes the clipboard. Editor requests carry their own context and never borrow the captured app's bibliography. Projects grant no paste authority and receipts never carry paths. Bibliography checks, `--strict` and stale-identity rules are in [project commands](cli.md#projects).
+A project (stored under `writings` in `settings.json`) is an optional name, format and `.bib` in `settings.json`; the engine remembers one per app, and CLI/editor clients select one explicitly. The engine reads a project's `.bib` in the background when a picker opens on it, and a delivery asks only for the keys known by then. `ibis_engine::additions` appends the cited references afterwards; see [the grant](#desktop-app). Editor requests carry their own context and never borrow the captured app's bibliography. Projects grant no paste authority and receipts never carry paths. Bibliography checks, `--strict` and stale-identity rules are in [project commands](cli.md#projects).
 
 <a id="task-contexts-planned"></a>
 Cross-client task-context plans are in the roadmap.

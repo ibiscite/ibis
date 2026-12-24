@@ -116,7 +116,7 @@ internal sealed record SettingsOption(string Id, string Label);
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords, string? SettingsKey, SettingsPageId? Target);
 internal sealed record SettingsStatusAction(SettingsAction Id, string Label);
 internal sealed record SettingsStatusState(SettingsStatusAction? Action, string Id, string Text);
-internal enum StatusCommand { Quit, Open, SearchFromScreen, IbisWindow, OpenPreview, AddReference, RecentCitations, Library, ReviewAiAdditions, UndoProjectAppend, PasteAccess, AiAccess, Settings, Update, Help }
+internal enum StatusCommand { Quit, Open, SearchFromScreen, IbisWindow, OpenPreview, AddReference, RecentCitations, Library, ReviewAiAdditions, UndoProjectAppend, OpenProjectReferences, PasteAccess, AiAccess, Settings, Update, Help }
 internal sealed record StatusItem(StatusCommand Command, bool GroupStart);
 internal enum WritingApp { Word, Obsidian, LibreOffice, GoogleDocs }
 internal sealed record SettingsPage(string ChangedMarker, SettingsGroup[] Groups, SettingsPageId Id, string Reset, string Symbol, string Title);
@@ -2676,6 +2676,7 @@ internal static partial class SettingsDeclaration {
         new StatusItem(StatusCommand.Library, true),
         new StatusItem(StatusCommand.ReviewAiAdditions, true),
         new StatusItem(StatusCommand.UndoProjectAppend, false),
+        new StatusItem(StatusCommand.OpenProjectReferences, false),
         new StatusItem(StatusCommand.PasteAccess, true),
         new StatusItem(StatusCommand.AiAccess, false),
         new StatusItem(StatusCommand.Settings, true),
