@@ -261,6 +261,7 @@ fn two_pickers_saving_at_once_keep_the_citations_of_both_libraries() {
             items: vec![(item.clone(), PickerDetails::default())],
             keep_order: false,
             held: Some(round.to_string()),
+            waiting: None,
         };
         let together = std::sync::Barrier::new(libraries.len());
         std::thread::scope(|scope| {

@@ -2629,6 +2629,119 @@ fn desktop_editor_delivery_obeys_claims_disconnects_and_revocation() {
 }
 
 #[test]
+fn what_was_collected_for_an_editor_comes_along_to_another_app() {
+    let home = Home::new();
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    editor_settings(&home, port);
+    std::fs::write(home.library(), format!("{LANTERN}{BRIDGE}")).unwrap();
+    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
+    let mut wait = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    let mut picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    wait.call("changes/subscribe", json!({"desktop":true}));
+    let cited = |state: &Value| -> Vec<Value> {
+        let entries = state["citation"].as_array().unwrap().iter();
+        entries
+            .filter(|entry| entry["added"] == true)
+            .map(|entry| json!([entry["row"]["title"], entry["details"]]))
+            .collect()
+    };
+    let add = |picker: &mut PrivateEngine, query: &str| {
+        picker.call("picker/act", json!({"intent":"type","query":query}));
+        picker.call("picker/act", json!({"intent":"add"}))
+    };
+    // The Mac and Windows close the picker first, GNOME opens it anew at once.
+    for closes in [true, false] {
+        // One citation was waiting already when the editor asked.
+        picker.call("library/open", json!({"language":"en-US","resume":true}));
+        picker.call("picker/act", json!({"intent":"clear-draft"}));
+        let waiting = cited(&add(&mut picker, "lantern p. 3"));
+        let socket = editor_http(port, "format=pandoc", "");
+        let mut request = desktop_event(&mut wait, "editor");
+        while request["request"].is_null() {
+            request = desktop_event(&mut wait, "editor");
+        }
+        picker.call("library/open", json!({"language":"en-US","editor":request["request"]}));
+        add(&mut picker, "lantern p. 417");
+        let state = add(&mut picker, "bridge");
+        let first = state["citation"][0]["row"]["id"].clone();
+        let state = picker.call("picker/act", json!({"intent":"reorder","item":first,"step":1}));
+        let collected = cited(&state);
+        assert_eq!(collected.len(), 2, "{state}");
+
+        // The opening shortcut in another app.
+        if closes {
+            picker.call("picker/act", json!({"intent":"dismiss"}));
+        }
+        let opened = picker.call("library/open", json!({"language":"en-US","resume":true}));
+        assert!(http_reply(socket).ends_with("\r\n\r\n"), "the editor gets nothing");
+        assert_eq!(cited(&opened["state"]), collected, "closes: {closes}");
+        assert_ne!(opened["state"]["screen"]["delivery_plan"]["action"], "send-to-editor");
+        let undone = picker.call("picker/act", json!({"intent":"undo"}));
+        assert_eq!(cited(&undone), waiting, "the one that waited is an Undo away");
+        let again = picker.call("picker/act", json!({"intent":"redo"}));
+        assert_eq!(cited(&again), collected);
+    }
+
+    // Another request in between and a new engine lose neither of the two.
+    picker.call("picker/act", json!({"intent":"clear-draft"}));
+    let waiting = cited(&add(&mut picker, "lantern p. 3"));
+    let mut collected = Vec::new();
+    for query in ["bridge p. 5", ""] {
+        let socket = editor_http(port, "format=pandoc", "");
+        let mut request = desktop_event(&mut wait, "editor");
+        while request["request"].is_null() {
+            request = desktop_event(&mut wait, "editor");
+        }
+        picker.call("library/open", json!({"language":"en-US","editor":request["request"]}));
+        if !query.is_empty() {
+            collected = cited(&add(&mut picker, query));
+        }
+        picker.call("picker/act", json!({"intent":"dismiss"}));
+        assert!(http_reply(socket).ends_with("\r\n\r\n"));
+    }
+    picker.close();
+    let mut picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    let opened = picker.call("library/open", json!({"language":"en-US","resume":true}));
+    assert_eq!(cited(&opened["state"]), collected);
+    let undone = picker.call("picker/act", json!({"intent":"undo"}));
+    assert_eq!(cited(&undone), waiting);
+
+    // What the editor has got is never offered again, also when Ibis can't record it.
+    picker.call("picker/act", json!({"intent":"clear-draft"}));
+    let socket = editor_http(port, "format=pandoc", "");
+    let mut request = desktop_event(&mut wait, "editor");
+    while request["request"].is_null() {
+        request = desktop_event(&mut wait, "editor");
+    }
+    picker.call("library/open", json!({"language":"en-US","editor":request["request"]}));
+    let state = add(&mut picker, "bridge");
+    let preview = &state["screen"]["preview"];
+    picker.call(
+        "picker/deliver",
+        json!({
+            "ticket":preview["ticket"], "content_hash":preview["content_hash"],
+            "intent":{"action":"return","shown":"send-to-editor"}, "delivery":"c".repeat(32)
+        }),
+    );
+    let record = home.config().join(PICKER_PROFILE).join("deliveries.json");
+    std::fs::remove_file(&record).unwrap();
+    std::fs::create_dir(&record).unwrap();
+    let unrecorded = picker.finish_editor_delivery();
+    std::fs::remove_dir(&record).unwrap();
+    assert!(unrecorded["error"].is_object(), "{unrecorded}");
+    assert!(http_reply(socket).contains("bridge"));
+    picker.call("picker/act", json!({"intent":"dismiss"}));
+    let opened = picker.call("library/open", json!({"language":"en-US","resume":true}));
+    assert_eq!(cited(&opened["state"]), Vec::<Value>::new());
+    wait.close();
+    picker.close();
+}
+
+#[test]
 fn an_older_picker_beside_a_newer_daemon_opens_its_own_engine() {
     let home = Home::new();
     let older = home.older_build();

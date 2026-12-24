@@ -233,7 +233,7 @@ final class PickerTests: XCTestCase {
         _ = NSApplication.shared
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _, _ in IbisPasted }
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, nativePasteDecision: { _, _ in IbisPasted })
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.shortcutPressed(overAnotherApp: true)
