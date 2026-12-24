@@ -596,13 +596,19 @@ impl PickerSession {
         self.surface.close();
         self.notices.shown(None, Instant::now());
         self.clear_suggestion();
-        let moved_highlight = self
-            .highlight
-            .as_ref()
-            .is_some_and(|highlight| self.rows().next().is_some_and(|first| &first.id != highlight));
-        if !self.query.is_empty() || self.has_citation() || self.held.is_some() || moved_highlight {
+        if self.has_draft() {
             self.dismissed_at.get_or_insert(now);
         }
+    }
+
+    /// What a closed picker keeps, and Start Over clears.
+    fn has_draft(&self) -> bool {
+        let moved_highlight = || {
+            self.highlight
+                .as_ref()
+                .is_some_and(|highlight| self.rows().next().is_some_and(|first| &first.id != highlight))
+        };
+        !self.query.is_empty() || self.has_citation() || self.held.is_some() || moved_highlight()
     }
 
     pub(super) fn added(&self) -> impl Iterator<Item = (&PickerRow, &PickerDetails)> {
@@ -2442,7 +2448,7 @@ impl PickerSession {
             can_undo: self.undo.is_some(),
             can_redo: self.redo.is_some(),
             // The highlighted row alone is nothing the person built.
-            has_draft: self.has_citation() || self.held.is_some() || !self.query.is_empty(),
+            has_draft: self.has_draft(),
             has_last_citation: self.has_last_citation,
             scope: self.scope.as_ref(),
             format: format.as_deref(),
