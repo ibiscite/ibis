@@ -3373,6 +3373,7 @@ obsidian-paragraph-too-long = Ibis: this paragraph is too long to read at once.
 obsidian-paragraph-unreadable = Ibis couldn’t read this paragraph’s citations.
 obsidian-not-in-libraries = Ibis: { $key } isn’t in your libraries.
 obsidian-not-in-libraries-to-edit = Ibis: { $key } isn’t in your libraries, so this citation can’t be edited here.
+obsidian-shared-key = Ibis: several of your references use { $key }, so this citation can’t be edited here.
 obsidian-put-cursor = Ibis: put the cursor in a citation such as [@key, p. 4] to edit it.
 obsidian-no-note-at = Ibis: no note at { $path }.
 obsidian-search-placeholder = Search by author, title, year or key; add a page such as p 12
@@ -3520,6 +3521,7 @@ obsidian-in-use = in use
 obsidian-style-set = Ibis: this note now cites in { $style }.
 obsidian-copy-note = Copy note with formatted citations
 obsidian-note-copied = Ibis: note copied with its citations and references in { $style }.
+obsidian-left-out = Ibis: this citation format can’t show the page or the words around the citation, so they were left out.
 obsidian-references-heading = References
 obsidian-read-on-computer = Open this note once on a computer with Ibis, and its references show here too.
 # Ibis runs, but neither its app nor this plugin names a library to read.

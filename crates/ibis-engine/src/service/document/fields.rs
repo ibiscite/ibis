@@ -16,6 +16,7 @@
 //! same request again after a partial write finishes it.
 
 mod codec;
+mod works;
 
 use super::super::formatting::formatter_error;
 use super::super::{Cancellation, Engine, error, select};
@@ -35,6 +36,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashSet};
 use std::hash::{BuildHasher, Hasher};
+use works::Works;
 
 /// The most fields one request may hold.
 pub const MAX_FIELDS: usize = 10_000;
@@ -160,6 +162,13 @@ fn kept_reason(properties: &Value, text: &str) -> Option<KeptReason> {
 }
 
 impl Field {
+    fn sets_locator(&self) -> bool {
+        matches!(
+            self.set,
+            Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) | FieldSet::Revise { locator: Some(_), .. })
+        )
+    }
+
     pub fn review(&self) -> FieldReview {
         let mut review = FieldReview {
             issues: Vec::new(),
@@ -247,6 +256,10 @@ pub struct FieldsAnswer {
     /// Field IDs and zero-based citation positions kept on embedded data.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub unresolved: BTreeMap<String, Vec<usize>>,
+    /// Fields whose page or other locator this style does not print. The
+    /// field keeps it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unprinted: Vec<String>,
     /// The current library could not be read, so the document's own details were used.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outdated: bool,
@@ -321,7 +334,8 @@ pub enum FieldsRefusal {
     Reference { field: String, problem: KeyProblem },
     /// The style cannot cite this field's reference this way.
     Citation { field: String, problem: CitationError },
-    /// The style printed this field's citation without its locator.
+    /// The style would print the citation this field was asked to become
+    /// without its locator.
     LocatorNotPrinted(String),
     /// The style could not write the document's citations as a whole.
     StyleCannotWrite,
@@ -521,11 +535,20 @@ fn refresh(
     let current = request.current_library.then(|| engine.state()).transpose()?;
     let mut unresolved = BTreeMap::<String, Vec<usize>>::new();
     let mut redirects = BTreeMap::new();
-    // The works the document cites, one record each, by their first URI.
     let library = LibraryId::digest(b"references a document carries");
-    let mut works: Vec<Value> = Vec::new();
-    let mut by_uri: BTreeMap<String, usize> = BTreeMap::new();
+    let mut works = Works::new(
+        reads
+            .iter()
+            .filter_map(|read| match read {
+                Read::Bibliography { json, .. } => json.get("ibisEntries")?.as_object(),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|(uri, words)| Some((uri.clone(), words.as_str()?.to_owned())))
+            .collect(),
+    );
     let mut item_uris = Vec::with_capacity(wanted);
+    let mut item_works = Vec::with_capacity(wanted);
     let mut items = Vec::new();
     let mut clusters = Vec::new();
     let mut cited: Vec<Option<usize>> = Vec::with_capacity(reads.len());
@@ -607,17 +630,35 @@ fn refresh(
                     unresolved.entry(field.id.clone()).or_default().push(index);
                 }
             }
-            let Some(cite) = read_cite(entry, &uri, &library, &mut works, &mut by_uri, &fresh) else {
+            let Some((cite, work)) = read_cite(entry, &uri, &library, &mut works, &fresh) else {
                 return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
             };
             item_uris.push(uri);
+            item_works.push(work);
             cluster.items.push(items.len());
             items.push(cite);
         }
         cited.push(Some(clusters.len()));
         clusters.push(cluster);
     }
+    let joined = works.join();
+    let mut placed = clusters
+        .iter()
+        .zip(request.fields.iter().zip(&cited).filter(|(_, cited)| cited.is_some()));
+    if let Some((_, (field, _))) =
+        placed.find(|(cluster, _)| cluster.items.iter().any(|item| joined[item_works[*item]].is_none()))
+    {
+        return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
+    }
+    for (item, work) in items
+        .iter_mut()
+        .zip(item_works.iter().filter_map(|cited| joined[*cited]))
+    {
+        item.item.key = format!("record:w{work}");
+    }
+    works.settle(&mut fresh);
 
+    let mut unprinted = Vec::new();
     if request.places.is_some() {
         let measured: HashSet<_> = places.iter().flat_map(|place| &place.ids).collect();
         if measured != move_fields.iter().collect() {
@@ -629,8 +670,8 @@ fn refresh(
     let formatted = if clusters.is_empty() {
         None
     } else {
-        let snapshot = match ibis_sources::request_records(&library, &works) {
-            Ok(read) if read.records.len() == works.len() => {
+        let snapshot = match ibis_sources::request_records(&library, works.records()) {
+            Ok(read) if read.records.len() == works.records().len() => {
                 ibis_core::contract::Snapshot::new(read.records.into_iter().map(LibraryObject::Record).collect())
                     .map_err(|_| error(ErrorCode::Internal))?
             }
@@ -659,9 +700,6 @@ fn refresh(
             Some(request.fields[field].id.clone())
         };
         match answer {
-            ibis_csl::DocumentAnswer::Formatted(formatted) if formatted.unprinted_locators.is_empty() => {
-                Some(formatted)
-            }
             ibis_csl::DocumentAnswer::Refused(refused) => {
                 return Ok(Err(refused
                     .first()
@@ -673,13 +711,32 @@ fn refresh(
                     })
                     .unwrap_or(FieldsRefusal::StyleCannotWrite)));
             }
-            ibis_csl::DocumentAnswer::Formatted(formatted) => {
-                let field = formatted
-                    .unprinted_locators
-                    .first()
-                    .and_then(|item| field_of(*item))
-                    .ok_or_else(|| error(ErrorCode::Internal))?;
-                return Ok(Err(FieldsRefusal::LocatorNotPrinted(field)));
+            ibis_csl::DocumentAnswer::Formatted(mut formatted) => {
+                if request.app == FieldsApp::GoogleDocs {
+                    // Docs drops these from what it inserts, and Ibis marks
+                    // its text there by length.
+                    let kept = |c: char| !matches!(c, '\0'..='\u{8}' | '\u{c}'..='\u{1f}' | '\u{e000}'..='\u{f8ff}');
+                    let entries = formatted.entries.iter_mut();
+                    for run in entries
+                        .flat_map(|entry| entry.margin.iter_mut().chain(&mut entry.content))
+                        .chain(formatted.citations.iter_mut().flatten())
+                    {
+                        run.text.retain(kept);
+                    }
+                }
+                // A page just asked for must show. One the document already has
+                // stays in its citation, for a style that prints it.
+                for item in &formatted.unprinted_locators {
+                    let field = field_of(*item).ok_or_else(|| error(ErrorCode::Internal))?;
+                    let asked = request.fields.iter().find(|each| each.id == field);
+                    if asked.is_some_and(Field::sets_locator) {
+                        return Ok(Err(FieldsRefusal::LocatorNotPrinted(field)));
+                    }
+                    if !unprinted.contains(&field) {
+                        unprinted.push(field);
+                    }
+                }
+                Some(formatted)
             }
         }
     };
@@ -839,7 +896,12 @@ fn refresh(
                         if !runs.is_empty() {
                             runs.push(plain_run("\t"));
                         }
-                        if let Some(uri) = item.and_then(|i| item_uris.get(i)) {
+                        if let Some(cited) = item.and_then(|i| item_uris.get(i)) {
+                            // Changed words may be filed under another URI of the work.
+                            let uri = works
+                                .uris(cited)
+                                .find(|uri| overrides.contains_key(*uri))
+                                .unwrap_or(cited);
                             if let Some(change) = changes.and_then(|changes| changes.get(uri)) {
                                 applied += 1;
                                 if let Some(text) = change {
@@ -917,6 +979,7 @@ fn refresh(
         edits,
         kept,
         unresolved,
+        unprinted,
         outdated: false,
         entries,
     }))
@@ -1228,36 +1291,24 @@ impl Field {
     }
 }
 
-/// One citation item as the formatter reads it, its work recorded once.
+/// One citation item as the formatter reads it, and its number in `works`,
+/// which names its record once every citation is read.
 fn read_cite(
     entry: &Value,
     uri: &str,
     library: &LibraryId,
-    works: &mut Vec<Value>,
-    by_uri: &mut BTreeMap<String, usize>,
+    works: &mut Works,
     fresh: &BTreeMap<String, Value>,
-) -> Option<CitationItem> {
+) -> Option<(CitationItem, usize)> {
     let entry = entry.as_object()?;
-    let work = match by_uri.get(uri) {
-        Some(work) => *work,
-        None => {
-            let Some(Value::Object(data)) = fresh.get(uri).or_else(|| entry.get("itemData")) else {
-                return None;
-            };
-            let mut data = data.clone();
-            data.insert("id".into(), Value::String(format!("w{}", works.len())));
-            works.push(Value::Object(data));
-            by_uri.insert(uri.to_owned(), works.len() - 1);
-            works.len() - 1
-        }
-    };
+    let work = works.cited(uri, entry, fresh);
     let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
     let flag = |key: &str| entry.get(key).and_then(Value::as_bool).unwrap_or(false);
     let locator = read_locator(entry)?;
-    Some(CitationItem {
+    let item = CitationItem {
         item: ibis_core::contract::ItemRef {
             library: library.clone(),
-            key: format!("record:w{work}"),
+            key: String::new(),
         },
         expected_cite: None,
         form: flag("author-only").then_some(CitationForm::AuthorOnly),
@@ -1267,7 +1318,8 @@ fn read_cite(
         suppress_author: flag("suppress-author"),
         annotation: None,
         expected_annotation_cite: None,
-    })
+    };
+    Some((item, work))
 }
 
 /// Letters and digits, as Zotero's own ids are.

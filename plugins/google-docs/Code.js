@@ -17,18 +17,25 @@ function cursor_(doc, lines, refs) {
   const child = caret.getElement();
   const text = child.getType() === type.TEXT;
   const p = text ? child.getParent() : child;
-  if (p.getType() !== type.PARAGRAPH || p.getParent().getType() !== type.BODY_SECTION) return null;
+  const list = p.getType() === type.LIST_ITEM;
+  if ((p.getType() !== type.PARAGRAPH && !list) || p.getParent().getType() !== type.BODY_SECTION) return null;
   const block = p.getParent().getChildIndex(p);
   const line = lines[block];
   if (!line?.paragraph) return null;
-  let index = line.startIndex + (text ? caret.getOffset() : 0);
+  let index = line.startIndex;
   const stop = text ? p.getChildIndex(child) : caret.getOffset();
   for (let i = 0; i < stop; i++) {
     const el = p.getChild(i);
     if (el.getType() === type.TEXT) index += el.asText().getText().length;
-    else if (el.getType() === type.FOOTNOTE) index++;
-    else return null;
+    else {
+      // A footnote, image, equation or date is one child here, and as long
+      // as Docs v1 says it is.
+      const other = line.paragraph.elements.find(e => e.startIndex === index && !e.textRun);
+      if (!other) return null;
+      index = other.endIndex;
+    }
   }
+  if (text) index += caret.getOffset();
   if (index < line.startIndex || index >= line.endIndex) return null;
   const paragraph = l => {
     const outline_level = Number(l.paragraph.paragraphStyle?.namedStyleType?.match(/^HEADING_([1-6])$/)?.[1]) || null;
@@ -36,7 +43,8 @@ function cursor_(doc, lines, refs) {
     return { text: outline_level ? l.text.trim() : l.text.trim() ? "x" : "", outline_level };
   };
   return { index, before: refs.filter(r => r.startIndex < index).length,
-    boundary: index === line.startIndex || index === line.endIndex - 1,
+    // A bibliography between list items would become some.
+    boundary: !list && (index === line.startIndex || index === line.endIndex - 1),
     facts: { selection: "caret", paragraph: paragraph(line),
       previous: lines[block - 1]?.paragraph ? paragraph(lines[block - 1]) : null,
       outline: lines.filter(l => l.paragraph).map(paragraph).filter(p => p.outline_level),
@@ -50,7 +58,7 @@ function context_(tab = DocumentApp.getActiveDocument().getActiveTab().getId()) 
   const tabs = [...data.tabs];
   for (const t of tabs) tabs.push(...(t.childTabs || []));
   const body = tabs.find(t => t.tabId === tab)?.documentTab;
-  if (!body || !data.revisionId || data.documentId !== id) throw Error("actionDocumentChanged");
+  if (!body || data.documentId !== id) throw Error("actionDocumentChanged");
   const lines = body.body.content.filter(l => !l.sectionBreak);
   const refs = [];
   let plain = "";
@@ -63,6 +71,14 @@ function context_(tab = DocumentApp.getActiveDocument().getActiveTab().getId()) 
     plain = plain.padEnd(l.startIndex, "\ufffc") + l.text;
   }
   const cursor = cursor_(doc, lines, refs);
+  if (cursor) {
+    const digest = text => Utilities.base64EncodeWebSafe(
+      Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8));
+    const { index } = cursor;
+    const lead = plain.slice(Math.max(plain.lastIndexOf("\n", index - 1) + 1, index - 40), index);
+    Object.assign(cursor, { lead: digest(lead), twice: plain.indexOf(lead) !== plain.lastIndexOf(lead),
+      above: digest(plain.slice(0, index)), below: digest(plain.slice(index)) });
+  }
   return { id, tab, revision: data.revisionId, body, plain, refs, cursor, names: [] };
 }
 
@@ -304,12 +320,32 @@ function settled_(ctx, create, requests, ids, batch) {
   return false;
 }
 
+// Another person may type meanwhile. What Ibis read has to stand, wherever it
+// is now: every citation, its note's number and the text before it. The write itself is refused if anything moves after this.
+function stands_(now, before) {
+  const seen = ({ prefs, source, fields }) => JSON.stringify([prefs, source,
+    fields.map(({ id, code, text, note, before, lead, wrote }) => [id, code, text, note, before, lead, wrote])]);
+  return seen(now) === seen(before);
+}
+
+// The caret is where it was if all the text on one side of it is. With the
+// text before it changed, the words right before the caret must stand nowhere
+// else: the person may have typed them again.
+function stays_(now, before) {
+  if (!now || !before) return false;
+  const facts = c => JSON.stringify([c.before, c.boundary, c.facts]);
+  return facts(now) === facts(before) &&
+    (now.above === before.above || now.below === before.below && now.lead === before.lead && !now.twice);
+}
+
 function applyEdits(before, pending, prefs, edits, moves) {
   const ctx = context_();
-  if (ctx.id !== before.id || ctx.tab !== before.tab || ctx.revision !== before.revision) return false;
-  const { fields, cursor, source } = snapshot_(ctx);
+  if (ctx.id !== before.id || ctx.tab !== before.tab) return false;
+  const now = snapshot_(ctx);
+  if (!stands_(now, before)) return false;
+  const { fields, cursor, source } = now;
   if (pending) {
-    if (!cursor || cursor.index !== before.cursor?.index || fields.some(f => f.id === pending.id) ||
+    if (!stays_(cursor, before.cursor) || fields.some(f => f.id === pending.id) ||
         fields.some(f => f.from < cursor.index && cursor.index < f.to) ||
         pending.at !== fields.filter(f => f.to <= cursor.index).length) return false;
     fields.splice(pending.at, 0, { ...pending, from: cursor.index, to: cursor.index });

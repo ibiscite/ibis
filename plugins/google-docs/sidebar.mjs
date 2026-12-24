@@ -41,7 +41,7 @@ function disconnect() {
   query.value = "";
   query.setAttribute("aria-expanded", "false");
   query.removeAttribute("aria-activedescendant");
-  for (const id of ["results", "basket", "preview", "empty", "citations", "entry-editor", "style"]) get(id).replaceChildren();
+  for (const id of ["results", "basket", "preview", "empty", "citations", "entry-editor", "adopt", "style"]) get(id).replaceChildren();
   get("delay-updates").checked = false;
   main.hidden = true;
   get("connect").hidden = false;
@@ -52,6 +52,8 @@ function failed(error) {
   if (error.unconfirmed) return tell(picker.unconfirmed);
   const key = error.message?.replace(/^.*Error: /, "");
   const reason = error.values?.reason?.replace(/(^|-)([a-z])/g, (_, dash, ch) => ch.toUpperCase());
+  // The local service's word for a request past its limit.
+  if (key === "size") return tell(words.storage);
   tell(words["refusal" + reason] || (Object.hasOwn(words, key) && words[key]) || (error.word && error.message) || words.unavailable);
 }
 async function perform(work) {
@@ -215,7 +217,8 @@ async function insert(clicked = null) {
   query.value = "";
   query.focus();
   await act({ intent: "start-over" });
-  await listDocument(result);
+  // The citation is in, whatever happens here: saying it failed would have it cited twice.
+  await listDocument(result).catch(() => {});
   await act({ intent: "use-format", id: styles.value });
   query.focus();
 }
@@ -274,9 +277,21 @@ get("import-word").onchange = event => perform(async () => {
   event.target.value = "";
   if (!file) return;
   if (file.size > 1024 * 1024) throw Error("storage");
-  await googleDocument(undefined, rpc).importWord(JSON.parse(await file.text()));
-  await listDocument();
-  await act({ intent: "use-format", id: styles.value });
+  const snapshot = JSON.parse(await file.text());
+  const load = async adopt => {
+    await googleDocument(undefined, rpc).importWord(snapshot, adopt);
+    await listDocument();
+    await act({ intent: "use-format", id: styles.value });
+  };
+  try { await load(false); }
+  catch (error) {
+    if (error.values?.reason !== "zotero-confirmation") throw error;
+    const yes = element("button", words.adoptConfirm), no = element("button", words.cancel);
+    yes.onclick = () => perform(async () => { get("adopt").replaceChildren(); await load(true); });
+    no.onclick = () => get("adopt").replaceChildren();
+    get("adopt").replaceChildren(element("small", words.adoptZotero), yes, no);
+    yes.focus();
+  }
 });
 get("return-word").onclick = () => perform(async () => {
   const snapshot = await googleDocument().read();
@@ -289,10 +304,13 @@ get("return-word").onclick = () => perform(async () => {
 });
 
 async function openSidebar() {
-  const result = await rpc("styles", { limit: 100 });
+  // Every style, the common ones first. The menu finds one by its first letters.
+  const result = await rpc("styles", { limit: 20_000 });
   styles.replaceChildren(...result.styles.map(({ title, id }) => new Option(title, id)));
   styles.value = words.defaultStyle;
-  await listDocument();
+  // One damaged citation is named, and the rest of the sidebar still works.
+  const damaged = await listDocument().then(() => null, error => error);
+  if (!token) throw damaged;
 
   session = pickerSession(() => ({
     language, rows_first: true, summoned: true, resume: false, presentation: { word_pane: true },
@@ -317,6 +335,7 @@ async function openSidebar() {
   main.hidden = false;
   get("connect").hidden = true;
   tell("");
+  if (damaged) failed(damaged);
   query.focus();
 }
 // Use the connection Ibis remembers. Ask only when it knows none.

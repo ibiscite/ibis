@@ -16271,6 +16271,10 @@
             "additionalProperties": false,
             "description": "One reference in a citation, with what the document wrote around it.",
             "properties": {
+              "comma": {
+                "description": "The document writes a comma before `suffix`.",
+                "type": "boolean"
+              },
               "key": {
                 "type": "string"
               },
@@ -31712,6 +31716,13 @@
                 },
                 "type": "array"
               },
+              "unprinted": {
+                "description": "Fields whose page or other locator this style does not print. The\nfield keeps it.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "unresolved": {
                 "additionalProperties": {
                   "items": {
@@ -31885,7 +31896,7 @@
                 "type": "object"
               },
               {
-                "description": "The style printed this field's citation without its locator.",
+                "description": "The style would print the citation this field was asked to become\nwithout its locator.",
                 "properties": {
                   "detail": {
                     "type": "string"
@@ -35320,6 +35331,10 @@
             "additionalProperties": false,
             "description": "One reference in a citation, with what the document wrote around it.",
             "properties": {
+              "comma": {
+                "description": "The document writes a comma before `suffix`.",
+                "type": "boolean"
+              },
               "key": {
                 "type": "string"
               },
@@ -36599,6 +36614,13 @@
                 },
                 "type": "array"
               },
+              "unprinted": {
+                "description": "Fields whose page or other locator this style does not print. The\nfield keeps it.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "unresolved": {
                 "additionalProperties": {
                   "items": {
@@ -36772,7 +36794,7 @@
                 "type": "object"
               },
               {
-                "description": "The style printed this field's citation without its locator.",
+                "description": "The style would print the citation this field was asked to become\nwithout its locator.",
                 "properties": {
                   "detail": {
                     "type": "string"
