@@ -441,7 +441,7 @@ settings-project-none = プロジェクトなし
 settings-online-actions-help = 検索を依頼したときに、選択したサービスだけが識別子、リンク、または検索語句を受け取ります。
 settings-online-actions-words = プライバシー インターネット ネットワーク PubMed Crossref OpenAlex Wayback 撤回 照会 リンク 確認 アーカイブ
 settings-online-services = オンラインサービス
-settings-online-services-line = サービスをオンにしない限り、サービスには何も送信されません。
+settings-online-services-line = Ibisは、オンになっているサービスにのみデータを送信します。
 settings-online-services-words = プライバシー インターネット ネットワーク サービス Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback アーカイブ Unpaywall ORCID メール オープンアクセス PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify ソフトウェア ポッドキャスト
 settings-online-service-crossref = Crossrefと DataCite
 settings-online-service-crossref-line = 参考文献の照会や確認、撤回情報の確認のため、DOIまたはタイトルと出版年をdoi.org、Crossref、DataCiteに送信します。
@@ -2784,7 +2784,7 @@ home-library-checked = { $changes ->
 }
 
 settings-library-details-description = 各ライブラリの内容とIbisが読み込めない場合の修復方法です。
-settings-online-services-help = 有効にするまで各サービスにデータは送信されません。オンライン操作をオンにすると、ソフトウェアやメディアのリンクを掲載元のPyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify、Apple Podcastsで照会します。
+settings-online-services-help = Ibisは、オンになっているサービスにのみ、参考文献を検索、確認、追加するときだけデータを送信します。オンライン操作をオンにすると、ソフトウェアやメディアのリンクを掲載元のPyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify、Apple Podcastsで照会します。
 settings-permissions-access = アクセス
 settings-word-refresh-blocked = Wordアドインの更新が必要です · macOSがWordフォルダへのアクセスを制限しています。「ファイルを表示」で両方のフォルダを開き、新しいibis-word.xmlを古いファイルにドラッグして「置き換える」を選び、Wordを再起動してください。
 settings-word-show-files = ファイルを表示
