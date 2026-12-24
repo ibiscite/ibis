@@ -133,12 +133,44 @@ func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: [UniChar] = [], to 
     }
 }
 
+/// A person can take the Mac back at any moment, so every key first looks where it would go:
+/// Ibis under test, or the TextEdit and Terminal windows this try opened.
+func requireOurs() {
+    guard let ibis = ProcessInfo.processInfo.environment["IBIS_TRY_PID"].flatMap(Int32.init) else { return }
+    let front = NSWorkspace.shared.frontmostApplication
+    let focus = attribute(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute).map { pid(of: $0 as! AXUIElement) }
+    guard front?.processIdentifier == ibis || focus == ibis
+        || ["com.apple.TextEdit", "com.apple.Terminal"].contains(front?.bundleIdentifier) else { fail("another-app-in-front") }
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 guard let command = arguments.first else { fail("usage") }
 let system = AXUIElementCreateSystemWide()
 switch command {
 case "trusted":
     out(["accessibility": AXIsProcessTrusted(), "post_event": CGPreflightPostEventAccess()])
+case "clipboard":
+    // clipboard save|restore FILE: what the person had copied, put back after the try.
+    guard arguments.count == 3 else { fail("usage") }
+    let board = NSPasteboard.general, file = URL(fileURLWithPath: arguments[2])
+    if arguments[1] == "save" {
+        let items = (board.pasteboardItems ?? []).map { item in
+            Dictionary(uniqueKeysWithValues: item.types.compactMap { type in item.data(forType: type).map { (type.rawValue, $0) } })
+        }
+        guard let data = try? PropertyListEncoder().encode(items),
+              FileManager.default.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600])
+        else { fail("clipboard") }
+    } else {
+        guard let data = try? Data(contentsOf: file),
+              let items = try? PropertyListDecoder().decode([[String: Data]].self, from: data) else { fail("clipboard") }
+        board.clearContents()
+        board.writeObjects(items.map { saved in
+            let item = NSPasteboardItem()
+            for (type, data) in saved { item.setData(data, forType: .init(type)) }
+            return item
+        })
+    }
+    out(["done": true])
 case "front":
     let app = NSWorkspace.shared.frontmostApplication
     out(["pid": Int(app?.processIdentifier ?? 0), "bundle": app?.bundleIdentifier ?? ""])
@@ -251,11 +283,15 @@ case "key":
         default: fail("usage")
         }
     }
+    requireOurs()
     post(code, flags)
     out(["posted": true])
 case "type":
     guard arguments.count == 2 else { fail("usage") }
-    for character in arguments[1] { post(0, [], unicode: Array(String(character).utf16)) }
+    for character in arguments[1] {
+        requireOurs()
+        post(0, [], unicode: Array(String(character).utf16))
+    }
     out(["posted": true])
 case "picker-search":
     guard arguments.count == 3 || arguments.count == 4, let target = pid_t(arguments[1]),
