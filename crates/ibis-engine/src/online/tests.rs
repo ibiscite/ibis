@@ -2028,7 +2028,7 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
     let bib = "@article{lee2026,\n  title = {Lantern Use},\n  author = {Lee, Ana},\n  year = 2026,\n  doi = {10.5555/lanterns},\n}\n\n\
         @article{fen2023,\n  title = {Gated},\n  author = {Fen, Tavi},\n  year = 2023,\n  doi = {10.5555/gated},\n}\n\n\
         @article{kai2021,\n  title = {Kept},\n  author = {Kai, Rho},\n  year = 2021,\n  doi = {10.5555/kept},\n  file = {papers/kai.pdf},\n}\n";
-    let path = folder.path().join("refs.bib");
+    let path = folder.path().canonicalize().unwrap().join("refs.bib");
     std::fs::write(&path, bib).unwrap();
     std::fs::create_dir(folder.path().join("papers")).unwrap();
     std::fs::write(folder.path().join("papers/kai.pdf"), "%PDF-1.4 kept").unwrap();
