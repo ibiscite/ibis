@@ -211,6 +211,8 @@ public sealed partial class PreviewWindow : Window
             SetDocumentPages(opened);
             UpdateSidebar();
             await Navigate(opened.OpenAt, jump: false);
+            // Enter cites while the page has the keyboard, so the page starts with it.
+            Viewport.Focus(FocusState.Programmatic);
             if (opened.Anchor.Quote is { Length: > 0 } quote)
                 SetNotice(quote);
             if (opened.Choose is { } found)

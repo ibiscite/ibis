@@ -195,7 +195,9 @@ pub enum Target {
 pub const TYPED_ADD: &str = "Tab";
 
 /// Preview keys are scoped to the PDF window or its Peek. The same chord
-/// can keep its existing meaning in the picker's search field.
+/// can keep its existing meaning in the picker's search field. Return cites
+/// while the page has the keyboard, and only once however long it is held. The
+/// key that opened the window does nothing in it: pressing it twice never cites.
 pub(crate) fn preview_shortcuts() -> Vec<crate::preview::contract::PreviewShortcut> {
     preview_shortcuts_for(crate::SYSTEM)
 }
@@ -221,11 +223,11 @@ pub(crate) fn preview_shortcuts_for(system: System) -> Vec<crate::preview::contr
         ("zoom-in", "preview-zoom-in", format!("{main}++")),
         ("zoom-out", "preview-zoom-out", format!("{main}+-")),
         ("zoom-reset", "preview-zoom-reset", format!("{main}+0")),
-        ("cite-page", "preview-cite", format!("{main}+Return")),
+        ("cite-page", "preview-cite", "Return".to_owned()),
         (
             "cite-through-page",
             "preview-cite-through-page",
-            format!("{main}+Shift+Return"),
+            "Alt+Return".to_owned(),
         ),
         (
             "sidebar",
@@ -681,6 +683,23 @@ mod tests {
         assert_eq!(check(peek, "F8", System::Windows, None, &none), Ok("F8".into()));
         // A key is free for the target that already holds it.
         assert_eq!(check(peek, "Alt+p", System::Windows, None, &none), Ok("Alt+p".into()));
+    }
+
+    #[test]
+    fn return_cites_in_the_reader_and_every_reader_key_has_one_meaning() {
+        for system in SYSTEMS {
+            let rows = preview_shortcuts_for(system);
+            let key = |id: &str| Binding::from(&rows.iter().find(|row| row.id == id).unwrap().key).to_string();
+            assert_eq!(key("cite-page"), "Return");
+            assert_eq!(key("cite-through-page"), "Alt+Return");
+            for (at, row) in rows.iter().enumerate() {
+                assert!(
+                    rows[..at].iter().all(|other| other.key != row.key),
+                    "{system:?}: {} shares its key",
+                    row.id
+                );
+            }
+        }
     }
 
     #[test]

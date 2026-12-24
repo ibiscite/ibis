@@ -258,6 +258,13 @@ def preview_attachment(frame, _citation, _reopen, _app):
     desktop = pyatspi.Registry.getDesktop(0)
     wait(lambda: named(desktop, say("preview-page-text")),
          "Preview did not read the attachment from the launch library")
+    # The key that opens the Reader does nothing in it. Return cites the page.
+    chosen = lambda: named(frame, say("picker-remove-named", name="The Tidal Notebook"), pyatspi.ROLE_PUSH_BUTTON)
+    key("ctrl+Return")
+    time.sleep(1)
+    assert not chosen(), "the key that opens the Reader cited in it"
+    key("Return")
+    wait(chosen, "Return in the Reader did not cite the page")
     key("alt+F4")
 
 

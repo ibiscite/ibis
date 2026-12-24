@@ -655,8 +655,10 @@ impl PickerApplication {
             #[weak(rename_to = state)]
             self,
             move |_, _| {
+                // In the Reader the same key does nothing.
                 if let Some(window) = state.window.borrow().as_ref()
                     && window.picker.search.is_mapped()
+                    && window.window.is_active()
                     && let Some(item) = window.picker.selected_item()
                 {
                     window.picker.open_preview(&item, Default::default());

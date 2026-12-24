@@ -102,6 +102,7 @@ public sealed partial class PreviewWindow
             ChooseMatch(index);
         else
             NavigateTo(row.Place);
+        Viewport.Focus(FocusState.Programmatic);
     }
 
     private static bool Held(VirtualKey key) =>
@@ -150,8 +151,8 @@ public sealed partial class PreviewWindow
             return;
         }
         if (PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) is { } pressed &&
-            shortcuts.FirstOrDefault(key => key.Id != "open-preview" && PickerKeys.Has([key.Key], pressed)) is { } shortcut &&
-            RunShortcut(shortcut.Id))
+            shortcuts.FirstOrDefault(key => PickerKeys.Has([key.Key], pressed)) is { } shortcut &&
+            RunShortcut(shortcut.Id, args.KeyStatus.WasKeyDown))
         {
             args.Handled = true;
             return;
@@ -167,7 +168,10 @@ public sealed partial class PreviewWindow
                 Close();
         }
         else if (typing && args.Key == VirtualKey.Enter && CanCite)
-            _ = RunAction("cite");
+        {
+            if (!args.KeyStatus.WasKeyDown)
+                _ = RunAction("cite");
+        }
         else if (typing)
             return;
         else if (control && args.Key == VirtualKey.C && selection is not null)
@@ -188,11 +192,11 @@ public sealed partial class PreviewWindow
         args.Handled = true;
     }
 
-    private bool RunShortcut(string id)
+    private bool RunShortcut(string id, bool repeated)
     {
         switch (id)
         {
-            case "open-preview": return false;
+            case "open-preview": break; // The key that opened this window does nothing in it.
             case "find": ShowFind(); break;
             case "next-match": MoveMatch(1); break;
             case "previous-match": MoveMatch(-1); break;
@@ -200,8 +204,15 @@ public sealed partial class PreviewWindow
             case "zoom-in": ZoomTo(Viewport.ZoomFactor * 1.25); break;
             case "zoom-out": ZoomTo(Viewport.ZoomFactor * 0.8); break;
             case "zoom-reset": FitWidth(); break;
-            case "cite-page" when CanCite: _ = RunAction("cite"); break;
-            case "cite-through-page" when CanCite: _ = RunAction("cite-through"); break;
+            // A field, button or list with the keyboard keeps its own Enter, and one held press cites once.
+            case "cite-page" when CanCite && Viewport.FocusState != FocusState.Unfocused:
+                if (!repeated)
+                    _ = RunAction("cite");
+                break;
+            case "cite-through-page" when CanCite:
+                if (!repeated)
+                    _ = RunAction("cite-through");
+                break;
             case "sidebar": ToggleSidebar(); break;
             case "print" when print.IsEnabled: _ = Print(); break;
             case "back": MoveHistory(back, forward); break;
@@ -594,6 +605,7 @@ public sealed partial class PreviewWindow
         if (pageTops.Length < 3 || !args.GetCurrentPoint(Strip).Properties.IsLeftButtonPressed
             || args.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse)
             return;
+        Viewport.Focus(FocusState.Pointer);
         selectionTurn++;
         selection = null;
         DrawMarks();

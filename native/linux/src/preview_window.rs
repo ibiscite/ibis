@@ -801,6 +801,7 @@ pub fn open(
     page_list.connect_activate(move |_, index| {
         if let Some(reader) = weak.upgrade() {
             reader.navigate(PreviewPlace { page: index + 1, y: 0 }, true);
+            reader.scroll.grab_focus();
         }
     });
     reader.connect(sidebar, |reader| {
@@ -1069,6 +1070,8 @@ impl Reader {
             reader.scroll.set_child(Some(&reader.strip));
             reader.reset_flow(opened.anchor.place);
             reader.populate_contents();
+            // Return cites while the page has the keyboard, so the page starts with it.
+            reader.scroll.grab_focus();
             reader.saved.borrow_mut().clear();
             reader.send_action(PreviewActRequest::new(opened.doc, Action::Passages), true);
             if let Some(label) = opened.link_label {
@@ -1313,10 +1316,19 @@ impl Reader {
     fn setup_keys(reader: &Rc<Self>, body: &adw::ToolbarView) {
         let key = gtk::EventControllerKey::new();
         key.set_propagation_phase(gtk::PropagationPhase::Capture);
+        // GTK reports a held key as new presses. One press of Return cites once.
+        let held = Rc::new(Cell::new(false));
+        let released = held.clone();
+        key.connect_key_released(move |_, key, _, _| {
+            if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) {
+                released.set(false);
+            }
+        });
         let weak = Rc::downgrade(reader);
         key.connect_key_pressed(move |_, key, code, modifiers| {
             use gdk::{Key, ModifierType as Mod};
             let key = crate::keys::latin(key, code, modifiers);
+            let repeated = matches!(key, Key::Return | Key::KP_Enter) && held.replace(true);
             let Some(reader) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
@@ -1349,8 +1361,20 @@ impl Reader {
                     reader.manual_width.set(None);
                     reader.reset_flow(reader.place.get());
                 }
-                Some("cite-page") if reader.cite.is_sensitive() => reader.act(Action::Cite),
-                Some("cite-through-page") if reader.cite.is_sensitive() => reader.act(Action::CiteThrough),
+                // A field, button or list with the keyboard keeps its own Return.
+                Some("cite-page")
+                    if reader.cite.is_sensitive()
+                        && reader.scroll.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN) =>
+                {
+                    if !repeated {
+                        reader.act(Action::Cite)
+                    }
+                }
+                Some("cite-through-page") if reader.cite.is_sensitive() => {
+                    if !repeated {
+                        reader.act(Action::CiteThrough)
+                    }
+                }
                 Some("sidebar") => reader.split.set_show_sidebar(!reader.split.shows_sidebar()),
                 Some("print") if reader.print.is_sensitive() => reader.print(),
                 Some("back") => reader.history(true),
@@ -1497,7 +1521,10 @@ impl Reader {
                 let entry = gtk::Button::with_label(&item.title);
                 entry.add_css_class("flat");
                 entry.set_margin_start(item.level.min(6) as i32 * 10);
-                reader.connect(entry.clone(), move |reader| reader.navigate(item.place, true));
+                reader.connect(entry.clone(), move |reader| {
+                    reader.navigate(item.place, true);
+                    reader.scroll.grab_focus();
+                });
                 reader.contents.append(&entry);
             }
         });
@@ -1716,6 +1743,7 @@ impl Reader {
                     reader.activate_place(PreviewPlace { page: number, y: 0 });
                 }
                 reader.select(Some((from, to)), presses, modifiers);
+                reader.scroll.grab_focus();
             }
         });
         let slot = Rc::new(PageSlot {
@@ -2565,6 +2593,7 @@ fn button(icon: &str, label: &str) -> gtk::Button {
         .icon_name(icon)
         .tooltip_text(&label)
         .css_classes(["flat"])
+        .focus_on_click(false)
         .build();
     button.update_property(&[gtk::accessible::Property::Label(&label)]);
     button
