@@ -49,12 +49,23 @@ impl fmt::Display for SecretError {
 
 impl std::error::Error for SecretError {}
 
+/// A test build keeps its own secrets, beside the person's and never in their place.
+fn kept(account: Account<'_>) -> Account<'_> {
+    if crate::own::may_touch() {
+        return account;
+    }
+    Account {
+        service: "com.ibiscite.ibis.test",
+        ..account
+    }
+}
+
 /// The secret kept for `account`, or `None` when there is none.
 pub fn read(account: Account<'_>) -> Result<Option<String>, SecretError> {
     if crate::paths::test_profile() {
         return Ok(None);
     }
-    platform::read(account)
+    platform::read(kept(account))
 }
 
 /// Keep `secret` for `account`, replacing any kept before.
@@ -62,7 +73,7 @@ pub fn write(account: Account<'_>, secret: &str) -> Result<(), SecretError> {
     if crate::paths::test_profile() {
         return Err(SecretError::Unavailable);
     }
-    platform::write(account, secret)
+    platform::write(kept(account), secret)
 }
 
 /// Forget the secret kept for `account`; nothing kept is not an error.
@@ -70,7 +81,7 @@ pub fn delete(account: Account<'_>) -> Result<(), SecretError> {
     if crate::paths::test_profile() {
         return Err(SecretError::Unavailable);
     }
-    platform::delete(account)
+    platform::delete(kept(account))
 }
 
 #[cfg(target_os = "macos")]

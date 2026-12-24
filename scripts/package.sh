@@ -7,10 +7,19 @@ shift
 python=${PYTHON:-python3}
 # Only the Windows signing command needs the Azure credentials.
 export -n AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET
-# A release run, and any package made on GitHub, needs its stamp. Without it the
-# app takes itself for a test build and refuses the person's own library.
-if [[ -n ${IBIS_RELEASE_CHANNEL:-}${GITHUB_ACTIONS:-} && ! ${IBIS_BUNDLE_VERSION:-} =~ ^[0-9]{14}$ ]]; then
-  echo "A release needs its 14-digit stamp in IBIS_BUNDLE_VERSION, not '${IBIS_BUNDLE_VERSION:-}'." >&2; exit 2
+# Whoever builds a package says who it is for. Without a word it would hold a test
+# build, which refuses the person's own library.
+if [[ -n ${IBIS_BUNDLE_VERSION:-} && ! $IBIS_BUNDLE_VERSION =~ ^[0-9]{14}$ ]]; then
+  echo "IBIS_BUNDLE_VERSION must be a release's 14-digit stamp, not '$IBIS_BUNDLE_VERSION'." >&2; exit 2
+elif [[ -z ${IBIS_BUNDLE_VERSION:-}${IBIS_PACKAGER:-} && ${IBIS_TEST_PACKAGE:-} != 1 ]]; then
+  cat >&2 <<'WHO'
+Say who this package is for:
+  IBIS_TEST_PACKAGE=1   to try it out. It opens test profiles only, never your own library.
+  IBIS_PACKAGER=NAME    for people who get Ibis from you, such as pacman or Nix. It opens
+                        their library, and leaves updates to you.
+A release run sets IBIS_BUNDLE_VERSION instead.
+WHO
+  exit 2
 fi
 channel=${IBIS_RELEASE_CHANNEL:-nightly}
 version=${IBIS_RELEASE_VERSION:-}
@@ -105,14 +114,7 @@ case "$system" in
     chmod +x "$dist/Ibis-Linux-x64.run" ;;
 esac
 
-# Only a build that refuses the person's own library holds this sentence
-# (crates/ibis-os/src/paths.rs). A release must never refuse it, in any program.
-refusing=$(grep -rlaF 'This is a test build of Ibis' "$app" "$bin/$binary") || [[ $? == 1 ]]
-if [[ ${IBIS_BUNDLE_VERSION:-}${IBIS_PACKAGER:-} ]]; then
-  [[ -z $refusing ]] || { printf 'These would refuse the person'"'"'s own library:\n%s\n' "$refusing" >&2; exit 1; }
-else
-  [[ -n $refusing ]] || { echo 'A local package must refuse the person'"'"'s own library.' >&2; exit 1; }
-fi
+"$python" scripts/build_mode.py "$app" "$bin/$binary"
 
 # The app and standalone CLI each ship the renderer and its notices.
 cp "$bin/$binary" "$cli/"

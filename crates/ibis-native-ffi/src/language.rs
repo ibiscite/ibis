@@ -37,6 +37,14 @@ unsafe extern "C" fn ibis_native_refusal(out: *mut u8, capacity: usize) -> usize
     ibis_os::paths::refusal().map_or(0, |refusal| unsafe { give(refusal, out, capacity) })
 }
 
+/// Whether this build may change what the system keeps for the person's own
+/// Ibis, such as its start at login.
+// SAFETY: This symbol is unique, and the function takes no pointers.
+#[unsafe(no_mangle)]
+extern "C" fn ibis_native_may_touch_own() -> bool {
+    ibis_os::own::may_touch()
+}
+
 /// Whether the interface runs right to left in this language, as its tag
 /// names it: the language list's direction, or `ar-XB`'s in a review build.
 // SAFETY: This symbol is unique. The caller keeps `language` readable for the

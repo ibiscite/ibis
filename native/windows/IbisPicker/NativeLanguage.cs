@@ -43,6 +43,9 @@ internal static class NativeLanguage
         return length == 0 ? null : Encoding.UTF8.GetString(output, 0, (int)length);
     }
 
+    /// <summary>Whether this build may change what Windows keeps for the person's own Ibis, such as its start at login.</summary>
+    internal static bool MayTouchOwn => ibis_native_may_touch_own();
+
     /// <summary>The culture for the dates and numbers Ibis shows: the interface language with the
     /// person's own region, so the words agree with the rest of Ibis. .NET writes
     /// Latin digits for every culture.</summary>
@@ -114,6 +117,10 @@ internal static class NativeLanguage
 
     [DllImport(Library, ExactSpelling = true)]
     private static extern nuint ibis_native_refusal([Out] byte[] output, nuint capacity);
+
+    [DllImport(Library, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static extern bool ibis_native_may_touch_own();
 
     [DllImport(Library, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.U1)]

@@ -695,8 +695,15 @@ HTML
 fi
 
 if [[ "$mode" == run ]]; then
-  install_app
-  launch=(-a "$installed")
+  # A test build never takes the place of the person's own Ibis: it runs from here then.
+  if [[ ! -e "$installed" || ${IBIS_OWN_LIBRARY:-} == 1 ]] ||
+     IBIS_TEST_PACKAGE=1 python3 scripts/build_mode.py "$installed" 2>/dev/null; then
+    install_app
+    launch=(-a "$installed")
+  else
+    printf 'Your own Ibis stays in %s. Running %s\n' "$installed" "$app"
+    launch=(-n -a "$app")
+  fi
   if [[ -n "${IBIS_CONFIG_DIR:-}" ]]; then
     launch+=(--env "IBIS_CONFIG_DIR=$IBIS_CONFIG_DIR")
   fi

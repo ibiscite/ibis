@@ -39,6 +39,9 @@ size_t ibis_native_language(IbisUtf8 preferred, uint8_t *out, size_t capacity);
 // Why this test build may not open the person's own Ibis folder, copied into
 // out as UTF-8. Returns its length, or 0 when Ibis may start.
 size_t ibis_native_refusal(uint8_t *out, size_t capacity);
+// Whether this build may change what the system keeps for the person's own
+// Ibis, such as its start at login.
+bool ibis_native_may_touch_own(void);
 // Whether IBIS_PSEUDO_LANGUAGE turns on a pseudo-language for review.
 bool ibis_native_pseudo_on(void);
 // Whether that pseudo-language runs right to left (ar-XB).

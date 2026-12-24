@@ -192,7 +192,8 @@ public partial class App : Application
         var launch = PickerLaunch.Parse(args);
         using var identity = WindowsIdentity.GetCurrent();
         string? profile = null;
-        if (WindowsLoginItem.TestProfile)
+        // A test build never hands its launch to the person's own running Ibis, nor takes theirs.
+        if (WindowsLoginItem.TestProfile || !NativeLanguage.MayTouchOwn)
         {
             profile = Environment.GetEnvironmentVariable("IBIS_CONFIG_DIR") ?? "";
             if (Environment.GetEnvironmentVariable("IBIS_TEST_ROOT") is { } root)

@@ -107,7 +107,8 @@ The wrapper uses Python 3's `flock` on macOS and Linux.
 
 ## Release
 
-Build and check a local Nightly with `scripts/dev.sh package` in Bash.
+Build and check a local Nightly with `IBIS_TEST_PACKAGE=1 scripts/dev.sh package` in
+Bash. It opens test profiles only. A distributor sets `IBIS_PACKAGER=NAME` instead.
 It uses the workspace version, the UTC time and the current commit. Packages
 and checksums go in `dist-local/VERSION/`. Install `cargo-about` 0.9.3 for
 licence notices, or pass a notices directory from the same checkout with

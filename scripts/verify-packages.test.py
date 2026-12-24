@@ -236,7 +236,7 @@ class Packages(unittest.TestCase):
         cli.write_bytes(b"invented CLI")
         scripts = self.dir / "scripts"
         scripts.mkdir()
-        for name in ("dev.sh", "package.sh", "pdfium.py", "native-licences.py"):
+        for name in ("dev.sh", "package.sh", "pdfium.py", "native-licences.py", "build_mode.py"):
             shutil.copyfile(Path(__file__).with_name(name), scripts / name)
         upstream = tar_bytes({
             "VERSION": b"BUILD=1234\n", "args.gn": b"pdf_enable_v8 = false\npdf_enable_xfa = false\n",
@@ -259,25 +259,23 @@ class Packages(unittest.TestCase):
         env = {**os.environ, "IBIS_RELEASE_VERSION": VERSION, "IBIS_RELEASE_CHANNEL": "nightly",
                "IBIS_BUILD_COMMIT": "abc1234", "IBIS_MACOS_TARGET": target, "PYTHON": sys.executable,
                "PATH": str(self.dir) + os.pathsep + os.environ["PATH"]}
-        env.pop("IBIS_PACKAGER", None)
-        named = ("IBIS_BUNDLE_VERSION", "IBIS_RELEASE_CHANNEL", "GITHUB_ACTIONS")
-        local = {name: value for name, value in env.items() if name not in named}
-        release = {**env, "IBIS_BUNDLE_VERSION": "20261211120000"}
+        named = ("IBIS_BUNDLE_VERSION", "IBIS_PACKAGER", "IBIS_TEST_PACKAGE")
+        env = {name: value for name, value in env.items() if name not in named}
+        official, test = (b"invented CLI ibis-build:" + mode for mode in (b"official", b"test"))
 
-        def package(env, program):
+        def package(program, **who):
             cli.write_bytes(program)
-            return subprocess.run(["bash", "scripts/dev.sh", "package", str(self.notices), "dist"], cwd=self.dir, env=env,
-                                  capture_output=True, text=True)
+            return subprocess.run(["bash", "scripts/dev.sh", "package", str(self.notices), "dist"], cwd=self.dir,
+                                  env={**env, **who}, capture_output=True, text=True)
 
-        # Only a build that nobody released refuses the person's own library.
-        refuses = b"invented CLI: This is a test build of Ibis"
-        self.assertIn("would refuse the person's own library", package(release, refuses).stderr)
-        self.assertIn("must refuse the person's own library", package(local, b"invented CLI").stderr)
-        for stamp in ({}, {"IBIS_BUNDLE_VERSION": ""}, {"IBIS_BUNDLE_VERSION": "nightly"}):
-            for run in ({"IBIS_RELEASE_CHANNEL": "stable"}, {"GITHUB_ACTIONS": "true"}):
-                unstamped = package({**local, **run, **stamp}, refuses)
-                self.assertIn("A release needs its 14-digit stamp", unstamped.stderr)
-        made = package(release, b"invented CLI")
+        # Nobody ships a build that refuses the person's own library, or tries out one that opens it.
+        self.assertIn("Say who this package is for", package(official).stderr)
+        self.assertIn("Say who this package is for", package(official, IBIS_BUNDLE_VERSION="").stderr)
+        self.assertIn("14-digit stamp", package(official, IBIS_BUNDLE_VERSION="nightly").stderr)
+        for program, who in ((test, {"IBIS_BUNDLE_VERSION": "20261211120000"}), (test, {"IBIS_PACKAGER": "pacman"}),
+                             (official, {"IBIS_TEST_PACKAGE": "1"}), (b"invented CLI", {"IBIS_PACKAGER": "pacman"})):
+            self.assertIn("don't agree on who may use them", package(program, **who).stderr)
+        made = package(official, IBIS_BUNDLE_VERSION="20261211120000")
         self.assertEqual(made.returncode, 0, made.stderr)
         dist = self.dir / "dist"
         packages = verify.expected_packages(target, [p.name for p in dist.iterdir()])

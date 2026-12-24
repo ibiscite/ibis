@@ -1,5 +1,6 @@
 //! Where the app keeps its settings, for every part that reads them: the
 //! engine, the command line and the shells before the engine starts.
+use crate::own;
 use std::{
     fs,
     io::{self, Read},
@@ -45,50 +46,32 @@ fn isolated_dir(root: &Path, config: PathBuf) -> Option<PathBuf> {
     Some(config)
 }
 
-/// Built by a release run (IBIS_BUNDLE_VERSION) or a package manager. Only such
-/// a build opens the person's own library without being asked to.
-const OFFICIAL: bool = named(option_env!("IBIS_BUNDLE_VERSION")) || named(option_env!("IBIS_PACKAGER"));
-
-const fn named(value: Option<&str>) -> bool {
-    matches!(value, Some(value) if !value.is_empty())
-}
-
-/// What a test build says instead of opening the person's own Ibis folder.
-pub const REFUSED: &str = "This is a test build of Ibis, so it does not open your own library. \
-    Name a test profile with IBIS_CONFIG_DIR=/full/path, or set IBIS_OWN_LIBRARY=1 to use your own.";
-
-/// [`REFUSED`] when this build may not open the folders it would use. An app
-/// shows it and quits; every folder below is refused as well.
+/// [`own::REFUSED`] when this build may not open the folders it would use. An
+/// app shows it and quits; every folder below is refused as well.
 pub fn refusal() -> Option<&'static str> {
-    if OFFICIAL {
+    if own::may_touch() {
         return None;
     }
     let account = crate::account::home();
     let allowed = |kept: &Kept| kept.is_for_tests(environment, account.as_deref());
-    (!Kept::ALL.iter().all(allowed)).then(say_refused)
+    (!Kept::ALL.iter().all(allowed)).then(own::say_refused)
 }
 
 fn guarded(kept: Kept) -> Option<PathBuf> {
-    if OFFICIAL || kept.is_for_tests(environment, crate::account::home().as_deref()) {
+    if own::may_touch() || kept.is_for_tests(environment, crate::account::home().as_deref()) {
         return kept.folder(environment);
     }
-    say_refused();
+    own::say_refused();
     None
-}
-
-/// Once per process, for whoever started this build in a terminal.
-fn say_refused() -> &'static str {
-    static SAID: std::sync::Once = std::sync::Once::new();
-    SAID.call_once(|| eprintln!("{REFUSED}"));
-    REFUSED
 }
 
 /// The settings root for the current platform, with an explicit override.
 pub fn config_dir() -> Option<PathBuf> {
-    if let Some(root) = std::env::var_os("IBIS_TEST_ROOT") {
-        return isolated_dir(Path::new(&root), std::env::var_os("IBIS_CONFIG_DIR")?.into());
+    let config = guarded(Kept::Config)?;
+    match std::env::var_os("IBIS_TEST_ROOT") {
+        Some(root) => isolated_dir(Path::new(&root), std::env::var_os("IBIS_CONFIG_DIR")?.into()),
+        None => Some(config),
     }
-    guarded(Kept::Config)
 }
 
 /// Where the library Ibis keeps itself lives: on this computer, never in a
@@ -109,6 +92,40 @@ fn environment(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).map(PathBuf::from)
 }
 
+/// The folders Ibis makes inside the ones below.
+const FOLDERS: [&str; 3] = [
+    "com.ibiscite.ibis",
+    "com.ibiscite.ibis.nightly",
+    "com.ibiscite.ibis.native",
+];
+
+/// Where a path leads once every link on its way is followed; the part that does
+/// not exist yet is kept as written. `None` when a link leads nowhere.
+fn real(path: &Path) -> Option<PathBuf> {
+    for known in path.ancestors() {
+        if let Ok(known_real) = fs::canonicalize(known) {
+            return Some(known_real.join(path.strip_prefix(known).ok()?));
+        }
+        if fs::symlink_metadata(known).is_ok() {
+            return None;
+        }
+    }
+    None
+}
+
+/// The home that the environment names, when it was made for a test: neither the
+/// person's own nor a folder around it.
+fn made_home(variable: impl Fn(&str) -> Option<PathBuf>, account: Option<&Path>) -> Option<PathBuf> {
+    let home = real(&variable(HOME).filter(|home| home.is_absolute())?)?;
+    (!real(account?)?.starts_with(&home)).then_some(home)
+}
+
+/// Whether Ibis may change what is set up in a home: always the person's own
+/// build, and any build in a home made for a test.
+pub fn may_change_home() -> bool {
+    own::may_touch() || made_home(environment, crate::account::home().as_deref()).is_some()
+}
+
 /// What Ibis keeps. Each system has a folder for each kind, and Ibis asks only
 /// for the one it needs: another one can be missing, such as a roaming folder
 /// on a network drive.
@@ -122,31 +139,39 @@ enum Kept {
 impl Kept {
     const ALL: [Self; 3] = [Self::Config, Self::Data, Self::Cache];
 
-    /// Whether a test build may use this folder: a named profile that is not
-    /// one of the person's own folders, or a folder in a home made for a test.
-    /// `account` is the home the system has for this person, whatever the
-    /// environment says; without one, no home counts as made for a test.
+    /// Whether a test build may use this folder: a named profile, or a folder in
+    /// a home made for a test, that leads into none of the person's own Ibis
+    /// folders, links included. `account` is the home the system has for this
+    /// person, whatever the environment says; without one, only a named profile
+    /// can be told apart.
     fn is_for_tests(self, variable: impl Fn(&str) -> Option<PathBuf>, account: Option<&Path>) -> bool {
-        if variable("IBIS_OWN_LIBRARY").is_some_and(|value| value == Path::new("1")) {
-            return true;
-        }
-        let place = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-        let home = variable(HOME).filter(|home| home.is_absolute());
-        let made = match (&home, account) {
-            (Some(home), Some(account)) => place(home) != place(account),
-            _ => false,
-        };
         let Some(folder) = self.folder(&variable) else {
             return true; // Nothing to open.
         };
-        let Some(profile) = variable("IBIS_CONFIG_DIR").filter(|profile| profile.is_absolute()) else {
-            return made && home.is_some_and(|home| folder.starts_with(home));
-        };
-        let profile = place(&profile);
-        let usual = |name: &str| variable(name).filter(|_| !made && name != "IBIS_CONFIG_DIR");
-        Self::ALL.iter().all(|kept| {
-            let own = [account.map(|account| kept.usual(account)), kept.folder(usual)];
-            own.into_iter().flatten().all(|own| place(&own) != profile)
+        let made = made_home(&variable, account);
+        let named = variable("IBIS_CONFIG_DIR").is_some_and(|profile| profile.is_absolute());
+        if !named && made.is_none() {
+            return false;
+        }
+        // The person's folders are where the system has their home, and wherever
+        // else the environment puts them, unless that is inside the made home.
+        let moved = |name: &str| variable(name).filter(|_| name != "IBIS_CONFIG_DIR");
+        let places = Self::ALL.iter().flat_map(|kept| {
+            let moved = kept.folder(moved).filter(|folder| {
+                made.as_ref()
+                    .is_none_or(|made| real(folder).is_none_or(|folder| !folder.starts_with(made)))
+            });
+            [account.map(|account| kept.usual(account)), moved]
+        });
+        let own: Vec<PathBuf> = places
+            .flatten()
+            .flat_map(|place| FOLDERS.iter().filter_map(move |name| real(&place.join(name))))
+            .collect();
+        FOLDERS.iter().all(|name| {
+            real(&folder.join(name)).is_some_and(|folder| {
+                own.iter()
+                    .all(|own| !folder.starts_with(own) && !own.starts_with(&folder))
+            })
         })
     }
 
@@ -469,14 +494,88 @@ mod kept_tests {
             assert!(!allowed(&[(HOME, root().join("test")), moved]));
         }
         assert!(allowed(&with(&[("IBIS_CONFIG_DIR", me.join("ibis/.local/profile"))])));
-        assert!(allowed(&with(&[("IBIS_OWN_LIBRARY", "1".into())])));
-        assert!(!allowed(&with(&[("IBIS_OWN_LIBRARY", "0".into())])));
         // A home made for a test, wherever it lies, with or without a profile.
         let test = me.join("ibis/target/tmp/home");
         assert!(allowed(&at_home(&test)));
         assert!(allowed(
             &[at_home(&test), vec![("IBIS_CONFIG_DIR", Kept::Config.usual(&test))]].concat()
         ));
+    }
+
+    /// The home and its real folders exist here, so links can lead into them.
+    #[test]
+    #[cfg(unix)]
+    fn a_link_or_a_home_around_theirs_does_not_open_the_persons_folders() {
+        use std::os::unix::fs::symlink;
+        let space = tempfile::tempdir().unwrap();
+        let (me, test) = (space.path().join("me"), space.path().join("test"));
+        let ask = |set: &[(&str, PathBuf)], account: &Path| {
+            let variable = |name: &str| {
+                let set = set.iter().find(|(known, _)| *known == name);
+                set.map(|(_, path)| path.clone())
+            };
+            Kept::ALL.iter().all(|kept| kept.is_for_tests(variable, Some(account)))
+        };
+        for kept in Kept::ALL {
+            fs::create_dir_all(kept.usual(&me).join(PROFILE)).unwrap();
+            fs::create_dir_all(kept.usual(&me).join("com.ibiscite.ibis")).unwrap();
+        }
+        fs::create_dir_all(&test).unwrap();
+        let home = [(HOME, test.clone())];
+        assert!(ask(&home, &me));
+
+        // A home around theirs, with their own folders named.
+        let around = [
+            (HOME, space.path().to_owned()),
+            ("XDG_CONFIG_HOME", me.join(".config")),
+            ("XDG_DATA_HOME", me.join(".local/share")),
+            ("XDG_CACHE_HOME", me.join(".cache")),
+        ];
+        assert!(!ask(&around, &me));
+
+        // The home made for the test holds a link to a folder of theirs.
+        let usual = Kept::Config.usual(&test);
+        fs::create_dir_all(usual.parent().unwrap()).unwrap();
+        symlink(Kept::Config.usual(&me), &usual).unwrap();
+        assert!(!ask(&home, &me));
+
+        // A profile holds a link to one of theirs, or a cache that is theirs.
+        for (name, target) in [
+            (PathBuf::from(PROFILE), Kept::Data.usual(&me).join(PROFILE)),
+            (
+                PathBuf::from("com.ibiscite.ibis"),
+                Kept::Config.usual(&me).join("com.ibiscite.ibis"),
+            ),
+            (PathBuf::from("cache"), Kept::Cache.usual(&me)),
+        ] {
+            let profile = tempfile::tempdir().unwrap();
+            let set = [(HOME, me.clone()), ("IBIS_CONFIG_DIR", profile.path().to_owned())];
+            assert!(ask(&set, &me));
+            symlink(target, profile.path().join(&name)).unwrap();
+            assert!(!ask(&set, &me), "{}", name.display());
+        }
+
+        // A link that leads nowhere yet.
+        let profile = tempfile::tempdir().unwrap();
+        symlink(space.path().join("nowhere"), profile.path().join(PROFILE)).unwrap();
+        assert!(!ask(
+            &[(HOME, me.clone()), ("IBIS_CONFIG_DIR", profile.path().to_owned())],
+            &me
+        ));
+
+        // Folders they moved stay theirs when only the home is changed.
+        #[cfg(not(target_os = "macos"))]
+        {
+            let moved = space.path().join("moved");
+            fs::create_dir_all(&moved).unwrap();
+            let home = space.path().join("other");
+            let set = [
+                (HOME, home),
+                ("XDG_CONFIG_HOME", moved.clone()),
+                ("IBIS_CONFIG_DIR", moved),
+            ];
+            assert!(!ask(&set, &me));
+        }
     }
 
     #[test]

@@ -1,3 +1,4 @@
+import CIbisNative
 import Combine
 import Foundation
 import OSLog
@@ -31,6 +32,12 @@ final class LoginItem: ObservableObject {
     @Published private(set) var refused = false
 
     convenience init() {
+        guard ibis_native_may_touch_own() else {
+            // A test build shares its bundle identifier with the person's own Ibis.
+            struct TestBuild: Error {}
+            self.init(readStatus: { .notRegistered }, register: { throw TestBuild() }, unregister: { throw TestBuild() })
+            return
+        }
         let service = SMAppService.mainApp
         self.init(readStatus: { service.status }, register: service.register, unregister: service.unregister)
     }

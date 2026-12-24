@@ -220,10 +220,16 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let app = application::Application::new(
-        application_id(),
-        gio::ApplicationFlags::HANDLES_OPEN | gio::ApplicationFlags::HANDLES_COMMAND_LINE,
-    );
+    let mut flags = gio::ApplicationFlags::HANDLES_OPEN | gio::ApplicationFlags::HANDLES_COMMAND_LINE;
+    // A test build of the Nightly has its application ID: it never hands a file
+    // to the person's own running Ibis, nor takes theirs. Checks have a bus of their own.
+    if !ibis_os::own::may_touch()
+        && !ibis_os::paths::test_profile()
+        && application_id() != "org.ibiscite.Ibis.Development"
+    {
+        flags |= gio::ApplicationFlags::NON_UNIQUE;
+    }
+    let app = application::Application::new(application_id(), flags);
     let picker = Rc::new(PickerApplication::default());
     app.connect_shutdown(|_| engine::shutdown());
     app.connect_startup(glib::clone!(
