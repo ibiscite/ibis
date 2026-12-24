@@ -155,15 +155,17 @@ case "picker":
     guard arguments.count == 2, let target = pid_t(arguments[1]) else { fail("usage") }
     let listed = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         as? [[String: Any]] ?? []
-    let onscreen = listed.filter { ($0[kCGWindowOwnerPID as String] as? Int) == Int(target) }
-        .map { $0[kCGWindowName as String] as? String ?? "" }
+    let own = listed.filter { ($0[kCGWindowOwnerPID as String] as? Int) == Int(target) }
+    let onscreen = own.map { $0[kCGWindowName as String] as? String ?? "" }
+    // The front one with a title, for a picture of it alone.
+    let front = own.first { ($0[kCGWindowName as String] as? String)?.isEmpty == false }
     let app = AXUIElementCreateApplication(target)
     let focused = attribute(app, kAXFocusedUIElementAttribute).map { $0 as! AXUIElement }
     let systemFocus = attribute(system, kAXFocusedUIElementAttribute).map { pid(of: $0 as! AXUIElement) } ?? 0
     let role = focused.map { string($0, kAXRoleAttribute) } ?? ""
     let name = focused.map(label) ?? ""
     let value = focused.map { string($0, kAXValueAttribute) } ?? ""
-    out(["onscreen": onscreen, "role": role, "label": name, "value": value, "system_pid": Int(systemFocus)])
+    out(["onscreen": onscreen, "window": front?[kCGWindowNumber as String] as? Int ?? 0, "role": role, "label": name, "value": value, "system_pid": Int(systemFocus)])
 case "strings":
     // strings PID [WINDOW-TITLE]
     guard arguments.count == 2 || arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }

@@ -96,6 +96,25 @@ def desktop_lock():
             yield
 
 
+def revision():
+    return subprocess.check_output(["git", "describe", "--always", "--dirty", "--exclude=*"], cwd=ROOT, text=True).strip()
+
+
+def tried(row, result, *note, folder=ROOT / ".local" / "try"):
+    """Record a check done by hand in the real app, such as citing in Word. The newest answer stands."""
+    if result == "fail" and not note:
+        raise SystemExit("Say what went wrong: scripts/dev.sh try ROW fail NOTE")
+    system = {"darwin": "mac", "win32": "windows"}.get(sys.platform, "linux")
+    file = folder / f"{system}-by-hand.json"
+    rows = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
+    rows[row] = dict(result=result, revision=revision(), date=datetime.now(timezone.utc).isoformat())
+    if note:
+        rows[row]["reason"] = " ".join(note)
+    folder.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(rows, indent=2), encoding="utf-8")
+    print(f"{system} {row}: {result} {rows[row]['revision']}")
+
+
 def passed(report):
     return (report.get("result") == "pass" and
             [(s.get("id"), s.get("result")) for s in report.get("steps", [])] ==
@@ -109,7 +128,7 @@ def library(app, step):
     menu(button, *entries), filter(shown, *entries) and act(*entries), a command on the chosen reference;
     press(button), typing(field), type(text), fill(field, text, nth) and save(button), or Return, until the form closes;
     pick(file), reviewed(title), row(title, *details), gone(title), choose(title), edit(title), back() to the list,
-    undo(), said(message) and found(words, title) in the picker.
+    undo(), said(message), found(words, title) in the picker, and picture(path) of its own window.
     """
     title, edited, collection = "Invented lamp survey", "Invented lantern census", "Invented shelf"
     imported = ("Invented tide tables", "Invented orchard ledger")
@@ -119,7 +138,7 @@ def library(app, step):
     def changed(action):
         app.said(f"{say(action)} · {say('home-local-changed', count='1')}")
 
-    with step("library-add"):
+    with step("library-add") as look:
         app.menu(add, say("home-add-reference"))
         app.typing(titles)  # Nothing is clicked first: the keyboard must already be there.
         app.type(title)
@@ -129,7 +148,8 @@ def library(app, step):
         app.fill(say("record-date"), "2031")
         app.save(say("picker-online-confirm-save"))
         app.row(title, "Vale", "2031")
-    with step("library-edit"):
+        look(app.picture)
+    with step("library-edit") as look:
         app.edit(title)
         app.typing(titles)
         app.fill(titles, edited)
@@ -140,7 +160,8 @@ def library(app, step):
         app.back()
         app.row(edited, "Vale", "Hart", "2031")
         app.gone(title)
-    with step("library-import"):
+        look(app.picture)
+    with step("library-import") as look:
         file = app.folder / "Invented import.bib"
         file.write_text("".join(f"@book{{invented{n}, title = {{{name}}}, author = {{Okoro, Sam}}, year = {{2030}}}}\n"
                                 for n, name in enumerate(imported)), encoding="utf-8")
@@ -151,7 +172,8 @@ def library(app, step):
         app.save(say("home-local-save"))
         for name in imported:
             app.row(name, "Okoro", "2030")
-    with step("library-collection"):
+        look(app.picture)
+    with step("library-collection") as look:
         app.menu(add, say("home-local-new-collection"))
         app.fill(say("home-local-name"), collection)
         app.save()
@@ -164,52 +186,117 @@ def library(app, step):
         app.row(edited)
         app.filter(collection, collections, say("home-local-all"))
         app.row(imported[0])
-    with step("library-trash"):
+        look(app.picture)
+    with step("library-trash") as look:
         app.choose(edited)
         app.act(say("home-local-move-to-trash"))
         app.gone(edited)
         app.undo()
         app.row(edited)
-    with step("library-found"):
+        look(app.picture)
+    with step("library-found") as look:
         app.found("lantern census", edited)
+        look(app.picture)
 
 
-def run(system, backend, artifacts, journey, *, output=None, build=None):
-    """The last pass is invalidated before build, even on an uncatchable interruption."""
-    output = output or ROOT / ".local" / "try" / f"{system}.json"
-    output.parent.mkdir(parents=True, exist_ok=True)
-    start = monotonic()
-    steps = []
-    report = dict(system=system, backend=backend, steps=steps, shots=None, result="fail",
-                  reason="interrupted", date=datetime.now(timezone.utc).isoformat())
+class Try:
+    """What one system did, step by step: `.local/try/SYSTEM.json`, with a picture of a step in
+    `.local/try/SYSTEM/STEP.png`. `scripts/dev.sh compare` puts the systems side by side."""
 
-    def save():
-        report["seconds"] = round(monotonic() - start, 3)
-        with tempfile.NamedTemporaryFile("w", dir=output.parent, delete=False) as file:
-            json.dump(report, file, indent=2)
-        os.replace(file.name, output)
+    def __init__(self, system, backend, *, output=None, screen=None):
+        """`screen(path)` takes a picture of a desktop that only the check uses. It also shows how a step failed."""
+        self.screen = screen
+        self.output = output or ROOT / ".local" / "try" / f"{system}.json"
+        self.pictures = self.output.with_suffix("")
+        self.start = monotonic()
+        self.steps = []
+        self.running = None
+        self.look = lambda take=None: None
+        self.report = dict(system=system, backend=backend, steps=self.steps, result="fail",
+                           reason="interrupted", date=datetime.now(timezone.utc).isoformat())
+        self.output.parent.mkdir(parents=True, exist_ok=True)
+
+    def begin(self):
+        """The last pass is invalidated before build, even on an uncatchable interruption."""
+        for old in self.pictures.glob("*.png"):
+            old.unlink()
+        self.save()
+        # A container has no Git, so its caller says which code this is.
+        self.report["revision"] = os.environ.get("IBIS_REVISION") or revision()
+
+    def save(self):
+        self.report["seconds"] = round(monotonic() - self.start, 3)
+        with tempfile.NamedTemporaryFile("w", dir=self.output.parent, delete=False) as file:
+            json.dump(self.report, file, indent=2)
+        os.replace(file.name, self.output)
 
     @contextmanager
-    def step(name):
-        if len(steps) >= len(STEPS) or name != STEPS[len(steps)]:
-            raise ValueError("Missing or out-of-order step")
+    def step(self, name):
+        """One step. It gives `look(take)`, for the moment worth seeing. On a person's desktop `take(path)` saves
+        Ibis's own window alone. A step passes without its picture too."""
         row = dict(id=name, result="fail", reason="interrupted")
-        steps.append(row)
-        save()
+        self.steps.append(row)
+        self.save()
         then = monotonic()
+
+        picture = self.pictures / f"{name}.png"
+
+        def look(take=self.screen):
+            self.pictures.mkdir(exist_ok=True)
+            try:
+                take(picture)
+            except (OSError, subprocess.SubprocessError) as error:
+                print(f"{self.report['system']} {name}: no picture ({type(error).__name__})", file=sys.stderr)
+
+        self.look = look
         try:
-            yield
+            yield look
             row.update(result="pass")
             del row["reason"]
         finally:
             row["seconds"] = round(monotonic() - then, 3)
+            if self.screen and row["result"] != "pass":
+                look()
+
+    def next(self, name=None):
+        """For a check written as one long run: the step before this one passed, and `name` starts."""
+        if self.running:
+            self.running.__exit__(None, None, None)
+        self.running = self.step(name) if name else None
+        return self.running and self.running.__enter__()
+
+    def end(self, error=None):
+        """Record how it ended, and return the exit code."""
+        if error is None:
+            self.report["result"] = "pass"
+            self.report.pop("reason", None)
+        else:
+            status = "unavailable" if isinstance(error, Unavailable) else "fail"
+            reason = ("desktop" if status == "unavailable" else
+                      "missing-tool" if isinstance(error, FileNotFoundError) else
+                      "interrupted" if isinstance(error, KeyboardInterrupt) else "check-failed")
+            self.report.update(result=status, reason=reason)
+            if self.steps and self.steps[-1]["result"] != "pass":
+                self.steps[-1].update(result=status, reason=reason)
+            print(f"{self.report['system']} {self.steps[-1]['id'] if self.steps else 'setup'}: {reason}", file=sys.stderr)
+        self.save()
+        return {"pass": 0, "fail": 1, "unavailable": 2}[self.report["result"]]
+
+
+def run(system, backend, artifacts, journey, *, output=None, build=None):
+    """Every step of STEPS in order, or it did not pass."""
+    attempt = Try(system, backend, output=output)
+    report, steps = attempt.report, attempt.steps
+
+    def step(name):
+        if len(steps) >= len(STEPS) or name != STEPS[len(steps)]:
+            raise ValueError("Missing or out-of-order step")
+        return attempt.step(name)
 
     try:
         with desktop_lock():
-            save()
             try:
-                report["revision"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-                report["dirty"] = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT))
+                attempt.begin()
                 if not artifacts:
                     raise FileNotFoundError()
                 if build:
@@ -221,23 +308,17 @@ def run(system, backend, artifacts, journey, *, output=None, build=None):
                 report["build"] = digest.hexdigest()
                 with profile() as env:
                     journey(env, step)
-                report["result"] = "pass"
-                if not passed(report):
+                if [row["id"] for row in steps] != list(STEPS):
                     raise ValueError("Incomplete journey")
-                del report["reason"]
-            except (Exception, KeyboardInterrupt) as error:
-                status = "unavailable" if isinstance(error, Unavailable) else "fail"
-                reason = ("desktop" if status == "unavailable" else
-                          "missing-tool" if isinstance(error, FileNotFoundError) else
-                          "interrupted" if isinstance(error, KeyboardInterrupt) else "check-failed")
-                report.update(result=status, reason=reason)
-                if steps and steps[-1]["result"] != "pass":
-                    steps[-1].update(result=status, reason=reason)
-                print(f"{system} {steps[-1]['id'] if steps else 'setup'}: {reason}", file=sys.stderr)
-            save()
-            if passed(report):
+                code = attempt.end()
                 print(f"{system} {backend} passed in {report['seconds']}s")
-            return {"pass": 0, "fail": 1, "unavailable": 2}[report["result"]]
+                return code
+            except (Exception, KeyboardInterrupt) as error:
+                return attempt.end(error)
     except Unavailable:
         print("Desktop in use", file=sys.stderr)
         return 2
+
+
+if __name__ == "__main__":
+    tried(*sys.argv[1:])

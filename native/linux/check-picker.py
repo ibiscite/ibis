@@ -1,6 +1,6 @@
 """Drive the GTK picker and read its accessible state and clipboard."""
 import argparse
-from contextlib import contextmanager
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
@@ -18,7 +18,7 @@ from gi.repository import GLib
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from native_check import library, say
+from native_check import Try, library, say
 
 
 def plain(name):
@@ -180,7 +180,17 @@ def picker_window(app):
     return wait(visible, f"Ibis (pid {app.pid}) did not show its window within 30 seconds", seconds=30).splitlines()[0]
 
 
-def exercise(binary, fixture, drive, close_key, restart=False, text_scale=None, chosen=False):
+def picture_screen(path):
+    # An app tells assistive technology of a change a moment before it draws it.
+    time.sleep(0.3)
+    output("import", "-window", "root", "-trim", str(path))
+
+
+# What this run did so far, for the page that puts the systems side by side.
+ATTEMPT = Try("linux", "x11", screen=picture_screen)
+
+
+def exercise(binary, fixture, drive, close_key, restart=False, text_scale=None, chosen=False, step=None):
     """Drive one app process. `chosen` picks the library in the settings: Ibis then searches its own references
     too, while a library named at launch is searched alone."""
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-check-") as profile:
@@ -226,7 +236,8 @@ def exercise(binary, fixture, drive, close_key, restart=False, text_scale=None, 
                         return None
                     return wait(focused_frame, "reopening did not focus Search")
 
-                drive(frame, citation, reopen, app)
+                with ATTEMPT.step(step) if step else nullcontext():
+                    drive(frame, citation, reopen, app)
                 if restart:
                     recover(binary, app, window, frame, environment, citation, reopen)
                     external_paste_setting(desktop, binary, environment)
@@ -528,6 +539,7 @@ def format_once(frame, citation, reopen, search_label, key_formats, unbracketed)
     wait(lambda: named(frame, "Format, Pandoc") and named(frame, pandoc) and focused(),
          "the picker did not confirm the Pandoc preview and return focus to Search")
     assert selected(frame, title), "the format choice changed the reference"
+    ATTEMPT.look()
     key("Return")
     wait(lambda: clipboard() == pandoc.encode(), "Return did not copy exact Pandoc bytes")
     # A copy puts the picker away, as on the Mac; the next summon starts empty.
@@ -571,6 +583,7 @@ def bundled_format(frame, _citation, reopen, query, format_query):
          node.getRole() == pyatspi.ROLE_LABEL and plain(node.name).startswith("Okafor")
          and title.casefold() in plain(node.name).casefold() for node in walk(frame)),
          "Arrow keys did not preview the bundled edition while Search kept focus")
+    ATTEMPT.look()
     key("Return")
     wait(lambda: named(frame, f"Format, {edition}") and named(frame, expected)
          and search.getState().contains(pyatspi.STATE_FOCUSED), "Return did not apply the bundled edition once")
@@ -709,6 +722,7 @@ def bibliography_delivery(frame, citation, reopen, _app):
             key("ctrl+a")
             type_text(f">{action.lower()}")
         wait(lambda: selected(frame, action), "the bibliography command was not selected")
+        ATTEMPT.look()
         key("Return")
         try:
             copied = wait(lambda: (data := clipboard("UTF8_STRING")) != sentinel and data,
@@ -903,6 +917,9 @@ class LibraryPage:
         self.window = wait(self.page, "Ctrl+Shift+L did not open the Library")
         self.xid = output("xdotool", "getactivewindow")
 
+    def picture(self, path):
+        ATTEMPT.screen(path)
+
     def page(self):
         # The picker has the same title. Only this window has the Add menu.
         return next((frame for frame in walk(self.desktop) if frame.getRole() == pyatspi.ROLE_FRAME
@@ -1030,16 +1047,11 @@ class LibraryPage:
 
 
 def library_page(_frame, _citation, reopen, app):
-    @contextmanager
-    def step(name):
-        yield
-        print(f"PASS {name}", flush=True)
-
     with tempfile.TemporaryDirectory() as folder:
-        library(LibraryPage(folder, app, reopen), step)
+        library(LibraryPage(folder, app, reopen), ATTEMPT.step)
 
 
-def first_run(binary):
+def first_run(binary, look):
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-welcome-") as profile:
         environment = isolated_environment(profile)
         app_id = output(binary, "--application-id", env=environment).strip()
@@ -1052,6 +1064,7 @@ def first_run(binary):
                                 "the Welcome window did not open")
 
                 welcome = welcome_frame()
+                look()
                 assert named(welcome, say("settings-welcome-file")), "Welcome did not offer importing a file"
                 assert named(welcome, say("settings-welcome-connect")), "Welcome did not offer connecting a source"
                 click(welcome, say("onboarding-card-close"))
@@ -1169,9 +1182,11 @@ def x11_paste(binary):
                 desktop = pyatspi.Registry.getDesktop(0)
                 window = picker_window(app)
                 output("xdotool", "windowactivate", "--sync", window)
-                settings = enable_paste(desktop, output(binary, "--application-id"), environment)
-                key("Escape")
-                wait(lambda: not settings.getState().contains(pyatspi.STATE_SHOWING), "Settings did not close")
+                with ATTEMPT.step("settings") as look:
+                    settings = enable_paste(desktop, output(binary, "--application-id"), environment)
+                    look()
+                    key("Escape")
+                    wait(lambda: not settings.getState().contains(pyatspi.STATE_SHOWING), "Settings did not close")
                 output("xdotool", "windowminimize", "--sync", window)
                 editor_window = wait(lambda: output("xdotool", "search", "--onlyvisible", "--pid", str(writer.pid),
                                                     "--name", "^Invented editor$"), "the editor did not open")
@@ -1201,24 +1216,28 @@ def x11_paste(binary):
                 assert not editor_text(), "Ctrl+V pasted the replacement instead of refusing"
                 print("A different clipboard owner during handoff left the editor empty.")
 
-                frame = open_for_paste()
-                before = clipboard()
-                key("ctrl+a")
-                type_text("zznosuchwork")
-                key("Return")
-                wait(lambda: named(frame, say("picker-no-matches-for", query="zznosuchwork")),
-                     "Return on a miss did not leave the picker open")
-                assert not editor_text() and clipboard() == before, "Return pasted the previous match"
-                key("ctrl+a")
-                type_text("Synthetic signals")
-                wait(lambda: named(frame, "Paste into the previous app", pyatspi.ROLE_PUSH_BUTTON),
-                     "missing paste after correcting the query")
-                key("Return")
-                wait(lambda: named(desktop, "Invented editor", pyatspi.ROLE_FRAME), "the editor disappeared")
-                wait(lambda: editor_text() == expected,
-                     "XTest did not paste into the previous window")
-                assert clipboard() == expected.encode()
-                assert not frame.getState().contains(pyatspi.STATE_SHOWING)
+                with ATTEMPT.step("search") as look:
+                    frame = open_for_paste()
+                    before = clipboard()
+                    key("ctrl+a")
+                    type_text("zznosuchwork")
+                    key("Return")
+                    wait(lambda: named(frame, say("picker-no-matches-for", query="zznosuchwork")),
+                         "Return on a miss did not leave the picker open")
+                    assert not editor_text() and clipboard() == before, "Return pasted the previous match"
+                    key("ctrl+a")
+                    type_text("Synthetic signals")
+                    wait(lambda: named(frame, "Paste into the previous app", pyatspi.ROLE_PUSH_BUTTON),
+                         "missing paste after correcting the query")
+                    look()
+                with ATTEMPT.step("cite") as look:
+                    key("Return")
+                    wait(lambda: named(desktop, "Invented editor", pyatspi.ROLE_FRAME), "the editor disappeared")
+                    wait(lambda: editor_text() == expected,
+                         "XTest did not paste into the previous window")
+                    assert clipboard() == expected.encode()
+                    assert not frame.getState().contains(pyatspi.STATE_SHOWING)
+                    look()
                 print(f"X11 Return hid the picker and pasted into the invented editor: {expected}")
                 subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before Alt+Enter",
                                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
@@ -1408,6 +1427,59 @@ def wayland_check(binary, desktop_name, shortcut, paste):
                         os.kill(daemon, signal.SIGTERM)
 
 
+def x11_check(build, paste, first_citation):
+    with subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as wm:
+        try:
+            wait(lambda: "window id #" in output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), "Openbox did not start")
+            subprocess.run(
+                ["xclip", "-selection", "clipboard", "-in"], input="clipboard sentinel", text=True, check=True,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
+            )
+            if paste:
+                x11_paste(build)
+                return
+            if not first_citation:
+                exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4", restart=True)
+                exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
+                exercise(build, "website/sample.bib", verify_citations, "app.quit")
+                exercise(build, "website/sample.bib", delayed_adds, "app.quit")
+                with tempfile.TemporaryDirectory() as folder:
+                    library = Path(folder) / "menu.bib"
+                    library.write_text("".join(
+                        f"@book{{{citekey}, title = {{{title}}}, author = {{Taylor, Avery}}, year = {{2026}}}}\n"
+                        for title, citekey in MENU_TITLES.items()
+                    ))
+                    exercise(build, library, row_menu_keys, "app.quit", text_scale=2)
+                exercise(build, "website/sample.bib", details_and_headings, "app.quit")
+                exercise(build, "website/sample.bib", repeated_page, "app.quit")
+                if os.environ.get("IBIS_PDFIUM") or build.with_name("libpdfium.so").is_file():
+                    exercise(build, "native-macos/Tidal Notebook.bib", preview_attachment, "app.quit")
+                resume_draft(build)
+            with ATTEMPT.step("welcome") as look:
+                first_run(build, look)
+            x11_paste(build)
+            exercise(
+                build, "website/sample.bib",
+                lambda frame, citation, reopen, _app: format_once(
+                    frame, citation, reopen, say("picker-search-label"), say("picker-key-formats"), say("output-name-pandoc-bare"),
+                ),
+                "app.quit", step="format",
+            )
+            exercise(build, "matrix/bibtex.bib", bibliography_delivery, "app.quit", step="bibliography")
+            exercise(build, "website/sample.bib", library_page, "app.quit", chosen=True)
+            review = json.loads((ROOT / "fixtures/review-scenarios.json").read_text())
+            scenario = next(scenario for scenario in review["scenarios"] if scenario["id"] == "format-popover")
+            exercise(build, ROOT / review["fixture"],
+                     lambda frame, citation, reopen, _app: bundled_format(
+                         frame, citation, reopen, scenario["query"], scenario["formatQuery"]),
+                     "app.quit", step="every-style")
+            if not first_citation:
+                print("No stale clipboard write. A second launch reused each window and engine. The picker relays exited.")
+        finally:
+            wm.terminate()
+            wm.wait(timeout=5)
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--editor"]:
         raise SystemExit(editor())
@@ -1429,52 +1501,10 @@ if __name__ == "__main__":
         raise SystemExit(0)
     if not os.environ.get("DISPLAY") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
         parser.error("Run under xvfb-run and dbus-run-session.")
-    with subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as wm:
-        try:
-            wait(lambda: "window id #" in output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), "Openbox did not start")
-            subprocess.run(
-                ["xclip", "-selection", "clipboard", "-in"], input="clipboard sentinel", text=True, check=True,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
-            )
-            if args.paste:
-                x11_paste(build)
-                raise SystemExit(0)
-            if not args.first_citation:
-                exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4", restart=True)
-                exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
-                exercise(build, "website/sample.bib", verify_citations, "app.quit")
-                exercise(build, "website/sample.bib", delayed_adds, "app.quit")
-                with tempfile.TemporaryDirectory() as folder:
-                    library = Path(folder) / "menu.bib"
-                    library.write_text("".join(
-                        f"@book{{{citekey}, title = {{{title}}}, author = {{Taylor, Avery}}, year = {{2026}}}}\n"
-                        for title, citekey in MENU_TITLES.items()
-                    ))
-                    exercise(build, library, row_menu_keys, "app.quit", text_scale=2)
-                exercise(build, "website/sample.bib", details_and_headings, "app.quit")
-                exercise(build, "website/sample.bib", repeated_page, "app.quit")
-                if os.environ.get("IBIS_PDFIUM") or build.with_name("libpdfium.so").is_file():
-                    exercise(build, "native-macos/Tidal Notebook.bib", preview_attachment, "app.quit")
-                resume_draft(build)
-            first_run(build)
-            x11_paste(build)
-            exercise(
-                build, "website/sample.bib",
-                lambda frame, citation, reopen, _app: format_once(
-                    frame, citation, reopen, say("picker-search-label"), say("picker-key-formats"), say("output-name-pandoc-bare"),
-                ),
-                "app.quit",
-            )
-            exercise(build, "matrix/bibtex.bib", bibliography_delivery, "app.quit")
-            exercise(build, "website/sample.bib", library_page, "app.quit", chosen=True)
-            review = json.loads((ROOT / "fixtures/review-scenarios.json").read_text())
-            scenario = next(scenario for scenario in review["scenarios"] if scenario["id"] == "format-popover")
-            exercise(build, ROOT / review["fixture"],
-                     lambda frame, citation, reopen, _app: bundled_format(
-                         frame, citation, reopen, scenario["query"], scenario["formatQuery"]),
-                     "app.quit")
-            if not args.first_citation:
-                print("No stale clipboard write. A second launch reused each window and engine. The picker relays exited.")
-        finally:
-            wm.terminate()
-            wm.wait(timeout=5)
+    ATTEMPT.begin()
+    try:
+        x11_check(build, args.paste, args.first_citation)
+    except (Exception, KeyboardInterrupt) as error:
+        ATTEMPT.end(error)
+        raise
+    ATTEMPT.end()

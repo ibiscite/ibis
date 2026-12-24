@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Qualify the installed Mac picker with invented TextEdit and Terminal input."""
 import argparse
-from contextlib import contextmanager, suppress
+from contextlib import suppress
 from contextvars import ContextVar
 import json
 import math
@@ -16,11 +16,7 @@ import sys
 import tempfile
 import time
 
-from native_check import library as library_steps, say
-
-
-class Unavailable(RuntimeError):
-    """This desktop can't run the journey, which says nothing about the app."""
+from native_check import Try, Unavailable, library as library_steps, say
 
 
 WAIT_DEADLINE = ContextVar("native_wait_deadline", default=None)
@@ -192,6 +188,11 @@ class MacOS:
     def picker_onscreen(self):
         return self.picker_title in self.helper("picker", self.app.pid)["onscreen"]
 
+    def picture(self, path):
+        """Ibis's front window alone, never the desktop behind it."""
+        subprocess.run(["screencapture", "-o", "-x", "-l", str(self.helper("picker", self.app.pid)["window"]), str(path)],
+                       check=True, capture_output=True, timeout=20)
+
     def notice_onscreen(self):
         return "Ibis notice" in self.helper("picker", self.app.pid)["onscreen"]
 
@@ -293,7 +294,7 @@ class LibraryPage:
     fields = "AXTextField,AXTextArea"
 
     def __init__(self, native, folder):
-        self.native, self.folder = native, folder
+        self.native, self.folder, self.picture = native, folder, native.picture
         # The Mac has no default key for this window, so open it as a person would: from the picker's commands.
         command = say("home-open")
         native.helper("type", ">" + command)
@@ -464,9 +465,11 @@ def running(name):
 
 
 def journey_main(args):
-    args.output.parent.mkdir(parents=True, exist_ok=True)
     system = platform.system()
-    report = {"platform": system, "scenario": "native-journey", "status": "failed", "checks": []}
+    attempt = Try("mac", "aqua", output=args.output)
+    # Beside the steps, what helps to find why a run failed.
+    report = attempt.report
+    report.update(status="failed", checks=[])
     native = app = temporary = None
     exit_code = 1
 
@@ -475,6 +478,7 @@ def journey_main(args):
         print(f"PASS {name}", flush=True)
 
     try:
+        attempt.begin()
         if system != "Darwin":
             raise Unavailable("The installed journey requires macOS")
         if args.app.suffix != ".app" or not app_executable(args.app).is_file():
@@ -493,6 +497,7 @@ def journey_main(args):
         native = MacOS(folder)
         editor, terminal = native.name, native.terminal
 
+        attempt.next("shortcut")
         app = MacApp(args.app, profile)
         native.app = app
         # Ibis shows its picker once it starts; wait for the library, then hide it.
@@ -533,6 +538,7 @@ def journey_main(args):
             assert offer == "paste", "Ibis did not offer to paste into TextEdit"
             if report["paste_attempts"] == 1:
                 passed(f"the shortcut opens the picker from {editor} and searches the selection")
+                look = attempt.next("search")
                 native.key(native.select_all)
                 native.text("zznosuchwork")
                 native.key("Return")
@@ -543,6 +549,8 @@ def journey_main(args):
                 native.text(JOURNEY_QUERY)
                 wait_for(lambda: native.ibis_focused(JOURNEY_QUERY) and native.ibis_shows(JOURNEY_TITLE),
                          "the original reference after correcting the query")
+                look(native.picture)
+                attempt.next("cite")
             prime_clipboard(native)
             native.key("Return")
 
@@ -564,6 +572,7 @@ def journey_main(args):
         wait_for(lambda: not native.notice_onscreen(), "the notice goes away", timeout=15)
         assert native.document().get("text") == native.pasted, f"{editor} changed again after the paste: pasted more than once"
         passed(f"Enter pastes exactly the chosen citation into {editor}, once")
+        attempt.next("terminal")
 
         # Refusal: a terminal runs pasted text as commands, so Ibis only copies.
         received = folder / "received"
@@ -597,6 +606,7 @@ def journey_main(args):
         wait_for(lambda: not native.notice_onscreen(), "the notice goes away", timeout=15)
         assert terminal_unchanged(), "Ibis typed or pasted into the terminal"
         passed("a terminal gets exactly the citation copied and no keystrokes")
+        attempt.next("toggle")
 
         wait_for(lambda: not native.picker_onscreen(), "the picker is hidden before bundled toggle")
         for action, visible in (("open", True), ("hide", False), ("reopen", True)):
@@ -610,18 +620,15 @@ def journey_main(args):
         assert terminal_unchanged(), "Bundled toggle sent keystrokes to the terminal"
         assert native.clipboard() == JOURNEY_CITATION, "Bundled toggle changed the copied citation"
         passed("bundled toggle opens, hides and reopens the picker in the same native app process")
-
-        @contextmanager
-        def step(name):
-            yield
-            passed(name)
-
-        library_steps(LibraryPage(native, folder), step)
-        report["status"], exit_code = "passed", 0
+        attempt.next()
+        library_steps(LibraryPage(native, folder), attempt.step)
+        report["status"] = "passed"
+        exit_code = attempt.end()
     except Unavailable as error:
+        exit_code = attempt.end(error)
         report.update(status="unavailable", reason=str(error))
-        exit_code = 2
     except (AssertionError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError, OSError) as error:
+        attempt.end(error)
         report["reason"] = str(error) if isinstance(error, AssertionError) else type(error).__name__
         if native:
             report["last_picker"] = native.last_picker  # Booleans and a role name only.
@@ -634,10 +641,10 @@ def journey_main(args):
                 if cleanup:
                     cleanup()
             except (OSError, subprocess.SubprocessError, RuntimeError, AssertionError):
-                report.update(status="failed", reason="Journey cleanup failed")
+                report.update(status="failed", result="fail", reason="Journey cleanup failed")
                 exit_code = 1
         print("NATIVE JOURNEY " + json.dumps(report), flush=True)
-        args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        attempt.save()
     return exit_code
 
 

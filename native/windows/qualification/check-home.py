@@ -90,6 +90,11 @@ class LibraryPage:
     def wait(self, condition, description):
         return wait(self.process, condition, description)
 
+    def picture(self, path):
+        # Looking a reference up in the picker closes this window.
+        if self.home in self.driver.windows():
+            capture_window(self.home, self.process.pid, path)
+
     def field(self, name, nth=0, **options):
         return self.read("HomeReviewControl", name=name, field=nth, **options)
 
@@ -399,7 +404,10 @@ def journey(app, env, step):
         if code := process.wait(timeout=10):
             raise AssertionError(f"Ibis did not quit normally (exit {code})")
 
-    with step("welcome"):
+    def picture(window):
+        return lambda path: capture_window(window, process.pid, path)
+
+    with step("welcome") as look:
         before = sequence()
         with check.open_picker(app, env, module, driver) as (process, automation):
             read = check.picker_snapshot(process, automation)
@@ -423,6 +431,7 @@ def journey(app, env, step):
                     press(welcome, check.ENTER)
 
             page(1)
+            look(picture(welcome))
             page(2)
             picker = search()
             require(picker)
@@ -469,7 +478,7 @@ def journey(app, env, step):
                 editor = module.Notepad(driver, env)
                 editor.press(*shortcut)
                 picker = search()
-            with step("search"):
+            with step("search") as look:
                 require(picker)
                 driver.text("lantern")
                 citation = "(Vale & Øster, 2024)"
@@ -491,6 +500,7 @@ def journey(app, env, step):
                 press(picker, check.CTRL, 0x41)
                 driver.text("lantern")
                 wait(process, selected, "the correct citation after a miss")
+                look(picture(picker))
             with step("cite"):
                 before = sequence()
                 if not act(picker, "KeepClipboard") or sequence() != before:
@@ -506,7 +516,7 @@ def journey(app, env, step):
             with step("undo"):
                 editor.press(check.CTRL, 0x5A, suffix=citation)
                 wait(process, editor.matches, "one Undo in Notepad")
-            with step("home"):
+            with step("home") as look:
                 editor.press(*shortcut)
                 picker = search(library_ready=True)
                 press(picker, check.CTRL, check.SHIFT, 0x4C)
@@ -517,6 +527,7 @@ def journey(app, env, step):
                 show_window(driver, process, "Ibis")
                 wait(process, lambda: act(home, "HomeLibraryFocus", reviewQuery={"id": "LibraryAdd"}),
                      "Add in My Library")
+                look(picture(home))
                 press(home, 0x12, 0x73)
                 wait(process, lambda: home not in driver.windows(), "Home to close")
 
@@ -541,13 +552,14 @@ def journey(app, env, step):
                 wait(process, lambda: picker not in driver.windows(), "picker to hide")
 
             check.native_check.library(LibraryPage(Path(env["HOME"]), driver, process, read, home, found), step)
-            with step("settings"):
+            with step("settings") as look:
                 wait(process, editor.matches, "Notepad foreground")
                 editor.press(*shortcut)
                 picker = search(library_ready=True)
                 press(picker, check.CTRL, 0xBC)
                 settings = window("Ibis Settings")
                 wait(process, lambda: read(settings, settingsPage="General").get("settings"), "Open Ibis")
+                look(picture(settings))
                 press(settings, check.ESCAPE)
                 wait(process, lambda: settings not in driver.windows(), "Settings to close")
                 # Settings.Closed queues focus restoration after its HWND disappears.
