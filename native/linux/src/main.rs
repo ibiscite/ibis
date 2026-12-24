@@ -1531,7 +1531,6 @@ struct Picker {
     search_tools: [(PickerActionId, gtk::Button); 2],
     reading_screen: Cell<bool>,
     escape_steps: RefCell<Vec<PickerEscapeStep>>,
-    has_draft: Cell<bool>,
     stay_rules: RefCell<Vec<PickerStayRule>>,
     escape_held: Cell<bool>,
     /// The pin and size on the engine's latest screen.
@@ -2114,7 +2113,6 @@ impl Picker {
             search_tools,
             reading_screen: Cell::new(false),
             escape_steps: RefCell::default(),
-            has_draft: Cell::default(),
             stay_rules: RefCell::default(),
             escape_held: Cell::default(),
             keep_open: Cell::new(false),
@@ -3292,7 +3290,7 @@ impl Picker {
         for step in steps {
             if matches!(
                 step,
-                PickerEscapeStep::Query | PickerEscapeStep::Draft | PickerEscapeStep::Dismiss
+                PickerEscapeStep::Query | PickerEscapeStep::Dismiss
             ) && self.restore_search_focus()
             {
                 return;
@@ -3310,16 +3308,11 @@ impl Picker {
                     self.clear_search();
                     true
                 }
-                PickerEscapeStep::Draft if !self.practice.get() && self.has_draft.get() => {
-                    self.enqueue(Input::Edit(PickerIntent::ClearDraft));
-                    self.search.grab_focus_without_selecting();
-                    true
-                }
                 PickerEscapeStep::Dismiss => {
                     self.step_aside(window);
                     true
                 }
-                PickerEscapeStep::Palette | PickerEscapeStep::Query | PickerEscapeStep::Draft => false,
+                PickerEscapeStep::Palette | PickerEscapeStep::Query => false,
             };
             if handled {
                 return;
@@ -4611,7 +4604,6 @@ impl Picker {
         }
         self.search_prompt.replace(state.screen.search_prompt.clone());
         self.revision.set(state.revision);
-        self.has_draft.set(state.screen.has_draft);
         self.start_over
             .set_enabled(action(&state.screen, PickerActionId::StartOver).is_some_and(|action| action.enabled));
         self.row_actions.replace(state.screen.actions.clone());
@@ -6407,7 +6399,6 @@ impl Picker {
 
     fn disconnected(&self) {
         self.offering_sources.set(false);
-        self.has_draft.set(false);
         self.cancel_return();
         self.cancel_notice_timer();
         self.cancel_speech();

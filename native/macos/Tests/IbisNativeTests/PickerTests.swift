@@ -308,11 +308,15 @@ final class PickerTests: XCTestCase {
         store.run(.undo)
         try await eventually { store.settled && store.added.count == 2 }
 
-        // Escape clears references not yet delivered, so they never reach the next citation;
-        // the next press hides.
-        XCTAssertTrue(store.escape())
-        try await eventually { store.settled && store.added.isEmpty }
+        // Escape only closes. The button says how many references are waiting, and discarding
+        // them is Start Over, which Undo takes back.
         XCTAssertFalse(store.escape())
+        XCTAssertEqual(store.added.count, 2)
+        XCTAssertTrue(store.deliveryTitle.contains("2"), store.deliveryTitle)
+        store.startOver()
+        try await eventually { store.settled && store.added.isEmpty }
+        store.run(.undo)
+        try await eventually { store.settled && store.added.count == 2 }
     }
 
     @MainActor

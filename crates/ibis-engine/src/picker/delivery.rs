@@ -214,6 +214,16 @@ pub(super) fn label_word_field(plan: &mut DeliveryPlan, language: Language) {
     plan.short_title = title;
 }
 
+/// The button says how many references go together, so one kept from before
+/// never reaches a document unseen.
+pub(super) fn label_several(plan: &mut DeliveryPlan, count: usize, language: Language) {
+    let several =
+        |action: &str| crate::catalogue::count_with(language, "picker-bar-several", count, &[("action", action)]);
+    if let (Some(title), Some(short)) = (several(&plan.title), several(&plan.short_title)) {
+        (plan.title, plan.short_title) = (title, short);
+    }
+}
+
 /// Each item's citation key, in citation order; `None` when one has none.
 fn citation_keys(engine: &Engine, items: &[ItemRef]) -> Option<Vec<String>> {
     let snapshot = engine.snapshot().ok()?;

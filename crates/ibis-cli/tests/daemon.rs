@@ -3231,12 +3231,7 @@ fn picker_announcements_name_citation_edits_once_per_occurrence() {
             .is_none_or(Vec::is_empty)
     );
     let cleared = engine.call("picker/act", json!({"intent":"start-over"}));
-    assert!(
-        cleared["announcement"]["citation"][0]
-            .as_str()
-            .unwrap()
-            .contains("Invented Lantern")
-    );
+    assert_eq!(cleared["announcement"]["notice"], "Citation cleared.");
     engine.close();
 }
 

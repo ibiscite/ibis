@@ -1036,6 +1036,9 @@ picker-pasted-list = ペーストしたリスト
 # The delivery bar's one action: what Enter does, naming where the citation goes and never its format.
 picker-bar-paste = { $app }にペースト
 picker-bar-send = エディタに送信
+picker-bar-several = { $count ->
+   *[other] { $action }: 参考文献{ $count }件
+}
 # The first screen's practice: Enter pastes into Ibis itself, to try it.
 # Said to a screen reader when Enter is pressed on a refused citation. $reason: why, in the engine's words.
 picker-closest-matches = 検索語に近い結果
@@ -1794,7 +1797,7 @@ picker-key-move = 選択位置を移動
 picker-key-run-action = アクションを実行
 picker-key-next-control = 追加待ちの文献を追加します。なければ次のコントロールに移動します。
 picker-key-previous-control = 前のコントロール
-picker-key-close = 閉じるか消去
+picker-key-close = 検索を消去、または閉じる
 picker-key-remove-last = 最後の参考文献を削除
 picker-key-deliver-by-number = 番号で引用
 picker-key-move-token = 参考文献の間を移動

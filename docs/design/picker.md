@@ -127,7 +127,7 @@ type with, such as Ctrl+Alt on Windows and Linux.
 
 - **Opening**: on the display of the window being written in, centred, with the search row a quarter of the way down. Its size and place hold until it closes, unless the person asks for another size. On Wayland the compositor decides.
 - **Moving** (Mac): drag the header to remember a position for that display. **Reset Picker Position** in Commands forgets it. If the saved place no longer fits, or its display is gone, the picker centres. Settings › General can open it in a corner instead.
-- **Clicking away** hides Ibis and keeps the draft for ten minutes: the references, their details and order, and a one-time format. A delivery or Start Over clears it. The stay-open cases are in [the shared rules](../patterns.md#rules).
+- **Clicking away or Escape** hides Ibis and keeps the draft for ten minutes: the references, their details and order, and a one-time format. A delivery or **Start Over**, in Commands and the citation’s own menu, clears it, and Undo brings back what Start Over cleared. A citation of several references says how many on the button, so one kept from before is never inserted unseen. The stay-open cases are in [the shared rules](../patterns.md#rules).
 - **Keep Window Open** in Commands keeps the picker beside the document. It returns after a delivery without taking the keyboard, and a pin shows in the action row.
 - **Dropping a file** (Mac): a library file opens as the library, and a PDF is looked up.
 - Ibis never opens by itself, and hidden Ibis does no polling.

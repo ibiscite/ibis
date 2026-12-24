@@ -1536,25 +1536,6 @@ final class PickerStore: ObservableObject {
             case .query:
                 if returningToSearch, searchVisible, searchField != nil { focusSearch(); return true }
                 if !practicing, !query.isEmpty { clearSearch(); return true }
-            case .draft:
-                guard !practicing else { continue }
-                let latestDraftIntent = outbox.last(where: { $0.intent.canChangeDraft })?.intent ?? inFlight
-                if latestDraftIntent == .clearDraft { continue }
-                if screen.hasDraft {
-                    send(.clearDraft)
-                    focusSearch()
-                    return true
-                }
-                if latestDraftIntent?.canChangeDraft == true, let pump {
-                    let generation = openingGeneration
-                    Task { [weak self] in
-                        await pump.value
-                        guard let self, openingGeneration == generation, query.isEmpty,
-                              let panel, panel.isKeyWindow else { return }
-                        if !escape() { panel.dismiss() }
-                    }
-                    return true
-                }
             case .dismiss:
                 return false
             }
@@ -2116,7 +2097,7 @@ private extension PickerIntent {
 
     var isSurface: Bool {
         switch self {
-        case .setKeepOpen, .toggleKeepOpen, .toggleLargerPicker, .clearDraft: true
+        case .setKeepOpen, .toggleKeepOpen, .toggleLargerPicker: true
         default: false
         }
     }
@@ -2125,14 +2106,6 @@ private extension PickerIntent {
     var press: UInt64? {
         if case let .enter(_, _, _, press, _, _, _, _) = self { return press }
         return nil
-    }
-
-    var canChangeDraft: Bool {
-        switch self {
-        case .add, .toggle, .toggleHighlighted, .remove, .repeat, .reorder, .undo, .redo, .details,
-             .useFormat, .reopenLast, .enter, .clearDraft: true
-        default: false
-        }
     }
 
     var detailsTarget: CitationTarget? {

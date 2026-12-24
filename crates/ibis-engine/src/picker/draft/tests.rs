@@ -1,5 +1,7 @@
 use super::super::tests::{act, ready_library, scope, session, two_books};
 use super::*;
+use crate::picker::PickerOpening;
+use ibis_core::contract::picker::PickerActionId;
 use serde_json::json;
 
 fn drafts_in(directory: &tempfile::TempDir) -> Drafts {
@@ -95,12 +97,75 @@ fn warm_reopen_retains_the_search_and_details_until_the_boundary() {
     );
     let cleared = act(&mut picker, &engine, json!({"intent":"start-over"}));
     assert!(cleared.query.is_empty() && !cleared.citation.iter().any(|entry| entry.added));
-    assert!(cleared.resumed.is_none() && !cleared.can_undo);
+    assert!(cleared.resumed.is_none());
     picker.dismiss_at(at);
     assert!(
         picker.take_resume_at(false, at).is_none(),
         "a fresh picker has no draft"
     );
+}
+
+#[test]
+fn escape_keeps_the_citation_and_start_over_can_be_undone() {
+    let (_library, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    for query in ["lanterns", "fen"] {
+        act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        act(&mut picker, &engine, json!({"intent":"add"}));
+    }
+    let entry = picker.state(&engine).citation[0].clone();
+    act(
+        &mut picker,
+        &engine,
+        json!({"intent":"details","target":entry.edit_target,
+            "details":{"locator":{"term":"page","value":"12"}}}),
+    );
+    act(&mut picker, &engine, json!({"intent":"toggle-keep-order"}));
+    let built = picker.draft();
+    assert_eq!(built.items.len(), 2);
+    assert!(built.items[0].1.locator.is_some() && built.keep_order);
+
+    // Escape clears the search, then closes: the order every shell follows.
+    act(&mut picker, &engine, json!({"intent":"type","query":"lan"}));
+    act(&mut picker, &engine, json!({"intent":"clear-search"}));
+    act(&mut picker, &engine, json!({"intent":"dismiss"}));
+    let resume = picker.take_resume(false);
+    let another_app = PickerOpening {
+        target_app: Some(ibis_core::destination::AppId {
+            system: crate::SYSTEM,
+            id: "invented.editor".into(),
+        }),
+        ..ready_library()
+    };
+    let reopened = picker.open(
+        &engine,
+        another_app,
+        scope("apa"),
+        Vec::new(),
+        ibis_core::contract::Language::English,
+        resume,
+    );
+    assert!(reopened.resumed.is_some());
+    assert_eq!(picker.draft(), built);
+    // What Return would insert is in the citation and on the button, not only in a line that can be missed.
+    let screen = &reopened.screen;
+    assert!(screen.delivery_plan.title.contains("2 References"));
+    let preview = &screen.preview.as_ref().unwrap().text;
+    assert!(preview.contains("Vale") && preview.contains("Fen"), "{preview}");
+    let next = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let count = next.citation.len();
+    assert!(count >= 2 && next.screen.delivery_plan.title.contains(&format!("{count} References")));
+    act(&mut picker, &engine, json!({"intent":"clear-search"}));
+
+    let cleared = act(&mut picker, &engine, json!({"intent":"start-over"}));
+    assert!(picker.draft().is_empty() && cleared.can_undo);
+    let notice = cleared.screen.notice.unwrap();
+    assert_eq!(
+        (notice.text.as_str(), notice.command),
+        ("Citation cleared.", Some(PickerActionId::Undo))
+    );
+    act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(picker.draft(), built);
 }
 
 #[test]

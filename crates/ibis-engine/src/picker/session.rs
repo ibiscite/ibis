@@ -1266,8 +1266,18 @@ impl PickerSession {
                 }
                 self.dismiss_at(SystemTime::now());
             }
-            ClearDraft | StartOver => {
+            StartOver => {
+                let discarded = (!self.added.is_empty() || self.held.is_some()).then(|| PickerUndo::Selection {
+                    added: self.added.clone(),
+                    keep_order: self.keep_order,
+                    restore_format: Some(self.held.clone()),
+                });
                 self.delivered();
+                if discarded.is_some() {
+                    let text = crate::catalogue::say(self.language, "palette-started-over", &[]);
+                    self.notices.set_removal(text, Instant::now());
+                }
+                self.undo = discarded;
                 self.last_search.clear();
                 self.palette_feedback = None;
                 self.search(engine)?;
@@ -2053,6 +2063,9 @@ impl PickerSession {
                     super::delivery::plan(language, crate::SYSTEM, self.delivery_target(), None, false, false);
             }
             super::delivery::label_word_field(&mut delivery_plan, language);
+        }
+        if offers_delivery && entries.len() > 1 {
+            super::delivery::label_several(&mut delivery_plan, entries.len(), language);
         }
         use ibis_core::destination::CopyReason;
         let copy = delivery_plan

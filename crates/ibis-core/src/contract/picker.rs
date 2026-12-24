@@ -826,8 +826,6 @@ pub struct PickerScreen {
     /// Where the citation shelf opens.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shelf: Option<PickerShelf>,
-    /// Explicitly added references or a format held for this draft.
-    pub has_draft: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference_list: Option<PickerReferenceList>,
     /// The body is an empty state or these ordered sections.
@@ -900,7 +898,6 @@ pub enum PickerEscapeStep {
     Peek,
     Palette,
     Query,
-    Draft,
     Dismiss,
 }
 
@@ -1400,8 +1397,6 @@ pub enum PickerIntent {
     DismissOnlineResult,
     /// Escape with text: the field clears, the citation stays.
     ClearSearch,
-    /// Escape with an empty field clears the citation and keeps the picker up.
-    ClearDraft,
     SetKeepOpen {
         on: bool,
     },
@@ -1454,7 +1449,7 @@ pub enum PickerIntent {
     },
     /// The window hid without delivering. The warm session can resume it.
     Dismiss,
-    /// Discard the whole citation and return to a fresh search.
+    /// Discard the whole citation and return to a fresh search. Undo brings the citation back.
     StartOver,
 }
 

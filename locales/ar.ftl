@@ -305,6 +305,15 @@ picker-add-named = أضف { $name } إلى الاستشهاد
 picker-remove-named = أزل { $name } من الاستشهاد
 picker-pasted-list = القائمة الملصقة
 picker-bar-send = أرسل إلى المحرر
+picker-bar-several =
+    { $count ->
+        [zero] { $action }: لا مراجع
+        [one] { $action }: مرجع واحد
+        [two] { $action }: مرجعان
+        [few] { $action }: { $count } مراجع
+        [many] { $action }: { $count } مرجعًا
+       *[other] { $action }: { $count } مرجع
+    }
 picker-closest-match = أقرب تطابق
 picker-spelling-match = تطابق إملائي
 picker-no-matches = لا مراجع مطابقة
@@ -507,7 +516,7 @@ picker-key-move = حرّك التمييز
 picker-key-run-action = نفّذ الإجراء
 picker-key-next-control = أضف المراجع المعلّقة إن وُجدت، وإلا فانتقل إلى عنصر التحكم التالي
 picker-key-previous-control = عنصر التحكم السابق
-picker-key-close = أغلق أو امسح
+picker-key-close = مسح البحث أو الإغلاق
 picker-key-remove-last = أزل آخر مرجع
 picker-key-deliver-by-number = سلّم بالرقم
 picker-key-move-token = تنقّل بين المراجع

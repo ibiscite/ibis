@@ -276,6 +276,9 @@ picker-add-named = 将 { $name } 添加到引用
 picker-remove-named = 从引用中移除 { $name }
 picker-pasted-list = 已粘贴的列表
 picker-bar-send = 发送到编辑器
+picker-bar-several = { $count ->
+   *[other] { $action }：{ $count } 条参考文献
+}
 picker-closest-match = 最接近的匹配
 picker-spelling-match = 拼写匹配
 picker-no-matches = 没有匹配的参考文献
@@ -476,7 +479,7 @@ picker-key-move = 移动高亮
 picker-key-run-action = 运行操作
 picker-key-next-control = 添加待加入的参考文献。若没有，则移至下一个控件
 picker-key-previous-control = 上一个控件
-picker-key-close = 关闭或清除
+picker-key-close = 清除搜索或关闭
 picker-key-remove-last = 移除最后一条参考文献
 picker-key-deliver-by-number = 按编号粘贴或拷贝
 picker-key-move-token = 在标记之间移动

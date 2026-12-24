@@ -1047,6 +1047,11 @@ picker-pasted-list = lista pegada
 # The delivery bar's one action: what Enter does, naming where the citation goes and never its format.
 picker-bar-paste = Pegar en { $app }
 picker-bar-send = Enviar al editor
+picker-bar-several =
+    { $count ->
+        [one] { $action }: 1 referencia
+       *[other] { $action }: { $count } referencias
+    }
 # The first screen's practice: Enter pastes into Ibis itself, to try it.
 # Said to a screen reader when Enter is pressed on a refused citation. $reason: why, in the engine's words.
 picker-closest-matches = Coincidencias más cercanas
@@ -1831,7 +1836,7 @@ picker-key-move = Mover la selección
 picker-key-run-action = Ejecutar acción
 picker-key-next-control = Añadir las referencias pendientes o, si no hay ninguna, pasar al siguiente control
 picker-key-previous-control = Control anterior
-picker-key-close = Cerrar o borrar
+picker-key-close = Borrar la búsqueda o cerrar
 picker-key-remove-last = Eliminar la última referencia
 picker-key-deliver-by-number = Pegar o copiar por número
 picker-key-move-token = Moverse entre fichas

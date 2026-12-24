@@ -504,7 +504,7 @@ public sealed partial class PickerWindow
         return false;
     }
 
-    private void EscapePicker(bool waitForDraft = true)
+    private void EscapePicker()
     {
         if (screen is not { } policy)
         {
@@ -547,23 +547,6 @@ public sealed partial class PickerWindow
                         return;
                     }
                     break;
-                case PickerEscapeStep.Draft when waitForDraft && InputPending:
-                    long source = libraryRevision;
-                    long input = inputRevision;
-                    Enqueue(async client =>
-                    {
-                        if (!IsCurrent(source, input) || !AppWindow.IsVisible)
-                            return;
-                        // A queued Add may have cleared the field before its draft was drawn.
-                        var state = await client.PickerFormatAsync(new(), closing.Token);
-                        ApplyReply(state, source, input);
-                        if (IsCurrent(source, input) && AppWindow.IsVisible)
-                            EscapePicker(waitForDraft: false);
-                    });
-                    return;
-                case PickerEscapeStep.Draft when policy.HasDraft:
-                    SubmitAct(new PickerIntentClearDraft());
-                    return;
                 case PickerEscapeStep.Dismiss:
                     DismissPopup(returnFocus: true);
                     return;

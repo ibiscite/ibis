@@ -92,7 +92,6 @@ fn escape_and_click_away_use_one_order_and_keep_the_warm_pin() {
             PickerEscapeStep::Peek,
             PickerEscapeStep::Palette,
             PickerEscapeStep::Query,
-            PickerEscapeStep::Draft,
             PickerEscapeStep::Dismiss,
         ]
     );
@@ -120,7 +119,7 @@ fn escape_and_click_away_use_one_order_and_keep_the_warm_pin() {
         )
         .unwrap();
     let hidden = picker.act(&engine, PickerIntent::Dismiss).unwrap().screen;
-    assert!(hidden.keep_open && hidden.has_draft);
+    assert!(hidden.keep_open);
     assert_eq!(hidden.size, base_size);
     let resume = picker.take_resume(false);
     let reopened = picker.open(
@@ -131,8 +130,8 @@ fn escape_and_click_away_use_one_order_and_keep_the_warm_pin() {
         Language::English,
         resume,
     );
-    assert!(reopened.screen.keep_open && reopened.screen.has_draft);
-    assert!(!picker.act(&engine, PickerIntent::ClearDraft).unwrap().screen.has_draft);
+    assert!(reopened.screen.keep_open);
+    assert_eq!(picker.draft().held.as_deref(), Some("pandoc"));
     picker.act(&engine, PickerIntent::ToggleLargerPicker {}).unwrap();
     picker.delivery_closed();
     let delivered = picker.state(&engine).screen;
