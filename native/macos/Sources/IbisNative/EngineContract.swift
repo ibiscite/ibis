@@ -2752,6 +2752,7 @@ enum HomeTarget: Codable, Hashable, Sendable {
     case checkDocument(path: String)
     case checkLibrary
     case reviewAdditions
+    case searchLibrary(query: String)
     case openDocument(path: String)
     case reveal(path: String)
     case openLink(url: String)
@@ -2761,6 +2762,7 @@ enum HomeTarget: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case command = "command"
         case path = "path"
+        case query = "query"
         case url = "url"
         case clearsReport = "clears_report"
         case offer = "offer"
@@ -2773,6 +2775,7 @@ enum HomeTarget: Codable, Hashable, Sendable {
         case "check-document": self = .checkDocument(path: try container.decode(String.self, forKey: .path))
         case "check-library": self = .checkLibrary
         case "review-additions": self = .reviewAdditions
+        case "search-library": self = .searchLibrary(query: try container.decode(String.self, forKey: .query))
         case "open-document": self = .openDocument(path: try container.decode(String.self, forKey: .path))
         case "reveal": self = .reveal(path: try container.decode(String.self, forKey: .path))
         case "open-link": self = .openLink(url: try container.decode(String.self, forKey: .url))
@@ -2792,6 +2795,9 @@ enum HomeTarget: Codable, Hashable, Sendable {
             try container.encode("check-library", forKey: .command)
         case .reviewAdditions:
             try container.encode("review-additions", forKey: .command)
+        case let .searchLibrary(query):
+            try container.encode("search-library", forKey: .command)
+            try container.encode(query, forKey: .query)
         case let .openDocument(path):
             try container.encode("open-document", forKey: .command)
             try container.encode(path, forKey: .path)

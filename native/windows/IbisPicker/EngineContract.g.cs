@@ -2701,6 +2701,7 @@ public sealed partial record HomeStartRequest(
 [JsonDerivedType(typeof(HomeTargetCheckDocument), "check-document")]
 [JsonDerivedType(typeof(HomeTargetCheckLibrary), "check-library")]
 [JsonDerivedType(typeof(HomeTargetReviewAdditions), "review-additions")]
+[JsonDerivedType(typeof(HomeTargetSearchLibrary), "search-library")]
 [JsonDerivedType(typeof(HomeTargetOpenDocument), "open-document")]
 [JsonDerivedType(typeof(HomeTargetReveal), "reveal")]
 [JsonDerivedType(typeof(HomeTargetOpenLink), "open-link")]
@@ -2711,6 +2712,8 @@ public sealed partial record HomeTargetCheckDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
 public sealed partial record HomeTargetCheckLibrary : HomeTarget;
 public sealed partial record HomeTargetReviewAdditions : HomeTarget;
+public sealed partial record HomeTargetSearchLibrary(
+    [property: JsonPropertyName("query"), JsonRequired] string Query) : HomeTarget;
 public sealed partial record HomeTargetOpenDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
 public sealed partial record HomeTargetReveal(
