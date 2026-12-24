@@ -173,7 +173,7 @@ impl Engine {
             Some(found) => away(found),
             None => match self.owner(&state, parent)? {
                 Owner::File(library) if files.iter().any(|found| away(found) && !found.placed) => {
-                    ibis_sources::names_attachment(&library, &self.file_parent(parent).object.id(), &open.path)
+                    ibis_sources::names_attachment(&library, self.file_parent(parent).object.id(), &open.path)
                         .map_err(sources::source_error)?
                 }
                 _ => false,
