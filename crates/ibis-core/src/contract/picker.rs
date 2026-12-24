@@ -1517,6 +1517,11 @@ pub enum PickerIntent {
     Online {
         command: PickerActionId,
     },
+    /// Save the citation keys the shown message offers. The command carries this
+    /// edit already bound: a press on an older offer saves nothing.
+    SaveCitationKeys {
+        offer: super::Fingerprint,
+    },
     /// Read a dropped PDF locally, then look up its identifier with consent.
     LookupPdf {
         path: String,

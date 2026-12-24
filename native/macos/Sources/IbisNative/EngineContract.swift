@@ -4198,6 +4198,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case undo
     case redo
     case online(command: PickerActionId)
+    case saveCitationKeys(offer: Fingerprint)
     case lookupPdf(path: String)
     case lookupText(text: String)
     case lookupBibtex(path: String)
@@ -4247,6 +4248,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case on = "on"
         case id = "id"
         case command = "command"
+        case offer = "offer"
         case path = "path"
         case confirm = "confirm"
         case paused = "paused"
@@ -4295,6 +4297,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "undo": self = .undo
         case "redo": self = .redo
         case "online": self = .online(command: try container.decode(PickerActionId.self, forKey: .command))
+        case "save-citation-keys": self = .saveCitationKeys(offer: try container.decode(Fingerprint.self, forKey: .offer))
         case "lookup-pdf": self = .lookupPdf(path: try container.decode(String.self, forKey: .path))
         case "lookup-text": self = .lookupText(text: try container.decode(String.self, forKey: .text))
         case "lookup-bibtex": self = .lookupBibtex(path: try container.decode(String.self, forKey: .path))
@@ -4418,6 +4421,9 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case let .online(command):
             try container.encode("online", forKey: .intent)
             try container.encode(command, forKey: .command)
+        case let .saveCitationKeys(offer):
+            try container.encode("save-citation-keys", forKey: .intent)
+            try container.encode(offer, forKey: .offer)
         case let .lookupPdf(path):
             try container.encode("lookup-pdf", forKey: .intent)
             try container.encode(path, forKey: .path)

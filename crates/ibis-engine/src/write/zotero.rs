@@ -583,10 +583,10 @@ impl Client {
         self.trash(&path, version)
     }
 
-    /// Fill an item's empty Citation Key field. One that has a key by now, in the
-    /// field or in Extra, or that changes meanwhile, stays as it is.
-    pub(super) fn set_citation_key(&self, library: Library, item: &str, key: &str) -> Result<(), WriteError> {
-        if !valid_key(item) || !ibis_core::contract::usable_citation_key(key) {
+    /// The version of an item without a citation key, for [`Client::set_citation_key`].
+    /// One that has a key by now, anywhere the reader finds one, is refused.
+    pub(super) fn keyless_version(&self, library: Library, item: &str) -> Result<u64, WriteError> {
+        if !valid_key(item) {
             return Err(WriteProblem::Invalid.into());
         }
         let path = format!("{}/items/{item}", self.prefix(library));
@@ -597,14 +597,25 @@ impl Client {
         let current: Value = read_json(current)?;
         let data = &current["data"];
         let text = |name: &str| data[name].as_str().unwrap_or_default();
-        let in_extra = text("extra").lines().any(|line| {
-            line.split_once(':')
-                .is_some_and(|(name, _)| name.trim().eq_ignore_ascii_case("citation key"))
-        });
-        if data["deleted"] == true || data["deleted"] == 1 || !text("citationKey").trim().is_empty() || in_extra {
+        let stated = ibis_sources::zotero::states_citation_key(text("citationKey"), text("extra"));
+        if data["deleted"] == true || data["deleted"] == 1 || stated {
             return Err(WriteProblem::Changed.into());
         }
-        let version = current["version"].as_u64().ok_or(WriteProblem::ZoteroWrite)?;
+        Ok(current["version"].as_u64().ok_or(WriteProblem::ZoteroWrite)?)
+    }
+
+    /// Fill an item's Citation Key field while the item is still at `version`.
+    pub(super) fn set_citation_key(
+        &self,
+        library: Library,
+        item: &str,
+        version: u64,
+        key: &str,
+    ) -> Result<(), WriteError> {
+        if !valid_key(item) || !ibis_core::contract::usable_citation_key(key) {
+            return Err(WriteProblem::Invalid.into());
+        }
+        let path = format!("{}/items/{item}", self.prefix(library));
         self.patch(&path, version, &json!({"citationKey": key}))
     }
 

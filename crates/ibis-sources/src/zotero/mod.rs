@@ -411,13 +411,45 @@ fn keys(
         add(value, CitationKeySource::Zotero)?;
     }
     let extra = item.fields.get("extra").map(String::as_str).unwrap_or_default();
+    for value in keys_in_extra(extra) {
+        add(value, CitationKeySource::Extra)?;
+    }
+    for value in &item.better_bibtex_keys {
+        add(value, CitationKeySource::BetterBibtex)?;
+    }
+    let mut aliases = BTreeSet::new();
     for line in extra.lines() {
-        if let Some((label, value)) = line.split_once(':')
-            && citation_key_label(label)
+        if let Some((label, values)) = line.split_once([':', '='])
+            && label.trim().eq_ignore_ascii_case("tex.ids")
         {
-            add(value, CitationKeySource::Extra)?;
+            for value in values.split(',').map(str::trim).filter(|value| !value.is_empty()) {
+                if valid_key(value) {
+                    aliases.insert(value.to_owned());
+                    if aliases.len() > MAX_KEYS {
+                        return Err(MappingError::InputLimit);
+                    }
+                } else {
+                    warn(warnings, MappingWarning::InvalidAlias);
+                }
+            }
         }
     }
+    Ok((keys, aliases.into_iter().collect()))
+}
+
+/// Whether an item says its citation key itself, in Zotero's own field or in Extra.
+pub fn states_citation_key(citation_key: &str, extra: &str) -> bool {
+    let mut stated = std::iter::once(citation_key).chain(keys_in_extra(extra));
+    stated.any(|key| !key.trim().is_empty())
+}
+
+/// The citation keys written in an Extra field, on lines and then in braces.
+fn keys_in_extra(extra: &str) -> Vec<&str> {
+    let lines = extra.lines().filter_map(|line| line.split_once(':'));
+    let mut keys: Vec<&str> = lines
+        .filter(|(label, _)| citation_key_label(label))
+        .map(|(_, value)| value)
+        .collect();
     let mut remaining = extra;
     while let Some(start) = remaining.find("{:") {
         remaining = &remaining[start + 2..];
@@ -442,31 +474,11 @@ fn keys(
             break;
         };
         if citation_key_label(label) {
-            add(&remaining[label_end + 1..end], CitationKeySource::Extra)?;
+            keys.push(&remaining[label_end + 1..end]);
         }
         remaining = &remaining[end + 1..];
     }
-    for value in &item.better_bibtex_keys {
-        add(value, CitationKeySource::BetterBibtex)?;
-    }
-    let mut aliases = BTreeSet::new();
-    for line in extra.lines() {
-        if let Some((label, values)) = line.split_once([':', '='])
-            && label.trim().eq_ignore_ascii_case("tex.ids")
-        {
-            for value in values.split(',').map(str::trim).filter(|value| !value.is_empty()) {
-                if valid_key(value) {
-                    aliases.insert(value.to_owned());
-                    if aliases.len() > MAX_KEYS {
-                        return Err(MappingError::InputLimit);
-                    }
-                } else {
-                    warn(warnings, MappingWarning::InvalidAlias);
-                }
-            }
-        }
-    }
-    Ok((keys, aliases.into_iter().collect()))
+    keys
 }
 
 fn valid_key(value: &str) -> bool {

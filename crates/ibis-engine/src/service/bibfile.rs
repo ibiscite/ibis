@@ -537,6 +537,12 @@ impl Destination {
         self.held.as_deref().filter(|bytes| owner(bytes) == Owner::Changed)
     }
 
+    /// What [`Self::write`] would replace with `bytes`, when it is a file with entries.
+    pub(crate) fn replaced_by(&self, bytes: &[u8]) -> Option<&[u8]> {
+        let held = self.held.as_deref()?;
+        (!held.is_empty() && owner(held) == Owner::Ibis && plain(held).as_bytes() != bytes).then_some(held)
+    }
+
     /// Whether the file no longer holds what was read or written here.
     pub(crate) fn moved_on(&self) -> bool {
         !Self::read(&self.path).is_ok_and(|now| now.held == self.held)

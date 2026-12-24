@@ -18,7 +18,7 @@ mod store;
 mod tests;
 pub(crate) mod zotero;
 pub(crate) use batch::{Batch, BatchUndo, MAX_ZOTERO, NewWork};
-pub(crate) use citation_keys::SuggestedKey;
+pub(crate) use citation_keys::{SuggestedKey, offer as key_offer};
 pub(crate) use zotero::Pdf;
 pub use zotero::{CollectionReceipt, CollectionReport, Route};
 #[cfg(test)]
@@ -434,6 +434,24 @@ fn clean_label(text: &str) -> String {
         .join(" ")
 }
 
+/// The person's own Zotero library, or the one there is. Several groups give none:
+/// what goes into one is seen by its members, so nothing picks it for the person.
+fn own_or_only(
+    libraries: impl Iterator<Item = (LibraryId, Option<ZoteroLibrary>, Option<ibis_core::zotero::WebLibrary>)>,
+) -> Option<LibraryId> {
+    use ibis_core::zotero::WebLibrary;
+    let mut zotero: Vec<_> = libraries
+        .filter(|(_, here, web)| here.is_some() || web.is_some())
+        .collect();
+    if zotero.len() > 1 {
+        zotero.retain(|(_, here, web)| *here == Some(ZoteroLibrary::User) || matches!(web, Some(WebLibrary::User(_))));
+    }
+    zotero
+        .into_iter()
+        .min_by_key(|(_, here, _)| here.is_none())
+        .map(|(id, ..)| id)
+}
+
 impl Engine {
     /// Configuration may nominate an open library or an append-enabled project.
     /// The application name in an MCP message never grants write access.
@@ -835,16 +853,7 @@ impl Engine {
 
     fn zotero_library(&self) -> Option<LibraryId> {
         let libraries = self.libraries().ok()?.libraries.into_iter();
-        libraries
-            .filter(|info| info.zotero.is_some() || info.zotero_web.is_some())
-            .min_by_key(|info| {
-                (
-                    info.zotero.is_none(),
-                    info.zotero != Some(ZoteroLibrary::User)
-                        && !matches!(info.zotero_web, Some(ibis_core::zotero::WebLibrary::User(_))),
-                )
-            })
-            .map(|info| info.id)
+        own_or_only(libraries.map(|info| (info.id, info.zotero, info.zotero_web)))
     }
 
     /// The library new references go to when the person names none.

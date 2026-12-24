@@ -1502,3 +1502,56 @@ fn a_pdf_is_never_attached_to_another_work_that_got_the_key() {
     assert!(page.work.change_library(AttachPdf { item, title, path }).is_err());
     assert_eq!(page.text(), after);
 }
+
+#[test]
+fn attaching_a_pdf_keeps_a_file_field_written_in_parts() {
+    let mut page = Page::new(
+        "@string{papers = \"papers/\"}\n@book{moon,\n  title = {Invented moon},\n  file = papers # \"old.pdf\",\n}\n",
+    );
+    pdf(&page.path("papers/old.pdf"));
+    let path = pdf(&page.path("papers/new.pdf"));
+    let HomeLibraryRow { item, title, .. } = page.all().rows.remove(0);
+    let before = page.text();
+    assert!(page.work.change_library(AttachPdf { item, title, path }).is_err());
+    assert_eq!(page.text(), before);
+}
+
+/// What a file field separates paths with can stand in a folder's name.
+#[test]
+fn an_imported_pdf_is_linked_in_a_folder_with_a_semicolon() {
+    let mut page = Page::new("@book{moon,title={Invented moon},file={papers\\; old/moon.pdf}}\n");
+    let before = page.text();
+    pdf(&page.path("papers; old/moon.pdf"));
+    let incoming = page.path("incoming");
+    std::fs::create_dir(&incoming).unwrap();
+    read_papers(page.dir.path(), &mut page.work);
+    paper(&incoming, "tide", "Invented tide", "10.5555/tide");
+    page.change(ticked(&page.files(&[&incoming])));
+    let view = page.all();
+    assert_eq!(view.total, 2);
+    assert!(view.rows.iter().all(|row| row.has_pdf), "{}", page.text());
+    assert_eq!(std::fs::read_dir(page.path("papers; old")).unwrap().count(), 2);
+    page.take_back();
+    assert_eq!(page.text(), before);
+}
+
+/// The review compares with one library and its button names it.
+#[test]
+fn an_import_never_goes_to_a_library_opened_after_its_review() {
+    let mut page = Page::new("@book{moon,title={Invented moon}}\n");
+    let open = page.pasted("@book{reeds,title={Invented reeds}}");
+    let before = page.text();
+    let other = page.path("other.bib");
+    std::fs::write(&other, "@book{hills,title={Invented hills}}\n").unwrap();
+    let unread = std::fs::read_to_string(&other).unwrap();
+    // As choosing another library does.
+    let engine = crate::Engine::new().unwrap().without_file_watches();
+    engine.open_file(&other, &Default::default()).unwrap();
+    page.work.engine = engine;
+    let again = page.review(ticked(&open));
+    assert_eq!(titles(&again), ["Invented reeds"]);
+    assert_eq!(
+        (page.text(), std::fs::read_to_string(&other).unwrap()),
+        (before, unread)
+    );
+}

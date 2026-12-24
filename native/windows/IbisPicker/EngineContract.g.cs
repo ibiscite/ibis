@@ -4185,6 +4185,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentUndo), "undo")]
 [JsonDerivedType(typeof(PickerIntentRedo), "redo")]
 [JsonDerivedType(typeof(PickerIntentOnline), "online")]
+[JsonDerivedType(typeof(PickerIntentSaveCitationKeys), "save-citation-keys")]
 [JsonDerivedType(typeof(PickerIntentLookupPdf), "lookup-pdf")]
 [JsonDerivedType(typeof(PickerIntentLookupText), "lookup-text")]
 [JsonDerivedType(typeof(PickerIntentLookupBibtex), "lookup-bibtex")]
@@ -4273,6 +4274,8 @@ public sealed partial record PickerIntentUndo : PickerIntent;
 public sealed partial record PickerIntentRedo : PickerIntent;
 public sealed partial record PickerIntentOnline(
     [property: JsonPropertyName("command"), JsonRequired] PickerActionId Command) : PickerIntent;
+public sealed partial record PickerIntentSaveCitationKeys(
+    [property: JsonPropertyName("offer"), JsonRequired] string Offer) : PickerIntent;
 public sealed partial record PickerIntentLookupPdf(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : PickerIntent;
 public sealed partial record PickerIntentLookupText(

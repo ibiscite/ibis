@@ -309,11 +309,19 @@ fn attempt(job: &Job, left: Option<Stamp>) -> Result<(Outcome, Option<Stamp>), S
     let written = engine
         .compose_bib(&request, &Cancellation::default())
         .and_then(|composed| {
-            destination.write(composed.value.bibtex.as_bytes(), engine.settings_path(), || {
+            let bytes = composed.value.bibtex.as_bytes();
+            let copy = match destination.replaced_by(bytes) {
+                Some(old) => first_copy(file, old).map_err(|_| unwritable())?,
+                None => None,
+            };
+            let written = destination.write(bytes, engine.settings_path(), || {
                 stood = job.stands();
                 stood
-            })?;
-            Ok(composed.value)
+            });
+            if let (Err(_), Some(copy)) = (&written, copy) {
+                let _ = std::fs::remove_file(copy);
+            }
+            written.map(|_| composed.value)
         });
     match written {
         Ok(composed) => {
@@ -328,6 +336,10 @@ fn attempt(job: &Job, left: Option<Stamp>) -> Result<(Outcome, Option<Stamp>), S
         Err(_) if destination.moved_on() => Err(Stale::File),
         Err(error) => Ok((Outcome::failed(error), None)),
     }
+}
+
+fn unwritable() -> EngineError {
+    EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationUnwritable)
 }
 
 fn changed_since() -> EngineError {
@@ -364,7 +376,6 @@ fn compare(
 /// Write Ibis's version over a file someone changed, exactly as compared,
 /// after a copy of theirs is safe next to it. The copy's path comes back.
 pub(crate) fn replace(settings: &Path, file: &Path, confirm: &Fingerprint) -> Result<PathBuf, EngineError> {
-    let unwritable = || EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationUnwritable);
     let changed = outcome(file)
         .and_then(|outcome| outcome.changed)
         .filter(|changed| changed.changes.confirm == *confirm)
@@ -396,9 +407,35 @@ pub(crate) fn replace(settings: &Path, file: &Path, confirm: &Fingerprint) -> Re
     Ok(copy)
 }
 
+/// The one copy of `file` as it was before Ibis first replaced it, or none when
+/// it is there already.
+fn first_copy(file: &Path, bytes: &[u8]) -> std::io::Result<Option<PathBuf>> {
+    let stem = file
+        .file_stem()
+        .ok_or(std::io::ErrorKind::InvalidInput)?
+        .to_string_lossy();
+    let copy = file.with_file_name(format!("{stem} (earlier).bib"));
+    match new_file(&copy, bytes) {
+        Err(failure) if failure.kind() == std::io::ErrorKind::AlreadyExists => Ok(None),
+        made => made.map(|()| Some(copy)),
+    }
+}
+
+/// Write a file that is not there yet, whole or not at all.
+fn new_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut new = std::fs::File::create_new(path)?;
+    if let Err(failure) = new.write_all(bytes).and_then(|()| new.sync_all()) {
+        drop(new);
+        let _ = std::fs::remove_file(path);
+        return Err(failure);
+    }
+    Ok(())
+}
+
 /// A copy next to `file` under the first free name; never over another file.
 fn copy_beside(file: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
-    use std::io::{Error, ErrorKind, Write};
+    use std::io::{Error, ErrorKind};
     let stem = file
         .file_stem()
         .ok_or(ErrorKind::InvalidInput)?
@@ -406,16 +443,10 @@ fn copy_beside(file: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
         .into_owned();
     for number in 1..1000 {
         let copy = file.with_file_name(format!("{stem} (changed {number}).bib"));
-        let mut new = match std::fs::File::create_new(&copy) {
-            Err(failure) if failure.kind() == ErrorKind::AlreadyExists => continue,
-            new => new?,
-        };
-        if let Err(failure) = new.write_all(bytes).and_then(|()| new.sync_all()) {
-            drop(new);
-            let _ = std::fs::remove_file(&copy);
-            return Err(failure);
+        match new_file(&copy, bytes) {
+            Err(failure) if failure.kind() == ErrorKind::AlreadyExists => {}
+            made => return made.map(|()| copy),
         }
-        return Ok(copy);
     }
     Err(Error::from(ErrorKind::AlreadyExists))
 }
@@ -593,6 +624,32 @@ mod tests {
         assert_eq!(copy, theirs);
         let done = outcome(&file).unwrap();
         assert_eq!((done.references, done.error), (2, None));
+    }
+
+    /// An Ibis that wrote more libraries into the file left references there that
+    /// the open library does not have.
+    #[test]
+    fn one_copy_of_the_old_file_stays_beside_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let library = folder.path().join("refs.bib");
+        let write_in = |title: &str| std::fs::write(&library, format!("@book{{delta,title={{{title}}}}}\n")).unwrap();
+        let file = accepts(&folder.path().join("kept.bib")).unwrap();
+        let copy = folder.path().join("kept (earlier).bib");
+        let keep_now = |title: &str| {
+            write_in(title);
+            let engine = Engine::new().unwrap().without_file_watches();
+            engine.open_file(&library, &Cancellation::default()).unwrap();
+            assert!(write(&engine, &file).error.is_none());
+            std::fs::read_to_string(&file).unwrap()
+        };
+        let old = keep_now("Invented Delta");
+        assert_eq!(keep_now("Invented Delta"), old);
+        assert!(!copy.exists(), "nothing was replaced");
+        assert_ne!(keep_now("Invented River"), old);
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), old);
+        keep_now("Invented Lake");
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), old);
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 3);
     }
 
     /// Someone moved the file and left a link. Its look offers no Replace, which
