@@ -4729,7 +4729,6 @@ enum PickerProblemKind: String, Codable, Hashable, Sendable {
     case libraryRefreshFailed = "library-refresh-failed"
     case libraryWarnings = "library-warnings"
     case unmatchedReference = "unmatched-reference"
-    case projectBibliographyRequired = "project-bibliography-required"
     case formatUnavailable = "format-unavailable"
     case invalidLocator = "invalid-locator"
     case invalidCitation = "invalid-citation"
