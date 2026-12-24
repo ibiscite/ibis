@@ -152,6 +152,13 @@ fn kept_reason(properties: &Value, text: &str) -> Option<KeptReason> {
 }
 
 impl Field {
+    fn sets_locator(&self) -> bool {
+        matches!(
+            self.set,
+            Some(FieldSet::Citation(_) | FieldSet::ResolvedCitation(_) | FieldSet::Revise { locator: Some(_), .. })
+        )
+    }
+
     pub fn review(&self) -> FieldReview {
         let mut review = FieldReview {
             issues: Vec::new(),
@@ -235,6 +242,10 @@ pub struct FieldsAnswer {
     /// Field IDs and zero-based citation positions kept on embedded data.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub unresolved: BTreeMap<String, Vec<usize>>,
+    /// Fields whose page or other locator this style does not print. The
+    /// field keeps it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unprinted: Vec<String>,
     /// The current library could not be read, so the document's own details were used.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outdated: bool,
@@ -309,7 +320,8 @@ pub enum FieldsRefusal {
     Reference { field: String, problem: KeyProblem },
     /// The style cannot cite this field's reference this way.
     Citation { field: String, problem: CitationError },
-    /// The style printed this field's citation without its locator.
+    /// The style would print the citation this field was asked to become
+    /// without its locator.
     LocatorNotPrinted(String),
     /// The style could not write the document's citations as a whole.
     StyleCannotWrite,
@@ -581,6 +593,7 @@ fn refresh(
     }
     works.settle(&mut fresh);
 
+    let mut unprinted = Vec::new();
     let formatted = if clusters.is_empty() {
         None
     } else {
@@ -609,9 +622,6 @@ fn refresh(
             Some(request.fields[field].id.clone())
         };
         match answer {
-            ibis_csl::DocumentAnswer::Formatted(formatted) if formatted.unprinted_locators.is_empty() => {
-                Some(formatted)
-            }
             ibis_csl::DocumentAnswer::Refused(refused) => {
                 return Ok(Err(refused
                     .first()
@@ -624,12 +634,19 @@ fn refresh(
                     .unwrap_or(FieldsRefusal::StyleCannotWrite)));
             }
             ibis_csl::DocumentAnswer::Formatted(formatted) => {
-                let field = formatted
-                    .unprinted_locators
-                    .first()
-                    .and_then(|item| field_of(*item))
-                    .ok_or_else(|| error(ErrorCode::Internal))?;
-                return Ok(Err(FieldsRefusal::LocatorNotPrinted(field)));
+                // A page just asked for must show. One the document already has
+                // stays in its citation, for a style that prints it.
+                for item in &formatted.unprinted_locators {
+                    let field = field_of(*item).ok_or_else(|| error(ErrorCode::Internal))?;
+                    let asked = request.fields.iter().find(|each| each.id == field);
+                    if asked.is_some_and(Field::sets_locator) {
+                        return Ok(Err(FieldsRefusal::LocatorNotPrinted(field)));
+                    }
+                    if !unprinted.contains(&field) {
+                        unprinted.push(field);
+                    }
+                }
+                Some(formatted)
             }
         }
     };
@@ -871,6 +888,7 @@ fn refresh(
         edits,
         kept,
         unresolved,
+        unprinted,
         outdated: false,
         entries,
     }))

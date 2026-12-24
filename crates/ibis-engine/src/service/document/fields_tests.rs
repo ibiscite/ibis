@@ -1466,3 +1466,39 @@ fn a_work_zotero_cited_is_not_listed_again_and_doubtful_ones_stay_apart() {
     request.fields[1].code = citation_code(FieldsApp::Word, json.as_object().unwrap(), "").unwrap();
     assert_eq!(shown(&request), ["[1]", "[2]", "[1]"]);
 }
+
+#[test]
+fn a_page_the_new_style_does_not_print_stops_no_restyle_and_comes_back() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = FieldsRequest {
+        app: FieldsApp::Word,
+        adopt_zotero: false,
+        current_library: false,
+        prefs: None,
+        style: Some("apa".into()),
+        fields: vec![field("bib", 0, Some(FieldSet::Bibliography))],
+    };
+    write(
+        &engine,
+        &mut request,
+        vec![cite("vale2024", Some("7")), cite("fen2023", None)],
+    );
+    let before = request.clone();
+    request.style = Some("nature".into());
+    let restyled = answer(&engine, &request);
+    assert_eq!(restyled.unprinted, [request.fields[0].id.clone()]);
+    apply(&mut request, &restyled);
+    assert_eq!(request.fields[0].text, "1");
+    // A page asked for now would be lost in silence, so it is refused.
+    let mut asked = request.clone();
+    asked.fields.insert(
+        0,
+        field("new", 0, Some(FieldSet::Citation(vec![cite("vale2024", Some("9"))]))),
+    );
+    assert_eq!(refused(&engine, &asked), FieldsRefusal::LocatorNotPrinted("new".into()));
+    write(&engine, &mut request, vec![cite("vale2024", None)]);
+    request.fields.remove(2);
+    request.style = Some("apa".into());
+    write(&engine, &mut request, vec![]);
+    assert_eq!(request.fields[0].text, before.fields[0].text);
+}
