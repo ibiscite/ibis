@@ -1,165 +1,280 @@
 #!/usr/bin/env python3
-"""Run the checks that cover what changed, and say what still needs a device.
+"""Check only what a change touches, and say only what went wrong.
 
-    scripts/dev.sh verify [BASE] [--dry-run]
+    scripts/dev.sh verify [BASE] [--quick] [--dry-run]
 
-BASE defaults to origin/main. Uncommitted changes count. Each changed area maps
-to its narrowest real check; a change to a lower crate also tests the crates
-that use it. What this machine cannot check (another system's app, real Word)
-is listed at the end, so "done" means proven or named as still open.
+BASE defaults to origin/main. Uncommitted changes count. Formatting and
+generated files are put right rather than reported. Each check prints one line,
+or the start of its failure and where the rest is. A tree that already passed
+is not checked again. GitHub runs every test, so the slow ones run here only
+when the change is in their area.
+
+--quick is what a push runs: no app, and only the tests nearest the change and
+those that compare the whole repository with a list.
 """
 
 import json
 import os
 import platform
+import re
 import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+from time import monotonic
 
 ROOT = Path(__file__).resolve().parent.parent
+LOGS = ROOT / ".local/verify"
 
+# Tests that compare the whole repository with a list. Any app, plugin or word
+# can break them.
+LISTS = "(package(=ibis-engine) & test(/^(design_scale|parity|catalogue)::|declared_actions$/))"
 
-def changed(base):
-    """Paths changed since BASE, committed or not."""
-    def git(*args):
-        return os.fsdecode(subprocess.run(
-            ["git", *args], cwd=ROOT, capture_output=True, check=True
-        ).stdout)
-
-    merge = git("merge-base", "--", base, "HEAD").strip()
-    paths = set(git("diff", "--name-only", "--no-renames", "-z", merge, "--").split("\0"))
-    paths.update(git("diff", "--name-only", "--no-renames", "-z", "--cached", "--").split("\0"))
-    paths.update(git("ls-files", "-z", "--others", "--exclude-standard").split("\0"))
-    paths.discard("")
-    return sorted(paths)
-
-
-def crates():
-    """Each workspace crate's folder, package name and the workspace crates it uses."""
-    meta = json.loads(subprocess.run(
-        ["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"],
-        cwd=ROOT, capture_output=True, text=True, check=True).stdout)
-    found = {}
-    for package in meta["packages"]:
-        folder = Path(package["manifest_path"]).parent.relative_to(ROOT).as_posix()
-        uses = {dep["name"] for dep in package["dependencies"] if dep.get("path")}
-        found[package["name"]] = (folder, uses)
-    return found
-
-
-def affected(paths, workspace):
-    """Changed crates and every workspace crate that uses one of them."""
-    hit = {name for name, (folder, _) in workspace.items() if any(p.startswith(folder + "/") for p in paths)}
-    if any(p in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml") for p in paths):
-        hit = set(workspace)
-    grew = True
-    while grew:
-        grew = False
-        for name, (_, uses) in workspace.items():
-            if name not in hit and uses & hit:
-                hit.add(name)
-                grew = True
-    return sorted(hit)
-
-
-def plan(paths, system):
-    steps, devices = [], []
-    under = lambda *prefixes: [p for p in paths if p.startswith(prefixes)]
-    workspace = crates()
-    rust = [name for name in affected(paths, workspace) if workspace[name][0].startswith("crates/")]
-    if rust:
-        packages = [arg for name in rust for arg in ("-p", name)]
-        files = [p for p in under("crates/") if p.endswith(".rs") and (ROOT / p).exists()]
-        if files:
-            steps.append(("format", ["rustfmt", "--edition", "2024", "--check", *files]))
-        steps.append(("lint", ["cargo", "clippy", "--locked", "--all-targets", *packages, "--", "-D", "warnings"]))
-        steps.append(("Rust tests", ["bash", "scripts/dev.sh", "check", "tests", *packages]))
-    if "ibis-engine" not in rust and under("native/", "plugins/word/", "brand/"):
-        steps.append(("design scale", ["cargo", "test", "--locked", "-p", "ibis-engine", "--test", "engine", "design_scale"]))
-    plugins = [name for name in ("word", "obsidian", "libreoffice") if under(f"plugins/{name}/")]
-    google_docs = under(
+# Slow tests, and the only places a change can break them. Everything else in a
+# changed crate always runs.
+DOCUMENTS = "crates/ibis-engine/src/service/document/"
+DAEMON = ("crates/ibis-cli/src/daemon", "crates/ibis-cli/src/rpc.rs", "crates/ibis-cli/src/server.rs")
+AREAS = {
+    "plugins::word": ("test(=plugins::word)", (
+        "plugins/word/", "crates/ibis-cli/src/word", DOCUMENTS)),
+    "Word through the daemon": ("(binary_id(=ibis::daemon) & test(/word/))", (
+        *DAEMON, "crates/ibis-cli/src/word", "crates/ibis-cli/tests/daemon.rs", "crates/ibis-engine/src/picker/",
+        "crates/ibis-engine/src/grants", DOCUMENTS)),
+    "plugins::libreoffice": ("test(=plugins::libreoffice)", (
+        "plugins/libreoffice/", "crates/ibis-cli/src/libreoffice.rs", "crates/ibis-engine/src/libreoffice.rs", DOCUMENTS)),
+    "plugins::google_docs": ("test(=plugins::google_docs)", (
         "plugins/google-docs/", "plugins/word/client.mjs", "plugins/word/session.mjs",
         "plugins/word/deadlines.generated.mjs", "plugins/word/picker-inputs.generated.mjs",
-        "crates/ibis-cli/src/word/gdocs.rs", "crates/ibis-cli/src/word/picker.rs",
-        "crates/ibis-engine/src/google_docs.rs",
-    )
-    if google_docs:
-        plugins.append("google_docs")
-    if plugins and "ibis" not in rust:
-        filters = [f"plugins::{name}" for name in plugins]
-        steps.append(("plugin tests", ["cargo", "test", "--locked", "-p", "ibis", "--test", "all", "--", "--exact", *filters]))
-    generator_inputs = ("crates/ibis-engine/src/method.rs", "crates/ibis-engine/src/picker/layout.rs")
+        "crates/ibis-cli/src/word/gdocs.rs", "crates/ibis-cli/src/word/picker.rs", "crates/ibis-engine/src/google_docs.rs")),
+    "plugins::obsidian": ("test(=plugins::obsidian)", (
+        "plugins/obsidian/", "crates/ibis-cli/src/obsidian.rs", "crates/ibis-engine/src/obsidian.rs")),
+    "large office files": ("(package(=ibis-sources) & test(/^document::office::/))", (
+        "crates/ibis-sources/src/document", "crates/ibis-sources/src/child")),
+    "every output": ("test(/^cite_options::per_key/) + test(/^all_styles_match_node/)", (
+        "crates/ibis-csl/", "crates/ibis-core/src/", "crates/ibis-engine/src/format", "crates/ibis-engine/src/outputs.rs",
+        "crates/ibis-cli/src/commands/")),
+    "settings that will not save": ("test(/^settings::owner::/)", ("crates/ibis-engine/src/settings",)),
+    "daemon deadlines": ("test(/^a_listening_daemon_in_transition|_dripping_ack_|^the_daemon_recovers_after/)", (
+        *DAEMON, "crates/ibis-cli/tests/daemon.rs")),
+    "library size limits": ("test(/^file_sources::record_caps/)", ("crates/ibis-sources/src/", "crates/ibis-sources/tests/")),
+}
+DEPENDENCIES = ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/")
+GENERATOR_INPUTS = ("scripts/gen", "locales/", "crates/ibis-core/", "crates/ibis-engine/src/", "crates/ibis-cli/src/",
+                    "docs/cli.md", "plugins/obsidian/main.js", "native/", "fixtures/engine-contract", "fixtures/cli-", "fixtures/mcp-")
+
+
+def git(*args, **env):
+    return os.fsdecode(subprocess.run(["git", *args], cwd=ROOT, capture_output=True, check=True,
+                                      env={**os.environ, **env}).stdout)
+
+
+def tree():
+    """What the checkout holds now, committed or not, as one Git tree."""
+    with tempfile.TemporaryDirectory() as folder:
+        index = Path(folder) / "index"
+        shutil.copyfile(ROOT / git("rev-parse", "--git-path", "index").strip(), index)
+        git("add", "--all", GIT_INDEX_FILE=str(index))
+        return git("write-tree", GIT_INDEX_FILE=str(index)).strip()
+
+
+def between(old, new):
+    return [path for path in git("diff", "--name-only", "--no-renames", "-z", old, new).split("\0") if path]
+
+
+def package(path):
+    folder = path.split("/")[1]
+    return "ibis" if folder == "ibis-cli" else folder
+
+
+def near(path):
+    """The tests beside a changed Rust file: those of its module, or of its test file."""
+    if not (ROOT / path).exists():
+        return None
+    crate, kind, *names = path.removesuffix(".rs").split("/")[1:]
+    if kind == "tests":
+        if len(names) == 1 and f"\nmod {names[0]};" not in "".join(
+                file.read_text(encoding="utf-8") for file in (ROOT / "crates" / crate / "tests").glob("*.rs")):
+            return f"binary_id(={package(path)}::{names[0]})"
+        module = names[0]
+    elif kind == "src" and names[0] not in ("lib", "main", "bin"):
+        module = "::".join(names[:-1] or [names[0].removesuffix("_tests")])
+    else:
+        return None
+    return f"(package(={package(path)}) & test(/^{module}(::|_tests::)/))"
+
+
+def tests(paths, quick):
+    """The nextest filter for a change, or None when no test covers it."""
+    rust = [path for path in paths if path.startswith("crates/")]
+    everything = any(path.startswith(DEPENDENCIES) for path in paths)
+    areas = {name: any(path.startswith(places) for path in paths) for name, (_, places) in AREAS.items()}
+    slow = [AREAS[name][0] for name, touched in areas.items() if not touched and not everything]
+    chosen = [near(path) for path in rust if path.endswith(".rs") and path.count("/") > 2]
+    chosen += [AREAS[name][0] for name, touched in areas.items() if touched]
+    if any(path.startswith(("crates/", "native/", "plugins/", "brand/", "locales/", "docs/", "fixtures/")) for path in paths):
+        chosen.append(LISTS)
+    if everything or any(path.startswith("fixtures/") for path in paths):
+        chosen.append("all()" if not quick else LISTS)
+    elif not quick:
+        changed = {package(path) for path in rust if (ROOT / "/".join(path.split("/")[:2]) / "Cargo.toml").exists()}
+        if any(path.startswith("locales/") for path in paths):
+            changed.add("ibis-engine")
+        chosen += [f"rdeps(={name})" for name in changed]
+    chosen = sorted(set(filter(None, chosen)))
+    if not chosen:
+        return None
+    return f"({' + '.join(chosen)})" + (f" - ({' + '.join(slow)})" if slow else "")
+
+
+def built_into_apps(path):
+    """Whether an app is built from this file. Every app holds the whole core."""
+    return (path.startswith("crates/") and "/src/" in path and not re.search(r"(^|[/_])tests?(\.rs|/)", path)
+            or path.startswith((*DEPENDENCIES, "locales/")))
+
+
+def plan(paths, system, quick=False):
+    """What puts files right, what checks them, and what still needs a machine."""
+    fixes, steps, devices = [], [], []
+    under = lambda *prefixes: [path for path in paths if path.startswith(prefixes)]
+    rust = [path for path in under("crates/") if path.endswith(".rs") and (ROOT / path).exists()]
+    if rust:
+        fixes.append(("format", ["rustfmt", "--edition", "2024", *rust]))
+    if any(path.endswith(("Cargo.toml", "Cargo.lock")) for path in paths):
+        for manifest in ("Cargo.toml", "native/linux/Cargo.toml"):
+            fixes.append((f"{manifest.removesuffix('.toml')}.lock",
+                          ["cargo", "metadata", "--quiet", "--format-version", "1", "--manifest-path", manifest]))
+    if under(*GENERATOR_INPUTS):
+        fixes.append(("generated files", ["node", "scripts/gen.mjs"]))
+    # Always the whole workspace: naming one crate gives Cargo another set of
+    # features, and it compiles every outside package again.
+    if under("crates/", *DEPENDENCIES):
+        steps.append(("lint", ["cargo", "clippy", "--quiet", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"]))
+    if chosen := tests(paths, quick):
+        steps.append(("tests", ["cargo", "nextest", "run", "--cargo-quiet", "--locked", "--workspace", "--max-fail", "5",
+                                "--status-level", "fail", "--final-status-level", "none", "--show-progress", "none",
+                                "--no-tests", "pass", "-E", chosen]))
     if under("scripts/"):
-        steps.append(("script checks", ["bash", "scripts/dev.sh", "check", "scripts"]))
-    elif any(path in paths for path in generator_inputs) or under(
-        "locales/", "crates/ibis-core/", "crates/ibis-engine/src/settings/"
-    ):
-        steps.append(("generated files", ["node", "scripts/gen.mjs", "--check"]))
-    if under("plugins/word/"):
-        devices.append("Word pane: open it in real Word on Windows and Mac (docs/release-test.md section 3)")
-    if google_docs:
-        devices.append("Google Docs: use a throwaway account in Chrome on Mac, Windows and Ubuntu "
-                       "for the connection, citation, Undo and copy checks (plugins/google-docs/README.md)")
+        steps.append(("script tests", ["bash", "scripts/dev.sh", "check", "scripts", "--no-gen"]))
     if under("website/"):
         steps.append(("website", ["node", "website/build.mjs"]))
-    apps = {"macos": "native/macos/", "windows": "native/windows/", "linux": "native/linux/"}
-    touched_engine = bool(rust)
-    touched_dev = "scripts/dev.sh" in paths
-    for app, folder in apps.items():
-        if app == system and (under(folder) or touched_engine or touched_dev):
+    if quick:
+        return fixes, steps, devices
+    if under("plugins/word/"):
+        devices.append("Word pane: open it in real Word on Windows and Mac (docs/release-test.md section 3)")
+    if under(*AREAS["plugins::google_docs"][1]):
+        devices.append("Google Docs: use a throwaway account in Chrome on Mac, Windows and Ubuntu "
+                       "for the connection, citation, Undo and copy checks (plugins/google-docs/README.md)")
+    core = any(built_into_apps(path) for path in paths)
+    for app, folder in {"macos": "native/macos/", "windows": "native/windows/", "linux": "native/linux/"}.items():
+        if not core and not under(folder, "scripts/dev.sh"):
+            continue
+        if app != system:
+            devices.append(f"{app} app: run scripts/dev.sh verify there")
+            continue
+        steps.append((f"{app} app tests", ["bash", "scripts/dev.sh", "check", "native"]))
+        # On Linux the tests end with the same try.
+        if app != "linux":
             steps.append((f"{app} app", ["bash", "scripts/dev.sh", "try"]))
-        elif touched_dev:
-            devices.append(f"{app} app: run scripts/dev.sh try with the default and shared Cargo targets")
-        elif under(folder):
-            devices.append(f"{app} app: CI builds it; check the changed screens on a real {app} machine")
-    if touched_engine:
-        devices.append("Engine change: open the picker, search and cite on the other systems (docs/release-test.md section 2)")
-    return steps, devices
+    return fixes, steps, devices
+
+
+NOISE = re.compile(r"\s*(running \d+ tests?|test result: .*|test .* \.\.\. FAILED|failures:|stdout ─+|stderr ─+|─+|"
+                   r"(Compiling|Checking|Finished|Downloaded|Downloading|Cancelling|Summary|Blocking|Nextest run) .*|"
+                   r"note: run with `RUST_BACKTRACE.*|PASS .*|error: test run failed)?\s*")
+
+
+def failure(log, limit=40):
+    """The start of what went wrong, without what every run prints."""
+    lines = re.sub(r"\x1b\[[0-9;]*m", "", log.read_text(encoding="utf-8", errors="replace")).splitlines()
+    failed = sorted({match[1] for line in lines if (match := re.match(r"\s+(?:FAIL|TIMEOUT|SIG\w+) \[.*\] .*\S+ (\S+)$", line))})
+    told = [line[:300] for line in lines if not NOISE.fullmatch(line) and line.strip() not in failed]
+    for line in told[:limit]:
+        print("   ", line)
+    if len(told) > limit:
+        print(f"    ... {len(told) - limit} more lines in {log.relative_to(ROOT).as_posix()}")
+    if failed:
+        names = " + ".join(f"test(={name})" for name in failed)
+        print(f"    Run only these again: scripts/dev.sh check tests -E '{names}'")
+
+
+def run(name, command):
+    """One line when it works. True, False, or None when the desktop was in use."""
+    LOGS.mkdir(parents=True, exist_ok=True)
+    log = LOGS / f"{name.replace(' ', '-').replace('/', '-')}.log"
+    start = monotonic()
+    # On Windows, CreateProcess searches System32 for bash.exe before PATH.
+    # Use the Bash on PATH so Git Bash checks keep running under Git Bash.
+    if command[0] == "bash":
+        command = [shutil.which("bash") or "bash", *command[1:]]
+    with log.open("wb") as file:
+        code = subprocess.run(command, cwd=ROOT, stdout=file, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode
+    took = f"{monotonic() - start:.0f}s"
+    if code == 2 and name.endswith(" app"):
+        print(f"--    {name}: not run, the desktop is in use")
+        return None
+    counted = re.search(r"(\d+) tests? run", log.read_text(encoding="utf-8", errors="replace"))
+    print(f"{'ok   ' if code == 0 else 'FAILED'} {name} {f'({counted[1]}) ' if counted else ''}{took}", flush=True)
+    if code:
+        failure(log)
+    return code == 0
 
 
 def main(argv):
-    dry = "--dry-run" in argv
-    args = [a for a in argv if a != "--dry-run"]
-    base = args[0] if args else "origin/main"
+    options = {arg for arg in argv if arg.startswith("--")}
+    if unknown := options - {"--quick", "--dry-run", "--push"}:
+        sys.exit(f"Unknown option: {' '.join(unknown)}")
+    push = "--push" in options
+    quick = push or "--quick" in options
+    base = next((arg for arg in argv if arg not in options), "origin/main")
     system = {"Darwin": "macos", "Windows": "windows"}.get(platform.system(), "linux")
     if os.environ.get("MSYSTEM"):
         system = "windows"
     try:
-        paths = changed(base)
-    except subprocess.CalledProcessError as error:
-        detail = os.fsdecode(error.stderr).strip() or f"exit status {error.returncode}"
-        print(f"Cannot detect changes since {base!r}: {shlex.join(error.cmd)} failed: {detail}", file=sys.stderr)
-        return 1
-    except OSError as error:
-        print(f"Cannot detect changes since {base!r}: {error}", file=sys.stderr)
+        start = git("merge-base", "--", base, "HEAD").strip()
+        before = tree()
+        paths = between(start, before)
+        passes = ROOT / git("rev-parse", "--git-path", "ibis-verified").strip()
+    except (subprocess.CalledProcessError, OSError) as error:
+        detail = os.fsdecode(getattr(error, "stderr", None) or b"").strip() or error
+        print(f"Cannot detect changes since {base!r}: {detail}", file=sys.stderr)
         return 1
     if not paths:
         print("Nothing changed since", base)
         return 0
-    steps, devices = plan(paths, system)
-    failed = []
+    fixes, steps, devices = plan(paths, system, quick)
+    if "--dry-run" in options:
+        for name, command in fixes + steps:
+            print(f"{name}: {shlex.join(command)}")
+        print(*(f"Still needs a device: {line}" for line in devices), sep="\n")
+        return 0
+    known = json.loads(passes.read_text()) if passes.exists() else {}
+    if known.get("tree") == before and (quick or not known["quick"]):
+        print("Already passed, and nothing changed since.")
+        return 0
+
+    for name, command in fixes:
+        if not run(name, command):
+            return 1
+    checked = tree()
+    if fixed := between(before, checked):
+        print("Put right:", ", ".join(fixed))
+        if push:
+            print("Commit these and push again.")
+            return 1
+    left = False
     for name, command in steps:
-        print(f"==> {name}: {shlex.join(command)}", flush=True)
-        if dry:
-            continue
-        # On Windows, CreateProcess searches System32 for bash.exe before PATH.
-        # Use the Bash on PATH so Git Bash checks keep running under Git Bash.
-        if command[0] == "bash":
-            command = [shutil.which("bash") or "bash", *command[1:]]
-        if subprocess.run(command, cwd=ROOT).returncode != 0:
-            failed.append(name)
-    print()
-    if not steps:
-        print("No machine check covers these changes (docs or text only).")
+        result = run(name, command)
+        if result is False:
+            return 1
+        left |= result is None
+    if not left:
+        passes.write_text(json.dumps({"tree": checked, "quick": quick}))
     for line in devices:
         print("Still needs a device:", line)
-    if failed:
-        print("Failed:", ", ".join(dict.fromkeys(failed)))
-        return 1
-    if steps and not dry:
-        print("Every check that covers the change passed.")
+    if not steps and not fixes:
+        print("No machine check covers these changes (docs or text only).")
     return 0
 
 
