@@ -4,19 +4,29 @@ import SwiftUI
 @MainActor
 final class HomeWindow: NSWindowController, NSWindowDelegate {
     private(set) var store: HomeStore
-    /// The window's one content for as long as it is open: another library changes what is inside it.
-    /// A new controller in an open window can send AppKit's layout round in circles until it stops Ibis.
-    private let content: NSHostingController<HomeRoot>
+    private let additions: AiAdditionsObserver
     private let closed: () -> Void
 
     init(store: HomeStore, additions: AiAdditions?, closed: @escaping () -> Void) {
+        let observed = AiAdditionsObserver(additions)
         self.store = store
+        self.additions = observed
         self.closed = closed
-        content = NSHostingController(rootView: HomeRoot(store: store, additions: AiAdditionsObserver(additions)))
+        store.aiAdditions = additions
+        let window = Self.window(showing: store, additions: observed)
+        window.setContentSize(MacLayout.homeSize)
+        super.init(window: window)
+        window.center()
+        adopt(window)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    private static func window(showing store: HomeStore, additions: AiAdditionsObserver) -> HomeKeyWindow {
+        let content = NSHostingController(rootView: HomeRoot(store: store, additions: additions))
         content.sizingOptions = []
         // SwiftUI owns the title, subtitle and toolbar.
         content.sceneBridgingOptions = [.title, .toolbars]
-        store.aiAdditions = additions
         let window = HomeKeyWindow(
             contentRect: NSRect(origin: .zero, size: MacLayout.homeSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -26,29 +36,45 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
         window.title = PickerWords.text(.app)
         window.toolbarStyle = .unified
         window.contentMinSize = MacLayout.homeMinimumSize
-        window.setContentSize(MacLayout.homeSize)
         window.isReleasedWhenClosed = false
-        super.init(window: window)
-        window.pasteIntake = { [weak self] in self?.store.pasteIntake() == true }
-        window.selectSection = { [weak self] in self?.store.select(index: $0) == true }
-        store.window = window
-        window.delegate = self
-        window.center()
+        return window
     }
 
-    required init?(coder: NSCoder) { nil }
+    private func adopt(_ window: HomeKeyWindow) {
+        window.pasteIntake = { [weak self] in self?.store.pasteIntake() == true }
+        window.selectSection = { [weak self] in self?.store.select(index: $0) == true }
+        window.delegate = self
+        store.window = window
+    }
 
     /// Another library starts with nothing of the last one: no rows, choices, open questions, Undo or late answers.
+    /// It gets a window of its own in the same place. Refilling the open one can send AppKit's layout of its toolbar
+    /// round in circles until AppKit stops Ibis.
     func show(_ next: HomeStore) {
-        guard let window else { return }
+        guard let old = window else { return }
         next.replace(store)
         store = next
-        next.window = window
-        content.rootView = HomeRoot(store: next, additions: content.rootView.additions)
         // A file panel can stand on a form that stands on the window: close the innermost first.
         var sheets = [NSWindow]()
-        while let sheet = (sheets.last ?? window).attachedSheet { sheets.append(sheet) }
+        while let sheet = (sheets.last ?? old).attachedSheet { sheets.append(sheet) }
         for sheet in sheets.reversed() { sheet.sheetParent?.endSheet(sheet, returnCode: .cancel) }
+
+        let new = Self.window(showing: next, additions: additions)
+        let fullScreen = old.styleMask.contains(.fullScreen)
+        if fullScreen { new.center() } else { new.setFrame(old.frame, display: false) }
+        adopt(new)
+        window = new
+        let wasKey = old.isKeyWindow
+        if old.isMiniaturized {
+            new.miniaturize(nil)
+        } else if old.isVisible {
+            new.order(.above, relativeTo: old.windowNumber)
+            if wasKey { new.makeKey() }
+            if fullScreen, !new.styleMask.contains(.fullScreen) { new.toggleFullScreen(nil) }
+        }
+        old.delegate = nil
+        old.animationBehavior = .none
+        old.close()
         Task { await next.load() }
     }
 
@@ -111,21 +137,16 @@ private struct HomeRoot: View {
     var body: some View {
         NavigationSplitView {
             HomeSidebar(store: store, additions: additions)
-                .id(library)
                 .navigationSplitViewColumnWidth(min: MacLayout.homeSidebarWidth.lowerBound,
                                                 ideal: MacLayout.homeSidebarWidth.lowerBound,
                                                 max: MacLayout.homeSidebarWidth.upperBound)
         } detail: {
             HomeContent(store: store)
-                .id(library)
                 .navigationTitle(title)
                 .navigationSubtitle(subtitle)
         }
         .toolbar { toolbar }
     }
-
-    /// Another library's views start anew: nothing typed, chosen or open in the last one stays.
-    private var library: ObjectIdentifier { ObjectIdentifier(store) }
 
     private var title: String {
         if store.section == .thisDocument {
@@ -144,7 +165,7 @@ private struct HomeRoot: View {
     /// document's own actions beside them.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         if !store.shownItems.isEmpty {
-            ToolbarItem(placement: .primaryAction) { HomeStyleChoice(store: store).id(library).disabled(store.busy) }
+            ToolbarItem(placement: .primaryAction) { HomeStyleChoice(store: store).disabled(store.busy) }
         }
         // The style stands in its own glass; the actions on the shown list share one.
         ToolbarSpacer(.fixed, placement: .primaryAction)
