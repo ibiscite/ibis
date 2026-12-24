@@ -1946,7 +1946,7 @@ def x11_check(build, paste, first_citation):
                 first_run(build, look)
             with ATTEMPT.step("zotero-first") as look:
                 zotero_first(build, look)
-            x11_paste(build)
+            x11_paste(build, wm)
             exercise(
                 build, "website/sample.bib",
                 lambda frame, citation, reopen, _app: format_once(
