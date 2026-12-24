@@ -8,6 +8,10 @@
 // it was written: the reference, how it is cited, and each answer the register
 // of names gave along the way. A piece that read anything else is written
 // again. `tests/remember.rs` holds random edits against writing from nothing.
+//
+// The proof covers what CSL 1.0.2 lets a style do. The processor knows more,
+// such as counting a book's cited chapters; a style that uses any of it is
+// written from nothing every time.
 (() => {
   "use strict";
   // Documents of a few styles, and the pieces of their last few versions.
@@ -18,12 +22,51 @@
   let entry = null; // the bibliography entry being written
   const copy = (value) => JSON.parse(value);
 
+  const words = (text) => new Set(text.trim().split(/\s+/));
+  const ELEMENTS = words(`bibliography choose citation date date-part else else-if et-al group if info key label
+    layout locale macro multiple name name-part names number single sort style style-options substitute term terms text`);
+  const ATTRIBUTES = words(`after-collapse-delimiter and cite-group-delimiter class collapse date-parts default-locale delimiter
+    delimiter-precedes-et-al delimiter-precedes-last demote-non-dropping-particle disambiguate disambiguate-add-givenname
+    disambiguate-add-names disambiguate-add-year-suffix display entry-spacing et-al-min et-al-subsequent-min
+    et-al-subsequent-use-first et-al-use-first et-al-use-last font-style font-variant font-weight form gender gender-form
+    givenname-disambiguation-rule hanging-indent initialize initialize-with initialize-with-hyphen is-numeric is-uncertain-date
+    limit-day-ordinals-to-day-1 line-spacing locator macro match name name-as-sort-order name-delimiter name-form names-delimiter
+    names-min names-use-first names-use-last near-note-distance page-range-format plural position prefix punctuation-in-quote
+    quotes range-delimiter second-field-align sort sort-separator strip-periods subsequent-author-substitute
+    subsequent-author-substitute-rule suffix term text-case text-decoration type value variable version vertical-align xml:lang
+    xmlns year-suffix-delimiter`);
+  const VALUES = {
+    disambiguate: words("true"), position: words("first subsequent ibid ibid-with-locator near-note"), version: words("1.0 1.0.1 1.0.2"),
+  };
+  // What a style reads that changes with other citations, or nothing when it
+  // does more than CSL. The processor's own parser reads it, as it reads the
+  // style it runs, so a name counts however the file spells it.
+  const traits = (source) => {
+    const read = new Set(), pending = [CSL.parseXml(source)];
+    while (pending.length) {
+      const { name, attrs, children } = pending.pop();
+      if (!ELEMENTS.has(name)) return null;
+      if (name === "info") continue;
+      for (const [attribute, text] of Object.entries(attrs)) {
+        if (!ATTRIBUTES.has(attribute)) return null;
+        for (const value of words(text)) {
+          if (VALUES[attribute] && !VALUES[attribute].has(value)) return null;
+          read.add(value);
+        }
+      }
+      for (const child of children) if (typeof child === "object") pending.push(child);
+    }
+    return { number: read.has("citation-number"), notes: [...read].some((name) => name.endsWith("reference-note-number")) };
+  };
+
   const begin = (engine, style, source, items) => {
     const key = JSON.stringify([style, source]);
-    const known = styles.get(key) ?? { pieces: new Map(), contents: new Map(), steps: new Map(), initials: new Map(), version: 0 };
+    const known = styles.get(key) ?? { traits: traits(source), pieces: new Map(), contents: new Map(), numbers: 0, steps: new Map(), initials: new Map(), version: 0 };
     styles.delete(key);
     styles.set(key, known);
     if (styles.size > STYLES) styles.delete(styles.keys().next().value);
+    memory = null;
+    if (!known.traits) return;
     known.version++;
     const numbers = new Map(), ids = new Map();
     for (const { id, ...content } of items) {
@@ -31,8 +74,15 @@
       const base = JSON.stringify(content);
       let text = base;
       for (let twin = 1; ; twin++) {
-        const number = known.contents.get(text) ?? known.contents.set(text, known.contents.size).get(text);
-        if (!ids.has(number)) { numbers.set(id, number); ids.set(number, id); break; }
+        // A number is never given to other words, even once these are forgotten.
+        const own = known.contents.get(text) ?? { number: known.numbers++ };
+        if (!ids.has(own.number)) {
+          known.contents.set(text, own);
+          own.version = known.version;
+          numbers.set(id, own.number);
+          ids.set(own.number, id);
+          break;
+        }
         text = `${base}${twin}`;
       }
     }
@@ -48,11 +98,7 @@
       if (!step.taken) known.steps.set(key, step);
       return step;
     };
-    memory = { engine, known, numbers, ids, changes: 0,
-      // These read more of the register than most styles ask for.
-      number: source.includes("citation-number"),
-      count: source.includes("check-ambiguity-and-backreference"),
-      notes: source.includes("reference-note-number") };
+    memory = { engine, known, numbers, ids, changes: 0, ...known.traits };
     names.addname = function (id, name, place) {
       if (memory?.engine !== engine) return addname.call(this, id, name, place);
       const taken = Object.assign(step([numbers.get(id), place, name]), { item: numbers.get(id), name, place });
@@ -95,6 +141,7 @@
       if (kept.length) known.pieces.set(key, kept); else known.pieces.delete(key);
     }
     for (const [key, step] of known.steps) if (known.version - step.taken >= VERSIONS) known.steps.delete(key);
+    for (const [key, content] of known.contents) if (known.version - content.version >= VERSIONS) known.contents.delete(key);
     memory = reading = entry = null;
   };
 
@@ -155,8 +202,7 @@
   // What the register says about a reference, as far as this style reads it.
   const registered = (engine, id) => {
     const record = engine.registry.registry[id];
-    return record ? [record.disambig, memory.number && [record.seq, engine.bibliography_sort.tmp.citation_number_map?.[record.seq]],
-      memory.count && record["citation-count"], memory.notes && record["first-reference-note-number"]] : null;
+    return record ? [record.disambig, memory.number && [record.seq, engine.bibliography_sort.tmp.citation_number_map?.[record.seq]], memory.notes && record["first-reference-note-number"]] : null;
   };
   const settle = (config, settled) => {
     for (const key of Object.keys(config)) delete config[key];
@@ -205,7 +251,8 @@
   };
   CSL.getSortKeys = function (Item, kind) {
     const id = Item.id;
-    if (memory?.engine !== this || !memory.numbers.has(id)) return getSortKeys.call(this, Item, kind);
+    // Sorting entries by their number also settles whether numbers count down.
+    if (memory?.engine !== this || !memory.numbers.has(id) || memory.number && kind === "bibliography_sort") return getSortKeys.call(this, Item, kind);
     const parts = ["sort", kind, memory.numbers.get(id), registered(this, id)];
     return remembered(this, parts, () => getSortKeys.call(this, Item, kind).slice(), () => true, () => {
       this.nameOutput = new CSL.NameOutput(this, Item);

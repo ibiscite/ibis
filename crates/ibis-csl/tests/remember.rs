@@ -63,7 +63,18 @@ fn citation(rng: &mut Rng, works: usize) -> Vec<Value> {
 }
 
 fn write(formatter: &Formatter, library: &Snapshot, style: &str, document: &[Vec<Value>]) -> (String, Duration) {
+    let output = ResolvedOutput::new(style, None).unwrap();
     let notes = Formatter::style_writes_notes(style).unwrap();
+    write_as(formatter, library, &output, notes, document)
+}
+
+fn write_as(
+    formatter: &Formatter,
+    library: &Snapshot,
+    output: &ResolvedOutput,
+    notes: bool,
+    document: &[Vec<Value>],
+) -> (String, Duration) {
     let mut items = Vec::new();
     let clusters: Vec<_> = (1u32..)
         .zip(document)
@@ -78,12 +89,11 @@ fn write(formatter: &Formatter, library: &Snapshot, style: &str, document: &[Vec
         })
         .collect();
     let request: CitationRequest =
-        serde_json::from_value(json!({"items": items, "strict": true, "output": {"kind": "csl", "style": style}}))
+        serde_json::from_value(json!({"items": items, "strict": true, "output": {"kind": "csl", "style": "apa"}}))
             .unwrap();
-    let output = ResolvedOutput::new(style, None).unwrap();
     let start = Instant::now();
     let answer = formatter
-        .submit_document(library, &request, &output, &clusters)
+        .submit_document(library, &request, output, &clusters)
         .and_then(|task| task.wait_document(|_, _| ()));
     (format!("{answer:?}"), start.elapsed())
 }
@@ -117,6 +127,104 @@ fn an_edited_document_reads_as_if_written_from_nothing() {
                 _ => document.insert(at, citation(&mut rng, 8)),
             }
         }
+    }
+}
+
+/// A style of the person's own can do what no published style does.
+fn own_style(macros: &str, citation: &str, bibliography: &str) -> ResolvedOutput {
+    let xml = format!(
+        r#"<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0"><info><title>Invented</title><id>invented</id><updated>2026-01-01T00:00:00+00:00</updated></info>
+{macros}
+<citation><layout delimiter="; ">{citation}</layout></citation><bibliography {bibliography}</bibliography></style>"#
+    );
+    ResolvedOutput::custom("invented", xml.into(), None, None).unwrap()
+}
+
+/// Writes each document in turn with one formatter, and each again from nothing.
+fn assert_as_from_nothing(style: &ResolvedOutput, documents: &[&[usize]]) {
+    let library = library(&mut Rng(9), 8);
+    let kept = Formatter::new().unwrap();
+    for (version, works) in documents.iter().enumerate() {
+        let document: Vec<_> = works
+            .iter()
+            .map(|work| vec![json!({"item": {"library": LibraryId::digest(b"remember"), "key": format!("w{work}")}})])
+            .collect();
+        let (after, _) = write_as(&kept, &library, style, false, &document);
+        let (fresh, _) = write_as(&Formatter::new().unwrap(), &library, style, false, &document);
+        assert!(after.contains("Formatted"), "version {version}: {after}");
+        assert_eq!(after, fresh, "version {version}");
+    }
+}
+
+#[test]
+fn numbers_that_count_down_stay_so() {
+    for key in [r#"variable="citation-number""#, r#"macro="number""#] {
+        let style = own_style(
+            r#"<macro name="number"><text variable="citation-number"/></macro>"#,
+            r#"<text variable="citation-number"/>"#,
+            &format!(r#"><sort><key {key} sort="descending"/></sort><layout><text variable="title"/></layout>"#),
+        );
+        assert_as_from_nothing(&style, &[&[0, 2], &[0, 2], &[0, 2, 4], &[2, 0, 4]]);
+    }
+}
+
+#[test]
+fn a_number_written_with_a_character_code_is_still_a_number() {
+    for hyphen in ["&#45;", "&#x2D;"] {
+        let style = own_style(
+            "",
+            &format!(r#"<text variable="citation{hyphen}number"/>"#),
+            &format!(
+                r#"><layout><text variable="citation{hyphen}number" suffix=". "/><text variable="title"/></layout>"#
+            ),
+        );
+        assert_as_from_nothing(&style, &[&[0, 2, 4], &[0, 4, 2], &[4, 2]]);
+    }
+}
+
+#[test]
+fn an_entry_that_counts_its_books_chapters_counts_them_again() {
+    let types = "book chapter article-journal legal_case webpage";
+    for test in ["container-multiple", "container-subsequent"] {
+        let style = own_style(
+            "",
+            r#"<text variable="title"/>"#,
+            &format!(
+                r#"track-containers="{types}"><layout><text variable="title"/><choose><if {test}="true"><text value=" with others"/></if></choose></layout>"#
+            ),
+        );
+        assert_as_from_nothing(
+            &style,
+            &[&[0, 1], &[0, 1, 2, 3, 4, 5], &[5, 4, 3, 2, 1, 0], &[5, 6, 7, 0]],
+        );
+    }
+}
+
+#[test]
+fn a_changed_style_of_the_same_name_writes_by_its_new_rules() {
+    let library = std::sync::Arc::new(library(&mut Rng(9), 1));
+    let formatter = Formatter::new().unwrap();
+    let request: CitationRequest = serde_json::from_value(json!({
+        "items": [{"item": {"library": LibraryId::digest(b"remember"), "key": "w0"}}],
+        "strict": true, "output": {"kind": "csl", "style": "apa"}}))
+    .unwrap();
+    for term in ["first", "second"] {
+        let style = own_style(
+            "",
+            &format!(r#"<text variable="title" prefix="{term} "/>"#),
+            "><layout><text variable=\"title\"/></layout>",
+        );
+        let task = formatter
+            .submit_resolved(
+                library.clone(),
+                request.clone(),
+                &style,
+                ibis_core::citable::CitableFields::new,
+                ibis_csl::CitationRepresentations::Clipboard,
+            )
+            .unwrap();
+        let text = task.wait().unwrap().text;
+        assert!(text.starts_with(term), "{term}: {text}");
     }
 }
 

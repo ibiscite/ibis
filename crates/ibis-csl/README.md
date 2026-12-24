@@ -82,7 +82,9 @@ A document's citations are read once and written once (`wholeDocument` in
 [bridge.js](src/bridge.js)), and [remember.js](src/remember.js) keeps what was
 written for the next version of the last two styles. A piece is used again only when
 everything it read is the same, so an edited document reads as if it were written
-from nothing; [a test](tests/remember.rs) holds random edits to that. In a
+from nothing; [a test](tests/remember.rs) holds random edits to that. A style
+that does more than CSL 1.0.2 lets it, such as counting a book's cited chapters,
+is written from nothing each time. In a
 release build, 1,000 APA citations take about 9 seconds the first time and 1.4
 seconds after one more citation; Chicago notes take 25 and 2.
 

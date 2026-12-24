@@ -652,7 +652,7 @@
     if (request.clusters) return document(request, source);
     const converted = items.open(request);
     if (!converted) return JSON.stringify({ status: "refused" });
-    const key = JSON.stringify([request.style, request.locale, request.keep_order, request.sentence_titles]);
+    const key = JSON.stringify([request.style, request.locale, request.keep_order, request.sentence_titles, source]);
     let engine = engines.get(key);
     if (!engine) {
       // Keep one warm style, rather than eight independent item registries.
