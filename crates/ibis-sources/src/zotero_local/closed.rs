@@ -333,9 +333,10 @@ impl Chosen {
     }
 
     /// A place saved when the person chose it. Nothing is followed again; see
-    /// [`Self::stands`] before it is used.
+    /// [`Self::stands`] before it is used. Windows spells a resolved path
+    /// `\\?\C:\`, which is the same place, not one behind a link.
     pub fn saved(path: &Path) -> Self {
-        Self(path.to_owned())
+        Self(crate::file::plain_disk(path))
     }
 
     /// Whether the place is still itself, and not now reached through a link.
