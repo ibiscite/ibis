@@ -26,9 +26,16 @@ function Without-Tracking($doc, [scriptblock]$work) {
 # place and inserted in another.
 $deletion = 2, 14
 $insertion = 1, 15
+# Most papers have no tracked change, and each question to Word takes time.
+$revised = $true
+function Test-Revised($doc) {
+  foreach ($story in $doc.StoryRanges) { if ($story.Revisions.Count) { return $true } }
+  $false
+}
 
 # Whether one tracked change of these kinds holds the whole range.
 function Test-Tracked($range, $kinds) {
+  if (!$revised) { return $false }
   foreach ($change in $range.Revisions) {
     if ($change.Type -in $kinds -and $change.Range.Start -le $range.Start -and $change.Range.End -ge $range.End) { return $true }
   }
@@ -38,7 +45,7 @@ function Test-Tracked($range, $kinds) {
 # A range's text without what the person deleted while Word tracked it.
 function Read-Kept($doc, $start, $end) {
   $range = $doc.Range($start, $end)
-  if ($range.Revisions.Count -eq 0) { return [string]$range.Text }
+  if (!$revised -or $range.Revisions.Count -eq 0) { return [string]$range.Text }
   $text = ''
   foreach ($change in $range.Revisions) {
     if ($change.Type -notin $deletion) { continue }
@@ -52,7 +59,7 @@ function Read-Kept($doc, $start, $end) {
 
 # Where the kept text before a place ends.
 function Skip-Deleted($doc, $end) {
-  while ($end -gt 0) {
+  while ($revised -and $end -gt 0) {
     $cut = $null
     foreach ($change in $doc.Range($end - 1, $end).Revisions) {
       if ($change.Type -in $deletion) { $cut = $change.Range }
@@ -68,7 +75,7 @@ function Read-Fields($fields, $prefix, $note, $at) {
     $field = $fields.Item($i)
     $code = [string]$field.Code.Text
     # A citation the person deleted is gone, though Word still counts it.
-    if ($code.Contains('ZOTERO_') -and !(Test-Tracked (Field-Range $field) $deletion)) {
+    if ($code.Contains('ZOTERO_') -and !($revised -and (Test-Tracked (Field-Range $field) $deletion))) {
       $position = if ($note) { $at } else { $field.Code.Start }
       @{ id = "$prefix$i"; at = $position; note = $note; code = $code; text = [string]$field.Result.Text }
     }
@@ -427,6 +434,7 @@ $undo = $null
       continue
     }
     $data = $null
+    $revised = Test-Revised $doc
     switch ($request.action) {
       # One Undo takes away everything a command wrote: the heading, the
       # field, its text and its formatting.

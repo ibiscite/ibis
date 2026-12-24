@@ -59,6 +59,13 @@ development and [Later](docs/later.md) for deferred work.
   Keep a .bib of Your Libraries and a missing citation's Add to refs.bib.
   Compare the Library start page, report findings and Review Changes across
   the three shells.
+- [ ] In the Word pane under Track Changes, track what a person decides:
+  another source, page, prefix or suffix, and an entry added to or left out of
+  the bibliography. They are written untracked now, like Ibis's own updates.
+  Tracking a rewrite in place leaves the old code and text beside the new, so
+  put a new field after the old one, tracked, and delete the old one, tracked.
+  A note that leaves for the text must take its deleted citation along. Try it
+  in the pane in real Word first, with accept and reject.
 - [ ] Run the Google Docs [sidebar](plugins/google-docs/README.md) connectivity
   trial in Chrome with a throwaway account and an invented document. Check
   the Settings link, pairing, edits, bibliography, refresh, restyle, Undo,
@@ -84,6 +91,9 @@ development and [Later](docs/later.md) for deferred work.
   restarting Ibis, and how many Undo steps bibliography insertion takes.
   Check the heading and hanging indent via the pane, picker and CLI. Try
   Update Citations and Restyle from the picker.
+- [ ] In real Word with Track Changes on, change to a note style and back, and
+  insert a citation. Check that tracking stays on, that each citation is there
+  once, that a rejected insertion leaves nothing, and that Undo restores it.
 - [ ] Check Tab adding and clearing the search, Escape clearing the search and
   then the basket, and Obsidian readiness in Welcome and Editors.
 
