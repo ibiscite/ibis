@@ -4159,7 +4159,9 @@ impl Picker {
             });
             picker.settings_saved(&saved);
         }
-        let _ = picker.search.activate_action("app.library-changed", Some(&completing.to_variant()));
+        let _ = picker
+            .search
+            .activate_action("app.library-changed", Some(&completing.to_variant()));
         picker.search.set_sensitive(true);
         picker.library_extensions.replace(opened.library_extensions);
         picker.locators.replace(opened.locators);

@@ -140,6 +140,8 @@ pub enum VerificationProblem {
     PageOutOfRange,
     MissingReferenceNumber,
     OnlineUnavailable,
+    /// The title looks like a file's path, so it was not sent.
+    LooksLikePath,
     /// This request's limit of online checks was reached first.
     LimitReached,
     /// The work is retracted, partly retracted or withdrawn.
@@ -673,7 +675,9 @@ impl Engine {
                     || result.problems.iter().any(|problem| {
                         matches!(
                             problem,
-                            VerificationProblem::OnlineUnavailable | VerificationProblem::LimitReached
+                            VerificationProblem::OnlineUnavailable
+                                | VerificationProblem::LooksLikePath
+                                | VerificationProblem::LimitReached
                         )
                     }))
             {
@@ -734,6 +738,10 @@ impl Engine {
             Ok(Some(found)) => found,
             Ok(None) => return Ok(None),
             Err(error) if error.code == ErrorCode::Cancelled => return Err(error),
+            Err(error) if error.reason == Some(ErrorReason::OnlinePath) => {
+                result.problems.push(VerificationProblem::LooksLikePath);
+                return Ok(None);
+            }
             Err(_) => {
                 result.problems.push(VerificationProblem::OnlineUnavailable);
                 return Ok(None);
@@ -996,6 +1004,7 @@ pub(crate) fn pasted_reference(
             };
         }
         let title = item.title.ok_or_else(not_found)?;
+        online::may_leave(title)?;
         let http = engine.online_http(cancel)?;
         let mut result = VerifiedCitation::new(&item);
         let found = engine.search_title(&http, title, &item, &line, &mut result, cancel)?;
@@ -1421,6 +1430,7 @@ fn problem_labels(language: Language, problems: &[VerificationProblem]) -> Vec<S
                     PageOutOfRange => "verify-page",
                     MissingReferenceNumber => "verify-number",
                     OnlineUnavailable => "verify-online-unavailable",
+                    LooksLikePath => "verify-path",
                     LimitReached => "verify-limit",
                     Retracted => "verify-retracted",
                     ExpressionOfConcern => "verify-concern",

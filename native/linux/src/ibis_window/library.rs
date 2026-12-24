@@ -1056,13 +1056,8 @@ impl Home {
                 .activatable_widget(choice)
                 .build();
             if let Some(row) = view.rows.iter().find(|row| row.item == item.item) {
-                let pdf = if row.has_pdf { "PDF" } else { "" };
-                let known = [&row.author, &row.year, &row.venue, &row.key]
-                    .map(String::as_str)
-                    .into_iter()
-                    .chain([pdf]);
                 line.set_title(&row.title);
-                line.set_subtitle(&known.filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · "));
+                line.set_subtitle(&row.told_apart);
             }
             line.add_prefix(choice);
             list.append(&line);

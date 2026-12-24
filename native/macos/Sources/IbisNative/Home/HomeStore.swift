@@ -523,6 +523,12 @@ final class HomeStore: ObservableObject {
         readLibrary(more: true)
     }
 
+    /// A reference added meanwhile moves the last row shown onto the next page.
+    nonisolated static func appending(_ page: [HomeLibraryRow], to rows: [HomeLibraryRow]) -> [HomeLibraryRow] {
+        let known = Set(rows.map(\.item))
+        return rows + page.filter { !known.contains($0.item) }
+    }
+
     private func readLibrary(more: Bool = false, all: Bool = false) {
         guard model != nil else { return }
         libraryTask?.cancel()
@@ -539,13 +545,14 @@ final class HomeStore: ObservableObject {
             do {
                 let result = try await engine.requestHomeBrowse(.init(language: PickerWords.language, query: query, selectAll: all))
                 try Task.checkCancellation()
-                var rows = more ? (self?.libraryRows ?? []) + result.rows : result.rows
+                var rows = more ? Self.appending(result.rows, to: self?.libraryRows ?? []) : result.rows
                 while !more && rows.count < loaded && rows.count < result.total {
                     let next = filters.request(savedSearch: saved, selected: selected, offset: UInt64(rows.count))
                     let page = try await engine.requestHomeBrowse(.init(language: PickerWords.language, query: next, selectAll: nil))
                     try Task.checkCancellation()
-                    guard !page.rows.isEmpty else { break }
-                    rows += page.rows
+                    let longer = Self.appending(page.rows, to: rows)
+                    guard longer.count > rows.count else { break }
+                    rows = longer
                 }
                 guard let self else { return }
                 libraryRows = rows

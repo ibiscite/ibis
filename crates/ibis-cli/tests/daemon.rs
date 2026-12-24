@@ -6110,19 +6110,40 @@ fn the_reader_knows_a_reference_that_was_added_while_the_picker_was_open() {
         &mut frames,
         intake_change(json!({"action":"read-intake","paths":[],"text":text})),
     );
-    let picks = json!([{"index":0}]);
-    let save = json!({"action":"save-intake","revision":review["review"]["revision"],"picks":picks});
-    let item = intake_job(&mut engine, &mut frames, intake_change(save))["item"].clone();
+    let mut save = |engine: &mut PrivateEngine, review: Value| {
+        let picks = json!([{"index":0}]);
+        let save = json!({"action":"save-intake","revision":review["review"]["revision"],"picks":picks});
+        intake_job(engine, &mut frames, intake_change(save))["item"].clone()
+    };
+    let item = save(&mut engine, review);
     assert!(item.is_object(), "{item}");
-    let open = json!({"target":{"kind":"item","item":{"by":"id","value":item}}});
-    let job = picker.call("preview/open", open)["job"].clone();
-    let answer = loop {
-        let notice = read_response_frame(&mut picker.output).unwrap().unwrap();
-        if notice["params"]["event"]["job"] == job {
-            break notice["params"]["event"]["reply"].clone();
+    let open = |picker: &mut PrivateEngine| {
+        let open = json!({"target":{"kind":"item","item":{"by":"id","value":item}}});
+        let job = picker.call("preview/open", open)["job"].clone();
+        loop {
+            let notice = read_response_frame(&mut picker.output).unwrap().unwrap();
+            if notice["params"]["event"]["job"] == job {
+                break notice["params"]["event"]["reply"].clone();
+            }
         }
     };
+    let answer = open(&mut picker);
     assert_eq!(answer["error"], "preview-error-no-pdf", "{answer}");
+    // Opened again, the picker has the reference. Then the Library gets its PDF.
+    let opened = picker.call("library/open", json!({"language":"en-US"}));
+    assert_eq!(opened["libraries"][0]["name"], "Ibis Library");
+    assert_eq!(open(&mut picker)["error"], "preview-error-no-pdf");
+    let pdf = home.0.path().join("reed.pdf");
+    let bytes = ibis_sources::pdf::invented::invented_pdf_with_details(&["Invented"], &[("Title", "Reed")], None);
+    std::fs::write(&pdf, bytes).unwrap();
+    let query = json!({"query":"","offset":0,"trash":false,"selected":item});
+    let shown = engine.call("home/browse", json!({"language":"en-US","query":query}));
+    let target = shown["selected"]["pdf_actions"][0]["target"].clone();
+    let read = json!({"action":"read-intake","paths":[pdf],"text":"","target":target});
+    let review = intake_job(&mut engine, &mut vec![], intake_change(read));
+    assert_eq!(save(&mut engine, review), item);
+    let answer = open(&mut picker);
+    assert_ne!(answer["error"], "preview-error-no-pdf", "{answer}");
     picker.close();
     engine.close();
 }

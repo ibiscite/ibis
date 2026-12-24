@@ -1731,6 +1731,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case unpaywallEmailMissing = "unpaywall-email-missing"
     case onlineOffline = "online-offline"
     case onlineLimited = "online-limited"
+    case onlinePath = "online-path"
     case uploadSignIn = "upload-sign-in"
     case noLibraryChosen = "no-library-chosen"
     case zoteroSharingOff = "zotero-sharing-off"
@@ -2406,6 +2407,7 @@ struct HomeLibraryRow: Codable, Hashable, Sendable {
     let revision: Fingerprint
     let sources: [String]
     let title: String
+    let toldApart: String
     let venue: String
     let year: String
 
@@ -2421,6 +2423,7 @@ struct HomeLibraryRow: Codable, Hashable, Sendable {
         case revision = "revision"
         case sources = "sources"
         case title = "title"
+        case toldApart = "told_apart"
         case venue = "venue"
         case year = "year"
     }

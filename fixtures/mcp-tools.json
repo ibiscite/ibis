@@ -682,6 +682,10 @@
               "type": "string"
             },
             {
+              "const": "online-path",
+              "type": "string"
+            },
+            {
               "const": "upload-sign-in",
               "type": "string"
             },
@@ -2626,6 +2630,10 @@
               "type": "string"
             },
             {
+              "const": "online-path",
+              "type": "string"
+            },
+            {
               "const": "upload-sign-in",
               "type": "string"
             },
@@ -3435,6 +3443,10 @@
             },
             {
               "const": "author-mismatch",
+              "type": "string"
+            },
+            {
+              "const": "looks-like-path",
               "type": "string"
             },
             {

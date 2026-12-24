@@ -1787,6 +1787,40 @@ fn a_window_with_its_own_library_cites_what_the_file_says_now() {
     assert_eq!(title(&left_open), "Right Title");
 }
 
+/// A reference added after the picker read its library opens from a read of its own.
+#[test]
+fn a_window_goes_over_to_the_pickers_library_once_that_has_the_reference() {
+    let f = Fixture::new("");
+    let bib = f.root.path().join("other.bib");
+    let write = |title: &str| {
+        let entry = format!("@book{{tides,title={{{title}}},author={{Vale, Ada}},year={{2020}},file={{loose.pdf}}}}");
+        fs::write(&bib, entry).unwrap();
+    };
+    write("Wrong Title");
+    let own = f.engine.isolated().unwrap();
+    let library = own.open_file_id(&bib, &Cancellation::default()).unwrap();
+    let target = PreviewTarget::Item {
+        item: ItemSelector::Key("tides".into()),
+        attachment: None,
+    };
+    let (source, revision, _) = own.preview_snapshot(target, &Cancellation::default()).unwrap();
+    assert_eq!(source.reference.as_ref().unwrap().library, library);
+    let mut view = f.view();
+    view.links = Default::default();
+    let mut info = (**view.info.as_ref().unwrap()).clone();
+    (info.source, info.revision) = (source, revision);
+    view.info = Some(Arc::new(info));
+    (view.explicit, view.until_picked) = (Some(own), true);
+    copied(view.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
+    assert!(view.explicit.is_some());
+    // The picker has read its library again. This window's own read has no way to.
+    write("Right Title");
+    f.engine.open_file_id(&bib, &Cancellation::default()).unwrap();
+    fs::remove_file(&bib).unwrap();
+    copied(view.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
+    assert_eq!(view.info.as_ref().unwrap().source.title.as_deref(), Some("Right Title"));
+}
+
 /// Nobody could find a highlight on a reference that is gone.
 #[test]
 fn a_window_left_open_takes_no_highlight_once_its_reference_is_deleted() {

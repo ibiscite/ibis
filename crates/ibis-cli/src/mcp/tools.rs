@@ -449,8 +449,19 @@ pub(super) fn call(
     arguments: &Value,
     cancel: &Cancellation,
 ) -> Value {
-    let answered = reach(engine, session, tool, arguments).and_then(|engine| {
+    let searches = session.search_enabled();
+    let answered = reach(engine, searches, tool, arguments).and_then(|engine| {
         let (mut data, text) = answer(&engine, session, tool, arguments, cancel)?;
+        // An online check can take minutes. Switched off meanwhile, its answer
+        // stays here. What was added is saved already, so the app hears of it.
+        if !matches!(tool.answer, Answer::Adds(_)) {
+            if session.paused() {
+                return Err(Refusal::bad(ToolProblem::Paused, &[]));
+            }
+            if searches && !session.search_enabled() {
+                return Err(Refusal::bad(ToolProblem::SearchDisabled, &[]));
+            }
+        }
         let media = media(&mut data);
         // The bound is on what is sent: the summary and the structured
         // content. A page image or file is bounded where it is made.
@@ -501,11 +512,11 @@ pub(super) fn tool_error(
 /// off, a tool that needs no search works only on what the app sends itself: it
 /// gets an engine without libraries, and a `target` is one given value.
 /// Whatever the engine passes on, it treats its paths as the app's.
-fn reach(engine: &Engine, session: &Session, tool: &Tool, arguments: &Value) -> Result<Engine, Refusal> {
+fn reach(engine: &Engine, searches: bool, tool: &Tool, arguments: &Value) -> Result<Engine, Refusal> {
     let online = matches!(tool.answer, Answer::Action(method, _)
         if method.action().and_then(|id| id.spec().agent) == Some(AgentAccess::Online));
     // `permissions` refuses the other tools without search, except the progress of the index.
-    if !online || session.search_enabled() {
+    if !online || searches {
         return Ok(engine.for_ai_app());
     }
     // As the engine reads it, so no other way to write a target gets past.
@@ -1469,4 +1480,36 @@ fn write_tool_list() {
     let list = tools().map(|tool| entry(tool, true)).collect::<Vec<_>>();
     let text = serde_json::to_string_pretty(&list).unwrap_or_else(|e| panic!("{e}")) + "\n";
     std::fs::write(std::path::Path::new(&directory).join("mcp-tools.json"), text).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// An online check can take minutes, and the person can change their mind.
+#[test]
+fn an_answer_stays_here_when_the_app_was_switched_off_meanwhile() {
+    let folder = tempfile::tempdir().unwrap();
+    let settings = folder.path().join("settings.json");
+    let session = Session::default()
+        .with_formats(settings.clone())
+        .with_settings_client(Some("codex"));
+    let engine = Engine::new().unwrap();
+    let ask = |answer| {
+        std::fs::write(&settings, r#"{"schema_version":2}"#).unwrap();
+        let tool = Tool {
+            name: "additions",
+            title: "",
+            description: "",
+            input: || json!({"properties":{}}),
+            output: || json!({}),
+            answer,
+        };
+        call(&engine, &session, &tool, &json!({}), &Cancellation::default())
+    };
+    let switched_off: SessionTool = |_, session, _, _| {
+        let denied = r#"{"schema_version":2,"ai_search_denied":["codex"]}"#;
+        std::fs::write(session.access_path().unwrap(), denied).unwrap();
+        Ok(json!({"title":"Invented Lamp"}))
+    };
+    assert_eq!(ask(Answer::Lists(|_, _, _, _| Ok(json!({}))))["isError"], false);
+    let held = ask(Answer::Lists(switched_off));
+    assert_eq!(held["structuredContent"]["error"]["code"], "invalid-search-disabled");
+    assert!(!held.to_string().contains("Invented Lamp"));
 }

@@ -114,6 +114,8 @@ final class HomeWindowTests: XCTestCase {
         }, revision: review.revision))
         try await eventually { !store.busy && !store.libraryLoading && store.library?.total == 320 }
         XCTAssertEqual(store.libraryRows.count, 300)
+        // A row that moves onto the next page while the library grows is shown once.
+        XCTAssertEqual(HomeStore.appending(Array(store.libraryRows.suffix(2)), to: store.libraryRows).count, 300)
 
         store.selectAllLibraryItems()
         let clicked = try XCTUnwrap(store.libraryRows.first?.item)

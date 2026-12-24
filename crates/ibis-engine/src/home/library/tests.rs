@@ -388,6 +388,11 @@ fn a_pdf_listed_in_the_connected_file_shows_filters_and_opens() {
         ["Invented lamp"]
     );
     assert!(with.rows[0].has_pdf && with.rows[0].can_open);
+    assert!(
+        with.rows[0]
+            .told_apart
+            .ends_with(&format!("{} · PDF", with.rows[0].key))
+    );
     assert_eq!(read(Some(HomeLibraryPdf::Without), None).total, 2);
     let details = read(None, Some(with.rows[0].item.clone())).selected.unwrap().details;
     assert!(
