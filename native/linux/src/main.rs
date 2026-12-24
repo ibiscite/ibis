@@ -2950,21 +2950,32 @@ impl Picker {
                 if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) && !picker.adds(key, modifiers) {
                     picker.held_key.set(Some(code));
                 } else if keys::matches(&picker.copy_keys.borrow(), key, modifiers)
-                    && !picker
-                        .search
-                        .root()
-                        .and_then(|root| root.focus())
-                        .and_downcast::<gtk::Text>()
-                        .is_some_and(|field| field.selection_bounds().is_some())
+                    && !picker.field().is_some_and(|field| field.selection_bounds().is_some())
                 {
                     picker.held_key.set(Some(code));
                     picker.copy_shown();
+                    return glib::Propagation::Stop;
+                } else if picker.undoes(key, modifiers) && picker.field().is_some_and(|text| text.text().is_empty()) {
+                    // An empty field has no typing to undo, but would still keep the key.
+                    picker.held_key.set(Some(code));
+                    picker.run_command(PickerActionId::Undo);
                     return glib::Propagation::Stop;
                 }
                 glib::Propagation::Proceed
             }
         ));
         self.details_page.add_controller(first);
+    }
+
+    /// The text field the person types in.
+    fn field(&self) -> Option<gtk::Text> {
+        self.search.root()?.focus().and_downcast()
+    }
+
+    fn undoes(&self, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
+        let commands = self.action_keys.borrow();
+        let undo = commands.iter().find(|(id, _)| *id == PickerActionId::Undo);
+        undo.is_some_and(|(id, keys)| keys::matches_command(*id, keys, key, modifiers))
     }
 
     /// The picker's keys on every other control, once an input method and that control pass them on.
