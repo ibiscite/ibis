@@ -76,9 +76,9 @@ GNOME, and runs the Mac tests when it changes the Mac app or the core. A draft r
 only Quick check, and its `Checks` stays red until it is marked ready and all has
 run. GitHub may have no free Mac: `Checks` then passes with a warning. A cancelled
 Mac fails it. The "Mac" status on main's last commit stays yellow until one has
-passed it; GitHub asks for one twice an hour, or run `scripts/dev.sh check main` on
-a Mac. Main checks one merge at a time and then the newest, so a merge in between is
-cancelled: not tested, not passed. Fix a red main before anything else. On Mac,
+passed it; every merge asks GitHub for one again, or run `scripts/dev.sh check main`
+on a Mac. Main checks one merge at a time and then the newest, so a merge in between
+is cancelled: not tested, not passed. Fix a red main before anything else. On Mac,
 Windows and Ubuntu, open the picker, search, cite in a text editor and Word, and
 open Settings. Compare the same screens side by side.
 
