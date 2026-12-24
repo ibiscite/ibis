@@ -216,12 +216,11 @@ pub struct FieldsAnswer {
     /// `ZOTERO_PREF_1`, `ZOTERO_PREF_2`, …, with any later pieces removed.
     pub prefs: String,
     /// The style writes notes: put a new citation in the text into a new
-    /// footnote. A citation on the wrong side after a restyle is moved by the
-    /// client (into a footnote at its place, or out to its note's reference),
-    /// then the document is asked again.
+    /// footnote. `move_fields` names those a restyle puts on the other side.
     pub notes: bool,
-    /// On refresh, move only these citations to the placement named by
-    /// `notes`, then read the new field order before applying any edits.
+    /// On refresh, measure where only these citations stand and ask
+    /// `placement` how each moves to the side named by `notes`, then read the
+    /// new field order before applying any edits.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub move_fields: Vec<String>,
     /// The heading a new bibliography goes under, as the style's kind of list
@@ -472,7 +471,9 @@ fn refresh(
             cited.push(None);
             continue;
         };
-        if count == 0 && (field.note != 0) != notes {
+        // A citation beside prose in a note belongs to that sentence in every
+        // in-text style, so citations leave their notes only with a note style.
+        if count == 0 && (field.note != 0) != notes && (notes || prefs.left_notes) {
             move_fields.push(field.id.clone());
         }
         // A copied citation keeps its own identity.

@@ -3,9 +3,9 @@
 use super::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
-    HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, ProjectResult, QuoteResult, ReadResult,
-    ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult, StylesResult, ZoteroLinkResult, error,
-    health,
+    HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PlacementRequest, PlacementResult,
+    ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult,
+    StylesResult, ZoteroLinkResult, error, health, plan_placement,
 };
 use crate::Method;
 use crate::outputs::OutputsResult;
@@ -299,6 +299,10 @@ pub(crate) fn export_bib(
         ExitCode::Findings
     };
     checked(result, exit_code)
+}
+
+pub(crate) fn placement(_: &Engine, request: PlacementRequest, cancel: &Cancellation) -> Answer<PlacementResult> {
+    catalogue(plan_placement(request), cancel)
 }
 
 pub(crate) fn fields(engine: &Engine, request: FieldsRequest, cancel: &Cancellation) -> Answer<FieldsResult> {

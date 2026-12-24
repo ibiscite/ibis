@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
-import { citations, citedRecords, citeClues, documentLanguage, documentOptions, fields, findClues, run, survey, unlink, workKey } from "./client.mjs";
+import { call, citations, citedRecords, citeClues, documentLanguage, documentOptions, fields, findClues, run, survey, unlink, workKey } from "./client.mjs";
 import { document as wordDocument, editableWindow, otherManagers, spaceAfter, textDocument } from "./office.mjs";
 
 const executable = process.env.IBIS;
@@ -64,24 +64,7 @@ async function lookup(params) {
   return JSON.parse(stdout).data;
 }
 
-// The test bridge supplies the engine's placement steps; the Rust planner
-// has its own tests. Keep the same inputs and plan shape as the RPC.
-const document = (context) => wordDocument(context, async (at, insert) => {
-  const field = { step: "insert-field", code: insert.code, footnote: insert.footnote ?? false };
-  if (insert.kind === "citation") {
-    return [...(!insert.footnote && spaceAfter(at.preceding) ? [{ step: "insert-text", text: " " }] : []), field];
-  }
-  const own = !at.paragraph.text.trim();
-  const before = own ? at.previous : at.paragraph;
-  const title = (paragraph) => paragraph?.outline_level && paragraph.text.trim().toLowerCase() === insert.heading.trim().toLowerCase();
-  const steps = own ? [] : [{ step: "paragraph-after" }];
-  if (insert.heading && !title(before) && !at.outline.some(title)) {
-    if (before?.text.trim()) steps.push({ step: "paragraph-before", text: "", style: -1 });
-    const level = at.outline.length ? Math.min(...at.outline.map((heading) => heading.outline_level)) : 1;
-    steps.push({ step: "paragraph-before", text: insert.heading, style: -1 - level });
-  }
-  return [...steps, { step: "set-style", id: -1 }, field];
-});
+const document = (context) => wordDocument(context, (request) => call(executable, [], "placement", request));
 
 // Word's object model, as far as office.mjs uses it. The main text is a list
 // of fields and note references; the selection is a place in that list.
@@ -379,7 +362,7 @@ class Word {
       } }) }) },
     };
     // A note's text starts with its reference mark, as in Word.
-    note.body = { ...storyBody(note.notes), get text() { return `\u0002 ${storyBody(note.notes).text}`; } };
+    note.body = { ...storyBody(note.notes), inlinePictures: { load() {}, items: [] }, get text() { return `\u0002 ${storyBody(note.notes).text}`; } };
     this.main.splice(index, 0, note);
     return note;
   }
@@ -1006,6 +989,42 @@ test("two citations side by side stay apart through a note style and back", asyn
   assert.equal(word.main.filter((item) => item.notes).length, 2);
   await run("refresh", { style: "apa" }, document(word.context), ibis);
   assert.equal(word.texts().join(""), text);
+});
+
+test("a note's own prose keeps its citation, and a note of citations alone leaves nothing", async () => {
+  const word = new Word();
+  const doc = () => document(word.context);
+  word.type("Lanterns light the way");
+  await run("insert", { style: "chicago-notes-bibliography", key: "fen2023" }, doc(), ibis);
+  await run("insert", { style: "chicago-notes-bibliography", key: "vale2024" }, doc(), ibis);
+  const [first, second] = word.main.filter((item) => item.notes);
+  // A person put both citations in the first note, and wrote around another in the second.
+  const moved = second.notes[0];
+  const copy = Object.assign(new Field(first.notes), { code: moved.code.replace(/"citationID":"\w+"/, '"citationID":"invented"') });
+  copy.result.runs = structuredClone(moved.result.runs);
+  first.notes.push(new TextRange(first.notes, ";"), copy);
+  second.notes.unshift(new TextRange(second.notes, "See"));
+  second.notes.push(new TextRange(second.notes, "for contrast."));
+  await run("refresh", { style: "apa" }, doc(), ibis);
+  assert.deepEqual(word.texts(), ["Lanterns light the way", " ", "(Fen, 2023)", " ", "(Vale, 2024)", "[1] See (Vale, 2024) for contrast."]);
+  // An explanatory note is an ordinary place to cite in this style.
+  await run("refresh", {}, doc(), ibis);
+  assert.equal(second.notes.length, 3);
+});
+
+test("a note someone writes in while Ibis plans the move is left alone", async () => {
+  const word = new Word();
+  word.type("Lanterns");
+  await run("insert", { style: "chicago-notes-bibliography", key: "vale2024" }, document(word.context), ibis);
+  const [note] = word.main.filter((item) => item.notes);
+  const before = note.notes[0].result.text;
+  const busy = wordDocument(word.context, async (request) => {
+    const answer = await call(executable, [], "placement", request);
+    note.notes.push(new TextRange(note.notes, "See also the maps."));
+    return answer;
+  });
+  await assert.rejects(run("refresh", { style: "apa" }, busy, ibis), /changed/);
+  assert.deepEqual(word.texts(), ["Lanterns", `[1] ${before} See also the maps.`]);
 });
 
 test("a bibliography refusal retains its reason if an empty field cannot be removed", async () => {

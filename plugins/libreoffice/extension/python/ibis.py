@@ -158,6 +158,7 @@ def edit(command, *args):
         "confirm_zotero": lambda: message_box(WORDS["adopt-zotero"], question=True) == YES,
         "selected": writer.selected,
         "dialog": dialog,
+        "places": writer.places,
         "convert": writer.convert,
         "placeholder": writer.placeholder,
         "remove": writer.remove,

@@ -480,7 +480,7 @@ async function captureInsertion(context, bibliography, original, found) {
 
 // Ask for any asynchronous work before the final comparison in Word.
 async function readyToInsert(context, placement, target, original, insert) {
-  const steps = await placement(target.facts, insert);
+  const { steps } = await placement({ kind: "insert", at: target.facts, insert });
   if (!steps) throw new WordActionError("actionDocumentChanged");
   const found = await locate(context);
   checkUnchanged(snapshot(found), original);
@@ -583,78 +583,106 @@ export async function remove(context, made) {
   await context.sync();
 }
 
+// The end of what precedes a place is enough for the engine to space it.
+const ending = (text) => Array.from(text).slice(-2).join("");
+// The paragraph up to `end`.
+const upTo = (place, end) => place.paragraphs.getFirst().getRange("Start").expandTo(end);
+
 /**
- * Move every citation into a new footnote at its place (`notes`) or out of its
- * note to the note's reference, deleting a note left with nothing else, as
- * Zotero does when a document changes between note and in-text styles. The
- * moved field keeps its text, so the refresh after it rewrites it in the new style.
+ * What stands around the citations a restyle would move, in document order:
+ * each in the text, or those of one note together with what else it says.
  */
-export async function convert(context, notes, ids, original) {
+async function measure(context, notes, ids, original) {
   const found = await locate(context);
   checkUnchanged(snapshot(found), original);
   const selected = new Set(ids);
   const moving = found.fields.filter((entry) => selected.has(entry.id));
+  const items = [];
   if (notes) {
-    // Last first, so the places still to visit do not move.
-    for (const entry of [...moving].reverse()) {
-      const { code } = entry.field;
-      // The paragraph up to the field, to take away the space before it.
+    for (const entry of moving) {
+      // The result starts inside the field, but the selection stops before it.
       entry.field.select("Start");
       const start = context.document.getSelection();
-      const before = start.paragraphs.getFirst().getRange("Start").expandTo(start);
-      const spaces = before.search(" ");
+      const before = upTo(start, start);
       before.load("text");
-      spaces.load("items");
       await context.sync();
-      entry.field.select("End");
-      const note = context.document.getSelection().insertFootnote("");
-      newField(note.body.getRange("Start"), "Start", code).result.insertText(entry.result.text, "Replace");
-      entry.field.delete();
-      // "text (Vale, 2024)." becomes "text.1", not "text 1."
-      if (before.text.endsWith(" ")) spaces.items.at(-1).delete();
-      await context.sync();
+      items.push({ entries: [entry], place: { ids: [entry.id], before: ending(before.text) } });
     }
-    return;
+    return items;
   }
-  const holders = found.notes.map((holder, index) => ({
-    holder, index, entries: moving.filter((entry) => entry.id.startsWith(`${holder.kind}${holder.number}.`)),
-  })).filter(({ entries }) => entries.length);
-  for (const item of holders) {
-    item.holder.body.load("text");
-    // The paragraph up to the reference, to know whether a citation there needs a space of its own.
-    const { reference } = item.holder;
-    item.before = reference.paragraphs.getFirst().getRange("Start").expandTo(reference.getRange("Start"));
-    item.before.load("text");
+  for (const holder of found.notes) {
+    const entries = moving.filter((entry) => entry.story === holder.body);
+    if (!entries.length) continue;
+    holder.body.load("text");
+    const pictures = holder.body.inlinePictures;
+    pictures.load("items");
+    const before = upTo(holder.reference, holder.reference.getRange("Start"));
+    before.load("text");
+    items.push({ holder, entries, before, pictures });
   }
   await context.sync();
-  // A note right after this one, its reference next to this one's, puts its
-  // citations right after this note's: "(Fen, 2023) (Vale, 2024)", not "(Fen, 2023)(Vale, 2024)".
-  holders.forEach((item, at) => {
-    const next = holders[at + 1];
-    item.joined = next?.index === item.index + 1 && next.before.text === `${item.before.text}\u0002`;
-  });
-  // Notes last first; a note's citations in order, each where its reference was.
-  for (const { holder, entries, before, joined } of holders.reverse()) {
-    let rest = holder.body.text;
-    for (const entry of entries) rest = rest.replace(entry.result.text, "");
-    // The note goes first: Word takes text put next to the reference mark into
-    // the mark, and would delete it with the note. A note's text starts with its mark.
-    const gone = !rest.replace(/[\s\u0002.,;]/g, "");
-    if (gone) holder.note.delete();
-    else for (const entry of entries) entry.field.delete();
-    // "text.1" becomes "text (Vale, 2024)."; a note at the start of a paragraph,
-    // or after a space, gives its first citation no space of its own.
-    let spaced = /[^\s\u0002-\u000e]$/.test(before.text);
-    // Each piece goes after the one before it.
-    let at = before;
-    let where = "End";
-    for (const entry of entries) {
-      if (spaced) [at, where] = [at.insertText(" ", where), "After"];
-      const { placed, field } = placeField(at, where, entry.field.code);
-      field.result.insertText(entry.result.text, "Replace");
-      [at, where, spaced] = [placed, "After", true];
+  for (const item of items) {
+    // Taking each result out once leaves exactly the characters around them,
+    // even when the prose repeats a citation's text.
+    let outside = item.holder.body.text;
+    for (const { result } of item.entries) outside = outside.replace(result.text, () => "");
+    const others = found.all.filter((entry) => entry.story === item.holder.body).length !== item.entries.length;
+    item.place = {
+      ids: item.entries.map(({ id }) => id), before: ending(item.before.text),
+      outside: others || item.pictures.items.length ? null : outside,
+    };
+  }
+  return items.sort((a, b) => order(a.entries[0], b.entries[0]));
+}
+
+/** Carry out the engine's steps for the places as they were measured. */
+async function convert(context, steps, measured, original) {
+  const ids = measured.items.flatMap(({ entries }) => entries.map(({ id }) => id));
+  const items = await measure(context, measured.notes, ids, original);
+  const places = (list) => JSON.stringify(list.map(({ place }) => place));
+  if (places(items) !== places(measured.items)) throw new WordActionError("actionDocumentChanged");
+  const byId = new Map(items.flatMap((item) => item.entries.map((entry) => [entry.id, { ...item, entry }])));
+  // Whether the mark right before a step's note is the next step's.
+  const adjoins = (step, next) => {
+    const [{ place, entry }, other] = [step, next].map((one) => byId.get(one?.citations[0].id));
+    return other && place.before.endsWith("\u0002") && entry.key[0] === other.entry.key[0] + 1;
+  };
+  let owed = "";
+  for (const [index, step] of steps.entries()) {
+    if (step.step === "to-note") {
+      const { field, result } = byId.get(step.id).entry;
+      const { code } = field;
+      field.select("Start");
+      const start = context.document.getSelection();
+      const gaps = step.remove ? upTo(start, start).search(step.remove) : null;
+      gaps?.load("items");
+      await context.sync();
+      field.select("End");
+      const note = context.document.getSelection().insertFootnote("");
+      newField(note.body.getRange("Start"), "Start", code).result.insertText(result.text, "Replace");
+      field.delete();
+      gaps?.items.at(-1).delete();
+    } else {
+      const { holder, before } = byId.get(step.citations[0].id);
+      // The note goes first: Word takes text put next to the reference mark
+      // into the mark, and would delete it with the note.
+      holder.note.delete();
+      // So the space after a mark that goes next waits until it is gone.
+      const waits = adjoins(step, steps[index + 1]);
+      // Each piece goes after the one before it.
+      let [at, where] = [before, "End"];
+      for (const [place, citation] of step.citations.entries()) {
+        const { field: { code }, result } = byId.get(citation.id).entry;
+        if (citation.before && (place || !waits)) {
+          [at, where] = [at.insertText(citation.before, where), "After"];
+        }
+        const { placed, field } = placeField(at, where, code);
+        field.result.insertText(result.text, "Replace");
+        [at, where] = [placed, "After"];
+      }
+      if (owed) at.insertText(owed, where);
+      owed = waits ? step.citations[0].before : "";
     }
-    if (gone && joined) at.insertText(" ", where);
     await context.sync();
   }
 }
@@ -662,7 +690,9 @@ export async function convert(context, notes, ids, original) {
 /** The document side for `client.mjs`, inside one `Word.run`. */
 export function document(context, placement) {
   const placed = new Map();
+  let measured;
   return {
+    placement,
     app: "word",
     read: async ({ selection } = {}) => {
       if (!selection) return read(context);
@@ -726,7 +756,11 @@ export function document(context, placement) {
       await context.sync();
       return found.fields.length;
     },
-    convert: (notes, ids, original) => convert(context, notes, ids, original),
+    async places(notes, ids, original) {
+      measured = { notes, items: await measure(context, notes, ids, original) };
+      return measured.items.map(({ place }) => place);
+    },
+    convert: (steps, original) => convert(context, steps, measured, original),
     sections: () => sections(context),
     // A bulk rewrite can show as tracked changes.
     async tracking() {
@@ -737,7 +771,9 @@ export function document(context, placement) {
     // Text typed at the cursor, as a quotation before its citation; never over a selection.
     async type(text, beginWrite = () => {}) {
       const target = await captureInsertion(context, false);
-      const steps = await placement(target.facts, { kind: "citation", code: "", footnote: false });
+      const { steps } = await placement({
+        kind: "insert", at: target.facts, insert: { kind: "citation", code: "", footnote: false },
+      });
       if (!steps) throw new WordActionError("actionDocumentChanged");
       const { range } = await captureInsertion(context, false, target);
       const prefix = steps.find((step) => step.step === "insert-text")?.text ?? "";

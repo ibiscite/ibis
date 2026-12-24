@@ -38,6 +38,12 @@ def entries(container):
     return (container.getByIndex(index) for index in range(container.getCount()))
 
 
+def enumerated(container):
+    items = container.createEnumeration()
+    while items.hasMoreElements():
+        yield items.nextElement()
+
+
 def read_prefs(properties):
     return [[prop.Name, properties.getPropertyValue(prop.Name)]
             for prop in properties.getPropertySetInfo().getProperties()
@@ -264,30 +270,97 @@ class Writer:
         cursor.ParaStyleName = "Standard"
         return cursor
 
-    def convert(self, notes, ids):
-        # Move marks in reading order. Keep other text in a shared note.
+    def places(self, notes, ids):
+        """What stands around the citations a restyle would move, in document
+        order: each in the text, or those of one note together."""
         self.check()
-        with self.without_tracking():
-            self.move_marks(notes, set(ids))
+        groups = {}
+        for field, obj in self.fields():
+            if field["id"] in ids:
+                groups.setdefault(field["id"] if notes else field["id"].split(".")[0], []).append((field["id"], obj))
+        return [self.around(notes, *zip(*group)) for group in groups.values()]
 
-    def move_marks(self, notes, ids):
-        for field, obj in list(self.fields()):
-            if field["id"] not in ids:
-                continue
-            anchor = obj.getAnchor()
-            source = anchor.getText()
-            if notes:
-                note = self.document.createInstance(TEXT + "Footnote")
-                source.insertTextContent(anchor, note, True)
-                target = note.createTextCursor()
-            else:
-                target = self.body.createTextCursorByRange(source.getAnchor().getStart())
-                if source.String == field["text"]:
-                    source.dispose()
+    def around(self, notes, ids, marks):
+        anchors = [mark.getAnchor() for mark in marks]
+        outside = None
+        at = anchors[0]
+        if not notes:
+            note, outside = at.getText(), ""
+            rest = note.createTextCursor()
+            rest.gotoStart(False)
+            for anchor in anchors:
+                rest.gotoRange(anchor.getStart(), True)
+                outside += rest.String
+                rest.gotoRange(anchor.getEnd(), False)
+            rest.gotoEnd(True)
+            outside += rest.String
+            names = [mark.Name for mark in marks]
+            if not all(self.only_text(paragraph, names) for paragraph in enumerated(note)):
+                outside = None
+            at = note.getAnchor()
+        return {"ids": list(ids), "before": self.before(at), "outside": outside}
+
+    @staticmethod
+    def only_text(paragraph, marks):
+        """Whether it holds nothing but text and the reference marks named."""
+        return paragraph.supportsService(TEXT + "Paragraph") and all(
+            portion.TextPortionType == "Text"
+            or portion.TextPortionType == "ReferenceMark" and portion.ReferenceMark.Name in marks
+            for portion in enumerated(paragraph))
+
+    @staticmethod
+    def before(place):
+        """The two characters before a place, a note's anchor as U+0002."""
+        text = place.getText()
+        cursor = text.createTextCursorByRange(place.getStart())
+        found = ""
+        while len(found) < 2 and not cursor.isStartOfParagraph() and cursor.goLeft(1, True):
+            found = ("\x02" if cursor.Footnote or cursor.Endnote else cursor.String[:1] or "\ufffc") + found
+            cursor.collapseToStart()
+        return found
+
+    def convert(self, steps):
+        """Carries out the engine's steps. A moved mark keeps its code and text."""
+        self.check()
+        fields = {field["id"]: (field, obj) for field, obj in self.fields()}
+        # Citations go into notes first to last: a note put right after one
+        # still in the text would become part of its mark.
+        if steps[0]["step"] == "to-note":
+            steps = reversed(steps)
+        with self.without_tracking():
+            for step in steps:
+                if step["step"] == "to-note":
+                    self.to_note(*fields[step["id"]], step["remove"])
                 else:
-                    anchor.String = ""
-            target.String = field["text"]
-            self.attach(target, field["code"], False)
+                    self.to_text([(*fields[one["id"]], one["before"]) for one in step["citations"]])
+
+    def to_note(self, field, obj, remove):
+        anchor = obj.getAnchor()
+        text = anchor.getText()
+        gap = text.createTextCursorByRange(anchor.getStart())
+        if remove and gap.goLeft(len(remove), True) and gap.String == remove:
+            gap.gotoRange(anchor.getEnd(), True)
+        else:
+            gap = anchor
+        note = self.document.createInstance(TEXT + "Footnote")
+        text.insertTextContent(gap, note, True)
+        cursor = note.createTextCursor()
+        cursor.String = field["text"]
+        self.attach(cursor, field["code"], False)
+
+    def to_text(self, citations):
+        note = citations[0][1].getAnchor().getText()
+        place = note.getAnchor()
+        text = place.getText()
+        cursor = text.createTextCursorByRange(place.getStart())
+        # The old marks go first: two marks cannot share a name.
+        note.dispose()
+        for field, _, before in citations:
+            text.insertString(cursor, before, False)
+            cursor.collapseToEnd()
+            cursor.String = field["text"]
+            self.attach(cursor, field["code"], False)
+            cursor.collapseToEnd()
 
     def remove(self, id):
         """Takes out a placeholder that is still empty, and the note made for it,

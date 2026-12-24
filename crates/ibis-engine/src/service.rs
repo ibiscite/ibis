@@ -57,12 +57,13 @@ pub use clues::{ClueCandidate, CluesRequest, CluesResult};
 pub(crate) use document::OnlineDocument;
 pub(crate) use document::bibliography_heading;
 pub use document::{
-    CheckRequest, CheckResult, Checked as DocumentChecked, ExportRequest, ExportResult, Field, FieldCite, FieldEdit,
-    FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult, Finding, FormatIssue,
-    FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, KeptField, KeptReason, ManuscriptKind,
-    MissingHelp, Problem as DocumentProblem, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest,
-    ReferenceSetResult, SetOffer, Which, WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep,
-    missing_work, own_bibliography, plan_word_placement,
+    CheckRequest, CheckResult, Checked as DocumentChecked, CitationPlace, ExportRequest, ExportResult, Field,
+    FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult,
+    Finding, FormatIssue, FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, KeptField,
+    KeptReason, ManuscriptKind, MissingHelp, MoveStep, PlacementRequest, PlacementResult, Problem as DocumentProblem,
+    Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult, SetOffer, SpacedCitation, Which,
+    WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep, missing_work, own_bibliography, plan_moves,
+    plan_placement, plan_word_placement,
 };
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub use project::{
@@ -313,6 +314,7 @@ pub enum Reply {
     Share(Box<health::Checked<ShareResult>>),
     ExportBib(health::Checked<ExportBibResult>),
     Fields(FieldsResult),
+    Placement(PlacementResult),
     Clues(CluesResult),
     Styles(StylesResult),
     Outputs(crate::outputs::OutputsResult),
