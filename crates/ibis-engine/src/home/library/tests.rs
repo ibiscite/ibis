@@ -1131,6 +1131,72 @@ fn a_merged_reference_brings_its_pdf_and_collections() {
 }
 
 #[test]
+fn an_undone_merge_or_restore_gives_the_reference_back_to_its_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let (w, first, tide) = edited_source(dir.path());
+    save(&w, draft(None, &[("title", "River")]));
+    let titles = |trash| {
+        let query = HomeLibraryQuery {
+            trash,
+            ..Default::default()
+        };
+        let rows = read(&w, query).rows.into_iter().map(|row| row.title);
+        rows.collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", ")
+    };
+    let item = |trash, id: &ItemRef| {
+        let query = HomeLibraryQuery {
+            trash,
+            ..Default::default()
+        };
+        let items = read(&w, query).selection;
+        items.into_iter().find(|item| item.item == *id).unwrap()
+    };
+    let page = read(&w, Default::default());
+    let river = page.rows.iter().find(|row| row.title == "River").unwrap();
+    w.change_library(Merge {
+        keep: item(false, &tide),
+        retire: item(false, &river.item),
+    })
+    .unwrap();
+    take_back(&w);
+    assert_eq!(titles(false), "Local Tide, River");
+
+    let other = dir.path().join("other.bib");
+    std::fs::write(&other, "@book{lamp,title={Lamp}}").unwrap();
+    let choose = |source: &LibrarySetting| {
+        std::fs::write(&w.settings, json!({"library":source}).to_string()).unwrap();
+        window(dir.path())
+            .engine
+            .open_chosen(&w.settings, Some(source), None, LibraryView::App, &Default::default())
+            .unwrap();
+    };
+    let second = LibrarySetting::Bibtex(other);
+    choose(&second);
+    assert_eq!(titles(false), "Lamp, River");
+
+    // The same for one taken out of the Trash while its source is away.
+    choose(&first);
+    w.change_library(Trash {
+        items: vec![item(false, &tide)],
+    })
+    .unwrap();
+    choose(&second);
+    let restore = Restore {
+        items: vec![item(true, &tide)],
+    };
+    w.change_library(restore).unwrap();
+    assert_eq!(titles(false), "Lamp, Local Tide, River");
+    take_back(&w);
+    choose(&first);
+    w.change_library(Restore {
+        items: vec![item(true, &tide)],
+    })
+    .unwrap();
+    choose(&second);
+    assert_eq!(titles(false), "Lamp, River");
+}
+
+#[test]
 fn a_source_left_behind_keeps_what_was_done_to_it_and_never_takes_a_key() {
     let dir = tempfile::tempdir().unwrap();
     let w = window(dir.path());
@@ -1822,6 +1888,108 @@ fn intake_sends_no_prose_before_it_is_asked_and_takes_no_stated_key() {
     let key = |title: &str| page.rows.iter().find(|row| row.title == title).unwrap().key.clone();
     assert_eq!(key("Invented lakes"), "marsh2026");
     assert_ne!(key("Invented reeds"), "x");
+}
+
+/// Answers a DOI and finds nothing else, and tells every request it got.
+fn catalogue() -> (crate::online::http::Http, std::sync::mpsc::Receiver<String>) {
+    use std::io::{BufRead, BufReader, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", server.local_addr().unwrap());
+    let (asked, requests) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in server.incoming() {
+            let mut stream = stream.unwrap();
+            let lines = BufReader::new(&stream).lines().map_while(std::result::Result::ok);
+            let request: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
+            let found = request[0].contains("reeds");
+            if asked.send(request[0].clone()).is_err() {
+                return;
+            }
+            let body = r#"{"DOI":"10.5555/reeds","type":"book","title":"Invented reeds"}"#;
+            let (status, body) = if found { ("200 OK", body) } else { ("404 Not Found", "") };
+            let length = body.len();
+            let reply = format!("HTTP/1.1 {status}\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}");
+            let _ = stream.write_all(reply.as_bytes());
+        }
+    });
+    (crate::online::http::Http::local(url.parse().unwrap()), requests)
+}
+
+#[test]
+fn a_lookup_sends_only_the_ticked_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut work = window(dir.path());
+    let (http, requests) = catalogue();
+    work.engine.online_test_http = Some(Arc::new(http));
+    let services = r#"{"online_actions":true,"online_services":["crossref","openalex","websites"]}"#;
+    std::fs::write(&work.settings, services).unwrap();
+    let mut papers = vec![];
+    // A stand-in for `ibis __extract-pdf`: each file holds its own answer.
+    #[cfg(unix)]
+    {
+        use ibis_sources::pdf::{Answer, PdfReader, Said, Stated};
+        use std::os::unix::fs::PermissionsExt;
+        let program = dir.path().join("invented-ibis");
+        std::fs::write(&program, "#!/bin/sh\ngrep -a '^{\"details\"'\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        work.engine = work.engine.with_pdf_reader(PdfReader::new(program));
+        for name in ["open-paper", "private-paper"] {
+            let info = Stated {
+                title: Some(format!("An invented {name}")),
+                doi: Some(format!("10.5555/{name}")),
+                ..Default::default()
+            };
+            let said = Said {
+                pages: 1,
+                info,
+                xmp: Stated::default(),
+                text: vec![],
+            };
+            let answer = serde_json::to_string(&Answer::Details(Box::new(said))).unwrap();
+            let path = dir.path().join(name).with_extension("pdf");
+            std::fs::write(&path, format!("%PDF-1.7\n{answer}\n")).unwrap();
+            papers.push(path.display().to_string());
+        }
+    }
+    let files = papers.len();
+    let first = review(
+        &work,
+        ReadIntake {
+            target: None,
+            paths: papers,
+            text: "10.5555/reeds\nAn open invented finding\nA private invented finding".into(),
+        },
+    );
+    assert!(first.look_up.is_some());
+    let asked = requests.try_iter().collect::<Vec<_>>();
+    assert!(
+        !asked.is_empty() && asked.iter().all(|line| line.contains("reeds")),
+        "{asked:?}"
+    );
+    let rows = first.rows.iter().enumerate();
+    let picks: Vec<_> = rows
+        .filter(|(_, row)| row.title.contains("open"))
+        .map(|(i, _)| pick(i, None))
+        .collect();
+    let reeds = |review: &IntakeReview| titles(review).contains(&"Invented reeds");
+    assert!(reeds(&first), "{}", json!(first.rows));
+    assert_eq!((picks.len(), first.rows.len()), (1 + files / 2, 3 + files));
+
+    let again = review(
+        &work,
+        LookUpIntake {
+            revision: first.revision,
+            picks,
+        },
+    );
+    let asked = requests.try_iter().collect::<Vec<_>>().join("\n");
+    assert!(asked.contains("An+open+invented"), "{asked}");
+    assert!(files == 0 || asked.contains("open-paper"), "{asked}");
+    assert!(!asked.contains("private") && !asked.contains("reeds"), "{asked}");
+    // What was found before stays, and what stayed here can still be asked about.
+    assert!(reeds(&again) && again.look_up.is_some(), "{}", json!(again.rows));
+    let left_out = again.rows.iter().filter(|row| row.state == IntakeState::Available);
+    assert_eq!(left_out.count(), 2 + files / 2, "{}", json!(again.rows));
 }
 
 #[test]

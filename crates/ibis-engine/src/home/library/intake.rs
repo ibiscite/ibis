@@ -30,6 +30,24 @@ pub(super) struct Inputs {
     pub destination: Option<HomeLibraryItem>,
     /// Whether what a PDF holds, and prose, may be sent to find details.
     pub online: bool,
+    /// What the rows the person ticked came from, once they were shown any.
+    /// Nothing else is sent when the inputs are read again.
+    ticked: Option<BTreeSet<Lead>>,
+    /// What was found already, by what was asked for it. Never asked twice.
+    found: BTreeMap<String, Record>,
+}
+
+/// What a row came from that can be looked up.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Lead {
+    Line(String),
+    File(PathBuf),
+}
+
+impl Inputs {
+    fn may_send(&self, lead: &Lead) -> bool {
+        self.ticked.as_ref().is_none_or(|ticked| ticked.contains(lead))
+    }
 }
 
 impl Inputs {
@@ -64,6 +82,8 @@ impl Inputs {
             text,
             destination,
             online: false,
+            ticked: None,
+            found: BTreeMap::new(),
         })
     }
 }
@@ -100,6 +120,8 @@ struct Candidate {
     /// The first file it came from, for the person to recognize.
     source: Option<String>,
     files: Vec<Pdf>,
+    /// The pasted lines it came from.
+    lines: Vec<String>,
     origin: Origin,
     /// Disagrees with a work above that seems to be the same one.
     repeat: bool,
@@ -299,7 +321,18 @@ impl Read<'_> {
         }
     }
     /// Adds one work, or what it knows to the work it already is.
-    fn offer(&mut self, mut record: Record, source: Option<&Path>, files: Vec<Pdf>, origin: Origin, note: String) {
+    fn offer(&mut self, record: Record, source: Option<&Path>, files: Vec<Pdf>, origin: Origin, note: String) {
+        self.offer_from(record, source, files, vec![], origin, note);
+    }
+    fn offer_from(
+        &mut self,
+        mut record: Record,
+        source: Option<&Path>,
+        files: Vec<Pdf>,
+        lines: Vec<String>,
+        origin: Origin,
+        note: String,
+    ) {
         if self.full() {
             return;
         }
@@ -319,6 +352,7 @@ impl Read<'_> {
             same,
             source: source.map(label),
             files,
+            lines,
             origin,
             repeat: false,
             note,
@@ -346,6 +380,7 @@ impl Read<'_> {
                         one.files.push(file);
                     }
                 }
+                one.lines.append(&mut found.lines);
                 return;
             }
             found.repeat = true;
@@ -623,26 +658,28 @@ impl Read<'_> {
         }
         let mut note = String::new();
         let online = self.work.engine.online_actions_enabled();
+        let lead = Lead::File(path.to_owned());
+        let send = self.proposal.inputs.online && self.proposal.inputs.may_send(&lead);
         // A file being attached needs no details of its own.
         let known = stated.is_some() || !printed.is_empty();
         let mut found = None;
         if self.proposal.inputs.destination.is_some() || !known {
         } else if !online {
             note = self.work.words.get("ai-add-online-off");
-        } else if !self.proposal.inputs.online {
-            self.look_up = true;
         } else if let Some(id) = stated {
-            match self.lookup(&id) {
+            match self.lookup(&id, send) {
                 Some(Ok(record)) => found = Some(record),
                 Some(Err(reason)) => note = reason,
-                None => {}
+                None => self.look_up = true,
             }
         } else {
             // An identifier printed on the page can belong to a work the paper
             // cites. It counts only when that work has this paper's own title.
             let this = Identity::of(&local_record(fields.clone().into()));
             for id in printed {
-                if let Some(Ok(record)) = self.lookup(&id)
+                let record = self.lookup(&id, send);
+                self.look_up |= record.is_none();
+                if let Some(Ok(record)) = record
                     && this.matches(&Identity::of(&record))
                 {
                     fields.insert(place(&id).into(), json!(id));
@@ -665,8 +702,15 @@ impl Read<'_> {
             .or_insert_with(|| json!(path.file_stem().unwrap_or_default().to_string_lossy()));
         self.offer(local_record(fields.into()), None, vec![file], Origin::Pdf, note);
     }
-    /// `None` when only a search could find it and nobody agreed to one yet.
-    fn lookup(&self, input: &str) -> Option<std::result::Result<Record, String>> {
+    /// `None` when it was not found before and may not be sent, or when only a
+    /// search could find it and nobody agreed to one yet.
+    fn lookup(&mut self, input: &str, send: bool) -> Option<std::result::Result<Record, String>> {
+        if let Some(found) = self.proposal.inputs.found.get(input) {
+            return Some(Ok(found.clone()));
+        }
+        if !send {
+            return None;
+        }
         let request = online::LookupRequest {
             identifier: input.into(),
             pdf: None,
@@ -690,11 +734,16 @@ impl Read<'_> {
                     .ok_or(ErrorCode::BadInput.into())
             })
             .map_err(|error| self.work.words.error(error));
+        if let Ok(record) = &record {
+            self.proposal.inputs.found.insert(input.to_owned(), record.clone());
+        }
         Some(record)
     }
     fn paste(&mut self, line: &str) {
-        match self.lookup(line) {
-            Some(Ok(record)) => self.offer(record, None, vec![], Origin::Entry, String::new()),
+        let send = self.proposal.inputs.may_send(&Lead::Line(line.to_owned()));
+        let lines = vec![line.to_owned()];
+        match self.lookup(line, send) {
+            Some(Ok(record)) => self.offer_from(record, None, vec![], lines, Origin::Entry, String::new()),
             other => {
                 let note = match other {
                     Some(Err(note)) => note,
@@ -729,7 +778,7 @@ impl Read<'_> {
                 } else if let Some(page) = online::lookup_input::web_address(line) {
                     fields.insert("URL".into(), json!(page));
                 }
-                self.offer(local_record(fields), None, vec![], Origin::Line, note)
+                self.offer_from(local_record(fields), None, vec![], lines, Origin::Line, note)
             }
         }
     }
@@ -888,12 +937,21 @@ impl Proposal {
     }
     /// What it takes to read this review again without losing a decision.
     pub(super) fn again(&self, revision: u64, picks: &[IntakePick]) -> Option<(Inputs, Vec<Decided>)> {
+        let ticked = picks.iter().filter_map(|pick| self.candidates.get(pick.index));
+        let ticked = ticked.flat_map(|c| {
+            let files = c.files.iter().map(|file| Lead::File(file.path.clone()));
+            files.chain(c.lines.iter().cloned().map(Lead::Line))
+        });
+        let inputs = Inputs {
+            ticked: Some(ticked.collect()),
+            ..self.inputs.clone()
+        };
         let decided = self.candidates.iter().enumerate().map(|(index, c)| Decided {
             same: Identity::of(&c.record),
             files: c.files.iter().map(|file| file.path.clone()).collect(),
             pick: picks.iter().find(|pick| pick.index == index).cloned(),
         });
-        (self.revision == revision).then(|| (self.inputs.clone(), decided.collect()))
+        (self.revision == revision).then(|| (inputs, decided.collect()))
     }
 
     pub(super) fn save(

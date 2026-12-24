@@ -6215,12 +6215,48 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     listed("undone");
     assert!(std::fs::read_to_string(&destination).unwrap().is_empty());
     assert_eq!(std::fs::read_to_string(&library).unwrap(), LANTERN);
-    // The saved place is now reached through a link, or gone.
-    std::fs::rename(&real, home.0.path().join("before")).unwrap();
+    // The saved place is now reached through a link to another folder, or
+    // gone: neither an open question nor a new one writes there.
+    let open = propose();
+    let open = open["result"]["structuredContent"]["addition"].as_str().unwrap();
+    let before = home.0.path().join("before");
+    std::fs::rename(&real, &before).unwrap();
     #[cfg(unix)]
-    std::os::unix::fs::symlink("before", &real).unwrap();
+    {
+        let other = home.0.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        std::fs::write(other.join("kept.bib"), "").unwrap();
+        std::os::unix::fs::symlink("other", &real).unwrap();
+    }
+    let answer = shell.reply(
+        "system/reference-change",
+        json!({"action":"review-ai-addition","decision":{"choice":"add","id":open}}),
+    );
+    let said = answer["error"]["data"]["text"].as_str().unwrap();
+    let advice = if cfg!(unix) {
+        "Choose it again"
+    } else {
+        "still in place"
+    };
+    assert!(said.contains(advice), "{answer}");
     let refused = propose();
     assert_eq!(refused["result"]["isError"], true, "{refused}");
+    // Nor does a project saved again, its .bib left as it is.
+    shell.call(
+        "settings/change",
+        json!({"operation":"save-project","existing":"Invented project","name":"Invented project","format":"apa"}),
+    );
+    for enabled in [false, true] {
+        shell.call(
+            "settings/change",
+            json!({"operation":"set-project-append","name":"Invented project","enabled":enabled}),
+        );
+    }
+    let refused = propose();
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    for file in [before.join("kept.bib"), destination.clone()] {
+        assert_eq!(std::fs::read_to_string(file).unwrap_or_default(), "");
+    }
     // The review shows the person the whole place. The app never learns it.
     let told = told.take();
     let folder = home.0.path().file_name().unwrap().to_str().unwrap();

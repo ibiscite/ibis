@@ -185,15 +185,10 @@ pub fn change_settings(
             let (saved, _) = owner
                 .change(|settings| match existing {
                     Some(existing) => {
-                        let previous = writings::find(settings, &existing)?;
-                        let bibliography = if clear_bibliography {
-                            None
-                        } else {
-                            bibliography.or_else(|| previous.bibliography.clone())
-                        };
                         if name != existing {
                             writings::rename(settings, &existing, name.clone())?;
                         }
+                        let bibliography = writings::Bibliography::given(bibliography, clear_bibliography);
                         writings::update(settings, &name, output, bibliography, append_to_bibliography)
                     }
                     None => {
@@ -203,7 +198,7 @@ pub fn change_settings(
                                 settings,
                                 &project.name,
                                 project.format,
-                                project.bibliography,
+                                writings::Bibliography::Keep,
                                 append_to_bibliography,
                             )
                         } else {

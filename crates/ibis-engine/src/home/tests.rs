@@ -1183,7 +1183,7 @@ fn a_typo_whose_words_name_the_same_reference_is_still_fixed() {
 fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     let mut fixture = Fixture::new();
     let path = fixture.path("draft.md");
-    let original = "Intro.\n\nAs shown [@lantern2025, p. 4].\n";
+    let original = "Intro.\n\nThe lantern2025 scans show it [@lantern2025, p. 4].\n";
     fs::write(&path, original).unwrap();
     let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
     let action = fix(&report);
@@ -1196,13 +1196,13 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     ));
     assert_eq!(crate::catalogue::unmarked(&action.label), "Use lantern2026");
     let line = action.line.as_ref().unwrap();
-    assert_eq!(line.before, "As shown [@lantern2025, p. 4].");
-    assert_eq!(line.after, "As shown [@lantern2026, p. 4].");
+    assert_eq!(line.before, "The lantern2025 scans show it [@lantern2025, p. 4].");
+    assert_eq!(line.after, "The lantern2025 scans show it [@lantern2026, p. 4].");
 
     let fixed = fixture.report(HomeWork::Offered { offer: offer(action) });
     assert_eq!(
         fs::read_to_string(&path).unwrap(),
-        "Intro.\n\nAs shown [@lantern2026, p. 4].\n"
+        "Intro.\n\nThe lantern2025 scans show it [@lantern2026, p. 4].\n"
     );
     assert!(
         fixed
