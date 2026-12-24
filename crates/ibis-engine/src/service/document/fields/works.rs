@@ -17,20 +17,23 @@ const UNPRINTED: [&str; 7] = [
     "source",
 ];
 
-/// One address a document cites, with the record it cites there.
+/// Of those, what a record may leave out and still take another's place.
+const SPARE: [&str; 5] = ["id", "abstract", "citation-key", "keyword", "source"];
+
+/// One address a document cites, with the records it cites there.
 struct Cited {
     uri: String,
-    data: Map<String, Value>,
     /// Whether the record is the library's, read for this request.
     fresh: bool,
-    /// What each record kept under the address says.
+    /// Each record kept under the address, the one it is cited with first.
+    /// None when a citation names only the address.
     facts: Vec<Facts>,
     /// The words the person gave its entry.
     words: Option<String>,
 }
 
-#[derive(PartialEq)]
 struct Facts {
+    data: Map<String, Value>,
     description: Description,
     /// Everything it prints, when that is enough to know it by.
     printed: Option<BTreeMap<String, Value>>,
@@ -44,8 +47,9 @@ pub(super) struct Works {
     beside: BTreeMap<String, BTreeSet<usize>>,
     /// Entries the person worded, by the address they are filed under.
     words: BTreeMap<String, String>,
-    /// The work of each `cited`, once they are joined.
-    works: Vec<usize>,
+    /// The work of each `cited`, once they are joined: none for an address
+    /// without a record that no work, or more than one, goes by.
+    works: Vec<Option<usize>>,
     records: Vec<Value>,
 }
 
@@ -60,33 +64,25 @@ impl Works {
 
     /// Takes in what `entry` cites under `uri`, its first; `join` turns the
     /// number that comes back into a work.
-    pub(super) fn cited(
-        &mut self,
-        uri: &str,
-        entry: &Map<String, Value>,
-        fresh: &BTreeMap<String, Value>,
-    ) -> Option<usize> {
+    pub(super) fn cited(&mut self, uri: &str, entry: &Map<String, Value>, fresh: &BTreeMap<String, Value>) -> usize {
         let new = fresh.get(uri);
-        let known = self.by_uri.get(uri).copied();
-        let Some(Value::Object(data)) = new.or_else(|| entry.get("itemData")) else {
-            return known.or_else(|| self.beside.get(uri)?.first().copied());
-        };
-        let facts = Facts {
-            description: Description::of(&data.clone().into()),
-            printed: printed(data),
-        };
-        let index = known.unwrap_or(self.cited.len());
-        if known.is_none() {
-            self.by_uri.insert(uri.to_owned(), index);
+        let index = *self.by_uri.entry(uri.to_owned()).or_insert(self.cited.len());
+        if index == self.cited.len() {
             self.cited.push(Cited {
                 uri: uri.to_owned(),
-                data: data.clone(),
                 fresh: new.is_some(),
-                facts: vec![facts],
+                facts: Vec::new(),
                 words: None,
             });
-        } else if !self.cited[index].facts.contains(&facts) {
-            self.cited[index].facts.push(facts);
+        }
+        if let Some(Value::Object(data)) = new.or_else(|| entry.get("itemData"))
+            && self.cited[index].facts.iter().all(|facts| facts.data != *data)
+        {
+            self.cited[index].facts.push(Facts {
+                description: Description::of(&data.clone().into()),
+                printed: printed(data),
+                data: data.clone(),
+            });
         }
         let named = entry.get("uris").and_then(Value::as_array).into_iter().flatten();
         for uri in std::iter::once(uri).chain(named.filter_map(Value::as_str)) {
@@ -95,7 +91,7 @@ impl Works {
                 self.cited[index].words = self.words.get(uri).cloned();
             }
         }
-        Some(index)
+        index
     }
 
     /// Joins what is one work. A library is known by where it is, so the same
@@ -103,9 +99,9 @@ impl Works {
     /// a work a second address. They are one work when a citation names both
     /// addresses, or when their records leave no doubt, and nothing any of
     /// them says speaks against another. A record that would tie together two
-    /// that contradict each other stays alone. The order they are cited in
-    /// decides only which record stands for the work.
-    pub(super) fn join(&mut self) -> &[usize] {
+    /// that contradict each other stays alone. The fullest record stands for
+    /// the work, of equals the library's, then the one cited first.
+    pub(super) fn join(&mut self) -> &[Option<usize>] {
         let mut near = vec![BTreeSet::new(); self.cited.len()];
         let mut by_title: HashMap<&[String], BTreeSet<usize>> = HashMap::new();
         for (index, cited) in self.cited.iter().enumerate() {
@@ -137,10 +133,9 @@ impl Works {
             })
         };
         let torn: BTreeSet<usize> = (0..near.len()).filter(|index| clash(&near[*index])).collect();
-        let mut works = vec![usize::MAX; near.len()];
-        let mut count = 0;
+        let mut works = vec![None; near.len()];
         for first in 0..near.len() {
-            if works[first] != usize::MAX {
+            if works[first].is_some() {
                 continue;
             }
             let mut group = BTreeSet::from([first]);
@@ -157,27 +152,26 @@ impl Works {
             if clash(&group) {
                 group = BTreeSet::from([first]);
             }
+            let group: Vec<_> = group.into_iter().collect();
+            let stands = group
+                .iter()
+                .rev()
+                .filter_map(|index| Some((&self.cited[*index], self.cited[*index].facts.first()?)))
+                .max_by_key(|(cited, facts)| {
+                    let covered = group.iter().filter(|other| facts.cover(&self.cited[**other]));
+                    (covered.count(), facts.said().count(), cited.fresh)
+                });
+            let Some((_, facts)) = stands else {
+                continue;
+            };
+            let work = self.records.len();
+            let mut data = facts.data.clone();
+            data.insert("id".into(), Value::String(format!("w{work}")));
+            self.records.push(Value::Object(data));
             for index in group {
-                works[index] = count;
-            }
-            count += 1;
-        }
-        let mut stands: Vec<Option<&Cited>> = vec![None; count];
-        for (cited, work) in self.cited.iter().zip(&works) {
-            if stands[*work].is_none_or(|stood| cited.fresh && !stood.fresh) {
-                stands[*work] = Some(cited);
+                works[index] = Some(work);
             }
         }
-        self.records = stands
-            .into_iter()
-            .flatten()
-            .enumerate()
-            .map(|(work, cited)| {
-                let mut data = cited.data.clone();
-                data.insert("id".into(), Value::String(format!("w{work}")));
-                Value::Object(data)
-            })
-            .collect();
         self.works = works;
         &self.works
     }
@@ -187,35 +181,64 @@ impl Works {
         &self.records
     }
 
-    /// Every address of the work cited as `uri`. One that a citation only
-    /// names beside its own is its work's unless it is cited itself.
+    /// Every address of the work cited as `uri`. One that citations only name
+    /// beside their own is their work's when they are all of one work.
     pub(super) fn uris<'a>(&'a self, uri: &str) -> impl Iterator<Item = &'a String> {
-        let work = self.by_uri.get(uri).map(|index| self.works[*index]);
+        let work = self.by_uri.get(uri).and_then(|index| self.works[*index]);
         self.beside
             .iter()
             .filter(move |(uri, naming)| {
-                let index = self.by_uri.get(*uri).or_else(|| naming.first());
-                index.map(|index| self.works[*index]) == work
+                work.is_some()
+                    && match self.by_uri.get(*uri) {
+                        Some(index) => self.works[*index] == work,
+                        None => naming.iter().all(|index| self.works[*index] == work),
+                    }
             })
             .map(|(uri, _)| uri)
     }
 
     /// Give every address of a newly cited work the library's record of it,
-    /// each under its own name.
+    /// each under its own name, unless it says less than the address has.
     pub(super) fn settle(&self, fresh: &mut BTreeMap<String, Value>) {
-        let mut settled = BTreeSet::new();
-        for (cited, work) in self.cited.iter().zip(&self.works) {
-            if !cited.fresh || !settled.insert(work) {
+        for cited in self.cited.iter().filter(|cited| cited.fresh) {
+            let Some(facts) = cited.facts.first() else {
                 continue;
-            }
+            };
             for uri in self.uris(&cited.uri) {
-                if !fresh.contains_key(uri) {
-                    let mut data = cited.data.clone();
+                let kept = self.by_uri.get(uri).map(|index| &self.cited[*index]);
+                if !fresh.contains_key(uri) && kept.is_none_or(|kept| facts.cover(kept)) {
+                    let mut data = facts.data.clone();
                     data.insert("id".into(), Value::String(uri.clone()));
                     fresh.insert(uri.clone(), Value::Object(data));
                 }
             }
         }
+    }
+}
+
+impl Facts {
+    /// Whether they leave out nothing that the records of an address say.
+    fn cover(&self, cited: &Cited) -> bool {
+        cited.facts.iter().all(|other| {
+            self.description.covers(&other.description)
+                && other.said().all(|field| self.data.get(field).is_some_and(says))
+        })
+    }
+
+    fn said(&self) -> impl Iterator<Item = &String> {
+        self.data
+            .iter()
+            .filter(|(field, value)| !SPARE.contains(&field.as_str()) && says(value))
+            .map(|(field, _)| field)
+    }
+}
+
+/// Whether a field's value is more than an empty one.
+fn says(value: &Value) -> bool {
+    match value {
+        Value::String(text) => !text.trim().is_empty(),
+        Value::Array(list) => !list.is_empty(),
+        value => !value.is_null(),
     }
 }
 
@@ -244,13 +267,7 @@ impl Cited {
 /// Everything a record prints, when it names an author's work of one year or a
 /// place in a journal. Two editorials of one year can print the same.
 fn printed(data: &Map<String, Value>) -> Option<BTreeMap<String, Value>> {
-    let has = |field: &str| {
-        data.get(field).is_some_and(|value| match value {
-            Value::String(text) => !text.trim().is_empty(),
-            Value::Array(list) => !list.is_empty(),
-            value => !value.is_null(),
-        })
-    };
+    let has = |field: &str| data.get(field).is_some_and(says);
     let known =
         has("title") && has("issued") && (has("author") || has("editor") || has("container-title") && has("page"));
     known.then(|| {

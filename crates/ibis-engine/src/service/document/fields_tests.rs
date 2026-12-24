@@ -1756,3 +1756,88 @@ fn a_record_with_a_gap_never_ties_two_works_together_in_any_order() {
     let request = numbered(&engine, &["gap", "one", "again"]);
     assert_eq!(texts(&request)[..3], ["[1]", "[1]", "[1]"]);
 }
+
+#[test]
+fn a_poorer_copy_takes_nothing_from_a_fuller_one() {
+    let entry = |key: &str, more: &str| {
+        format!(
+            "@article{{{key}, author = {{Reed, Robin}}, title = {{Signals from invented shores}}, year = {{2025}}, doi = {{10.5555/shores}}{more}}}\n"
+        )
+    };
+    let library = [
+        entry("one", ", volume = {1}"),
+        entry("gap", ""),
+        entry("three", ", volume = {3}"),
+    ];
+    let (engine, _folder) = open(Some(&library.concat()));
+    // Each is cited by a request of its own, as a person does.
+    for cites in [
+        ["one", "gap", "three"],
+        ["three", "gap", "one"],
+        ["gap", "one", "three"],
+    ] {
+        let mut request = numbered(&engine, &cites[..1]);
+        for (index, key) in cites.iter().enumerate().skip(1) {
+            let last = request.fields.len() - 1;
+            request.fields.insert(
+                last,
+                field(
+                    &format!("new{index}"),
+                    0,
+                    Some(FieldSet::Citation(vec![cite(key, None)])),
+                ),
+            );
+            let next = answer(&engine, &request);
+            apply(&mut request, &next);
+            for field in &mut request.fields {
+                field.set = None;
+            }
+            if index == 1 {
+                let texts = texts(&request);
+                assert_eq!(texts[0], texts[1], "{cites:?}");
+                let volume = if cites[..2].contains(&"three") { "3" } else { "1" };
+                assert!(texts[2].contains(&format!("vol. {volume}")), "{cites:?}: {texts:?}");
+            }
+        }
+        let texts = texts(&request);
+        let number = |key: &str| texts[cites.iter().position(|cite| *cite == key).unwrap()];
+        assert_ne!(number("one"), number("three"), "{texts:?}");
+        assert!(texts[3].contains("vol. 1") && texts[3].contains("vol. 3"), "{texts:?}");
+    }
+}
+
+#[test]
+fn an_address_that_two_works_go_by_is_no_answer() {
+    let (engine, _folder) = open(Some(
+        "@book{one, author = {Reed, Robin}, title = {Signals}, year = {2025}}\n\
+         @book{two, author = {Fen, Ada}, title = {Clouds over Hills}, year = {2023}}\n",
+    ));
+    for (cites, known) in [(["one", "two"], false), (["one", "one"], true)] {
+        let mut request = numbered(&engine, &cites);
+        for index in 0..2 {
+            let mut code = code_json(&request.fields[index].code);
+            code["citationItems"][0]["uris"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("http://zotero.org/users/1/items/SHARED"));
+            request.fields[index].code = format!("ZOTERO_ITEM CSL_CITATION {code}");
+        }
+        let mut third = code_json(&request.fields[0].code);
+        third["citationID"] = json!("third");
+        third["citationItems"][0]["uris"] = json!(["http://zotero.org/users/1/items/SHARED"]);
+        third["citationItems"][0].as_object_mut().unwrap().remove("itemData");
+        // Also when it comes before those that name it.
+        let mut bare = request.fields[0].clone();
+        bare.id = "bare".into();
+        bare.code = format!("ZOTERO_ITEM CSL_CITATION {third}");
+        request.fields.insert(0, bare);
+        if known {
+            assert!(!answer(&engine, &request).edits.is_empty());
+        } else {
+            assert_eq!(
+                refused(&engine, &request),
+                FieldsRefusal::UnreadableField("bare".into())
+            );
+        }
+    }
+}

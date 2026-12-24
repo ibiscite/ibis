@@ -642,8 +642,19 @@ fn refresh(
         clusters.push(cluster);
     }
     let joined = works.join();
-    for (item, cited) in items.iter_mut().zip(&item_works) {
-        item.item.key = format!("record:w{}", joined[*cited]);
+    let mut placed = clusters
+        .iter()
+        .zip(request.fields.iter().zip(&cited).filter(|(_, cited)| cited.is_some()));
+    if let Some((_, (field, _))) =
+        placed.find(|(cluster, _)| cluster.items.iter().any(|item| joined[item_works[*item]].is_none()))
+    {
+        return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
+    }
+    for (item, work) in items
+        .iter_mut()
+        .zip(item_works.iter().filter_map(|cited| joined[*cited]))
+    {
+        item.item.key = format!("record:w{work}");
     }
     works.settle(&mut fresh);
 
@@ -1290,7 +1301,7 @@ fn read_cite(
     fresh: &BTreeMap<String, Value>,
 ) -> Option<(CitationItem, usize)> {
     let entry = entry.as_object()?;
-    let work = works.cited(uri, entry, fresh)?;
+    let work = works.cited(uri, entry, fresh);
     let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
     let flag = |key: &str| entry.get(key).and_then(Value::as_bool).unwrap_or(false);
     let locator = read_locator(entry)?;

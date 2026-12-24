@@ -23,6 +23,7 @@ pub struct Description {
     doi: Option<String>,
     title: Vec<String>,
     authors: Vec<Name>,
+    translators: Vec<Name>,
     year: Option<String>,
     edition: Vec<String>,
     kind: String,
@@ -45,14 +46,15 @@ impl Description {
             Some(Value::Number(number)) => number.to_string(),
             _ => String::new(),
         };
-        let names = csl
-            .get("author")
-            .or_else(|| csl.get("editor"))
-            .and_then(Value::as_array);
+        let names = |field: &str| {
+            let names = csl.get(field).and_then(Value::as_array);
+            names.into_iter().flatten().map(Name::of).collect::<Vec<_>>()
+        };
         Self {
             doi: crate::identifier::csl_doi(csl).map(|doi| doi.to_lowercase()),
             title: words(&text("title")),
-            authors: names.into_iter().flatten().map(Name::of).collect(),
+            authors: names(if csl.contains_key("author") { "author" } else { "editor" }),
+            translators: names("translator"),
             year: csl.get("issued").and_then(year),
             edition: edition(&text("edition")),
             // A document is what a source calls anything it has no name for.
@@ -78,20 +80,17 @@ impl Description {
     pub fn another_work(&self, other: &Self) -> bool {
         differ(self.year.as_slice(), other.year.as_slice())
             || differ(&self.edition, &other.edition)
-            || self
-                .authors
-                .iter()
-                .zip(&other.authors)
-                .any(|(one, other)| !one.fits(other))
+            || others(&self.authors, &other.authors)
             || !self.title.starts_with(&other.title) && !other.title.starts_with(&self.title)
     }
 
     /// Whether anything both of them say speaks against one paper. A book and
-    /// its chapter, a preprint and its article, or the notes of one issue can
-    /// share a DOI.
+    /// its chapter, a preprint and its article, two translations or the notes
+    /// of one issue can share a DOI.
     pub fn contradicts(&self, other: &Self) -> bool {
         self.another_work(other)
             || differ(self.doi.as_slice(), other.doi.as_slice())
+            || others(&self.translators, &other.translators)
             || differ(self.kind.as_bytes(), other.kind.as_bytes())
             || differ(self.language.as_bytes(), other.language.as_bytes())
             || self.pages.iter().zip(&other.pages).any(|(one, other)| one != other)
@@ -108,6 +107,23 @@ impl Description {
                         .iter()
                         .zip(&other.container)
                         .all(|(one, other)| shortens(one, other)))
+    }
+
+    /// Whether it says all of what the other says in names, titles and pages,
+    /// for two of one paper: a subtitle, a first name in full, the last page.
+    pub fn covers(&self, other: &Self) -> bool {
+        let names = |one: &[Name], other: &[Name]| {
+            one.len() >= other.len()
+                && one
+                    .iter()
+                    .zip(other)
+                    .all(|(one, other)| longer(&one.given, &other.given))
+        };
+        self.title.len() >= other.title.len()
+            && longer(&self.container, &other.container)
+            && self.pages.len() >= other.pages.len()
+            && names(&self.authors, &other.authors)
+            && names(&self.translators, &other.translators)
     }
 
     /// Whether they are sure to be one paper: one DOI under one title, in one
@@ -130,6 +146,20 @@ impl Description {
 const SMALL: [&str; 14] = [
     "a", "and", "de", "der", "des", "di", "du", "et", "for", "la", "of", "on", "the", "und",
 ];
+
+/// Whether two lists of names can't be one list, or the start of one.
+fn others(one: &[Name], other: &[Name]) -> bool {
+    one.iter().zip(other).any(|(one, other)| !one.fits(other))
+}
+
+/// Whether no word is missing or shorter than in the other.
+fn longer(one: &[String], other: &[String]) -> bool {
+    one.len() >= other.len()
+        && one
+            .iter()
+            .zip(other)
+            .all(|(one, other)| one.chars().count() >= other.chars().count())
+}
 
 fn differ<T: PartialEq>(one: &[T], other: &[T]) -> bool {
     !one.is_empty() && !other.is_empty() && one != other
@@ -334,6 +364,16 @@ mod tests {
             (&paper, json!({"DOI": "10.5555/preprint"}), APART),
             (&paper, json!({"title": "Rivers release carbon"}), APART),
             (&paper, authors("Mia Kim", "Ben"), APART),
+            (
+                &json!({"translator": [{"family": "Vale", "given": "Ines"}]}),
+                json!({"translator": [{"family": "Vale", "given": "I."}]}),
+                SAME,
+            ),
+            (
+                &json!({"translator": [{"family": "Vale", "given": "Ines"}]}),
+                json!({"translator": [{"family": "Reed", "given": "Robin"}]}),
+                APART,
+            ),
             (&paper, authors("Lea", "Ada"), APART),
             (&paper, json!({"volume": 4}), APART),
             (&paper, json!({"page": "117-119"}), APART),
