@@ -5,7 +5,7 @@ use super::*;
 use crate::library::{
     identity::random_id,
     merge::{self, Base, Offer},
-    store::{LocalLibrary, read_objects, unavailable},
+    store::{LocalLibrary, commit, read_objects, unavailable},
 };
 use ibis_core::identifier::record_doi;
 use rusqlite::{TransactionBehavior, params};
@@ -530,7 +530,7 @@ impl LocalLibrary {
         }
         cancel.check()?;
         if keep {
-            tx.commit().map_err(unavailable)?;
+            commit(tx)?;
         }
         Ok(Imported {
             snapshot,
