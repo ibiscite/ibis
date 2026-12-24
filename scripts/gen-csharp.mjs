@@ -1,6 +1,6 @@
 import { contractShapes, uniqueNames } from "./gen-contract.mjs";
 
-// The engine contract as C# for .NET 8 and System.Text.Json: positional
+// The engine contract as C# for System.Text.Json: positional
 // records, string enums with converters that refuse unknown values, tagged
 // unions, typed methods and a source-generated serializer context.
 const quoted = JSON.stringify;
@@ -27,7 +27,7 @@ export function csharpBindings(schemas, adjacent, actionIds) {
     if (names.has(member)) throw new Error(`C# type name collision: ${member}`);
     names.add(member);
   }
-  for (const name of ["ActionId", "EngineMethods", "EngineReader", "EngineContractJson"]) declare(name);
+  for (const name of ["ActionId", "EngineMethods", "EngineContractJson"]) declare(name);
 
   function type(shape) {
     switch (shape.kind) {
@@ -205,7 +205,7 @@ export function csharpBindings(schemas, adjacent, actionIds) {
     ...calls.map(({ method, action, turn, deadlineMs, docs, member, params, result }) =>
       (docs ? `    /// <summary>${docs.trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</summary>\n` : "") +
       `    internal static EngineMethod<${params}, ${result}> ${member} { get; } =\n` +
-      `        new(${action ? `ActionIdConverter.Wire(ActionId.${pascal(action)})` : quoted(method)}, ${turn === "read"}, ${deadlineMs}, EngineContractJson.Default.${params}, EngineReader.For<${result}>());`),
+      `        new(${action ? `ActionIdConverter.Wire(ActionId.${pascal(action)})` : quoted(method)}, ${turn === "read"}, ${deadlineMs}, EngineContractJson.Default.${params}, EngineContractJson.Default.${result});`),
     "",
     `    internal static IReadOnlyList<string> Names { get; } = [${calls.map(({ method }) => quoted(method)).join(", ")}];`,
     "}",
@@ -243,55 +243,10 @@ export function csharpBindings(schemas, adjacent, actionIds) {
       "}", "",
     ].join("\n")),
     "// Computed members that shells add in partial records never reach the wire.",
-    "[JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, IgnoreReadOnlyProperties = true)]",
+    "// The engine may write a union's tag after its other fields.",
+    "[JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, IgnoreReadOnlyProperties = true, AllowOutOfOrderMetadataProperties = true)]",
     ...serializable.map((name) => `[JsonSerializable(typeof(${name}))]`),
     "internal sealed partial class EngineContractJson : JsonSerializerContext;",
-    "",
-    "// Use the generated polymorphism tables for writing. On input only, replace",
-    "// .NET 8's tag-first dispatch with a converter for each tagged union.",
-    "internal static class EngineReader",
-    "{",
-    "    private static readonly JsonSerializerOptions Options = new(EngineContractJson.Default.Options)",
-    "    {",
-    "        TypeInfoResolver = EngineContractJson.Default.WithAddedModifier(info => info.PolymorphismOptions = null),",
-    "        Converters =",
-    "        {",
-    ...types.filter(({ shape }) => shape.kind === "union").map(({ name }) =>
-      `            new Tagged<${name}>(EngineContractJson.Default.${name}),`),
-    "        },",
-    "    };",
-    "",
-    "    static EngineReader() => Options.MakeReadOnly();",
-    "    internal static JsonTypeInfo<T> For<T>() => (JsonTypeInfo<T>)Options.GetTypeInfo(typeof(T));",
-    "",
-    "    // Scan a copy at this depth only. Nested fields use their own converters.",
-    "    private sealed class Tagged<T>(JsonTypeInfo<T> contract) : JsonConverter<T>",
-    "    {",
-    "        public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)",
-    "        {",
-    "            var union = contract.PolymorphismOptions!;",
-    "            if (reader.TokenType != JsonTokenType.StartObject) throw new JsonException();",
-    "            var scan = reader;",
-    "            string? tag = null;",
-    "            while (scan.Read() && scan.TokenType == JsonTokenType.PropertyName)",
-    "            {",
-    "                if (scan.ValueTextEquals(union.TypeDiscriminatorPropertyName))",
-    "                {",
-    "                    if (tag != null || !scan.Read() || scan.TokenType != JsonTokenType.String) throw new JsonException();",
-    "                    tag = scan.GetString();",
-    "                }",
-    "                else scan.Skip();",
-    "            }",
-    "            foreach (var variant in union.DerivedTypes)",
-    "                if (Equals(variant.TypeDiscriminator, tag))",
-    "                    return (T)JsonSerializer.Deserialize(ref reader, options.GetTypeInfo(variant.DerivedType))!;",
-    '            throw new JsonException($"Unknown {typeof(T).Name}");',
-    "        }",
-    "",
-    "        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>",
-    "            JsonSerializer.Serialize(writer, value, contract);",
-    "    }",
-    "}",
     "",
     declarations.join("\n\n"),
     "",

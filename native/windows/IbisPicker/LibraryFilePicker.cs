@@ -34,7 +34,7 @@ internal static partial class LibraryFilePicker
     internal static string[] PickMany(Window owner, string[] extensions, string button) =>
         PickFiles(owner, extensions, null, false, button, multiple: true);
 
-    // The Common Item Dialog lets recovery start at an arbitrary folder on Windows App SDK 1.8.
+    // The Common Item Dialog starts recovery at any folder and keeps the choice out of the recent files.
     private static string[] PickFiles(Window owner, string[] extensions, string? missing, bool save, string? button,
         NewFile? newFile = null, bool multiple = false)
     {

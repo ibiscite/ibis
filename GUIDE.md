@@ -4,7 +4,7 @@
 
 Use Rust from `rust-toolchain.toml`, Node 26, Python 3 and
 [`cargo-nextest`](https://nexte.st/docs/installation/pre-built-binaries/).
-Mac needs Xcode 27 or later, Windows needs .NET 8 and the Visual Studio C++
+Mac needs Xcode 27 or later, Windows needs .NET 10 and the Visual Studio C++
 tools, and Ubuntu needs `libgtk-4-dev` and `libadwaita-1-dev` (or `nix develop`).
 
 ## Develop
@@ -33,7 +33,8 @@ Release notes come from the titles.
    a setting or action in `crates/ibis-engine/src/settings/declaration.rs`, words
    in `locales/en-US.ftl`.
 2. `node scripts/gen.mjs` regenerates the Swift, C# and Rust bindings, the CLI
-   reference and the settings pages.
+   reference and the settings pages. Or push: when they are stale, the scripts
+   check fails and attaches the right ones as `generated-files`.
 3. Build each app: the compiler names every place that must handle the new case.
    Keep platform code to what only that system can do ([patterns](docs/patterns.md)).
 4. `scripts/dev.sh verify` checks what the change touches and lists what still
