@@ -560,11 +560,13 @@ def journey(app, env, step):
             wait(process, lambda: read(picker, action="ReadAddPalette").get("chosen"), "Add Reference")
             press(picker, check.ENTER)
             home = window("Ibis")
-            wait(process, lambda: act(home, "StartReferences"), "Start a References File")
+            wait(process, lambda: read(home, action="HomeReviewControl", reviewQuery={"id": "CloseButton"}).get("name"),
+                 "the Add Reference form")
+            press(home, check.ESCAPE)
+            library_controls(driver, process, read)[3](home, "LibraryAdd", say("home-start-references"))
             file_name(library)
             wait(process, library.is_file, "new references file")
             wait(process, lambda: read(home, action="ReferenceReady").get("ready"), "selected file")
-            press(home, check.ESCAPE)
             if driver.owner(picker) != process.pid or picker in driver.windows():
                 raise check.Refused("Expected the owned, hidden picker")
             driver.message(picker, 0x0010)  # WM_CLOSE

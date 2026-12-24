@@ -601,10 +601,10 @@ class Try:
             row.update(result="pass")
             del row["reason"]
         except Exception as error:
+            print(f"{self.report['system']} {name}: {type(error).__name__}: {error}", file=sys.stderr)
             if not alone or isinstance(error, Unavailable):
                 raise
             row["reason"] = "check-failed" if isinstance(error, AssertionError) else "error"
-            print(f"{self.report['system']} {name}: {type(error).__name__}: {error}", file=sys.stderr)
         finally:
             row["seconds"] = round(monotonic() - then, 3)
             if self.screen and row["result"] != "pass":

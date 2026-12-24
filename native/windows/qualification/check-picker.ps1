@@ -141,14 +141,6 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $name = Find-PopupItem 'Lanterns.bib'
             return @{ ready = [bool]$name }
         }
-        if ($Action -ceq 'StartReferences' -and $root.Current.Name -ceq 'Ibis') {
-            $button = Find-PopupItem ('Start a References File' + [char]0x2026) ([System.Windows.Automation.ControlType]::Button)
-            if ($button -and $button.Current.IsEnabled -and $button.Current.ProcessId -eq $Owner) {
-                $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-                return @{ ready = $true }
-            }
-            return @{ ready = $false }
-        }
         if ($Action -cin @('WelcomeNext', 'WelcomeSkip') -and $root.Current.Name -ceq 'Welcome to Ibis') {
             $button = if ($Action -ceq 'WelcomeNext') { Find-Id 'Next' } else { Find-Id 'Alternative' }
             if ($button -and $button.Current.IsEnabled -and -not $button.Current.IsOffscreen) {
