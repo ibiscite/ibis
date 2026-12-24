@@ -86,7 +86,8 @@ reveals the row, opens its group and puts focus on the control. The pages are in
 Show the current step, its explanation and its controls in reading order, the
 explanation on one side and the controls on the other, both starting at the top.
 The title then stays in place from step to step, and what a choice reveals appears
-below it, so the choice stays under the pointer. Cards end where the buttons end. A step fits at the usual
+below it, so the choice stays under the pointer. Only one chosen app's setup shows at
+a time; the others keep a Set Up button in their row. Cards end where the buttons end. A step fits at the usual
 text size; larger text makes the window larger. Only then stack the sides or
 scroll, keep Back, Skip and Continue reachable, and go to the top on a step change. Starting locally and
 practising never need an account.

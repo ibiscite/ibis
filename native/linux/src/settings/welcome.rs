@@ -14,7 +14,7 @@ pub struct Welcome {
     pages: adw::Carousel,
     libraries: Libraries,
     practice: Practice,
-    writing: Writing,
+    writing: Rc<Writing>,
     settings: Recommended,
     /// Buttons and progress follow the step, the practice and the library.
     refresh: Rc<dyn Fn()>,
@@ -662,6 +662,8 @@ struct Writing {
     places: Rc<RefCell<Vec<WritingPlace>>>,
     /// The place last pressed, where focus returns once its save ends.
     pressed: Rc<Cell<Option<WritingPlace>>>,
+    /// The chosen place whose setup was asked for, in place of the latest one.
+    asked: Rc<Cell<Option<WritingPlace>>>,
     options: Vec<Place>,
     sentence: Sentence,
     line: gtk::Label,
@@ -672,7 +674,8 @@ struct Place {
     check: gtk::CheckButton,
     example: String,
     line: String,
-    setup: Option<adw::PreferencesGroup>,
+    /// What it needs set up, and the button that shows it.
+    setup: Option<(adw::PreferencesGroup, gtk::Button)>,
 }
 
 impl Writing {
@@ -681,7 +684,7 @@ impl Writing {
         onboarding: &Onboarding,
         words: &Words,
         choose: impl Fn(Vec<WritingPlace>) + 'static,
-    ) -> Self {
+    ) -> Rc<Self> {
         let beside = column();
         let sentence = Sentence::new(text(words, onboarding.try_sentence));
         let line = dim("");
@@ -740,7 +743,20 @@ impl Writing {
                         }
                     }
                     controls.append(&group);
-                    group
+                    let show = gtk::Button::builder()
+                        .label(text(words, onboarding.writing_set_up))
+                        .valign(gtk::Align::Center)
+                        .visible(false)
+                        .build();
+                    // Its own words name a button before its Label property does.
+                    show.reset_relation(gtk::AccessibleRelation::LabelledBy);
+                    show.update_property(&[gtk::accessible::Property::Label(&format!(
+                        "{}, {}",
+                        text(words, onboarding.writing_set_up),
+                        text(words, place.title)
+                    ))]);
+                    row.add_suffix(&show);
+                    (group, show)
                 });
                 Place {
                     id,
@@ -751,43 +767,69 @@ impl Writing {
                 }
             })
             .collect();
-        let writing = Self {
+        let writing = Rc::new(Self {
             beside,
             controls,
             rows,
             places,
             pressed,
+            asked: Rc::default(),
             options,
             sentence,
             line,
-        };
+        });
+        for place in &writing.options {
+            if let Some((_, show)) = &place.setup {
+                let (id, check) = (place.id, place.check.clone());
+                show.connect_clicked(glib::clone!(
+                    #[weak]
+                    writing,
+                    move |_| {
+                        writing.asked.set(Some(id));
+                        // The button leaves, so the keyboard stays on its row.
+                        check.grab_focus();
+                        writing.show();
+                        writing.say();
+                    }
+                ));
+            }
+        }
         writing.show();
         writing
     }
 
-    /// The latest place chosen, or the one that needs nothing.
+    /// The place asked for, the latest one chosen, or the one that needs nothing.
     fn show(&self) {
-        let latest = self.places.borrow().last().copied();
+        let places = self.places.borrow();
+        let shown_id = self.asked.get().or(places.last().copied());
         let shown = self
             .options
             .iter()
-            .find(|place| Some(place.id) == latest)
+            .find(|place| Some(place.id) == shown_id)
             .or(self.options.last());
         if let Some(place) = shown {
             self.sentence.show(Some(&place.example));
             self.line.set_label(&place.line);
         }
         for place in &self.options {
-            if let Some(setup) = &place.setup {
-                setup.set_visible(Some(place.id) == latest);
+            if let Some((setup, show)) = &place.setup {
+                let shown = Some(place.id) == shown_id;
+                setup.set_visible(shown);
+                show.set_visible(!shown && places.contains(&place.id));
             }
         }
+    }
+
+    fn say(&self) {
+        self.line
+            .announce(&self.line.label(), gtk::AccessibleAnnouncementPriority::Low);
     }
 
     fn finished(&self, saved: Option<Vec<WritingPlace>>) {
         let failed = saved.is_none();
         if let Some(places) = saved {
             self.places.replace(places);
+            self.asked.set(None);
         }
         for place in &self.options {
             place.check.set_active(self.places.borrow().contains(&place.id));
@@ -796,8 +838,7 @@ impl Writing {
         if failed {
             self.line.set_label(&word("settings-choice-failed"));
         }
-        self.line
-            .announce(&self.line.label(), gtk::AccessibleAnnouncementPriority::Low);
+        self.say();
         self.rows.set_sensitive(true);
         let pressed = self.pressed.take();
         if let Some(place) = self.options.iter().find(|place| Some(place.id) == pressed) {

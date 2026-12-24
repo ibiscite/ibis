@@ -38,7 +38,7 @@ internal abstract record HelpCommand {
     }
 }
 internal sealed record HelpItem(HelpCommand Command, bool GroupStart, string Label);
-internal sealed record Onboarding(string ChoicesTitle, string Cite, string CiteUnset, Demo Demo, string FirstPaper, long FoundLimit, string Home, string LibraryName, string LibraryReady, string LibraryTitle, OnboardingTip[] Moves, string MovesTitle, string PreviewTitle, SettingsRecommended Recommended, SettingsRow Shortcut, OnboardingStep[] Steps, string Title, string TryAgain, string TryDone, string TryDoneTitle, string TryOpen, string TrySentence, OnboardingTryStep[] TrySteps, OnboardingWriting[] Writing);
+internal sealed record Onboarding(string ChoicesTitle, string Cite, string CiteUnset, Demo Demo, string FirstPaper, long FoundLimit, string Home, string LibraryName, string LibraryReady, string LibraryTitle, OnboardingTip[] Moves, string MovesTitle, string PreviewTitle, SettingsRecommended Recommended, SettingsRow Shortcut, OnboardingStep[] Steps, string Title, string TryAgain, string TryDone, string TryDoneTitle, string TryOpen, string TrySentence, OnboardingTryStep[] TrySteps, OnboardingWriting[] Writing, string WritingSetUp);
 internal sealed record OnboardingStep(OnboardingStepId Id, string Line, string Next, string? Other, string Title);
 internal enum OnboardingStepId { Library, Practice, Writing, Settings }
 internal sealed record OnboardingTip(PickerActionId Command, string? Keys, string Line, string Title);
@@ -2657,7 +2657,8 @@ internal static partial class SettingsDeclaration {
                 [],
                 "settings-welcome-writing-anywhere"
             )
-        ]
+        ],
+        "settings-welcome-writing-set-up"
     );
 
     internal static readonly HelpItem[] Help = [
@@ -3260,6 +3261,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-writing-line"] = "اختر كل ما ينطبق. يستشهد Ibis بالطريقة التي يحتاجها كل منها، ويمكنك تغييرها في الإعدادات.",
             ["settings-welcome-writing-markdown"] = "\u200fMarkdown أو Obsidian",
             ["settings-welcome-writing-markdown-line"] = "يحتوي مستندك على مفتاح الورقة. وينشئ Pandoc الاستشهاد منه عند التصدير.",
+            ["settings-welcome-writing-set-up"] = "إعداد",
             ["settings-welcome-writing-title"] = "أين تكتب؟",
             ["settings-welcome-writing-word"] = "\u200fWord أو LibreOffice",
             ["settings-welcome-writing-word-line"] = "مع إضافة Ibis يمكن تحديث الاستشهادات لاحقًا. وبدونها تكون نصًا عاديًا.",
@@ -4136,6 +4138,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-writing-line"] = "Choose any that apply. Ibis cites the way each one needs, and Settings can change it.",
             ["settings-welcome-writing-markdown"] = "Markdown or Obsidian",
             ["settings-welcome-writing-markdown-line"] = "Your document holds the paper’s key. Pandoc builds the citation from it when you export.",
+            ["settings-welcome-writing-set-up"] = "Set Up",
             ["settings-welcome-writing-title"] = "Where do you write?",
             ["settings-welcome-writing-word"] = "Word or LibreOffice",
             ["settings-welcome-writing-word-line"] = "With the Ibis add-in, citations can be updated later. Without it, they are plain text.",
@@ -5012,6 +5015,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-writing-line"] = "Elige todos los que uses. Ibis cita como cada uno necesita, y puedes cambiarlo en Ajustes.",
             ["settings-welcome-writing-markdown"] = "Markdown u Obsidian",
             ["settings-welcome-writing-markdown-line"] = "Tu documento guarda la clave del artículo. Pandoc crea la cita a partir de ella al exportar.",
+            ["settings-welcome-writing-set-up"] = "Configurar",
             ["settings-welcome-writing-title"] = "¿Dónde escribes?",
             ["settings-welcome-writing-word"] = "Word o LibreOffice",
             ["settings-welcome-writing-word-line"] = "Con el complemento de Ibis, las citas se pueden actualizar después. Sin él, son texto sin formato.",
@@ -5888,6 +5892,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-writing-line"] = "当てはまるものをすべて選んでください。Ibisはそれぞれに合う形で引用します。設定で変更できます。",
             ["settings-welcome-writing-markdown"] = "Markdownまたは Obsidian",
             ["settings-welcome-writing-markdown-line"] = "書類には論文のキーが入ります。書き出すときに、Pandocがそこから引用を作ります。",
+            ["settings-welcome-writing-set-up"] = "設定",
             ["settings-welcome-writing-title"] = "どのアプリで書きますか？",
             ["settings-welcome-writing-word"] = "Word または LibreOffice",
             ["settings-welcome-writing-word-line"] = "Ibis アドインがあれば、引用をあとから更新できます。ない場合は通常のテキストです。",
@@ -6764,6 +6769,7 @@ internal static partial class SettingsDeclaration {
             ["settings-welcome-writing-line"] = "选择所有适用项。Ibis 会按每个应用需要的方式引用，也可以在“设置”中更改。",
             ["settings-welcome-writing-markdown"] = "Markdown 或 Obsidian",
             ["settings-welcome-writing-markdown-line"] = "文档保存论文的引用键。导出时 Pandoc 据此生成引用。",
+            ["settings-welcome-writing-set-up"] = "设置",
             ["settings-welcome-writing-title"] = "你在哪里写作？",
             ["settings-welcome-writing-word"] = "Word 或 LibreOffice",
             ["settings-welcome-writing-word-line"] = "装有 Ibis 加载项时，引用以后可以更新。没有时，引用为纯文本。",

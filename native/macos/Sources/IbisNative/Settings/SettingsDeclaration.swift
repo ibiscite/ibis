@@ -146,6 +146,7 @@ struct Onboarding: Hashable, Sendable {
     let trySentence: String
     let trySteps: [OnboardingTryStep]
     let writing: [OnboardingWriting]
+    let writingSetUp: String
 }
 struct OnboardingStep: Hashable, Sendable {
     let id: OnboardingStepId
@@ -3074,7 +3075,8 @@ enum SettingsDeclaration {
                 setup: [],
                 title: "settings-welcome-writing-anywhere"
             )
-        ]
+        ],
+        writingSetUp: "settings-welcome-writing-set-up"
     )
 
     static let help: [HelpItem] = [
@@ -3716,6 +3718,7 @@ enum SettingsDeclaration {
         "settings-welcome-writing-line": .settingsWelcomeWritingLine,
         "settings-welcome-writing-markdown": .settingsWelcomeWritingMarkdown,
         "settings-welcome-writing-markdown-line": .settingsWelcomeWritingMarkdownLine,
+        "settings-welcome-writing-set-up": .settingsWelcomeWritingSetUp,
         "settings-welcome-writing-title": .settingsWelcomeWritingTitle,
         "settings-welcome-writing-word": .settingsWelcomeWritingWord,
         "settings-welcome-writing-word-line": .settingsWelcomeWritingWordLine,

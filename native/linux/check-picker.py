@@ -1401,6 +1401,7 @@ def first_run(binary, look):
                 key("shift+Return")
                 wait(lambda: not named(frame, say("picker-search-label")).queryText().getText(0, -1),
                      "Shift+Enter did not stage the first practice reference")
+                wait(lambda: named(frame, say("picker-sample-card-more")), "practice did not say what comes after the first paper")
                 type_text("darwin")
                 def grouped(root):
                     return any("Darwin" in plain(node.name) and "Shannon" in plain(node.name)
@@ -1418,6 +1419,14 @@ def first_run(binary, look):
                 press(welcome, "settings-welcome-writing-latex")
                 wait(lambda: any("\\cite{shannon1948}" in plain(node.name) for node in walk(welcome)),
                      "Welcome did not show the citation as LaTeX has it")
+                # One place's setup shows at a time; the others chosen keep a way back to theirs.
+                libreoffice = say("settings-libreoffice")
+                press(welcome, "settings-welcome-writing-word")
+                wait(lambda: named(welcome, libreoffice), "Welcome did not offer LibreOffice")
+                press(welcome, "settings-welcome-writing-markdown")
+                wait(lambda: not named(welcome, libreoffice), "Welcome showed two setups at once")
+                click(welcome, f"{say('settings-welcome-writing-set-up')}, {say('settings-welcome-writing-word')}")
+                wait(lambda: named(welcome, libreoffice), "Set Up did not bring LibreOffice back")
                 click(welcome, say("onboarding-next"))
                 wait(lambda: named(welcome, say("settings-welcome-settings-title")), "Welcome did not reach the settings step")
 

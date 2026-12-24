@@ -878,6 +878,7 @@ enum PickerWord {
     case settingsWelcomeWritingLine
     case settingsWelcomeWritingMarkdown
     case settingsWelcomeWritingMarkdownLine
+    case settingsWelcomeWritingSetUp
     case settingsWelcomeWritingTitle
     case settingsWelcomeWritingWord
     case settingsWelcomeWritingWordLine
@@ -1938,6 +1939,7 @@ enum PickerWords {
             .settingsWelcomeWritingLine: "اختر كل ما ينطبق. يستشهد Ibis بالطريقة التي يحتاجها كل منها، ويمكنك تغييرها في الإعدادات.",
             .settingsWelcomeWritingMarkdown: "\u{200f}Markdown أو Obsidian",
             .settingsWelcomeWritingMarkdownLine: "يحتوي مستندك على مفتاح الورقة. وينشئ Pandoc الاستشهاد منه عند التصدير.",
+            .settingsWelcomeWritingSetUp: "إعداد",
             .settingsWelcomeWritingTitle: "أين تكتب؟",
             .settingsWelcomeWritingWord: "\u{200f}Word أو LibreOffice",
             .settingsWelcomeWritingWordLine: "مع إضافة Ibis يمكن تحديث الاستشهادات لاحقًا. وبدونها تكون نصًا عاديًا.",
@@ -2930,6 +2932,7 @@ enum PickerWords {
             .settingsWelcomeWritingLine: "Choose any that apply. Ibis cites the way each one needs, and Settings can change it.",
             .settingsWelcomeWritingMarkdown: "Markdown or Obsidian",
             .settingsWelcomeWritingMarkdownLine: "Your document holds the paper’s key. Pandoc builds the citation from it when you export.",
+            .settingsWelcomeWritingSetUp: "Set Up",
             .settingsWelcomeWritingTitle: "Where do you write?",
             .settingsWelcomeWritingWord: "Word or LibreOffice",
             .settingsWelcomeWritingWordLine: "With the Ibis add-in, citations can be updated later. Without it, they are plain text.",
@@ -3922,6 +3925,7 @@ enum PickerWords {
             .settingsWelcomeWritingLine: "Elige todos los que uses. Ibis cita como cada uno necesita, y puedes cambiarlo en Ajustes.",
             .settingsWelcomeWritingMarkdown: "Markdown u Obsidian",
             .settingsWelcomeWritingMarkdownLine: "Tu documento guarda la clave del artículo. Pandoc crea la cita a partir de ella al exportar.",
+            .settingsWelcomeWritingSetUp: "Configurar",
             .settingsWelcomeWritingTitle: "¿Dónde escribes?",
             .settingsWelcomeWritingWord: "Word o LibreOffice",
             .settingsWelcomeWritingWordLine: "Con el complemento de Ibis, las citas se pueden actualizar después. Sin él, son texto sin formato.",
@@ -4914,6 +4918,7 @@ enum PickerWords {
             .settingsWelcomeWritingLine: "当てはまるものをすべて選んでください。Ibisはそれぞれに合う形で引用します。設定で変更できます。",
             .settingsWelcomeWritingMarkdown: "Markdownまたは Obsidian",
             .settingsWelcomeWritingMarkdownLine: "書類には論文のキーが入ります。書き出すときに、Pandocがそこから引用を作ります。",
+            .settingsWelcomeWritingSetUp: "設定",
             .settingsWelcomeWritingTitle: "どのアプリで書きますか？",
             .settingsWelcomeWritingWord: "Word または LibreOffice",
             .settingsWelcomeWritingWordLine: "Ibis アドインがあれば、引用をあとから更新できます。ない場合は通常のテキストです。",
@@ -5906,6 +5911,7 @@ enum PickerWords {
             .settingsWelcomeWritingLine: "选择所有适用项。Ibis 会按每个应用需要的方式引用，也可以在“设置”中更改。",
             .settingsWelcomeWritingMarkdown: "Markdown 或 Obsidian",
             .settingsWelcomeWritingMarkdownLine: "文档保存论文的引用键。导出时 Pandoc 据此生成引用。",
+            .settingsWelcomeWritingSetUp: "设置",
             .settingsWelcomeWritingTitle: "你在哪里写作？",
             .settingsWelcomeWritingWord: "Word 或 LibreOffice",
             .settingsWelcomeWritingWordLine: "装有 Ibis 加载项时，引用以后可以更新。没有时，引用为纯文本。",

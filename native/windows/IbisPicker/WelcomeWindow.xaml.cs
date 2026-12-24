@@ -41,7 +41,9 @@ public sealed partial class WelcomeWindow : Window
     };
     private readonly TextBlock preview;
     private readonly TextBlock previewLine;
-    private readonly Dictionary<WritingPlace, StackPanel> setup = [];
+    private readonly Dictionary<WritingPlace, (StackPanel Rows, Button Show)> setup = [];
+    // The chosen place whose setup was asked for, in place of the latest one.
+    private WritingPlace? asked;
     private readonly TextBlock cite = new() { TextWrapping = TextWrapping.Wrap, Style = Look("BodyStrongTextBlockStyle") };
     internal SettingsRows Rows { get; }
     internal bool WaitingForShortcut => Words.Steps[index].Id == OnboardingStepId.Practice;
@@ -139,7 +141,10 @@ public sealed partial class WelcomeWindow : Window
                 Rows.WritingSaved = saved =>
                 {
                     if (saved)
+                    {
                         places = proposed;
+                        asked = null;
+                    }
                     else
                         check.IsChecked = places.Contains(place.Id);
                     checks.IsHitTestVisible = true;
@@ -148,8 +153,24 @@ public sealed partial class WelcomeWindow : Window
                 };
                 submit(Rows, new SettingsChangeRequestChooseWritingPlaces([.. proposed]));
             };
-            checks.Children.Add(check);
-            var rows = setup[place.Id] = Stack(DesignTokens.GapTight);
+            var show = new Button { Content = Text(Words.WritingSetUp), Visibility = Visibility.Collapsed };
+            AutomationProperties.SetName(show, $"{Text(Words.WritingSetUp)}, {Text(place.Title)}");
+            show.Click += (_, _) =>
+            {
+                asked = place.Id;
+                check.Focus(FocusState.Programmatic);
+                ShowPlace();
+                Announce(previewLine, previewLine.Text);
+            };
+            var line = new Grid { ColumnSpacing = DesignTokens.GapRelated };
+            line.ColumnDefinitions.Add(new ColumnDefinition());
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(show, 1);
+            line.Children.Add(check);
+            line.Children.Add(show);
+            checks.Children.Add(line);
+            var rows = Stack(DesignTokens.GapTight);
+            setup[place.Id] = (rows, show);
             foreach (var row in place.Setup)
                 Rows.Add(row, rows);
             controls.Children.Add(rows);
@@ -206,12 +227,16 @@ public sealed partial class WelcomeWindow : Window
         moves.Visibility = landed is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    /// <summary>The latest place chosen, or the one that needs nothing.</summary>
+    /// <summary>The place asked for, the latest one chosen, or the one that needs nothing.</summary>
     private void ShowPlace()
     {
-        var place = Words.Writing.FirstOrDefault(place => places.Count > 0 && place.Id == places[^1]);
-        foreach (var (id, rows) in setup)
-            rows.Visibility = id == place?.Id && rows.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var place = Words.Writing.FirstOrDefault(place => places.Count > 0 && place.Id == (asked ?? places[^1]));
+        foreach (var (id, (rows, show)) in setup)
+        {
+            bool offered = places.Contains(id) && rows.Children.Count > 0;
+            rows.Visibility = offered && id == place?.Id ? Visibility.Visible : Visibility.Collapsed;
+            show.Visibility = offered && id != place?.Id ? Visibility.Visible : Visibility.Collapsed;
+        }
         place ??= Words.Writing[^1];
         Write(preview, place.Example);
         previewLine.Text = Text(place.Line);

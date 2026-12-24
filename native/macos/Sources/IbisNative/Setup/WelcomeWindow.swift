@@ -129,6 +129,8 @@ private final class WelcomeHostWindow: NSWindow {
 private final class WelcomeSetup: ObservableObject {
     @Published var step = OnboardingStepId.library
     @Published var places: [WritingPlace] = []
+    /// The chosen place whose setup was asked for, in place of the latest one.
+    @Published var asked: WritingPlace?
     @Published var practiceOpened = false
     @Published var landed: String?
     var reviewAnchors: [PickerStore.Anchor: CGRect] = [:]
@@ -398,7 +400,9 @@ private struct WelcomeView: View {
         let parts = text(declaration.trySentence).components(separatedBy: "{IBIS_VALUE}")
         return Group {
             if let citation {
-                Text("\(Text(parts[0]))\(Text(citation).foregroundStyle(.tint))\(Text(parts.last ?? ""))")
+                // Japanese may end a line after the bracket; a word joiner keeps it with the name.
+                let cited = Text(citation.replacing("(", with: "(\u{2060}")).foregroundStyle(.tint)
+                Text("\(Text(parts[0]))\(cited)\(Text(parts.last ?? ""))")
             } else {
                 // Nothing between the words and the dots, so they never sit alone on a line.
                 Text(parts[0].trimmingCharacters(in: CharacterSet(charactersIn: " \u{2068}")) + "\u{2026}")
@@ -411,9 +415,9 @@ private struct WelcomeView: View {
 
     // MARK: Where you write
 
-    /// The latest place chosen, or the one that needs nothing.
+    /// The place asked for, the latest one chosen, or the one that needs nothing.
     private var shownPlace: OnboardingWriting? {
-        declaration.writing.first { $0.id == setup.places.last } ?? declaration.writing.last
+        declaration.writing.first { $0.id == setup.asked ?? setup.places.last } ?? declaration.writing.last
     }
 
     @ViewBuilder private var preview: some View {
@@ -429,16 +433,27 @@ private struct WelcomeView: View {
     @ViewBuilder private var writing: some View {
         Section {
             ForEach(declaration.writing, id: \.id) { place in
-                Toggle(text(place.title), isOn: Binding(get: { setup.places.contains(place.id) }, set: { enabled in
-                    var places = setup.places.filter { $0 != place.id }
-                    if enabled { places.append(place.id) }
-                    model.apply(.chooseWritingPlaces(places: places)) { setup.places = places }
-                }))
-                .toggleStyle(.checkbox)
+                HStack {
+                    Toggle(text(place.title), isOn: Binding(get: { setup.places.contains(place.id) }, set: { enabled in
+                        var places = setup.places.filter { $0 != place.id }
+                        if enabled { places.append(place.id) }
+                        model.apply(.chooseWritingPlaces(places: places)) {
+                            setup.places = places
+                            setup.asked = nil
+                        }
+                    }))
+                    .toggleStyle(.checkbox)
+                    Spacer()
+                    if setup.places.contains(place.id), !place.setup.isEmpty, shownPlace?.id != place.id {
+                        Button(text(declaration.writingSetUp)) { setup.asked = place.id }
+                            .controlSize(.small)
+                            .accessibilityLabel("\(text(declaration.writingSetUp)), \(text(place.title))")
+                    }
+                }
             }
         }
         .disabled(model.busy)
-        if let place = shownPlace, setup.places.last == place.id, !place.setup.isEmpty {
+        if let place = shownPlace, setup.places.contains(place.id), !place.setup.isEmpty {
             Section { ForEach(place.setup, id: \.id) { row in settingsRow(row) } }
         }
     }

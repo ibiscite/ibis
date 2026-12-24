@@ -106,3 +106,30 @@ impl PickerPractice {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hint_follows_the_first_paper() {
+        let (mut practice, opened) = PickerPractice::open(Language::default(), Default::default()).unwrap();
+        let hint = |result: &PickerPracticeResult| result.state.screen.empty.as_ref().unwrap().detail.clone().unwrap();
+        assert!(hint(&opened).starts_with("Type shannon"));
+        practice
+            .act(PickerPracticeRequest::Type {
+                query: "shannon".into(),
+            })
+            .unwrap();
+        let added = practice.act(PickerPracticeRequest::Add).unwrap();
+        assert!(added.preview.is_some());
+        assert!(hint(&added).contains("type darwin"), "{}", hint(&added));
+        let next = practice
+            .act(PickerPracticeRequest::Type { query: "darwin".into() })
+            .unwrap();
+        assert!(
+            next.state.screen.empty.is_none(),
+            "the hint names a paper that is there"
+        );
+    }
+}

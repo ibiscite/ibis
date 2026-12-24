@@ -1712,6 +1712,8 @@ pub struct Onboarding {
     /// Shown once the first citation has landed.
     pub moves: Vec<OnboardingTip>,
     pub preview_title: &'static str,
+    /// Beside a chosen place whose setup is not the one shown: show it.
+    pub writing_set_up: &'static str,
     /// Where do you write? Several may be chosen; the first that takes keys
     /// sets the key format.
     pub writing: Vec<OnboardingWriting>,
@@ -1823,7 +1825,8 @@ pub struct OnboardingWriting {
     pub line: &'static str,
     /// The practice paper cited as this place gets it.
     pub example: String,
-    /// What this place needs set up, shown while it is the latest one chosen.
+    /// What this place needs set up. One place's rows show at a time, so the
+    /// step never scrolls: the latest one chosen, or the one asked for.
     pub setup: Vec<Row>,
 }
 
@@ -1887,6 +1890,7 @@ fn onboarding(platform: Platform) -> Onboarding {
         moves_title: "settings-welcome-moves-title",
         moves: moves(platform),
         preview_title: "settings-welcome-preview-title",
+        writing_set_up: "settings-welcome-writing-set-up",
         writing: writing(platform),
         recommended: recommended(platform),
         shortcut: shortcut_row(platform),
@@ -2401,6 +2405,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         onboarding.try_again,
         onboarding.moves_title,
         onboarding.preview_title,
+        onboarding.writing_set_up,
         onboarding.recommended.title,
         onboarding.recommended.all_on,
         onboarding.recommended.except,
