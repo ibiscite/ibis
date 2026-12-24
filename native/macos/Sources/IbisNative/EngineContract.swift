@@ -1723,6 +1723,8 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case fileReadTimeout = "file-read-timeout"
     case onlineOnlyFile = "online-only-file"
     case fileChanging = "file-changing"
+    case pdfChanged = "pdf-changed"
+    case projectName = "project-name"
     case highlightChanged = "highlight-changed"
     case filePermission = "file-permission"
     case linkRefused = "link-refused"
@@ -5121,7 +5123,6 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let formatOwner: String?
     let keepOpen: Bool
     let keys: [PickerKey]
-    let noMatchActions: [PickerAction]
     let notice: PickerNotice?
     let peekTarget: PickerRow?
     let preview: PickerPreviewResult?
@@ -5161,7 +5162,6 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case formatOwner = "format_owner"
         case keepOpen = "keep_open"
         case keys = "keys"
-        case noMatchActions = "no_match_actions"
         case notice = "notice"
         case peekTarget = "peek_target"
         case preview = "preview"
@@ -6211,15 +6211,15 @@ struct ProblemNote: Codable, Hashable, Sendable {
 }
 
 struct ProjectAppendUndo: Codable, Hashable, Sendable {
+    let file: String
     let project: String
     let title: String
     let token: Fingerprint
 }
 
 struct ProjectUndoRequest: Codable, Hashable, Sendable {
+    let append: ProjectAppendUndo
     let language: Language
-    let project: String
-    let token: Fingerprint
 }
 
 struct ProjectUndoResult: Codable, Hashable, Sendable {
@@ -6636,7 +6636,9 @@ struct SettingsCatalogueResult: Codable, Hashable, Sendable {
 }
 
 enum SettingsChangeRequest: Codable, Hashable, Sendable {
-    case saveProject(appendToBibliography: Bool?, bibliography: String?, clearBibliography: Bool?, existing: String?, format: String, name: String)
+    case nameProject(existing: String?, name: String)
+    case setProjectFormat(format: String, name: String)
+    case setProjectFile(file: String?, name: String)
     case removeProject(name: String)
     case set(key: SettingsPreference, value: PreferenceValue)
     case setShortcut(binding: String?)
@@ -6692,12 +6694,10 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case operation = "operation"
-        case appendToBibliography = "append_to_bibliography"
-        case bibliography = "bibliography"
-        case clearBibliography = "clear_bibliography"
         case existing = "existing"
-        case format = "format"
         case name = "name"
+        case format = "format"
+        case file = "file"
         case key = "key"
         case value = "value"
         case binding = "binding"
@@ -6705,7 +6705,6 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case command = "command"
         case app = "app"
         case choice = "choice"
-        case file = "file"
         case confirm = "confirm"
         case page = "page"
         case row = "row"
@@ -6735,7 +6734,9 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .operation) {
-        case "save-project": self = .saveProject(appendToBibliography: try container.decodeIfPresent(Bool.self, forKey: .appendToBibliography), bibliography: try container.decodeIfPresent(String.self, forKey: .bibliography), clearBibliography: try container.decodeIfPresent(Bool.self, forKey: .clearBibliography), existing: try container.decodeIfPresent(String.self, forKey: .existing), format: try container.decode(String.self, forKey: .format), name: try container.decode(String.self, forKey: .name))
+        case "name-project": self = .nameProject(existing: try container.decodeIfPresent(String.self, forKey: .existing), name: try container.decode(String.self, forKey: .name))
+        case "set-project-format": self = .setProjectFormat(format: try container.decode(String.self, forKey: .format), name: try container.decode(String.self, forKey: .name))
+        case "set-project-file": self = .setProjectFile(file: try container.decodeIfPresent(String.self, forKey: .file), name: try container.decode(String.self, forKey: .name))
         case "remove-project": self = .removeProject(name: try container.decode(String.self, forKey: .name))
         case "set": self = .set(key: try container.decode(SettingsPreference.self, forKey: .key), value: try container.decode(PreferenceValue.self, forKey: .value))
         case "set-shortcut": self = .setShortcut(binding: try container.decodeIfPresent(String.self, forKey: .binding))
@@ -6795,13 +6796,17 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .saveProject(appendToBibliography, bibliography, clearBibliography, existing, format, name):
-            try container.encode("save-project", forKey: .operation)
-            try container.encodeIfPresent(appendToBibliography, forKey: .appendToBibliography)
-            try container.encodeIfPresent(bibliography, forKey: .bibliography)
-            try container.encodeIfPresent(clearBibliography, forKey: .clearBibliography)
+        case let .nameProject(existing, name):
+            try container.encode("name-project", forKey: .operation)
             try container.encodeIfPresent(existing, forKey: .existing)
+            try container.encode(name, forKey: .name)
+        case let .setProjectFormat(format, name):
+            try container.encode("set-project-format", forKey: .operation)
             try container.encode(format, forKey: .format)
+            try container.encode(name, forKey: .name)
+        case let .setProjectFile(file, name):
+            try container.encode("set-project-file", forKey: .operation)
+            try container.encodeIfPresent(file, forKey: .file)
             try container.encode(name, forKey: .name)
         case let .removeProject(name):
             try container.encode("remove-project", forKey: .operation)
@@ -6983,6 +6988,7 @@ enum SettingsDetailAction: Codable, Hashable, Sendable {
     case reveal(path: String)
     case openLink(url: String)
     case pickFile(purpose: SettingsFilePurpose)
+    case pickProjectFile(name: String)
     case installUserPath(directory: String)
 
     private enum CodingKeys: String, CodingKey {
@@ -6995,6 +7001,7 @@ enum SettingsDetailAction: Codable, Hashable, Sendable {
         case path = "path"
         case url = "url"
         case purpose = "purpose"
+        case name = "name"
         case directory = "directory"
     }
 
@@ -7011,6 +7018,7 @@ enum SettingsDetailAction: Codable, Hashable, Sendable {
         case "reveal": self = .reveal(path: try container.decode(String.self, forKey: .path))
         case "open-link": self = .openLink(url: try container.decode(String.self, forKey: .url))
         case "pick-file": self = .pickFile(purpose: try container.decode(SettingsFilePurpose.self, forKey: .purpose))
+        case "pick-project-file": self = .pickProjectFile(name: try container.decode(String.self, forKey: .name))
         case "install-user-path": self = .installUserPath(directory: try container.decode(String.self, forKey: .directory))
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown SettingsDetailAction")
         }
@@ -7048,6 +7056,9 @@ enum SettingsDetailAction: Codable, Hashable, Sendable {
         case let .pickFile(purpose):
             try container.encode("pick-file", forKey: .kind)
             try container.encode(purpose, forKey: .purpose)
+        case let .pickProjectFile(name):
+            try container.encode("pick-project-file", forKey: .kind)
+            try container.encode(name, forKey: .name)
         case let .installUserPath(directory):
             try container.encode("install-user-path", forKey: .kind)
             try container.encode(directory, forKey: .directory)
@@ -7066,6 +7077,7 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
     case toggle(action: SettingsDetailAction?, on: Bool)
     case choice(options: [SettingsDetailChoice], selected: String)
     case secretEntry(label: String, placeholder: String, purpose: SettingsEntryPurpose)
+    case projectName(existing: String?, label: String, name: String)
 
     private enum CodingKeys: String, CodingKey {
         case kind = "kind"
@@ -7077,6 +7089,8 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
         case selected = "selected"
         case placeholder = "placeholder"
         case purpose = "purpose"
+        case existing = "existing"
+        case name = "name"
     }
 
     init(from decoder: Decoder) throws {
@@ -7086,6 +7100,7 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
         case "toggle": self = .toggle(action: try container.decodeIfPresent(SettingsDetailAction.self, forKey: .action), on: try container.decode(Bool.self, forKey: .on))
         case "choice": self = .choice(options: try container.decode([SettingsDetailChoice].self, forKey: .options), selected: try container.decode(String.self, forKey: .selected))
         case "secret-entry": self = .secretEntry(label: try container.decode(String.self, forKey: .label), placeholder: try container.decode(String.self, forKey: .placeholder), purpose: try container.decode(SettingsEntryPurpose.self, forKey: .purpose))
+        case "project-name": self = .projectName(existing: try container.decodeIfPresent(String.self, forKey: .existing), label: try container.decode(String.self, forKey: .label), name: try container.decode(String.self, forKey: .name))
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown SettingsDetailControl")
         }
     }
@@ -7111,6 +7126,11 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
             try container.encode(label, forKey: .label)
             try container.encode(placeholder, forKey: .placeholder)
             try container.encode(purpose, forKey: .purpose)
+        case let .projectName(existing, label, name):
+            try container.encode("project-name", forKey: .kind)
+            try container.encodeIfPresent(existing, forKey: .existing)
+            try container.encode(label, forKey: .label)
+            try container.encode(name, forKey: .name)
         }
     }
 }
@@ -7171,6 +7191,8 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
     case pinnedStyles
     case customStyles
     case projects
+    case project(name: String)
+    case projectFormat(name: String)
     case remembered
     case rememberedApp(app: AppId)
     case appFormat(app: AppId)
@@ -7200,6 +7222,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case kind = "kind"
         case folder = "folder"
+        case name = "name"
         case app = "app"
         case id = "id"
         case file = "file"
@@ -7219,6 +7242,8 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
         case "pinned-styles": self = .pinnedStyles
         case "custom-styles": self = .customStyles
         case "projects": self = .projects
+        case "project": self = .project(name: try container.decode(String.self, forKey: .name))
+        case "project-format": self = .projectFormat(name: try container.decode(String.self, forKey: .name))
         case "remembered": self = .remembered
         case "remembered-app": self = .rememberedApp(app: try container.decode(AppId.self, forKey: .app))
         case "app-format": self = .appFormat(app: try container.decode(AppId.self, forKey: .app))
@@ -7274,6 +7299,12 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
             try container.encode("custom-styles", forKey: .kind)
         case .projects:
             try container.encode("projects", forKey: .kind)
+        case let .project(name):
+            try container.encode("project", forKey: .kind)
+            try container.encode(name, forKey: .name)
+        case let .projectFormat(name):
+            try container.encode("project-format", forKey: .kind)
+            try container.encode(name, forKey: .name)
         case .remembered:
             try container.encode("remembered", forKey: .kind)
         case let .rememberedApp(app):
@@ -7595,14 +7626,12 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
 }
 
 struct SettingsProject: Codable, Hashable, Sendable {
-    let allowAppend: Bool
     let appendToBibliography: Bool
     let bibliography: String?
     let format: SettingsCatalogueOption?
     let name: String
 
     enum CodingKeys: String, CodingKey {
-        case allowAppend = "allow_append"
         case appendToBibliography = "append_to_bibliography"
         case bibliography = "bibliography"
         case format = "format"

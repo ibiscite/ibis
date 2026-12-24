@@ -799,6 +799,7 @@ pub(super) fn deliver(
         let cancel = crate::Cancellation::default();
         if bibliography.is_none()
             && let Some(writing) = writing
+            && let Some(file) = &writing.bibliography
         {
             match engine.append_writing_prepared(writing, checked.citation(), &cancel) {
                 Some(crate::ProjectMutation::Appended { undo, .. }) => {
@@ -806,6 +807,7 @@ pub(super) fn deliver(
                         .project(&request.delivery, Some(undo.as_str().into()))
                         .map_err(|_| ErrorCode::SourceUnavailable)?;
                     project_append = Some(crate::write::project::undo_notice(
+                        file.clone(),
                         writing.name.clone(),
                         undo,
                         context.language,

@@ -181,44 +181,43 @@ pub fn change_settings(
             owner.sync.choose(&ticket)?;
             return read_settings(SettingsReadRequest::Read {}, owner, opened);
         }
-        SettingsChangeRequest::SaveProject {
-            existing,
-            name,
-            format,
-            bibliography,
-            clear_bibliography,
-            append_to_bibliography,
-        } => {
+        SettingsChangeRequest::NameProject { existing, name } => {
             use super::writings;
+            let name = name.trim().to_owned();
+            let (saved, _) = owner
+                .change(|settings| match existing {
+                    Some(existing) => writings::rename(settings, &existing, name),
+                    None => {
+                        let usual = settings.portable.output.as_deref().and_then(outputs::find);
+                        let format = usual.map_or_else(outputs::usual, |format| format.output.clone());
+                        writings::create(settings, name, format, None)
+                    }
+                })
+                .map_err(project_error)?;
+            return result(&saved, owner.path(), opened);
+        }
+        SettingsChangeRequest::SetProjectFormat { name, format } => {
             let output = outputs::find(&format)
                 .filter(|format| !format.exports_records && !format.zotero_items)
                 .ok_or(ErrorCode::BadInput)?
                 .output
                 .clone();
-            let bibliography = bibliography.map(PathBuf::from);
             let (saved, _) = owner
-                .change(|settings| match existing {
-                    Some(existing) => {
-                        if name != existing {
-                            writings::rename(settings, &existing, name.clone())?;
-                        }
-                        let bibliography = writings::Bibliography::given(bibliography, clear_bibliography);
-                        writings::update(settings, &name, output, bibliography, append_to_bibliography)
-                    }
-                    None => {
-                        let project = writings::create(settings, name, output, bibliography)?;
-                        if append_to_bibliography.is_some() {
-                            writings::update(
-                                settings,
-                                &project.name,
-                                project.format,
-                                writings::Bibliography::Keep,
-                                append_to_bibliography,
-                            )
-                        } else {
-                            Ok(project)
-                        }
-                    }
+                .change(|settings| {
+                    let keep = super::writings::Bibliography::Keep;
+                    super::writings::update(settings, &name, output, keep, None)
+                })
+                .map_err(project_error)?;
+            return result(&saved, owner.path(), opened);
+        }
+        SettingsChangeRequest::SetProjectFile { name, file } => {
+            use super::writings;
+            let (saved, _) = owner
+                .change(|settings| {
+                    let format = writings::find(settings, &name)?.format.clone();
+                    let clear = file.is_none();
+                    let file = writings::Bibliography::given(file.map(PathBuf::from), clear);
+                    writings::update(settings, &name, format, file, None)
                 })
                 .map_err(project_error)?;
             return result(&saved, owner.path(), opened);
@@ -950,6 +949,9 @@ fn project_error(error: super::writings::WritingError) -> EngineError {
     match error {
         WritingError::Settings(error) => error.code(),
         WritingError::NotFound => ErrorCode::NotFound,
+        WritingError::InvalidName | WritingError::DuplicateName => {
+            return EngineError::because(ErrorCode::BadInput, ErrorReason::ProjectName);
+        }
         _ => ErrorCode::BadInput,
     }
     .into()
@@ -1357,7 +1359,6 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
             .writings
             .iter()
             .map(|project| SettingsProject {
-                allow_append: project.allow_append,
                 name: project.name.clone(),
                 format: outputs::named(&project.format).as_deref().map(format_option),
                 bibliography: project.bibliography.as_deref().map(crate::project_name),
@@ -2615,7 +2616,9 @@ mod tests {
                 | SettingsChangeRequest::SetPinnedStyle { .. }
                 | SettingsChangeRequest::ImportStyle { .. }
                 | SettingsChangeRequest::InstallCli { .. }
-                | SettingsChangeRequest::SaveProject { .. }
+                | SettingsChangeRequest::NameProject { .. }
+                | SettingsChangeRequest::SetProjectFormat { .. }
+                | SettingsChangeRequest::SetProjectFile { .. }
                 | SettingsChangeRequest::RemoveProject { .. }
                 | SettingsChangeRequest::SetDefaultFormat { .. }
                 | SettingsChangeRequest::SetDefaultKeyFormat { .. }

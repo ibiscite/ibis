@@ -76,6 +76,8 @@ reason-file-changing = The library file is still being saved.
     .cli = Try again once it is saved.
     .agent = Try again shortly.
     .app = Try again once it is saved.
+reason-pdf-changed = The PDF changed since you opened it, so Ibis saved and copied nothing. Close it and open it again.
+reason-project-name = Another project has this name, or the name is empty or too long. Choose another name.
 reason-highlight-changed = This note was changed in another window or app, so Ibis replaced nothing.
     .cli = Look at it again, then make your change.
     .agent = Look at it again, then make your change.
@@ -377,13 +379,9 @@ refusal-already-in-library = { reason-addition-duplicate }
 refusal-not-open = The library isn’t open in Ibis.
     .app = Open the proposal’s library in Ibis, then try again.
 refusal-changed = { reason-addition-changed }
-    .cli = { -proposal-ask-again }
-    .app = { -proposal-ask-again }
     .agent = Search for the current reference and propose the change again.
 refusal-folder-changed = The PDF folder or its bibliography changed while Ibis was keeping PDFs. Run the command again.
 refusal-key-taken = Another entry now uses this citation key; nothing was written.
-    .cli = { -proposal-ask-again }
-    .app = { -proposal-ask-again }
     .agent = { -proposal-choose-library }
 refusal-damaged = Some entry in the file can’t be read, so Ibis leaves the file alone.
     .cli = Check the library for malformed entries.
@@ -420,10 +418,10 @@ refusal-lookup-not-found = No catalog record matches this identifier.
 refusal-lookup-unavailable = { reason-online-service }
     .agent = Try again later, or send `fields` with a title.
 refusal-zotero-read-only = This Zotero group is read-only for you. Choose My Library or a group you can edit.
-refusal-link-moved = The file you chose has moved, or a link now leads to it, so nothing was written. Choose it again where it is now.
-    .cli = Choose the file again, then try again.
+refusal-link-moved = The file you chose has moved or is behind a link now, so nothing was written.
+    .cli = Choose the file again. For a project, run `ibis projects update NAME --bibliography FILE`.
     .agent = Ask the person to choose the file again in Ibis. For a project, that is in Settings → { settings-projects }.
-    .app = Choose the file again. For a project, do it in Settings → { settings-projects }, or turn additions off and on there.
+    .app = Choose the file again. For a project, do that in Settings → { settings-projects }.
 refusal-kept-by-better-bibtex = Better BibTeX rewrites this file from Zotero, so Ibis doesn’t change it.
     .cli = Make the change in Zotero, or choose a .bib that only Ibis writes.
     .app = Make the change in Zotero, or choose a .bib that only Ibis writes.
@@ -595,11 +593,12 @@ settings-library-not-opened = Opens with the picker
 settings-online-actions = Online actions
 settings-projects = Projects
 settings-projects-line = Choose a citation format and an optional bibliography for each project.
+settings-project = Project
 settings-project-add = Create Project
 settings-project-name = Project Name
 settings-project-format = Citation Format
 settings-project-bibliography = Bibliography
-settings-project-append-bibliography = Add cited references to the bibliography
+settings-project-append-bibliography = Add references to the bibliography
 settings-project-choose-bibliography = Choose BibTeX File…
 settings-project-clear-bibliography = Clear Bibliography
 settings-project-remove = Remove Project
@@ -607,6 +606,7 @@ settings-project-save = Save Project
 settings-project-none = No Project
 settings-online-actions-help = Only selected services receive an identifier, link, or search phrase when you ask.
 settings-online-actions-words = privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive
+settings-online = Online
 settings-online-services = Online services
 settings-online-services-line = Ibis sends data only to the services that are on.
 settings-online-services-help = Ibis sends data only to the services that are on, and only when you look up, check or add a reference. With Online actions on, a link to software or media is looked up where it lives: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify or Apple Podcasts.
@@ -1543,11 +1543,6 @@ library-references =
         [one] { $count } reference
        *[other] { $count } references
     }
-library-skipped =
-    { $count ->
-        [one] { $count } entry skipped
-       *[other] { $count } entries skipped
-    }
 # Short word for a CSL item type, read by screen readers; other types say none.
 row-item-type =
     { $type ->
@@ -1914,8 +1909,10 @@ home-checked =
        *[other] {" · "}{ $findings } need attention
     }
 home-local-check = Checked offline. Turn on Online actions to check links and DOIs too.
+home-local-first = Checked offline. Choose { home-check-document } to check links and DOIs too.
 home-incomplete-check = Part of the document couldn’t be checked.
 home-check-marker = Unreadable citation marker
+home-check-field = Citation with damaged details. Insert it again
 home-check-missing = { $key } isn’t in your library
 home-check-hint = { $finding }. { $hint }
 home-check-near = Did you mean { $keys }?
@@ -2101,6 +2098,7 @@ home-finished =
 home-finish-left = Review the markers left outside the document body.
 home-finish-markers = Review the marked citations before making a static copy.
 home-finish-no-markers = This document has no citation markers to finish.
+home-finish-live = Word or Writer already keeps citations of this document up to date. Add its reference list there. A copy made here would leave those citations out of the list.
 home-finish-style = This style couldn’t write a static copy of these citations.
 home-finish-destination = Choose a new file of the same kind as the original document.
 home-no-citations = Recent citations will appear here after you cite.
@@ -2216,7 +2214,7 @@ mcp-strict-help = Refuse losses, refusals or source problems.
 mcp-citation-hidden = This citation contains hidden characters and can’t be returned unchanged. Ask the user to fix the source or choose another output.
 mcp-add-instructions = Use add_reference to propose a new reference. Every addition needs the user's confirmation in Ibis.
 mcp-add-description = Propose a new reference by DOI, arXiv ID, ISBN, PubMed ID or CSL-JSON fields. Even a catalog match waits for confirmation in Ibis. Existing references never change.
-mcp-append-description = Propose a reference for a saved project's append-enabled .bib file. Use the exact project name and a ref from search. The user confirms in Ibis.
+mcp-append-description = Propose a reference for a saved project's .bib file, unless its owner turned additions off. Use the exact project name and a ref from search. The user confirms in Ibis.
 mcp-duplicate-id = Duplicate request id
 mcp-cite-description = Cite refs from search, in order, with optional locators. Use the returned text unchanged and tell the user about notices, losses and warnings.
 
@@ -2678,7 +2676,13 @@ cli-project-key-missing = Missing from { $name }
 cli-project-key-unchecked = Couldn’t check { $name }
 cli-project-key-repeated = Key appears more than once (lines { $lines })
 cli-check-summary = Citations read: { $citations }. Keys: { $keys }. Problems: { $problems }.
+document-unmatched =
+    { $more ->
+        [0] Ibis couldn’t match these references and kept their saved details: { $titles }.
+       *[other] Ibis couldn’t match these references and kept their saved details: { $titles } and { $more } more.
+    }
 cli-check-markers-pandoc = Read Pandoc citation markers such as [@key, p. 12].
+cli-check-markers-office = Read live citations, and Pandoc citation markers such as [@key, p. 12].
 cli-check-markers-latex = Read LaTeX citation commands such as \cite.
 cli-check-markers-typst = Read Typst citation markers such as @key.
 cli-check-incomplete = Part of the manuscript wasn’t read, so this check doesn’t pass.
@@ -2697,8 +2701,9 @@ cli-check-without-key = A citation part has no key
 cli-check-two-keys = Two keys with no ; between them
 cli-check-locator = The braces hold something that isn’t a locator
 cli-check-scan = The Zotero Scan marker has an invalid item identifier or affix
+cli-check-field = The details of a citation Word or Writer keeps up to date are damaged. Insert it again
 cli-check-too-long = Reading stopped here: the text is too large or too tangled to read whole
-cli-check-missing = No open library has this key
+cli-check-missing = No open library has this reference
 cli-authorities-cases = Cases
 cli-authorities-statutes = Statutes
 cli-authorities-other = Other Authorities
@@ -3310,7 +3315,6 @@ settings-doi-lookup = Look Up
 settings-doi-enable = Allow online lookups in Settings to cite by DOI.
 ai-apps-reveal-config = Reveal Config
 ai-apps-search-and-cite = Search and cite
-settings-project-append = Allow additions to this project’s bibliography
 ai-add-setting = Add references
 ai-add-setting-line = Ibis asks you to confirm each reference before adding it.
 ai-add-verified = The catalog matched this identifier.
@@ -3683,7 +3687,6 @@ word-pane-adopt-confirm = Use Ibis
 word-pane-refusal-zotero-confirmation = Zotero manages these citations. Choose Refresh Citations in Ibis to switch.
 word-pane-refresh-library = Refresh from Current Library
 word-pane-delay-updates = Delay other updates until Refresh
-word-pane-embedded-kept = Ibis couldn’t match some references and kept their saved details.
 word-pane-edit-bibliography = Edit Bibliography
 word-pane-entry-text = Replacement entry
 word-pane-omit-entry = Omit Entry

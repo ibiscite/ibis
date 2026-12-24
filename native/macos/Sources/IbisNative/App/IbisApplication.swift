@@ -963,9 +963,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         case let .undoProjectAppend(append):
             Task {
                 do {
-                    let result = try await engine.requestPickerProjectUndo(.init(language: PickerWords.language, project: append.project, token: append.token))
+                    let result = try await engine.requestPickerProjectUndo(.init(append: append, language: PickerWords.language))
                     NoticeHUD.shared.show(result.message)
-                    if statusMenu.projectAppend == append { statusMenu.projectAppend = nil }
+                    if result.undone, statusMenu.projectAppend == append { statusMenu.projectAppend = nil }
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }
         case .allowPaste:

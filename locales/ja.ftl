@@ -44,6 +44,8 @@ reason-online-only-file = ファイルはオンラインでのみ利用できま
     .app = このコンピュータにダウンロードしてから、もう一度お試しください。
 reason-file-changing = ライブラリファイルを保存中です。
     .app = 保存が終わってから、もう一度お試しください。
+reason-pdf-changed = このPDFは開いた後に変更されたため、Ibisは何も保存もコピーもしていません。閉じてから開き直してください。
+reason-project-name = この名前は別のプロジェクトで使われているか、空または長すぎます。別の名前を選んでください。
 reason-highlight-changed = このメモは別のウインドウまたはアプリで変更されたため、Ibisは何も置き換えていません。
     .app = 内容を確認してから、もう一度変更してください。
 reason-file-permission = Ibisにはライブラリファイルを開く権限がありません。
@@ -246,10 +248,8 @@ refusal-already-in-library = { reason-addition-duplicate }
 refusal-not-open = ライブラリはIbisに開いていません。
     .app = 提案のライブラリをIbisで開き、もう一度お試しください。
 refusal-changed = { reason-addition-changed }
-    .app = { -proposal-ask-again }
 refusal-folder-changed = IbisでPDFを登録している間に、PDFのフォルダまたはその文献リストが変更されました。コマンドをもう一度実行してください。
 refusal-key-taken = 別の項目がこの引用キーを使用しています。書き込みは行われませんでした。
-    .app = { -proposal-ask-again }
 refusal-damaged = ファイル内に読み込めない項目があるため、ファイルは変更されませんでした。
     .app = ライブラリ内に形式が正しくない項目がないか確認してください。
 refusal-string-conflict = 同じ @stringが2つのファイルで異なる内容として定義されています。Ibisはファイルを結合しませんでした。
@@ -272,8 +272,8 @@ refusal-lookup-off = オンライン操作はオフになっているため、Ib
 refusal-lookup-not-found = この識別子に一致するカタログのレコードがありません。
 refusal-lookup-unavailable = { reason-online-service }
 refusal-zotero-read-only = このZoteroグループは読み取り専用です。「マイライブラリ」または編集権限のあるグループを選択してください。
-refusal-link-moved = 選んだファイルが移動したか、リンク経由になったため、何も書き込みませんでした。今ある場所でもう一度選んでください。
-    .app = ファイルを選び直してください。プロジェクトの場合は、「設定」＞「{ settings-projects }」で選び直すか、そこで追加の許可をオフにしてからオンに戻してください。
+refusal-link-moved = 選んだファイルが移動したか、リンク経由になったため、何も書き込みませんでした。
+    .app = ファイルを選び直してください。プロジェクトの場合は、「設定」＞「{ settings-projects }」で選び直してください。
 refusal-kept-by-better-bibtex = このファイルはBetter BibTeXがZoteroから書き出して更新するため、Ibisでは変更しません。
     .app = Zoteroで変更するか、Ibisだけが更新する .bib ファイルを選択してください。
 
@@ -434,11 +434,12 @@ settings-library-not-opened = ピッカーを開くと読み込まれます
 settings-online-actions = オンライン操作
 settings-projects = プロジェクト
 settings-projects-line = プロジェクトごとに引用形式を選び、必要に応じて文献リストも指定します。
+settings-project = プロジェクト
 settings-project-add = プロジェクトを作成
 settings-project-name = プロジェクト名
 settings-project-format = 引用形式
 settings-project-bibliography = 文献リスト
-settings-project-append-bibliography = 引用した参考文献を文献リストに追加
+settings-project-append-bibliography = 参考文献を文献リストに追加
 settings-project-choose-bibliography = BibTeXファイルを選択…
 settings-project-clear-bibliography = 文献リストを解除
 settings-project-remove = プロジェクトを削除
@@ -446,6 +447,7 @@ settings-project-save = プロジェクトを保存
 settings-project-none = プロジェクトなし
 settings-online-actions-help = 検索を依頼したときに、選択したサービスだけが識別子、リンク、または検索語句を受け取ります。
 settings-online-actions-words = プライバシー インターネット ネットワーク PubMed Crossref OpenAlex Wayback 撤回 照会 リンク 確認 アーカイブ
+settings-online = オンライン
 settings-online-services = オンラインサービス
 settings-online-services-line = Ibisは、オンになっているサービスにのみデータを送信します。
 settings-online-services-words = プライバシー インターネット ネットワーク サービス Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback アーカイブ Unpaywall ORCID メール オープンアクセス PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify ソフトウェア ポッドキャスト
@@ -1115,10 +1117,6 @@ library-references =
     { $count ->
        *[other] 参考文献 { $count } 件
     }
-library-skipped =
-    { $count ->
-       *[other] { $count } 件をスキップ
-    }
 # Short word for a CSL item type, read by screen readers; other types say none.
 row-item-type =
     { $type ->
@@ -1401,8 +1399,10 @@ home-checked =
        *[other] {" · "}要確認 { $findings } 件
     }
 home-local-check = オフラインで確認しました。リンクとDOIも確認するには、オンライン操作をオンにしてください。
+home-local-first = オフラインで確認しました。リンクとDOIも確認するには、「{ home-check-document }」を選んでください。
 home-incomplete-check = 書類の一部を確認できませんでした。
 home-check-marker = 読み取れない引用マーカー
+home-check-field = 情報が壊れた引用です。挿入し直してください
 home-check-missing = ライブラリに{ $key }がありません。
 home-check-ambiguous = { $key }に一致する参考文献が複数あります。
 home-check-damaged = { $key }の項目を読み込めません。
@@ -1513,6 +1513,7 @@ home-finished =
 home-finish-left = 書類本文の外に残っているマーカーを確認してください。
 home-finish-markers = 自動更新しないコピーを作成する前に、マーカーが付いた引用を確認してください。
 home-finish-no-markers = この書類には変換できる引用マーカーがありません。
+home-finish-live = この書類の引用はWordまたはWriterがすでに更新しています。文献リストもそちらで追加してください。ここで作るコピーのリストには、それらの引用が入りません。
 home-finish-style = このスタイルでは、これらの引用の自動更新しないコピーを作成できませんでした。
 home-finish-destination = 元の書類と同じ形式で、新しいファイルを指定してください。
 home-no-citations = 参考文献を引用すると、最近の引用がここに表示されます。
@@ -2182,7 +2183,6 @@ settings-doi-lookup = 照会
 settings-doi-enable = DOIで引用するには、「設定」でオンライン照会を許可してください。
 ai-apps-reveal-config = 設定ファイルを表示
 ai-apps-search-and-cite = 検索と引用
-settings-project-append = このプロジェクトの文献リストへの追加を許可
 ai-add-setting = 参考文献を追加
 ai-add-setting-line = Ibis は参考文献を追加するたびに確認を求めます。
 ai-add-verified = この識別子に一致する文献がカタログに見つかりました。
@@ -2501,7 +2501,6 @@ word-pane-save = 保存
 word-pane-bibliography = 文献リストを挿入
 word-pane-refresh-library = 現在のライブラリから更新
 word-pane-delay-updates = ほかの変更は更新時に反映
-word-pane-embedded-kept = 一致しない文献は保存済みの情報を保持しました。
 word-pane-edit-bibliography = 参考文献一覧を編集
 word-pane-entry-text = 置き換える文献のテキスト
 word-pane-omit-entry = 項目を除外
@@ -3150,7 +3149,7 @@ mcp-strict-help = 欠落、拒否、出典の問題があれば処理を拒否�
 mcp-citation-hidden = 引用に非表示文字があり、そのまま返せません。出典の修正または別の出力の選択をユーザーに依頼してください。
 mcp-add-instructions = 新しい参考文献の提案には add_reference を使います。追加するたびに、ユーザーが Ibis で確認する必要があります。
 mcp-add-description = DOI、arXiv ID、ISBN、PubMed ID または CSL-JSON のフィールドを使って、新しい参考文献を提案します。カタログと一致しても、Ibis での確認を待ちます。既存の参考文献は変更されません。
-mcp-append-description = 追記を許可した保存済みプロジェクトの .bib ファイルに追加する文献を提案します。正確なプロジェクト名と検索結果の ref を使ってください。ユーザーが Ibis で確認します。
+mcp-append-description = 保存済みプロジェクトの .bib ファイルに追加する文献を提案します。所有者が追加をオフにしたプロジェクトには使えません。正確なプロジェクト名と検索結果の ref を使ってください。ユーザーが Ibis で確認します。
 mcp-duplicate-id = リクエスト ID が重複しています
 mcp-cite-description = 検索結果のrefを順に引用します。位置指定は任意です。返されたテキストを変更せずに使い、通知、欠落、警告をユーザーに伝えてください。
 mcp-error-arguments = argumentsにはオブジェクトが必要です。
@@ -3423,7 +3422,13 @@ cli-project-key-missing = { $name } にありません
 cli-project-key-unchecked = { $name } を確認できません
 cli-project-key-repeated = キーが重複しています（{ $lines } 行目）
 cli-check-summary = 読み取った引用：{ $citations }。キー：{ $keys }。問題：{ $problems }。
+document-unmatched =
+    { $more ->
+        [0] 次の文献は一致するものが見つからなかったため、保存済みの情報を残しました：{ $titles }
+       *[other] 次の文献は一致するものが見つからなかったため、保存済みの情報を残しました：{ $titles }、ほか{ $more }件
+    }
 cli-check-markers-pandoc = [@key, p. 12] などのPandoc引用マーカーを読み取ります。
+cli-check-markers-office = 更新できる引用と、[@key, p. 12] などのPandoc引用マーカーを読み取ります。
 cli-check-markers-latex = \cite などのLaTeX引用コマンドを読み取ります。
 cli-check-markers-typst = @key などのTypst引用マーカーを読み取ります。
 cli-check-incomplete = 原稿の一部を読み取れず、チェックに合格しませんでした。
@@ -3442,8 +3447,9 @@ cli-check-without-key = 引用の一部にキーがありません
 cli-check-two-keys = 2つのキーの間に ; がありません
 cli-check-locator = 波かっこ内が位置指定ではありません
 cli-check-scan = Zotero Scanマーカーの項目IDまたは接辞が無効です
+cli-check-field = WordまたはWriterが更新する引用の情報が壊れています。挿入し直してください
 cli-check-too-long = テキストが長すぎるか複雑なためここで読み取りを停止しました
-cli-check-missing = 開いているライブラリにこのキーがありません
+cli-check-missing = 開いているライブラリにこの文献がありません
 cli-authorities-cases = 判例
 cli-authorities-statutes = 法律
 cli-authorities-other = その他の法的根拠

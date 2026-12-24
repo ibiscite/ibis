@@ -448,8 +448,7 @@ impl Stream {
         append: &ibis_core::contract::picker::ProjectAppendUndo,
     ) -> io::Result<ibis_core::contract::picker::ProjectUndoResult> {
         self.request_picker_project_undo(&ibis_core::contract::picker::ProjectUndoRequest {
-            project: append.project.clone(),
-            token: append.token.clone(),
+            append: append.clone(),
             language: catalogue::language(),
         })
     }

@@ -150,7 +150,7 @@ def edit(command, *args):
     elif done.get("outdated"):
         say(WORDS["library-kept"])
     elif done.get("unresolved"):
-        say(WORDS["embedded-kept"])
+        say(done["unresolved"])
     elif done.get("held") and (once(document, "kept-held") or command != "insert"):
         say(WORDS["kept-held"])
     elif done.get("edited") and command == "refresh":

@@ -51,6 +51,8 @@ reason-online-only-file = El archivo solo está disponible en línea.
     .app = Descárgalo en este equipo e inténtalo de nuevo.
 reason-file-changing = El archivo de la biblioteca aún se está guardando.
     .app = Vuelve a intentarlo cuando termine de guardarse el archivo.
+reason-pdf-changed = El PDF cambió después de abrirlo, así que Ibis no guardó ni copió nada. Ciérralo y vuelve a abrirlo.
+reason-project-name = Otro proyecto tiene este nombre, o el nombre está vacío o es demasiado largo. Elige otro nombre.
 reason-highlight-changed = Esta nota se cambió en otra ventana o aplicación, así que Ibis no reemplazó nada.
     .app = Vuelve a revisarla y luego haz tu cambio.
 reason-file-permission = Ibis no tiene permiso para abrir el archivo de la biblioteca.
@@ -253,10 +255,8 @@ refusal-already-in-library = { reason-addition-duplicate }
 refusal-not-open = La biblioteca no está abierta en Ibis.
     .app = Abre la biblioteca de la propuesta en Ibis y vuelve a intentarlo.
 refusal-changed = { reason-addition-changed }
-    .app = { -proposal-ask-again }
 refusal-folder-changed = La carpeta de PDF o su bibliografía han cambiado mientras Ibis registraba los PDF. Vuelve a ejecutar el comando.
 refusal-key-taken = Otra entrada ya usa esta clave de cita. No se han guardado cambios.
-    .app = { -proposal-ask-again }
 refusal-damaged = Ibis conserva el archivo intacto porque no puede leer alguna de sus entradas.
     .app = Consulta la biblioteca en busca de entradas con formato incorrecto.
 refusal-string-conflict = Ambos archivos definen la misma @string de manera diferente, por lo que Ibis no los fusiona.
@@ -279,8 +279,8 @@ refusal-lookup-off = Las acciones en línea están desactivadas, por lo que Ibis
 refusal-lookup-not-found = Ningún registro de catálogo coincide con este identificador.
 refusal-lookup-unavailable = { reason-online-service }
 refusal-zotero-read-only = Solo tienes permiso de lectura en este grupo de Zotero. Elige «Mi biblioteca» o un grupo que puedas editar.
-refusal-link-moved = El archivo que elegiste se movió o ahora se llega a él por un enlace, así que no se escribió nada. Elígelo de nuevo donde está ahora.
-    .app = Vuelve a elegir el archivo. Si es de un proyecto, hazlo en Ajustes → { settings-projects }, o desactiva y vuelve a activar allí las adiciones.
+refusal-link-moved = El archivo que elegiste se movió o ahora está detrás de un enlace, así que no se escribió nada.
+    .app = Vuelve a elegir el archivo. Si es de un proyecto, hazlo en Ajustes → { settings-projects }.
 refusal-kept-by-better-bibtex = Better BibTeX reescribe este archivo de Zotero, por lo que Ibis no lo cambia.
     .app = Haz el cambio en Zotero o elige un archivo .bib en el que solo escriba Ibis.
 
@@ -443,11 +443,12 @@ settings-library-not-opened = Se abre con el selector.
 settings-online-actions = Acciones en línea
 settings-projects = Proyectos
 settings-projects-line = Elige un formato de cita y una bibliografía opcional para cada proyecto.
+settings-project = Proyecto
 settings-project-add = Crear proyecto
 settings-project-name = Nombre del proyecto
 settings-project-format = Formato de cita
 settings-project-bibliography = Bibliografía
-settings-project-append-bibliography = Añadir las referencias citadas a la bibliografía
+settings-project-append-bibliography = Añadir referencias a la bibliografía
 settings-project-choose-bibliography = Elegir archivo BibTeX…
 settings-project-clear-bibliography = Quitar la bibliografía
 settings-project-remove = Quitar proyecto
@@ -455,6 +456,7 @@ settings-project-save = Guardar proyecto
 settings-project-none = Sin proyecto
 settings-online-actions-help = Cuando solicitas una consulta, solo los servicios que has seleccionado reciben un identificador, un enlace o una frase de búsqueda.
 settings-online-actions-words = privacidad internet red PubMed Crossref OpenAlex Wayback retractación buscar comprobar enlaces archivar
+settings-online = En línea
 settings-online-services = Servicios en línea
 settings-online-services-line = Ibis solo envía datos a los servicios activados.
 settings-online-services-words = privacidad internet red servicios Crossref DataCite PubMed arXiv Open Library OpenAlex Internet Archive Wayback Unpaywall ORCID acceso abierto correo electrónico PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify software pódcast
@@ -1132,12 +1134,6 @@ library-references =
         [many] { $count } referencias
        *[other] { $count } referencias
     }
-library-skipped =
-    { $count ->
-        [one] { $count } entrada omitida
-        [many] { $count } entradas omitidas
-       *[other] { $count } entradas omitidas
-    }
 # Short word for a CSL item type, read by screen readers; other types say none.
 row-item-type =
     { $type ->
@@ -1434,8 +1430,10 @@ home-checked =
        *[other] {" · "}{ $findings } requieren atención
     }
 home-local-check = Comprobado sin conexión. Activa «Acciones en línea» para verificar también los enlaces y los DOI.
+home-local-first = Comprobado sin conexión. Elige «{ home-check-document }» para verificar también los enlaces y los DOI.
 home-incomplete-check = No se pudo comprobar parte del documento.
 home-check-marker = Marcador de cita ilegible
+home-check-field = Cita con datos dañados. Vuelve a insertarla
 home-check-missing = { $key } no está en tu biblioteca
 home-check-ambiguous = { $key } coincide con más de una referencia
 home-check-damaged = La entrada para { $key } no se puede leer
@@ -1556,6 +1554,7 @@ home-finished =
 home-finish-left = Revisa los marcadores que quedan fuera del cuerpo del documento.
 home-finish-markers = Revisa las citas marcadas antes de realizar una copia estática.
 home-finish-no-markers = El documento no contiene marcadores de cita que se puedan convertir.
+home-finish-live = Word o Writer ya mantiene actualizadas las citas de este documento. Añade allí la bibliografía. Una copia hecha aquí dejaría esas citas fuera de la lista.
 home-finish-style = No se pudo crear una copia estática de estas citas con este estilo.
 home-finish-destination = Elige un nuevo archivo del mismo tipo que el documento original.
 home-no-citations = Cuando cites una referencia, aparecerá aquí.
@@ -2233,7 +2232,6 @@ settings-doi-lookup = Buscar
 settings-doi-enable = Activa las búsquedas en línea en Ajustes para citar por DOI.
 ai-apps-reveal-config = Mostrar archivo de configuración
 ai-apps-search-and-cite = Buscar y citar
-settings-project-append = Permitir que se añadan referencias a la bibliografía de este proyecto
 ai-add-setting = Añadir referencias
 ai-add-setting-line = Ibis te pide confirmación antes de añadir cada referencia.
 ai-add-verified = El catálogo encontró una coincidencia para este identificador.
@@ -2566,7 +2564,6 @@ word-pane-save = Guardar
 word-pane-bibliography = Insertar bibliografía
 word-pane-refresh-library = Actualizar desde la biblioteca actual
 word-pane-delay-updates = Posponer los demás cambios hasta actualizar
-word-pane-embedded-kept = No se encontraron algunas referencias. Se conservaron sus datos guardados.
 word-pane-edit-bibliography = Editar bibliografía
 word-pane-entry-text = Texto de reemplazo
 word-pane-omit-entry = Omitir entrada
@@ -3243,7 +3240,7 @@ mcp-strict-help = Rechaza si hay pérdidas, rechazos o problemas con las fuentes
 mcp-citation-hidden = La cita contiene caracteres ocultos y no se puede devolver intacta. Pide al usuario que corrija la fuente o elija otra salida.
 mcp-add-instructions = Usa add_reference para proponer una referencia nueva. El usuario debe confirmar cada incorporación en Ibis.
 mcp-add-description = Propón una referencia nueva con un DOI, un ID de arXiv, un ISBN, un ID de PubMed o campos CSL-JSON. Incluso si hay una coincidencia en el catálogo, se requiere confirmación en Ibis. Las referencias existentes no cambian.
-mcp-append-description = Propón una referencia para el archivo .bib de un proyecto guardado que permita añadir referencias. Usa el nombre exacto del proyecto y un ref de la búsqueda. El usuario confirma en Ibis.
+mcp-append-description = Propón una referencia para el archivo .bib de un proyecto guardado, salvo que su dueño haya desactivado las adiciones. Usa el nombre exacto del proyecto y un ref de la búsqueda. El usuario confirma en Ibis.
 mcp-duplicate-id = ID de solicitud duplicado
 mcp-cite-description = Cita los ref de la búsqueda en orden, con localizadores opcionales. Usa el texto devuelto sin cambios e informa al usuario de avisos, pérdidas y advertencias.
 mcp-error-arguments = arguments debe ser un objeto.
@@ -3516,7 +3513,13 @@ cli-project-key-missing = Falta en { $name }
 cli-project-key-unchecked = No se pudo comprobar { $name }
 cli-project-key-repeated = Clave repetida (líneas { $lines })
 cli-check-summary = Citas leídas: { $citations }. Claves: { $keys }. Problemas: { $problems }.
+document-unmatched =
+    { $more ->
+        [0] No se encontraron estas referencias. Se conservaron sus datos guardados: { $titles }.
+       *[other] No se encontraron estas referencias. Se conservaron sus datos guardados: { $titles } y { $more } más.
+    }
 cli-check-markers-pandoc = Leer marcadores de cita de Pandoc como [@key, p. 12].
+cli-check-markers-office = Leer citas activas y marcadores de cita de Pandoc como [@key, p. 12].
 cli-check-markers-latex = Leer comandos de cita de LaTeX como \cite.
 cli-check-markers-typst = Leer marcadores de cita de Typst como @key.
 cli-check-incomplete = No se leyó parte del manuscrito, por lo que no pasa la comprobación.
@@ -3535,8 +3538,9 @@ cli-check-without-key = Falta la clave en una parte de la cita
 cli-check-two-keys = Dos claves sin ; entre ellas
 cli-check-locator = El contenido de las llaves no es un localizador
 cli-check-scan = El marcador de Zotero Scan tiene un identificador o afijo no válido
+cli-check-field = Los datos de una cita que Word o Writer mantiene actualizada están dañados. Vuelve a insertarla
 cli-check-too-long = La lectura se detuvo aquí por el tamaño o la complejidad del texto
-cli-check-missing = Ninguna biblioteca abierta contiene esta clave
+cli-check-missing = Ninguna biblioteca abierta contiene esta referencia
 cli-authorities-cases = Jurisprudencia
 cli-authorities-statutes = Leyes
 cli-authorities-other = Otras fuentes jurídicas

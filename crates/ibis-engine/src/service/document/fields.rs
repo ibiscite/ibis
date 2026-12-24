@@ -350,9 +350,10 @@ pub struct FieldsAnswer {
     pub edits: Vec<FieldEdit>,
     /// Fields left as they are, and why.
     pub kept: Vec<KeptField>,
-    /// Field IDs and zero-based citation positions kept on embedded data.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub unresolved: BTreeMap<String, Vec<usize>>,
+    /// Names the references the library did not match, which keep the details
+    /// the document carries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unresolved: Option<String>,
     /// Fields whose page or other locator this style does not print. The
     /// field keeps it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -689,7 +690,7 @@ fn refresh(
     let numbers = numbers_after(&request.fields, places, &steps);
 
     let current = request.current_library.then(|| engine.state()).transpose()?;
-    let mut unresolved = BTreeMap::<String, Vec<usize>>::new();
+    let mut unresolved: BTreeMap<String, String> = BTreeMap::new();
     let mut redirects = BTreeMap::new();
     let library = LibraryId::digest(b"references a document carries");
     let mut works = Works::new(
@@ -751,7 +752,7 @@ fn refresh(
         if list.is_empty() {
             return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
         }
-        for (index, entry) in list.iter_mut().enumerate() {
+        for entry in list.iter_mut() {
             let Some(mut uri) = first_uri(entry) else {
                 return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
             };
@@ -762,15 +763,11 @@ fn refresh(
                         FieldsResult::Refused(refusal) => Err(refusal),
                     });
                 }
-                if let Some((record, linked)) = state.document_record(&uri)
-                    && entry.get("uris").and_then(Value::as_array).is_none_or(|uris| {
-                        uris.iter().all(|u| {
-                            u.as_str()
-                                .and_then(|s| state.document_record(s))
-                                .is_some_and(|(r, _)| r.id == record.id)
-                        })
-                    })
-                {
+                let uris = entry.get("uris").and_then(Value::as_array);
+                let uris = uris.map_or(vec![uri.as_str()], |uris| {
+                    uris.iter().filter_map(Value::as_str).collect()
+                });
+                if let Ok((record, linked)) = state.cited_work(uris) {
                     let (live, mut data) = field_record(record)?;
                     if linked {
                         // A link is not a merge. Keep the source identity usable
@@ -788,7 +785,10 @@ fn refresh(
                     }
                     entry["itemData"] = Value::Object(data);
                 } else {
-                    unresolved.entry(field.id.clone()).or_default().push(index);
+                    let title = entry["itemData"]["title"].as_str().map(str::trim);
+                    let name = title.filter(|title| !title.is_empty()).unwrap_or(&field.text);
+                    let name = name.to_owned();
+                    unresolved.entry(uri.clone()).or_insert(name);
                 }
             }
             let Some((cite, work)) = read_cite(entry, &uri, &library, &mut works, &fresh) else {
@@ -1141,12 +1141,24 @@ fn refresh(
         steps,
         edits,
         kept,
-        unresolved,
+        unresolved: unmatched(unresolved.into_values().collect()),
         unprinted,
         damaged: Vec::new(),
         outdated: false,
         entries,
     }))
+}
+
+/// Names the first few of the references no library matched, and counts the rest.
+fn unmatched(mut names: Vec<String>) -> Option<String> {
+    const NAMED: usize = 5;
+    names.sort();
+    let (named, rest) = names.split_at(names.len().min(NAMED));
+    let titles = named.join("; ");
+    if titles.is_empty() {
+        return None;
+    }
+    crate::catalogue::counted("document-unmatched", &[("titles", &titles)], &[("more", rest.len())])
 }
 
 /// What a style's list of references is usually called: Works Cited for MLA,
@@ -1337,12 +1349,38 @@ fn field_item(
 }
 
 impl super::State {
+    /// The one reference every known address of a cited work leads to, and
+    /// whether the document keeps those addresses, as another reader needs them.
+    pub(super) fn cited_work<'a>(
+        &self,
+        uris: impl IntoIterator<Item = &'a str>,
+    ) -> Result<(&ibis_core::contract::Record, bool), super::Problem> {
+        let mut found: Option<&ibis_core::contract::Record> = None;
+        let mut keep = false;
+        for uri in uris {
+            let Some((record, linked)) = self.document_record(uri) else {
+                keep = true;
+                continue;
+            };
+            if found.replace(record).is_some_and(|other| other.id != record.id) {
+                return Err(super::Problem::Ambiguous);
+            }
+            keep |= linked;
+        }
+        Ok((found.ok_or(super::Problem::Missing)?, keep))
+    }
+
     /// Resolve against one publication, including the source handles of
-    /// actively linked records. Never look up a citation key or a title.
+    /// actively linked records and Zotero's own item addresses. Never look up
+    /// a citation key or a title.
     fn document_record(&self, uri: &str) -> Option<(&ibis_core::contract::Record, bool)> {
         let snapshot = self.index.snapshot();
         if let Some(record) = snapshot.cited_record(uri) {
             return Some((record, false));
+        }
+        if let Some((origin, key)) = ibis_core::zotero::item_uri(uri) {
+            let found = super::zotero_item(self, origin, key).ok()?;
+            return Some((found.object.as_record()?, true));
         }
         let source = format!("id:{}", uri.strip_prefix("urn:ibis:")?);
         let local = self.desktop_refs.get(&source)?;
@@ -1403,7 +1441,7 @@ fn read_locator(entry: &Map<String, Value>) -> Option<Option<Locator>> {
     };
     let term = match entry.get("label") {
         None => LocatorTerm::Page,
-        Some(label) => label_term(label.as_str()?)?,
+        Some(label) => LocatorTerm::labelled(label.as_str()?)?,
     };
     Some(Some(Locator { term, value }))
 }
@@ -1549,10 +1587,6 @@ fn label_name(term: LocatorTerm) -> String {
             .and_then(|value| value.as_str().map(str::to_owned))
             .unwrap_or_else(|| "page".into()),
     }
-}
-
-fn label_term(label: &str) -> Option<LocatorTerm> {
-    serde_json::from_value(Value::String(label.trim().replace(' ', "-"))).ok()
 }
 
 /// Runs as the RTF Zotero keeps in `formattedCitation`.

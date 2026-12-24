@@ -327,7 +327,6 @@ fn extension() -> Vec<u8> {
         ("adopt-zotero", "word-pane-adopt-zotero"),
         ("style", "word-pane-style"),
         ("step-refresh-library", "word-pane-refresh-library"),
-        ("embedded-kept", "word-pane-embedded-kept"),
         ("library-kept", "app-library-not-refreshed"),
         ("refusal-no-citations", "home-document-no-citations"),
         ("apply", "picker-apply"),

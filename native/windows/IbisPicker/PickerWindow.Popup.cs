@@ -629,7 +629,7 @@ public sealed partial class PickerWindow
                     RunTrayChange(async client =>
                     {
                         var result = await client.UndoProjectAppendAsync(append, closing.Token);
-                        if (notificationArea?.ProjectAppend == append)
+                        if (result.Undone && notificationArea?.ProjectAppend == append)
                             notificationArea.ProjectAppend = null;
                         return result.Message;
                     });

@@ -520,7 +520,6 @@ impl ScreenInput<'_> {
             tokens: Vec::new(),
             row_menus: Vec::new(),
             row_menu_target: self.reference.map(|row| row.id.clone()),
-            no_match_actions: Vec::new(),
             notice: None,
             enter_action,
             add_key: None,

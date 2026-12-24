@@ -403,9 +403,9 @@ pub(crate) enum Outcome {
         #[serde(skip_serializing_if = "is_zero")]
         held: usize,
         changed: usize,
-        /// Citations with a reference the current library does not have.
-        #[serde(skip_serializing_if = "is_zero")]
-        unresolved: usize,
+        /// Names the references the current library does not have.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        unresolved: Option<String>,
         /// The library could not be read, so the document kept its own details.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         outdated: bool,
@@ -648,7 +648,7 @@ pub(crate) fn carry(document: &mut dyn Document, app: FieldsApp) -> Result<Outco
         changed: 0,
         edited: 0,
         held: 0,
-        unresolved: 0,
+        unresolved: None,
         outdated: false,
         tracked: snapshot.tracked,
     })
@@ -699,7 +699,7 @@ fn store(
         edited: kept(KeptReason::Edited),
         held: kept(KeptReason::Held),
         changed: changed.len(),
-        unresolved: answer.unresolved.len(),
+        unresolved: answer.unresolved.clone(),
         outdated: answer.outdated,
         tracked: snapshot.tracked,
     })
