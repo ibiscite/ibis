@@ -320,6 +320,47 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.added.count == 2 }
     }
 
+    /// Sends the keys as a keyboard does: arrows carry the function and keypad flags.
+    @MainActor
+    func testArrowsAndDeleteWorkInCitationDetails() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: TestDefaults())
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
+        panel.summon()
+        defer { panel.dismiss(forDelivery: true) }
+        try await eventually { store.canRun(.deliver) && store.settled }
+        store.useFormatOnce("apa")
+        let first = try XCTUnwrap(store.highlight)
+        store.move(1)
+        try await eventually { store.settled && store.highlight != first }
+        let second = try XCTUnwrap(store.highlight)
+        store.toggle(first)
+        try await eventually { store.settled && store.added.count == 1 }
+        store.toggle(second)
+        try await eventually { store.settled && store.added.count == 2 }
+        store.openCitationDetails()
+        try await eventually { store.focusedReference != nil && panel.firstResponder !== panel }
+
+        func press(_ code: UInt16, _ character: String, _ flags: NSEvent.ModifierFlags = []) throws {
+            panel.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                windowNumber: panel.windowNumber, context: nil, characters: character,
+                charactersIgnoringModifiers: character, isARepeat: false, keyCode: code)))
+        }
+        let arrow: NSEvent.ModifierFlags = [.numericPad, .function]
+        let shown = store.citation.map(\.row.id)
+        try press(125, "\u{F701}", arrow)
+        try await eventually { store.focusedReference?.item == shown[1] }
+        try press(126, "\u{F700}", arrow.union(.option))
+        try await eventually { store.settled && store.citation.map(\.row.id) == [shown[1], shown[0]] }
+        try press(51, "\u{7F}")
+        try await eventually { store.settled && store.citation.map(\.row.id) == [shown[0]] }
+    }
+
     @MainActor
     func testShelfEditorFollowsTheRepeatedOccurrence() async throws {
         let fixture = try Fixture()
