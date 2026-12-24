@@ -38,7 +38,7 @@ use serde_json::Value;
 use thiserror::Error;
 
 use ibis_core::destination::System;
-use ibis_os::atomic_file::{AtomicFile, create_numbered, open_private, sync_directory};
+use ibis_os::atomic_file::{AtomicFile, create_numbered, lock_within, open_private, sync_directory};
 
 /// Version of the settings format this build reads and writes.
 pub const SCHEMA_VERSION: u32 = 2;
@@ -1169,8 +1169,12 @@ fn snapshot(path: &Path) -> Snapshot {
     read_regular_bytes(path).map_err(|error| error.kind())
 }
 
+/// A save flushes a few small files. A turn in [`Owner`] waits longer than this.
+const WRITER_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// One process owns the writer section, including direct saves outside a queue.
-/// Only another process can make the stable side-file lock refuse immediately.
+/// Another process saving waits its turn too, and only one that holds the lock
+/// for longer than [`WRITER_WAIT`], as a suspended one does, makes it refuse.
 /// The empty lock file stays in place: removing it would split the lock domain.
 pub(super) fn writer_lock(path: &Path) -> Result<WriterLock, SettingsError> {
     static WRITER: Mutex<()> = Mutex::new(());
@@ -1208,12 +1212,12 @@ pub(super) fn writer_lock(path: &Path) -> Result<WriterLock, SettingsError> {
         _ => {}
     }
     let file = open_private(&lock)?;
-    let acquired = file.try_lock();
+    let acquired = lock_within(&file, WRITER_WAIT);
     #[cfg(test)]
     writer_attempted();
-    acquired.map_err(|error| match error {
-        fs::TryLockError::WouldBlock => SettingsError::Busy,
-        fs::TryLockError::Error(error) => SettingsError::Unreadable(error),
+    acquired.map_err(|error| match error.kind() {
+        io::ErrorKind::WouldBlock => SettingsError::Busy,
+        _ => SettingsError::Unreadable(error),
     })?;
     HOLDING.set(true);
     Ok(WriterLock { file, _local: local })
