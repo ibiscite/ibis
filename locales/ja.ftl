@@ -1088,7 +1088,9 @@ picker-project-added =
         [0] 「{ $title }」を「{ $project }」の文献リストに追加しました。
        *[other] 「{ $title }」とほか{ $count }件を「{ $project }」の文献リストに追加しました。
     }
-picker-project-clash = 「{ $project }」の文献リストでは、本文中の{ $key }は「{ $title }」ではなく「{ $other }」を指しています。何も追加されませんでした。「{ $title }」に別の引用キーを付けてから、もう一度引用してください。
+picker-project-clash = 「{ $project }」の文献リストでは、本文中の{ $key }は「{ $title }」ではなく「{ $other }」を指しています。何も追加されませんでした。「{ $title }」に別の引用キーを付けてから、本文中の引用を置き換えてください。
+picker-project-unreadable = { $file }を読み込めません。ファイルが元の場所にあり、読み込めることを確認してください。
+picker-project-unwritable = { $file }に書き込めませんでした。ファイルが書き込み可能で、ディスクの空き容量があることを確認してください。
 picker-project-moved =
     { $count ->
         [0] 「{ $title }」を引用した後に「{ $project }」の文献リストが変更されたため、追加されませんでした。

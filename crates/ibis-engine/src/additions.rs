@@ -745,10 +745,13 @@ fn view(rows: &[Row], flying: &[DeliveryId], saved: Option<&Settings>, language:
                 Why::Trouble(Trouble::Problem(problem)) => {
                     let message = &problem.problem().info.message;
                     // Those fixes speak to an app that proposed the change.
-                    let why = if matches!(problem, WriteProblem::Changed | WriteProblem::KeyTaken) {
-                        catalogue::say(language, &message.id, &[])
-                    } else {
-                        catalogue::message_in(language, message, Audience::App)
+                    let file = path.as_deref().and_then(Path::file_name).unwrap_or_default();
+                    let named = |id| catalogue::say(language, id, &[("file", &file.to_string_lossy())]);
+                    let why = match problem {
+                        WriteProblem::Changed | WriteProblem::KeyTaken => catalogue::say(language, &message.id, &[]),
+                        WriteProblem::Unreadable | WriteProblem::TooLarge => named("picker-project-unreadable"),
+                        WriteProblem::NotWritten => named("picker-project-unwritable"),
+                        _ => catalogue::message_in(language, message, Audience::App),
                     };
                     let solve = match problem {
                         WriteProblem::KeyTaken => Some(OpenReference),

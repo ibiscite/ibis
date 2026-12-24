@@ -2042,7 +2042,8 @@ fn a_failed_addition_names_the_paper_and_one_press_tries_again() {
     std::fs::remove_file(&picker.bib).unwrap();
     picker.answer("written");
     let open = picker.open_reference();
-    names(&open, &["Invented Lantern", "Invented atlas"]);
+    names(&open, &["Invented Lantern", "Invented atlas", "project.bib"]);
+    assert!(!open["text"].as_str().unwrap().contains("library file"), "{open}");
     assert_eq!(decisions(&open), ["try-again", "dismiss"]);
     assert!(!picker.bib.exists());
     // The picker shows it too.
@@ -2132,6 +2133,7 @@ fn a_key_with_another_title_is_cited_and_then_warned_about() {
             &open,
             &["lantern", "Invented Lantern", "Quiet Harbor", "Invented atlas"],
         );
+        names(&open, &["replace the citation in your text"]);
         picker.decide(&open, "dismiss");
         picker.additions(|news| news["open"] == json!([]));
     }
