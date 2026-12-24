@@ -771,6 +771,9 @@ pub struct DeliveryReceipt {
     pub text: String,
     /// Routine confirmations stay in the app or use an accessibility announcement.
     pub needs_attention: bool,
+    /// Say `text` outside Ibis if the picker is closed when this arrives.
+    /// The text never holds the citation or a title.
+    pub say_outside: bool,
     /// Whether the shell should present the receipt.
     pub show: bool,
     /// The citation preview, when the receipt can include copied text.

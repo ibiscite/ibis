@@ -1712,13 +1712,13 @@ final class PickerStore: ObservableObject {
                         Self.showedAutomation = true
                         Self.openPrivacy("Privacy_Automation")
                     }
-                    if panel?.pickerIsOpen == false { didReceiveDelivery?(result.text, result.effect) }
+                    if result.sayOutside, panel?.pickerIsOpen == false { didReceiveDelivery?(result.text, result.effect) }
                     // The engine drops a preview whose write failed: fetch a new ticket for the next Return.
                     await refreshState(attempt)
                 } else {
                     let willReopen = reopen && panel?.pickerIsOpen == false
                     if !willReopen && result.show {
-                        if result.needsAttention {
+                        if result.sayOutside, panel?.pickerIsOpen != true {
                             didReceiveDelivery?(result.text, result.effect)
                         } else {
                             NoticeHUD.announce(result.text)

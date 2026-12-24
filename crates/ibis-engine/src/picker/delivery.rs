@@ -315,6 +315,7 @@ pub fn disconnected_receipt(effect: DeliveryEffect) -> DeliveryReceipt {
         text: words[key].clone(),
         show: true,
         needs_attention: true,
+        say_outside: true,
         copied_text: None,
         fix: None,
         counts_for_login: false,
@@ -537,6 +538,7 @@ pub(super) fn receipt(
     };
     DeliveryReceipt {
         needs_attention,
+        say_outside: show && needs_attention,
         effect,
         text,
         show,

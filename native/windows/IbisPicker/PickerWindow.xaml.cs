@@ -840,9 +840,10 @@ public sealed partial class PickerWindow : Window
                 ReopenPinnedPicker();
         }
 
-        // The engine publishes the outcome on the delivery stream. A hidden
-        // picker must never forward the citation or target to a tray balloon.
-        if (hidden && delivered is { Show: true, NeedsAttention: false } && !closing.IsCancellationRequested &&
+        // A closed picker says what still needs attention from its icon. The sentence never holds the citation.
+        if (delivered is { SayOutside: true } && !AppWindow.IsVisible && !closing.IsCancellationRequested)
+            notificationArea?.Notify(delivered.Text);
+        else if (hidden && delivered is { Show: true, NeedsAttention: false } && !closing.IsCancellationRequested &&
             (!AppWindow.IsVisible || delivered.Effect is not DeliveryEffectCopied))
         {
             FrameworkElementAutomationPeer.CreatePeerForElement(Status)?.RaiseNotificationEvent(

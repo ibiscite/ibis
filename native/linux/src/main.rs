@@ -82,6 +82,15 @@ fn timing_end(boundary: &str, started: Option<Instant>) {
     }
 }
 
+/// A desktop notification; the next one with the same `id` replaces it.
+fn notify(id: &str, text: &str) {
+    if let Some(app) = gio::Application::default() {
+        let notice = gio::Notification::new(&word("picker-native-app"));
+        notice.set_body(Some(text));
+        app.send_notification(Some(id), &notice);
+    }
+}
+
 fn word(id: &str) -> String {
     catalogue::text(id, None, &[]).unwrap_or_default()
 }
@@ -4320,7 +4329,9 @@ impl Picker {
                         if same_presentation && hid && reopen {
                             picker.reopen_pinned();
                         }
-                        if same_presentation && receipt.show {
+                        if receipt.say_outside && !picker.search.is_mapped() {
+                            notify("delivery", &receipt.text);
+                        } else if same_presentation && receipt.show {
                             if receipt.needs_attention {
                                 picker.receipt.show(&receipt.text, false);
                             } else if hid && !picker.keep_open.get() {
@@ -4336,10 +4347,11 @@ impl Picker {
                             picker.connection_lost(false);
                         }
                     } else {
-                        if same_presentation {
-                            picker
-                                .receipt
-                                .show(&ibis_engine::picker::disconnected_receipt(effect).text, true);
+                        let receipt = ibis_engine::picker::disconnected_receipt(effect);
+                        if receipt.say_outside && !picker.search.is_mapped() {
+                            notify("delivery", &receipt.text);
+                        } else if same_presentation {
+                            picker.receipt.show(&receipt.text, true);
                         }
                         picker.connection_lost(false);
                     }
@@ -4585,11 +4597,7 @@ impl Picker {
                             picker.open_editor(index, None);
                         }
                     } else if copying_recent {
-                        if let Some(app) = gio::Application::default() {
-                            let notice = gio::Notification::new(&word("picker-native-app"));
-                            notice.set_body(Some(&error.to_string()));
-                            app.send_notification(Some("copy-recent"), &notice);
-                        }
+                        notify("copy-recent", &error.to_string());
                         picker.enqueue(Input::ReadSettings);
                     } else if reading_settings {
                         if discovering && picker.offering_sources.replace(false) {

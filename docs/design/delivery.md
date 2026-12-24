@@ -69,6 +69,7 @@ The kinds of message, their order, words and rules are in
 
 - One notice shows at a time. Its time runs only while it can be seen, and it pauses on hover, focus or press.
 - A receipt lasts 3 seconds, Undo after a removal 6, and a remark 8. Resetting all settings can be undone for 8 seconds.
+- When a citation didn't go in and the picker has closed, the engine marks its answer (`say_outside`) and the app says the sentence outside: a quiet notification from the icon on Windows, a desktop notification on GNOME, the pill on the Mac. It never holds the citation or a title. A normal Return and Copy say nothing there.
 - An offer, such as opening at login or restarting to update, shows at most once per opening and never in two openings in a row.
 - A mouse action can teach its key, one tip per opening. A daily "Did you know?" tip shows in the empty picker. A tip retires after three showings, once used, or when dismissed.
 - Milestones, such as the 100th citation, use the same line when **Small surprises** is on.

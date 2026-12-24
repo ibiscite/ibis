@@ -229,7 +229,7 @@ export function csharpBindings(schemas, adjacent, actionIds) {
       "public sealed partial record DeliveryReceipt",
       "{",
       "    internal static DeliveryReceipt Disconnected(DeliveryEffect effect, bool held) =>",
-      "        new(false, effect, true, true, SettingsDeclaration.Text(effect switch",
+      "        new(false, effect, true, true, true, SettingsDeclaration.Text(effect switch",
       "        {",
       ...minimum.map(([{ outcome, send, copied, reason, uncertainty }, word]) => {
         const pattern = send ? ` { Send: DestinationSend.${pascal(send)}, Copied: ${copied} }` :
