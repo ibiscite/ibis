@@ -8,6 +8,7 @@
 #   scripts/dev.sh verify [BASE] [--dry-run]   run the checks that cover what changed
 #   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|release]
 #     Default: Rust format, Clippy and tests. Release compares Zotero Quick Copy.
+#   scripts/dev.sh library COUNT [OUT]        write a large invented .bib, messy like a real one
 #   scripts/dev.sh package [NOTICES [OUT]]    build and check packages in dist-local/VERSION
 #   scripts/dev.sh compare [OUT] [SHOTS_ROOT]  each system's shots side by side in one page
 # Screens land in OUT_DIR/{light,dark}-ID.png on Mac and
@@ -32,6 +33,7 @@ esac
 
 if [[ $command == package ]]; then exec bash scripts/package.sh "$system" "$@"; fi
 if [[ $command == verify ]]; then exec "${PYTHON:-python3}" scripts/verify.py "$@"; fi
+if [[ $command == library ]]; then exec "${PYTHON:-python3}" scripts/library.py "$@"; fi
 if [[ $command == compare ]]; then exec "${PYTHON:-python3}" scripts/compare-shots.py "$@"; fi
 library=fixtures/website/sample.bib
 
