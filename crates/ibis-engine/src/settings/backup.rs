@@ -496,6 +496,27 @@ pub fn plan(current: &Settings, backup: &Backup, exists: impl FnOnce(&Path) -> b
     }
     shortcuts.extend(backup.settings.shortcut.by_system().clone());
     restored.portable.shortcut = Shortcuts::from(shortcuts);
+    // So does each system with picker keys that the backup, made on another
+    // one, says nothing about.
+    let speaks_for = |system: &System| {
+        let mut keys = backup.settings.keys.values();
+        *system == backup.made_on || keys.any(|keys| keys.by_system().contains_key(system))
+    };
+    for (command, keys) in &current.portable.keys {
+        let mut merged = restored
+            .portable
+            .keys
+            .get(command)
+            .cloned()
+            .unwrap_or_default()
+            .by_system()
+            .clone();
+        let kept = keys.by_system().iter().filter(|(system, _)| !speaks_for(system));
+        merged.extend(kept.map(|(system, key)| (*system, key.clone())));
+        if !merged.is_empty() {
+            restored.portable.keys.insert(*command, Shortcuts::from(merged));
+        }
+    }
     if let Some(LibrarySetting::Bibtex(file)) = &restored.portable.library
         && restored.portable.library != current.portable.library
         && !exists(file)

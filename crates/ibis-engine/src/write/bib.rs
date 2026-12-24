@@ -8,7 +8,7 @@ use ibis_core::syntax::BibDialect;
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use serde_json::{Map, Value};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Read regular UTF-8 text within the library size bound, I/O pool and deadline.
 /// Refuse links: replacement would put a file where the link was.
@@ -45,7 +45,7 @@ pub(super) fn ours(file: &Path) -> Result<(), WriteProblem> {
 pub(super) fn check_write(target: &Target, text: &str, cancel: &Cancellation) -> Result<(), WriteProblem> {
     ours(&target.resolved)?;
     if std::fs::canonicalize(&target.path).ok().as_ref() != Some(&target.resolved) {
-        return Err(WriteProblem::NotOpen);
+        return Err(WriteProblem::LinkMoved);
     }
     if !read(&target.path).is_ok_and(|latest| latest == text) {
         return Err(WriteProblem::Changed);
@@ -121,10 +121,25 @@ pub(crate) fn replace(
     after: &str,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
-    let backup = store.replace_library(target, before.as_bytes(), after.as_bytes(), || {
+    let backup = store.replace_library(target, before.as_bytes(), after.as_bytes(), None, || {
         check_write(target, before, cancel)
     })?;
     Ok(token(&backup, before, after))
+}
+
+/// Put `before`, which `backup` holds, back in `target` for `current`.
+pub(super) fn put_back(
+    store: &Proposals,
+    target: &Target,
+    current: &str,
+    backup: &Path,
+    before: &str,
+    cancel: &Cancellation,
+) -> Result<(), WriteError> {
+    store.replace_library(target, current.as_bytes(), before.as_bytes(), Some(backup), || {
+        check_write(target, current, cancel)
+    })?;
+    Ok(())
 }
 
 /// The one undo of a written `.bib` change: put back what the change `token`
@@ -148,26 +163,35 @@ pub(crate) fn undo(
         return Ok(());
     }
     let target = target(Chosen::saved(path))?;
-    let backup = store.latest_backup(&target, &current)?.ok_or(WriteProblem::Changed)?;
-    let before = read(&backup)?;
-    let text = token(&backup, &before, &current);
-    if text == *expected {
-        return replace(store, &target, &current, &before, cancel).map(|_| ());
+    let (backup, before, change) = store.replaced_by(&target, |backup, before| {
+        let text = token(backup, before, &current);
+        if text == *expected {
+            return Some(Undone::Text);
+        }
+        if super::files::token(&text) == *expected {
+            return Some(Undone::Renamed);
+        }
+        // Saved files are removed only while each is as saved.
+        let added = super::saved::added(path, before, &current)?;
+        (!added.is_empty() && super::saved::token(&text, &added) == *expected).then_some(Undone::Saved(added))
+    })?;
+    let renamed = match &change {
+        Undone::Renamed => super::files::rename(path, &super::files::differences(&current, &before))?,
+        _ => Vec::new(),
+    };
+    put_back(store, &target, &current, &backup, &before, cancel)
+        .inspect_err(|_| super::files::undo_renames(&renamed))?;
+    if let Undone::Saved(added) = change {
+        super::saved::remove(&added);
     }
-    if super::files::token(&text) == *expected {
-        let done = super::files::rename(path, &super::files::differences(&current, &before))?;
-        return replace(store, &target, &current, &before, cancel)
-            .map(|_| ())
-            .inspect_err(|_| super::files::undo_renames(&done));
-    }
-    // Saved files are removed only while each is as saved.
-    let added = super::saved::added(path, &before, &current).ok_or(WriteProblem::Changed)?;
-    if added.is_empty() || super::saved::token(&text, &added) != *expected {
-        return Err(WriteProblem::Changed.into());
-    }
-    replace(store, &target, &current, &before, cancel)?;
-    super::saved::remove(&added);
     Ok(())
+}
+
+/// What a change being undone did beside replacing the text.
+enum Undone {
+    Text,
+    Renamed,
+    Saved(Vec<(PathBuf, Fingerprint)>),
 }
 
 /// Remove one appended entry its receipt names, while that entry is as it

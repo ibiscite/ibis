@@ -1066,12 +1066,15 @@ fn toggle_preserves_a_compound_query_and_tab_stages_every_pending_reference() {
         let one = &staged.citation[0];
         assert_eq!(one.row.id, fen);
         assert_eq!(one.details.locator.as_ref().unwrap().value, "3");
-        let removed = act(&mut picker, &engine, json!({"intent":"toggle-highlighted"}));
+        let toggle = staged.screen.actions.iter().find(|a| a.id == PickerActionId::Toggle);
+        let toggle = toggle.unwrap();
+        assert!(toggle.keys.is_empty(), "the key adds, and this row now removes");
+        let removed = picker.act(&engine, *toggle.intent.clone().unwrap()).unwrap();
         assert_eq!(removed.query, query);
         assert!(removed.citation.iter().all(|entry| !entry.added));
         let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
         assert_eq!(restored.citation[0].edit_target.occurrence, one.edit_target.occurrence);
-        assert!(restored.screen.typed_add.is_some());
+        assert!(restored.screen.can_add);
         let both = act(&mut picker, &engine, json!({"intent":"add"}));
         assert!(both.query.is_empty() && both.citation.iter().all(|entry| entry.added));
         assert_eq!(both.citation.len(), 2);
@@ -1081,7 +1084,7 @@ fn toggle_preserves_a_compound_query_and_tab_stages_every_pending_reference() {
         act(&mut picker, &engine, json!({"intent":"type","query":"fen"}));
         let again = act(&mut picker, &engine, json!({"intent":"add"}));
         assert!(again.query.is_empty());
-        assert_eq!(again.citation.len(), 2, "Tab never removes a duplicate");
+        assert_eq!(again.citation.len(), 2, "adding never removes a duplicate");
         let undo = act(&mut picker, &engine, json!({"intent":"undo"}));
         assert_eq!(undo.citation.len(), 1);
         assert_eq!(undo.citation[0].edit_target.occurrence, one.edit_target.occurrence);
@@ -2394,7 +2397,7 @@ fn every_action_carries_this_systems_keys_and_a_custom_key_comes_first() {
         assert_eq!(keys(&state, id), defaults(id), "{id:?}");
     }
     if cfg!(windows) {
-        assert_eq!(keys(&state, PickerActionId::Copy), ["Control+Shift+c", "Alt+Return"]);
+        assert_eq!(keys(&state, PickerActionId::Copy), ["Control+c"]);
     }
     let custom = std::collections::BTreeMap::from([(Peek, "F8".to_owned())]);
     picker.set_choices(
@@ -2815,7 +2818,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
                 target_label: app.map(str::to_owned),
                 attempted_paste: true,
                 word_refused: false,
-                word_automation_denied: false,
+                word: None,
             },
             &preferences,
             None,
@@ -2840,7 +2843,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
             attempted_paste: true,
             language: Language::English,
             word_refused: false,
-            word_automation_denied: false,
+            word: None,
         },
         &preferences,
         None,
@@ -2862,7 +2865,7 @@ fn delivery_receipts_name_the_effect_and_the_platform_key() {
             attempted_paste: true,
             language: Language::English,
             word_refused: false,
-            word_automation_denied: false,
+            word: None,
         },
         &preferences,
         None,
@@ -2898,7 +2901,7 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
                         attempted_paste,
                         language: Language::English,
                         word_refused: false,
-                        word_automation_denied: false,
+                        word: None,
                     },
                     &preferences,
                     Some(citation.into()),
@@ -2954,32 +2957,67 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
 }
 
 #[test]
-fn word_automation_refused_by_macos_offers_its_setting() {
+fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
+    use ibis_core::contract::picker::{WordInsertion, WordRefusal};
     let preferences = settings::Portable {
         show_copy_receipt: Some(false),
         show_copied_text: Some(false),
         ..settings::Portable::default()
     };
-    let fallback = |system| {
+    let told = |system, language, word| {
+        let refused = matches!(word, WordInsertion::Refused { .. });
         receipt(
             system,
             ReceiptFacts {
-                effect: DeliveryEffect::WriteFailed {},
+                effect: if refused {
+                    DeliveryEffect::WriteFailed {}
+                } else {
+                    DeliveryEffect::WordInserted {}
+                },
                 target_label: Some("Word".into()),
                 attempted_paste: true,
-                language: Language::English,
-                word_refused: true,
-                word_automation_denied: true,
+                language,
+                word_refused: refused,
+                word: Some(word),
             },
             &preferences,
             None,
         )
     };
-    let denied = fallback(System::Macos);
-    assert!(denied.show);
+    use WordRefusal::*;
+    let reasons = [
+        Automation, NotInFront, NoDocument, Changed, Selection, Zotero, Unreadable, Reference, Citation, Locator,
+        Style, TooLarge, Failed,
+    ];
+    for language in Language::ALL {
+        let mut said = std::collections::BTreeSet::new();
+        for reason in reasons {
+            let refused = told(System::Windows, language, WordInsertion::Refused { reason });
+            assert!(refused.show && refused.needs_attention && refused.fix.is_none());
+            assert!(!refused.text.contains("picker-word"), "{}", refused.text);
+            said.insert(refused.text);
+        }
+        assert_eq!(said.len(), reasons.len(), "{language:?}: each reason has its own words");
+    }
+    let english = |system, reason| told(system, Language::English, WordInsertion::Refused { reason });
+    assert!(english(System::Macos, Zotero).text.contains("Zotero"));
+    let denied = english(System::Macos, Automation);
     assert!(denied.fix == Some(PickerFix::AllowAutomation));
     assert!(denied.text.contains("Automation"), "{}", denied.text);
-    assert!(fallback(System::Windows).fix.is_none());
+
+    let written = |changed, edited| {
+        let receipt = told(
+            System::Windows,
+            Language::English,
+            WordInsertion::Written { changed, edited },
+        );
+        (crate::catalogue::unmarked(&receipt.text), receipt.needs_attention)
+    };
+    assert_eq!(written(0, 0), ("Inserted an editable citation in Word.".into(), false));
+    let (text, attention) = written(3, 1);
+    assert!(attention && text.contains("3 other citations"), "{text}");
+    let (text, attention) = written(0, 1);
+    assert!(!attention && text.contains("1 other citation "), "{text}");
 }
 
 #[test]
@@ -3307,12 +3345,12 @@ fn bibliography_delivery_palette_requires_a_supported_shell_and_preview_entry() 
 }
 
 #[test]
-fn tab_behind_a_search_stages_only_the_new_match() {
+fn add_behind_a_search_stages_only_the_new_match() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
     for query in ["", "missing", "missing;", "vale"] {
         let old = act(&mut picker, &engine, json!({"intent":"type","query":query}));
-        assert_eq!(old.screen.pending_typed_add.unwrap().key, crate::keys::TYPED_ADD);
+        assert_eq!(crate::keys::written(old.screen.add_key.as_slice()), ["Shift+Return"]);
     }
     act(&mut picker, &engine, json!({"intent":"type","query":"fen"}));
     let added = act(&mut picker, &engine, json!({"intent":"add"}));
@@ -3320,47 +3358,28 @@ fn tab_behind_a_search_stages_only_the_new_match() {
     assert!(added.citation[0].added);
     assert_eq!(added.citation[0].row.id, ids(&engine).1);
     let palette = act(&mut picker, &engine, json!({"intent":"open-palette"}));
-    assert!(palette.screen.pending_typed_add.is_none());
+    assert!(palette.screen.add_key.is_none());
 }
 
 #[test]
-fn tab_adds_pending_references_even_when_there_is_no_highlight() {
+fn add_takes_pending_references_even_when_there_is_no_highlight() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
     let empty = act(&mut picker, &engine, json!({"intent":"type","query":""}));
-    assert!(empty.screen.typed_add.is_none(), "with nothing typed, Tab moves focus");
+    assert!(!empty.screen.can_add);
     let typed = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
-    assert!(typed.highlight.is_some());
-    let tab = typed
-        .screen
-        .keys
-        .iter()
-        .find(|key| {
-            key.keys
-                .iter()
-                .any(|chord| chord.key == "Tab" && chord.modifiers.is_empty())
-        })
-        .expect("Tab is in keyboard help");
-    assert!(tab.label.contains("pending references") && tab.label.contains("next control"));
-    assert_eq!(tab.keys.len(), 1, "Shift-Tab never adds a reference");
-    assert_eq!(
-        typed.screen.typed_add.map(|chord| chord.key).as_deref(),
-        Some(crate::keys::TYPED_ADD)
-    );
+    assert!(typed.highlight.is_some() && typed.screen.can_add);
     let palette = act(&mut picker, &engine, json!({"intent":"open-palette"}));
-    assert!(
-        palette.screen.typed_add.is_none(),
-        "the palette runs commands, it adds nothing"
-    );
+    assert!(!palette.screen.can_add, "the palette runs commands, it adds nothing");
     act(&mut picker, &engine, json!({"intent":"close-palette"}));
     let nothing = act(
         &mut picker,
         &engine,
         json!({"intent":"type","query":"zzzz no such book"}),
     );
-    assert!(nothing.highlight.is_none() && nothing.screen.typed_add.is_none());
+    assert!(nothing.highlight.is_none() && !nothing.screen.can_add);
     let complete = act(&mut picker, &engine, json!({"intent":"type","query":"vale;"}));
-    assert!(complete.highlight.is_none() && complete.screen.typed_add.is_some());
+    assert!(complete.highlight.is_none() && complete.screen.can_add);
     let added = act(&mut picker, &engine, json!({"intent":"add"}));
     assert!(added.query.is_empty());
     assert_eq!(added.citation.len(), 1);
@@ -3553,6 +3572,70 @@ fn references_with_the_same_commands_share_one_menu() {
 }
 
 #[test]
+fn the_opening_key_opens_the_pdf_else_the_link_and_says_when_there_is_neither() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("invented.bib");
+    std::fs::write(dir.path().join("atlas.pdf"), b"%PDF-1.7\n").unwrap();
+    std::fs::write(
+        &path,
+        "@book{atlas,title={Invented atlas},file={atlas.pdf}}
+        @book{tides,title={Imaginary tides},url={https://example.org/tides},file={moved.pdf}}
+        @book{reef,title={Pretend reef}}",
+    )
+    .unwrap();
+    let engine = Engine::new().unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    let mut picker = session(&engine, "pandoc");
+    let mut open = |query: &str| {
+        act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        let state = act(&mut picker, &engine, json!({"intent":"open-reference"}));
+        assert_eq!(state.query, query);
+        assert!(state.citation.iter().all(|entry| !entry.added), "opening cites nothing");
+        (state.effect, state.screen.notice.map(|notice| notice.text))
+    };
+    assert!(matches!(
+        open("atlas").0,
+        Some(PickerEffect::Preview { printed: None, .. })
+    ));
+    assert!(matches!(open("atlas p. 12").0, Some(PickerEffect::Preview { printed: Some(page), .. }) if page == "12"));
+    assert!(matches!(open("tides").0, Some(PickerEffect::Open { uri, .. }) if uri == "https://example.org/tides"));
+    let (effect, said) = open("reef");
+    assert!(effect.is_none());
+    assert!(said.unwrap().contains("find a file or link"));
+    assert!(open("no such paper").0.is_none());
+}
+
+#[test]
+fn each_enter_key_has_its_own_job_on_every_system() {
+    use crate::keys::{Binding, effective};
+    use PickerActionId::*;
+    use ibis_core::destination::System;
+    let (main, none) = (["Control", "Command"], std::collections::BTreeMap::new());
+    for (system, main) in [
+        (System::Macos, main[1]),
+        (System::Windows, main[0]),
+        (System::Linux, main[0]),
+    ] {
+        let keys = effective(system, None, &none);
+        let holder = |key: String| {
+            let key = Binding::parse(&key).unwrap();
+            let held = keys.iter().find(|(_, keys)| keys.contains(&key));
+            held.map(|(target, _)| *target)
+        };
+        for (key, command) in [
+            ("Return".to_owned(), Deliver),
+            ("Shift+Return".to_owned(), Toggle),
+            (format!("{main}+Return"), OpenReference),
+            ("Alt+Return".to_owned(), Page),
+            (format!("{main}+c"), Copy),
+            (format!("Shift+{main}+c"), CopyEntry),
+        ] {
+            assert_eq!(holder(key), Some(crate::keys::Target::Command(command)), "{system:?}");
+        }
+    }
+}
+
+#[test]
 fn quick_look_follows_the_reference_from_results_to_shelf_and_commands() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("invented.bib");
@@ -3716,6 +3799,26 @@ fn reference_actions_copy_each_export_format_and_open_the_doi() {
         run(PickerRowAction::OpenLink),
         "https://doi.org/10.5555/invented.1%3F%23"
     );
+    // The reference keeps its italics, unless settings ask for plain text.
+    for plain in [false, true] {
+        picker.set_choices(
+            &engine,
+            PickerChoices {
+                plain_references: plain,
+                ..Default::default()
+            },
+        );
+        let intent = PickerIntent::RowAction {
+            item: menu.items[0].clone(),
+            action: PickerRowAction::CopyEntry,
+        };
+        let Some(PickerEffect::CopyCitation { content }) = picker.act(&engine, intent).unwrap().effect else {
+            panic!("no copy");
+        };
+        assert!(content.text.contains("lanterns"));
+        assert_eq!(content.html.is_none(), plain);
+        assert_eq!(content.rtf.is_none(), plain);
+    }
     let shelf = act(&mut picker, &engine, json!({"intent":"add"}));
     let commands = act(&mut picker, &engine, json!({"intent":"type","query":">open reference"}));
     let result = act(
@@ -4251,6 +4354,21 @@ fn a_row_moved_to_stays_while_it_is_listed() {
             let read = query.strip_prefix("lantern, p. ").filter(|page| !page.is_empty());
             assert_eq!(page, read.map(|page| page.trim_end_matches('-')), "{query:?}");
         }
+        // Typed fast, the last letters of the word and the start of a page arrive in one search.
+        for text in ["lantern, p", "lantern, p. 23", "lantern p"] {
+            typed(&mut picker, &engine, "");
+            let state = typed(&mut picker, &engine, "lanter");
+            choose(&mut picker, &engine, &state, title);
+            let state = typed(&mut picker, &engine, text);
+            if text.contains(',') {
+                assert_eq!(selected(&state), title, "{text:?}");
+            }
+            let state = typed(&mut picker, &engine, &format!("{}. 23", text.trim_end_matches(". 23")));
+            assert_eq!(selected(&state), title, "{text:?}");
+        }
+        typed(&mut picker, &engine, "");
+        let state = typed(&mut picker, &engine, "lantern");
+        choose(&mut picker, &engine, &state, title);
         // A prefix typed before the words settles on the same row.
         for text in ["s lantern", "se lantern"] {
             typed(&mut picker, &engine, text);
@@ -4261,6 +4379,248 @@ fn a_row_moved_to_stays_while_it_is_listed() {
     typed(&mut picker, &engine, "");
     let state = typed(&mut picker, &engine, "lantern");
     assert_eq!(selected(&state), titles(&state)[0].1);
+}
+
+#[test]
+fn a_row_moved_to_stays_after_another_reference_and_an_author() {
+    let book = |id: &str, title: &str| json!({"id":id, "title":title, "type":"book", "author":[{"family":"Vale","given":"Iris"}]});
+    let (_dir, engine) = library(vec![
+        book("census", "Quartz census"),
+        book("atlas", "Quartz atlas"),
+        book("tides", "Tide tables"),
+    ]);
+    let mut picker = session(&engine, "apa");
+    for (start, grown) in [
+        ("vale", ["vale, quartz, p", "vale, quartz, p. 23"]),
+        (
+            "tide, p. 1; quart",
+            ["tide, p. 1; quartz, p", "tide, p. 1; quartz, p. 23"],
+        ),
+    ] {
+        for title in ["Quartz census", "Quartz atlas"] {
+            typed(&mut picker, &engine, "");
+            let state = typed(&mut picker, &engine, start);
+            choose(&mut picker, &engine, &state, title);
+            for text in grown {
+                assert_eq!(selected(&typed(&mut picker, &engine, text)), title, "{text:?}");
+            }
+        }
+    }
+
+    // The next reference leaves the finished one as it was chosen, however fast it comes.
+    let cited = |state: &PickerState| {
+        let mut titles: Vec<_> = state.citation.iter().map(|entry| entry.row.title.clone()).collect();
+        titles.sort();
+        titles
+    };
+    for title in ["Quartz census", "Quartz atlas"] {
+        for steps in [
+            &["quartz, p. 23; tide"][..],
+            &[
+                "quartz",
+                "quartz, p. 23",
+                "quartz, p. 23;",
+                "quartz, p. 23; t",
+                "quartz, p. 23; tide",
+            ],
+        ] {
+            typed(&mut picker, &engine, "");
+            let state = typed(&mut picker, &engine, "quart");
+            choose(&mut picker, &engine, &state, title);
+            let mut state = typed(&mut picker, &engine, steps[0]);
+            for text in &steps[1..] {
+                state = typed(&mut picker, &engine, text);
+            }
+            assert_eq!(cited(&state), [title, "Tide tables"], "{steps:?}");
+            // Back in the first reference, it is still the chosen one.
+            assert_eq!(
+                selected(&typed(&mut picker, &engine, "quartz, p. 23")),
+                title,
+                "{steps:?}"
+            );
+        }
+    }
+    // Two references with the same words keep their own rows.
+    typed(&mut picker, &engine, "");
+    let state = typed(&mut picker, &engine, "quartz");
+    choose(&mut picker, &engine, &state, "Quartz atlas");
+    let state = typed(&mut picker, &engine, "quartz; quartz");
+    choose(&mut picker, &engine, &state, "Quartz census");
+    let state = typed(&mut picker, &engine, "quartz; quartz; tide");
+    assert_eq!(cited(&state), ["Quartz atlas", "Quartz census", "Tide tables"]);
+    // Taking the second one out again leaves the first as it was.
+    assert_eq!(cited(&typed(&mut picker, &engine, "quartz")), ["Quartz atlas"]);
+}
+
+#[test]
+fn each_reference_in_the_search_keeps_its_own_row() {
+    let book = |id: &str, title: &str| json!({"id":id, "title":title, "type":"book", "author":[{"family":"Vale","given":"Iris"}]});
+    let (_dir, engine) = library(vec![
+        book("one", "Quartz"),
+        book("two", "Quartz atlas"),
+        book("three", "Quartz census"),
+        book("four", "Quartz red; blue"),
+        book("five", "Quartz red; blue atlas"),
+        book("six", "Tide tables"),
+    ]);
+    // Each step types a whole search, then moves to a row when it names one.
+    let run = |picker: &mut PickerSession, steps: &[(&str, &str)]| {
+        let mut state = typed(picker, &engine, "");
+        for (text, title) in steps {
+            state = typed(picker, &engine, text);
+            if !title.is_empty() {
+                choose(picker, &engine, &state, title);
+                state = picker.refresh(&engine);
+            }
+        }
+        let mut titles: Vec<_> = state.citation.iter().map(|entry| entry.row.title.clone()).collect();
+        titles.sort();
+        titles
+    };
+    let (atlas, census) = ("Quartz atlas", "Quartz census");
+    for (steps, wanted) in [
+        // Spaces before the first word.
+        (
+            &[(" quartz", atlas), (" quartz; tide", "")][..],
+            &[atlas, "Tide tables"][..],
+        ),
+        // A semicolon in quotes belongs to the words, so the later choice counts.
+        (
+            &[
+                ("quartz", "Quartz red; blue atlas"),
+                ("quartz \"red; blue\"", "Quartz red; blue"),
+                ("quartz \"red; blue\"; tide", ""),
+            ],
+            &["Quartz red; blue", "Tide tables"],
+        ),
+        // Changing one reference leaves the others alone.
+        (
+            &[
+                ("quartz", atlas),
+                ("quartz; quartz", census),
+                ("quartz; quartz; tide", ""),
+                ("tide; quartz; tide", ""),
+            ],
+            &[census, "Tide tables"],
+        ),
+        (
+            &[("quartz", atlas), ("quartz; quartz", census), (" quartz", "")],
+            &[census],
+        ),
+        // A corrected page and a word put in front are the same choice.
+        (
+            &[
+                ("quartz, p. 23", atlas),
+                ("quartz, p. 24", ""),
+                ("quartz, p. 24; tide", ""),
+            ],
+            &[atlas, "Tide tables"],
+        ),
+        (
+            &[
+                ("red", "Quartz red; blue atlas"),
+                ("quartz red", ""),
+                ("quartz red; tide", ""),
+            ],
+            &["Quartz red; blue atlas", "Tide tables"],
+        ),
+        // Other words are another search.
+        (
+            &[("quartz", atlas), ("quartz; tide", ""), ("census; tide", "")],
+            &[census, "Tide tables"],
+        ),
+    ] {
+        let mut picker = session(&engine, "apa");
+        assert_eq!(run(&mut picker, steps), wanted, "{steps:?}");
+    }
+    // A row taken out of the citation is no longer the choice.
+    let mut picker = session(&engine, "apa");
+    let state = typed(&mut picker, &engine, "quartz");
+    choose(&mut picker, &engine, &state, census);
+    let item = picker.refresh(&engine).highlight.unwrap();
+    act(&mut picker, &engine, json!({"intent":"remove", "item":item}));
+    let state = typed(&mut picker, &engine, "quartz; tide");
+    assert!(state.citation.iter().all(|entry| entry.row.title != census));
+    // Closing and opening again within a moment keeps every choice.
+    let mut picker = session(&engine, "apa");
+    run(&mut picker, &[("quartz", atlas), ("quartz; tide", "")]);
+    picker.dismiss_at(std::time::SystemTime::now());
+    let resume = picker.take_resume(true);
+    assert!(resume.is_some());
+    let state = picker.open(
+        &engine,
+        ready_library(),
+        scope("apa"),
+        Vec::new(),
+        Language::English,
+        resume,
+    );
+    let titles: Vec<_> = state.citation.iter().map(|entry| entry.row.title.as_str()).collect();
+    assert_eq!(titles, [atlas, "Tide tables"]);
+}
+
+/// Typing on while the library is read again keeps the rows chosen before.
+#[test]
+fn typing_during_a_reload_keeps_every_choice() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"one", "title":"Quartz", "type":"book"}),
+        json!({"id":"two", "title":"Quartz atlas", "type":"book"}),
+        json!({"id":"three", "title":"Tide tables", "type":"book"}),
+    ]);
+    let mut picker = session(&engine, "apa");
+    let state = typed(&mut picker, &engine, "quartz");
+    choose(&mut picker, &engine, &state, "Quartz atlas");
+    typed(&mut picker, &engine, "quartz; ti");
+    let resume = picker.take_resume(true).unwrap();
+    let mut loading = ready_library();
+    loading.library.as_mut().unwrap().condition = PickerLibraryCondition::Loading;
+    let meanwhile = Some(resume.while_loading());
+    picker.open(&engine, loading, scope("apa"), Vec::new(), Language::English, meanwhile);
+    typed(&mut picker, &engine, "quartz; tide");
+    let state = picker.complete_library(&engine, ready_library(), Some(resume));
+    let titles: Vec<_> = state.citation.iter().map(|entry| entry.row.title.as_str()).collect();
+    assert_eq!(titles, ["Quartz atlas", "Tide tables"]);
+}
+
+/// A list sorted by year can offer a book that the best matches leave out.
+#[test]
+fn a_row_chosen_far_down_the_matches_stays() {
+    let mut books: Vec<_> = (0..60)
+        .map(|number| json!({"id":format!("q{number}"), "title":format!("Quartz {number}"), "type":"book", "issued":{"date-parts":[[1990]]}}))
+        .collect();
+    books.push(json!({"id":"part", "title":"Quartzite", "type":"book", "issued":{"date-parts":[[2041]]}}));
+    books.push(json!({"id":"tide", "title":"Tide tables", "type":"book"}));
+    books.push(json!({"id":"late", "title":"Harbour walls", "type":"book", "author":[{"family":"Quartz","given":"Iris"}], "issued":{"date-parts":[[2040]]}}));
+    let (_dir, engine) = library(books);
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"sort", "sort":"year"}));
+    let state = typed(&mut picker, &engine, "quartz");
+    choose(&mut picker, &engine, &state, "Harbour walls");
+    let state = typed(&mut picker, &engine, "quartz; tide");
+    let mut titles: Vec<_> = state.citation.iter().map(|entry| entry.row.title.as_str()).collect();
+    titles.sort_unstable();
+    assert_eq!(titles, ["Harbour walls", "Tide tables"]);
+    // Sorted another way it leaves the list, and another book is shown instead.
+    act(&mut picker, &engine, json!({"intent":"sort", "sort":"year"}));
+    let state = typed(&mut picker, &engine, "quartz");
+    choose(&mut picker, &engine, &state, "Quartzite");
+    let state = act(&mut picker, &engine, json!({"intent":"sort", "sort":"relevance"}));
+    assert_eq!(selected(&state), "Harbour walls");
+    let state = typed(&mut picker, &engine, "quartz; tide");
+    assert!(state.citation.iter().all(|entry| entry.row.title != "Quartzite"));
+}
+
+/// A choice inside a pasted list never hides that another key is missing.
+#[test]
+fn a_chosen_row_does_not_hide_a_missing_key() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let state = typed(&mut picker, &engine, "@fen2023 @nobody2020");
+    let title = titles(&state)[0].1.clone();
+    choose(&mut picker, &engine, &state, &title);
+    let state = typed(&mut picker, &engine, "@fen2023 @nobody2020; vale2024");
+    assert!(!state.status.is_empty(), "the missing key is named");
+    assert!(picker.blocked(), "nothing is cited until it is settled");
 }
 
 #[test]
@@ -4312,4 +4672,29 @@ fn an_emptied_search_selects_the_first_recent_reference() {
         last,
         "a reload leaves the choice alone"
     );
+}
+
+#[test]
+fn a_locator_starts_at_the_kind_that_suits_the_reference_until_one_is_chosen() {
+    let (_dir, engine) = library(vec![
+        json!({"id": "coastcast", "title": "Coastcast forecast", "type": "broadcast"}),
+        json!({"id": "quaycode", "title": "Quaycode access act", "type": "legislation"}),
+        json!({"id": "brinebook", "title": "Brinebook field notes", "type": "book"}),
+    ]);
+    for (query, kind) in [
+        ("coastcast", LocatorTerm::Timestamp),
+        ("quaycode", LocatorTerm::Section),
+        ("brinebook", LocatorTerm::Page),
+    ] {
+        let mut picker = session(&engine, "apa");
+        let found = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        assert_eq!(found.citation[0].locator_kind, kind, "{query}");
+        let chosen = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"details","target":found.citation[0].edit_target,
+                "details":{"locator":{"term":"chapter","value":"3"},"prefix":null,"suffix":null,"form":null}}),
+        );
+        assert_eq!(chosen.citation[0].locator_kind, LocatorTerm::Chapter, "{query}");
+    }
 }

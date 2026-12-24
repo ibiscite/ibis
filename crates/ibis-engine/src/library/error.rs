@@ -27,7 +27,7 @@ impl LoadError {
             Self::File(error) | Self::FileRefresh(error) => match (self, error.code) {
                 _ if error.reason == Some(ErrorReason::MissingFile) => "app-library-file-moved",
                 _ if error.reason == Some(ErrorReason::FileReadTimeout) => "app-library-file-timed-out",
-                // The only words that ask for a download: the reader saw the file is online-only.
+                // Only these words ask for a download: the reader saw the file is online-only.
                 _ if error.reason == Some(ErrorReason::OnlineOnlyFile) => "app-library-file-online-only",
                 _ if error.reason == Some(ErrorReason::FileChanging) => "app-library-file-changing",
                 _ if error.reason == Some(ErrorReason::FilePermission) => "app-library-file-permission",
@@ -47,6 +47,7 @@ impl LoadError {
                 (Some(ErrorReason::ZoteroNeedsOpening), _) => "app-library-zotero-closed",
                 (Some(ErrorReason::ZoteroNotFound), _) => "app-library-zotero-not-found",
                 (Some(ErrorReason::ZoteroNoSpace), _) => "app-library-zotero-no-space",
+                (Some(ErrorReason::OnlineOnlyFile), _) => "app-library-zotero-online-only",
                 (_, ErrorCode::Cancelled) => "app-library-zotero-cancelled",
                 (_, ErrorCode::ResourceLimit) => "app-library-zotero-work-limit",
                 (_, ErrorCode::NewerFormat) => "app-library-zotero-newer",
@@ -117,7 +118,11 @@ mod tests {
             );
             for error in errors {
                 let online_only = error.reason == Some(ErrorReason::OnlineOnlyFile);
-                for load in [LoadError::File(error), LoadError::FileRefresh(error)] {
+                for load in [
+                    LoadError::File(error),
+                    LoadError::FileRefresh(error),
+                    LoadError::Zotero(error),
+                ] {
                     let text = load.to_string();
                     assert_eq!(asks_download(&text), online_only, "{load:?}: {text}");
                 }

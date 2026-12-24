@@ -8,22 +8,20 @@
 use super::{Access, CATALOGUES};
 use super::{Http, Value, input, json, normalize_record, not_found, service};
 use ibis_core::contract::EngineError;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use url::Url;
 use yaml_rust2::{Yaml, YamlLoader};
 
 const MAX_TEXT: u64 = 1024 * 1024;
 const MAX_NAME: usize = 214;
 
-pub(super) enum Source {
-    Cff(PathBuf),
-    Package {
-        name: String,
-        read: fn(&Http, &str) -> Result<Value, EngineError>,
-    },
+pub(super) struct Package {
+    pub name: String,
+    pub read: fn(&Http, &str) -> Result<Value, EngineError>,
 }
 
-pub(super) fn parse(text: &str) -> Option<Source> {
+/// The package a text names. A text never names a file, so nothing a document or an AI app sends opens one.
+pub(super) fn parse(text: &str) -> Option<Package> {
     let text = text.trim();
     if text.is_empty() || text.len() > 512 {
         return None;
@@ -32,10 +30,10 @@ pub(super) fn parse(text: &str) -> Option<Source> {
         if let Access::Software { parse, read } = source.access
             && let Some(name) = parse(text)
         {
-            return Some(Source::Package { name, read });
+            return Some(Package { name, read });
         }
     }
-    (text.to_ascii_lowercase().ends_with(".cff") && !text.contains("://")).then(|| Source::Cff(PathBuf::from(text)))
+    None
 }
 
 pub(super) fn after<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {

@@ -19,15 +19,16 @@ mod codec;
 
 use super::super::formatting::formatter_error;
 use super::super::{Cancellation, Engine, error, select};
-use super::format::office_request;
+use super::format::{office_request, within_document};
+use super::placement::{CitationPlace, MoveStep, numbers_after, plan_moves};
 use super::{Problem as KeyProblem, key_problem};
 pub(crate) use crate::library::identity::field_record;
 use crate::request::ItemSelector;
 use codec::*;
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::{
-    CitationError, CitationForm, CitationItem, DisplayRun, EngineError, ErrorCode, LibraryId, LibraryObject, Locator,
-    LocatorTerm, Script, TextRun,
+    CitationError, CitationForm, CitationItem, DisplayRun, EngineError, ErrorCode, ItemRef, LibraryId, LibraryObject,
+    Locator, LocatorTerm, Script, TextRun,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -71,6 +72,12 @@ pub struct FieldsRequest {
     /// document has no preferences; otherwise it changes the document's style.
     #[serde(default)]
     pub style: Option<String>,
+    /// Where the citations an answer named in `move_fields` stand in this same
+    /// document, in document order. The answer then holds the `steps` that move
+    /// them, and its edits are for the document as those leave it: nothing is
+    /// left to ask once the document has begun to change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub places: Option<Vec<CitationPlace>>,
     /// Every Zotero field, a note's where its reference mark is.
     #[schemars(length(max = 10000))]
     pub fields: Vec<Field>,
@@ -102,6 +109,9 @@ pub struct Field {
     /// The number of the footnote or endnote holding the field; 0 in the text.
     #[serde(default)]
     pub note: u32,
+    /// The note is an endnote.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub endnote: bool,
     /// What the field is to become: a citation of these references, or the
     /// bibliography. Absent, it stays what it is and is refreshed.
     #[serde(default)]
@@ -218,11 +228,15 @@ pub struct FieldsAnswer {
     /// The style writes notes: put a new citation in the text into a new
     /// footnote. `move_fields` names those a restyle puts on the other side.
     pub notes: bool,
-    /// On refresh, measure where only these citations stand and ask
-    /// `placement` how each moves to the side named by `notes`, then read the
-    /// new field order before applying any edits.
+    /// Citations on the other side of the text than `notes` asks. Before
+    /// writing anything, measure where they stand and ask again with `places`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub move_fields: Vec<String>,
+    /// Carry these out in order, then write the edits. Last place first, so no
+    /// step moves a place still to come. The fields keep their order, and a
+    /// citation no step names stays where it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<MoveStep>,
     /// The heading a new bibliography goes under, as the style's kind of list
     /// is usually called, in the document's language when Ibis speaks it.
     pub bibliography_heading: String,
@@ -311,6 +325,10 @@ pub enum FieldsRefusal {
     LocatorNotPrinted(String),
     /// The style could not write the document's citations as a whole.
     StyleCannotWrite,
+    /// Writing the citations stood still, so Ibis stopped.
+    Stalled,
+    /// The document cites more than Ibis can write at once.
+    TooLarge,
 }
 
 impl Engine {
@@ -329,14 +347,41 @@ impl Engine {
 
     /// Refresh a document's Zotero fields, inserting and changing citations as asked.
     pub fn document_fields(&self, request: &FieldsRequest, cancel: &Cancellation) -> Result<FieldsResult, EngineError> {
+        self.document_fields_moving(request, cancel, &mut |_, _| ())
+    }
+
+    /// [`Self::document_fields`]; `moved` hears how much is written, out of how much.
+    pub fn document_fields_moving(
+        &self,
+        request: &FieldsRequest,
+        cancel: &Cancellation,
+        moved: &mut dyn FnMut(u32, u32),
+    ) -> Result<FieldsResult, EngineError> {
         cancel.check()?;
         if request.fields.len() > MAX_FIELDS {
-            return Err(error(ErrorCode::ResourceLimit));
+            return Ok(FieldsResult::Refused(FieldsRefusal::TooLarge));
         }
-        match refresh(self, request, cancel)? {
+        match refresh(self, request, cancel, moved)? {
             Ok(answer) => Ok(FieldsResult::Refreshed(answer)),
             Err(refusal) => Ok(FieldsResult::Refused(refusal)),
         }
+    }
+
+    /// Answer a refresh from a library that could not be read now. A saved copy
+    /// can be older than the document, so the document keeps its own details.
+    pub fn embedded_fields(
+        &self,
+        request: &FieldsRequest,
+        cancel: &Cancellation,
+        moved: &mut dyn FnMut(u32, u32),
+    ) -> Result<FieldsResult, EngineError> {
+        let mut request = request.clone();
+        request.current_library = false;
+        let mut result = self.document_fields_moving(&request, cancel, moved)?;
+        if let FieldsResult::Refreshed(answer) = &mut result {
+            answer.outdated = true;
+        }
+        Ok(result)
     }
 }
 
@@ -344,6 +389,7 @@ fn refresh(
     engine: &Engine,
     request: &FieldsRequest,
     cancel: &Cancellation,
+    moved: &mut dyn FnMut(u32, u32),
 ) -> Result<Result<FieldsAnswer, FieldsRefusal>, EngineError> {
     let operations = request.fields.iter().filter_map(|field| field.set.as_ref());
     let review = operations
@@ -438,7 +484,9 @@ fn refresh(
             _ => 0,
         })
         .sum();
-    ibis_core::citation::check_item_limit(wanted).map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
+    if within_document(wanted).is_err() {
+        return Ok(Err(FieldsRefusal::TooLarge));
+    }
     let mut fresh: BTreeMap<String, Value> = BTreeMap::new();
     for (field, read) in request.fields.iter().zip(&mut reads) {
         cancel.check()?;
@@ -466,6 +514,10 @@ fn refresh(
         }
     }
 
+    let places = request.places.as_deref().unwrap_or_default();
+    let steps = plan_moves(notes, places);
+    let numbers = numbers_after(&request.fields, places, &steps);
+
     let current = request.current_library.then(|| engine.state()).transpose()?;
     let mut unresolved = BTreeMap::<String, Vec<usize>>::new();
     let mut redirects = BTreeMap::new();
@@ -478,7 +530,7 @@ fn refresh(
     let mut clusters = Vec::new();
     let mut cited: Vec<Option<usize>> = Vec::with_capacity(reads.len());
     let mut move_fields = Vec::new();
-    for (field, read) in request.fields.iter().zip(&mut reads) {
+    for ((field, read), note) in request.fields.iter().zip(&mut reads).zip(&numbers) {
         cancel.check()?;
         let Read::Citation { json, .. } = read else {
             cited.push(None);
@@ -502,7 +554,7 @@ fn refresh(
         json.insert("citationID".into(), Value::String(id));
         let mut cluster = ibis_csl::Cluster {
             items: Vec::new(),
-            note: field.note,
+            note: *note,
             unsorted: json
                 .get("properties")
                 .and_then(|properties| properties.get("unsorted"))
@@ -515,13 +567,17 @@ fn refresh(
         if list.is_empty() {
             return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
         }
-        ibis_core::citation::check_item_limit(items.len() + list.len())
-            .map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
         for (index, entry) in list.iter_mut().enumerate() {
             let Some(mut uri) = first_uri(entry) else {
                 return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
             };
             if let Some(state) = &current {
+                if state.outdated(state.document_record(&uri).map(|(record, _)| &record.id)) {
+                    return Ok(match engine.embedded_fields(request, cancel, moved)? {
+                        FieldsResult::Refreshed(answer) => Ok(answer),
+                        FieldsResult::Refused(refusal) => Err(refusal),
+                    });
+                }
                 if let Some((record, linked)) = state.document_record(&uri)
                     && entry.get("uris").and_then(Value::as_array).is_none_or(|uris| {
                         uris.iter().all(|u| {
@@ -562,6 +618,14 @@ fn refresh(
         clusters.push(cluster);
     }
 
+    if request.places.is_some() {
+        let measured: HashSet<_> = places.iter().flat_map(|place| &place.ids).collect();
+        if measured != move_fields.iter().collect() {
+            return Err(error(ErrorCode::BadInput));
+        }
+        move_fields.clear();
+    }
+
     let formatted = if clusters.is_empty() {
         None
     } else {
@@ -577,13 +641,18 @@ fn refresh(
                 )));
             }
         };
-        let answer = engine.render_office(
+        let answer = match engine.render_office(
             &snapshot,
             &resolved,
             office_request(&prefs.style, prefs.locale.as_deref(), items),
             &clusters,
             cancel,
-        )?;
+            moved,
+        ) {
+            Err(failure) if failure.code == ErrorCode::TimedOut => return Ok(Err(FieldsRefusal::Stalled)),
+            Err(failure) if failure.code == ErrorCode::ResourceLimit => return Ok(Err(FieldsRefusal::TooLarge)),
+            answer => answer?,
+        };
         let field_of = |item: usize| {
             let cluster = clusters.iter().position(|cluster| cluster.items.contains(&item))?;
             let field = cited.iter().position(|cited| *cited == Some(cluster))?;
@@ -627,7 +696,7 @@ fn refresh(
     let mut edits = Vec::new();
     let mut kept = Vec::new();
     let mut entries = Vec::new();
-    for ((field, read), cited) in request.fields.iter().zip(reads).zip(cited) {
+    for (((field, read), cited), note) in request.fields.iter().zip(reads).zip(cited).zip(numbers) {
         cancel.check()?;
         let defer = delayed && field.set.is_none();
         if (review || defer) && field.set.is_none() && fresh.is_empty() {
@@ -692,7 +761,7 @@ fn refresh(
                     && field.text == plain
                     && properties.get("formattedCitation").and_then(Value::as_str) == Some(rtf(runs).as_str());
                 properties.insert("plainCitation".into(), Value::String(plain.clone()));
-                properties.insert("noteIndex".into(), json!(field.note));
+                properties.insert("noteIndex".into(), json!(note));
                 json.insert("properties".into(), Value::Object(properties));
                 json.entry("schema").or_insert_with(|| json!(SCHEMA));
                 let code = citation_code(request.app, &json, &suffix)?;
@@ -844,6 +913,7 @@ fn refresh(
         },
         notes,
         move_fields,
+        steps,
         edits,
         kept,
         unresolved,
@@ -1050,6 +1120,25 @@ impl super::State {
         let source = format!("id:{}", uri.strip_prefix("urn:ibis:")?);
         let local = self.desktop_refs.get(&source)?;
         Some((snapshot.get(local)?.object.as_record()?, true))
+    }
+
+    /// Whether the library a cited reference comes from could not be read
+    /// again. A reference that isn't found, or whose source isn't known, may
+    /// come from any that failed.
+    fn outdated(&self, id: Option<&ItemRef>) -> bool {
+        let failed = |library: &LibraryId| {
+            self.libraries
+                .get(library)
+                .is_some_and(|info| info.refresh_error.is_some())
+        };
+        let known = |id: &&ItemRef| {
+            let kind = self.libraries.get(&id.library).map(|info| info.kind);
+            kind != Some(ibis_core::contract::LibraryKind::Snapshot)
+        };
+        match id.map(|id| self.counterpart(id)).filter(known) {
+            Some(source) => failed(&source.library),
+            None => self.libraries.keys().any(failed),
+        }
     }
 }
 

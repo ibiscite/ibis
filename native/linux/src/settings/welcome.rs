@@ -55,6 +55,7 @@ impl Welcome {
             .default_height(in_text(WELCOME_HEIGHT))
             .build();
         window.set_application(parent.application().as_ref());
+        crate::keys::close_on_escape(&window);
 
         let libraries = Libraries::new(&window, onboarding, words, Rc::new(select));
         let practice = Practice::new(onboarding, words);

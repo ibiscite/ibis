@@ -269,3 +269,30 @@ fn the_whole_library_is_kept_in_one_file_that_follows_its_changes() {
         Some(ErrorReason::DestinationExists)
     );
 }
+
+#[test]
+fn a_file_someone_changed_is_left_alone_until_it_is_set_aside() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path());
+    let target = dir.path().join("library.bib");
+    let all = export(&engine, json!({"library":true,"destination":target})).unwrap();
+    // Git and editors change line endings by themselves: still Ibis's own.
+    let windows = format!("\u{feff}{}", all.bibtex.replace('\n', "\r\n"));
+    std::fs::write(&target, &windows).unwrap();
+    assert!(
+        !export(&engine, json!({"library":true,"destination":target}))
+            .unwrap()
+            .written
+    );
+    let smaller = json!({"items":keys(&["vale2024lanterns"]),"destination":target});
+    assert!(export(&engine, smaller.clone()).unwrap().written);
+    export(&engine, json!({"library":true,"destination":target})).unwrap();
+    // One corrected word is someone's work, whoever asks for the write.
+    let theirs = all.bibtex.replace("Counting clouds", "Counting Clouds, Twice");
+    std::fs::write(&target, &theirs).unwrap();
+    let refused = export(&engine, smaller).unwrap_err();
+    assert_eq!(refused.reason, Some(ErrorReason::DestinationChanged));
+    let kept = ibis_engine::kept::write(&engine, &target);
+    assert_eq!(kept.error.unwrap().reason, Some(ErrorReason::DestinationChanged));
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), theirs);
+}

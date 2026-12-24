@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import Module, { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -1188,7 +1188,7 @@ test("a key a letter away from a library key is offered, written everywhere the 
   assert.deepEqual(IbisPlugin.suggestedKeys(undefined), []);
   const editor = editorWith(text);
   notices.length = 0;
-  IbisPlugin.changeKey(editor, "taylr2026", "taylor2026");
+  await IbisPlugin.changeKey(plugin, editor, "taylr2026", "taylor2026");
   // A longer key that starts the same is another key, left alone.
   assert.equal(editor.getValue(), "As [@taylor2026, p. 3; @dale2025] and @taylor2026.\nAlso @taylr20266.");
   const [said] = notices;
@@ -1196,15 +1196,39 @@ test("a key a letter away from a library key is offered, written everywhere the 
   said.buttons[0].click();
   assert.equal(editor.getValue(), text);
   // Undo leaves a note changed since alone.
-  IbisPlugin.changeKey(editor, "taylr2026", "taylor2026");
+  await IbisPlugin.changeKey(plugin, editor, "taylr2026", "taylor2026");
   editor.value += " More.";
   notices.at(-1).buttons[0].click();
   assert.match(editor.getValue(), /@taylor2026\.\nAlso @taylr20266\. More\.$/);
 });
 
-test("a key in a note's properties is not changed", () => {
-  const text = "---\ncitekey: taylr2026\nsource: \"@taylr2026\"\n---\nSee @taylr2026.";
-  assert.deepEqual(IbisPlugin.keyPlaces(text, "taylr2026"), [{ line: 4, from: 5, to: 14 }]);
+test("a key is changed only where Ibis reads a citation", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { plugin } = await modal({ file: references });
+  const kept = [
+    "---", "citekey: taylr2026", "source: \"@taylr2026\"", "---",
+    "```yaml", "author: \"[@taylr2026]\"", "```", "",
+    "~~~", "@taylr2026", "~~~", "",
+    "Write `@taylr2026` or ``[@taylr2026]``. <!-- @taylr2026 -->", "",
+    "Mail pat@taylr2026 or \\@taylr2026.", "",
+  ];
+  const cites = ["Bridges 🌉 [see `@taylr2026` and @taylr2026, p. 3;", "also @taylr2026] and @{taylr2026}, and -@taylr2026."];
+  const editor = editorWith([...kept, ...cites].join("\n"));
+  await IbisPlugin.changeKey(plugin, editor, "taylr2026", "taylor2026");
+  assert.deepEqual(editor.getValue().split("\n"), [
+    ...kept,
+    "Bridges 🌉 [see `@taylr2026` and @taylor2026, p. 3;", "also @taylor2026] and @{taylor2026}, and -@taylor2026.",
+  ]);
+  notices.at(-1).buttons[0].click();
+  assert.equal(editor.getValue(), [...kept, ...cites].join("\n"));
+});
+
+test("a key is not changed in a note edited while Ibis reads it", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
+  const { plugin } = await modal({ file: references });
+  const editor = editorWith("See @taylr2026.");
+  const change = IbisPlugin.changeKey(plugin, editor, "taylr2026", "taylor2026");
+  editor.value = "Now see @taylr2026.";
+  await assert.rejects(change);
+  assert.equal(editor.getValue(), "Now see @taylr2026.");
 });
 
 test("Ibis with no library chosen says what to do, not how it failed", { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
@@ -1279,7 +1303,9 @@ for (const [from, named] of [["the Ibis app's library", false], ["the plugin's o
   await opened.onChooseSuggestion(found[0]);
   Modal.prototype.open = open;
   // The review names the whole place, so two files of one name are told apart.
-  const place = await realpath(library);
+  const real = await realpath(library);
+  const home = homedir() + sep;
+  const place = real.startsWith(home) ? `~/${real.slice(home.length).replaceAll(sep, "/")}` : real;
   assert.equal(title, place);
   assert.match(await readFile(library, "utf8"), /@article\{lin2025,/);
   assert.equal(opened.inputEl.value, "lin2025");

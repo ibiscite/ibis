@@ -49,6 +49,8 @@ reason-online-only-file = El archivo solo está disponible en línea.
     .app = Descárgalo en este equipo e inténtalo de nuevo.
 reason-file-changing = El archivo de la biblioteca aún se está guardando.
     .app = Vuelve a intentarlo cuando termine de guardarse el archivo.
+reason-highlight-changed = Esta nota se cambió en otra ventana o aplicación, así que Ibis no reemplazó nada.
+    .app = Vuelve a revisarla y luego haz tu cambio.
 reason-file-permission = Ibis no tiene permiso para abrir el archivo de la biblioteca.
     .app = Comprueba los permisos del archivo y vuelve a intentarlo.
 reason-link-refused = Ibis no puede usar el destino de este enlace.
@@ -69,7 +71,7 @@ reason-online-zotero = Zotero no pudo guardar la referencia. Abre Zotero e inté
 reason-ai-adding-disabled = Añadir referencias está desactivado para esta app de IA en los ajustes de Ibis.
 reason-addition-duplicate = Ya hay una referencia que coincide en la biblioteca o pendiente de confirmación.
 reason-addition-changed = La referencia o la biblioteca ha cambiado antes de que Ibis pudiera terminar.
-reason-zotero-add-authorization = Abre Zotero 10 y autoriza Ibis en Ajustes › Apps de IA. Elige “Permitir siempre” en Zotero para poder añadir referencias.
+reason-zotero-add-authorization = Ibis no tiene permiso para añadir referencias a Zotero. Abre Zotero 10, vuelve a intentarlo y elige “Permitir siempre”.
 reason-online-bib = Ibis no pudo modificar ese archivo BibTeX. Elige un archivo .bib en el que puedas escribir y comprueba que la entrada siga igual.
 reason-settings-read-timeout = Se agotó el tiempo de espera al leer los ajustes de la biblioteca en Ibis.
 reason-no-library-chosen = Aún no has elegido una biblioteca en Ibis en este equipo.
@@ -103,6 +105,7 @@ reason-quote-needs-pdf = Elige un PDF adjunto del que quieras citar un fragmento
 reason-quote-multiple-pages = Estas palabras aparecen en varias páginas del PDF. Elige una página o introduce un fragmento más largo.
 reason-page-images-unavailable = Aquí no se pueden mostrar imágenes de las páginas. Ibis solo genera imágenes de páginas de PDF en un Mac con Ibis instalado.
 reason-destination-exists = Ya hay algo con ese nombre. Elige otro nombre o lugar. Ibis nunca lo reemplaza.
+reason-destination-changed = Alguien modificó este archivo después de que Ibis lo escribiera, así que Ibis no lo tocó. Muévelo o elige otro nombre.
 reason-destination-unwritable = Ibis no pudo escribir en esa ubicación. Elige una carpeta que exista, en la que tengas permiso de escritura y cuyo disco tenga espacio disponible.
 reason-document-citations = Ibis no pudo leer y resolver todas las claves de cita. Ejecuta ibis check en el manuscrito para ver los detalles.
 reason-no-document-citations = Ibis no encontró marcadores de cita con clave. Añade una cita como [@key, p. 12] en Markdown o Quarto, o indica qué claves quieres compartir.
@@ -251,7 +254,6 @@ refusal-changed = { reason-addition-changed }
 refusal-folder-changed = La carpeta de PDF o su bibliografía han cambiado mientras Ibis registraba los PDF. Vuelve a ejecutar el comando.
 refusal-key-taken = Otra entrada ya usa esta clave de cita. No se han guardado cambios.
     .app = { -proposal-ask-again }
-refusal-no-free-key = Todas las claves de cita propuestas ya se usan en esta biblioteca.
 refusal-damaged = Ibis conserva el archivo intacto porque no puede leer alguna de sus entradas.
     .app = Consulta la biblioteca en busca de entradas con formato incorrecto.
 refusal-string-conflict = Ambos archivos definen la misma @string de manera diferente, por lo que Ibis no los fusiona.
@@ -274,7 +276,7 @@ refusal-lookup-off = Las acciones en línea están desactivadas, por lo que Ibis
 refusal-lookup-not-found = Ningún registro de catálogo coincide con este identificador.
 refusal-lookup-unavailable = { reason-online-service }
 refusal-zotero-read-only = Solo tienes permiso de lectura en este grupo de Zotero. Elige «Mi biblioteca» o un grupo que puedas editar.
-refusal-link-moved = El archivo elegido ahora es un enlace o lleva a otro lugar, así que no se escribió nada.
+refusal-link-moved = El archivo que elegiste se movió o ahora se llega a él por un enlace, así que no se escribió nada. Elígelo de nuevo donde está ahora.
     .app = Vuelve a elegir el archivo. Si es de un proyecto, hazlo en Ajustes → { settings-projects }, o desactiva y vuelve a activar allí las adiciones.
 refusal-kept-by-better-bibtex = Better BibTeX reescribe este archivo de Zotero, por lo que Ibis no lo cambia.
     .app = Haz el cambio en Zotero o elige un archivo .bib en el que solo escriba Ibis.
@@ -388,6 +390,7 @@ app-library-zotero-profile-needed = elige qué perfil de Zotero leer
 app-library-zotero-closed = no se puede leer la biblioteca mientras Zotero esté cerrado
 app-library-zotero-not-found = no se encontró ninguna biblioteca de Zotero en este equipo
 app-library-zotero-no-space = no hay espacio suficiente para leer la biblioteca de Zotero con Zotero cerrado. Libera espacio o abre Zotero
+app-library-zotero-online-only = el archivo de la biblioteca de Zotero solo está disponible en línea. Descárgalo en este equipo o abre Zotero
 app-library-zotero-cancelled = se ha cancelado la lectura de la biblioteca de Zotero
 app-library-zotero-work-limit = la lectura de la biblioteca de Zotero ha superado el límite de procesamiento
 app-library-zotero-newer = esta base de datos de Zotero requiere una versión más reciente de Ibis
@@ -450,7 +453,7 @@ settings-project-none = Sin proyecto
 settings-online-actions-help = Cuando solicitas una consulta, solo los servicios que has seleccionado reciben un identificador, un enlace o una frase de búsqueda.
 settings-online-actions-words = privacidad internet red PubMed Crossref OpenAlex Wayback retractación buscar comprobar enlaces archivar
 settings-online-services = Servicios en línea
-settings-online-services-line = Ibis solo envía datos a los servicios que actives.
+settings-online-services-line = Ibis solo envía datos a los servicios activados.
 settings-online-services-words = privacidad internet red servicios Crossref DataCite PubMed arXiv Open Library OpenAlex Internet Archive Wayback Unpaywall ORCID acceso abierto correo electrónico PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify software pódcast
 settings-online-service-crossref = Crossref y DataCite
 settings-online-service-crossref-line = Envía un DOI o un título y un año a doi.org, Crossref y DataCite para buscar o verificar referencias y comprobar si se han retractado.
@@ -1227,7 +1230,35 @@ picker-delivery-ctrl-and-v-held = Ibis ha enviado el comando Pegar. Pulsa y suel
 picker-delivery-write-failed = El portapapeles no aceptó la cita. Inténtalo de nuevo.
 picker-word-insert-editable = Insertar cita editable
 picker-word-inserted = Se insertó una cita editable en Word.
-picker-word-insert-failed = Word no pudo insertar la cita editable. Vuelve a abrir el selector y elige Copiar para usar texto sin formato.
+picker-word-insert-failed = No se insertó. Word no pudo añadir la cita. Sigue en el selector.
+picker-word-refused =
+    { $reason ->
+        [automation] No se insertó. macOS aún no permite que Ibis controle Word. En Privacidad y seguridad → Automatización, activa Microsoft Word en la sección de Ibis.
+        [not-in-front] No se insertó. Word ya no estaba en primer plano. Haz clic en el documento y vuelve a intentarlo.
+        [no-document] No se insertó. No hay ningún documento abierto en Word.
+        [changed] No se insertó. El documento cambió mientras Ibis trabajaba. Vuelve a intentarlo.
+        [selection] No se insertó. Ibis no puede añadir una cita aquí. Haz clic en el texto principal y vuelve a intentarlo.
+        [zotero] No se insertó. Zotero gestiona las citas de este documento. Para pasar a Ibis, haz una copia del documento y elige allí Actualizar citas. Tu cita sigue en el selector.
+        [unreadable] No se insertó. Ibis no pudo leer las citas que ya hay en este documento.
+        [reference] No se insertó. Ibis no pudo encontrar una referencia en tu biblioteca.
+        [citation] No se insertó. El estilo de cita del documento no puede dar formato a esta cita.
+        [locator] No se insertó. El estilo de cita del documento no permite mostrar la página o sección que has introducido.
+        [style] No se insertó. Ibis no puede usar el estilo de cita de este documento. Elige otro estilo para el documento.
+        [too-large] No se insertó. { word-pane-refusal-too-large }
+       *[failed] { picker-word-insert-failed }
+    }
+picker-word-inserted-changed =
+    { picker-word-inserted } { $count ->
+        [one] Otra cita no se actualizó porque su texto cambió.
+        [many] Otras { $count } citas no se actualizaron porque su texto cambió.
+       *[other] Otras { $count } citas no se actualizaron porque su texto cambió.
+    }
+picker-word-inserted-edited =
+    { picker-word-inserted } { $count ->
+        [one] Otra cita conserva el texto que le diste.
+        [many] Otras { $count } citas conservan el texto que les diste.
+       *[other] Otras { $count } citas conservan el texto que les diste.
+    }
 picker-word-field-unconfirmed = Word no ha confirmado la inserción. Comprueba si la cita está en el documento antes de volver a intentarlo.
 library-entries-to-check =
     { $count ->
@@ -1492,7 +1523,7 @@ review-not-checked = { $count ->
 home-check-link-dead = Enlace roto: { $url }
 home-check-link-unavailable = No se pudo comprobar este enlace: { $url }
 home-check-link-refused = Este enlace no está permitido por las reglas de enlaces en línea.
-home-exported = Se han guardado las referencias citadas.
+home-exported = Se han guardado las referencias.
 home-export-partial = Se guardaron las referencias que Ibis podía exportar. Algunas citas necesitan atención.
 home-export-empty = No hay referencias identificadas que se puedan exportar.
 home-finished =
@@ -1792,7 +1823,6 @@ ai-apps-cause-read-only = el archivo es de solo lectura
 ai-apps-cause-read-only-disk = el disco es de solo lectura
 ai-apps-cause-in-use = otro programa lo está usando
 ai-apps-cause-full = el disco está lleno
-ai-apps-cause-unsafe-disk = este disco no puede guardarlo de forma segura
 ai-apps-cause-system = error del sistema { $code }
 
 # Native macOS picker and menu bar.
@@ -1829,7 +1859,7 @@ picker-chosen-count = Selección: { $count }
 picker-keyboard-help = Atajos de teclado
 picker-key-move = Mover la selección
 picker-key-run-action = Ejecutar acción
-picker-key-next-control = Añadir las referencias pendientes o, si no hay ninguna, pasar al siguiente control
+picker-key-next-control = Control siguiente
 picker-key-previous-control = Control anterior
 picker-key-close = Cerrar o borrar
 picker-key-remove-last = Eliminar la última referencia
@@ -1970,7 +2000,6 @@ picker-native-restart-ibis = Reiniciar Ibis
 picker-allow-automation = Abrir los ajustes de Automatización
 # macOS: open Privacy & Security → Files and Folders so Ibis may read the library.
 picker-allow-file-access = Abrir los ajustes de Archivos y carpetas
-picker-word-automation-denied = En Privacidad y seguridad → Automatización, activa Microsoft Word en la sección de Ibis. También puedes volver a abrir el selector y elegir Copiar para usar texto sin formato.
 picker-settings-unreadable = Ibis no pudo leer su archivo de ajustes
 picker-settings-unreadable-hint = Abre Ajustes para revisar el problema o restablecer los ajustes. Tu biblioteca no ha cambiado.
 picker-native-copied-screenshot = De la captura de pantalla que has copiado.
@@ -1982,6 +2011,7 @@ picker-native-access-why = { $app } necesita permiso de Accesibilidad para pulsa
 picker-native-access-turn-on = Activa { $app } en la lista
 picker-native-access-drag = Si no está en la lista, arrastra este icono hasta ella.
 picker-native-move-earlier = Mover a una posición anterior
+picker-native-main-menu = Menú principal
 picker-native-move-later = Mover a una posición posterior
 picker-native-reference-count = Selección: { $count }
 picker-native-read-locator = { $term } { $value }
@@ -2206,6 +2236,7 @@ ai-add-lookup-unavailable = Ibis no pudo verificar esta referencia con el catál
 ai-add-conflicting-title = El título del catálogo no coincide con el que se ha indicado.
 ai-add-receipt = { $app } ha añadido { $reference }
 ai-add-zotero-authorize = Autorizar la incorporación de referencias a Zotero…
+ai-add-zotero-authorized = Ibis puede añadir referencias a Zotero.
 ai-apps-online = Buscar en línea
 ai-apps-allow-once = Permitir una vez
 ai-apps-remember = Recordar
@@ -2541,6 +2572,7 @@ word-pane-action-engine-invalid-reply = Ibis devolvió una respuesta no válida.
 word-pane-action-engine-failed = Ibis falló: { $reason }
 word-pane-action-fields-refused = Ibis rechazó la solicitud: { $reason }
 word-pane-action-document-changed = El documento cambió mientras Ibis trabajaba. Repite la acción.
+word-pane-action-halfway = Word se detuvo sin completar el cambio. Elige Deshacer hasta que el documento vuelva a estar como antes y repite la acción.
 word-pane-action-citation-changed = La cita seleccionada cambió. Vuelve a leer las citas.
 word-pane-action-placeholder-changed = El documento cambió después de insertar el campo nuevo. Repite la acción.
 word-pane-action-style-placement = Elige un estilo que mantenga las citas en el mismo lugar, en el texto o en las notas.
@@ -2557,6 +2589,8 @@ word-pane-refusal-reference = Ibis no pudo encontrar una referencia en tu biblio
 word-pane-refusal-citation = Este estilo no permite citar una de las referencias de la forma indicada.
 word-pane-refusal-locator-not-printed = Este estilo no permite mostrar la página o sección que has introducido.
 word-pane-refusal-style-cannot-write = Este estilo de cita no puede dar formato a las citas del documento.
+word-pane-refusal-stalled = Ibis se detuvo porque la escritura de las citas no avanzó durante 30 segundos. Revisa el documento y vuelve a intentarlo.
+word-pane-refusal-too-large = Este documento tiene más citas de las que Ibis puede escribir a la vez.
 # After a work's authors in the results, when the document cites it more than once.
 word-pane-cited-times =
     { $count ->
@@ -2691,7 +2725,7 @@ libreoffice-addon-no-ibis = Ibis no está instalado o la extensión no lo encuen
 libreoffice-addon-no-picker = Ibis no pudo abrir el selector. Abre Ibis y pulsa su atajo de teclado.
 libreoffice-addon-failed = Ibis no pudo terminar. No se hizo ningún cambio.
 libreoffice-addon-selection = Coloca el cursor en el texto principal o en una nota al pie y vuelve a intentarlo.
-libreoffice-addon-word-plain = Las citas del archivo de Word son texto sin formato, porque Ibis no pudo mantenerlas activas. Vuelve a guardar el documento antes de cerrarlo.
+libreoffice-addon-word-plain = Las citas del archivo de Word son texto sin formato, porque Ibis no pudo mantenerlas activas. Vuelve a guardar el documento antes de cerrarlo. Si no funciona, guárdalo como .odt, que las mantiene activas.
 libreoffice-addon-format-plain = Este formato de archivo no admite citas activas, así que en el archivo son texto sin formato. Para mantenerlas activas, guarda también el documento como .odt o .docx.
 libreoffice-addon-on-clipboard = La cita está en el portapapeles. Puedes pegarla en su lugar.
 
@@ -2719,6 +2753,7 @@ home-upload-changed = La cuenta o el paquete ha cambiado. Revisa el paquete de n
 home-upload-limit = Este paquete supera los límites del servicio. Revisa un paquete más pequeño.
 home-zenodo-token-help = Crea un token de Zenodo solo con el permiso deposit:write
 home-uploaded-zenodo = Se creó un borrador en Zenodo con { $files } archivos. Solo tú puedes verlo. Ábrelo, añade los autores y pulsa Publicar en Zenodo cuando esté listo.
+home-check-hint = { $finding }. { $hint }
 home-check-near = ¿Querías decir { $keys }?
 home-check-candidate = Puede que sea { $work }.
 home-fix-add = Añadir a { $file }
@@ -2857,13 +2892,14 @@ home-library-checked = { $changes ->
 }
 
 settings-library-details-description = Qué contiene cada biblioteca y cómo reparar las que Ibis no puede leer.
-settings-online-services-help = No se envía nada a un servicio hasta que lo actives. Con las acciones en línea activadas, los enlaces a software o contenido multimedia se consultan en el sitio de origen: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify o Apple Podcasts.
+settings-online-services-help = Ibis solo envía datos a los servicios activados, y solo cuando buscas, compruebas o añades una referencia. Con las acciones en línea activadas, los enlaces a software o contenido multimedia se consultan en el sitio de origen: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify o Apple Podcasts.
 settings-permissions-access = Acceso
 settings-word-refresh-blocked = Hay que actualizar el complemento de Word · macOS impide que Ibis acceda a la carpeta de Word. Pulsa Mostrar archivos para abrir ambas carpetas. Arrastra el nuevo ibis-word.xml sobre el anterior, elige Reemplazar y reinicia Word.
 settings-word-show-files = Mostrar archivos
 settings-updates-managed = { $value } mantiene Ibis al día. Actualiza Ibis como los demás paquetes de { $value }.
 settings-updates-damaged = La descarga no coincidía con los datos de la versión e Ibis la eliminó. Inténtalo más tarde.
 settings-updates-folder-locked = Ibis no puede escribir en su carpeta. Obtén la nueva versión en la página de versiones.
+settings-updates-held = { $value } estaba usando los archivos de Ibis, así que no se pudo instalar la actualización. Vuelve a intentarlo.
 settings-updates-io = No se pudo guardar la actualización. Comprueba que haya espacio libre y vuelve a intentarlo.
 settings-updates-whats-new = Novedades
 settings-updates-channel = Canal de actualizaciones
@@ -2956,7 +2992,11 @@ settings-kept-bib-waiting = Ibis lo escribirá la próxima vez que abras el sele
 settings-kept-bib-not-ours = No se escribió el archivo porque Ibis no creó este .bib. Elige otro archivo.
 settings-kept-bib-open-zotero = Esperando a Zotero. Better BibTeX creó este archivo. Abre Zotero para actualizarlo.
 settings-kept-bib-unwritable = No se guardó el archivo. Ibis no puede escribir en esta carpeta.
-settings-kept-bib-failed = No se guardó el archivo. Ibis lo intentará de nuevo al cambiar tus bibliotecas.
+settings-kept-bib-failed = No se guardó el archivo. Ibis lo intentará de nuevo mientras uses el selector.
+settings-kept-bib-changed = No se guardó: este archivo se modificó fuera de Ibis.
+settings-kept-bib-review = Qué cambia Reemplazar archivo
+settings-kept-bib-replace = Reemplazar archivo
+settings-kept-bib-replace-line = Ibis vuelve a escribir su versión. El archivo modificado se conserva a su lado con otro nombre.
 settings-kept-bib-stop = Dejar de actualizar
 settings-kept-bib-stop-line = El archivo se queda donde está e Ibis deja de reescribirlo.
 settings-obsidian-help = Activa una bóveda para instalar y habilitar el complemento de Ibis y vuelve a abrirla en Obsidian. Al desactivarla se quita el complemento y se conservan sus ajustes. Ibis solo consulta las bóvedas que enumera Obsidian.
@@ -3139,7 +3179,7 @@ demo-step-format-hint = Elige otro formato. Ibis lo recordará para esta pestañ
 demo-step-peek = Ver una referencia
 demo-step-peek-hint = Consulta la referencia completa antes de citarla.
 demo-step-bibliography = Pegar una entrada bibliográfica
-demo-step-bibliography-hint = Pulsa esta tecla en lugar de Retorno.
+demo-step-bibliography-hint = Pulsa esta tecla y elígela en la lista.
 demo-step-commands = Abrir Comandos
 demo-step-commands-hint = Todas las acciones en una lista con búsqueda.
 demo-example = Ejemplo
@@ -3644,6 +3684,8 @@ preview-error-print = No se pudo imprimir este PDF
 preview-error-scan = No se pudo reconocer el texto de esta página
 preview-share = Compartir
 preview-open-in = Abrir en…
+preview-open-elsewhere = Abrir en otra aplicación
+preview-open-library-file = Abrir el archivo de la biblioteca
 preview-open-original = Abrir en…
 preview-open-zotero = Abrir en Zotero
 preview-save-as = Guardar como…
@@ -3692,6 +3734,7 @@ home-local-cite = Copiar cita
 home-local-trash = Papelera
 home-local-move-to-trash = Mover a la papelera
 home-local-restore = Restaurar
+home-local-undo = Deshacer { $action }
 home-local-collections = Colecciones
 home-local-new-collection = Nueva colección
 home-local-add-to-collection = Añadir a una colección
@@ -3787,6 +3830,7 @@ record-length = Acorta el texto y elimina los caracteres nulos.
 intake-review = Revisar referencias
 intake-folder = Elegir carpeta…
 intake-changed = Cambió un archivo o tu biblioteca. Ibis volvió a leerlo. Revisa la lista actualizada antes de guardar.
+intake-two-works = Dos obras distintas no pueden completar la misma referencia. Guarda una de ellas como referencia nueva.
 intake-no-title = Esta referencia no tiene título.
 intake-folder-empty = Ibis no encontró referencias ni PDF legibles en esta carpeta.
 intake-unreadable = Ibis no pudo leer esta entrada. Revisa el formato y la puntuación.
@@ -3794,11 +3838,26 @@ intake-limit = Ibis no pudo leer todo. Prueba con menos archivos o archivos más
 intake-repeat = Aparece dos veces en esta lista, con datos distintos
 intake-key = Otra referencia ya usa su clave de cita, así que esta recibirá una nueva
 intake-summary = Nuevas: { $new }. Ya en tu biblioteca: { $held }. No se pudieron leer: { $unread }.
+intake-no-pdf = PDF que Ibis no pudo abrir: { $count }.
 intake-conflict = En tu biblioteca con datos distintos
 intake-existing = Ya está en tu biblioteca
 intake-fill = Añadir datos y archivos que faltan
 intake-both = Guardar como referencia nueva
 intake-new = Referencia nueva
+intake-rest = { $count ->
+    [one] { $count } referencia más
+    [many] { $count } de referencias más
+   *[other] { $count } referencias más
+ }
+intake-rest-reason = { $saves ->
+    [0] No se guarda ninguna de ellas.
+   *[other] Se guardan { $saves }.
+ }{ $left ->
+    [0] {""}
+   *[other] { " " }Se dejan fuera { $left } que ya están en tu biblioteca o necesitan tu decisión. Importa el archivo otra vez para ver esas primero
+ }
+intake-trashed = En la papelera
+intake-restore = Sacar de la papelera
 intake-saved = Referencias guardadas: { $count }
 intake-attach = Adjuntar PDF…
 intake-prefer = Abrir primero

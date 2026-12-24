@@ -4,7 +4,7 @@
 //! the same PDF keep their own, because access goes through the reference.
 use super::{PreviewDocument, PreviewRect, contract::PreviewSelectionPage};
 use crate::library::{identity::random_id, merge, store};
-use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, ItemRef};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, LibraryId};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -59,12 +59,13 @@ pub(crate) struct Highlight {
     pub anchor: Option<Anchor>,
 }
 
-/// One change, or what takes it back.
+/// One change, or what takes it back. `seen` is the note it started from: a
+/// note written since by another window or app is never lost to it.
 #[derive(Clone)]
 pub(super) enum Change {
     Add { mark: Mark, anchor: Anchor },
-    Note { id: String, note: String },
-    Delete { id: String },
+    Note { id: String, note: String, seen: String },
+    Delete { id: String, seen: String },
     Restore(Deleted),
 }
 
@@ -79,7 +80,8 @@ pub(super) struct Deleted {
     anchors: Vec<(String, Vec<u8>)>,
 }
 
-// Bound storage read per active document, including the geometry sent to native views.
+/// One highlight's words and note, or its place. There is no limit on all of
+/// a PDF's together: one more would hide the rest, and then none could go.
 const MAX_BYTES: usize = 1024 * 1024;
 
 fn valid(mark: &Mark, anchor: &Anchor, count: u32) -> bool {
@@ -107,9 +109,13 @@ pub(super) fn change(settings: &Path, paper: &Paper<'_>, change: Change) -> Resu
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(store::unavailable)?;
     // A window left open can name a highlight another one deleted.
-    let known = |id: &str| -> Result<(), EngineError> {
-        let found = list(&tx, paper)?.iter().any(|highlight| highlight.id == id);
-        found.then_some(()).ok_or_else(|| ErrorCode::NotFound.into())
+    let as_seen = |id: &str, seen: &str| -> Result<Mark, EngineError> {
+        let found = list(&tx, paper)?.into_iter().find(|highlight| highlight.id == id);
+        let mark = found.ok_or(ErrorCode::NotFound)?.mark;
+        if mark.note != seen {
+            return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::HighlightChanged));
+        }
+        Ok(mark)
     };
     let back = match change {
         Change::Add { mark, anchor } => {
@@ -120,7 +126,7 @@ pub(super) fn change(settings: &Path, paper: &Paper<'_>, change: Change) -> Resu
             if list(&tx, paper)?.iter().any(same) {
                 return Ok(None);
             }
-            let id = random_id()?;
+            let (id, seen) = (random_id()?, mark.note.clone());
             let owner = paper.reference.map(|item| owner(&tx, item)).transpose()?;
             let (library, item) = owner.unzip();
             tx.execute(
@@ -132,17 +138,11 @@ pub(super) fn change(settings: &Path, paper: &Paper<'_>, change: Change) -> Resu
                 params![id, paper.revision.as_str(), encoded(&anchor)?],
             ))
             .map_err(store::unavailable)?;
-            Change::Delete { id }
+            Change::Delete { id, seen }
         }
-        Change::Note { id, note } => {
-            known(&id)?;
-            let mut mark: Mark = tx
-                .query_row("SELECT data FROM highlights WHERE id=?1", [&id], |row| {
-                    row.get::<_, Vec<u8>>(0)
-                })
-                .map_err(store::unavailable)
-                .and_then(|data| serde_json::from_slice(&data).map_err(store::unavailable))?;
-            let before = std::mem::replace(&mut mark.note, note);
+        Change::Note { id, note, seen } => {
+            let mut mark = as_seen(&id, &seen)?;
+            mark.note.clone_from(&note);
             if mark.quote.trim().is_empty() && mark.note.trim().is_empty() {
                 return Err(ErrorCode::BadInput.into());
             }
@@ -151,10 +151,14 @@ pub(super) fn change(settings: &Path, paper: &Paper<'_>, change: Change) -> Resu
                 params![id, encoded(&mark)?],
             )
             .map_err(store::unavailable)?;
-            Change::Note { id, note: before }
+            Change::Note {
+                id,
+                note: seen,
+                seen: note,
+            }
         }
-        Change::Delete { id } => {
-            known(&id)?;
+        Change::Delete { id, seen } => {
+            as_seen(&id, &seen)?;
             let mut deleted = tx
                 .query_row(
                     "SELECT library, item, slot, data FROM highlights WHERE id=?1",
@@ -180,19 +184,32 @@ pub(super) fn change(settings: &Path, paper: &Paper<'_>, change: Change) -> Resu
             Change::Restore(deleted)
         }
         Change::Restore(old) => {
+            let mark: Mark = serde_json::from_slice(&old.data).map_err(store::unavailable)?;
+            // Ibis can have taken up its reference since.
+            let (library, item) = match old.library.zip(old.item) {
+                Some((library, key)) => {
+                    let library = LibraryId::new(&library).map_err(store::unavailable)?;
+                    Some(owner(&tx, &ItemRef { library, key })?)
+                }
+                None => None,
+            }
+            .unzip();
             tx.execute(
                 "INSERT INTO highlights VALUES (?1,?2,?3,?4,?5)",
-                params![old.id, old.library, old.item, old.slot, old.data],
+                params![old.id, library, item, old.slot, old.data],
             )
             .map_err(store::unavailable)?;
             for (revision, data) in old.anchors {
                 tx.execute("INSERT INTO anchors VALUES (?1,?2,?3)", params![old.id, revision, data])
                     .map_err(store::unavailable)?;
             }
-            Change::Delete { id: old.id }
+            Change::Delete {
+                id: old.id,
+                seen: mark.note,
+            }
         }
     };
-    tx.commit().map_err(store::unavailable)?;
+    store::commit(tx)?;
     Ok(Some(back))
 }
 
@@ -240,7 +257,6 @@ fn list(db: &Connection, paper: &Paper<'_>) -> Result<Vec<Highlight>, EngineErro
         .query([paper.revision.as_str(), paper.slot.as_str()])
         .map_err(store::unavailable)?;
     let mut found = Vec::new();
-    let mut remaining = MAX_BYTES;
     while let Some(row) = rows.next().map_err(store::unavailable)? {
         let get = |index| row.get::<_, Option<String>>(index).map_err(store::unavailable);
         let theirs = match (get(1)?.zip(get(2)?), &owner) {
@@ -256,9 +272,6 @@ fn list(db: &Connection, paper: &Paper<'_>) -> Result<Vec<Highlight>, EngineErro
         }
         let blob = |index| row.get::<_, Option<Vec<u8>>>(index).map_err(store::unavailable);
         let (data, place) = (blob(4)?.unwrap_or_default(), blob(5)?);
-        remaining = remaining
-            .checked_sub(data.len() + place.as_ref().map_or(0, Vec::len))
-            .ok_or(ErrorCode::ResourceLimit)?;
         let mark: Mark = serde_json::from_slice(&data).map_err(store::unavailable)?;
         let anchor: Option<Anchor> = place
             .map(|data| serde_json::from_slice(&data).map_err(store::unavailable))
@@ -357,6 +370,68 @@ mod tests {
         decide(Some(&book));
         assert_eq!(quotes(&kept), "book, chapter");
         decide(None);
+        assert_eq!(quotes(&kept), "book");
+
+        // A note that another window wrote since is never lost: not to an
+        // older note, not to a deletion and not to Undo of the addition.
+        let added = mark(&kept, "shared");
+        let shared = || {
+            read(&settings, &kept)
+                .unwrap()
+                .into_iter()
+                .find(|h| h.mark.quote == "shared")
+        };
+        let id = shared().unwrap().id;
+        let note = |note: &str, seen: &str| Change::Note {
+            id: id.clone(),
+            note: note.into(),
+            seen: seen.into(),
+        };
+        change(&settings, &kept, note("theirs", "")).unwrap();
+        let undo = change(&settings, &kept, note("theirs, longer", "theirs")).unwrap();
+        for late in [
+            note("mine", ""),
+            Change::Delete {
+                id: id.clone(),
+                seen: String::new(),
+            },
+            added,
+        ] {
+            let refused = change(&settings, &kept, late).err().unwrap();
+            assert_eq!(refused.reason, Some(ErrorReason::HighlightChanged));
+        }
+        change(&settings, &kept, undo.unwrap()).unwrap();
+        assert_eq!(shared().unwrap().mark.note, "theirs");
+        let deleted = change(
+            &settings,
+            &kept,
+            Change::Delete {
+                id: id.clone(),
+                seen: "theirs".into(),
+            },
+        );
+        let added = change(&settings, &kept, deleted.unwrap().unwrap()).unwrap();
+        change(&settings, &kept, added.unwrap()).unwrap();
+        assert!(shared().is_none());
+
+        // However much is marked in one book, all of it shows and can be deleted.
+        let long = "Tidal pools ".repeat(30_000);
+        for start in ["a", "b", "c", "d"] {
+            mark(&kept, &format!("{start} {long}"));
+        }
+        let all = read(&settings, &kept).unwrap();
+        assert_eq!(all.len(), 5);
+        for found in all.into_iter().filter(|found| found.mark.quote.len() > 9) {
+            change(
+                &settings,
+                &kept,
+                Change::Delete {
+                    id: found.id,
+                    seen: found.mark.note,
+                },
+            )
+            .unwrap();
+        }
         assert_eq!(quotes(&kept), "book");
 
         // Deleting the reference for good takes its highlights with it.
