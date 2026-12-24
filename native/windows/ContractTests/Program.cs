@@ -149,7 +149,7 @@ try
         if (outcome.GetProperty("status").GetString() != "unknown")
             throw new Exception("Word was reported written before insertion");
         events.Add("insert");
-        return new DeliveryEffectWordInserted();
+        return new WordInsertionWritten(Changed: 0, Edited: 0);
     });
     if (result?.Effect is not DeliveryEffectWordInserted) throw new Exception("Missing receipt");
     events.Add("receipt");
