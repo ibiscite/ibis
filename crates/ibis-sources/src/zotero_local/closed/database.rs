@@ -12,7 +12,7 @@ use rusqlite::{Connection, OptionalExtension, Row};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-// Verified against Zotero 10.0.9; see fixtures/zotero/closed/README.md.
+// Verified against Zotero 10.0.9; see crates/ibis-sources/fixtures/zotero/closed/README.md.
 const TESTED_SCHEMA: i64 = 131;
 
 const MAX_ITEMS: usize = 1_000_000;
