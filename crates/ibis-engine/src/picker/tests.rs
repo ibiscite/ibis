@@ -5186,13 +5186,18 @@ fn answer(state: &PickerState) -> serde_json::Value {
 }
 
 /// The offer for one work, pressed after `meanwhile` changed something.
-fn press_a_key_offer_after(meanwhile: impl FnOnce(&mut serde_json::Value, &Engine)) -> (serde_json::Value, bool) {
-    let (server, _dir, engine) = keyless_zotero(invented_lanterns());
+fn press_a_key_offer_after(meanwhile: impl FnOnce(&mut serde_json::Value)) -> (serde_json::Value, bool) {
+    // A style never prints this article's address, as it has pages.
+    let mut article = invented_lanterns();
+    article["itemType"] = json!("journalArticle");
+    article["pages"] = json!("1-9");
+    article["url"] = json!("https://example.org/draft");
+    let (server, _dir, engine) = keyless_zotero(article);
     let mut picker = session(&engine, "pandoc");
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
     let pressed = serde_json::from_value(answer(&state)).unwrap();
     let mut item = server.added.lock().unwrap().clone().unwrap();
-    meanwhile(&mut item, &engine);
+    meanwhile(&mut item);
     *server.added.lock().unwrap() = Some(item.clone());
     let said = picker.act(&engine, pressed).ok();
     let saved = said.and_then(|state| state.screen.notice);
@@ -5204,8 +5209,8 @@ fn press_a_key_offer_after(meanwhile: impl FnOnce(&mut serde_json::Value, &Engin
 
 #[test]
 fn a_key_added_in_zotero_meanwhile_is_kept() {
-    assert!(press_a_key_offer_after(|_, _| {}).1);
-    let (item, _) = press_a_key_offer_after(|item, _| item["citationKey"] = json!("own-key"));
+    assert!(press_a_key_offer_after(|_| {}).1);
+    let (item, _) = press_a_key_offer_after(|item| item["citationKey"] = json!("own-key"));
     assert_eq!(item["citationKey"], "own-key");
     for extra in [
         "Citation Key: own",
@@ -5213,26 +5218,32 @@ fn a_key_added_in_zotero_meanwhile_is_kept() {
         "citationKey: own",
         "Read. {:citation-key: own}",
     ] {
-        let (item, saved) = press_a_key_offer_after(|item, _| item["extra"] = json!(extra));
+        let (item, saved) = press_a_key_offer_after(|item| item["extra"] = json!(extra));
         assert!(!saved && item["citationKey"].is_null(), "{extra}");
     }
 }
 
 #[test]
-fn an_offered_key_is_saved_only_for_the_work_it_was_made_for() {
-    let (_, saved) = press_a_key_offer_after(|item, _| item["title"] = json!("Invented lanterns of the coast"));
-    assert!(!saved);
+fn an_offered_key_is_saved_only_for_the_reference_as_it_was() {
+    let title = json!("Invented lanterns of the coast");
+    for (field, now) in [("title", title), ("url", json!("https://example.org/lanterns"))] {
+        assert!(!press_a_key_offer_after(|item| item[field] = now).1, "{field}");
+    }
 }
 
 #[test]
 fn an_offered_key_that_another_reference_took_is_not_saved() {
-    let dir = tempfile::tempdir().unwrap();
+    let (server, dir, engine) = keyless_zotero(invented_lanterns());
+    let engine = engine.without_file_watches();
     let file = dir.path().join("other.bib");
+    std::fs::write(&file, "@book{bridge,title={Imagined bridge}}\n").unwrap();
+    engine.open_file(&file, &Default::default()).unwrap();
+    let mut picker = session(&engine, "pandoc");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    // Another program saves the file, and Ibis has not read it again yet.
     std::fs::write(&file, "@book{vale2024invented,title={Imagined bridge}}\n").unwrap();
-    let (_, saved) = press_a_key_offer_after(|_, engine| {
-        engine.open_file(&file, &Default::default()).unwrap();
-    });
-    assert!(!saved);
+    let _ = picker.act(&engine, serde_json::from_value(answer(&state)).unwrap());
+    assert!(server.added.lock().unwrap().as_ref().unwrap()["citationKey"].is_null());
 }
 
 #[test]
