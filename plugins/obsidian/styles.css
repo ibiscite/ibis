@@ -63,31 +63,124 @@ button.ibis-chip-text {
   background: none;
 }
 
+.mod-rtl .ibis-chip-action svg {
+  transform: scaleX(-1);
+}
+
 .ibis-chip button:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 2px;
 }
 
-.ibis-chip-details {
+/* One reference's details, in place of the search and its results. */
+.ibis-picker.has-details .prompt-input-container,
+.ibis-picker.has-details .prompt-results {
+  display: none;
+}
+
+.ibis-picker.has-details .ibis-picker-head {
+  padding-bottom: var(--size-4-3);
+}
+
+.ibis-details {
   display: flex;
   flex-direction: column;
-  gap: var(--size-4-2);
-  padding: var(--size-4-2) var(--size-4-3);
-  border-radius: var(--radius-m);
-  background-color: var(--background-secondary);
-}
-
-.ibis-chip-title {
-  font-weight: var(--font-semibold);
-  font-size: var(--font-ui-small);
-}
-
-.ibis-chip-actions {
-  display: flex;
-  flex-wrap: wrap;
   gap: var(--size-4-4);
+  padding: var(--size-4-1);
+}
+
+.ibis-details .ibis-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--size-4-3);
+}
+
+.ibis-fields {
+  display: grid;
+  grid-template-columns: 5fr 3fr 4fr;
+  gap: var(--size-4-3);
+}
+
+.ibis-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1);
+  min-width: 0;
+}
+
+.ibis-field-line {
+  display: flex;
+  gap: var(--size-4-1);
+}
+
+.ibis-field-line input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.ibis-field-line select {
+  flex: 0 0 auto;
+  max-width: 50%;
+}
+
+.ibis-label {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+/* One of three, side by side. */
+.ibis-choices {
+  display: flex;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 2px;
+  border-radius: var(--button-radius);
+  background-color: var(--background-modifier-hover);
+}
+
+.ibis-choice {
+  position: relative;
+  padding: var(--size-2-2) var(--size-4-3);
+  border-radius: calc(var(--button-radius) - 2px);
   font-size: var(--font-ui-small);
   color: var(--text-muted);
+}
+
+.ibis-choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+
+.ibis-choice:has(input:checked) {
+  background-color: var(--background-primary);
+  box-shadow: var(--input-shadow);
+  color: var(--text-normal);
+}
+
+.ibis-choice:has(input:focus-visible) {
+  outline: 2px solid var(--background-modifier-border-focus);
+}
+
+.ibis-details-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.ibis-details-end .ibis-preview {
+  flex: 1 1 12em;
+}
+
+@media (max-width: 600px) {
+  .ibis-fields {
+    grid-template-columns: 1fr;
+  }
 }
 
 button.ibis-cited-in-note {
@@ -103,7 +196,8 @@ button.ibis-cited-in-note {
   overflow-wrap: anywhere;
 }
 
-.ibis-preview.is-error {
+.ibis-preview.is-error,
+.ibis-row-insert .ibis-row-title.is-error {
   color: var(--text-error);
 }
 
@@ -177,7 +271,7 @@ button.ibis-cited-in-note {
 
 .ibis-row-insert .ibis-row-title {
   font-family: var(--font-monospace);
-  font-weight: var(--font-semibold);
+  font-size: var(--font-ui-medium);
 }
 
 /* Suggestions while typing @ in a note. */

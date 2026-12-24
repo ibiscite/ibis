@@ -25,6 +25,9 @@ pub(super) struct Prefs {
     pub(super) delay_updates: bool,
     /// The request takes the document out of a note style, or it had no style.
     pub(super) left_notes: bool,
+    /// Writer kept these citations itself. A Word file that still says so was
+    /// saved from Writer without turning them into Word's fields.
+    pub(super) from_writer: bool,
 }
 
 impl Read {
@@ -111,6 +114,25 @@ impl FieldsApp {
     }
 }
 
+/// `code` in `app`'s wrapper, its JSON kept to the letter: what a document's
+/// citation is called when another program is about to hold it. None when it
+/// is no Zotero field or already right.
+pub(super) fn rewrap(app: FieldsApp, code: &str) -> Option<String> {
+    if !app.needs_conversion(code) {
+        return None;
+    }
+    let code = code.trim();
+    let code = code.strip_prefix("ADDIN ").unwrap_or(code).trim_start();
+    if !(code.starts_with(CITATION) || code.starts_with(BIBLIOGRAPHY)) {
+        return None;
+    }
+    let code = match code.rsplit_once(' ') {
+        Some((rest, last)) if last.starts_with("RND") && checked_suffix(last).is_some() => rest,
+        _ => code,
+    };
+    Some(app.wrap(code.trim_end().to_owned(), ""))
+}
+
 const NOTE_FOOTNOTES: &str = r#"<pref name="noteType" value="1"/>"#;
 
 impl Prefs {
@@ -138,6 +160,7 @@ impl Prefs {
             options: DocumentOptions::default(),
             delay_updates: false,
             left_notes: true,
+            from_writer: false,
         }
     }
 
@@ -152,6 +175,7 @@ impl Prefs {
             options: DocumentOptions::default(),
             delay_updates: false,
             left_notes: false,
+            from_writer: false,
         };
         let mut depth = 0usize;
         let mut data_end = None;
@@ -264,6 +288,9 @@ impl Prefs {
         if depth != 0 || result.style.is_empty() {
             return None;
         }
+        result.from_writer = field_type
+            .as_ref()
+            .is_some_and(|(_, value)| value == FieldsApp::Libreoffice.field_type());
         let mut insert = String::new();
         let kind = app.field_type();
         if field_type.as_ref().is_none_or(|(_, value)| value != kind) {
