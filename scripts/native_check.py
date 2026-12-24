@@ -134,7 +134,8 @@ def library(app, step):
     menu(button, *entries), filter(shown, *entries) and act(*entries), a command on the chosen reference;
     press(button), typing(field), type(text), fill(field, text, nth) and save(button), or Return, until the form closes;
     pick(file), reviewed(title) and noted(message) in the review; search(words), sort(by), keep_search(name);
-    row(title, *details), gone(title), order(*titles), choose(*titles), select_all(count), edit(title), back() to the list;
+    row(title, *details), gone(title), order(*titles), choose(*titles), select_all(), counted(number) chosen,
+    edit(title), back() to the list;
     merge(keep, other), restore(), undo(button), said(message), found(words, title) in the picker, and picture(path) of its own window;
     then in the picker: picker() opens it with an empty Search, typed(text), press_down() and press_return(), listed(*titles)
     says which of them are shown, in order, chosen(citation) waits for that row's preview, and cited(seconds) is what Return
@@ -286,14 +287,17 @@ def library(app, step):
         app.search("parcel")
         app.gone(edited)
         app.order(*parcels[:3])
-        app.select_all(len(parcels))
+        app.select_all()
+        app.counted(len(parcels))
         app.choose(parcels[1])
+        app.counted(1)
         app.act(say("home-local-move-to-trash"))
         changed("home-local-move-to-trash")
         app.gone(parcels[1])
         app.row(parcels[0])
         look(app.picture)
-        app.select_all(len(parcels) - 1)
+        app.select_all()
+        app.counted(len(parcels) - 1)
         app.act(say("home-local-move-to-trash"))
         changed("home-local-move-to-trash", len(parcels) - 1)
         app.search("")
