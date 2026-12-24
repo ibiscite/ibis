@@ -126,7 +126,7 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   let serial = 0;
   const token = () => String(serial).padStart(32, "0");
   const request = () => join(settings, "libreoffice", `${token()}.json`);
-  const insert = () => script("ibis.oxt", `insert(${token()})`);
+  const insert = () => script("ibis.oxt", `insert(${token()},${Date.now()})`);
   const send = (reference, style = "apa") => {
     serial += 1;
     return writeFile(request(), JSON.stringify({
@@ -175,7 +175,7 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   script("probe.oxt", "start");
   const late = token();
   await send(found("Clouds"));
-  script("ibis.oxt", `insert(${late})`);
+  script("ibis.oxt", `insert(${late},${Date.now()})`);
   assert.deepEqual(await look(), listed);
   assert.ok(existsSync(request()));
   insert();

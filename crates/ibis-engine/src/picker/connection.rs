@@ -3088,6 +3088,7 @@ impl<'a> Connection<'a> {
         let mut editor_finished = false;
         let mut editor_has_it = false;
         let mut pasting = false;
+        let entered = self.session.take_entered();
         let (session, target, site) = (&self.session, self.target.as_ref(), self.site.as_ref());
         let reference_list = session
             .app_reference_list()
@@ -3118,6 +3119,7 @@ impl<'a> Connection<'a> {
                     }
                 }),
                 promised_editable: session.promises_editable(),
+                entered,
                 shares_references: session.shares_references(),
                 language: self.language,
                 editor: editor.map(|request| PickerEditorDelivery {

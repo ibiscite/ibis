@@ -176,6 +176,8 @@ pub struct PickerSession {
     screen_problem: Option<PickerStatus>,
     /// The app never took the citation. It stands until the person does something else.
     not_taken: Option<PickerStatus>,
+    /// When Return was pressed, until its delivery asks.
+    entered: Option<Instant>,
     /// The main button says Word or Writer gets an editable citation.
     promises_editable: bool,
     /// Writer's add-on takes it, not a paste into Word.
@@ -481,6 +483,11 @@ impl PickerSession {
         self.query.clear();
         self.palette_source_query.clear();
         self.last_search.clear();
+    }
+
+    /// A delivery without its own Return, as from Try Again, counts from its request.
+    pub(super) fn take_entered(&mut self) -> Option<Instant> {
+        self.entered.take()
     }
 
     pub(super) fn promises_editable(&self) -> bool {
@@ -1043,6 +1050,7 @@ impl PickerSession {
             self.held_return = None;
         }
         if !intent.is_passive() {
+            self.entered = matches!(intent, PickerIntent::Enter { .. }).then(Instant::now);
             self.not_taken = None;
         }
     }

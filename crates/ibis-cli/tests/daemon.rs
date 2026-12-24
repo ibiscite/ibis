@@ -7383,7 +7383,7 @@ fn engine_over_writer(home: &Home, settings: &str, taking: &str) -> (PrivateEngi
     let warmed = home.0.path().join("warmed");
     let requests = own.join("libreoffice");
     let script = format!(
-        "#!/bin/sh\ncase \"$1\" in *'insert()'*) touch '{}'; exit;; esac\ntoken=${{1#*insert\\(}}\ntaken='{}'/${{token%%\\)*}}.taken\n{taking}\n",
+        "#!/bin/sh\ncase \"$1\" in *'insert()'*) touch '{}'; exit;; esac\ntoken=${{1#*insert\\(}}\ntaken='{}'/${{token%%,*}}.taken\n{taking}\n",
         warmed.display(),
         requests.display()
     );
@@ -7523,7 +7523,17 @@ fn a_silent_writer_leaves_the_citation_in_the_picker_to_try_again() {
     let settings = home.config().join(PICKER_PROFILE).join("settings.json");
     let before = std::fs::read(&settings).unwrap();
     std::fs::write(&settings, r#"{"word_fields":false}"#).unwrap();
-    let stale = picker.reply("picker/deliver", deliver(&state["screen"], "c"));
+    // Even with the button drawn anew since, the press on the old one counts.
+    let redrawn = picker.call("picker/format", json!({}));
+    assert_ne!(redrawn["revision"], state["revision"]);
+    let pressed = picker.call(
+        "picker/act",
+        json!({"intent":"enter","press":1,"shown":state["revision"],"run_action":true}),
+    );
+    let mut request = deliver(&pressed["screen"], "c");
+    request["intent"] = pressed["deliver"]["intent"].clone();
+    request["refusal"] = Value::Null;
+    let stale = picker.reply("picker/deliver", request);
     assert!(stale["error"].is_object(), "{stale}");
     std::fs::write(&settings, before).unwrap();
     let state = picker.call("picker/format", json!({}));

@@ -7,6 +7,7 @@ pub(super) struct Shown {
     highlight: Option<ItemRef>,
     /// What the delivery button said it does, where there was one.
     plan: Option<Plan>,
+    editable: bool,
     /// What the reference list row said it does.
     list: Option<Plan>,
     offer: Option<Offer>,
@@ -47,6 +48,8 @@ pub(super) struct Press {
     copy: bool,
     seen: Option<ItemRef>,
     plan: Option<Plan>,
+    /// Whether the button said that the citation stays editable, where one was shown.
+    editable: Option<bool>,
     list: Option<Plan>,
     offer: Option<Offer>,
 }
@@ -86,6 +89,7 @@ impl PickerSession {
                 .iter()
                 .any(|action| action.id == PickerActionId::Deliver && action.enabled)
                 .then_some((state.screen.delivery_plan.action, state.screen.delivery_plan.reason)),
+            editable: self.promises_editable,
             list: state
                 .screen
                 .reference_list
@@ -137,6 +141,7 @@ impl PickerSession {
                     .and_then(|screen| screen.highlight.clone()),
             },
             plan: screen.and_then(|screen| screen.plan).or(copies),
+            editable: screen.map(|screen| screen.editable),
             list: screen.and_then(|screen| screen.list).or(copies),
             offer: screen
                 .filter(|screen| screen.query == self.query)
@@ -170,6 +175,8 @@ impl PickerSession {
             return Ok(state);
         }
         let mut state = self.state(engine);
+        // What the button said holds, whatever the settings say since.
+        self.promises_editable = press.editable.unwrap_or(self.promises_editable);
         // A clicked reference delivers itself; only Return follows what the screen offers next.
         if run_action && clicked.is_none() {
             // A review or a recovery that arrived since the press is shown first,
