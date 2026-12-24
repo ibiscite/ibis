@@ -4200,7 +4200,7 @@ fn an_open_picker_finds_what_its_file_says_now() {
         .unwrap();
     let (send, loaded) = mpsc::channel();
     let services = Services {
-        engine: &|| Ok(Engine::new()?),
+        engine: &|| Engine::new(),
         settings: &|_| owner.clone(),
         histories: &Histories::default(),
         problems: &crate::diagnostics::Problems::default(),
@@ -4270,7 +4270,7 @@ fn an_older_window_never_writes_the_kept_bib() {
         let before = std::fs::read_to_string(&file).unwrap_or_default();
         std::fs::write(&file, format!("{before}@book{{{key},title={{Invented {key}}}}}\n")).unwrap();
     };
-    let (engine, histories) = (|| Ok(Engine::new()?), Histories::default());
+    let (engine, histories) = (|| Engine::new(), Histories::default());
     let (problems, checks) = (crate::diagnostics::Problems::default(), Checks::default());
     let settings = |_| owner.clone();
     let (send, loaded) = mpsc::channel();

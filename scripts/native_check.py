@@ -157,7 +157,7 @@ def library(app, step):
     title, tide, cafe = "Invented lamp survey", "Invented tide tables", "Invented café ledger"
     add, titles, family, given = say("verify-add"), say("home-local-title"), say("record-family"), say("record-given")
     shelf = app.folder / "Invented empty shelf.bib"
-    save_here = say("intake-save-to", library=shelf.name)
+    save_here = say("intake-save-to", library=shelf.stem)
 
     def switch_to(file):
         app.picker()
