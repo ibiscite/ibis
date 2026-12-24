@@ -159,8 +159,31 @@ fn names(objects: &[LibraryObject]) -> crate::write::ImportKeys {
     }
     keys
 }
-fn matching<'a>(works: &[(Identity, &'a Record)], same: &Identity) -> Option<&'a Record> {
-    works.iter().find(|(other, _)| same.matches(other)).map(|(_, r)| *r)
+/// The saved reference a candidate is: the same work, or for a PDF the only
+/// reference that already has this very file.
+fn matching<'a>(
+    works: &[(Identity, &'a Record)],
+    c: &Candidate,
+    objects: &[LibraryObject],
+    review: &merge::Review,
+) -> Option<&'a Record> {
+    if let Some((_, record)) = works.iter().find(|(other, _)| c.same.matches(other)) {
+        return Some(record);
+    }
+    let (Origin::Pdf, [file]) = (c.origin, c.files.as_slice()) else {
+        return None;
+    };
+    let parents: BTreeSet<_> = objects
+        .iter()
+        .filter_map(|o| match o {
+            LibraryObject::Attachment(a) if a.content_hash.as_ref() == Some(&file.hash) => a.parent.as_ref(),
+            _ => None,
+        })
+        .collect();
+    let mut owners = works
+        .iter()
+        .filter(|(_, r)| parents.contains(&r.id) && has_file(objects, review, &r.id, &file.hash));
+    owners.next().filter(|_| owners.next().is_none()).map(|(_, r)| *r)
 }
 fn evidence(record: &Record, objects: &[LibraryObject], review: &merge::Review) -> Result<Target> {
     let mut seen = vec![review.revision(&record.id).ok_or_else(stale_edit)?.clone()];
@@ -336,10 +359,6 @@ impl Read<'_> {
         if self.full() {
             return;
         }
-        if summary(&record).0.trim().is_empty() {
-            self.reject(source.map(label).unwrap_or(record.id.key), "intake-no-title");
-            return;
-        }
         if field(&record, "type").is_empty() {
             record.csl.insert("type".into(), json!(fields::DEFAULT_TYPE));
         }
@@ -347,6 +366,15 @@ impl Read<'_> {
             record.csl.remove(key);
         }
         let same = Identity::of(&record);
+        if summary(&record).0.trim().is_empty() {
+            let Some(file) = files.first().filter(|_| origin == Origin::Pdf) else {
+                self.reject(source.map(label).unwrap_or(record.id.key), "intake-no-title");
+                return;
+            };
+            // Only to be shown: a file's name says nothing about which paper it is.
+            let name = file.path.file_stem().unwrap_or_default().to_string_lossy();
+            record.csl.insert("title".into(), json!(name));
+        }
         let mut found = Candidate {
             record,
             same,
@@ -374,7 +402,10 @@ impl Read<'_> {
                     one.repeat = found.repeat;
                 }
                 fill(&mut one.record, &found.record);
-                one.same = Identity::of(&one.record);
+                // Two copies of one PDF say the same; its title may be its name.
+                if one.origin != Origin::Pdf {
+                    one.same = Identity::of(&one.record);
+                }
                 for file in found.files {
                     if !one.files.iter().any(|f| f.hash == file.hash) {
                         one.files.push(file);
@@ -697,9 +728,6 @@ impl Read<'_> {
                 fields.entry(k).or_insert_with(|| v.clone());
             }
         }
-        fields
-            .entry("title")
-            .or_insert_with(|| json!(path.file_stem().unwrap_or_default().to_string_lossy()));
         self.offer(local_record(fields.into()), None, vec![file], Origin::Pdf, note);
     }
     /// `None` when it was not found before and may not be sent, or when only a
@@ -797,7 +825,7 @@ impl Read<'_> {
         for c in &mut self.proposal.candidates {
             self.work.cancel.check()?;
             if destination.is_none()
-                && let Some(prior) = matching(&saved, &c.same)
+                && let Some(prior) = matching(&saved, c, objects, review)
             {
                 c.target = Some(evidence(prior, objects, review)?);
             }
@@ -807,6 +835,7 @@ impl Read<'_> {
             .candidates
             .sort_by_key(|c| c.target.is_none() && !c.repeat);
         let mut rows = vec![];
+        let mut filled_by = BTreeSet::new();
         for c in &self.proposal.candidates {
             self.work.cancel.check()?;
             let mut row = IntakeRow {
@@ -847,7 +876,8 @@ impl Read<'_> {
                         row.choices.push(IntakeOption { choice, label });
                     }
                 }
-                if !adds {
+                // Two rows for one reference aren't the same work: a person says which is.
+                if !filled_by.insert(id) || !adds {
                     row.state = IntakeState::Available;
                 }
                 let reason = words.get(if disagree(&c.record, prior) {
@@ -947,7 +977,7 @@ impl Proposal {
             ..self.inputs.clone()
         };
         let decided = self.candidates.iter().enumerate().map(|(index, c)| Decided {
-            same: Identity::of(&c.record),
+            same: c.same.clone(),
             files: c.files.iter().map(|file| file.path.clone()).collect(),
             pick: picks.iter().find(|pick| pick.index == index).cloned(),
         });
@@ -991,7 +1021,7 @@ impl Proposal {
                 _ => return Err(bad()),
             };
             if attach.is_none() {
-                let now = matching(&saved, &c.same)
+                let now = matching(&saved, c, objects, revs.review)
                     .map(|r| evidence(r, objects, revs.review))
                     .transpose()?;
                 if now != c.target {

@@ -32,7 +32,8 @@ public sealed partial class IbisWindow
     private async Task ReadLibraryBrowseAsync(PickerEngine client, HomeLibraryQuery? query = null, bool retain = true, bool all = false)
     {
         HashSet<ItemRef> selected = retain && !all ? SelectedRows.Select(row => row.Item).ToHashSet() : [];
-        var request = query ?? libraryQuery;
+        var before = libraryQuery;
+        var request = query ?? before;
         if (all) request = request with { Selected = null };
         var view = await client.HomeBrowseAsync(new(client.InterfaceLanguage, request, all), closing.Token);
         if (view.Selected is { } current) selected.Add(current.Item);
@@ -40,12 +41,14 @@ public sealed partial class IbisWindow
         var entries = new ObservableCollection<LibraryEntry>(view.Rows.Select(row => new LibraryEntry(row, view)));
         // A single selection is known to match. For a range, a concurrent deletion
         // must not force a read of the entire library looking for the missing ID.
-        ulong limit = all || view.Selected is not null ? view.Total : Math.Min(view.Total, (ulong)libraryEntries.Count);
-        while ((ulong)entries.Count < limit && (all || entries.Count(e => selected.Contains(e.Row.Item)) < selected.Count))
+        ulong limit = view.Selected is not null ? view.Total : Math.Min(view.Total, (ulong)libraryEntries.Count);
+        while ((ulong)entries.Count < limit && entries.Count(e => selected.Contains(e.Row.Item)) < selected.Count)
             if (!await AppendPageAsync(client, view, entries)) break;
-        if (all && !entries.Select(e => new HomeLibraryItem(e.Row.Item, e.Row.Revision)).SequenceEqual(view.Selection))
+        // Select All needs no page: its answer holds every row it chose, from one reading.
+        // A click while this was read is newer: it stays, also over Select All.
+        if (query is null && !ReferenceEquals(before, libraryQuery))
         {
-            ShowProblem(SettingsDeclaration.Text("requestFailed"));
+            if (!all) await ReadLibraryBrowseAsync(client, retain: retain);
             return;
         }
 
