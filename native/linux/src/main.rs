@@ -386,6 +386,18 @@ impl PickerApplication {
                 let (Some(state), Some(app)) = (state.upgrade(), application.upgrade()) else {
                     break;
                 };
+                // The picker runs these, and it does not exist until Ibis was first opened.
+                if matches!(
+                    action,
+                    tray::Action::Library(..)
+                        | tray::Action::AllowPaste
+                        | tray::Action::PausePaste(_)
+                        | tray::Action::PauseAi(_)
+                        | tray::Action::CopyRecent(_)
+                ) && state.window.borrow().is_none()
+                {
+                    state.show(&app, None, None, false);
+                }
                 match action {
                     tray::Action::Open => state.show(&app, None, None, false),
                     tray::Action::Settings => app.activate_action("settings", None),
@@ -493,7 +505,12 @@ impl PickerApplication {
         settings.connect_activate(glib::clone!(
             #[weak(rename_to = state)]
             self,
+            #[weak]
+            app,
             move |_, _| {
+                if state.window.borrow().is_none() {
+                    state.show(&app, None, None, false);
+                }
                 if let Some(window) = state.window.borrow().as_ref() {
                     window
                         .picker
@@ -513,9 +530,6 @@ impl PickerApplication {
             #[weak]
             app,
             move |_, _| {
-                if state.window.borrow().is_none() {
-                    state.show(&app, None, None, false);
-                }
                 app.activate_action("settings", None);
                 if let Some(window) = state.window.borrow().as_ref()
                     && let Some(view) = window.picker.settings.get()
@@ -6980,6 +6994,7 @@ mod tests {
                 occurrence: Some(id),
             },
             note: None,
+            locator_kind: ibis_core::contract::LocatorTerm::Page,
         };
         let before = [entry(7), entry(9), entry(12)];
         let after = [entry(9), entry(7), entry(12)];
@@ -7066,6 +7081,7 @@ mod tests {
                 occurrence: Some(42),
             },
             note: None,
+            locator_kind: ibis_core::contract::LocatorTerm::Page,
         };
         let item = entry.row.id.clone();
         let intents = Rc::new(RefCell::new(Vec::new()));

@@ -453,7 +453,7 @@ settings-project-none = Sin proyecto
 settings-online-actions-help = Cuando solicitas una consulta, solo los servicios que has seleccionado reciben un identificador, un enlace o una frase de búsqueda.
 settings-online-actions-words = privacidad internet red PubMed Crossref OpenAlex Wayback retractación buscar comprobar enlaces archivar
 settings-online-services = Servicios en línea
-settings-online-services-line = Ibis solo envía datos a los servicios que actives.
+settings-online-services-line = Ibis solo envía datos a los servicios activados.
 settings-online-services-words = privacidad internet red servicios Crossref DataCite PubMed arXiv Open Library OpenAlex Internet Archive Wayback Unpaywall ORCID acceso abierto correo electrónico PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify software pódcast
 settings-online-service-crossref = Crossref y DataCite
 settings-online-service-crossref-line = Envía un DOI o un título y un año a doi.org, Crossref y DataCite para buscar o verificar referencias y comprobar si se han retractado.
@@ -2893,7 +2893,7 @@ home-library-checked = { $changes ->
 }
 
 settings-library-details-description = Qué contiene cada biblioteca y cómo reparar las que Ibis no puede leer.
-settings-online-services-help = No se envía nada a un servicio hasta que lo actives. Con las acciones en línea activadas, los enlaces a software o contenido multimedia se consultan en el sitio de origen: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify o Apple Podcasts.
+settings-online-services-help = Ibis solo envía datos a los servicios activados, y solo cuando buscas, compruebas o añades una referencia. Con las acciones en línea activadas, los enlaces a software o contenido multimedia se consultan en el sitio de origen: PyPI, npm, CRAN, GitHub, Zenodo, YouTube, Vimeo, Spotify o Apple Podcasts.
 settings-permissions-access = Acceso
 settings-word-refresh-blocked = Hay que actualizar el complemento de Word · macOS impide que Ibis acceda a la carpeta de Word. Pulsa Mostrar archivos para abrir ambas carpetas. Arrastra el nuevo ibis-word.xml sobre el anterior, elige Reemplazar y reinicia Word.
 settings-word-show-files = Mostrar archivos

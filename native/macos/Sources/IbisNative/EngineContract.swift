@@ -4109,6 +4109,7 @@ struct PickerEntry: Codable, Hashable, Sendable {
     let added: Bool
     let details: PickerDetails
     let editTarget: PickerEditTarget
+    let locatorKind: LocatorTerm
     let note: String?
     let row: PickerRow
 
@@ -4116,6 +4117,7 @@ struct PickerEntry: Codable, Hashable, Sendable {
         case added = "added"
         case details = "details"
         case editTarget = "edit_target"
+        case locatorKind = "locator_kind"
         case note = "note"
         case row = "row"
     }

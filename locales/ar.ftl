@@ -913,7 +913,7 @@ settings-project-none = لا مشروع
 settings-online-actions-help = عندما تطلب البحث، يُرسل المعرّف أو الرابط أو عبارة البحث إلى الخدمات التي اخترتها فقط.
 settings-online-actions-words = الخصوصية الإنترنت الشبكة سحب بحث تحقق الروابط أرشيف PubMed Crossref OpenAlex Wayback
 settings-online-services = الخدمات عبر الإنترنت
-settings-online-services-line = لا يُرسل شيء إلى أي خدمة حتى تفعّلها.
+settings-online-services-line = لا يرسل Ibis بيانات إلا إلى الخدمات المفعّلة.
 settings-online-services-words = الخصوصية الإنترنت الشبكة الخدمات أرشيف البريد الوصول المفتوح Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback Unpaywall ORCID PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify برامج بودكاست
 settings-online-service-crossref = Crossref وDataCite
 settings-online-service-crossref-line = يرسل DOI أو عنوانًا وسنة إلى doi.org وCrossref وDataCite للبحث أو التحقق أو التحقق من السحب.
@@ -2927,7 +2927,7 @@ home-library-checked = { $changes ->
 }
 
 settings-library-details-description = محتوى كل مكتبة وكيفية إصلاح أي مكتبة يتعذّر على Ibis قراءتها.
-settings-online-services-help = لا يُرسل شيء إلى أي خدمة حتى تفعّلها. عند تفعيل الإجراءات عبر الإنترنت، يُبحث عن روابط البرامج والوسائط في مصدرها: PyPI أو npm أو CRAN أو GitHub أو Zenodo أو YouTube أو Vimeo أو Spotify أو Apple Podcasts.
+settings-online-services-help = لا يرسل Ibis بيانات إلا إلى الخدمات المفعّلة، وفقط عند البحث عن مرجع أو التحقق منه أو إضافته. عند تفعيل الإجراءات عبر الإنترنت، يُبحث عن روابط البرامج والوسائط في مصدرها: PyPI أو npm أو CRAN أو GitHub أو Zenodo أو YouTube أو Vimeo أو Spotify أو Apple Podcasts.
 settings-permissions-access = الوصول
 settings-word-refresh-blocked = يلزم تحديث وظيفة Word الإضافية · يمنع macOS وصول Ibis إلى مجلد Word. يفتح «إظهار الملفات» كلا المجلدين. اسحب ملف ibis-word.xml الجديد فوق القديم، واختر «استبدال»، ثم أعد تشغيل Word.
 settings-word-show-files = إظهار الملفات

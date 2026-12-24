@@ -1296,6 +1296,8 @@ pub struct PickerEntry {
     pub edit_target: PickerEditTarget,
     /// The locator as the row shows it, such as "p. 417".
     pub note: Option<String>,
+    /// The kind its locator field starts at: the saved one, else what suits the reference.
+    pub locator_kind: LocatorTerm,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

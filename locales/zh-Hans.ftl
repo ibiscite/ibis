@@ -845,7 +845,7 @@ settings-project-none = 无项目
 settings-online-actions-help = 只有你选中的服务才会在你请求查询时收到标识符、链接或搜索词。
 settings-online-actions-words = 隐私 互联网 网络 撤稿 查询 检查 链接 存档 privacy internet network PubMed Crossref OpenAlex Wayback retraction lookup check links archive
 settings-online-services = 在线服务
-settings-online-services-line = 在你打开某项服务之前，不会向其发送任何内容。
+settings-online-services-line = Ibis 只向已打开的服务发送数据。
 settings-online-services-words = 隐私 互联网 网络 服务 存档 电子邮件 开放获取 privacy internet network services Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback archive Unpaywall ORCID email open access PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify 软件 播客
 settings-online-service-crossref = Crossref 和 DataCite
 settings-online-service-crossref-line = 将 DOI 或标题和年份发送到 doi.org、Crossref 和 DataCite，用于查询、核实或检查撤稿。
@@ -2632,7 +2632,7 @@ home-library-checked = { $changes ->
 }
 
 settings-library-details-description = 每个文献库的内容，以及如何修复 Ibis 无法读取的文献库。
-settings-online-services-help = 启用服务前不会向其发送任何内容。打开“在线操作”后，Ibis 会在软件或媒体链接的来源网站查询：PyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify 或 Apple Podcasts。
+settings-online-services-help = Ibis 只向已打开的服务发送数据，而且只在你查找、核对或添加参考文献时发送。打开“在线操作”后，Ibis 会在软件或媒体链接的来源网站查询：PyPI、npm、CRAN、GitHub、Zenodo、YouTube、Vimeo、Spotify 或 Apple Podcasts。
 settings-permissions-access = 访问权限
 settings-word-refresh-blocked = 需要更新 Word 加载项 · macOS 不允许 Ibis 访问 Word 文件夹。点按“显示文件”打开两个文件夹，将新的 ibis-word.xml 拖到旧文件上，选择“替换”，然后重新启动 Word。
 settings-word-show-files = 显示文件
