@@ -832,6 +832,19 @@ mod picker {
             settings::Owner::open(self.directory.path().join("settings.json"))
         }
 
+        /// Keep a `.bib` of the open library, as chosen in Settings.
+        pub fn keep_bib(&self) -> PathBuf {
+            let path = self.directory.path().join("kept.bib");
+            let file = ibis_engine::kept::accepts(&path).unwrap();
+            self.settings()
+                .change(|saved| {
+                    saved.device.kept_bib = Some(file);
+                    Ok::<_, settings::SettingsError>(())
+                })
+                .unwrap();
+            path
+        }
+
         /// Run `body` with a connection whose engines count themselves.
         pub fn connect<T>(&self, body: impl FnOnce(&mut Picker<'_>) -> T) -> T {
             self.connect_to(&self.server, body)
@@ -991,6 +1004,11 @@ mod picker {
                     return (changed, problem, titles);
                 }
             }
+        }
+
+        pub fn browse_only(&mut self) {
+            let browse = json!({"language": "en-US", "query": {"query": "", "trash": false, "offset": 0}});
+            self.call(ShellMethod::HomeBrowse, browse);
         }
 
         /// `picker/deliver` of the state's citation, copying: whether it was written.
@@ -1826,4 +1844,75 @@ fn a_kept_bib_takes_better_bibtexs_own_entries_while_it_answers_and_never_flips_
         (ibis["better_bibtex"].clone(), ibis["written"].clone()),
         (json!(false), json!(true))
     );
+}
+
+fn until(path: &std::path::Path, what: &str) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(5) {
+        if std::fs::read_to_string(path).unwrap_or_default().contains(what) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+/// The Library window stays open while the picker takes in a newer reference.
+#[test]
+fn a_window_with_an_earlier_read_never_writes_the_kept_bib() {
+    let shared = picker::Shared::new();
+    let path = shared.keep_bib();
+    shared.connect(|window| {
+        window.window(false);
+        window.settled_window();
+        assert!(until(&path, "atlas"), "first write");
+        *shared.server.added.lock().unwrap() = Some(harbour());
+        shared.connect(|picker| {
+            assert!(picker.open(false).0);
+            picker.inner.finish_check();
+            assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
+            assert!(until(&path, "Harbour2026"), "picker keeps it");
+            window.browse_only();
+            std::thread::sleep(Duration::from_millis(1500));
+            let now = std::fs::read_to_string(&path).unwrap();
+            assert!(now.contains("Harbour2026"), "a click in the Library window: {now}");
+        });
+    });
+}
+
+#[test]
+fn a_window_that_held_another_library_never_writes_the_kept_bib() {
+    use ibis_engine::settings::{LibrarySetting, SettingsError};
+    let shared = picker::Shared::new();
+    let path = shared.keep_bib();
+    shared.connect(|window| {
+        window.window(false);
+        window.settled_window();
+        assert!(until(&path, "atlas"), "first write");
+        let file = shared.directory.path().join("invented.bib");
+        std::fs::write(&file, "@book{lamp,title={Invented lamp}}").unwrap();
+        shared
+            .settings()
+            .change(|saved| {
+                saved.portable.library = Some(LibrarySetting::Bibtex(file));
+                Ok::<_, SettingsError>(())
+            })
+            .unwrap();
+        shared.connect(|picker| {
+            assert!(picker.open(false).0);
+            assert_eq!(picker.search("lamp"), ["Invented lamp"]);
+            assert!(until(&path, "lamp"), "picker keeps the new library");
+            assert_eq!(
+                window.window(false).3,
+                ["Invented lamp"],
+                "the window shows the new library"
+            );
+            std::thread::sleep(Duration::from_millis(1500));
+            let now = std::fs::read_to_string(&path).unwrap();
+            assert!(
+                now.contains("lamp") && !now.contains("atlas"),
+                "the library before: {now}"
+            );
+        });
+    });
 }

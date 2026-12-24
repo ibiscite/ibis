@@ -120,10 +120,15 @@ impl Selection {
     fn stands(&self, settings: &Path) -> Result<(), EngineError> {
         let saved = settings::load(settings);
         let choice = saved.cites().map_err(settings::SettingsError::code)?;
-        if choice.chosen() != Some(&self.source) || Self::new(self.source.clone(), Some(choice)) != *self {
+        if !self.is_chosen(choice) {
             return Err(ErrorCode::Cancelled.into());
         }
         Ok(())
+    }
+
+    /// Whether this is the library these settings choose, read as they say.
+    fn is_chosen(&self, saved: &settings::Settings) -> bool {
+        saved.chosen() == Some(&self.source) && Self::new(self.source.clone(), Some(saved)) == *self
     }
 }
 
@@ -1575,20 +1580,30 @@ impl<'a> Connection<'a> {
         {
             self.services.problems.note(method.as_str(), *error);
         }
-        // Never from a file opened for one citation, nor while the chosen
-        // library could not be opened: the file would lose its references.
-        let whole = match &self.selection {
-            Some(selection) => !selection.explicit,
-            None => self.checked.is_none() && self.session.has_library(),
-        };
-        if whole
-            && self.retained_failure.is_none()
-            && let Some(file) = self.owner().view().settings.device.kept_bib.as_deref()
-            && let Some(looked) = self.looked_at_source()
-        {
-            crate::kept::check(&self.engine, file, looked);
-        }
+        self.keep_bib();
         Ok(Turned::Reply(result.map_err(|error| self.refusal(error))))
+    }
+
+    /// Only from the library chosen in Settings now, whole: never from a file
+    /// opened for one citation, from the library this window showed before
+    /// another was chosen, nor while the chosen one could not be opened.
+    fn keep_bib(&self) {
+        let saved = self.owner().view();
+        let Ok(settings) = saved.cites() else { return };
+        let Some(file) = settings.device.kept_bib.as_deref() else {
+            return;
+        };
+        let chosen = match &self.selection {
+            Some(selection) => selection.is_chosen(settings),
+            None => settings.chosen().is_none() && self.checked.is_none() && self.session.has_library(),
+        };
+        if chosen
+            && self.retained_failure.is_none()
+            && let Some(looked) = self.looked_at_source()
+            && let Ok(library) = serde_json::to_string(&self.selection)
+        {
+            crate::kept::check(&self.engine, &library, file, looked);
+        }
     }
 
     fn record_write(&self, outcome: crate::write::WriteOutcome) -> Result<(), EngineError> {

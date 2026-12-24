@@ -764,6 +764,16 @@ impl Engine {
         FILE.watch(path, observation, model, Box::new(callback))
     }
 
+    /// Whether every library file still is as these references were read from it.
+    pub(crate) fn reads_current_files(&self) -> bool {
+        let files: Vec<_> = {
+            let registry = self.shared.sources.recover_lock();
+            let slots = registry.slots.values();
+            slots.map(|slot| (slot.path.clone(), slot.revision.clone())).collect()
+        };
+        files.iter().all(|(path, revision)| revision.is_current(path))
+    }
+
     /// File watchers publish after a quiet interval. Check the actual source
     /// before a picker writes, while holding the publication barrier that ties
     /// these revisions to the in-memory citation snapshot.
